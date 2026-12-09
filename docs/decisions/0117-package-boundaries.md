@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-08
 - Linear: FID-794
+- Features: send, signaling
 
 ## Context
 

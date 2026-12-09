@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Linear: FID-386
+- Features: signaling, recovery
 
 This record amends 0031 and 0033. Read them with the replacements under Decision.
 

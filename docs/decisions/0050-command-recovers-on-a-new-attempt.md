@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-533
+- Features: recovery, relay, cli
 
 This record amends 0031 (`0031-ice-restart-recovery.md`), 0036 (`0036-relay-off-by-default.md`) and 0041 (`0041-send-from-the-command-line.md`). None is superseded. Read these parts of them with the replacements under Decision below:
 

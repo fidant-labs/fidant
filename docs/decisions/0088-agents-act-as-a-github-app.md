@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-04
 - Linear: FID-187
+- Features: agents
 
 ## Context
 

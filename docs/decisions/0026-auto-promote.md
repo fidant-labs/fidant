@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-26
 - Linear: FID-330
+- Features: hosting
 
 This record amends 0020, which is not superseded. Read it with the replacements under Decision. 0023, still Proposed, is edited in place in the same pull request. FID-331 takes this record back before fidant.se has real users.
 

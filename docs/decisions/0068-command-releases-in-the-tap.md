@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-528
+- Features: cli-release
 
 ## Context
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Linear: FID-564
+- Features: recovery, relay, cli
 
 This record amends 0019 (`0019-relay-only-as-fallback.md`), 0036 (`0036-relay-off-by-default.md`), 0041 (`0041-send-from-the-command-line.md`), 0050 (`0050-command-recovers-on-a-new-attempt.md`), 0069 (`0069-command-menu-asks-for-the-relay.md`) and 0073 (`0073-command-takes-attempts-back.md`). None is superseded. Read these parts of them with the replacements under "What it amends" below. It changes nothing in what counts as a leak (0001 and the records that amend it): no message, field or log line is new, and keys and file data go where they went before.
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-604
+- Features: pages
 
 This record supersedes 0067 (`0067-non-modal-sheet-passes-the-csp.md`) and amends 0005. Read 0005's Decision and its consequences "No `asChild` or Radix `Slot`", "Hand edits to generated code", "No components that inject `<style>` at runtime" and "Bundle" with the replacements under Decision below.
 

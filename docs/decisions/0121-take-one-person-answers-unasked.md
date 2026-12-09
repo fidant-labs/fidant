@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-804
+- Features: request
 
 This record amends 0084 (`0084-request-page.md`), 0107 (`0107-request-forms.md`), 0108 (`0108-group-requests.md`), 0109 (`0109-request-bundles.md`), 0112 (`0112-several-request-links.md`), 0114 (`0114-every-transfer-a-bundle.md`) and 0120 (`0120-request-safety-number.md`): read the points of them that "Replacements" below lists with those replacements, from FID-804's merge. Every replacement is about one-person links only, so a group link keeps every rule it has. It changes nothing in what counts as a leak (see point 8).
 

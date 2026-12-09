@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-518, FID-645
+- Features: request, cli
 
 FID-518 decided this record and merged it as Proposed. FID-645 built the command's side, `fidant --answer`, and the send page's, and accepts it. From FID-645's merge this record amends:
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-669
+- Features: cli-release
 
 This record amends 0076 (`0076-run-released-commands-against-pull-requests.md`), which stays Accepted. Read it with the replacements under "Replacements to 0076" below. It changes nothing in what counts as a leak (0001 and the records that amend it): no transfer, file or key is involved.
 

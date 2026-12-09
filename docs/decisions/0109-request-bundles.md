@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-07
 - Linear: FID-758
+- Features: request
 
 This record amends 0107 (`0107-request-forms.md`): read the points of it that "Replacements" below lists with those replacements, from FID-758's merge. It changes nothing in what counts as a leak (see point 11).
 

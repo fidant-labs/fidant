@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Linear: FID-239
+- Features: signaling, email
 
 This record amends 0006 and 0012. Read them with the replacements under Decision.
 

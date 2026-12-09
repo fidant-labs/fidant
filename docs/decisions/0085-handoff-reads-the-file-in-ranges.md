@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-524
+- Features: cli, handoff
 
 This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`), 0042 (`0042-single-use-handoff-token.md`), 0047 (`0047-handoff-review-fixes.md`), 0052 (`0052-tell-the-command-when-the-page-takes-another-file.md`), 0057 (`0057-command-exit-codes.md`), 0058 (`0058-handoff-memory-and-messages.md`), 0078 (`0078-warn-when-a-started-handoff-ends.md`) and 0082 (`0082-handoff-in-chrome-firefox-and-linux.md`), which stay Accepted. Read them with the replacements under "Replacements" below. 0048 (`0048-safari-cant-take-the-handoff.md`) stands: in WebKit the page never trades the token, so it never opens a hold or reads a range. 0055 (`0055-installed-command-version-skew.md`) stands, and this record follows it: it breaks the handoff, so it raises the floor. It changes nothing in what counts as a leak (0001 and the records that amend it).
 

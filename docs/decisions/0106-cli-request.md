@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-07
 - Linear: FID-741
+- Features: request, cli
 
 From FID-741's merge this record amends:
 

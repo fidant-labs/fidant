@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Linear: FID-736
+- Features: cli
 
 ## Context
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-749
+- Features: request
 
 This record amends 0107, 0108, 0109 and 0114 (`0114-every-transfer-a-bundle.md`): read the points of them that "Replacements" below lists with those replacements. It builds on 0114, which makes every request answer a bundle.
 

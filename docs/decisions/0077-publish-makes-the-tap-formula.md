@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-640
+- Features: cli-release
 
 This record amends 0075 (`0075-release-the-command-from-ci.md`), which stays Accepted. Read it with the replacements at the end of this record.
 

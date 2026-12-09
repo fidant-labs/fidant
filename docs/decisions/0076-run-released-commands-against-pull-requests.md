@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-608
+- Features: cli-release
 
 This record builds the compat job that 0055 (`0055-installed-command-version-skew.md`), under "How CI checks it", left to FID-608. Read it with 0055, 0068 (`0068-command-releases-in-the-tap.md`) and FID-530's record, 0075 (`0075-release-the-command-from-ci.md`), which lands with FID-530.
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Linear: FID-655
+- Features: chat
 
 This record amends 0032 (`0032-slack-and-mattermost-commands.md`): read its "The commands", "The install", its Consequences and step 5 of its Runbook with the replacements under "Replacements to 0032" below, from FID-655's merge. It changes nothing in what counts as a leak and nothing in the security model: the same pages, with the same text and headers, move to new addresses.
 

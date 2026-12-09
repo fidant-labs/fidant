@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Linear: FID-714
+- Features: cli, handoff
 
 This record amends 0094 (`0094-stop-hosting-a-lost-handed-files-links.md`), which stays Accepted, in its last Decision bullet. Read it with the replacement under "What it amends" below. It changes nothing in what counts as a leak (0001 and the records that amend it): it sends nothing new to the server, and the CLI's `host` line lists fewer links.
 

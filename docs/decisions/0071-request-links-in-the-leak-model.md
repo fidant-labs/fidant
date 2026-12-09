@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Linear: FID-643
+- Features: request, cli, leaks
 
 This record amends 0001 (`0001-e2e-tests-and-leak-model.md`): read its class K, the first bullet of its "Not secret" list, its "Derived-value rule" and its "Key capture" with the replacements under "Replacements to 0001" below, from FID-643's merge. Read 0001 with the records that amend it: 0002, 0003, 0004, 0012, 0027, 0030, 0032, 0037, 0040, 0041, 0042, 0043, 0049 and this one. It changes neither 0041 nor the key invariant in `AGENTS.md`; the command's pull request (FID-645) amends both, as 0063 (`0063-send-from-ci.md`) says.
 
