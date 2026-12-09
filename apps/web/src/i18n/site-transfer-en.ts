@@ -729,18 +729,18 @@ export const transfer = {
         "You stopped collecting, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.",
       full: (max: number) =>
         `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
-      /** The link's submissions hold this much of files, as much as it collects (decision 0116). */
+      /** The link's submissions hold more than this much of files, as much as it collects (decisions 0116 and 0118). */
       fullBytes: (size: string) =>
-        `This request holds ${size} of files or more, as much as it collects, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
+        `This request holds more than ${size} of files, as much as it collects, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
       again: "Make a new request",
     },
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
-      /** Under the heading when the page opened from a template link, /request#t=… (decision 0118). */
+      /** Under the heading when the page opened from a template link, /request#t=… (decision 0119). */
       fromTemplate: "These fields come from a template link. Check them before you create a link.",
       badTemplate: "This template link can't be read, so the form starts empty.",
-      /** Copies step 1's fields as a template link, to keep or share (decision 0118). */
+      /** Copies step 1's fields as a template link, to keep or share (decision 0119). */
       copyTemplate: "Copy template link",
       templateNote: {
         copied: "Copied",
@@ -825,7 +825,7 @@ export const transfer = {
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */
     groupNote:
-      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files. If someone else is submitting, yours goes through when they are done.",
+      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files. Several people can submit at once. If many do, yours goes through when one of them is done.",
     submit: "Submit",
     statusHeading: "Your submission",
     statusLede:

@@ -23,6 +23,7 @@ import {
   hostedZoneIds,
   pageTargets,
   relayAddresses,
+  relayCapRoleName,
   relayMasterGeneration,
   relayName,
   relays,
@@ -1482,20 +1483,26 @@ test("FidantApp's only box is the Stockholm relay box", () => {
   assert.equal(Object.keys(box.findResources("AWS::Lightsail::StaticIp")).length, 1);
   assert.doesNotMatch(JSON.stringify(box.toJSON()), /fidant-app/);
   const [, relay] = instanceNamed(box, "^fidant-relay-sto-[0-9a-f]{8}$");
-  const userData = renderRelayUserData({ id: "sto" });
-  assert.equal(relay.Properties.UserData, userData);
+  const atCreate = {
+    availabilityZone: "eu-north-1a",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "micro_3_0",
+    keyPairName: "fidant-relay-sto",
+    userData: renderRelayUserData({ id: "sto" }),
+  };
+  assert.equal(relay.Properties.UserData, atCreate.userData);
   assert.equal(
     relay.Properties.InstanceName,
-    `fidant-relay-sto-${createHash("sha256").update(userData).digest("hex").slice(0, 8)}`,
+    `fidant-relay-sto-${createHash("sha256").update(JSON.stringify(atCreate)).digest("hex").slice(0, 8)}`,
   );
-  assert.equal(relay.Properties.BundleId, "micro_3_0");
-  assert.equal(relay.Properties.BlueprintId, "ubuntu_24_04");
-  assert.equal(relay.Properties.AvailabilityZone, "eu-north-1a");
+  assert.equal(relay.Properties.BundleId, atCreate.bundleId);
+  assert.equal(relay.Properties.BlueprintId, atCreate.blueprintId);
+  assert.equal(relay.Properties.AvailabilityZone, atCreate.availabilityZone);
+  assert.equal(relay.Properties.KeyPairName, atCreate.keyPairName);
   assert.deepEqual(relay.Properties.Networking.Ports, [
     { Protocol: "tcp", FromPort: 22, ToPort: 22, CidrListAliases: ["lightsail-connect"] },
     { Protocol: "tcp", FromPort: 80, ToPort: 80, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
     { Protocol: "tcp", FromPort: 443, ToPort: 443, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
-    { Protocol: "tcp", FromPort: 3478, ToPort: 3478, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
     { Protocol: "udp", FromPort: 3478, ToPort: 3478, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
     { Protocol: "udp", FromPort: 49152, ToPort: 65535, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
   ]);
@@ -1534,7 +1541,6 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
   const userData = renderRelayUserData({ id: "sto" });
   const start = userData.indexOf('\ncat >>"$tmp" <<EOF\n');
   assert.ok(start > 0);
-  assert.doesNotMatch(userData, /(turnserver\.conf|\$conf)\.(?!XXXXXX)[A-Za-z]/);
   const relay = userData.slice(start, userData.indexOf("\nEOF\n", start)).split("\n").slice(2);
   const denials = [
     "denied-peer-ip=0.0.0.0-0.255.255.255",
@@ -1571,6 +1577,14 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
   const shared = relay.filter((line) => !siteSpecific.test(line));
   assert.deepEqual([...shared].sort(), [...hardening].sort());
   assert.ok(!relay.some((line) => line.startsWith("static-auth-secret")));
+});
+
+test("the relay's writers name their temp files with mktemp, never a fixed name", () => {
+  const userData = renderRelayUserData({ id: "sto" });
+  assert.doesNotMatch(
+    userData,
+    /(turnserver\.conf|\$conf|\.key|\.crt|\.pub)\.(?!XXXXXX)[A-Za-z]|\.new\b/,
+  );
 });
 
 test("the relay's scripts that handle a secret or a key run with set -eu and never trace", () => {
@@ -1612,7 +1626,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box, whose new public key must then be committed.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-5349646e");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-0950a1aa");
 });
 
 test("the committed config signs notify.fidant.se's SES mail with three DKIM keys", () => {
@@ -2048,7 +2062,6 @@ const relayCamelPorts = [
   { protocol: "tcp", fromPort: 22, toPort: 22, cidrListAliases: ["lightsail-connect"] },
   { protocol: "tcp", fromPort: 80, toPort: 80, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
   { protocol: "tcp", fromPort: 443, toPort: 443, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
-  { protocol: "tcp", fromPort: 3478, toPort: 3478, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
   { protocol: "udp", fromPort: 3478, toPort: 3478, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
   { protocol: "udp", fromPort: 49152, toPort: 65535, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
 ];
@@ -2128,6 +2141,29 @@ test("the relay cap may only read instance metrics, set the relay box's ports, a
   assert.equal(statements[2].Effect, "Allow");
   const resource = statements[2].Resource["Fn::Join"];
   assert.match(resource[1].at(-1), /:parameter\/fidant\/relay-cap$/);
+});
+
+test("the relay cap runs as the role relayCapRoleName, which FidantWatch's box ports watch leaves out and which no name the boundary keeps deploy jobs from writing covers", () => {
+  const box = appBox();
+  const roles = Object.entries(box.findResources("AWS::IAM::Role")).filter(([id]) =>
+    id.startsWith("RelayCap"),
+  );
+  assert.deepEqual(
+    roles.map(([, role]) => role.Properties.RoleName),
+    [relayCapRoleName],
+  );
+  const boundary = Object.values(
+    ciTemplate(pocAccount).findResources("AWS::IAM::ManagedPolicy", {
+      Properties: { ManagedPolicyName: "fidant-deploy-boundary" },
+    }),
+  )[0]?.Properties.PolicyDocument;
+  const protectedRoles = [...JSON.stringify(boundary).matchAll(/:role\/([^"]+)/g)].map(
+    ([, name]) => new RegExp(`^${(name ?? "").replaceAll("*", ".*")}$`, "i"),
+  );
+  assert.ok(protectedRoles.length >= 2);
+  for (const name of protectedRoles) {
+    assert.doesNotMatch(relayCapRoleName, name);
+  }
 });
 
 function loggedMetric(line: string) {

@@ -22,9 +22,15 @@ export const signalCluster = "fidant";
 export const signalService = "fidant-signal";
 export const releaseRoleName = "fidant-release";
 export const deployBoundary = "fidant-deploy-boundary";
+export const relayCapRoleName = "relay-cap";
 export const releaseSessionSeconds = 7200;
 // Names, not IDs: before any rename, deploy FidantCi trusting only the new path (apps/infra/AGENTS.md).
 export const releaseWorkflow = "fidant-labs/fidant/.github/workflows/release-jobs.yml";
+export const githubIssuer = "token.actions.githubusercontent.com";
+// GitHub's immutable subject format: owner and repository carry their numeric IDs.
+const githubRepository = "repo:fidant-labs@360211033/fidant@1468787132";
+export const deploySubject = `${githubRepository}:environment:production`;
+export const releaseSubject = `${githubRepository}:environment:app`;
 
 export function euPagesBucket(account: string): string {
   return `fidant-pages-${account}-eu-north-1`;

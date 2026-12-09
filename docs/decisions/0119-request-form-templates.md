@@ -1,4 +1,4 @@
-# 0118: Request form templates
+# 0119: Request form templates
 
 - Status: Accepted
 - Date: 2026-12-08
@@ -80,7 +80,7 @@ A template link. The link is the template: `/request#t=` followed by a percent-e
 
 | Record | Where it says                                                                                                                   | Read                                                                                                                                                                                |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0115   | Point 9: "FID-750's template link describes a form with the same field tuple, so it can hold a choice field with no new format" | FID-745 builds the template link, and it describes a form with named objects, not FORM's tuples, so that an AI can write one by hand. It holds choice fields (0118 points 3 and 7). |
+| 0115   | Point 9: "FID-750's template link describes a form with the same field tuple, so it can hold a choice field with no new format" | FID-745 builds the template link, and it describes a form with named objects, not FORM's tuples, so that an AI can write one by hand. It holds choice fields (0119 points 3 and 7). |
 
 ## Consequences
 

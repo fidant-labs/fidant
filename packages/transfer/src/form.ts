@@ -175,10 +175,10 @@ export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string):
   );
 }
 
-/** The longest template fragment, `#t=` excluded, that parseTemplate reads (0118 point 6). */
+/** The longest template fragment, `#t=` excluded, that parseTemplate reads (0119 point 6). */
 export const MAX_TEMPLATE_LENGTH = 8192;
 
-/** A template link's fragment, `#t=` and the fields as percent-encoded JSON (0118 points 3 and 10). */
+/** A template link's fragment, `#t=` and the fields as percent-encoded JSON (0119 points 3 and 10). */
 export function templateFragment(fields: readonly Field[]): string {
   const named = fields.map((f) =>
     f.kind === "choice"
@@ -199,7 +199,7 @@ function own(o: Record<string, unknown>, key: string): unknown {
 
 /**
  * Reads a template from a `location.hash`: undefined when it holds no `#t=`, "invalid" when the
- * template is malformed or breaks a rule of FORM, else its fields. Untrusted input, all or nothing (0118).
+ * template is malformed or breaks a rule of FORM, else its fields. Untrusted input, all or nothing (0119).
  */
 export function parseTemplate(hash: string): Field[] | "invalid" | undefined {
   if (!hash.startsWith("#t=")) {

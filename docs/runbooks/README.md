@@ -7,6 +7,8 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `infra-deploys.md`     | Deploying the CDK stacks by hand, the bootstraps, `deploy-infra.yml` and the `production` environment, and what `FidantApp` holds |
 | `first-deploy.md`      | The order of the first deploy across the two accounts                                                                             |
 | `fidant-ci.md`         | `FidantCi`, its roles and how to deploy it by hand                                                                                |
+| `fidant-org.md`        | `FidantOrg`, the resource control policy on both member accounts, and how to deploy it by hand                                    |
+| `fidant-watch.md`      | `FidantWatch`, the organization trail and its alarms, the topic's subscribers and how to deploy it by hand                        |
 | `certificates.md`      | `FidantPagesCerts` and `FidantSignalCerts`, and reading their validation records                                                  |
 | `dnssec-ds-records.md` | Signing the zones and setting the DS records at the registrar                                                                     |
 | `production-branch.md` | Creating the `production` branch                                                                                                  |

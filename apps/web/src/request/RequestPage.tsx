@@ -14,7 +14,7 @@
 //   link is left.
 // - Once every link is done, this page offers a new request, with an empty form and no links, or
 //   the template's fields again.
-// - Opened from a template link, /request#t=… (decision 0118), step 1 starts with the template's
+// - Opened from a template link, /request#t=… (decision 0119), step 1 starts with the template's
 //   fields, read once at load. The fragment stays in the address, so a reload reads it again.
 //   Copy template link in step 1 copies the form's fields as such a link to the clipboard, and
 //   shows it on the page when the clipboard refuses.

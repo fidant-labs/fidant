@@ -308,6 +308,7 @@ test("rejects extra fields", () => {
     { t: "path", link, path: "relay", ...extra },
     { t: "join", link, attempt, token, ...extra },
     { t: "join", link, attempt, wait: true, ...extra },
+    { t: "join", link, attempt, wait: true, group: true, ...extra },
     { ...email, ...extra },
     { t: "gate", link, ...extra },
     { t: "send-code", link, ...extra },
@@ -689,6 +690,31 @@ test("takes wait only as true, and never with a token or another field", () => {
   assert.equal(server({ t: "join", link, attempt, wait: true }), undefined);
 });
 
+test("parses a waiting join that says it is for a group link", () => {
+  assert.deepEqual(client({ t: "join", link, attempt, wait: true, group: true }), {
+    t: "join",
+    link,
+    attempt,
+    wait: true,
+    group: true,
+  });
+});
+
+test("takes group only as true, and only with wait", () => {
+  for (const value of [false, "true", 1, 0, null, [], {}, [true]]) {
+    assert.equal(
+      client({ t: "join", link, attempt, wait: true, group: value }),
+      undefined,
+      String(value),
+    );
+  }
+  assert.equal(client({ t: "join", link, attempt, group: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt, token, group: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt, token, wait: true, group: true }), undefined);
+  assert.equal(client({ t: "join", link: "short", attempt, wait: true, group: true }), undefined);
+  assert.equal(server({ t: "join", link, attempt, wait: true, group: true }), undefined);
+});
+
 test("treats a present but invalid mark as invalid, not as absent", () => {
   for (const value of [
     "",
@@ -846,6 +872,7 @@ test("one mutation of a valid message never throws, and what is accepted parses 
     { t: "join", link, attempt },
     { t: "join", link, attempt, token },
     { t: "join", link, attempt, wait: true },
+    { t: "join", link, attempt, wait: true, group: true },
     { t: "relay", link, data: "abc" },
     { t: "refuse", link, attempt, reason: "used" },
     { t: "path", link, path: "stun" },
