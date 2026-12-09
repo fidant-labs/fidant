@@ -150,8 +150,9 @@
 // readBundle, and its choices, before RECEIPT.
 //
 // A one-to-one request takes an answer no larger than maxGroupBundleBytes at its offer without a
-// click (takesOffer, decision 0121), pinning its sender then, unless `holdFile` holds it: then the
-// offer shows Receive off, and the page takes it once `holdFile` turns false. Such an answer goes
+// click (takesOffer, decision 0121), pinning its sender then, unless `holdFile` holds it (a typed
+// fingerprint that doesn't match, or on a Safety-number link no "It matches" yet: decision 0120):
+// then the offer shows Receive off, and the page takes it once `holdFile` turns false. Such an answer goes
 // to memory, never to the save picker, and its done view lists each file with Download, which
 // never clicks itself. A larger one waits for Receive, as above.
 //
@@ -525,6 +526,13 @@ type OneToOneRequest = {
   pin(key: string): void;
   /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
   unpin(): void;
+  /** FORM asks the sender to show the connection's safety number (decision 0120). */
+  number?: boolean;
+  /**
+   * With `number`: called with the sender key and the connection's safety number once the data
+   * channel opens, and with undefined once that connection ends.
+   */
+  onNumber?(key: string, number: string | undefined): void;
   onSubmission?: undefined;
 };
 
@@ -583,7 +591,11 @@ export function ReceivePage({
   shown: boolean;
   /** Wait for this request's sender instead of opening the link in the address bar. */
   request?: ReceiveRequest | undefined;
-  /** Keeps Receive off, and holds an answer the page would take unasked, as while a typed key fingerprint doesn't match. */
+  /**
+   * Holds an answer the page would take unasked and keeps Receive and Show off, and a received
+   * item's Download and text hidden, as while a typed key fingerprint doesn't match or the safety
+   * number isn't confirmed.
+   */
   holdFile?: boolean;
 }) {
   const { t, lang } = useI18n();
@@ -1393,6 +1405,17 @@ export function ReceivePage({
       }
       attempt.channelOpen = true;
       attempt.check = info.check;
+      // A Safety-number request's page compares this connection's number (decision 0120).
+      const senderKey = attempt.senderKey;
+      if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
+        const { onNumber } = oneToOne;
+        const { signal } = attempt.abort;
+        void info.checkNumber.then(
+          (number) => !signal.aborted && onNumber(senderKey, number),
+          () => {},
+        );
+        signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
+      }
       if (attempt.asking) {
         // ICE connected after the waiting view went up: drop the waiting text.
         setView({ s: "connecting" });
@@ -1543,6 +1566,7 @@ export function ReceivePage({
         ...(confirm && { confirm }),
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields, group }),
+        ...(oneToOne?.number && { number: true }),
         // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
         // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.
         ...(request &&
@@ -1601,8 +1625,8 @@ export function ReceivePage({
               }
               resolve(sink);
             };
-            // A one-to-one answer under the cap is taken without a click, once no typed
-            // fingerprint holds it (decision 0121).
+            // A one-to-one answer under the cap is taken without a click, once neither a typed
+            // fingerprint nor an unconfirmed safety number holds it (decisions 0120 and 0121).
             if (oneToOne && takesOffer(oneToOne.fields, received)) {
               attempt.unasked = true;
               if (!holdRef.current) {
@@ -2123,14 +2147,18 @@ export function ReceivePage({
             {status && <span class="sr-only">: {status}</span>}
           </Heading>
           {textBlob ? (
-            <>
-              <ShownText
-                blob={textBlob}
-                // RECEIPT already went out, so the link is spent: no Try again.
-                onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
-              />
-              <p class={caption}>{t.secret.notSaved}</p>
-            </>
+            holdFile ? (
+              <p class="m-0 text-muted-foreground">{t.receive.held}</p>
+            ) : (
+              <>
+                <ShownText
+                  blob={textBlob}
+                  // RECEIPT already went out, so the link is spent: no Try again.
+                  onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
+                />
+                <p class={caption}>{t.secret.notSaved}</p>
+              </>
+            )
           ) : (
             <>
               <FileBox offer={offer} bare={request !== undefined} head={requestHead}>
@@ -2223,7 +2251,9 @@ export function ReceivePage({
                         {item.label && (
                           <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
                         )}
-                        {item.kind !== "file" && item.blob ? (
+                        {item.kind !== "file" && item.blob && holdFile ? (
+                          <p class="m-0 text-muted-foreground">{t.receive.held}</p>
+                        ) : item.kind !== "file" && item.blob ? (
                           <ShownText
                             blob={item.blob}
                             {...(item.label && { label: item.label })}
@@ -2238,7 +2268,11 @@ export function ReceivePage({
                                 {formatBytes(item.size, lang)}
                               </span>
                             </p>
-                            {item.blob ? (
+                            {item.blob && holdFile ? (
+                              <Button type="button" variant="outline" disabled>
+                                {t.receive.download}
+                              </Button>
+                            ) : item.blob ? (
                               <SaveLink
                                 blob={item.blob}
                                 name={item.name}
@@ -2281,9 +2315,14 @@ export function ReceivePage({
                         {view.blob ? t.receive.autoDownload : t.receive.savedWhereChosen}
                       </p>
                     </div>
-                    {view.blob && (
-                      <SaveLink blob={view.blob} name={offer.name} label={t.receive.saveFile} />
-                    )}
+                    {view.blob &&
+                      (holdFile ? (
+                        <Button type="button" variant="outline" disabled>
+                          {t.receive.saveFile}
+                        </Button>
+                      ) : (
+                        <SaveLink blob={view.blob} name={offer.name} label={t.receive.saveFile} />
+                      ))}
                   </div>
                 )}
               </FileBox>

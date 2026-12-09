@@ -36,7 +36,8 @@
 // - No email. With `check`, every link the run hosts (but an answered request's) has the
 //   safety number on, as the page's with its check ticked: the controller reports each number
 //   (`onCheckNumber`), the view shows it, and `confirm` gives the sender's verdict. The number
-//   is never logged.
+//   is never logged. A request whose FORM asks for the number reports it too, with no check to
+//   confirm: `fidant submit` prints it for the requester to compare (0120 point 4).
 //
 // A dropped signaling socket is taken over as the page does (0033): the
 // controller keeps each link's resume token for its attempt in memory only, and
@@ -115,7 +116,7 @@ export type SenderOptions = SenderInput & {
   check?: boolean;
   /**
    * Called with a check link's safety number once its channel opens, for the view to show and
-   * the sender to compare. Never log it.
+   * the sender to compare, and with a request's when its FORM asks for it (0120). Never log it.
    */
   onCheckNumber?(linkId: string, number: string): void;
   /** The sender's own name, which META carries to every recipient; checked by fromProblem. */
@@ -420,7 +421,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         log(`The server reported an error: ${event.code}.`);
         break;
       case "check-number":
-        // Only forwarded: the number is never logged.
+        // Only forwarded: the sender never logs it. fidant submit prints a request's (0120).
         options.onCheckNumber?.(event.linkId, event.number);
         break;
       case "socket-open":

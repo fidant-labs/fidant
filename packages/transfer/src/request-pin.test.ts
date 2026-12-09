@@ -6,7 +6,14 @@ import {
   FINGERPRINT_LENGTH,
   keyFingerprint,
 } from "./request.ts";
-import { fingerprintResult, holdsFile, takesSender } from "./request-pin.ts";
+import {
+  fingerprintResult,
+  holdsFile,
+  type NumberCheck,
+  numberCheck,
+  numberMatched,
+  takesSender,
+} from "./request-pin.ts";
 
 async function newKey(): Promise<string> {
   return encodePublicKey(await createRequestKeyPair());
@@ -67,4 +74,45 @@ test("holdsFile holds the file back unless the field is empty or matches", () =>
   assert.equal(holdsFile("match"), false);
   assert.equal(holdsFile("incomplete"), true);
   assert.equal(holdsFile("no-match"), true);
+});
+
+test("holdsFile holds a Safety-number link's file until it matches, unless the fingerprint does", () => {
+  for (const result of ["empty", "no-sender", "incomplete", "no-match"] as const) {
+    assert.equal(holdsFile(result, false), true);
+  }
+  // A whole matching fingerprint lets it through without the number.
+  assert.equal(holdsFile("match", false), false);
+  // "It matches" doesn't lift a wrong or partial fingerprint's hold.
+  assert.equal(holdsFile("no-match", true), true);
+  assert.equal(holdsFile("incomplete", true), true);
+  assert.equal(holdsFile("empty", true), false);
+});
+
+test("numberCheck keeps a verdict for its sender key and asks again for another", () => {
+  let check = numberCheck(undefined, "A", "123 456");
+  assert.deepEqual(check, { key: "A", number: "123 456", said: undefined, later: false });
+  check = { ...(check as NumberCheck), said: true };
+  assert.equal(numberMatched(check, "A"), true);
+  assert.equal(numberMatched(check, "B"), false);
+  assert.equal(numberMatched(check, undefined), false);
+  // The connection ends: its number goes, the verdict stays.
+  check = numberCheck(check, "A", undefined);
+  assert.deepEqual(check, { key: "A", number: undefined, said: true, later: false });
+  // A later connection with the same key keeps the verdict.
+  check = numberCheck(check, "A", "654 321");
+  assert.deepEqual(check, { key: "A", number: "654 321", said: true, later: false });
+  // Another key asks again.
+  check = numberCheck(check, "B", "111 222");
+  assert.deepEqual(check, { key: "B", number: "111 222", said: undefined, later: false });
+  assert.equal(numberMatched(check, "B"), false);
+  // An old key's connection ending changes nothing.
+  assert.equal(numberCheck(check, "A", undefined), check);
+  assert.equal(numberCheck(undefined, "A", undefined), undefined);
+});
+
+test("numberCheck asks again for a new number that was put off, and keeps a differs", () => {
+  const later: NumberCheck = { key: "A", number: "123 456", said: undefined, later: true };
+  assert.equal(numberCheck(later, "A", "654 321")?.later, false);
+  const differs: NumberCheck = { key: "A", number: "123 456", said: false, later: false };
+  assert.equal(numberCheck(differs, "A", "654 321")?.said, false);
 });
