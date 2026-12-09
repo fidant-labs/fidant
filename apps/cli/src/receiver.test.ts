@@ -28,6 +28,7 @@ import { textFile } from "@fidant/transfer/text-secret";
 import {
   REQUEST_FORM,
   type Receiver,
+  type ReceiverEnd,
   type ReceiverEvent,
   type ReceiverOptions,
   receiveRequest,
@@ -643,15 +644,55 @@ test("a group's run whose checksum doesn't match holds no socket", async () => {
   );
 });
 
-test("a group's sender that makes no offer in time is cut, at once and without a DECLINE", async () => {
+test("a group's sender that makes no offer in time is cut, and its socket closes at once", async () => {
   const h = await start(undefined, { group: true, delays: { offer: 50, linger: 5000 } });
   const { peer } = await pair(h);
   // The wait for the sender to allow our relay has no deadline of its own.
   h.receive({ t: "turn-up", link: h.request.linkId, attempt: lastAttempt(h) });
   peer?.onSetupStalled?.();
-  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-slow" });
+  // until gives up well before the 5 s that a held socket would take.
+  let end: ReceiverEnd | undefined;
+  void h.receiver.done.then((result) => {
+    end = result;
+  });
+  await until(() => end !== undefined, "the end");
+  assert.deepEqual(end, { type: "failed", reason: "too-slow" });
   assert.equal(h.closes(), 1);
   await joinsNoMore(h, 1);
+});
+
+test("a group's key after a turn refusal starts the offer limit again", async () => {
+  const h = await start(undefined, { group: true, delays: { offer: 500 } });
+  const { target } = await pair(h);
+  await refuseWithTurn(h);
+  await pair(h, { turn: true, target });
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-slow" });
+  await joinsNoMore(h, 2);
+});
+
+test("a group's offer limit never cuts a file that was accepted in time", async (t) => {
+  // Only the offer limit runs by hand: every other wait keeps the real clock.
+  const OFFER = 123_456;
+  const limits: (() => void)[] = [];
+  const real = setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
+    if (ms === OFFER) {
+      limits.push(run);
+    }
+    return real(run, ms);
+  }) as typeof setTimeout);
+  const h = await start(
+    (event) => {
+      if (event.type === "offer") {
+        limits[0]?.();
+      }
+    },
+    { group: true, delays: { offer: OFFER } },
+  );
+  const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
+  assert.equal(limits.length, 1);
+  await sending;
 });
 
 test("a one-person run has no limit on the wait for an offer", async () => {
