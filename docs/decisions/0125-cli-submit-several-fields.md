@@ -91,8 +91,10 @@ Options B, E, F and I.
 - Beside other items, a text's length shows roughly in the total size, as from the submit page (0115 point 5).
 - A group submission with prompts costs two pairings instead of one, as the submit page's does.
 - Released CLIs keep working, and still refuse a form of several fields.
-- Not measured when this was decided:
-  - That a node-datachannel connection stays open for minutes with nothing sent, directly and over the relay. The submit page relies on the same wait in browsers (0107 point 9), and reading the code shows no deadline on the requester's side once the channel is open. If it does drop, point 7 keeps what was typed.
-  - That a raw-mode prompt works while the native peer runs, and that status lines start at the left edge then. The menu already reads keys beside the peer. An e2e run in a pseudo-terminal is to show both.
+- A secret typed as an argument beside `fidant submit --secret` is now taken for a file, as `fidant send` does: the CLI says that a file given with `--secret` can't be read, names none, and exits 1 instead of 2.
+- Measured while this was built:
+  - With headless Chromium as the requester, connected directly over loopback, a prompt stayed open for 5 minutes and the text was then delivered on the same connection.
+  - A raw-mode prompt works while the native peer runs, and status lines start at the left edge then: the pseudo-terminal test in `apps/e2e/tests/request.spec.ts` shows both, on macOS, and on Linux in CI.
+- Not measured: that a connection with nothing sent for minutes stays open through a NAT, whose mapping can time out, or over the relay. The submit page relies on the same wait in browsers (0107 point 9). If the connection does drop, point 7 keeps what was typed.
 - `docs/how-fidant-works.md`, the `technical` text and `/how/cli` say so in the same pull request, and the submit page names `fidant submit` for any form a script can fill: no choice field and at most one text.
 - Follow-up: FID-782 lets the CLI fill choice fields.
