@@ -68,11 +68,15 @@
 //
 // Submitting to a request (fidant submit), the requester's page sends its form (FORM, 0107) on
 // every attempt. This file answers a form with as many file and text fields as the run has files
-// and texts (0125): the files fill the file fields in order. It hands each field's label and kind
-// to `onLabel` once, never to `log`: a label is the requester's own text, class M (0001). A group
-// request takes at most MAX_GROUP_FILES_BYTES of files (0116 point 5). Any other form, or one that
-// changed since the first attempt, is logged as a problem and handed to `onFormProblem`, and the
-// attempt sends nothing until it ends. Filling a choice is FID-782.
+// and texts (0125): the files fill the file fields in order. With `askText` a person types the
+// texts instead, however many: each is asked for once the form has come, and the attempt sends
+// nothing until the last is typed. Later attempts get the same answer, so a drop asks for nothing
+// twice. A group's link is let go meanwhile and hosted again after, as on the submit page (0108).
+// Each field's label and kind go to `onLabel` once, and a text's label to `askText`, never to
+// `log`: a label is the requester's own text, class M (0001). A group request takes at most
+// MAX_GROUP_FILES_BYTES of files (0116 point 5). Any other form, or one that changed since the
+// first attempt, is logged as a problem and handed to `onFormProblem`, and the attempt sends
+// nothing until it ends. Filling a choice is FID-782.
 //
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
@@ -96,7 +100,8 @@ import { NodeRTC } from "./rtc.ts";
 
 /**
  * What to send: the files at `paths`, in order, then a secret `text` (at most MAX_TEXT_LENGTH
- * UTF-16 units, not empty), at least one item and at most MAX_ITEMS (main.ts checks).
+ * UTF-16 units, not empty), at least one item, unless texts are typed (`askText`), and at most
+ * MAX_ITEMS (main.ts checks).
  */
 export type SenderInput = { paths?: readonly string[]; text?: string };
 
@@ -134,6 +139,13 @@ export type SenderOptions = SenderInput & {
    * printable as given, and never for a log.
    */
   onLabel?(label: string): void;
+  /**
+   * Asks a person for the text of one field of a request's form, under its label (class M, as
+   * `onLabel`'s), one field at a time and once each, and resolves with a text that secretProblem
+   * takes. `signal` aborts when the sender closes. A rejection sends nothing: the caller ends the
+   * run. Without it, a text field takes `text`.
+   */
+  askText?(label: string, signal: AbortSignal): Promise<string>;
   /** Called after every change to the recipients. */
   onChange?(state: SenderState): void;
   /**
@@ -177,7 +189,7 @@ export const CLOSE_WAIT_MS = 1000;
 export const CLI_CAPABILITIES: readonly Capability[] = ["check", "outdated-refusal"];
 
 export type Sender = {
-  /** The one item, or with several the bundle that carries them. */
+  /** The one item, or else the bundle of them. Never counts a text that `askText` asks for. */
   readonly file: { name: string; size: number };
   state(): SenderState;
   /**
@@ -370,13 +382,28 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const bundled = sending(items);
   const only = items.length === 1 ? items[0] : undefined;
 
-  // The request's form as it first came, which a later attempt must bring again, and its answer.
+  // The request's form as it first came, which a later attempt must bring again, and its answer,
+  // made once. `rehost` adds the request's link again.
   let form: Field[] | undefined;
-  let answer: SendPayload | undefined;
-  /** The run's items in the form's order (0109 point 2). formProblem has checked the counts. */
-  const inOrder = (fields: readonly Field[]): FileSource[] => {
+  let answer: Promise<SendPayload> | undefined;
+  let rehost = () => {};
+  /**
+   * The payload of the run's items in the form's order (0109 point 2), its texts asked for one at
+   * a time with `askText`. formProblem has checked the counts.
+   */
+  const fill = async (fields: readonly Field[]): Promise<SendPayload> => {
     const files = [...opened];
-    return fields.map((f) => (f.kind === "file" ? files.shift() : secret) as FileSource);
+    const answers: FileSource[] = [];
+    for (const { kind, label } of fields) {
+      if (kind === "text" && options.askText) {
+        answers.push(secretFile(await options.askText(label, hashing.signal)));
+        // The sender may have closed since: then nothing more is asked for, read or hosted.
+        hashing.signal.throwIfAborted();
+      } else {
+        answers.push((kind === "file" ? files.shift() : secret) as FileSource);
+      }
+    }
+    return sending(answers)();
   };
   const onForm = (
     linkId: string,
@@ -396,7 +423,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       : formProblem(
           fields,
           opened.length,
-          secret ? 1 : 0,
+          options.askText ? Number.POSITIVE_INFINITY : secret ? 1 : 0,
           group,
           opened.reduce((n, f) => n + f.size, 0),
         );
@@ -411,8 +438,18 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
     }
-    answer ??= sending(inOrder(fields))();
-    return Promise.resolve(answer);
+    if (!answer) {
+      answer = fill(fields);
+      if (group && options.askText) {
+        // Others can submit while the texts are typed (0108 point 5). This attempt ends here.
+        controller.remove(linkId);
+        answer.then(
+          () => rehost(),
+          () => {},
+        );
+      }
+    }
+    return answer;
   };
 
   const connect = options.connect ?? connectSignaling;
@@ -487,7 +524,13 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       ? { name: only.name, size: only.size }
       : { name: BUNDLE_NAME, size: bundleSource(items).size },
     state: () => controller.state(),
-    add: (name, request) => controller.add(name, request ? { request } : { check }),
+    add(name, request) {
+      if (!request) {
+        return controller.add(name, { check });
+      }
+      rehost = () => void controller.add(name, { request });
+      return controller.add(name, { request });
+    },
     remove: (linkId) => controller.remove(linkId),
     allow: (linkId) => controller.allow(linkId),
     confirm: (linkId, matches) => controller.confirm(linkId, matches),

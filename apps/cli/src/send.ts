@@ -72,6 +72,11 @@ export type SendOptions = SenderInput & {
   onProgress?(name: string, sent: number, size: number): void;
   /** With `target`: each field's label and kind, once (sender.ts's onLabel). */
   onLabel?(label: string): void;
+  /**
+   * With `target`: asks for the text of one field (sender.ts's askText). `waitMs` stops until it
+   * settles, then starts over, and `onProgress` is never called: the size isn't known.
+   */
+  askText?(label: string, signal: AbortSignal): Promise<string>;
   /** With `target`: the connection's safety number, when the request's FORM asks for it (0120). */
   onCheckNumber?(number: string): void;
   /** Called once per recipient, as it ends, with the outcome the result will carry. */
@@ -79,7 +84,7 @@ export type SendOptions = SenderInput & {
   /**
    * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
    * yet to press Receive, starting over once the file is offered; a download under way is
-   * never cut off.
+   * never cut off, nor a person asked for a text (`askText`).
    */
   waitMs?: number;
   signal?: AbortSignal;
@@ -165,6 +170,21 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   // Set once the sender exists; nothing below calls it before then.
   let removeLink: (linkId: string) => void = () => {};
 
+  // Idle while nobody is on the link or the recipient has yet to press Receive, unless the run
+  // itself waits for a person to type a text.
+  let asking = false;
+  const idle = (t: Tracked) => !asking && (t.status === "waiting" || t.status === "offered");
+  const setAsking = (on: boolean) => {
+    asking = on;
+    for (const t of tracked) {
+      // An ended one's timer has stopped for good.
+      if (!t.outcome) {
+        t.timer?.update(idle(t));
+      }
+    }
+  };
+  const { askText } = options;
+
   const end = (t: Tracked, outcome: SendOutcome) => {
     if (t.outcome || done) {
       return;
@@ -216,6 +236,16 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         refusedAt = Date.now();
       },
       ...(options.onLabel && { onLabel: options.onLabel }),
+      ...(askText && {
+        async askText(label: string, signal: AbortSignal) {
+          setAsking(true);
+          try {
+            return await askText(label, signal);
+          } finally {
+            setAsking(false);
+          }
+        },
+      }),
       ...(options.onCheckNumber && {
         onCheckNumber: (_linkId: string, number: string) => options.onCheckNumber?.(number),
       }),
@@ -237,10 +267,9 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         }
         if (recipient.status !== t.status) {
           t.status = recipient.status;
-          // Idle while nobody is on the link or the recipient has yet to press Receive. An idle
-          // status gets a full new window, also right after another idle status (offered back
-          // to waiting).
-          t.timer?.update(t.status === "waiting" || t.status === "offered");
+          // An idle status gets a full new window, also right after another idle status (offered
+          // back to waiting).
+          t.timer?.update(idle(t));
           if (t.status === "connecting") {
             options.log(
               said(t, "opened the link. Connecting…", "The recipient opened the link. Connecting…"),
@@ -254,7 +283,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         // offset the recipient kept, which can be behind what this run already reported. It counts
         // the bundle's header too (0111), so it stops at the size Sender.file gives.
         const sent = Math.min(recipient.bytesSent, sender.file.size);
-        if (sent > t.sent) {
+        if (sent > t.sent && !askText) {
           t.sent = sent;
           options.onProgress?.(t.name, t.sent, sender.file.size);
         }

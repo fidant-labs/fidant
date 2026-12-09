@@ -15,6 +15,7 @@ import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
 import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
 import { drawLine, ERASE_LINE } from "./name-line.ts";
+import { fieldPrompt, QUIET_MS } from "./secret-input.ts";
 import type { SendOutcome } from "./send.ts";
 import { combinedExitCode, exitCodeFor, runSend, TAKEN, UNSENDABLE } from "./send-command.ts";
 import { FORM_CHANGED, type SenderInput } from "./sender.ts";
@@ -887,7 +888,12 @@ test("keys without --to names leave stdin untouched, and so does a run without k
 });
 
 /** Runs fidant submit on the fakes until the request's link is hosted. */
-async function submitting(t: import("node:test").TestContext, input?: SenderInput, isTTY = false) {
+async function submitting(
+  t: import("node:test").TestContext,
+  input?: SenderInput,
+  isTTY = false,
+  more: Partial<Parameters<typeof runSend>[0]> = {},
+) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const f = fakes();
   const request = parseRequestLink((await createRequest("https://fidant.test")).url);
@@ -905,6 +911,7 @@ async function submitting(t: import("node:test").TestContext, input?: SenderInpu
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
     target: answer,
+    ...more,
     sender: {
       ...f.seams,
       connect(options) {
@@ -1196,3 +1203,207 @@ for (const isTTY of [false, true]) {
     }
   });
 }
+
+/** Runs fidant submit --secret on a terminal, with the files at `paths`, up to its first prompt. */
+async function typing(
+  t: import("node:test").TestContext,
+  { fields = [{ kind: "text", label: "Code" }] as Field[], group = false, rawFails = false } = {},
+) {
+  const keys = fakeKeys(rawFails);
+  const s = signals();
+  const files = fields.filter((f) => f.kind === "file");
+  const run = await submitting(t, { paths: files.map(() => join(dir, "file.txt")) }, true, {
+    typed: keys.stdin as unknown as NodeJS.ReadStream,
+    events: s.events,
+    exit: () => assert.fail("no crash"),
+  });
+  /** Opens attempt `attempt`, whose page sends the form, then declines the offer. */
+  const open = async (attempt = ATTEMPT, form = fields, number?: string) => {
+    const peer = await run.f.join(run.linkId, attempt);
+    const body = encodeFields(form, group, number !== undefined);
+    peer.onOpen?.(
+      acceptingChannel(run.answer.link.secret, attempt, 0, 0, "decline", undefined, body),
+      { ...openInfo(), checkNumber: Promise.resolve(number ?? "") },
+    );
+    return peer;
+  };
+  /** Waits until stderr ends with `label`'s prompt. */
+  const prompted = (label = "Code") => until(() => run.err.text.endsWith(fieldPrompt(label)));
+  /** Types `text`, then lets the prompt's quiet period pass. */
+  const type = async (text: string) => {
+    keys.type(text);
+    await tick();
+    t.mock.timers.tick(QUIET_MS);
+    await tick();
+  };
+  /** The terminal is given back and no listener is left. */
+  const restored = () => keys.untouched() && s.emitter.eventNames().length === 0;
+  const hosted = () => run.f.sent.flatMap((m) => (m.t === "host" ? [m.links] : [])).at(-1);
+  return { ...run, keys, signals: s, open, prompted, type, restored, hosted };
+}
+
+async function until(reached: () => boolean) {
+  const deadline = performance.now() + 5000;
+  while (!reached()) {
+    assert.ok(performance.now() < deadline, "never reached");
+    await tick();
+  }
+}
+
+/** What the prompt writes as it gives the terminal back. */
+const PASTE_OFF = "\x1b[?2004l";
+const ATTEMPT_2 = `${"B".repeat(21)}A`;
+
+test("fidant submit --secret asks for each text under its label, in order, and shows nothing typed", async (t) => {
+  const run = await typing(t, {
+    fields: [
+      { kind: "text", label: "Code" },
+      { kind: "file", label: "Contract" },
+      { kind: "text", label: "PIN" },
+    ],
+  });
+  assert.ok(run.keys.untouched(), "no prompt before the form");
+  await run.open();
+  await run.prompted("Code");
+  assert.ok(!run.err.text.includes(fieldPrompt("PIN")));
+  await run.type(`${SECRET}\r`);
+  await run.prompted("PIN");
+  await run.type("314159\r");
+  assert.equal(await run.code, EXIT.declined);
+  assertNoSecret(run.err.text);
+  assert.ok(!run.err.text.includes("314159"));
+  assert.match(run.err.text, /The recipient declined the transfer\.\n$/);
+  assert.ok(run.restored());
+  assert.deepEqual(run.out, []);
+});
+
+test("a drop while a text is typed keeps the prompt and what was typed, its lines above the prompt", async (t) => {
+  const run = await typing(t);
+  const first = await run.open();
+  await run.prompted();
+  run.keys.type("hunt");
+  first.onClose?.("channel-closed");
+  const redrawn = (line: string) => `${ERASE_LINE}${line}\n${fieldPrompt("Code")}`;
+  assert.ok(
+    run.err.text.endsWith(redrawn("The recipient: the connection closed (channel-closed).")),
+  );
+  await run.open(ATTEMPT_2, undefined, "482 913");
+  await until(() => run.err.text.includes("482 913"));
+  assert.ok(run.err.text.endsWith(redrawn("Safety number: 482 913")));
+  const shown = run.err.text.split(fieldPrompt("Code")).length;
+  await run.type("er2\r");
+  assert.equal(await run.code, EXIT.declined);
+  assert.equal(run.err.text.split(fieldPrompt("Code")).length, shown, "asked once");
+  assertNoSecret(run.err.text);
+  assert.ok(run.restored());
+});
+
+test("a status line between Enter and the prompt's end draws no prompt again", async (t) => {
+  const run = await typing(t);
+  const peer = await run.open();
+  await run.prompted();
+  run.keys.type("hunter2\r");
+  peer.onClose?.("channel-closed");
+  assert.ok(run.err.text.endsWith("the connection closed (channel-closed).\n"));
+  await run.type("");
+  run.signals.emitter.emit("SIGTERM", "SIGTERM");
+  assert.equal(await run.code, 143);
+});
+
+test("another form while a text is typed closes the prompt, sends nothing and exits 21", async (t) => {
+  const run = await typing(t);
+  const first = await run.open();
+  await run.prompted();
+  run.keys.type("hunt");
+  first.onClose?.("channel-closed");
+  await run.open(ATTEMPT_2, [{ kind: "text", label: "Other" }]);
+  await until(() => run.err.text.includes(FORM_CHANGED));
+  await until(() => run.f.closes() === 1);
+  await run.type("er2\r");
+  assert.equal(await run.code, EXIT.failed);
+  assert.ok(run.restored(), "the terminal is given back before the run ends");
+  assert.ok(run.err.text.endsWith(`\r\n${PASTE_OFF}Nothing was sent.\n`));
+  assert.ok(!run.err.text.includes("Other"));
+});
+
+test("another form once a group's link is hosted again sends nothing and exits 21", async (t) => {
+  const run = await typing(t, { group: true });
+  await run.open();
+  await run.prompted();
+  await run.type("hunter2\r");
+  await run.open(ATTEMPT_2, [{ kind: "text", label: "Other" }]);
+  assert.equal(await run.code, EXIT.failed);
+  assert.ok(run.err.text.endsWith(`${FORM_CHANGED}\nNothing was sent.\n`));
+  assert.ok(run.restored());
+});
+
+for (const group of [false, true]) {
+  test(`--wait stops while a text is typed, then gets a full window${group ? ", on a group's link hosted again too" : ""}`, async (t) => {
+    const run = await typing(t, { group });
+    t.mock.timers.tick(WAIT_MS - 1);
+    const peer = await run.open();
+    await run.prompted();
+    if (group) {
+      assert.deepEqual(run.hosted(), []);
+    } else {
+      // Waiting for the page again, which --wait would time.
+      peer.onClose?.("channel-closed");
+    }
+    t.mock.timers.tick(WAIT_MS * 3);
+    await run.type("hunter2\r");
+    assert.deepEqual(run.hosted(), [run.linkId]);
+    t.mock.timers.tick(WAIT_MS - 1);
+    await tick();
+    assert.equal(run.f.closes(), 0, "still waiting");
+    t.mock.timers.tick(1);
+    assert.equal(await run.code, EXIT.timeout);
+    assert.ok(run.restored());
+  });
+}
+
+for (const [how, exit] of [
+  ["\x03", 130],
+  ["\x04", EXIT.error],
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+  ["SIGHUP", 129],
+] as const) {
+  test(`${JSON.stringify(how)} at a prompt gives the terminal back, closes the socket and exits ${exit}`, async (t) => {
+    const run = await typing(t, { group: true });
+    await run.open();
+    await run.prompted();
+    if (how.startsWith("SIG")) {
+      run.keys.type("hunt");
+      run.signals.emitter.emit(how, how);
+      await run.type("er2\r");
+    } else {
+      await run.type(how);
+    }
+    assert.equal(await run.code, exit);
+    assert.ok(run.restored());
+    assert.equal(run.f.closes(), 1);
+    assert.deepEqual(run.hosted(), [], "a group's link is not hosted again");
+    assert.ok(run.err.text.endsWith(`${fieldPrompt("Code")}\r\n${PASTE_OFF}`), "no outcome line");
+  });
+}
+
+test("a signal between Enter and the prompt's end sends nothing and exits with its code", async (t) => {
+  const run = await typing(t, { group: true });
+  await run.open();
+  await run.prompted();
+  run.keys.type("hunter2\r");
+  run.signals.emitter.emit("SIGTERM", "SIGTERM");
+  await run.type("");
+  assert.equal(await run.code, 143);
+  assert.ok(run.restored());
+  assert.deepEqual(run.hosted(), []);
+});
+
+test("a terminal that won't go into raw mode at a prompt ends the run with exit 1", async (t) => {
+  const run = await typing(t, { rawFails: true });
+  await run.open();
+  assert.equal(await run.code, EXIT.error);
+  assert.ok(run.err.text.endsWith("The terminal can't be read, so nothing was sent.\n"));
+  assert.ok(!run.err.text.includes(fieldPrompt("Code")));
+  assert.ok(run.restored());
+});

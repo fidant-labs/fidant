@@ -1569,3 +1569,103 @@ test("an answer to a request goes in the form's order, whatever the order of the
   ]);
   assert.equal(new TextDecoder().decode(item), "a,b\nhunter2hello");
 });
+
+/** A sender of file.txt that asks for its texts, hosting a request's link, with what it asked for. */
+async function startAsking() {
+  const f = fakes();
+  const asked: { label: string; signal: AbortSignal; give(text: string): void }[] = [];
+  const logs: string[] = [];
+  const sender = await createSender({
+    ...f.seams,
+    paths: [join(dir, "file.txt")],
+    askText: (label, signal) =>
+      new Promise((give) => {
+        asked.push({ label, signal, give });
+      }),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    log: (line) => logs.push(line),
+  });
+  harness = { ...f, sender, logs };
+  f.open();
+  const request = parseRequestLink((await createRequest("https://fidant.test")).url);
+  assert.ok(request);
+  const target = await joinRequest(request);
+  const linkId = sender.add("", target);
+  assert.ok(linkId);
+  /** Opens an attempt whose page sends `fields`, and returns the frames the sender sends it. */
+  const open = async (fields: Field[], group = false) => {
+    const peer = await f.join(linkId, ATTEMPT);
+    const { channel, frames } = keeping(target.link.secret, encodeFields(fields, group));
+    peer.onOpen?.(channel, openInfo("direct", 65536));
+    return { peer, frames };
+  };
+  /** The links of each `host` sent so far. */
+  const hosts = () => f.sent.flatMap((m) => (m.t === "host" ? [m.links] : []));
+  return { f, sender, asked, linkId, secret: target.link.secret, open, hosts };
+}
+
+async function until(reached: () => boolean) {
+  const deadline = performance.now() + 5000;
+  while (!reached()) {
+    assert.ok(performance.now() < deadline, "never reached");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+test("typed texts are asked for one at a time in the form's order, and sent in it after the last", async () => {
+  const run = await startAsking();
+  const { frames } = await run.open(formOf("text", "file", "text"));
+  await until(() => run.asked.length > 0);
+  await wait(10);
+  assert.deepEqual(
+    run.asked.map((a) => a.label),
+    ["Label 0"],
+  );
+  run.asked[0]?.give("one");
+  await until(() => run.asked.length > 1);
+  assert.equal(run.asked[1]?.label, "Label 2");
+  assert.equal(frames.length, 1, "only INIT before the last answer");
+  assert.deepEqual(run.hosts().at(-1), [run.linkId], "a one-person link stays hosted");
+  run.asked[1]?.give("three");
+  const { bytes } = await sentThrough(run.secret, frames);
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [
+    [TEXT_NAME, TEXT_TYPE, 3],
+    ["file.txt", "text/plain", 5],
+    [TEXT_NAME, TEXT_TYPE, 5],
+  ]);
+  assert.equal(new TextDecoder().decode(item), "onehellothree");
+});
+
+test("a group's link is let go while a text is typed, then hosted again and sent without asking twice", async () => {
+  const run = await startAsking();
+  const fields = formOf("text", "file");
+  const before = run.hosts().length;
+  const first = await run.open(fields, true);
+  await until(() => run.asked.length > 0);
+  assert.deepEqual(run.hosts().slice(before), [[]], "let go once the form came");
+  assert.equal(first.peer.closed, true);
+  run.asked[0]?.give("typed");
+  await until(() => run.hosts().length > before + 1);
+  assert.deepEqual(run.hosts().slice(before), [[], [run.linkId]]);
+  const { frames } = await run.open(fields, true);
+  const { bytes } = await sentThrough(run.secret, frames);
+  assert.equal(new TextDecoder().decode(onlyItem(bytes).item), "typedhello");
+  assert.equal(run.asked.length, 1);
+  assert.equal(first.frames.length, 1, "the first connection got only INIT");
+  assert.deepEqual(run.hosts().slice(before), [[], [run.linkId]], "not let go again");
+});
+
+test("a text that comes once the sender closes hosts nothing and asks for nothing more", async () => {
+  const run = await startAsking();
+  await run.open(formOf("text", "file", "text"), true);
+  await until(() => run.asked.length > 0);
+  const before = run.hosts().length;
+  void run.sender.close();
+  assert.equal(run.asked[0]?.signal.aborted, true);
+  run.asked[0]?.give("typed");
+  await wait(10);
+  assert.equal(run.asked.length, 1);
+  assert.equal(run.hosts().length, before);
+});
