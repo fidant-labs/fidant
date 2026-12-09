@@ -3,8 +3,11 @@ import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
+import { ERASE_LINE } from "./name-line.ts";
 import {
+  eraseDrawn,
   fieldPrompt,
+  MAX_ECHOED,
   MAX_SECRET_BYTES,
   PROMPT,
   promptSecret,
@@ -572,4 +575,104 @@ test("with discardEarly, an abort while input is discarded ends the prompt with 
   assert.deepEqual(await result, { cancelled: "aborted" });
   assert.ok(fake.restored());
   assert.ok(!fake.writes.join("").includes(PROMPT));
+});
+
+test("a secret of digits, spaces and commas is never echoed, with or without a check of the caller's", async () => {
+  for (const options of [{}, { check: () => undefined }]) {
+    const fake = fakeIo();
+    const result = promptSecret({ ...fake.io, ...options });
+    fake.type("1", "2, 3", "\x7f", "\x1b[200~4 5\x1b[201~", "\r");
+    fake.quiet();
+    assert.deepEqual(await result, { text: "12, 4 5" });
+    assert.deepEqual(fake.writes, [`\x1b[?2004h${PROMPT}`, "\r\n", "\x1b[?2004l"]);
+  }
+});
+
+/** An echoing prompt on a terminal `columns` wide, and what it told its caller is typed. */
+function echoing(check: (text: string) => string | undefined = () => undefined, columns = 80) {
+  const fake = fakeIo();
+  const typed: string[] = [];
+  const result = promptSecret({
+    ...fake.io,
+    stderr: { ...fake.io.stderr, columns },
+    prompt: "Number: ",
+    check,
+    echo: (text) => typed.push(text),
+  });
+  return { ...fake, typed, result };
+}
+
+test("with echo, only digits, spaces and commas are taken and shown, a pasted line break as a space", async () => {
+  const run = echoing();
+  run.type("1", "a", "é", "\t", "\x1b[1;5C", "\x1b[200~, x2\r\n\x1b[2J٣-\x1b[201~", "\r");
+  run.quiet();
+  assert.deepEqual(await run.result, { text: "1, 2 2" });
+  assert.deepEqual(run.writes, ["\x1b[?2004hNumber: ", "1", ", 2 2", "\r\n", "\x1b[?2004l"]);
+  assert.deepEqual(run.typed, ["1", "1, 2 2"]);
+});
+
+test("with echo, Backspace erases the last character shown and does nothing on an empty input", async () => {
+  const run = echoing();
+  run.type("\x7f", "\b");
+  assert.equal(run.writes.length, 1, "nothing to erase");
+  run.type("12", "\x7f", "\x7f", "\x7f", "3\r");
+  run.quiet();
+  assert.deepEqual(await run.result, { text: "3" });
+  assert.deepEqual(run.writes.slice(1, -2), [
+    "1",
+    "2",
+    `${ERASE_LINE}Number: 1`,
+    `${ERASE_LINE}Number: `,
+    "3",
+  ]);
+  assert.deepEqual(run.typed, ["1", "12", "1", "", "3"]);
+});
+
+test("with echo, Backspace erases every row the entry fills", async () => {
+  const run = echoing(undefined, 10);
+  run.type("\x1b[200~123\x1b[201~", "\x7f", "\x03");
+  run.quiet();
+  assert.deepEqual(await run.result, { cancelled: "ctrl-c" });
+  assert.equal(run.writes[2], "\x1b[1A\r\x1b[JNumber: 12");
+});
+
+test("erasing goes up a row only once the row is more than full", () => {
+  assert.equal(eraseDrawn("", 10), ERASE_LINE);
+  assert.equal(eraseDrawn("x".repeat(10), 10), ERASE_LINE);
+  assert.equal(eraseDrawn("x".repeat(11), 10), "\x1b[1A\r\x1b[J");
+  assert.equal(eraseDrawn("x".repeat(21), 10), "\x1b[2A\r\x1b[J");
+  // A terminal that doesn't tell its width.
+  assert.equal(eraseDrawn("x".repeat(99), 0), ERASE_LINE);
+  assert.equal(eraseDrawn("x".repeat(99)), ERASE_LINE);
+});
+
+test("a check's refusal is explained and only the prompt drawn again, with an empty input", async () => {
+  const run = echoing((text) => (text === "2" ? undefined : "Pick 2."));
+  run.type("7\r", "\r", "2\r");
+  run.quiet();
+  assert.deepEqual(await run.result, { text: "2" });
+  assert.deepEqual(run.writes.slice(1, -1), [
+    "7",
+    "\r\nPick 2.\r\nNumber: ",
+    "\r\nPick 2.\r\nNumber: ",
+    "2",
+    "\r\n",
+  ]);
+  assert.deepEqual(run.typed, ["7", "", "", "2"], "and nothing once the prompt has ended");
+});
+
+test("with echo, an entry stops at MAX_ECHOED characters, typed or pasted", async () => {
+  const run = echoing();
+  run.type(`\x1b[200~${"1".repeat(MAX_ECHOED - 1)}\x1b[201~`, "23", "\x1b[200~45\x1b[201~", "\r");
+  run.quiet();
+  const text = `${"1".repeat(MAX_ECHOED - 1)}2`;
+  assert.deepEqual(await run.result, { text });
+  assert.equal(run.writes.slice(1, -2).join(""), text);
+});
+
+test("with echo, a crash says that an answer was read, not a secret", () => {
+  const run = echoing();
+  run.events.emit("uncaughtException", new Error("boom"));
+  assert.deepEqual(run.exits, [1]);
+  assert.equal(run.writes.at(-1), "\nSomething went wrong while reading the answer.\n");
 });

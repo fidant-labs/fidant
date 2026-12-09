@@ -1,9 +1,12 @@
 // Reads the secret text that `fidant --secret` sends (FID-536): from a pipe, read to its end,
 // or from a hidden prompt on the terminal. Never from an argument, which would land in the
 // shell's history and the process list. Nothing written here ever holds a character of the
-// secret: the prompt echoes nothing, and a refusal names at most the secret's length.
+// secret: the prompt echoes nothing, and a refusal names at most the secret's length. The same
+// prompt takes the numbers that answer a choice field (pick.ts, 0130): only with `echo` does it
+// show what is typed, and then it takes nothing but digits, spaces and commas.
 
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
+import { ERASE_LINE } from "./name-line.ts";
 import { printable } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
 
@@ -96,7 +99,11 @@ export function secretFromBytes(bytes: Uint8Array): { text: string } | { problem
 /** The terminal and the process the prompt uses; tests pass their own. */
 export type SecretPromptIo = {
   stdin: Pick<NodeJS.ReadStream, "on" | "off" | "setRawMode" | "resume" | "pause">;
-  stderr: { write(text: string): unknown };
+  stderr: {
+    write(text: string): unknown;
+    /** The terminal's width, read only with `echo`: what is typed may go on over several rows. */
+    readonly columns?: number;
+  };
   /** Where the signal and crash handlers go. */
   events: Pick<NodeJS.Process, "on" | "once" | "off">;
   exit(code: number): void;
@@ -119,7 +126,29 @@ export type SecretPromptIo = {
    * Ctrl-C and an abort still end it.
    */
   discardEarly: boolean;
+  /** Why what was typed is refused, or undefined when it is taken. secretProblem by default. */
+  check(text: string): string | undefined;
+  /**
+   * Shows what is typed, and takes only digits, spaces and commas, at most MAX_ECHOED of them.
+   * Never for a secret: without it nothing typed is shown. Called with all that is typed so far
+   * after each change, so that a caller who writes a line above the open prompt can draw both
+   * again (eraseDrawn).
+   */
+  echo(typed: string): void;
 };
+
+/** The most characters taken with `echo`. All 50 options' numbers (MAX_OPTIONS) take 140. */
+export const MAX_ECHOED = 200;
+
+/**
+ * Erases `drawn`, a prompt and what is typed after it, from its first row on, with the cursor at
+ * its end. Counts a column per character, so the rows are right only for such text.
+ */
+export function eraseDrawn(drawn: string, columns?: number): string {
+  // A full row leaves the cursor on it until the next character.
+  const rows = columns ? Math.ceil(drawn.length / columns) - 1 : 0;
+  return rows > 0 ? `\x1b[${rows}A\r\x1b[J` : ERASE_LINE;
+}
 
 export type PromptResult = { text: string } | { cancelled: "ctrl-c" | "eof" | "aborted" };
 
@@ -146,8 +175,8 @@ const cutOff = (text: string, marker: string) =>
 const control = (char: string) => char !== "\t" && /\p{Cc}/u.test(char);
 
 /**
- * Asks for the secret on the terminal, with echo off and nothing drawn while typing. Enter
- * ends the input, except inside a bracketed paste, whose line breaks are kept as "\n";
+ * Asks for the secret on the terminal, with nothing drawn while typing, unless `echo` is given.
+ * Enter ends the input, except inside a bracketed paste, whose line breaks are kept as "\n";
  * Backspace removes the last character; Ctrl-C cancels, and so does Ctrl-D on an empty
  * input, and an abort of `signal`. Escape sequences and other control characters are dropped.
  * A refused secret is asked for again. The terminal is given back as it was however the
@@ -166,6 +195,8 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     prompt = PROMPT,
     signal: abort,
     discardEarly = false,
+    check = secretProblem,
+    echo,
   } = io;
   let text = "";
   let pasting = false;
@@ -179,11 +210,29 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     settle = resolve;
   });
 
+  const add = (chars: string) => {
+    if (!echo) {
+      text += chars;
+      return;
+    }
+    // A pasted line break separates two numbers: dropped, "1" and "3" would be a 13.
+    const taken = chars
+      .replace(/\n/g, " ")
+      .replace(/[^0-9 ,]/g, "")
+      .slice(0, MAX_ECHOED - text.length);
+    if (taken !== "") {
+      text += taken;
+      stderr.write(taken);
+      echo(text);
+    }
+  };
+
   const submit = () => {
-    const problem = secretProblem(text);
+    const problem = check(text);
     text = "";
     if (problem) {
       stderr.write(`\r\n${problem}\r\n${prompt}`);
+      echo?.(text);
       return false;
     }
     stderr.write("\r\n");
@@ -222,7 +271,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
           pasting = false;
           rest = rest.slice(end + PASTE_END.length);
         }
-        text += pasted.replace(/\r\n?/g, "\n");
+        add(pasted.replace(/\r\n?/g, "\n"));
         continue;
       }
       if (rest.startsWith(PASTE_START)) {
@@ -236,9 +285,15 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
         }
         rest = "";
       } else if (rest.startsWith("\x7f") || rest.startsWith("\b")) {
+        const before = text;
         const chars = Array.from(text);
         chars.pop();
         text = chars.join("");
+        if (echo && before !== "") {
+          // Drawn again whole: a "\b" doesn't go back to the row above.
+          stderr.write(`${eraseDrawn(prompt + before, stderr.columns)}${prompt}${text}`);
+          echo(text);
+        }
         rest = rest.slice(1);
       } else if (rest.startsWith("\x03")) {
         return { cancelled: "ctrl-c" };
@@ -272,7 +327,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
       } else {
         const char = String.fromCodePoint(rest.codePointAt(0) as number);
         if (!control(char)) {
-          text += char;
+          add(char);
         }
         rest = rest.slice(char.length);
       }
@@ -358,7 +413,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     } finally {
       if (crashed) {
         // Not the error's message, which nothing here can promise holds none of the secret.
-        stderr.write("\nSomething went wrong while reading the secret.\n");
+        stderr.write(`\nSomething went wrong while reading the ${echo ? "answer" : "secret"}.\n`);
       }
       exit(code);
     }
