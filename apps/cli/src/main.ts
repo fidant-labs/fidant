@@ -11,8 +11,11 @@
 //   secret holds stdin, so it never gets the menu, and needs --print-links. Given with files, it
 //   goes after them in the same transfer, and no error names a file, in case one is the secret.
 // fidant browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
-// fidant submit <request link> <file> (or --secret): sends to the page that made the request
-//   link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to stderr.
+// fidant submit <request link> <file>... (or --secret, or both): sends to the page that made the
+//   request link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to
+//   stderr. The files fill the request's file fields in order, and --secret its text fields: a
+//   pipe fills one, and on a terminal each is typed at a hidden prompt under its label once the
+//   request's form has come (send-command.ts, 0129).
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
 //   and saves it in the folder (request-command.ts, 0106). With --group it collects files from
 //   many senders on the one link (0128).
@@ -88,8 +91,8 @@ const synopses: Record<Command | "fidant", string> = {
        fidant [options] <file>...       (short for fidant send)`,
   send: `Usage: fidant send [options] <file>...
        fidant send [options] [<file>...] --secret`,
-  submit: `Usage: fidant submit [options] <request link> <file>
-       fidant submit [options] <request link> --secret`,
+  submit: `Usage: fidant submit [options] <request link> <file>...
+       fidant submit [options] <request link> [<file>...] --secret`,
   request: "Usage: fidant request [options] [<folder>]",
   browser: "Usage: fidant browser [options] <file>",
 };
@@ -112,7 +115,7 @@ Usage: fidant <command> [options]
 
 Commands:
   send <file>...          Send files, with --secret a secret text, or both
-  submit <link> <file>    Send to the page that made this request link
+  submit <link> <file>... Send to the page that made this request link
   request [<folder>]      Make a request link and save the file sent to it
   browser <file>          Open Fidant's send page with the file chosen
 
@@ -158,18 +161,19 @@ ${HELP_HELP}
 ${documentation}`,
   submit: `${synopses.submit}
 
-Sends the file, or a secret text, to the page that made the request link
-(https://fidant.se/s/...), with no menu and no link printed. Prints the
-key fingerprint on stderr, for the requester to paste into their page,
-and on a terminal what the request asks for. It fills a request for one
-file, given <file>, or one text, given --secret; open any other in a
-browser.
+Sends files, secret texts, or both, to the page that made the request
+link (https://fidant.se/s/...), with no menu and no link printed. Prints
+the key fingerprint on stderr, for the requester to paste into their
+page, and on a terminal what the request asks for. The files fill the
+request's file fields in order, and --secret its text fields. Open a
+request with a list to pick from in a browser.
 
 Options:
   --from <name>        Your name, shown to the requester (not verified)
   --relay              Allow our relay whenever a direct connection fails
-  --secret             Send a secret text, piped in or typed at a hidden
-                       prompt, never from an argument
+  --secret             Fill the request's text fields: each typed at a
+                       hidden prompt on a terminal, or one text piped in,
+                       never from an argument
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The requester's page must use the same server
@@ -368,11 +372,6 @@ if (values.group) {
 }
 const sending = !browser;
 const secret = values.secret ?? false;
-// fidant submit fills one field: a file or the secret, so a positional beside --secret there can
-// only be a secret given as an argument.
-if (secret && requestLink !== undefined && positionals.length > 0) {
-  usageError(SECRET_ARGUMENT);
-}
 if (secret && browser) {
   usageError("--secret can't be used with fidant browser: type the secret on the send page.");
 }
@@ -385,7 +384,7 @@ if (command === undefined && !secret && positionals.length === 0) {
 if (!secret && positionals.length === 0) {
   usageError(`name the file to send.\n\n${shortUsage(command)}`);
 }
-if (!secret && positionals.length > 1 && (browser || requestLink !== undefined)) {
+if (browser && positionals.length > 1) {
   usageError(`name one file.\n\n${shortUsage(command)}`);
 }
 // Counts only, so it names no file, in case one is the secret.
@@ -404,6 +403,13 @@ if (requestLink !== undefined) {
   if (conflicts.length > 0) {
     usageError(
       `${conflicts.join(", ")} can't be used with fidant submit: it sends only to the page that made the request.`,
+    );
+  }
+  // The prompts and their labels go to stderr: elsewhere the person would type blind, and a log
+  // would keep the labels (0129 point 5).
+  if (secret && process.stdin.isTTY && !process.stderr.isTTY) {
+    usageError(
+      "fidant submit --secret shows what the request asks for on stderr before you type: leave stderr on the terminal, or pipe the secret in.",
     );
   }
 }
@@ -696,7 +702,8 @@ if (sending) {
     usageError(problem);
   }
   // A piped secret is read and checked before the floor, a typed one after it, so nobody types
-  // a secret only to be told to upgrade.
+  // a secret only to be told to upgrade. fidant submit asks for typed texts later still, once the
+  // request's form has come (runSend's `typed`, 0129).
   const piped = secret && !process.stdin.isTTY ? await readSecret() : undefined;
   const floor = await readFloor(origin);
   if (floor.unreachable) {
@@ -706,7 +713,8 @@ if (sending) {
   if (floor.notice && !menuOpen) {
     console.error(floor.notice);
   }
-  const text = secret ? (piped ?? (await readSecret())) : undefined;
+  const typed = secret && request && process.stdin.isTTY ? process.stdin : undefined;
+  const text = secret && !typed ? (piped ?? (await readSecret())) : undefined;
   // Links stay on the origin; only the socket goes where its pages connect.
   const { findSignaling } = await import("./signaling.ts");
   const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
@@ -764,6 +772,7 @@ if (sending) {
       names,
       ...(target && { target }),
       ...(keys && { keys }),
+      ...(typed && { typed }),
       ...(sender && { sender }),
     }),
   );

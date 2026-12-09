@@ -54,11 +54,13 @@ test("fidant submit refuses a link that isn't a request link for --origin, befor
   }
 });
 
-test("fidant submit takes a file or a piped secret, opens no menu, and goes on to the floor check", async () => {
+test("fidant submit takes files, a piped secret or both, opens no menu, and goes on to the floor check", async () => {
   const { url } = await createRequest("https://127.0.0.1:9");
   for (const [args, stdin] of [
     [["submit", url, "-y", ...UNREACHABLE, main], undefined],
+    [["submit", url, main, main, ...UNREACHABLE], undefined],
     [["submit", url, "--secret", ...UNREACHABLE], "hunter2\n"],
+    [["submit", url, main, "--secret", main, ...UNREACHABLE], "hunter2\n"],
   ] as const) {
     const result = await run([...args], stdin);
     assert.equal(result.code, 1, args.join(" "));
@@ -71,7 +73,11 @@ test("fidant submit takes a file or a piped secret, opens no menu, and goes on t
 
 test("fidant submit --help documents its link and its 2-minute wait", async () => {
   const result = await run(["submit", "--help"]);
-  assert.match(result.stdout, /Usage: fidant submit \[options\] <request link> <file>/);
+  assert.match(result.stdout, /Usage: fidant submit \[options\] <request link> <file>\.\.\.\n/);
+  assert.match(
+    result.stdout,
+    /\n {7}fidant submit \[options\] <request link> \[<file>\.\.\.\] --secret\n/,
+  );
   assert.match(result.stdout, /\(default\n\s+2;/);
 });
 
