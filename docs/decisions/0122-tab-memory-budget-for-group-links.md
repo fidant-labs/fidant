@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-09
 - Linear: FID-796
+- Features: request
 
 This record amends 0112 (`0112-several-request-links.md`), 0116 (`0116-group-links-collect-files.md`) and 0118 (`0118-concurrent-group-senders.md`): read the points of them that "Replacements" below lists with those replacements, from FID-796's merge. Every replacement is about group links only, so a one-person link keeps every rule it has. It changes nothing in what counts as a leak.
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-24
 - Linear: FID-77
+- Features: relay
 
 ## Context
 

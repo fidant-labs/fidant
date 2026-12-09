@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-778
+- Features: request
 
 This record amends 0084 (`0084-request-page.md`), 0107 (`0107-request-forms.md`), 0108 (`0108-group-requests.md`), 0112 (`0112-several-request-links.md`), 0114 (`0114-every-transfer-a-bundle.md`) and 0115 (`0115-request-choice-fields.md`): read the points of them that "Replacements" below lists with those replacements, from FID-778's merge. Every replacement is about group links only, so a one-person link keeps every rule it has. It changes nothing in what counts as a leak (see point 8).
 

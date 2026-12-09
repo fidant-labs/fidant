@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Linear: FID-381
+- Features: pages
 
 This record supersedes 0028.
 

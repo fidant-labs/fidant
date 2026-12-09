@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Linear: FID-612
+- Features: cli
 
 This record lets the `fidant` command send to several `--to` recipients without the menu, and decides when such a run ends and with which exit code. It amends these passages, which hold only for one recipient or refuse `--to` without the menu. Read them with the replacements under "What it amends" below:
 

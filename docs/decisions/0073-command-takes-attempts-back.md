@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Linear: FID-659
+- Features: recovery, cli
 
 This record amends 0041 (`0041-send-from-the-command-line.md`) in one place: in its Consequences, the list of gaps the command has no longer holds "no resume tokens (FID-534)". It changes nothing in what counts as a leak (0001 and the records that amend it) and nothing in the security model: FID-534's pull request (#358) built the takeover and updated `docs/how-fidant-works.md` and the `cli` text, and this record only brings 0041's list in line with that code.
 

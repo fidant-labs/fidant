@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Linear: FID-530
+- Features: cli-release
 
 This record amends 0068 (`0068-command-releases-in-the-tap.md`), which stays Accepted. Read it with the replacements at the end of this record.
 

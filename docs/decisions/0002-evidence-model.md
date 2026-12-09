@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-23
 - Linear: FID-6
+- Features: verified
 
 ## Context
 

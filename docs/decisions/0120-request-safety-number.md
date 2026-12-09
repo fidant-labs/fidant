@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-780
+- Features: request
 
 This record amends 0017 (`0017-check-number.md`), 0084 (`0084-request-page.md`), 0107 (`0107-request-forms.md`), 0112 (`0112-several-request-links.md`) and 0115 (`0115-request-choice-fields.md`): read the points of theirs that "Replacements" below lists with those replacements, from FID-780's merge. It changes nothing in what counts as a leak (see "Consequences").
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Linear: FID-719
+- Features: relay
 
 This record amends 0097 (`0097-recipient-relay-on-a-granted-join.md`), which is not superseded. Read the parts of it listed under "What it amends" with the replacements given there. It changes nothing in what counts as a leak (0001 and the records that amend it): no message, field or log line is new, and keys and file data go where they went before.
 

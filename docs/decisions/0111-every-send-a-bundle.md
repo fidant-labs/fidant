@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-773
+- Features: send, cli, handoff, cli-release
 
 This record amends 0110 (`0110-one-send-page.md`) and 0109 (`0109-request-bundles.md`): read the points of them that "Replacements" below lists with those replacements, from FID-773's merge. It changes nothing in what counts as a leak (see point 8).
 

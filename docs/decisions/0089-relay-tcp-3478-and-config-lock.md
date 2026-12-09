@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-348
+- Features: relay
 
 This record amends 0007 (`0007-turn-relay.md`), 0013 (`0013-relay-service.md`), 0015 (`0015-relay-switch.md`) and 0044 (`0044-delete-the-app-box.md`). Read them with the replacements under Decision.
 

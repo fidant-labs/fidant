@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-576
+- Features: hosting
 
 This record amends 0045 (`0045-pages-bucket-in-eu-north-1.md`). Read the first bullet of 0045's "Consequences" and the last check of its runbook's step 4 with the replacements under "Replacements to 0045" below. Read 0045 with this one.
 

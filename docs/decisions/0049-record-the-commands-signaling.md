@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-566
+- Features: cli, leaks
 
 This record amends 0041 (`0041-send-from-the-command-line.md`), 0001 (`0001-e2e-tests-and-leak-model.md`) and 0046 (`0046-command-signaling-name-and-type.md`). Read 0041's "The leak checks" with the replacements under "Replacements to 0041" below, the row "Signaling frames" in 0001's "Observation points" with the replacement under "Replacements to 0001", and the last sentence of 0046's "Checks" bullet with the replacement under "Replacement to 0046". Read 0001 with the records that amend it: 0002, 0003, 0004, 0012, 0027, 0030, 0032, 0037, 0040, 0041, 0043 and this one. Read 0041 with this one.
 
