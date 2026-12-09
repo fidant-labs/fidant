@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Linear: FID-537
+- Features: cli, hosting
 
 This record amends 0041 (`0041-send-from-the-command-line.md`) and 0023 (`0023-hosting-off-the-box.md`). Read these parts with the replacements under Decision below:
 

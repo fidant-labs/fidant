@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Linear: FID-124
+- Features: signaling, relay, verified, cli
 
 This record merges as Proposed with FID-401's pull request, which starts receiving request mail, and amends 0001, 0004 and 0041 from that merge: read 0001 and 0041 with the replacements under "Text written in a request mail", and 0004 with the one under "The request bucket". It amends 0006 and 0007 from FID-394's merge and 0013 from FID-398's: read each with its replacement under "Replacements to 0006, 0007 and 0013", from the merge of the pull request named in the row. FID-396 adds a row for 0023 under that heading on top of these, quoting the exact sentences. FID-399 adds its own rows for classes C, K and M on top of the rows under "Text written in a request mail", naming everything its Lambda reads and keeps from the mail, and a row on top of the 0004 row for the lift Lambda's reading and the lift markers, each stacked as 0032 stacks its amendments.
 

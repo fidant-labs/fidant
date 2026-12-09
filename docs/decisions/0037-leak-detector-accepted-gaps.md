@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Linear: FID-275
+- Features: leaks
 
 This record amends 0001 (`0001-e2e-tests-and-leak-model.md`) and 0027 (`0027-nightly-large-files-and-egress-block.md`). Read them with the replacements under Decision.
 

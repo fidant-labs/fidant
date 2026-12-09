@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-26
 - Linear: FID-338
+- Features: send, signaling, recovery, relay
 
 This record amends 0008, 0009, 0015, 0017 (`0017-check-number.md`), 0019, 0024, 0031 and 0033. Read them with the replacements under Decision. The replacements hold once this record's status reads Accepted. Until then, Context describes the code on `main`, and Decision describes what FID-338 builds.
 

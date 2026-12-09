@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-28
 - Linear: FID-120
+- Features: send
 
 This record amends 0024 (`0024-safety-number-buttons.md`). Read it with the replacement under Decision.
 

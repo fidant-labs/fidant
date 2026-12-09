@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-789
+- Features: request, signaling
 
 This record amends 0033 (`0033-signal-socket-takeover.md`), 0074 (`0074-held-join-for-request-pages.md`), 0108 (`0108-group-requests.md`), 0112 (`0112-several-request-links.md`) and 0116 (`0116-group-links-collect-files.md`): read the points of them that "Replacements" below lists with those replacements, from FID-789's merge. Every replacement is about a link whose parked `join` says it is a group's, so one-person requests and send links keep every rule they have. It changes nothing in what counts as a leak (see point 9).
 

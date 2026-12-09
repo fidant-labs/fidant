@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-777
+- Features: send, request
 
 This record amends 0063 (`0063-send-from-ci.md`), 0105 (`0105-request-and-submit.md`), 0107 (`0107-request-forms.md`) and 0111 (`0111-every-send-a-bundle.md`): read the points of theirs that "Replacements" below lists with those replacements, from FID-777's merge. It changes nothing in what counts as a leak (see "Consequences").
 

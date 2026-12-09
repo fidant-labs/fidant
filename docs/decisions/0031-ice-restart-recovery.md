@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Linear: FID-91
+- Features: signaling, recovery, relay, email
 
 This record amends 0006, 0012, 0015 and 0019. Read them with the replacements under Decision.
 

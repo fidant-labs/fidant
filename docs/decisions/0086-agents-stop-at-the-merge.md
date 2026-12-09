@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-682
+- Features: hosting, agents
 
 This record amends 0026 (`0026-auto-promote.md`), which stays Accepted. Read it with the replacement under "Replacements to 0026" below. It changes nothing in what counts as a leak (0001 and the records that amend it).
 

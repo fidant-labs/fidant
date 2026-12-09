@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-07
 - Linear: FID-748
+- Features: request
 
 This record merged as Proposed, since nothing it decided was built yet. FID-770 builds it and sets it to Accepted, and from that merge it amends 0084 (`0084-request-page.md`) and 0107 (`0107-request-forms.md`): read the points that "Replacements" below lists with those replacements. Every replacement but the one to 0107 point 8, which adds the choice between the two kinds to every request, applies to group requests only, so a one-to-one request keeps every rule it has. It changes nothing in what counts as a leak (see "Consequences").
 

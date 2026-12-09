@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-701
+- Features: handoff
 
 This record amends 0085 (`0085-handoff-reads-the-file-in-ranges.md`), which stays Accepted, in its Decision point 11. Read it with the replacement under "What it amends" below. It changes nothing in what counts as a leak (0001 and the records that amend it): it sends nothing new to the server, and the page's `host` line lists fewer links.
 

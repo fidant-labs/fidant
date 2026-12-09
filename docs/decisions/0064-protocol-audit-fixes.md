@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Linear: FID-231
+- Features: send, email, verified
 
 This record amends 0002 and 0012. Read them with the replacements under Decision.
 

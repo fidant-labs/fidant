@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-613
+- Features: cli
 
 This record builds `+` outside the menu, which 0061 (`0061-print-links-for-scripts.md`) made policy for FID-613, and decides what 0061 left open: when the command reads keys at all, what a typed name may be, what Ctrl-C does while a name is typed, and what happens when the run ends with a name half typed. It narrows these passages of 0061. Read them with the replacements under "What it narrows" below:
 

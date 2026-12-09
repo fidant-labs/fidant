@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Linear: FID-191
+- Features: relay
 
 This record amends 0007, 0009 and 0015. Read them with the replacements under Decision.
 

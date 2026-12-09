@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Linear: FID-525
+- Features: handoff
 
 This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`). Read these parts of 0040 with the replacements under Decision below: its steps 3 to 6 under "The handoff", its row "Other users on the same machine" under "Why each check is there", what the page fetches under "The CSP", the check of the token under "The leak checks", and its traces of the command's memory and of the browser's history under Consequences.
 

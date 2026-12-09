@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-581
+- Features: handoff
 
 This record amends 0042 (`0042-single-use-handoff-token.md`) and 0047 (`0047-handoff-review-fixes.md`). Read these parts of them with the replacements under Decision below:
 

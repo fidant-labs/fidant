@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Linear: FID-412
+- Features: pages
 
 This record amends 0035 (`docs/decisions/0035-logo-flips-with-the-theme.md`), which stays Accepted. Read 0035's exception for `public/apple-touch-icon.png` with the added reason and the trigger for looking again in this record's Decision.
 

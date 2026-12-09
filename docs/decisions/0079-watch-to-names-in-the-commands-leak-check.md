@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-648
+- Features: leaks
 
 This record amends 0049 (`0049-record-the-commands-signaling.md`). Read the first bullet of 0049's "The command's stdout and stderr" in "Decision" with the replacement under "Replacement to 0049" below. Read 0049 with this one.
 

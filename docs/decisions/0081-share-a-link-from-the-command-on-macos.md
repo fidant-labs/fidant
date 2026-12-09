@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-538
+- Features: cli
 
 This record lets the `fidant` command's menu hand a recipient's link to the macOS share menu, and moves the key that shows a link from `s` to `v`. It amends these passages. Read them with the replacements under "Replacements to 0041" and "Replacements to 0061" below:
 
