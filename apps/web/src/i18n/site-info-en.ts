@@ -137,7 +137,7 @@ export const info = {
       ],
       [
         "Ask for a file",
-        "fidant request prints a request link and saves the file someone sends to it in a folder you choose.",
+        "fidant request prints a request link and saves the file someone sends to it in a folder you choose. With --group, many people can send files on the same link.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     installHeading: "Install it with Homebrew",

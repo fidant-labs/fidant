@@ -46,7 +46,7 @@ This record amends 0017 (`0017-check-number.md`), 0080 (`0080-add-a-recipient-wi
 
 Options A, E and H. `fidant request --check` asks the submitter to show the safety number, shows it on the terminal and takes nothing until the requester presses `y`.
 
-1. **The flag.** `fidant request` takes `--check`, as `fidant send` does. Without it, nothing changes: FORM stays byte for byte the same and stdin is never touched. `-y` is still refused, because FID-754 reserves it.
+1. **The flag.** `fidant request` takes `--check`, as `fidant send` does. Without it, nothing changes: FORM stays byte for byte the same and stdin is never touched. `-y` is still refused, because FID-754 reserves it. With `--group` (0128) it stops with exit 2, because a group link has no safety number (0120 point 2).
 2. **It needs a person at the terminal.** `--check` needs stdin and stderr to be terminals and the CLI to run in its terminal's foreground, checked as 0080 does. Otherwise it stops with exit 2, before the floor check, before it makes a link and before it uses the network, because nobody could answer. stdout may be a pipe or a file, so a script can still read the link and the path.
 3. **FORM says so.** With `--check`, FORM has `"number": true` on every attempt (0120 point 3). The submitter's side shows the number as 0120 point 4 says.
 4. **The question.** It comes as soon as the data channel opens, as on the page (0120 point 5), and not at the offer, because the submitter may need a while to pick the file. stderr shows `Safety number: 482 913` at once. For 500 ms the CLI drops every key but Ctrl-C, which also clears what was typed too early. Only then does it print "Press y if the sender sees the same number, n if it differs."
@@ -56,7 +56,7 @@ Options A, E and H. `fidant request --check` asks the submitter to show the safe
 8. **It differs.** `n` ends the run with exit 1 and "The safety numbers differ, so nothing was saved. Run fidant request again for a new link." Exit 1 is also the code for a sender's key that doesn't work and for another sender. 21 means that a transfer failed, and none started. The CLI closes the connection and sends no DECLINE, as it does for a key that doesn't work.
 9. **The sender leaves before an answer.** The CLI gives the terminal back, says "The sender disconnected before you answered." and waits again on the same link. The next connection has its own number and its own question, with its own 500 ms. A connection that drops while the server doesn't say that the sender left still ends the run with exit 1, as today (FID-753).
 10. **`--wait`.** Each question starts a full window of `--wait`. The window runs on after `y` until the CLI accepts the offer, because the sender may not have submitted yet. When it runs out, the run ends with exit 124.
-11. **Versions.** `apps/cli` goes to 0.18.0. `MINIMUM_CLI` stays, because no form that a released CLI shares with the pages or the server changes (0055). The gap leaves `OTHER_GAPS`.
+11. **Versions.** `apps/cli` goes to 0.19.0. `MINIMUM_CLI` stays, because no form that a released CLI shares with the pages or the server changes (0055). The gap leaves `OTHER_GAPS`.
 
 ### Replacements
 
