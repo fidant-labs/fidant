@@ -14,8 +14,7 @@ const require = createRequire(pkg);
 const bin = require.resolve(`@biomejs/cli-${process.platform}-${process.arch}/biome`);
 
 function biome(...args: string[]): string {
-  const env = { ...process.env, NO_COLOR: "1" };
-  return execFileSync(bin, args, { cwd: fileURLToPath(root), env, encoding: "utf8" });
+  return execFileSync(bin, args, { cwd: fileURLToPath(root), encoding: "utf8" });
 }
 
 test("every enabled lint rule that is a notice by default fails pnpm lint", () => {
