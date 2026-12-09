@@ -14,7 +14,8 @@
 // fidant submit <request link> <file> (or --secret): sends to the page that made the request
 //   link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to stderr.
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
-//   and saves it in the folder (request-command.ts, 0106).
+//   and saves it in the folder (request-command.ts, 0106). With --group it collects files from
+//   many senders on the one link (0128).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { access, constants, open, realpath, stat } from "node:fs/promises";
@@ -56,6 +57,7 @@ const OPTIONS = {
   "no-interactive": { type: "boolean", short: "y" },
   "print-links": { type: "boolean" },
   "no-open": { type: "boolean" },
+  group: { type: "boolean" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
 } as const;
@@ -183,11 +185,13 @@ saves the file in the folder (default .) under the sender's name, never
 replacing a file. Prints the saved file's path once its checksum matched.
 
 Options:
+  --group              Collect files from many senders on the one link, up to
+                       32 MiB each, until --wait runs out or you stop it
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The sender's page must use the same server
-  --wait <min>         Minutes to wait for a sender's offer (default
-                       ${WAIT_MINUTES}; at most 35791)
+  --wait <min>         Minutes to wait for a sender's offer, or with --group
+                       to collect files (default ${WAIT_MINUTES}; at most 35791)
 ${HELP_HELP}
 
 ${documentation}`,
@@ -299,7 +303,15 @@ async function requestCommand(): Promise<never> {
     fail(found.problem);
   }
   const { runRequest } = await import("./request-command.ts");
-  process.exit(await runRequest({ origin, signalingUrl: found.url, folder, waitMs }));
+  process.exit(
+    await runRequest({
+      origin,
+      signalingUrl: found.url,
+      folder,
+      waitMs,
+      group: values.group ?? false,
+    }),
+  );
 }
 
 // The refusal names no part of the secret: a secret given as an argument is already in the
@@ -349,6 +361,10 @@ if (values.version) {
 }
 if (command === "request") {
   await requestCommand();
+}
+// Before anything else is checked, so that it is the answer whatever else is missing.
+if (values.group) {
+  usageError("--group is an option of fidant request.");
 }
 const sending = !browser;
 const secret = values.secret ?? false;

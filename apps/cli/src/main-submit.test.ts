@@ -151,10 +151,12 @@ test("fidant request needs an existing folder it can write to, and never makes o
       assert.equal(result.stdout, "", folder);
     }
     await assert.rejects(stat(join(dir, "missing")), "the folder is never made");
-    const ok = await run(["request", dir, ...UNREACHABLE]);
-    assert.equal(ok.code, EXIT.error);
-    assert.match(ok.stderr, /Can't reach/, "a good folder goes on to the floor check");
-    assert.equal(ok.stdout, "", "no request link before the floor check");
+    for (const flags of [[], ["--group"]]) {
+      const ok = await run(["request", ...flags, dir, ...UNREACHABLE]);
+      assert.equal(ok.code, EXIT.error);
+      assert.match(ok.stderr, /Can't reach/, "a good folder goes on to the floor check");
+      assert.equal(ok.stdout, "", "no request link before the floor check");
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -165,7 +167,7 @@ test("--help lists fidant request, and its own --help its options", async () => 
   assert.match(overview.stdout, /\n {2}request \[<folder>\] +/);
   const { stdout } = await run(["request", "--help"]);
   assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
-  for (const option of ["--origin", "--signaling", "--wait", "--help"]) {
+  for (const option of ["--group", "--origin", "--signaling", "--wait", "--help"]) {
     assert.match(stdout, new RegExp(`\n {2}(-h, )?${option} `), option);
   }
   for (const option of ["--to", "--from", "--relay", "--secret", "--print-links"]) {

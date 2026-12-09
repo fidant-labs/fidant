@@ -65,7 +65,7 @@ import { isTextOffer } from "@fidant/transfer/text-secret";
 import { NodeRTC } from "./rtc.ts";
 import { createFileSink } from "./save-file.ts";
 
-/** Why the run ended with exit 1. */
+/** Why the run ended: exit 1, though in a group most end only the submission (0128 points 5 and 6). */
 export type ReceiverProblem =
   /** A server from before 0074, which can't hold a request (0084 point 8). */
   | "old-server"
@@ -89,7 +89,7 @@ export type ReceiverEnd =
   | { type: "saved"; path: string }
   /**
    * receiveFile failed on the sender's data, a reply that isn't a file, or a version, or a group's
-   * offer was over the cap and declined (`too-big`): exit 21.
+   * offer was over the cap and declined (`too-big`): exit 21, or with `group` only a failed submission.
    */
   | {
       type: "failed";

@@ -45,6 +45,10 @@ test("a usage error prints the command's usage lines, not its options", async ()
 test("each command refuses the other commands' flags", async () => {
   for (const [args, problem] of [
     [["send", "--no-open", main], /--no-open is an option of fidant browser/],
+    [["send", "--group", main], /--group is an option of fidant request/],
+    [["--group", "--print-links", main], /--group is an option of fidant request/],
+    [["submit", "--group", "link", main], /--group is an option of fidant request/],
+    [["browser", "--group", main], /--group is an option of fidant request/],
   ] as const) {
     const result = await run([...args]);
     assert.equal(result.code, 2, args.join(" "));
