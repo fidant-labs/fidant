@@ -73,6 +73,7 @@ test("--secret refuses a secret given as an argument without showing it", async 
 
 test("a file given with --secret is never named in an error, in case it is the secret", async () => {
   const dir = await mkdtemp(join(tmpdir(), "fidant-main-"));
+  const { url } = await createRequest("https://127.0.0.1:9");
   try {
     // A secret typed where a file goes reads as a file that isn't there.
     const unnamed = "it isn't named in case it is the secret";
@@ -98,7 +99,7 @@ test("a file given with --secret is never named in an error, in case it is the s
       [["--secret", ...Array<string>(10).fill("hunter2")], undefined],
     ] as const) {
       const label = args.join(" ");
-      for (const output of [[], ["-y", "--print-links"]]) {
+      for (const output of [[], ["-y", "--print-links"], ["submit", url]]) {
         const result = await run([...output, ...args, ...UNREACHABLE], "piped\n");
         assert.notEqual(result.code, 0, label);
         assert.doesNotMatch(result.stderr, /hunter2/, label);
@@ -139,17 +140,10 @@ test("several files, and files with a piped secret, go on to the floor check", a
   }
 });
 
-test("fidant submit and fidant browser still take one file", async () => {
-  const { url } = await createRequest("https://127.0.0.1:9");
-  for (const [args, problem] of [
-    [["submit", url, main, main], /name one file/],
-    [["submit", url, "--secret", main], /--secret takes no argument/],
-    [["browser", "--no-open", main, main], /name one file/],
-  ] as const) {
-    const result = await run([...args, ...UNREACHABLE], "piped\n");
-    assert.equal(result.code, EXIT.usage, args.join(" "));
-    assert.match(result.stderr, problem, args.join(" "));
-  }
+test("fidant browser still takes one file", async () => {
+  const result = await run(["browser", "--no-open", main, main, ...UNREACHABLE]);
+  assert.equal(result.code, EXIT.usage);
+  assert.match(result.stderr, /name one file/);
 });
 
 test("--secret refuses a mistyped secret that looks like an option without showing it", async () => {
@@ -159,13 +153,14 @@ test("--secret refuses a mistyped secret that looks like an option without showi
     ["-xyz", "--secret"],
     ["--secret", "--hunter2=pw"],
     ["--secret", "--from"],
+    ["submit", "https://127.0.0.1:9/s/x", "--secret", "--hunter2"],
   ]) {
     const result = await run([...args, ...UNREACHABLE], "piped\n");
     const label = args.join(" ");
     assert.equal(result.code, 2, label);
     assert.equal(
       result.stderr,
-      "fidant: an option or its value wasn't understood, and with --secret it isn't shown in case it is the secret: pipe the secret in, or type it at the prompt. fidant --help lists the options.\n",
+      `fidant: an option or its value wasn't understood, and with --secret it isn't shown in case it is the secret: pipe the secret in, or type it at the prompt. ${args[0] === "submit" ? "fidant submit" : "fidant"} --help lists the options.\n`,
       label,
     );
     assert.equal(result.stdout, "", label);
