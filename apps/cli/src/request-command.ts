@@ -166,6 +166,8 @@ const ERROR_MESSAGES: Record<Extract<ReceiverEnd, { type: "error" }>["problem"],
   server: "The server didn't pair a sender with this request.",
   "bad-key": "The sender's key didn't work.",
   taken: TAKEN,
+  differs:
+    "The safety numbers differ, so nothing was saved. Run fidant request again for a new link.",
   check: "The sender turned the safety number on, which a request doesn't have.",
   lost: "The connection to the sender was lost, so the file was removed.",
   save: "The file couldn't be saved, so it was removed.",

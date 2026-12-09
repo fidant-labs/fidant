@@ -10,18 +10,21 @@
 // - No recovery: a lost connection, a takeover or a `refused` with `turn` once the channel is open
 //   ends the run. The server's resume tokens are never kept, so a dropped socket after the channel
 //   opened leaves the transfer to go on without the server.
-// - No safety number (the request has none, 0084) and no shared secret: an offer with the check on
-//   ends the run, and a bundle whose item is a text fails as `mismatch` before any file is made
+// - The safety number (0126) is asked about only with `confirm`, which holds the answer to the
+//   offer until the requester says it matches; numbers that differ end the run, since there is no
+//   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
+// - No shared secret: a bundle whose item is a text fails as `mismatch` before any file is made
 //   (0114 point 7). Receiving a secret is FID-755.
 // - The form is fixed: one file field labelled "File" (FORM), sent on every attempt (0107).
 //   Composing it is FID-759.
-// - The pin (0107): the sender key of the attempt in which the file is accepted, which here is when
-//   the offer arrives, is the only one it pairs with from then on. Before that every pairing's key
-//   is taken. Since every end after the accept ends the run, no later pairing meets the pin today;
-//   it stays for when FID-753 adds recovery.
+// - The pin (0107): the sender key of the attempt in which the file is accepted, or with `confirm`
+//   the one whose number matched, which can be before the offer, is the only one it pairs with from
+//   then on. Before that every pairing's key is taken. Since every end after the accept ends the
+//   run, a later pairing meets the pin only after a match; FID-753 adds recovery.
 // - Every answer is a bundle of one file (0114 point 7), read as it streams with BundleSink: the CLI
-//   accepts the offer at once, and claims the file under the manifest's item name once the manifest
-//   arrives. The file is removed on every end but a checked one (receiveFile aborts the sink).
+//   accepts the offer at once, or with `confirm` once the number matched, and claims the file under
+//   the manifest's item name once the manifest arrives. The file is removed on every end but a
+//   checked one (receiveFile aborts the sink).
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
 // the item's name and size and the offer's `from`, which the command prints through printable().
@@ -67,9 +70,11 @@ export type ReceiverProblem =
   | "server"
   /** The sender's key wasn't a key, or was the request's own. */
   | "bad-key"
-  /** Another sender's key after the pin, which no pairing meets today (no recovery after the accept). */
+  /** Another sender's key after the pin, which only `confirm` takes before the accept. */
   | "taken"
-  /** The offer had the safety number on. */
+  /** The requester said the safety numbers differ (0126). */
+  | "differs"
+  /** The sender had its own safety number check on (0017), which a request never uses. */
   | "check"
   /** The connection failed, dropped or was given up. */
   | "lost"
@@ -132,6 +137,13 @@ export type ReceiverOptions = {
   /** Like wss://fidant.se/signal. */
   signalingUrl: string;
   onEvent(event: ReceiverEvent): void;
+  /**
+   * Asks the requester whether the sender sees the same safety `number` (0126): FORM then asks the
+   * sender to show it, and no offer is accepted before this resolves true. Called when a channel
+   * opens, unless that sender's key already matched. `signal` aborts when the connection or the run
+   * ends; the answer no longer counts then. It must not reject.
+   */
+  confirm?(number: string, signal: AbortSignal): Promise<boolean>;
   /** For tests. */
   connect?: (options: { url: string }) => SignalingClient;
   createPeer?: typeof createRecipientPeer;
@@ -168,7 +180,7 @@ type Attempt = {
 };
 
 export function receiveRequest(options: ReceiverOptions): Receiver {
-  const { request, folder, onEvent } = options;
+  const { request, folder, onEvent, confirm } = options;
   const { linkId } = request;
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createRecipientPeer;
@@ -284,9 +296,36 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       later(delays.hostGoneGrace, () => error("lost"));
     };
 
-    const onOpen = (channel: RTCDataChannel, maxMessageSize: number) => {
+    /** Whether the requester said `number` matches, which pins this attempt's sender; false once the attempt ended. */
+    const matches = async (
+      number: Promise<string>,
+      ask: NonNullable<typeof confirm>,
+    ): Promise<boolean> => {
+      const { signal } = a.abort;
+      const shown = await number;
+      const same = !signal.aborted && (await ask(shown, signal));
+      // Every way an attempt or the run ends aborts the signal: a late answer must pin nothing.
+      if (signal.aborted) {
+        return false;
+      }
+      if (same) {
+        pinned = a.senderKey;
+      } else {
+        // Aborts the signal before the offer's answer is due, so no DECLINE goes out.
+        error("differs");
+      }
+      return same;
+    };
+
+    const onOpen = (
+      channel: RTCDataChannel,
+      maxMessageSize: number,
+      checkNumber: Promise<string>,
+    ) => {
       a.channelOpen = true;
       clearTimeout(connectTimer);
+      // A set pin is this sender's key (takesSender), so its number already matched.
+      const matched = confirm && !pinned ? matches(checkNumber, confirm) : undefined;
       let path: string | undefined;
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
@@ -327,7 +366,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         return [made.sink];
       };
       const claim = (offer: FileOffer) => {
-        // The accept: this attempt's sender is pinned (0107).
+        // The accept: this attempt's sender is pinned (0107), if a match didn't already.
         pinned = a.senderKey;
         // Said once, for the sender whose file is saved, and for no one before.
         if (a.fingerprint) {
@@ -353,7 +392,14 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         attempt: a.id,
         signal: a.abort.signal,
         fields: REQUEST_FORM,
-        onOffer: async (offer) => claim(offer),
+        number: !!confirm,
+        onOffer: async (offer) => {
+          if (matched && (!(await matched) || a.abort.signal.aborted)) {
+            // The attempt ended, so receiveFile sends nothing, and `claim` must not run.
+            return undefined;
+          }
+          return claim(offer);
+        },
         onProgress: (bytes) => {
           if (header !== undefined) {
             onEvent({ type: "progress", bytes: Math.max(0, bytes - header) });
@@ -434,7 +480,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             error("check");
             return;
           }
-          onOpen(channel, info.maxMessageSize);
+          onOpen(channel, info.maxMessageSize, info.checkNumber);
         },
         onClose: (reason) => {
           if (!live()) {
