@@ -698,6 +698,8 @@ export const en = {
         title: "Request a file or secret",
         lede: "Make a link that asks someone to send you files or texts you name, for example from a CI job, and wait for it with the page open. Whoever has the link submits to it on the link's own page, or, for a single file or text, with fidant submit.",
         cta: "Request a file",
+        /** Ends "Reuse a form", before the link to the format, /request-template.txt. */
+        templateFormat: "Building a form for someone else? The template link format is at",
         sections: [
           {
             id: "make",

@@ -94,6 +94,12 @@ export function LandingPage() {
         </Link>
       </div>
       <p class="mt-4 text-[0.9rem] text-muted-foreground">{l.noAccount}</p>
+      <p class="mt-6 mb-0 max-w-2xl">
+        {l.request}{" "}
+        <Link href="/request" class="rounded-sm font-medium underline underline-offset-4">
+          {l.requestLink}
+        </Link>
+      </p>
 
       <section class="mt-24" aria-labelledby="link-heading">
         <h2 id="link-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
