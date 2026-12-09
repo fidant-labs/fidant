@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Linear: FID-642
+- Features: request, signaling
 
 This record amends 0018 (`0018-restart-warm-up-window.md`): read the "Starting" bullet of its Decision with the replacement under "Replacement to 0018" below, from FID-642's merge. It changes nothing in what counts as a leak.
 

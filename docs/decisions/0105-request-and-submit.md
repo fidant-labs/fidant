@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-07
 - Linear: FID-677
+- Features: request, cli
 
 This record amends 0063 (`0063-send-from-ci.md`), 0071 (`0071-request-links-in-the-leak-model.md`), 0074 (`0074-held-join-for-request-pages.md`), 0084 (`0084-request-page.md`) and 0104 (`0104-cli-subcommands.md`): read their names, paths and commands with the replacements under "Decision", from FID-677's merge. It changes nothing in what counts as a leak (see "Consequences").
 

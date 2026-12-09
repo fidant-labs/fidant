@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-588
+- Features: leaks
 
 This record amends 0049 (`0049-record-the-commands-signaling.md`). Read 0049's third bullet under "The recording proxy", the one that begins "It adds the records a page's recorder writes", in "Decision" and its fourth bullet under "Consequences" with the replacements under "Replacements to 0049" below. Read 0049 with this one.
 

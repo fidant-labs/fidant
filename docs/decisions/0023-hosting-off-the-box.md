@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Linear: FID-259
+- Features: signaling, relay, email, hosting, pages
 
 ## Context
 

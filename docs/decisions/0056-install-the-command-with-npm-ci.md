@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-595
+- Features: cli-release
 
 This record amends 0068 (`0068-command-releases-in-the-tap.md`) and 0055's mentions of `npm install -g` (`0055-installed-command-version-skew.md`), which both stay Accepted. Read them with the replacements at the end of this record.
 

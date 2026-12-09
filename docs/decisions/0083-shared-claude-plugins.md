@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-667
+- Features: agents
 
 ## Context
 

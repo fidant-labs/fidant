@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Linear: FID-350
+- Features: relay
 
 This record amends 0013 (`0013-relay-service.md`) and 0015 (`0015-relay-switch.md`). Read them with the replacements under Decision.
 

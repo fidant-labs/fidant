@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Linear: FID-154 (part of FID-151; answers FID-148 question 3)
+- Features: relay
 
 ## Context
 

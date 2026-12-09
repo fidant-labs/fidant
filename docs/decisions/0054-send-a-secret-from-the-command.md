@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-536
+- Features: send, cli
 
 This record amends 0041 (`0041-send-from-the-command-line.md`) in one place: in its Consequences, the list of gaps the command has no longer holds "no secret text (FID-536)". It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`); see "The leak model" under Decision.
 

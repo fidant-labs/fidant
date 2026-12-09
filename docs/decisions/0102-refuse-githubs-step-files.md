@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Linear: FID-616
+- Features: cli
 
 0063 (`0063-send-from-ci.md`) chose to tighten 0061's file rule and left the building to FID-616. FID-616 built it, and this record says what it built. From its merge it amends these passages, which stay Accepted:
 

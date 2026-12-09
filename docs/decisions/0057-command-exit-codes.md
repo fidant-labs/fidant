@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-523
+- Features: cli
 
 This record amends four records in the places where they give the `fidant` command's exit code. Read them with the replacements under "What it amends" below:
 

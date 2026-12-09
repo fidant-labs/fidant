@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-516
+- Features: send, cli
 
 This record amends these passages, which let the command print a link without the sender asking or which describe a run that now needs `--print-links`. Read them with the replacements under Decision below:
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Linear: FID-519
+- Features: cli
 
 This record covers FID-519 (the command sends over WebRTC) and FID-522 (its menu). It amends the invariant "Keys live only in the URL fragment or in browser memory" in `AGENTS.md`; the replacement is under Decision. It also amends 0001 (`0001-e2e-tests-and-leak-model.md`): read its "Secret classes and where each may appear" with "Where content and keys may appear" below, and its "Observation points" with "The leak checks" below.
 

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-597
+- Features: handoff
 
 This record amends 0052 (`0052-tell-the-command-when-the-page-takes-another-file.md`) and 0058 (`0058-handoff-memory-and-messages.md`). Read these parts of them with the additions and replacements under Decision below:
 

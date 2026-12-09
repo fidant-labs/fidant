@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-27
 - Linear: FID-334, FID-654
+- Features: send, email, chat, hosting
 
 This record amends 0001 (`0001-e2e-tests-and-leak-model.md`), 0023 (`0023-hosting-off-the-box.md`), 0024 (`0024-safety-number-buttons.md`) and 0030 (`0030-email-off-until-verified-transfers.md`). Read 0001 with the replacements under "Text typed after a command", from FID-335's merge, and under "A link posted into a chat", from the merges that section names; and 0024, as 0034 amends it, from FID-336's merge, with the replacement under "The page opened from a chat"; and 0030's consequence "its link secrets never leave the browser, unless a deployment sets `MAIL_ENABLED=1`" as "... unless a deployment sets `MAIL_ENABLED=1`, or a sender posts a link into Slack from a page opened from one of our Slack commands", from FID-400's merge; and 0023 with the replacements under "The text that changes", from FID-337's merge.
 

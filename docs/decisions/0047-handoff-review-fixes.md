@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Linear: FID-549
+- Features: handoff
 
 This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`) and 0042 (`0042-single-use-handoff-token.md`). Read these parts of them with the replacements under Decision below:
 

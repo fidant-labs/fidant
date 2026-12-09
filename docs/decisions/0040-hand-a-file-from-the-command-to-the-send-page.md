@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Linear: FID-513
+- Features: handoff
 
 This record amends 0001 (`0001-e2e-tests-and-leak-model.md`): read its "Secret classes and where each may appear" and its row "Requests outside the local stack" with "The leak checks" below.
 
