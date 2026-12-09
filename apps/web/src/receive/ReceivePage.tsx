@@ -125,10 +125,11 @@
 //
 // When an attempt ends for any reason, its signaling socket is closed: the
 // server keeps a guest bound to its link until then, and a later opener would
-// get "in use" instead of the sender's answer. After DECLINE or RECEIPT the
-// peer stays up for a moment so that frame reaches the sender, which closes
-// the channel itself. "Try again" starts a fresh attempt with a new socket and
-// a new peer, and hands it the part a lost connection kept (see
+// get "in use" instead of the sender's answer. Only a group's delivered
+// submission keeps it until the sender lets go of the link (decision 0124).
+// After DECLINE or RECEIPT the peer stays up for a moment so that frame
+// reaches the sender, which closes the channel itself. "Try again" starts a
+// fresh attempt with a new socket and a new peer, and hands it the part a lost connection kept (see
 // @fidant/transfer/receive-file), as does a new join after `refused` with `turn`. Only an attempt that ends on the failed view keeps it,
 // and not one that ended as "differed" (keepsPart in lib/receive-problem.ts).
 //
@@ -164,7 +165,9 @@
 // once RECEIPT went out; it never keeps or resumes a part. Once paired, any ending,
 // `host-gone` and `refused` `used` included, calls `onEnded` and never parks again, unless every
 // later pairing would end the same way (endsGroup), which shows its problem. Before it pairs, an
-// ending parks it again after BUSY_RETRY_MS. Its view changes never move focus.
+// ending parks it again after BUSY_RETRY_MS. Its view changes never move focus. After a delivered
+// submission the attempt keeps its socket until `host-gone`, or for LINGER_MS, so the server
+// doesn't pair the card's parked join with a sender that is leaving (decision 0124).
 //
 // The secret stays in this tab (it is never stripped from the address bar in
 // this demo). The file name and size, or the text, are shown, never logged or
@@ -484,7 +487,10 @@ type Attempt = {
 
 /** How long to wait for `host-gone` after the peer drops, to tell "offline" from "failed". */
 const HOST_GONE_GRACE_MS = 1000;
-/** How long the peer stays up after DECLINE or RECEIPT for the sender to close it. */
+/**
+ * How long the peer stays up after DECLINE or RECEIPT for the sender to close it, and a group's
+ * delivered pairing keeps its socket for the sender to let go of the link (decision 0124).
+ */
 const LINGER_MS = 5000;
 /** How long to wait for the data channel before giving up on the sender. */
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -705,10 +711,10 @@ export function ReceivePage({
     void kept?.sink.abort();
   };
 
-  // Attempts whose peer lingers after DECLINE or RECEIPT, each with the timer that closes it. A
-  // group's page starts its next attempt meanwhile, so pagehide closes these as well as the current
-  // one. Unmount leaves them to their timers, so RECEIPT still reaches the sender after Stop or the
-  // last submission.
+  // Attempts whose peer lingers after DECLINE or RECEIPT, and the socket a group's delivered one
+  // holds, each with the timer that closes them. A group's page starts its next attempt meanwhile,
+  // so pagehide closes these as well as the current one. Unmount leaves them to their timers, so
+  // RECEIPT still reaches the sender after Stop or the last submission.
   const lingering = useRef(new Map<Attempt, ReturnType<typeof setTimeout>>());
 
   const closePeer = (attempt: Attempt) => {
@@ -718,16 +724,31 @@ export function ReceivePage({
     }
   };
 
-  /** Closes everything an attempt holds. `linger` keeps the peer up for a moment. */
-  const release = (attempt: Attempt, linger = false) => {
+  /**
+   * Closes everything an attempt holds. `linger` keeps the peer up for a moment, and `hold`, only
+   * with `linger`, the socket until the sender lets go of the link (decision 0124).
+   */
+  const release = (attempt: Attempt, linger = false, hold = false) => {
+    const { signaling } = attempt;
     attempt.ended = true;
     attempt.abort.abort(new Error("attempt ended"));
-    attempt.signaling.close();
+    if (hold) {
+      signaling.subscribe((message) => {
+        if (message.t === "host-gone") {
+          void signaling.close();
+        }
+      });
+      // A socket that drops ends the hold: no reconnect.
+      signaling.onClose(() => void signaling.close());
+    } else {
+      signaling.close();
+    }
     if (linger) {
       lingering.current.set(
         attempt,
         setTimeout(() => {
           lingering.current.delete(attempt);
+          void signaling.close();
           closePeer(attempt);
         }, LINGER_MS),
       );
@@ -799,7 +820,8 @@ export function ReceivePage({
       if (!current()) {
         return;
       }
-      release(attempt, linger);
+      // While `waiting`, no socket holds the pairing, so there is nothing to hold.
+      release(attempt, linger, group && next.s === "done" && !attempt.hostGone && !waiting);
       attempt.ending = next;
       // A group's page that paired is done, and its card drops it. One that hasn't parks again
       // after BUSY_RETRY_MS, so a server that keeps failing it gets no loop without a pause.
@@ -1750,6 +1772,7 @@ export function ReceivePage({
     const onPageHide = (event: PageTransitionEvent) => {
       for (const [old, timer] of lingering.current) {
         clearTimeout(timer);
+        void old.signaling.close();
         closePeer(old);
       }
       lingering.current.clear();
@@ -2437,6 +2460,16 @@ export function ReceivePage({
       <div ref={root} class="contents">
         <Fragment key={view.s}>{body}</Fragment>
       </div>
+      {/* Always there on a one-person card, so a screen reader hears a reply come while focus is
+          elsewhere on the page. A group card's count line says it there. */}
+      {oneToOne && (
+        <p class="sr-only" role="status">
+          {"offer" in view &&
+            t.request.reply[view.s === "save" ? "offer" : view.s](
+              view.offer.from || t.common.sender,
+            )}
+        </p>
+      )}
       <ReceiveBar
         view={view}
         traces={traces}

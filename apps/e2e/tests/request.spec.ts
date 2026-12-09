@@ -57,12 +57,13 @@ import { checkDialog, makeFile, NUMBER, openSender, sha256Hex, test } from "../s
 
 type Message = Record<string, unknown> & { t: string };
 
-/** The page's signaling messages one way, parsed. */
+/** One page's signaling messages one way, parsed: the requester's, or `actor`'s. */
 async function pageFrames(
   observed: (name: string) => Observed,
   direction: "frame-sent" | "frame-received",
+  actor = "recipient",
 ): Promise<Message[]> {
-  return (await observed("recipient").records()).flatMap((record) =>
+  return (await observed(actor).records()).flatMap((record) =>
     record.type === direction && !record.base64 && record.url.endsWith("/signal")
       ? [JSON.parse(record.payload) as Message]
       : [],
@@ -936,6 +937,9 @@ test("a one-person answer over the cap waits for Receive or Decline", async ({
 
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
     await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeEnabled();
+    await expect(
+      page.getByRole("status").getByText("A reply from Sender is waiting.", { exact: true }),
+    ).toHaveCount(1);
     const decline = page.getByRole("button", { name: "Decline", exact: true });
     await expect(decline).toBeEnabled();
     expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
@@ -1390,12 +1394,28 @@ test("a sender connecting to one request link leaves focus where the requester p
   await expect(shown).toHaveText(/\/s\//);
   const name = page.getByRole("textbox", { name: "Name" });
   await name.focus();
+  // The card's status line is there, empty, before the reply: screen readers announce only a
+  // change to a line they already know.
+  const own = page.getByRole("listitem", { name: "Person 2", exact: true });
+  const line = own.locator("p.sr-only[role=status]");
+  await expect(line).toHaveText("");
+  await line.evaluate((el) => {
+    const said: (string | null)[] = [];
+    Object.assign(globalThis, { said });
+    new MutationObserver(() => said.push(el.textContent)).observe(el, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
 
   const sender = await openSubmit(demo, (await shown.textContent()) ?? "", "sender");
   await sender.getByLabel(label).fill("x");
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  const own = page.getByRole("listitem", { name: "Person 2", exact: true });
   await expect(own.getByRole("heading", { name: label })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (globalThis as { said?: string[] }).said))
+    .toEqual(["Receiving the reply from Sender…", "The reply from Sender has arrived."]);
   await expect(name).toBeFocused();
 });
 
@@ -1936,8 +1956,9 @@ test("two senders submit to one group link at once while a third holds a pairing
   const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Bo")];
   const page = await demo.open("recipient");
   await page.context().addInitScript(recordDerived);
-  // Every page's clock is faked and never moves: no 5 s retry (parking again, hosting again) and
-  // no connect timeout runs, so each pairing below happens at once or not at all (decision 0119).
+  // Every page's clock is faked but runs on in real time, until the requester's is stopped below.
+  // A check gives up after 5 s, about when a retry (parking again, hosting again) would come, so
+  // each pairing below happens at once or not at all (decision 0119).
   await page.clock.install();
   await page.goto("/request");
   await addField(page, "text", label);
@@ -2021,12 +2042,22 @@ test("two senders submit to one group link at once while a third holds a pairing
   await a.evaluate(() => {
     (globalThis as { held?: boolean }).held = true;
   });
+  // B keeps hosting the link after its receipt, until `letGo`, as a sender slow to close would.
+  await b.evaluate(() => {
+    const { close } = WebSocket.prototype;
+    WebSocket.prototype.close = function (this: WebSocket, ...args) {
+      (globalThis as { letGo?: () => void }).letGo = () => close.apply(this, args);
+    };
+  });
   for (const [i, sender] of senders.entries()) {
     await sender.getByRole("button", { name: "Submit", exact: true }).click();
     await expect.poll(parks).toBe(5 + i);
   }
   await expect(submissions.filter({ hasText: `From ${names[1]} · not verified` })).toHaveCount(1);
   await expect(submissions).toHaveCount(1);
+  // Stops the requester's clock, which `install` alone leaves running, so LINGER_MS never ends
+  // the hold on B's delivered pairing below. Not sooner: the card parks in an effect, which needs it.
+  await page.clock.pauseAt(Date.now() + 1000);
   await a.evaluate(() => (globalThis as { release?: () => void }).release?.());
   for (const [i, sender] of senders.entries()) {
     // Listed without a click, under the sender's name, which nobody checked. Either may land first.
@@ -2041,6 +2072,35 @@ test("two senders submit to one group link at once while a third holds a pairing
   // The holder's pairing stayed up through both: nobody else's sender is turned away or waits.
   expect(await holderGot()).not.toContain("left");
   expect(await holderGot()).not.toContain("error");
+
+  // The card holds B's delivered pairing while B still hosts the link (decision 0124), so the
+  // server gives the card's parked join to a sender that comes now, not to B, which is done.
+  const answer = await holder.evaluate(
+    (link) =>
+      new Promise<string>((resolve, reject) => {
+        const socket = new WebSocket(`${location.origin.replace("https", "wss")}/signal`);
+        socket.addEventListener("error", () => reject(new Error("next sender's socket error")));
+        socket.addEventListener("open", () =>
+          socket.send(JSON.stringify({ t: "host", links: [link], turn: false })),
+        );
+        socket.addEventListener("message", (event) => {
+          const { t } = JSON.parse(String(event.data)) as { t: string };
+          if (t !== "hello") {
+            resolve(t);
+            socket.close();
+          }
+        });
+      }),
+    linkId,
+  );
+  expect(answer).toBe("joined");
+  const toB = (await pageFrames(observed, "frame-received", "sender-b")).map((m) => m.t);
+  expect(toB).not.toContain("left");
+  // One to read the form and one to submit.
+  expect(toB.filter((t) => t === "joined")).toHaveLength(2);
+  // Once B lets go, the card closes the held socket at `host-gone`: its clock is stopped, so
+  // nothing else does, and `socketsClosed` below fails while that socket is open.
+  await b.evaluate(() => (globalThis as { letGo?: () => void }).letGo?.());
 
   // Each sender has its own key pair, so each pairing its own shared bits and request secret. A
   // pairing that ended before the form was answered derived its own too: every one is watched.
@@ -2067,6 +2127,8 @@ test("two senders submit to one group link at once while a third holds a pairing
     .getByRole("button", { name: "Stop collecting" })
     .click();
   await expect(page.getByText("You stopped collecting", { exact: false })).toBeVisible();
+  // Preact runs an unmounted page's cleanup on its next frame, which a stopped clock holds back.
+  await page.clock.runFor(100);
   await expect.poll(() => socketsClosed(observed)).toBe(true);
   await expect.poll(holderGot).toContain("left");
   await expect(submissions).toHaveCount(2);
@@ -2166,6 +2228,7 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await expect(
     page.getByRole("heading", { name: "Avsändaren har svarat på din förfrågan" }),
   ).toBeVisible();
+  await expect(page.getByText(/^Ett svar från .+ väntar\.$/)).toHaveCount(1);
   await fits(page, "/sv/be-om with an offer");
   await choose(page, "Språk", "English");
   await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
@@ -2230,7 +2293,7 @@ test("a template link that can't be read leaves the form empty and says so", asy
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
 });
 
-test("Copy template link copies step 1's fields as a link that opens them again", async ({
+test("Copy template link copies step 1's fields and step 2's pick as a link that opens them again", async ({
   actor,
   leaks,
   canary,
@@ -2244,6 +2307,9 @@ test("Copy template link copies step 1's fields as a link that opens them again"
   // No field yet, so nothing to copy.
   await expect(copy).toBeDisabled();
   await addField(page, "text", label);
+  // The pick goes along (decision 0123).
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("radio", { name: "A group" }).check();
   await copy.click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -2254,6 +2320,22 @@ test("Copy template link copies step 1's fields as a link that opens them again"
   await colleague.goto(copied);
   await expect(colleague.getByRole("group", { name: "Text", exact: true })).toHaveCount(1);
   await expect(colleague.getByLabel("Label", { exact: true })).toHaveValue(label);
+  const next = colleague.getByRole("button", { name: "Continue" });
+  const group = colleague.getByRole("radio", { name: "A group" });
+  await next.click();
+  await expect(group).toBeChecked();
+
+  // A new request starts from the template's pick again, not from the last one made.
+  await colleague.getByRole("button", { name: "Add link" }).click();
+  await colleague.getByRole("radio", { name: "One person" }).check();
+  await colleague.getByRole("button", { name: "Stop collecting" }).click();
+  await colleague
+    .getByRole("group", { name: /^Stop collecting\?/ })
+    .getByRole("button", { name: "Stop collecting" })
+    .click();
+  await colleague.getByRole("button", { name: "Make a new request" }).click();
+  await next.click();
+  await expect(group).toBeChecked();
 });
 
 test("a failed Copy template link keeps the link on the page after the note clears", async ({

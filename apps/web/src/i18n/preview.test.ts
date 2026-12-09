@@ -26,6 +26,11 @@ test("the receive copy carries its link preview in its language, with no canonic
     ),
   );
   assert.ok(receiveSv.includes(`<meta name="twitter:card" content="summary_large_image" />`));
+  assert.ok(
+    receiveSv.includes(
+      `<link rel="alternate" type="text/plain" href="/llms.txt" title="For AI agents" />`,
+    ),
+  );
   assert.equal(receiveSv.match(/<meta name="description"/g)?.length, 1);
   assert.ok(receiveSv.includes(`<title>Ta emot – Fidant</title>`));
   assert.ok(receiveSv.includes(">Krypteringen sker i din webbläsare,"));
