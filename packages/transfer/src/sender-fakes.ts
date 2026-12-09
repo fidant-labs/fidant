@@ -207,7 +207,8 @@ export function silentChannel(): RTCDataChannel {
  * An open data channel whose recipient accepts the file and then grants `credit` CHUNKs, none
  * by default: the transfer reaches "receiving" and stays there once the credit is used. It never
  * sends a RECEIPT. `offset` is the ACCEPT's. `secret` is the link's, `attempt` the join's.
- * With `answer` "decline", the recipient declines the offer instead. With `check`, the
+ * With `answer` "decline", the recipient declines the offer instead, and with "stop" it sends
+ * DECLINE right after accepting, as a group link's card that cuts a sender (0125). With `check`, the
  * recipient sends that CHECK verdict right after INIT, as a recipient with the safety number on.
  * With `form`, a FORM body, the recipient sends it next, as a requester's page (0107).
  */
@@ -216,7 +217,7 @@ export function acceptingChannel(
   attempt: string,
   credit = 0,
   offset = 0,
-  answer: "accept" | "decline" = "accept",
+  answer: "accept" | "decline" | "stop" = "accept",
   check?: boolean,
   form?: Uint8Array<ArrayBuffer>,
 ): RTCDataChannel {
@@ -251,6 +252,10 @@ export function acceptingChannel(
       if (credit > 0) {
         const grant = await writer.encrypt(RecipientKind.CREDIT, encodeCredit(credit));
         target.dispatchEvent(new MessageEvent("message", { data: grant.buffer }));
+      }
+      if (answer === "stop") {
+        const stop = await writer.encrypt(RecipientKind.DECLINE, new Uint8Array(0));
+        target.dispatchEvent(new MessageEvent("message", { data: stop.buffer }));
       }
     }
   };

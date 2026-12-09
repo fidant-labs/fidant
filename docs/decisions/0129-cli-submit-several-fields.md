@@ -1,4 +1,4 @@
-# 0125: `fidant submit` fills several fields
+# 0129: `fidant submit` fills several fields
 
 - Status: Accepted
 - Date: 2026-12-09
@@ -62,8 +62,8 @@ Options B, E, F and I.
    - A dropped connection keeps the prompt and the answers already typed, and the next attempt with the same form asks for nothing twice. Another form, a change of the group flag too, sends nothing and exits 21.
    - Ctrl-C and SIGINT exit 130, SIGTERM 143 and SIGHUP 129. Ctrl-D on an empty prompt exits 1. Each gives the terminal back and closes the socket.
    - A one-person link stays hosted, as on the submit page: a new connection would change a safety number already read out (0120).
-   - A group link is let go once FORM has arrived, and hosted again with the same key pair when all is typed. The CLI sends only if the new FORM is the same. With nothing to type it sends at once, as today.
-8. **The version.** `apps/cli` goes to 0.16.0, since 0.15.0 is released. This is not a floor move: no frame, signaling message or link format changes, so `FRAME_VERSION` stays 6 and `MINIMUM_CLI` stays 0.14.0.
+   - A group link is let go once FORM has arrived, and hosted again with the same key pair when all is typed, so typing never uses up the 120 s a group's sender has for its offer (0125 point 1). The CLI sends only if the new FORM is the same. With nothing to type it sends at once, as today.
+8. **The version.** `apps/cli` goes to 0.17.0, since 0.16.0 is on `main` (0125 point 8). This is not a floor move: no frame, signaling message or link format changes, so `FRAME_VERSION` stays 6 and `MINIMUM_CLI` stays 0.14.0.
 9. **The leak model.** No exception is added or widened. Texts and labels stay where 0054 and 0107 point 13 allow them: the CLI's memory, encrypted frames, and, for labels, a terminal on stderr.
 
 ### Replacements

@@ -68,7 +68,7 @@
 //
 // Submitting to a request (fidant submit), the requester's page sends its form (FORM, 0107) on
 // every attempt. This file answers a form with as many file and text fields as the run has files
-// and texts (0125): the files fill the file fields in order. With `askText` a person types the
+// and texts (0129): the files fill the file fields in order. With `askText` a person types the
 // texts instead, however many: each is asked for once the form has come, and the attempt sends
 // nothing until the last is typed. Later attempts get the same answer, so a drop asks for nothing
 // twice. A group's link is let go meanwhile and hosted again after, as on the submit page (0108).
@@ -252,7 +252,7 @@ const counted = (n: number, one: string, more: string): string[] =>
 
 /**
  * Why a request's form can't be answered with what this run sends, or undefined when it can
- * (0125): `files` file fields and `texts` text fields, or at least one text field when `texts` is
+ * (0129): `files` file fields and `texts` text fields, or at least one text field when `texts` is
  * Infinity, and for a group request files of at most MAX_GROUP_FILES_BYTES (`size`: their bytes in
  * all, 0116 point 5). It gives kinds and counts, never a label: it may go to a CI job's log.
  */
@@ -288,7 +288,7 @@ export function formProblem(
       ...(fileFields > 1 ? [`the ${fileFields} files in the order it asks for them`] : []),
       ...(textFields > 0 ? ["--secret"] : []),
     ].join(" and ");
-    // A pipe fills one text only (0125 point 3).
+    // A pipe fills one text only (0129 point 3).
     const where = textFields > 1 ? "on a terminal " : "";
     return `This request asks for ${asks}. Run fidant submit ${where}with ${how}, or open the request link in a browser.`;
   }

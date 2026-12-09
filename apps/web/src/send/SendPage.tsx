@@ -174,9 +174,9 @@ export function SendPage({
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
   /**
-   * Told "active" while any recipient is unfinished, the same test that guards closing the tab, and
-   * "done" once all have the file or text, each time with the new send the page had cleared up to
-   * (lib/send-lock.ts).
+   * Told "active" while any recipient is unfinished, which a submission that stopped is not, the
+   * same test that guards closing the tab, and "done" once all have the file or text, each time
+   * with the new send the page had cleared up to (lib/send-lock.ts).
    */
   onStatus(report: SendReport): void;
   /**
@@ -210,7 +210,7 @@ export function SendPage({
   // A form of several fields, filled with FormFill and sent as one bundle (decision 0109), or of a
   // lone choice field, whose text goes as a bundle of one item (0114, 0115).
   const several = form && !asked && form.length <= MAX_FIELDS ? form : undefined;
-  // A script pipes in one text at most, and fidant submit can't pick from a list yet (0125).
+  // A script pipes in one text at most, and fidant submit can't pick from a list yet (0129).
   const scriptable =
     !several?.some((field) => field.kind === "choice") &&
     (several?.filter((field) => field.kind === "text").length ?? 0) <= 1;
@@ -467,10 +467,12 @@ export function SendPage({
 
     // Closing the tab ends every transfer, so ask first while any is unfinished.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      // A request hosted before Submit has nothing on its way.
+      // A request hosted before Submit has nothing on its way, nor has one whose card is locked.
       if (
         (!submitting || submittedRef.current) &&
-        senderRef.current.recipients.some((r) => r.status !== "delivered")
+        senderRef.current.recipients.some(
+          (r) => r.status !== "delivered" && !(submitting && r.locked),
+        )
       ) {
         event.preventDefault();
       }
@@ -1021,8 +1023,11 @@ export function SendPage({
   const itemsFull = !submitting && files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
   const pending = sender.recipients.some((r) => r.status !== "delivered");
-  // In request mode nothing is on its way before Submit.
-  const unfinished = pending && (!submitting || submitted);
+  // The submission's card is locked, as once the requester's page stopped it (decision 0125): the
+  // page no longer hosts the link, so nothing goes until Remove and a new Submit.
+  const stopped = submitting && sender.recipients.some((r) => r.locked);
+  // In request mode nothing is on its way before Submit, or once it stopped.
+  const unfinished = pending && (!submitting || submitted) && !stopped;
   // The requester's page is newer and its form has a kind this page doesn't know, or
   // more fields than MAX_FIELDS (decisions 0107 and 0109).
   const outdated =
@@ -1120,7 +1125,11 @@ export function SendPage({
   const steps = submitting ? 2 : 3;
   const step = (n: number) => t.send.step(n, steps);
   const linksHeading = submitting ? t.submit.statusHeading : t.send.linksHeading;
-  const stepText = continued ? `${t.send.step(2)}: ${peopleHeading}` : `${step(1)}: ${title}`;
+  const stepText = stopped
+    ? `${step(steps)}: ${linksHeading}`
+    : continued
+      ? `${t.send.step(2)}: ${peopleHeading}`
+      : `${step(1)}: ${title}`;
   // Step 2's explanation says what the hint would say before anything goes wrong, so the hint only reports problems.
   const recipientHint = !file
     ? tooLong
@@ -1346,7 +1355,8 @@ export function SendPage({
     >
       <section id={id("choose")} aria-labelledby={id("send-title")}>
         <p class={stepLabel}>{step(1)}</p>
-        <h1 id={id("send-title")} class="mt-0">
+        {/* Takes focus after Remove in request mode. */}
+        <h1 id={id("send-title")} class="mt-0" tabIndex={-1}>
           {title}
         </h1>
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
@@ -1767,13 +1777,16 @@ export function SendPage({
           <h2 id={id("links-heading")} class="m-0 text-[1.75rem] font-bold">
             {linksHeading}
           </h2>
-          <p class={lede}>
-            {submitting
-              ? t.submit.statusLede
-              : forChat
-                ? t.send.chat.linksLede(forChat)
-                : t.send.linksLede}
-          </p>
+          {/* Not once the submission stopped: nothing goes by itself then. */}
+          {!stopped && (
+            <p class={lede}>
+              {submitting
+                ? t.submit.statusLede
+                : forChat
+                  ? t.send.chat.linksLede(forChat)
+                  : t.send.linksLede}
+            </p>
+          )}
           <RecipientList
             recipients={sender.recipients}
             fileSize={file?.size ?? 0}

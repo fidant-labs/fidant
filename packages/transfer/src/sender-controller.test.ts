@@ -30,6 +30,7 @@ import {
   type Recipient,
   SENDER_OUTDATED,
   type SenderAction,
+  TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
 } from "./sender-state.ts";
 import type { SignalingClose } from "./signaling-client.ts";
@@ -1010,6 +1011,24 @@ test("a request's safety number is reported only when its FORM asks, with no cli
       String(number),
     );
   }
+});
+
+test("a requester that stops an accepted submission makes the sender let go of the link", async (t) => {
+  const h = start(t, { onForm: async () => payload() });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  const form = encodeFields(FIELDS, true);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1, 0, 0, "stop", undefined, form), openInfo());
+  await dispatched(h, "declined");
+  assert.equal(h.recipient()?.status, "failed");
+  assert.equal(h.recipient()?.error, TOO_SLOW);
+  assert.equal(peer.closed, true);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
+
+  h.receive({ t: "joined", link: linkId, attempt: A2, iceServers: SERVERS, turn: false });
+  assert.deepEqual(h.sent.at(-1), { t: "refuse", link: linkId, attempt: A2, reason: "used" });
+  assert.equal(h.peers.length, 1);
 });
 
 test("a plain link is sent payload() even with onForm", async (t) => {

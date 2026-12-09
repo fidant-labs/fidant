@@ -15,7 +15,7 @@
 //   request link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to
 //   stderr. The files fill the request's file fields in order, and --secret its text fields: a
 //   pipe fills one, and on a terminal each is typed at a hidden prompt under its label once the
-//   request's form has come (send-command.ts, 0125).
+//   request's form has come (send-command.ts, 0129).
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
 //   and saves it in the folder (request-command.ts, 0106).
 
@@ -390,7 +390,7 @@ if (requestLink !== undefined) {
     );
   }
   // The prompts and their labels go to stderr: elsewhere the person would type blind, and a log
-  // would keep the labels (0125 point 5).
+  // would keep the labels (0129 point 5).
   if (secret && process.stdin.isTTY && !process.stderr.isTTY) {
     usageError(
       "fidant submit --secret shows what the request asks for on stderr before you type: leave stderr on the terminal, or pipe the secret in.",
@@ -687,7 +687,7 @@ if (sending) {
   }
   // A piped secret is read and checked before the floor, a typed one after it, so nobody types
   // a secret only to be told to upgrade. fidant submit asks for typed texts later still, once the
-  // request's form has come (runSend's `typed`, 0125).
+  // request's form has come (runSend's `typed`, 0129).
   const piped = secret && !process.stdin.isTTY ? await readSecret() : undefined;
   const floor = await readFloor(origin);
   if (floor.unreachable) {

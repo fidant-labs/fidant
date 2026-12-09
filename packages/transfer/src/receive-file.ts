@@ -31,6 +31,11 @@
 // (a frame that does not decrypt, wrong order, too many bytes, a decline, a
 // differing check or checksum) aborts the sink, so no partial file is kept.
 //
+// On a group's link (`group`), the sender must keep up after ACCEPT: each
+// GROUP_STALL_MS must bring GROUP_STALL_BYTES more of CHUNK bytes, or END (0125).
+// A sender that doesn't gets DECLINE in place of the next CREDIT, and the sink is
+// aborted. Nothing here limits the time before META (see GROUP_OFFER_MS).
+//
 // Every transfer is a bundle (0114): a META that isn't one ends as
 // "peer-outdated" before onOffer, with neither ACCEPT nor DECLINE sent.
 //
@@ -94,6 +99,16 @@ export type Sink = {
 /** CHUNKs the sender may have sent beyond those the sink has written. */
 export const CREDIT_WINDOW_CHUNKS = 128;
 
+/**
+ * How long a group's sender has, from its key, to make its offer (0125 point 1). The caller arms
+ * this one, since only it sees the key arrive: receiveFile runs from the open channel on.
+ */
+export const GROUP_OFFER_MS = 120_000;
+/** After ACCEPT, a group's sender must bring GROUP_STALL_BYTES more, or END, in each such time (0125 point 2)... */
+export const GROUP_STALL_MS = 60_000;
+/** ...counted in verified CHUNK bytes, padding included. The time starts again each time they have arrived. */
+export const GROUP_STALL_BYTES = 1024 * 1024;
+
 /** The part of RTCDataChannel that receiving uses, so tests can pass a fake. */
 export type ReceiveChannel = Pick<
   FrameChannel,
@@ -130,7 +145,10 @@ export type ReceiveFileOptions = {
    * the sender's META (docs/decisions/0107-request-forms.md).
    */
   fields?: readonly Field[];
-  /** With `fields`: FORM says anyone with the link may submit, as often as they like (0108). */
+  /**
+   * Anyone with the link may submit, as often as they like (0108): with `fields`, FORM says so.
+   * A sender that stalls after ACCEPT is cut (0125).
+   */
   group?: boolean;
   /** With `fields`: FORM asks the submitter to show the connection's safety number (0120). */
   number?: boolean;
@@ -193,7 +211,7 @@ export class ReceiveError extends Error {
 export type ReceiveResult =
   /** Someone said the safety numbers differ, so nothing about the file arrived. */
   | { type: "check-differs"; by: "sender" | "recipient" }
-  /** The recipient declined; DECLINE was sent. */
+  /** The recipient declined, or a group's sender stalled after ACCEPT (0125); DECLINE was sent. */
   | { type: "declined" }
   /** The file arrived intact and RECEIPT was sent. `blob` is set for a BlobSink. */
   | { type: "received"; sha256: Uint8Array; blob: Blob | undefined };
@@ -225,6 +243,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
   let part = options.resumable;
   let saidDiffers = false;
   let lastWrite: Promise<void> = Promise.resolve();
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
 
   // A channel that won't open again is a lost connection, not bad data from the
   // sender: aborting makes classify() say so, which keeps a part for "Try again".
@@ -347,14 +366,52 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
     let written = 0;
     await send(await writer.encrypt(RecipientKind.CREDIT, encodeCredit(granted)));
 
+    // A group's sender that falls behind is cut only while we wait for its next frame: no CREDIT
+    // of ours is then on its way to the channel, so DECLINE takes the next sequence number.
+    let stalled = false;
+    let cut: (() => void) | undefined;
+    let mark = 0;
+    const restartStall = () => {
+      clearTimeout(stallTimer);
+      stalled = false;
+      mark = verifier.offset;
+      stallTimer = setTimeout(() => {
+        stalled = true;
+        cut?.();
+      }, GROUP_STALL_MS);
+    };
+    if (options.group) {
+      restartStall();
+    }
+    /** The next frame, or undefined once the sender stalled. */
+    const nextOrCut = (next: Promise<Frame>) =>
+      new Promise<Frame | undefined>((resolve, reject) => {
+        next.then(resolve, reject);
+        // Queued behind `next`, so a frame or an error that is already in goes first.
+        cut = () => queueMicrotask(() => resolve(undefined));
+        if (stalled) {
+          cut();
+        }
+      });
+
     let reportedAt = 0;
     let sha256: Uint8Array | undefined;
     let pending: Promise<Frame> | undefined = firstAfterAnswer;
     while (!sha256) {
-      const frame = await (pending ?? inbox.next());
+      const frame = await nextOrCut(pending ?? inbox.next());
       pending = undefined;
+      if (!frame) {
+        // Discard the part first, so that a DECLINE that can't go out keeps nothing to resume.
+        part = undefined;
+        await sink.abort().catch(() => {});
+        await send(await writer.encrypt(RecipientKind.DECLINE, new Uint8Array()));
+        return { type: "declined" };
+      }
       if (frame.kind === SenderKind.CHUNK) {
         const data = verifier.chunk(frame.body);
+        if (options.group && verifier.offset - mark >= GROUP_STALL_BYTES) {
+          restartStall();
+        }
         if (data.length > 0) {
           lastWrite = sink.write(data);
           await abortable(saving(lastWrite), writeSignal);
@@ -419,6 +476,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
     if (part) {
       await part.sink.abort().catch(() => {});
     }
+    clearTimeout(stallTimer);
     channel.removeEventListener("close", onClose);
     inbox.stop();
     abort.abort();

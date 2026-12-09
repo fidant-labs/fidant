@@ -7,7 +7,7 @@
 // while it runs (add-keys.ts, 0080). With fidant submit (0063) it prints nothing on stdout: it sends on
 // the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page,
 // then, on a terminal only, the label and kind of each field the request asks for, and why it can't
-// fill the request's form when it can't (sender.ts, 0107, 0125). A label is class M (0001): stderr
+// fill the request's form when it can't (sender.ts, 0107, 0129). A label is class M (0001): stderr
 // that isn't a terminal is most likely a CI job's log (0063), so there it prints nothing about the
 // labels. With `typed`, a person then types each of the form's texts at a hidden prompt under its
 // label (secret-input.ts), and status lines go above the open one.
@@ -40,6 +40,10 @@ export const UNSENDABLE =
 
 /** The end line when a request's form asks for something this run doesn't send; the reason is logged before it. */
 export const UNFILLABLE = "Nothing was sent.";
+
+/** The end line when the request's page stopped the submission after accepting it (0125). */
+const TOO_SLOW =
+  "The requester's page stopped the submission before it had arrived, most likely because it took too long. Run fidant submit again to retry.";
 
 /**
  * What the CLI prints when the server still holds the request it submits to for another
@@ -363,6 +367,8 @@ function messageFor(outcome: SendOutcome, what: string, upgrade: string): string
       return UNSENDABLE;
     case "unfillable":
       return UNFILLABLE;
+    case "too-slow":
+      return TOO_SLOW;
     case "outdated":
       return sentence(senderOutdatedWords(upgrade));
     case "peer-outdated":
@@ -389,6 +395,8 @@ function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): s
       return UNSENDABLE;
     case "unfillable":
       return UNFILLABLE;
+    case "too-slow":
+      return TOO_SLOW;
     case "outdated":
       return `${senderOutdatedWords(upgrade)}.`;
     case "peer-outdated":
@@ -408,6 +416,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "mismatch":
     case "unsendable":
     case "unfillable":
+    case "too-slow":
     case "outdated":
     case "peer-outdated":
     case "failed":
