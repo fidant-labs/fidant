@@ -2437,6 +2437,16 @@ export function ReceivePage({
       <div ref={root} class="contents">
         <Fragment key={view.s}>{body}</Fragment>
       </div>
+      {/* Always there on a one-person card, so a screen reader hears a reply come while focus is
+          elsewhere on the page. A group card's count line says it there. */}
+      {oneToOne && (
+        <p class="sr-only" role="status">
+          {"offer" in view &&
+            t.request.reply[view.s === "save" ? "offer" : view.s](
+              view.offer.from || t.common.sender,
+            )}
+        </p>
+      )}
       <ReceiveBar
         view={view}
         traces={traces}

@@ -661,6 +661,12 @@ export const transfer: TransferText = {
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",
+    /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
+    reply: {
+      offer: (name: string) => `Ett svar från ${name} väntar.`,
+      receiving: (name: string) => `Tar emot svaret från ${name}…`,
+      done: (name: string) => `Svaret från ${name} har kommit fram.`,
+    },
     /** A group request's collecting (decision 0108). */
     group: {
       keepOpen:

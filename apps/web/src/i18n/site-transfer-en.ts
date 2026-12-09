@@ -727,6 +727,12 @@ export const transfer = {
     },
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",
+    /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
+    reply: {
+      offer: (name: string) => `A reply from ${name} is waiting.`,
+      receiving: (name: string) => `Receiving the reply from ${name}…`,
+      done: (name: string) => `The reply from ${name} has arrived.`,
+    },
     /** A group request's collecting (decision 0108). */
     group: {
       keepOpen:
