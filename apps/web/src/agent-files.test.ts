@@ -50,6 +50,7 @@ test("the schema refuses what the parser refuses", () => {
   for (const template of [
     { v: 2, fields: [field] },
     { v: 1, fields: [] },
+    { v: 1, group: "yes", fields: [field] },
     { v: 1, fields: Array(11).fill(field) },
     { v: 1, fields: [{ kind: "date", label: "When" }] },
     { v: 1, fields: [{ kind: "text", label: "" }] },
@@ -69,6 +70,7 @@ test("the schema refuses what the parser refuses", () => {
   }
   for (const template of [
     { v: 1, fields: [field, { kind: "file", label: "Receipt" }, choice] },
+    { v: 1, group: true, fields: [field] },
     { v: 1, fields: [{ ...choice, multi: true, note: "an unknown key is ignored" }] },
   ]) {
     const hash = `#t=${encodeURIComponent(JSON.stringify(template))}`;
@@ -95,6 +97,12 @@ test("the schema's known gaps: the parser alone refuses these, and the docs say 
   for (const text of [templateDoc(), TEMPLATE_SCHEMA.description]) {
     assert.match(text, /UTF-16/);
     assert.match(text, /2048 bytes/);
+  }
+});
+
+test("the doc and the agent section say how to turn on group mode", () => {
+  for (const text of [templateDoc().split("## Example")[0] ?? "", agentSection()]) {
+    assert.match(text, /"group":true/);
   }
 });
 

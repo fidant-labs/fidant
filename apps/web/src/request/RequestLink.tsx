@@ -32,6 +32,7 @@
 //   pressed (decision 0116). Stop, which asks first, unmounts every receive page, which closes its
 //   socket for good, and so does a full link (group-full.ts: MAX_SUBMISSIONS submissions, or the
 //   tab's group links holding more than TAB_FULL_BYTES of files) once its pairings in flight ended.
+//   A delivered pairing's socket closes by itself once its sender lets go (decision 0124).
 //   All group cards share one memory ceiling, MAX_GROUP_TAB_BYTES (decision 0122): each writes its
 //   files and reservations to the page's `tab`, and parks only while the tab has room. A card
 //   that stopped for the tab stays stopped. The submissions live only in this tab's memory, and

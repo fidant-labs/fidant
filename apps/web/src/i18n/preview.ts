@@ -86,6 +86,8 @@ export function pageHtml(html: string, page: PageHead): string {
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
+    // The file is in English, so its title is too, on every page.
+    `<link rel="alternate" type="text/plain" href="/llms.txt" title="For AI agents" />`,
   ];
   if (page.noindex) {
     tags.push(`<meta name="robots" content="noindex" />`);
