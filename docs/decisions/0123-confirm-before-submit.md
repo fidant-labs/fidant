@@ -1,0 +1,44 @@
+# 0123: The submitter can confirm the safety number before the file goes
+
+- Status: Proposed
+- Date: 2026-12-09
+- Linear: FID-806
+- Features: request, cli
+
+## Context
+
+- 0120 (`0120-request-safety-number.md`) gives a one-person request link a safety number. Both sides can see it, but only the requester answers it. It accepts one gap: when the request link is swapped on its way to the submitter, the file has gone to the stranger by the time the requester sees a number that differs. FID-806 asks whether the submitter's side should hold its file until the submitter confirms the number too, and what a CI job does, which has nobody to click.
+- A request link is `/s/<link ID>#<public key>`. Every key of the transfer comes from that public key and the submitter's own key (0063), so whoever made the link the submitter opened is the other end. A swapped link is another public key. Our server can't derive the keys from the link.
+- The submitter's side learns that a number is wanted from `"number": true` in FORM (0120 point 3). FORM is written by whoever holds the link's private key. With a swapped link that is the stranger, who can leave `number` out, or say `"group": true`, which has no number.
+- Every connection has a number on both sides, asked for or not (`checkNumber` in `packages/transfer/src/peer.ts`). The requester's page shows it only on a Safety-number card, so on a "Link" card the requester has nothing to read out.
+- The submit page connects when it opens, gets FORM, and waits for its user (0107 point 9). `sendFile` waits for `onForm`'s promise before META, and everything about the answer is in META and the frames after it: names, sizes, types, the form's item names, the sender's name, texts and content (`packages/transfer/src/send-file.ts`). Before that, the other end gets only the submitter's public key, its sealed signaling, which holds its network addresses, and INIT.
+- 0017 (`0017-check-number.md`) has the sender's side wait for both people's CHECK frames. `sendFile` can do that on a request too, with CHECK before FORM (0107 point 4), but nothing uses it. `fidant request` ends its run with exit 1 on an offer with the check on (0106).
+- `fidant submit` refuses `--check` (exit 2). `fidant send --check` needs the menu, where its user answers.
+- 0063 says of a job: "Whoever can change the request link on its way to the job decides who gets the file."
+
+## Options considered
+
+### Who turns the hold on
+
+| Option                                         | For                                                                                          | Against                                                                                                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. Nobody, as today                            | Nothing to build. The requester's check still shows a swap afterwards.                       | The file has gone by then.                                                                                                                     |
+| B. FORM's `number`                             | No new control. The two people compare anyway.                                               | The stranger behind a swapped link writes FORM and leaves `number` out. It holds the file only on a genuine link, where the hold isn't needed. |
+| C. The submitter, and FORM may only turn it on | The other end can't turn it off. A submitter who trusts the link's route sees no extra step. | Protects only the submitter who picks it. One more control on the submit page.                                                                 |
+| D. Always, on every one-person link            | Nobody can forget it.                                                                        | Every submission needs a call. People who must always click "It matches" learn to click it without comparing. A CI job can't submit.           |
+
+### How the file is held
+
+| Option                                                                      | For                                                                                                                                                                                                                           | Against                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E. On the submitter's side alone: `onForm`'s promise waits for "It matches" | No new frame, signaling message or version. It holds everything about the answer. The submitter sees the form first. The sender's own click is the one that protects the file (0017, "The sender's click protects the file"). | The requester's page must show the number on every one-person card.                                                                                                                                                                                                                          |
+| F. 0017's CHECK frames                                                      | Built.                                                                                                                                                                                                                        | The question comes before the form. The submitter must choose before connecting, so a change costs a new connection. The requester must click too, though that click doesn't protect the submitter, and answers twice on a Safety-number link. A released `fidant request` ends with exit 1. |
+| G. Compare a fingerprint of the link's public key instead                   | Needs no connection.                                                                                                                                                                                                          | 22 characters is too much to read over the phone (0120). A shorter print of a public key can be matched by trying keys (0063).                                                                                                                                                               |
+
+### The CLI and CI
+
+| Option                                                                                  | For                                                               | Against                                                                                                                                                                |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H. `fidant submit --check` asks at a terminal, and without one stops before it connects | Never sends unchecked when it was told to check. The flag exists. | A CI job can't use it.                                                                                                                                                 |
+| I. Ask at any terminal when FORM has `number`                                           | Nothing to remember.                                              | FORM comes from the link's maker, as in B. A script that runs in a terminal hangs on a question it didn't ask for.                                                     |
+| J. A job gets the expected number or key as an input                                    | Works unattended.                                                 | The number exists only once both sides are connected. A key that travels with the link is swapped with it, and a safer route for the key could carry the link instead. |
