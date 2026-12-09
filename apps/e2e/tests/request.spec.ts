@@ -2,6 +2,7 @@ import { mkdtemp, readdir, readFile, realpath, rm, truncate, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_GROUP_FILES_BYTES, maxGroupBundleBytes } from "@fidant/transfer/bundle";
+import { GROUP_OFFER_MS, GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import { createRequest } from "@fidant/transfer/request";
 import type { Locator, Page } from "@playwright/test";
 // ponytail: a relative import, as in networks.spec.ts, for one limit.
@@ -67,12 +68,21 @@ async function pageFrames(
   );
 }
 
-/** Whether every signaling socket the page opened has closed. */
-async function socketsClosed(observed: (name: string) => Observed): Promise<boolean> {
+/** How many signaling sockets the page opened, and how many of them are still open. */
+async function sockets(
+  observed: (name: string) => Observed,
+): Promise<{ opened: number; open: number }> {
   const records = await observed("recipient").records();
   const count = (type: string) =>
     records.filter((record) => record.type === type && record.url.endsWith("/signal")).length;
-  return count("websocket-open") > 0 && count("websocket-close") === count("websocket-open");
+  const opened = count("websocket-open");
+  return { opened, open: opened - count("websocket-close") };
+}
+
+/** Whether every signaling socket the page opened has closed. */
+async function socketsClosed(observed: (name: string) => Observed): Promise<boolean> {
+  const { opened, open } = await sockets(observed);
+  return opened > 0 && open === 0;
 }
 
 /** A watched label for a request's field, unique to this run. */
@@ -659,8 +669,8 @@ test.describe("submitting to a request with the CLI", () => {
       observed,
       recordingProxy,
     }) => {
-      // --group came after 0.15.0 (decision 0128).
-      needsCliAfter("0.15.0");
+      // --group came after 0.16.0 (decision 0128).
+      needsCliAfter("0.16.0");
       const fileA = leaks.watch(canaryFile(canary.fork("file A"), { size: 300_001 }));
       const fileB = leaks.watch(canaryFile(canary.fork("file B"), { size: 31_000 }));
       const fromA = makeName(leaks, canary, "Anna");
@@ -1922,6 +1932,55 @@ function recordDerived() {
   } as SubtleCrypto["deriveBits"];
 }
 
+/**
+ * Hosts a group link from `holder`'s page on a socket of its own, in `holder`, and once paired, as
+ * `attempt`, sends a public key of its own as a sender's first relay, then nothing more. `got` lists
+ * the types of the server's messages.
+ */
+async function holdPairing(holder: Page, linkId: string): Promise<void> {
+  await holder.evaluate(
+    (link) =>
+      new Promise<void>((resolve, reject) => {
+        const got: string[] = [];
+        (globalThis as { got?: string[] }).got = got;
+        const socket = new WebSocket(`${location.origin.replace("https", "wss")}/signal`);
+        (globalThis as { holder?: WebSocket }).holder = socket;
+        socket.addEventListener("error", () => reject(new Error("holder socket error")));
+        socket.addEventListener("open", () =>
+          socket.send(JSON.stringify({ t: "host", links: [link], turn: false })),
+        );
+        socket.addEventListener("message", (event) => {
+          const { t, attempt } = JSON.parse(String(event.data)) as { t: string; attempt?: string };
+          got.push(t);
+          if (t !== "joined") {
+            return;
+          }
+          Object.assign(globalThis, { attempt });
+          void crypto.subtle
+            .generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])
+            .then((pair) => crypto.subtle.exportKey("raw", pair.publicKey))
+            .then((raw) => {
+              const data = btoa(String.fromCharCode(...new Uint8Array(raw)))
+                .replaceAll("+", "-")
+                .replaceAll("/", "_")
+                .replace(/=+$/, "");
+              socket.send(JSON.stringify({ t: "relay", link, data }));
+              resolve();
+            }, reject);
+        });
+      }),
+    linkId,
+  );
+}
+
+/** The joins a group card parked so far, each page's attempt once, however often it asks again after `busy`. */
+async function groupParks(observed: (name: string) => Observed): Promise<number> {
+  const joins = (await pageFrames(observed, "frame-sent")).filter(
+    (m) => m.t === "join" && m.wait === true,
+  );
+  return new Set(joins.map((m) => m.attempt)).size;
+}
+
 test("two senders submit to one group link at once while a third holds a pairing", async ({
   demo,
   leaks,
@@ -1950,9 +2009,7 @@ test("two senders submit to one group link at once while a third holds a pairing
     .getByRole("listitem")
     .filter({ hasText: "not verified" });
   // The card's parked joins so far: each is for a group link (decision 0118 point 1).
-  const parks = async () =>
-    (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join" && m.wait === true)
-      .length;
+  const parks = () => groupParks(observed);
   await expect.poll(parks).toBe(1);
   expect(
     (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join" && m.group === true),
@@ -1964,38 +2021,7 @@ test("two senders submit to one group link at once while a third holds a pairing
   const holder = await demo.open("holder");
   await holder.clock.install();
   await holder.goto("/");
-  await holder.evaluate(
-    (link) =>
-      new Promise<void>((resolve, reject) => {
-        const got: string[] = [];
-        (globalThis as { got?: string[] }).got = got;
-        const socket = new WebSocket(`${location.origin.replace("https", "wss")}/signal`);
-        (globalThis as { holder?: WebSocket }).holder = socket;
-        socket.addEventListener("error", () => reject(new Error("holder socket error")));
-        socket.addEventListener("open", () =>
-          socket.send(JSON.stringify({ t: "host", links: [link], turn: false })),
-        );
-        socket.addEventListener("message", (event) => {
-          const { t } = JSON.parse(String(event.data)) as { t: string };
-          got.push(t);
-          if (t !== "joined") {
-            return;
-          }
-          void crypto.subtle
-            .generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])
-            .then((pair) => crypto.subtle.exportKey("raw", pair.publicKey))
-            .then((raw) => {
-              const data = btoa(String.fromCharCode(...new Uint8Array(raw)))
-                .replaceAll("+", "-")
-                .replaceAll("/", "_")
-                .replace(/=+$/, "");
-              socket.send(JSON.stringify({ t: "relay", link, data }));
-              resolve();
-            }, reject);
-        });
-      }),
-    linkId,
-  );
+  await holdPairing(holder, linkId);
   const holderGot = () => holder.evaluate(() => (globalThis as { got?: string[] }).got ?? []);
   await expect.poll(parks).toBe(2);
 
@@ -2130,6 +2156,109 @@ async function waitOut(pages: Page[], shown: Locator): Promise<void> {
     }
   }).toPass();
 }
+
+test("a group link cuts a sender that never offers and one that stalls, and the next one gets in", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const texts = ["A", "B"].map((who) => {
+    const text = `${base32Token(canary.fork(`text ${who}`), 40)}`;
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const page = await demo.open("recipient");
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createLink(page, "group");
+  const listed = (text = "") =>
+    page.getByRole("list", { name: "Submissions" }).getByRole("listitem").filter({ hasText: text });
+  const parks = () => groupParks(observed);
+  await expect.poll(parks).toBe(1);
+
+  // A sender that asks for a new join, as one that allowed our relay does, and leaves: its page
+  // joins again, and the card still counts it as paired beside its own parked join (decision 0125).
+  const holder = await demo.open("holder");
+  await holder.goto("/");
+  const linkId = new URL(link).pathname.split("/").at(-1) ?? "";
+  await holdPairing(holder, linkId);
+  await expect.poll(parks).toBe(2);
+  await holder.evaluate((link) => {
+    const { holder, attempt } = globalThis as { holder?: WebSocket; attempt?: string };
+    holder?.send(JSON.stringify({ t: "refuse", link, attempt, reason: "turn" }));
+    holder?.close();
+  }, linkId);
+  await expect.poll(parks).toBe(3);
+
+  // A's channel opens and stays silent, so no offer comes.
+  const a = await openSubmit(demo, link, "sender", async (p) => {
+    await p.addInitScript(breakableSender);
+    await p.addInitScript(() => Object.assign(globalThis, { stalled: true }));
+    await p.clock.install();
+  });
+  await expect.poll(parks).toBe(4);
+  // The server hands the page a resume token once A reported its open connection.
+  await expect
+    .poll(async () => (await pageFrames(observed, "frame-received")).some((m) => m.t === "resume"))
+    .toBe(true);
+  expect((await sockets(observed)).open).toBe(3);
+  await a.evaluate(() => Object.assign(globalThis, { stalled: false }));
+  await page.clock.fastForward(GROUP_OFFER_MS);
+  // Both are cut. A pairs again, gets the form and lets go, so only the parked join is left.
+  await expect(a.getByLabel(label)).toBeVisible();
+  await expect.poll(async () => (await sockets(observed)).open).toBe(1);
+
+  // A's submission stops before END. The page cuts it, and A says so and lets go of the link.
+  await a.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+  await a.getByLabel(label).fill(texts[0] ?? "");
+  const submit = a.getByRole("button", { name: "Submit", exact: true });
+  await submit.click();
+  const stalled = () => a.evaluate(() => (globalThis as { stalled?: boolean }).stalled);
+  await expect.poll(stalled).toBe(true);
+  await page.clock.fastForward(GROUP_STALL_MS);
+  await expect(
+    recipientRow(a, "Request").getByText("The requester's page stopped waiting for this", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect
+    .poll(async () =>
+      (await pageFrames(observed, "frame-sent", "sender")).findLast((m) => m.t === "host"),
+    )
+    .toMatchObject({ links: [] });
+  // The page holds A's pairing until then, so its parked join never goes to A, which is done.
+  await expect.poll(async () => (await sockets(observed)).open).toBe(1);
+  expect((await pageFrames(observed, "frame-received")).filter((m) => m.reason === "used")).toEqual(
+    [],
+  );
+  await expect(listed(label)).toHaveCount(0);
+
+  // B gets in meanwhile. From here the clock only runs, since a jump would end the 5 s a sender has
+  // to read its receipt. Each host waits until only the parked join is left, so it pairs at once.
+  const onlyParked = () => expect.poll(async () => (await sockets(observed)).open).toBe(1);
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(b.getByLabel(label)).toBeVisible();
+  await onlyParked();
+  await b.getByLabel(label).fill(texts[1] ?? "");
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(listed(texts[1])).toBeVisible();
+  await expect(delivered(b, "Request")).toBeVisible();
+  await onlyParked();
+
+  // Remove, then Submit, sends A's again.
+  await a.evaluate(() => Object.assign(globalThis, { stalled: false }));
+  await recipientRow(a, "Request")
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await expect(a.getByRole("heading", { level: 1 })).toBeFocused();
+  await submit.click();
+  await expect(listed(texts[0])).toBeVisible();
+  await expect(delivered(a, "Request")).toBeVisible();
+  await expect(listed(label)).toHaveCount(2);
+});
 
 harness("a group link takes a form with a file field", async ({ actor }) => {
   const { page } = await actor("recipient");

@@ -20,6 +20,8 @@
 // | checking                       | check-differs  | waiting    | refuse drop, close |
 // | offered                        | accepted       | receiving  |                    |
 // | offered                        | declined       | declined   | close              |
+// | receiving (11)                 | declined       | failed, locked | close          |
+// | receiving                      | declined       | waiting    | refuse drop, close |
 // | receiving                      | progress       | receiving  |                    |
 // | receiving                      | receipt(true)  | delivered  | close              |
 // | receiving                      | receipt(false) | failed     | close              |
@@ -54,6 +56,7 @@
 // (9) "turn" with `rejoin`, from offered or receiving without `check`; "drop" otherwise.
 // (10) Offered only on a request link (`jobKey`), whose sender waits for the requester's FORM
 //      before META (0107).
+// (11) Only on a request link (`jobKey`).
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
@@ -133,6 +136,13 @@
 // - A decline marks the recipient "declined", so the sender sees the link was
 //   opened and turned down. The link stays usable: the next join starts over,
 //   exactly like a join from "waiting".
+// - A decline while receiving means the requester's page stopped a submission it
+//   had accepted, because it stalled (decision 0125). The recipient is marked
+//   "failed" with TOO_SLOW and `locked`, so the sender lets go of the group's
+//   link: every later join is refused with "used", and `hostedLinks` leaves it
+//   out. The attempt is only closed, not refused: the `host` that follows drops
+//   the link. On a recipient link, where no page sends it, it ends the attempt as
+//   `dropped` does.
 // - A mismatching RECEIPT marks the recipient "failed" with an error. The link
 //   stays usable: the next join clears the error and starts over, exactly like
 //   a join from "waiting".
@@ -259,8 +269,8 @@
 //   so can still be delivered. `file-lost` also sets `fileLost` on the state,
 //   and while it is set every later update locks a recipient that has left
 //   offered and receiving without a delivery, so one that then ends is locked
-//   too, with FILE_LOST in place of any error it ended with, since its link no
-//   longer works and its card must offer no retry. While it is set, `add` adds nobody, since
+//   too, with FILE_LOST in place of any error it ended with (unless that end
+//   locked it already), since its link no longer works and its card must offer no retry. While it is set, `add` adds nobody, since
 //   there is no file to send. `reset` clears it. Delivered recipients
 //   stay hosted, so a late join on them is still refused with "used".
 //
@@ -331,7 +341,7 @@ export type Recipient = {
   readonly jobKey?: string;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
-  /** The check failed CHECK_ATTEMPTS times, or a handed file was lost: the link no longer works and is no longer hosted. */
+  /** The check failed CHECK_ATTEMPTS times, a handed file was lost, or the requester's page stopped the submission: the link is no longer hosted. */
   readonly locked?: true;
 };
 
@@ -394,6 +404,7 @@ export type SenderAction =
   | { type: "allow"; linkId?: string }
   /** The server refused a `host` that carried `turnLinks`: every grant is dropped. */
   | { type: "grants-refused" }
+  /** The recipient declined the offer, or stopped the transfer after accepting it. */
   | { type: "declined"; linkId: string }
   | { type: "unsendable"; linkId: string }
   /** The two pages run different frame versions; `older` is the one that must reload. */
@@ -435,6 +446,8 @@ export const SENDER_OUTDATED = "This page runs an older version than the recipie
 export const RECIPIENT_OUTDATED = "The recipient's page runs an older version than this one.";
 export const INTERRUPTED = "The connection ended while the file was on its way.";
 export const FILE_LOST = "The file can't be sent any more, so this link no longer works.";
+export const TOO_SLOW =
+  "The requester's page stopped the submission, most likely because it took too long.";
 export type RecipientError =
   | typeof INTERRUPTED
   | typeof CHECKSUM_MISMATCH
@@ -444,7 +457,8 @@ export type RecipientError =
   | typeof CHECK_EXPIRED
   | typeof SENDER_OUTDATED
   | typeof RECIPIENT_OUTDATED
-  | typeof FILE_LOST;
+  | typeof FILE_LOST
+  | typeof TOO_SLOW;
 
 export const initialSenderState: SenderState = { recipients: [] };
 
@@ -510,7 +524,7 @@ export function armedLinks(
 /**
  * Every link ID the sender should host: all recipients, including delivered
  * ones, so that the sender can answer a late join on them with "used", except
- * those whose email binding the server dropped or that are locked (the check, or a lost handed file).
+ * those whose email binding the server dropped or that are locked (see `locked`).
  */
 export function hostedLinks(state: SenderState): string[] {
   return state.recipients.filter((r) => !r.unbound && !r.locked).map((r) => r.linkId);
@@ -779,6 +793,18 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       return { state: allowed.state, effects: [{ type: "close", linkId }, ...allowed.effects] };
     }
     case "declined":
+      if (current.status === "receiving") {
+        return current.jobKey === undefined
+          ? interrupt(state, current, false)
+          : {
+              state: replace(state, {
+                ...reset(current, "failed"),
+                error: TOO_SLOW,
+                locked: true,
+              }),
+              effects: [{ type: "close", linkId }],
+            };
+      }
       if (current.status !== "offered") {
         return { state, effects: [] };
       }

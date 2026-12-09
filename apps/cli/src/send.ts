@@ -11,6 +11,7 @@ import {
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
+  TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
 import { REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
@@ -26,6 +27,8 @@ import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
  * socket after a reconnect, which the server can't tell apart (0074).
  * `unfillable`: submitting to a request, its form asks for something this run doesn't send
  * (sender.ts's formProblem, 0107), so nothing was sent.
+ * `too-slow`: submitting to a request, its page stopped the submission after accepting it, most
+ * likely because it took too long (0125).
  */
 export type SendOutcome =
   | "delivered"
@@ -37,7 +40,8 @@ export type SendOutcome =
   | "failed"
   | "timeout"
   | "taken"
-  | "unfillable";
+  | "unfillable"
+  | "too-slow";
 
 /** The files at `paths`, then a secret `text` (checked by secretProblem), and how to send them. */
 export type SendOptions = SenderInput & {
@@ -120,6 +124,8 @@ export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
           return "outdated";
         case RECIPIENT_OUTDATED:
           return "peer-outdated";
+        case TOO_SLOW:
+          return "too-slow";
         default:
           return "failed";
       }
