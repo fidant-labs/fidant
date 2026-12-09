@@ -9,8 +9,10 @@ import { encodeFields, type Field } from "@fidant/transfer/form";
 import {
   decodeInit,
   decodeMeta,
+  FORM_PADDED_BYTES,
   FRAME_OVERHEAD_BYTES,
   FrameReader,
+  padJson,
   ReceiveVerifier,
   SenderKind,
 } from "@fidant/transfer/frames";
@@ -35,7 +37,14 @@ import {
 } from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
-import { allDelivered, CLOSE_WAIT_MS, createSender, formProblem, type Sender } from "./sender.ts";
+import {
+  allDelivered,
+  CLOSE_WAIT_MS,
+  createSender,
+  FORM_CHANGED,
+  formProblem,
+  type Sender,
+} from "./sender.ts";
 
 /** `logs`: every status line the sender logged. */
 type Harness = Fakes & { sender: Sender; logs: string[] };
@@ -1373,6 +1382,24 @@ test("formProblem says what a form asks for and the command that fits, by kind a
   }
 });
 
+test("formProblem refuses a form of more fields than the CLI fills, by count only", () => {
+  const rest = "more than the 10 this CLI can fill, so open the request link in a browser.";
+  assert.equal(
+    formProblem(
+      formOf(...Array.from({ length: 11 }, () => "text" as const)),
+      0,
+      Number.POSITIVE_INFINITY,
+    ),
+    `This request asks for 11 fields, ${rest}`,
+  );
+  assert.equal(
+    formProblem(formOf("choice", ...Array.from({ length: 10 }, () => "file" as const)), 10, 0),
+    `This request asks for 11 fields, ${rest}`,
+  );
+  const ten = formOf(...Array.from({ length: 10 }, () => "file" as const));
+  assert.equal(formProblem(ten, 10, 0), undefined);
+});
+
 test("formProblem refuses any form with a choice", () => {
   const rest = ", which the CLI can't make yet, so open the request link in a browser.";
   assert.equal(
@@ -1602,7 +1629,7 @@ async function startAsking() {
   };
   /** The links of each `host` sent so far. */
   const hosts = () => f.sent.flatMap((m) => (m.t === "host" ? [m.links] : []));
-  return { f, sender, asked, linkId, secret: target.link.secret, open, hosts };
+  return { f, sender, asked, logs, linkId, secret: target.link.secret, open, hosts };
 }
 
 async function until(reached: () => boolean) {
@@ -1668,4 +1695,59 @@ test("a text that comes once the sender closes hosts nothing and asks for nothin
   await wait(10);
   assert.equal(run.asked.length, 1);
   assert.equal(run.hosts().length, before);
+});
+
+test("a form of more fields than the CLI fills asks for nothing and shows no label", async () => {
+  const labels: string[] = [];
+  const f = fakes();
+  const asked: string[] = [];
+  const logs: string[] = [];
+  const problems: string[] = [];
+  const sender = await createSender({
+    ...f.seams,
+    askText: (label) => {
+      asked.push(label);
+      return new Promise(() => {});
+    },
+    onLabel: (label) => labels.push(label),
+    onFormProblem: (linkId) => problems.push(linkId),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    log: (line) => logs.push(line),
+  });
+  harness = { ...f, sender, logs };
+  f.open();
+  const request = parseRequestLink((await createRequest("https://fidant.test")).url);
+  assert.ok(request);
+  const target = await joinRequest(request);
+  const linkId = sender.add("", target);
+  assert.ok(linkId);
+  const peer = await f.join(linkId, ATTEMPT);
+  // encodeFields refuses it, as a newer page's form would be (decodeFields takes it).
+  const form = padJson(
+    { group: false, fields: Array.from({ length: 11 }, (_, i) => ["text", `Label ${i}`]) },
+    FORM_PADDED_BYTES,
+  );
+  assert.ok(form);
+  const { channel } = keeping(target.link.secret, form);
+  peer.onOpen?.(channel, openInfo("direct", 65536));
+  await until(() => problems.length > 0);
+  assert.deepEqual(asked, []);
+  assert.deepEqual(labels, []);
+  assert.match(logs.join("\n"), /asks for 11 fields/);
+  assert.ok(!logs.join("\n").includes("Label"));
+});
+
+test("a later attempt whose form is the same fields as a group's, or the reverse, sends nothing", async () => {
+  const run = await startAsking();
+  const fields = formOf("text", "file");
+  const before = run.hosts().length;
+  await run.open(fields, true);
+  await until(() => run.asked.length > 0);
+  run.asked[0]?.give("typed");
+  await until(() => run.hosts().length > before + 1);
+  const { frames } = await run.open(fields, false);
+  await until(() => run.logs.includes(FORM_CHANGED));
+  await wait(10);
+  assert.equal(frames.length, 1, "only INIT");
 });

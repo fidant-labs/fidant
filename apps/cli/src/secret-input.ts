@@ -112,6 +112,13 @@ export type SecretPromptIo = {
    * prompt installs no handler for them.
    */
   signal: AbortSignal;
+  /**
+   * Reads and drops input in raw mode, with the prompt not yet drawn, until QUIET_MS passes
+   * without any, and draws it then. For a prompt that opens when the person isn't looking for it,
+   * such as one that waits for the requester's form: keys typed before it are not its answer.
+   * Ctrl-C and an abort still end it.
+   */
+  discardEarly: boolean;
 };
 
 export type PromptResult = { text: string } | { cancelled: "ctrl-c" | "eof" | "aborted" };
@@ -158,6 +165,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     },
     prompt = PROMPT,
     signal: abort,
+    discardEarly = false,
   } = io;
   let text = "";
   let pasting = false;
@@ -285,7 +293,33 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     }, QUIET_MS);
   };
   let result: PromptResult | undefined;
+  let drawn = false;
+  const draw = () => {
+    drawn = true;
+    stderr.write(`${PASTE_ON}${prompt}`);
+  };
+  /** Draws the prompt once QUIET_MS has passed without input. */
+  const drawWhenQuiet = () => {
+    if (quiet !== undefined) {
+      timers.clear(quiet);
+    }
+    quiet = timers.set(() => {
+      quiet = undefined;
+      draw();
+    }, QUIET_MS);
+  };
   const onText = (input: string) => {
+    if (!drawn && !ended) {
+      // Before the prompt: dropped, never looked at, but for Ctrl-C.
+      if (input.includes("\x03")) {
+        ended = true;
+        result = { cancelled: "ctrl-c" };
+        wait(result);
+      } else {
+        drawWhenQuiet();
+      }
+      return;
+    }
     if (ended) {
       // After the end, in raw mode still, input is decoded and dropped, never looked at, until
       // none has come for QUIET_MS; an empty read, such as one that ends mid-character, counts
@@ -358,10 +392,14 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
       onAbort();
     } else {
       abort?.addEventListener("abort", onAbort);
-      stderr.write(`${PASTE_ON}${prompt}`);
+      if (discardEarly) {
+        drawWhenQuiet();
+      } else {
+        draw();
+      }
     }
     const final = await done;
-    if ("cancelled" in final) {
+    if (drawn && "cancelled" in final) {
       stderr.write("\r\n");
     }
     return final;

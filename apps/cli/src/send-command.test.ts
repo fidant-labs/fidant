@@ -1227,8 +1227,12 @@ async function typing(
     );
     return peer;
   };
-  /** Waits until stderr ends with `label`'s prompt. */
-  const prompted = (label = "Code") => until(() => run.err.text.endsWith(fieldPrompt(label)));
+  /** Waits until the prompt is raw, lets its early input's quiet period pass, then until stderr ends with `label`'s prompt. */
+  const prompted = async (label = "Code") => {
+    await until(() => keys.stdin.raw);
+    t.mock.timers.tick(QUIET_MS);
+    await until(() => run.err.text.endsWith(fieldPrompt(label)));
+  };
   /** Types `text`, then lets the prompt's quiet period pass. */
   const type = async (text: string) => {
     keys.type(text);
@@ -1406,4 +1410,68 @@ test("a terminal that won't go into raw mode at a prompt ends the run with exit 
   assert.ok(run.err.text.endsWith("The terminal can't be read, so nothing was sent.\n"));
   assert.ok(!run.err.text.includes(fieldPrompt("Code")));
   assert.ok(run.restored());
+});
+
+test("a second signal of the same kind while a prompt closes is still handled, not left to the default", async (t) => {
+  const run = await typing(t, { group: true });
+  await run.open();
+  await run.prompted();
+  run.signals.emitter.emit("SIGINT", "SIGINT");
+  // A real second SIGINT would kill the process with the terminal raw if nothing listened.
+  assert.equal(run.signals.emitter.listenerCount("SIGINT"), 1);
+  run.signals.emitter.emit("SIGINT", "SIGINT");
+  await run.type("");
+  assert.equal(await run.code, 130);
+  assert.ok(run.restored());
+  assert.equal(run.f.closes(), 1);
+});
+
+test("keys typed while the form is awaited never become the first answer, nor draw a prompt early", async (t) => {
+  const run = await typing(t, {
+    fields: [
+      { kind: "text", label: "Code" },
+      { kind: "text", label: "PIN" },
+    ],
+  });
+  const peer = await run.open();
+  await until(() => run.keys.stdin.raw);
+  // The backlog of what was typed before the prompt, Enter included.
+  run.keys.type("early\r");
+  peer.onClose?.("channel-closed");
+  assert.ok(!run.err.text.includes(fieldPrompt("Code")), "a status line draws no prompt yet");
+  assert.ok(!run.err.text.includes("(not shown"));
+  t.mock.timers.tick(QUIET_MS);
+  await until(() => run.err.text.endsWith(fieldPrompt("Code")));
+  await run.type("first\r");
+  await run.prompted("PIN");
+  await run.type("second\r");
+  await run.open(ATTEMPT_2);
+  assert.equal(await run.code, EXIT.declined);
+  // The answers are what was typed at the prompts: "early" would have made the first.
+  assert.ok(!run.err.text.includes("early"));
+  assert.ok(run.restored());
+});
+
+test("Ctrl-C while early keys are dropped cancels the run with exit 130", async (t) => {
+  const run = await typing(t);
+  await run.open();
+  await until(() => run.keys.stdin.raw);
+  run.keys.type("early\x03");
+  await run.type("");
+  assert.equal(await run.code, 130);
+  assert.ok(run.restored());
+  assert.equal(run.f.closes(), 1);
+  assert.ok(!run.err.text.includes(fieldPrompt("Code")));
+});
+
+test("a signal while early keys are dropped ends the run with its code and no prompt", async (t) => {
+  const run = await typing(t);
+  await run.open();
+  await until(() => run.keys.stdin.raw);
+  run.keys.type("early");
+  run.signals.emitter.emit("SIGTERM", "SIGTERM");
+  await run.type("");
+  assert.equal(await run.code, 143);
+  assert.ok(run.restored());
+  assert.ok(!run.err.text.includes(fieldPrompt("Code")));
 });

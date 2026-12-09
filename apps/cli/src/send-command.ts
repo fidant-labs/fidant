@@ -128,12 +128,16 @@ export async function runSend(
   // Settles once the last text prompt has given the terminal back.
   let released: Promise<unknown> | undefined;
   const askText = async (label: string, signal: AbortSignal): Promise<string> => {
-    prompt = fieldPrompt(label);
+    const wanted = fieldPrompt(label);
     const asked = promptSecret({
       ...(typed && { stdin: typed }),
       stderr: {
         write(text) {
-          if (text === "\r\n") {
+          if (text.endsWith(wanted)) {
+            // Drawn only now, after what was typed ahead is dropped: a status line before it has
+            // no prompt to draw again.
+            prompt = wanted;
+          } else if (text === "\r\n") {
             // Answered or cancelled: a line before the prompt settles doesn't draw it again.
             prompt = "";
           }
@@ -143,7 +147,9 @@ export async function runSend(
       events,
       exit,
       signal,
-      prompt,
+      prompt: wanted,
+      // Keys typed while the CLI waited for the form are not this answer.
+      discardEarly: true,
     });
     released = asked.catch(() => {});
     try {
@@ -212,7 +218,7 @@ export async function runSend(
     }
   };
   for (const signal of Object.keys(SIGNAL_EXIT)) {
-    events.once(signal, onSignal);
+    events.on(signal, onSignal);
   }
   const { target } = options;
   if (target) {

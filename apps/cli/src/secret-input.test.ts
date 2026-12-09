@@ -528,3 +528,48 @@ test("with an abort signal the prompt leaves the process's signals to its caller
   assert.deepEqual(await result, { text: "hunter2" });
   assert.ok(fake.restored());
 });
+
+test("with discardEarly, input before a quiet period is dropped and the prompt is drawn after it", async () => {
+  const fake = fakeIo();
+  const result = promptSecret({ ...fake.io, discardEarly: true });
+  assert.ok(fake.stdin.raw, "raw from the start, so nothing is echoed or kept for a reader");
+  assert.deepEqual(fake.writes, []);
+  assert.equal(fake.timers[0]?.ms, QUIET_MS);
+  fake.type("typed ahead\r");
+  fake.type("more");
+  // Each read starts the quiet period again.
+  assert.equal(fake.timers.length, 1);
+  assert.deepEqual(fake.writes, []);
+  fake.quiet();
+  assert.deepEqual(fake.writes, [`\x1b[?2004h${PROMPT}`]);
+  fake.type("hunter2\r");
+  fake.quiet();
+  assert.deepEqual(await result, { text: "hunter2" });
+  assert.ok(fake.restored());
+  assertNothingShown(fake.writes);
+});
+
+test("with discardEarly, Ctrl-C while input is discarded still cancels, with no prompt drawn", async () => {
+  const fake = fakeIo();
+  const result = promptSecret({ ...fake.io, discardEarly: true });
+  fake.type("typed ahead", "\x03");
+  fake.quiet();
+  assert.deepEqual(await result, { cancelled: "ctrl-c" });
+  assert.ok(fake.restored());
+  assert.ok(!fake.writes.join("").includes(PROMPT));
+  assert.ok(!fake.writes.join("").includes("\r\n"));
+});
+
+test("with discardEarly, an abort while input is discarded ends the prompt with none drawn", async () => {
+  const fake = fakeIo();
+  const abort = new AbortController();
+  const result = promptSecret({ ...fake.io, discardEarly: true, signal: abort.signal });
+  fake.type("typed ahead");
+  abort.abort();
+  assert.equal(fake.timers.length, 1);
+  fake.type("more");
+  fake.quiet();
+  assert.deepEqual(await result, { cancelled: "aborted" });
+  assert.ok(fake.restored());
+  assert.ok(!fake.writes.join("").includes(PROMPT));
+});

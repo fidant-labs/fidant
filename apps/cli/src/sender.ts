@@ -74,15 +74,16 @@
 // twice. A group's link is let go meanwhile and hosted again after, as on the submit page (0108).
 // Each field's label and kind go to `onLabel` once, and a text's label to `askText`, never to
 // `log`: a label is the requester's own text, class M (0001). A group request takes at most
-// MAX_GROUP_FILES_BYTES of files (0116 point 5). Any other form, or one that changed since the
-// first attempt, is logged as a problem and handed to `onFormProblem`, and the attempt sends
-// nothing until it ends. Filling a choice is FID-782.
+// MAX_GROUP_FILES_BYTES of files (0116 point 5). Any other form, one of more than MAX_FIELDS
+// fields, whose labels go nowhere, or one that changed since the first attempt in its fields or its
+// group, is logged as a problem and handed to `onFormProblem`, and the attempt sends nothing until
+// it ends. Filling a choice is FID-782.
 //
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
 import { BUNDLE_NAME, bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
-import { type Field, sameFields } from "@fidant/transfer/form";
+import { type Field, MAX_FIELDS, sameFields } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
 import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
@@ -134,9 +135,9 @@ export type SenderOptions = SenderInput & {
    */
   onFormProblem?(linkId: string): void;
   /**
-   * Called once per field of a request's form, in order and before a form is refused too, with
-   * its label and kind, like "Contract (file)": the requester's own text, class M (0001). Not
-   * printable as given, and never for a log.
+   * Called once per field of a request's form, in order and before a form is refused too, unless
+   * it has more than MAX_FIELDS, with its label and kind, like "Contract (file)": the requester's
+   * own text, class M (0001). Not printable as given, and never for a log.
    */
   onLabel?(label: string): void;
   /**
@@ -262,6 +263,11 @@ export function formProblem(
   group = false,
   size = 0,
 ): string | undefined {
+  // A newer page may ask for more than MAX_FIELDS (decodeFields), and this CLI doesn't know how many
+  // a newer CLI takes: the count and the limit are all it says.
+  if (fields.length > MAX_FIELDS) {
+    return `This request asks for ${fields.length} fields, more than the ${MAX_FIELDS} this CLI can fill, so open the request link in a browser.`;
+  }
   const count = (kind: Field["kind"]) => fields.filter((f) => f.kind === kind).length;
   const fileFields = count("file");
   const textFields = count("text");
@@ -385,6 +391,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   // The request's form as it first came, which a later attempt must bring again, and its answer,
   // made once. `rehost` adds the request's link again.
   let form: Field[] | undefined;
+  let formGroup = false;
   let answer: Promise<SendPayload> | undefined;
   let rehost = () => {};
   /**
@@ -413,20 +420,26 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   ): Promise<SendPayload> => {
     if (!form) {
       form = fields;
-      // Before a refusal too, so a person sees which file goes where.
-      for (const f of fields) {
-        options.onLabel?.(`${f.label} (${f.kind})`);
+      formGroup = group;
+      // Before a refusal too, so a person sees which file goes where, but not for a form over the
+      // cap, which no one fills here.
+      if (fields.length <= MAX_FIELDS) {
+        for (const f of fields) {
+          options.onLabel?.(`${f.label} (${f.kind})`);
+        }
       }
     }
-    const problem = !sameFields(form, fields)
-      ? FORM_CHANGED
-      : formProblem(
-          fields,
-          opened.length,
-          options.askText ? Number.POSITIVE_INFINITY : secret ? 1 : 0,
-          group,
-          opened.reduce((n, f) => n + f.size, 0),
-        );
+    // As the submit page: the same fields in a form of another kind of link are another form.
+    const problem =
+      !sameFields(form, fields) || group !== formGroup
+        ? FORM_CHANGED
+        : formProblem(
+            fields,
+            opened.length,
+            options.askText ? Number.POSITIVE_INFINITY : secret ? 1 : 0,
+            group,
+            opened.reduce((n, f) => n + f.size, 0),
+          );
     if (problem) {
       log(problem);
       options.onFormProblem?.(linkId);
