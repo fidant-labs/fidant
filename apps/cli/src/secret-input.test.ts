@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import {
+  fieldPrompt,
   MAX_SECRET_BYTES,
   PROMPT,
   promptSecret,
@@ -447,4 +448,83 @@ test("a cancel waits out the quiet period too, and a signal during it still rest
   assert.deepEqual(killed.exits, [129]);
   assert.ok(killed.restored() || (!killed.stdin.raw && killed.stdin.listenerCount("data") === 0));
   assert.equal(killed.timers.length, 0);
+});
+
+test("a field's prompt shows its label, safe to print, and is drawn again after a refusal", async () => {
+  const prompt = fieldPrompt("API\x1b[2J key");
+  assert.ok(!prompt.includes("\x1b"));
+  assert.match(prompt, /^API.* key \(not shown; Enter ends it, paste keeps line breaks\): $/);
+
+  const fake = fakeIo();
+  const result = promptSecret({ ...fake.io, prompt });
+  assert.equal(fake.writes[0], `\x1b[?2004h${prompt}`);
+  fake.type("\r", "hunter2\r");
+  fake.quiet();
+  assert.deepEqual(await result, { text: "hunter2" });
+  const shown = fake.writes.join("");
+  assert.equal(shown.split(prompt).length - 1, 2);
+  assert.ok(!shown.includes(PROMPT));
+  assertNothingShown(fake.writes.map((write) => write.replace(prompt, "")));
+});
+
+test("an abort ends the prompt after the quiet period and drops what was typed", async () => {
+  const fake = fakeIo();
+  const abort = new AbortController();
+  const result = promptSecret({ ...fake.io, signal: abort.signal });
+  fake.type("half");
+  abort.abort();
+  // Still raw, so the rest of the typing is never echoed by the tty.
+  fake.type(" typed\r");
+  assert.ok(fake.stdin.raw);
+  assert.equal(fake.timers.length, 1);
+  assert.equal(fake.timers[0]?.ms, QUIET_MS);
+  fake.quiet();
+  assert.deepEqual(await result, { cancelled: "aborted" });
+  assert.ok(!fake.stdin.raw);
+  assert.equal(fake.stdin.listenerCount("data"), 0);
+  assert.equal(fake.events.eventNames().length, 0);
+  assertNothingShown(fake.writes);
+});
+
+test("a signal aborted before the prompt opens shows no prompt", async () => {
+  const fake = fakeIo();
+  const result = promptSecret({ ...fake.io, signal: AbortSignal.abort() });
+  assert.ok(fake.stdin.raw);
+  fake.quiet();
+  assert.deepEqual(await result, { cancelled: "aborted" });
+  assert.ok(!fake.stdin.raw);
+  assert.ok(!fake.writes.join("").includes(PROMPT));
+});
+
+test("an abort after Enter keeps the text, and one after the end does nothing", async () => {
+  const fake = fakeIo();
+  const abort = new AbortController();
+  const result = promptSecret({ ...fake.io, signal: abort.signal });
+  fake.type("hunter2\r");
+  abort.abort();
+  fake.quiet();
+  assert.deepEqual(await result, { text: "hunter2" });
+
+  const done = fakeIo();
+  const late = new AbortController();
+  const first = promptSecret({ ...done.io, signal: late.signal });
+  done.type("hunter2\r");
+  done.quiet();
+  await first;
+  late.abort();
+  assert.equal(done.timers.length, 0);
+});
+
+test("with an abort signal the prompt leaves the process's signals to its caller", async () => {
+  const fake = fakeIo();
+  const result = promptSecret({ ...fake.io, signal: new AbortController().signal });
+  for (const name of ["SIGHUP", "SIGINT", "SIGTERM"]) {
+    assert.equal(fake.events.listenerCount(name), 0, name);
+  }
+  // A crash still gives the terminal back.
+  assert.equal(fake.events.listenerCount("uncaughtException"), 1);
+  fake.type("hunter2\r");
+  fake.quiet();
+  assert.deepEqual(await result, { text: "hunter2" });
+  assert.ok(fake.restored());
 });
