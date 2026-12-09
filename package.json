@@ -14,7 +14,7 @@
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build",
     "check:quick": "pnpm run lint && pnpm run typecheck && node .claude/scripts/changed-tests.ts",
     "build": "pnpm -r --if-present run build",
-    "lint": "biome ci .",
+    "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write .",
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "node --test '.claude/scripts/*.test.ts' && pnpm -r --no-sort --if-present run test",

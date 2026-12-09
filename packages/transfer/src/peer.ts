@@ -214,7 +214,7 @@ export type PeerOptions = {
    * "failed" the peer then closes with "connection-failed". The return value
    * counts only there.
    */
-  onStalled?(): boolean | void;
+  onStalled?(): boolean | undefined;
   /**
    * Sender only: the connection went "disconnected" after the channel opened.
    * Called once per such state change; the recipient's onStalled starts the recovery.
