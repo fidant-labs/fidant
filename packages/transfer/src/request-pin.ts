@@ -18,9 +18,10 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 // connection's number with the sender and says whether it matches. The verdict belongs to the
 // sender key, since every later connection with that key is with the same sender.
 //
-// Until the typed fingerprint matches and, on a Safety-number link, the requester said "It
-// matches" (or the typed fingerprint matches), the page holds the answer: it takes none, not even
-// one under the cap (decision 0121), and holds Download and Show of one it already took.
+// While `holdsFile` is true (a typed fingerprint that is no match or incomplete, or one still being
+// worked out, or, on a Safety-number link, no "It matches" for the current key unless the typed
+// fingerprint matches in full), the page takes no answer, not even one under the cap (decision
+// 0121), and holds Download and Show of one it already took. An empty field holds nothing back.
 
 /** Whether the page pairs with a sender's public key: any before the pin, only the pinned one after. */
 export function takesSender(pinned: string | undefined, offered: string): boolean {
@@ -93,6 +94,19 @@ export function numberCheck(
     return number === undefined ? check : { key, number, said: undefined, later: false };
   }
   return { ...check, number, later: false };
+}
+
+/**
+ * The check once the requester answered about `number`, the number the dialog showed: unchanged
+ * when the check now holds another number, since the sender changed while they compared and,
+ * with decision 0121, a match takes that sender's answer without a click.
+ */
+export function answerCheck(
+  check: NumberCheck | undefined,
+  number: string,
+  same: boolean,
+): NumberCheck | undefined {
+  return check?.number === number ? { ...check, said: same, later: false } : check;
 }
 
 /** Whether the requester said "It matches" for the sender key `key`. */

@@ -24,7 +24,7 @@
 
 import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
-import { type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
+import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
@@ -553,11 +553,17 @@ export function RequestPage({
             ? [{ id: checkId(link.key), name: link.name, number: check.number, later: check.later }]
             : [];
         })}
-        onAnswer={(checkKey, same) => {
+        onAnswer={(checkKey, same, number) => {
           const key = linkOf(checkKey);
-          if (key !== undefined) {
-            changeCheck(key, { said: same, later: false });
+          if (key === undefined) {
+            return;
           }
+          // Through answerCheck, never changeCheck: the answer is about the number the dialog
+          // showed, and since decision 0121 a match takes that sender's answer without a click.
+          setChecks((all) => {
+            const next = answerCheck(all[key], number, same);
+            return next === all[key] ? all : { ...all, [key]: next };
+          });
         }}
         onLater={(checkKey) => {
           const key = linkOf(checkKey);

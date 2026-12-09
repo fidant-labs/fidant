@@ -919,6 +919,7 @@ test("a Safety-number link holds the file until the numbers match, then takes it
 
   // It matches takes the file without a click; a wrong pasted fingerprint holds its Download.
   expect(await requesterNumber(page, "Person 1")).toBe(theirs);
+  await expect(delivered(sender, "Request")).toHaveCount(0);
   await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_MATCHED);
