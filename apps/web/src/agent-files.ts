@@ -4,6 +4,7 @@
 // The numbers come from form.ts, and agent-files.test.ts checks the example against
 // parseTemplate and the schema, so the text can't drift from the parser.
 
+import { FORBIDDEN_CHARACTERS } from "@fidant/protocol";
 import {
   type Field,
   MAX_FIELDS,
@@ -12,6 +13,7 @@ import {
   MAX_TEMPLATE_LENGTH,
   templateFragment,
 } from "@fidant/transfer/form";
+import { FORM_PADDED_BYTES } from "@fidant/transfer/frames";
 import { ORIGIN } from "./site-files.ts";
 
 export const TEMPLATE_DOC = "request-template.txt";
@@ -32,17 +34,23 @@ export const TEMPLATE_EXAMPLE: readonly Field[] = [
 /** The example as a link, as the request page's copy button writes it. */
 export const TEMPLATE_EXAMPLE_LINK = `${ORIGIN}/request${templateFragment(TEMPLATE_EXAMPLE)}`;
 
-const label = { type: "string", minLength: 1, maxLength: MAX_LABEL_LENGTH };
+// The pattern is isLabel's own, so the schema refuses the characters the page refuses.
+const label = {
+  type: "string",
+  minLength: 1,
+  maxLength: MAX_LABEL_LENGTH,
+  not: { pattern: FORBIDDEN_CHARACTERS.source },
+};
 
-/**
- * The template's JSON, before percent-encoding (0119 point 3). It can't say two rules the page
- * also checks: no control characters in a label or option, and the whole form fitting 2048 bytes.
- */
+/** What the schema can't check, said in its description and in the doc's limits. */
+const SCHEMA_GAPS = `The page also counts a label's length in UTF-16 code units, so a character outside the Basic Multilingual Plane, such as most emoji, counts as two, refuses a lone surrogate, and refuses a form that doesn't fit ${FORM_PADDED_BYTES} bytes as it encodes it. The label pattern needs Unicode property escapes (the u flag).`;
+
+/** The template's JSON, before percent-encoding (0119 point 3). */
 export const TEMPLATE_SCHEMA = {
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: `${ORIGIN}/${TEMPLATE_SCHEMA_FILE}`,
   title: "Fidant request template",
-  description: `The JSON after #t= in ${ORIGIN}/request#t=..., before percent-encoding. Format: ${ORIGIN}/${TEMPLATE_DOC}`,
+  description: `The JSON after #t= in ${ORIGIN}/request#t=..., before percent-encoding. Format: ${ORIGIN}/${TEMPLATE_DOC}. ${SCHEMA_GAPS}`,
   type: "object",
   required: ["v", "fields"],
   properties: {
@@ -80,18 +88,7 @@ export const TEMPLATE_SCHEMA = {
   },
 } as const;
 
-const exampleJson = JSON.stringify({
-  v: 1,
-  fields: [
-    { kind: "text", label: "Your name" },
-    {
-      kind: "choice",
-      label: "Main course",
-      options: ["Fish soup", "Chicken curry", "Falafel bowl"],
-    },
-    { kind: "choice", label: "Extras", options: ["Bread", "Salad", "Coffee"], multi: true },
-  ],
-});
+const exampleJson = decodeURIComponent(templateFragment(TEMPLATE_EXAMPLE).slice("#t=".length));
 
 /** /request-template.txt: how to write a template link by hand. */
 export function templateDoc(): string {
@@ -119,10 +116,11 @@ The JSON goes after #t= in the fragment, never in a query string (?): a browser 
 
 ## Limits
 
-- A label or option is 1 to ${MAX_LABEL_LENGTH} characters, on one line, with no control characters. An emoji can count as two.
+- A label or option is 1 to ${MAX_LABEL_LENGTH} characters, on one line. Most emoji count as two.
+- No control characters, no direction marks or other invisible formatting characters, and never three or more spaces in a row. Menus copied from a PDF often have runs of spaces, such as "Fish soup   125 kr": write "Fish soup, 125 kr".
 - A choice field has 1 to ${MAX_OPTIONS} options, no two the same.
-- The whole form must fit in 2048 bytes as the page encodes it. Long options in several choice fields can pass the other limits and still not fit.
-- The part after #t= is at most ${MAX_TEMPLATE_LENGTH} characters.
+- The whole form must fit in ${FORM_PADDED_BYTES} bytes as the page encodes it. Long options in several choice fields can pass the other limits and still not fit.
+- The part after #t= is at most ${MAX_TEMPLATE_LENGTH} characters once percent-encoded, and nothing may follow the JSON.
 - Keys the page doesn't know are ignored. A "kind" it doesn't know makes the link invalid.
 
 The page reads the link all or nothing. If anything breaks a rule, it shows an empty form and says the template link can't be read.
@@ -153,11 +151,13 @@ ${TEMPLATE_EXAMPLE_LINK}
 
 ## What the user sees
 
-The page fills step 1 of the form with these fields. The user checks them, can change them, and presses Continue to make request links. Anyone can write a template link, so tell the user to check the fields before they make request links. The link holds no key and opens no request by itself. Anyone who reads the link reads its labels and options.
+The page fills step 1 of the form with these fields. The user checks them, can change them, and presses Continue to make request links. The answers go straight to that page, so the user keeps it open until everyone has answered. Anyone can write a template link, so tell the user to check the fields before they make request links. The link holds no key and opens no request by itself. Anyone who reads the link reads its labels and options.
 
 ## Check your JSON
 
 JSON Schema: ${ORIGIN}/${TEMPLATE_SCHEMA_FILE}
+
+${SCHEMA_GAPS}
 `;
 }
 
@@ -170,23 +170,22 @@ Fidant sends files and secret texts end-to-end encrypted, straight from the send
 ### Sending a file for a user
 
 - If the user is at a browser, send them to ${ORIGIN}/send: they pick the file and share the links themselves. Their tab must stay open until each recipient has the file.
-- If you have a shell on the user's computer, use the Fidant CLI. Install it with Homebrew: brew install fidant-labs/tap/fidant. An older install stops at once when the site needs a newer version, and says so: update it with brew upgrade fidant. Documentation: ${ORIGIN}/apps/cli and ${ORIGIN}/how/cli.
+- If you have a shell on the user's own computer, use the Fidant CLI. Not in a remote or cloud sandbox: there, send the user to ${ORIGIN}/send. Install it with Homebrew: brew install fidant-labs/tap/fidant. An older install stops at once when the site needs a newer version, and says so: update it with brew upgrade fidant. Documentation: ${ORIGIN}/apps/cli and ${ORIGIN}/how/cli.
 
 The CLI keeps running until every recipient has taken the file, and waits up to 10 minutes (--wait <minutes>) for each one to start. Most agent shells time out sooner, so:
 
 1. Run it in the background, with one --to for each recipient and the links written to a file:
    fidant send --to Anna --to Ben menu.pdf --print-links > links.tsv 2> fidant.log < /dev/null &
-   --print-links writes only into a pipe or a file, never onto a terminal. If links.tsv stays empty, fidant.log says why.
-2. Read the file once it has a line for each --to: one line per recipient, the name, a tab and that recipient's link. Each link works once, for whoever opens it first.
-3. Give each link only to its recipient, and keep the CLI running until it exits. Exit status 0 means every checksum matched; 124 means someone didn't start before --wait ran out.
-
-Each link holds its key, so whoever reads it can get the file. Links you read pass through your transcript and your model provider: when that matters, let the user run the command and share the links.
+   --print-links writes only into a pipe or a file, never onto a terminal. If your tool ends background processes when a command returns, use nohup or its own way of running a command in the background. If links.tsv stays empty, fidant.log says why.
+2. Wait until links.tsv has a line for each --to: the name, a tab and that recipient's link. Check it with wc -l links.tsv or cut -f1 links.tsv, which show no link.
+3. Tell the user to open links.tsv and give each link only to its recipient. Each link works once, for whoever opens it first. Don't read the links yourself: each holds its key, so whoever reads one can get the file, and what you read passes through your transcript and your model provider. Read and pass them on only if the user asks you to, after saying so.
+4. Keep the CLI and the computer running until the CLI exits. Its exit status: 0 when every recipient's checksum matched; otherwise 21 if a transfer failed, else 20 if someone declined, else 124 if someone didn't start before --wait ran out; 2 for a bad option and 1 for any other error. Then delete links.tsv.
 
 ### Asking a person for a file or answers
 
 - Send the user to ${ORIGIN}/request (Request a file). They build a form, make request links and keep the page open while people send.
 - To fill that form for them, such as turning a menu into a lunch order, write a template link: ${ORIGIN}/${TEMPLATE_DOC}. It needs no tools.
-- With a shell, fidant request [<folder>] prints a request link, receives one file on it and saves it in the folder.
+- With a shell, fidant request [<folder>] prints a request link on stdout, receives one file on it and saves it in the folder. It waits like fidant send, so run it in the background the same way: fidant request > request.txt 2> fidant-request.log < /dev/null &. The request link holds no secret, only the request's public key, so you may read it and pass it on. If you read the saved file, its content goes to your model provider: leave it for the user unless they ask.
 
 ### More
 

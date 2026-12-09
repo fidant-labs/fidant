@@ -336,7 +336,7 @@ function isMaskedAddress(value: unknown): value is string {
  * U+200B, U+2060, U+00AD, U+FEFF) between them. A run of invisible characters with no
  * spaces is allowed: it takes no width, so it hides nothing.
  */
-const FORBIDDEN_CHARACTERS =
+export const FORBIDDEN_CHARACTERS =
   /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\u115F\u1160\u2800\u3164\uFFA0\u{13441}\u{13442}\u{16FE4}\u{1D159}]|(?:\p{Zs}\p{Default_Ignorable_Code_Point}*){3,}/u;
 
 /**

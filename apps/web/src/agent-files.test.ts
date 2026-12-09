@@ -59,6 +59,9 @@ test("the schema refuses what the parser refuses", () => {
     { v: 1, fields: [{ ...choice, options: Array.from({ length: 51 }, (_, i) => `${i}`) }] },
     { v: 1, fields: [{ ...choice, multi: "yes" }] },
     { v: 1, fields: [{ kind: "choice", label: "Pick" }] },
+    { v: 1, fields: [{ ...choice, options: ["Fish soup   125 kr"] }] },
+    { v: 1, fields: [{ kind: "text", label: "Name\u202E" }] },
+    { v: 1, fields: [{ kind: "text", label: "Line\nbreak" }] },
   ]) {
     const hash = `#t=${encodeURIComponent(JSON.stringify(template))}`;
     assert.equal(parseTemplate(hash), "invalid", hash);
@@ -71,6 +74,27 @@ test("the schema refuses what the parser refuses", () => {
     const hash = `#t=${encodeURIComponent(JSON.stringify(template))}`;
     assert.notEqual(parseTemplate(hash), "invalid", hash);
     assert.ok(validate(template), JSON.stringify(validate.errors));
+  }
+});
+
+test("the schema's known gaps: the parser alone refuses these, and the docs say so", () => {
+  for (const template of [
+    { v: 1, fields: [{ kind: "text", label: "🍕".repeat(31) }] },
+    {
+      v: 1,
+      fields: Array.from({ length: 10 }, (_, f) => ({
+        kind: "choice",
+        label: `Pick ${f}`,
+        options: Array.from({ length: 50 }, (_, i) => `Option ${i}`),
+      })),
+    },
+  ]) {
+    assert.ok(validate(template), JSON.stringify(validate.errors));
+    assert.equal(parseTemplate(`#t=${encodeURIComponent(JSON.stringify(template))}`), "invalid");
+  }
+  for (const text of [templateDoc(), TEMPLATE_SCHEMA.description]) {
+    assert.match(text, /UTF-16/);
+    assert.match(text, /2048 bytes/);
   }
 });
 
@@ -87,4 +111,6 @@ test("the agent section links the template doc and the CLI's pages", () => {
     assert.ok(section.includes(url), url);
   }
   assert.match(section, /--print-links > links\.tsv/);
+  assert.match(section, /Don't read the links yourself/);
+  assert.match(section, /21 if a transfer failed, else 20 if someone declined, else 124/);
 });
