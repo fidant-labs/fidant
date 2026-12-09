@@ -305,7 +305,7 @@ test("--group exits 124 when --wait runs out with no file saved, even after a fa
   assert.deepEqual(h.out, [URL_LINE]);
   assert.match(
     h.err(),
-    /Submission 1: The connection to the sender was lost.*\nNobody submitted a file in time\.\n$/,
+    /Submission 1: The connection to the sender was lost.*\nNo file was saved in time\.\n$/,
   );
 });
 
@@ -318,7 +318,10 @@ test("--group says when an accepted transfer is cut off after --wait and the ext
   assert.doesNotMatch(h.err(), /Submission 1: Stopped/);
   t.mock.timers.tick(300_000);
   assert.equal(await h.code, EXIT.timeout);
-  assert.match(h.err(), /Submission 1: Stopped before the whole file arrived.*\nNobody /);
+  assert.match(
+    h.err(),
+    /Submission 1: Stopped before the whole file arrived.*\nNo file was saved in time\./,
+  );
 });
 
 test("--group before an accept prints only the failures that tell something, with no number", async () => {

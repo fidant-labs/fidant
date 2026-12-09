@@ -30,9 +30,6 @@ export const TAKEN =
 /** What the CLI prints for a server from before 0074, which can't hold a request (0084 point 8). */
 export const OLD_SERVER = "The server can't hold requests yet.";
 
-/** What the CLI prints when --wait ran out with no file saved. */
-const NOBODY = "Nobody submitted a file in time.";
-
 /** Makes the request, saves one file, or a group's files, in `folder`; returns the exit code. */
 export async function runRequest(options: {
   origin: string;
@@ -170,7 +167,8 @@ export async function runRequest(options: {
       return EXIT.error;
     }
     if (saved === 0) {
-      log(NOBODY);
+      // True with or without failed submissions before it.
+      log("No file was saved in time.");
       return EXIT.timeout;
     }
     if (!timedOut) {
@@ -211,7 +209,7 @@ export async function runRequest(options: {
         return SIGNAL_EXIT[signalled];
       }
       if (timedOut) {
-        log(NOBODY);
+        log("Nobody submitted a file in time.");
         return EXIT.timeout;
       }
       return EXIT.error;
