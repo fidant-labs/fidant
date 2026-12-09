@@ -37,10 +37,6 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
   },
   {
-    issue: "FID-760",
-    why: "fidant submit fills a request form of one field only, a file or a text; the submit page fills a form of up to 10 and sends them as one bundle (0109).",
-  },
-  {
     issue: "FID-753",
     why: "fidant request ends the run on a lost connection; the request page continues the transfer by an ICE restart, which node-datachannel can't take.",
   },

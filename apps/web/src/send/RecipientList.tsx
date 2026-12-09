@@ -25,6 +25,7 @@ import {
   type Recipient,
   type RecipientStatus,
   SENDER_OUTDATED,
+  TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
   unmarked,
 } from "@fidant/transfer/sender-state";
@@ -360,7 +361,7 @@ function RecipientRow({
             stopped={
               status === "declined"
                 ? "opened"
-                : error === INTERRUPTED || error === CHECKSUM_MISMATCH
+                : error === INTERRUPTED || error === CHECKSUM_MISMATCH || error === TOO_SLOW
                   ? "receiving"
                   : undefined
             }
@@ -398,7 +399,9 @@ function RecipientRow({
                                   ? statusText.recipientOutdated(name, channel)
                                   : error === FILE_LOST
                                     ? t.send.lostLink
-                                    : (chatStatus ?? statusText[status](name, channel))}
+                                    : error === TOO_SLOW
+                                      ? t.send.submit.tooSlow
+                                      : (chatStatus ?? statusText[status](name, channel))}
             </span>
           </p>
           {email && mail && (

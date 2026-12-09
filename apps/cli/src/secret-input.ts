@@ -4,6 +4,7 @@
 // secret: the prompt echoes nothing, and a refusal names at most the secret's length.
 
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
+import { printable } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
 
 /**
@@ -20,6 +21,10 @@ export const TOO_LONG = `More than ${max} characters. Shorten the secret to shar
 
 /** The prompt, on stderr. */
 export const PROMPT = "Secret (not shown; Enter sends it, paste keeps line breaks): ";
+
+/** The prompt for the text of one field of a request, under the label its requester wrote. */
+export const fieldPrompt = (label: string) =>
+  `${printable(label)} (not shown; Enter ends it, paste keeps line breaks): `;
 
 /** Why the text can't be sent as a secret, in the page's words, or undefined when it can. */
 export function secretProblem(text: string): string | undefined {
@@ -91,7 +96,7 @@ export function secretFromBytes(bytes: Uint8Array): { text: string } | { problem
 /** The terminal and the process the prompt uses; tests pass their own. */
 export type SecretPromptIo = {
   stdin: Pick<NodeJS.ReadStream, "on" | "off" | "setRawMode" | "resume" | "pause">;
-  stderr: Pick<NodeJS.WriteStream, "write">;
+  stderr: { write(text: string): unknown };
   /** Where the signal and crash handlers go. */
   events: Pick<NodeJS.Process, "on" | "once" | "off">;
   exit(code: number): void;
@@ -100,9 +105,23 @@ export type SecretPromptIo = {
     set(run: () => void, ms: number): unknown;
     clear(timer: unknown): void;
   };
+  /** What the prompt says, PROMPT by default; drawn again after a refusal. */
+  prompt: string;
+  /**
+   * Ends the prompt when it aborts. The caller then handles the process's signals, and the
+   * prompt installs no handler for them.
+   */
+  signal: AbortSignal;
+  /**
+   * Reads and drops input in raw mode, with the prompt not yet drawn, until QUIET_MS passes
+   * without any, and draws it then. For a prompt that opens when the person isn't looking for it,
+   * such as one that waits for the requester's form: keys typed before it are not its answer.
+   * Ctrl-C and an abort still end it.
+   */
+  discardEarly: boolean;
 };
 
-export type PromptResult = { text: string } | { cancelled: "ctrl-c" | "eof" };
+export type PromptResult = { text: string } | { cancelled: "ctrl-c" | "eof" | "aborted" };
 
 /** Exit codes after a signal, as a shell reports them: 128 and the signal's number. */
 const SIGNAL_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
@@ -130,8 +149,9 @@ const control = (char: string) => char !== "\t" && /\p{Cc}/u.test(char);
  * Asks for the secret on the terminal, with echo off and nothing drawn while typing. Enter
  * ends the input, except inside a bracketed paste, whose line breaks are kept as "\n";
  * Backspace removes the last character; Ctrl-C cancels, and so does Ctrl-D on an empty
- * input. Escape sequences and other control characters are dropped. A refused secret is
- * asked for again. The terminal is given back as it was however the prompt ends.
+ * input, and an abort of `signal`. Escape sequences and other control characters are dropped.
+ * A refused secret is asked for again. The terminal is given back as it was however the
+ * prompt ends.
  */
 export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<PromptResult> {
   const {
@@ -143,6 +163,9 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
       set: (run: () => void, ms: number): unknown => setTimeout(run, ms),
       clear: (timer: unknown) => clearTimeout(timer as NodeJS.Timeout),
     },
+    prompt = PROMPT,
+    signal: abort,
+    discardEarly = false,
   } = io;
   let text = "";
   let pasting = false;
@@ -160,7 +183,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     const problem = secretProblem(text);
     text = "";
     if (problem) {
-      stderr.write(`\r\n${problem}\r\n${PROMPT}`);
+      stderr.write(`\r\n${problem}\r\n${prompt}`);
       return false;
     }
     stderr.write("\r\n");
@@ -270,7 +293,33 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     }, QUIET_MS);
   };
   let result: PromptResult | undefined;
+  let drawn = false;
+  const draw = () => {
+    drawn = true;
+    stderr.write(`${PASTE_ON}${prompt}`);
+  };
+  /** Draws the prompt once QUIET_MS has passed without input. */
+  const drawWhenQuiet = () => {
+    if (quiet !== undefined) {
+      timers.clear(quiet);
+    }
+    quiet = timers.set(() => {
+      quiet = undefined;
+      draw();
+    }, QUIET_MS);
+  };
   const onText = (input: string) => {
+    if (!drawn && !ended) {
+      // Before the prompt: dropped, never looked at, but for Ctrl-C.
+      if (input.includes("\x03")) {
+        ended = true;
+        result = { cancelled: "ctrl-c" };
+        wait(result);
+      } else {
+        drawWhenQuiet();
+      }
+      return;
+    }
     if (ended) {
       // After the end, in raw mode still, input is decoded and dropped, never looked at, until
       // none has come for QUIET_MS; an empty read, such as one that ends mid-character, counts
@@ -286,14 +335,25 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     }
   };
 
-  const unlistenSignals = () => {
-    for (const signal of Object.keys(SIGNAL_CODES)) {
+  // Through the quiet period, as a cancel: what is still being typed never reaches the tty's echo.
+  const onAbort = () => {
+    if (!ended) {
+      ended = true;
+      result = { cancelled: "aborted" };
+      wait(result);
+    }
+  };
+
+  const signals = abort ? [] : Object.keys(SIGNAL_CODES);
+  const unlisten = () => {
+    abort?.removeEventListener("abort", onAbort);
+    for (const signal of signals) {
       events.off(signal, onSignal);
     }
   };
   const end = (code: number, crashed: boolean) => {
     try {
-      unlistenSignals();
+      unlisten();
       terminal.release();
     } finally {
       if (crashed) {
@@ -325,18 +385,27 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     onCrash: () => end(1, true),
   });
   try {
-    for (const signal of Object.keys(SIGNAL_CODES)) {
+    for (const signal of signals) {
       events.once(signal, onSignal);
     }
-    stderr.write(`${PASTE_ON}${PROMPT}`);
+    if (abort?.aborted) {
+      onAbort();
+    } else {
+      abort?.addEventListener("abort", onAbort);
+      if (discardEarly) {
+        drawWhenQuiet();
+      } else {
+        draw();
+      }
+    }
     const final = await done;
-    if ("cancelled" in final) {
+    if (drawn && "cancelled" in final) {
       stderr.write("\r\n");
     }
     return final;
   } finally {
     text = "";
-    unlistenSignals();
+    unlisten();
     terminal.release();
   }
 }

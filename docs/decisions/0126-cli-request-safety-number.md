@@ -56,7 +56,7 @@ Options A, E and H. `fidant request --check` asks the submitter to show the safe
 8. **It differs.** `n` ends the run with exit 1 and "The safety numbers differ, so nothing was saved. Run fidant request again for a new link." Exit 1 is also the code for a sender's key that doesn't work and for another sender. 21 means that a transfer failed, and none started. The CLI closes the connection and sends no DECLINE, as it does for a key that doesn't work.
 9. **The sender leaves before an answer.** The CLI gives the terminal back, says "The sender disconnected before you answered." and waits again on the same link. The next connection has its own number and its own question, with its own 500 ms. A connection that drops while the server doesn't say that the sender left still ends the run with exit 1, as today (FID-753).
 10. **`--wait`.** Each question starts a full window of `--wait`. The window runs on after `y` until the CLI accepts the offer, because the sender may not have submitted yet. When it runs out, the run ends with exit 124.
-11. **Versions.** `apps/cli` goes to 0.16.0. `MINIMUM_CLI` stays, because no form that a released CLI shares with the pages or the server changes (0055). The gap leaves `OTHER_GAPS`.
+11. **Versions.** `apps/cli` goes to 0.18.0. `MINIMUM_CLI` stays, because no form that a released CLI shares with the pages or the server changes (0055). The gap leaves `OTHER_GAPS`.
 
 ### Replacements
 

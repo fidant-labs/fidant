@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { MAX_GROUP_FILES_BYTES, maxGroupBundleBytes } from "@fidant/transfer/bundle";
+import { GROUP_OFFER_MS, GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import { createRequest } from "@fidant/transfer/request";
 import type { Locator, Page } from "@playwright/test";
 // ponytail: a relative import, as in networks.spec.ts, for one limit.
@@ -34,7 +35,7 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
-import { shellQuote, type Terminal } from "../src/terminal.ts";
+import { maskError, shellQuote, type Terminal } from "../src/terminal.ts";
 import { checkDialog, makeFile, NUMBER, openSender, sha256Hex, test } from "../src/transfer.ts";
 
 // The Request a file page at /request (decisions 0063, 0074, 0084, 0107 and 0109) and the senders that submit to it:
@@ -70,12 +71,21 @@ async function pageFrames(
   );
 }
 
-/** Whether every signaling socket the page opened has closed. */
-async function socketsClosed(observed: (name: string) => Observed): Promise<boolean> {
+/** How many signaling sockets the page opened, and how many of them are still open. */
+async function sockets(
+  observed: (name: string) => Observed,
+): Promise<{ opened: number; open: number }> {
   const records = await observed("recipient").records();
   const count = (type: string) =>
     records.filter((record) => record.type === type && record.url.endsWith("/signal")).length;
-  return count("websocket-open") > 0 && count("websocket-close") === count("websocket-open");
+  const opened = count("websocket-open");
+  return { opened, open: opened - count("websocket-close") };
+}
+
+/** Whether every signaling socket the page opened has closed. */
+async function socketsClosed(observed: (name: string) => Observed): Promise<boolean> {
+  const { opened, open } = await sockets(observed);
+  return opened > 0 && open === 0;
 }
 
 /** A watched label for a request's field, unique to this run. */
@@ -254,6 +264,22 @@ test.describe("submitting to a request with the CLI", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  /** The request link as the CLI gets it, at the proxy's origin. */
+  const requestAt = (proxy: { origin: string }, link: string) => {
+    const { pathname, hash } = new URL(link);
+    return new URL(pathname + hash, proxy.origin).href;
+  };
+
+  /** Writes `files` into the test's folder and returns their paths, in order. */
+  const written = (files: { name: string; bytes: Uint8Array }[]): Promise<string[]> =>
+    Promise.all(
+      files.map(async (file) => {
+        const path = join(dir, file.name);
+        await writeFile(path, file.bytes);
+        return path;
+      }),
+    );
+
   /** Starts `fidant submit <link at origin> --from <from> <file>` through the proxy at `origin`. */
   async function submit(
     proxy: { origin: string; cert: string },
@@ -261,12 +287,10 @@ test.describe("submitting to a request with the CLI", () => {
     file: { name: string; bytes: Uint8Array },
     from: string,
   ): Promise<{ cli: Cli; fingerprint: Promise<string> }> {
-    const path = join(dir, file.name);
-    await writeFile(path, file.bytes);
-    const { pathname, hash } = new URL(link);
+    const [path = ""] = await written([file]);
     const cli = startCli(proxy.origin, proxy.cert, path, {
       yes: false,
-      args: ["submit", new URL(pathname + hash, proxy.origin).href, "--from", from],
+      args: ["submit", requestAt(proxy, link), "--from", from],
     });
     track(cli, [from]);
     const fingerprint = fingerprintOf(cli);
@@ -458,7 +482,7 @@ test.describe("submitting to a request with the CLI", () => {
     const job = await submit(proxy, link, file, from);
     const ended = await job.cli.exited;
     expect(ended.code, ended.stderr).toBe(21);
-    expect(ended.stderr).toContain("This request asks for a text, not a file.");
+    expect(ended.stderr).toContain("This request asks for a text");
     expect(ended.stderr).toContain("Nothing was sent.");
     expect(ended.stdout, "nothing on stdout").toBe("");
     // The page never got an offer.
@@ -492,6 +516,161 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.stderr).toContain("open the request link in a browser");
     expect(ended.stdout, "nothing on stdout").toBe("");
     await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
+  });
+
+  test("fidant submit fills a request's files in order and its text from a pipe", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // fidant submit fills several fields after 0.16.0 (decision 0129).
+    needsCliAfter("0.16.0");
+    const contract = leaks.watch(canaryFile(canary.fork("contract"), { size: 300_001 }));
+    const plan = leaks.watch(canaryFile(canary.fork("plan"), { size: 28 }));
+    const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+    leaks.watchContent("text", text);
+    const from = makeName(leaks, canary, "Build");
+    const codeLabel = makeLabel(leaks, canary, "Door code");
+    const contractLabel = makeLabel(leaks, canary, "Signed contract");
+    const planLabel = makeLabel(leaks, canary, "Floor plan");
+    const page = await demo.open("recipient");
+    // The text comes first: the answer follows the form's order, not the arguments'.
+    await askFor(page, [
+      ["text", codeLabel],
+      ["file", contractLabel],
+      ["file", planLabel],
+    ]);
+    const link = await createLink(page);
+
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const paths = await written([contract, plan]);
+    const cli = startCli(proxy.origin, proxy.cert, paths[1] ?? "", {
+      yes: false,
+      args: ["submit", requestAt(proxy, link), "--secret", "--from", from, paths[0] ?? ""],
+      stdin: text,
+    });
+    track(cli, [from]);
+    await expectItems(page, [
+      [codeLabel, text],
+      [contractLabel, contract],
+      [planLabel, plan],
+    ]);
+    const ended = await cli.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Delivered");
+    expect(ended.stderr).not.toContain("The request asks for");
+    expect(ended.stdout, "nothing on stdout").toBe("");
+  });
+
+  test("fidant submit asks for each text at a hidden prompt under its label", async ({
+    demo,
+    leaks,
+    canary,
+    observed,
+    recordingProxy,
+  }) => {
+    // fidant submit asks for the texts of a form after 0.16.0 (decision 0129).
+    needsCliAfter("0.16.0");
+    const contract = leaks.watch(canaryFile(canary.fork("contract"), { size: 300_001 }));
+    const plan = leaks.watch(canaryFile(canary.fork("plan"), { size: 28 }));
+    const code = `${base32Token(canary.fork("code"), 40)} åäö`;
+    const key = base32Token(canary.fork("key"), 40);
+    leaks.watchContent("door code", code);
+    leaks.watchContent("API key", key);
+    const from = makeName(leaks, canary, "Anna");
+    const codeLabel = makeLabel(leaks, canary, "Door code");
+    const contractLabel = makeLabel(leaks, canary, "Signed contract");
+    const keyLabel = makeLabel(leaks, canary, "API key");
+    const planLabel = makeLabel(leaks, canary, "Floor plan");
+    const labels = [codeLabel, contractLabel, keyLabel, planLabel];
+    const page = await demo.open("recipient");
+    await askFor(page, [
+      ["text", codeLabel],
+      ["file", contractLabel],
+      ["text", keyLabel],
+      ["file", planLabel],
+    ]);
+    const link = await createLink(page);
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const paths = await written([contract, plan]);
+    const out = join(dir, "out");
+    /** Runs the CLI on a terminal: `wrap` as startMenu takes it. */
+    const start = (wrap?: string) =>
+      startMenu(proxy.origin, proxy.cert, paths[1] ?? "", {
+        args: ["submit", requestAt(proxy, link), "--secret", "--from", from, paths[0] ?? ""],
+        ...(wrap && { wrap }),
+      });
+    let blind: Terminal | undefined;
+    let typed: Terminal | undefined;
+    try {
+      // With stderr in a file the person would type blind: exit 2, before any request.
+      blind = start();
+      const refused = await blind.exited;
+      expect(refused.code, refused.stderr).toBe(2);
+      expect(refused.stderr).toContain("leave stderr on the terminal, or pipe the secret in");
+      expect(await observed("cli").records(), "nothing was requested").toEqual([]);
+
+      const terminal = start(`exec "$@" >${shellQuote(out)}`);
+      typed = terminal;
+      const prompt = (label: string) =>
+        `${label} (not shown; Enter ends it, paste keeps line breaks): `;
+      const said = () => terminal.output();
+      // The prompt comes with raw mode on, so what is typed now arrives as keys.
+      await expect.poll(said, { timeout: 30_000 }).toContain(prompt(codeLabel));
+      // Every field was named first, in the form's order.
+      expect(
+        [...terminal.screen().matchAll(/^The request asks for: (.*?)\r*$/gm)].map(([, f]) => f),
+      ).toEqual([
+        `${codeLabel} (text)`,
+        `${contractLabel} (file)`,
+        `${keyLabel} (text)`,
+        `${planLabel} (file)`,
+      ]);
+      expect(said(), "one prompt at a time").not.toContain(prompt(keyLabel));
+      await terminal.press(`${code}\r`);
+      await expect.poll(said).toContain(prompt(keyLabel));
+      // A status line goes above the open prompt, from the left edge, and the prompt comes back.
+      // The cut takes the CLI's socket only, so the requester's connection stays.
+      await proxy.cut();
+      await expect
+        .poll(said)
+        .toContain(`\r\x1b[KLost the server. Reconnecting…\r\n${prompt(keyLabel)}`);
+      await terminal.press(`${key}\r`);
+
+      await expectItems(page, [
+        [codeLabel, code],
+        [contractLabel, contract],
+        [keyLabel, key],
+        [planLabel, plan],
+      ]);
+      const ended = await terminal.exited;
+      expect(ended.code).toBe(0);
+      expect(ended.transcript).toContain("Delivered");
+      // The terminal adds the return to a bare line feed in raw mode too.
+      expect(ended.transcript, "every line starts at the left edge").not.toMatch(/[^\r]\n/);
+      for (const text of [code, key]) {
+        expect(ended.transcript.includes(text), "a typed text was echoed").toBe(false);
+      }
+      expect(await readFile(out, "utf8"), "nothing on stdout").toBe("");
+    } catch (error) {
+      maskError(error, "", [from, contract.name, plan.name, ...labels]);
+      throw error;
+    } finally {
+      for (const [point, terminal] of Object.entries({ blind, typed })) {
+        if (terminal) {
+          // In memory only. The transcript is the CLI's stderr, which shows the labels on a
+          // terminal only; a typed text is never masked.
+          const ended = await terminal.kill();
+          const stdout = await readFile(out, "utf8").catch(() => "");
+          const stderr = stripVTControlCharacters(ended.transcript);
+          leaks.capture([
+            ...cliOutputCaptures(point, { stdout, stderr: ended.stderr }),
+            ...cliOutputCaptures(`${point} terminal`, { stdout: "", stderr }, undefined, labels),
+          ]);
+        }
+      }
+    }
   });
 
   test("a submit page and fidant submit each leave a file on one group link, saved on a click", async ({
@@ -666,8 +845,8 @@ test.describe("submitting to a request with the CLI", () => {
     });
 
     test.describe("with --check", () => {
-      // fidant request takes --check after 0.15.0 (decision 0126).
-      needsCliAfter("0.15.0");
+      // fidant request takes --check after 0.17.0 (decision 0126).
+      needsCliAfter("0.17.0");
 
       const QUESTION = /Press y if the sender sees the same number, n if it differs\./;
 
@@ -1535,6 +1714,40 @@ async function askFor(page: Page, fields: ["file" | "text", string][]): Promise<
 const inOrder = (texts: string[], labels: string[]) =>
   texts.flatMap((text) => labels.filter((label) => text.includes(label)));
 
+/**
+ * Waits for a one-person answer of several items, and checks that the page shows `items` in order,
+ * each under its label: a text as it is, and a file by its name and the bytes its Download saves.
+ */
+async function expectItems(page: Page, items: [string, string | CanaryFile][]): Promise<void> {
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible({
+    timeout: 60_000,
+  });
+  const order = items.map(([label]) => label);
+  expect(inOrder(await page.getByRole("heading", { level: 3 }).allTextContents(), order)).toEqual(
+    order,
+  );
+  for (const [label, sent] of items) {
+    if (typeof sent === "string") {
+      const secret = page.getByRole("region", { name: label, exact: true });
+      await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(sent);
+      continue;
+    }
+    // The innermost section with the label's heading: the page's own sections hold it too.
+    const item = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { level: 3, name: label }) })
+      .last();
+    await expect(item.getByText(sent.name, { exact: true })).toBeVisible();
+    const downloading = page.waitForEvent("download");
+    await item.getByRole("link", { name: "Download" }).click();
+    const saved = await downloading;
+    expect(saved.suggestedFilename().normalize()).toBe(sent.name);
+    const bytes = await readFile((await saved.path()) ?? "");
+    expect(bytes.length).toBe(sent.size);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(sent.bytes));
+  }
+}
+
 const BUNDLE_OFFER = "The sender answered your request";
 
 test("a request of several fields is filled, submitted and received under each label", async ({
@@ -1571,8 +1784,8 @@ test("a request of several fields is filled, submitted and received under each l
   await expect(sender.getByLabel(planLabel)).toBeVisible();
   expect(inOrder(await sender.locator("label").allTextContents(), order)).toEqual(order);
   await expect(sender.getByText(spareLabel)).toHaveCount(0);
-  // fidant submit refuses a form of several fields, so the page doesn't point to it (0109).
-  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveCount(0);
+  // A script can fill files and one text, so the page points to fidant submit (0129).
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toBeVisible();
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await sender.getByLabel(codeLabel).fill(text);
   await chooseFor(sender, contractLabel, contract);
@@ -1604,34 +1817,11 @@ test("a request of several fields is filled, submitted and received under each l
   await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeDisabled();
   await fingerprint(page).fill(shown);
   await expect(result(page, MATCH)).toBeVisible();
-  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible({
-    timeout: 60_000,
-  });
-  expect(inOrder(await page.getByRole("heading", { level: 3 }).allTextContents(), order)).toEqual(
-    order,
-  );
-
-  // The text under its label, and each file with its name, its size and its own Download.
-  const secret = page.getByRole("region", { name: codeLabel, exact: true });
-  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
-  for (const [label, file] of [
+  await expectItems(page, [
+    [codeLabel, text],
     [contractLabel, contract],
     [planLabel, plan],
-  ] as const) {
-    // The innermost section with the label's heading: the page's own sections hold it too.
-    const item = page
-      .locator("section")
-      .filter({ has: page.getByRole("heading", { level: 3, name: label }) })
-      .last();
-    await expect(item.getByText(file.name, { exact: true })).toBeVisible();
-    const downloading = page.waitForEvent("download");
-    await item.getByRole("link", { name: "Download" }).click();
-    const saved = await downloading;
-    expect(saved.suggestedFilename().normalize()).toBe(file.name);
-    const bytes = await readFile((await saved.path()) ?? "");
-    expect(bytes.length).toBe(file.size);
-    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-  }
+  ]);
   await expect(delivered(sender, "Request")).toBeVisible();
 });
 
@@ -1778,6 +1968,8 @@ test("a choice of several arrives with a text in one bundle, one pick per line i
   const picks = sender.getByRole("group", { name: label });
   await expect(picks.getByRole("checkbox")).toHaveCount(3);
   await expect(picks).toHaveAccessibleDescription("Pick one or more.");
+  // fidant submit can't pick from a list, so the page doesn't point to it (0129).
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveCount(0);
   await sender.getByLabel(codeLabel).fill(text);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await expect(submit).toBeDisabled();
@@ -1941,6 +2133,55 @@ function recordDerived() {
   } as SubtleCrypto["deriveBits"];
 }
 
+/**
+ * Hosts a group link from `holder`'s page on a socket of its own, in `holder`, and once paired, as
+ * `attempt`, sends a public key of its own as a sender's first relay, then nothing more. `got` lists
+ * the types of the server's messages.
+ */
+async function holdPairing(holder: Page, linkId: string): Promise<void> {
+  await holder.evaluate(
+    (link) =>
+      new Promise<void>((resolve, reject) => {
+        const got: string[] = [];
+        (globalThis as { got?: string[] }).got = got;
+        const socket = new WebSocket(`${location.origin.replace("https", "wss")}/signal`);
+        (globalThis as { holder?: WebSocket }).holder = socket;
+        socket.addEventListener("error", () => reject(new Error("holder socket error")));
+        socket.addEventListener("open", () =>
+          socket.send(JSON.stringify({ t: "host", links: [link], turn: false })),
+        );
+        socket.addEventListener("message", (event) => {
+          const { t, attempt } = JSON.parse(String(event.data)) as { t: string; attempt?: string };
+          got.push(t);
+          if (t !== "joined") {
+            return;
+          }
+          Object.assign(globalThis, { attempt });
+          void crypto.subtle
+            .generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])
+            .then((pair) => crypto.subtle.exportKey("raw", pair.publicKey))
+            .then((raw) => {
+              const data = btoa(String.fromCharCode(...new Uint8Array(raw)))
+                .replaceAll("+", "-")
+                .replaceAll("/", "_")
+                .replace(/=+$/, "");
+              socket.send(JSON.stringify({ t: "relay", link, data }));
+              resolve();
+            }, reject);
+        });
+      }),
+    linkId,
+  );
+}
+
+/** The joins a group card parked so far, each page's attempt once, however often it asks again after `busy`. */
+async function groupParks(observed: (name: string) => Observed): Promise<number> {
+  const joins = (await pageFrames(observed, "frame-sent")).filter(
+    (m) => m.t === "join" && m.wait === true,
+  );
+  return new Set(joins.map((m) => m.attempt)).size;
+}
+
 test("two senders submit to one group link at once while a third holds a pairing", async ({
   demo,
   leaks,
@@ -1969,9 +2210,7 @@ test("two senders submit to one group link at once while a third holds a pairing
     .getByRole("listitem")
     .filter({ hasText: "not verified" });
   // The card's parked joins so far: each is for a group link (decision 0118 point 1).
-  const parks = async () =>
-    (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join" && m.wait === true)
-      .length;
+  const parks = () => groupParks(observed);
   await expect.poll(parks).toBe(1);
   expect(
     (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join" && m.group === true),
@@ -1983,38 +2222,7 @@ test("two senders submit to one group link at once while a third holds a pairing
   const holder = await demo.open("holder");
   await holder.clock.install();
   await holder.goto("/");
-  await holder.evaluate(
-    (link) =>
-      new Promise<void>((resolve, reject) => {
-        const got: string[] = [];
-        (globalThis as { got?: string[] }).got = got;
-        const socket = new WebSocket(`${location.origin.replace("https", "wss")}/signal`);
-        (globalThis as { holder?: WebSocket }).holder = socket;
-        socket.addEventListener("error", () => reject(new Error("holder socket error")));
-        socket.addEventListener("open", () =>
-          socket.send(JSON.stringify({ t: "host", links: [link], turn: false })),
-        );
-        socket.addEventListener("message", (event) => {
-          const { t } = JSON.parse(String(event.data)) as { t: string };
-          got.push(t);
-          if (t !== "joined") {
-            return;
-          }
-          void crypto.subtle
-            .generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])
-            .then((pair) => crypto.subtle.exportKey("raw", pair.publicKey))
-            .then((raw) => {
-              const data = btoa(String.fromCharCode(...new Uint8Array(raw)))
-                .replaceAll("+", "-")
-                .replaceAll("/", "_")
-                .replace(/=+$/, "");
-              socket.send(JSON.stringify({ t: "relay", link, data }));
-              resolve();
-            }, reject);
-        });
-      }),
-    linkId,
-  );
+  await holdPairing(holder, linkId);
   const holderGot = () => holder.evaluate(() => (globalThis as { got?: string[] }).got ?? []);
   await expect.poll(parks).toBe(2);
 
@@ -2149,6 +2357,109 @@ async function waitOut(pages: Page[], shown: Locator): Promise<void> {
     }
   }).toPass();
 }
+
+test("a group link cuts a sender that never offers and one that stalls, and the next one gets in", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const texts = ["A", "B"].map((who) => {
+    const text = `${base32Token(canary.fork(`text ${who}`), 40)}`;
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const page = await demo.open("recipient");
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createLink(page, "group");
+  const listed = (text = "") =>
+    page.getByRole("list", { name: "Submissions" }).getByRole("listitem").filter({ hasText: text });
+  const parks = () => groupParks(observed);
+  await expect.poll(parks).toBe(1);
+
+  // A sender that asks for a new join, as one that allowed our relay does, and leaves: its page
+  // joins again, and the card still counts it as paired beside its own parked join (decision 0125).
+  const holder = await demo.open("holder");
+  await holder.goto("/");
+  const linkId = new URL(link).pathname.split("/").at(-1) ?? "";
+  await holdPairing(holder, linkId);
+  await expect.poll(parks).toBe(2);
+  await holder.evaluate((link) => {
+    const { holder, attempt } = globalThis as { holder?: WebSocket; attempt?: string };
+    holder?.send(JSON.stringify({ t: "refuse", link, attempt, reason: "turn" }));
+    holder?.close();
+  }, linkId);
+  await expect.poll(parks).toBe(3);
+
+  // A's channel opens and stays silent, so no offer comes.
+  const a = await openSubmit(demo, link, "sender", async (p) => {
+    await p.addInitScript(breakableSender);
+    await p.addInitScript(() => Object.assign(globalThis, { stalled: true }));
+    await p.clock.install();
+  });
+  await expect.poll(parks).toBe(4);
+  // The server hands the page a resume token once A reported its open connection.
+  await expect
+    .poll(async () => (await pageFrames(observed, "frame-received")).some((m) => m.t === "resume"))
+    .toBe(true);
+  expect((await sockets(observed)).open).toBe(3);
+  await a.evaluate(() => Object.assign(globalThis, { stalled: false }));
+  await page.clock.fastForward(GROUP_OFFER_MS);
+  // Both are cut. A pairs again, gets the form and lets go, so only the parked join is left.
+  await expect(a.getByLabel(label)).toBeVisible();
+  await expect.poll(async () => (await sockets(observed)).open).toBe(1);
+
+  // A's submission stops before END. The page cuts it, and A says so and lets go of the link.
+  await a.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+  await a.getByLabel(label).fill(texts[0] ?? "");
+  const submit = a.getByRole("button", { name: "Submit", exact: true });
+  await submit.click();
+  const stalled = () => a.evaluate(() => (globalThis as { stalled?: boolean }).stalled);
+  await expect.poll(stalled).toBe(true);
+  await page.clock.fastForward(GROUP_STALL_MS);
+  await expect(
+    recipientRow(a, "Request").getByText("The requester's page stopped waiting for this", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect
+    .poll(async () =>
+      (await pageFrames(observed, "frame-sent", "sender")).findLast((m) => m.t === "host"),
+    )
+    .toMatchObject({ links: [] });
+  // The page holds A's pairing until then, so its parked join never goes to A, which is done.
+  await expect.poll(async () => (await sockets(observed)).open).toBe(1);
+  expect((await pageFrames(observed, "frame-received")).filter((m) => m.reason === "used")).toEqual(
+    [],
+  );
+  await expect(listed(label)).toHaveCount(0);
+
+  // B gets in meanwhile. From here the clock only runs, since a jump would end the 5 s a sender has
+  // to read its receipt. Each host waits until only the parked join is left, so it pairs at once.
+  const onlyParked = () => expect.poll(async () => (await sockets(observed)).open).toBe(1);
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(b.getByLabel(label)).toBeVisible();
+  await onlyParked();
+  await b.getByLabel(label).fill(texts[1] ?? "");
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(listed(texts[1])).toBeVisible();
+  await expect(delivered(b, "Request")).toBeVisible();
+  await onlyParked();
+
+  // Remove, then Submit, sends A's again.
+  await a.evaluate(() => Object.assign(globalThis, { stalled: false }));
+  await recipientRow(a, "Request")
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await expect(a.getByRole("heading", { level: 1 })).toBeFocused();
+  await submit.click();
+  await expect(listed(texts[0])).toBeVisible();
+  await expect(delivered(a, "Request")).toBeVisible();
+  await expect(listed(label)).toHaveCount(2);
+});
 
 harness("a group link takes a form with a file field", async ({ actor }) => {
   const { page } = await actor("recipient");

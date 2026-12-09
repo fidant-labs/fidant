@@ -24,6 +24,7 @@ import {
   type SenderAction,
   type SenderEffect,
   type SenderState,
+  TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
   turnLinks,
   unmarked,
@@ -801,6 +802,44 @@ test("a decline marks the recipient declined and the next join retries", () => {
   const retry = update(result.state, joined(linkId, B));
   assert.equal(statusOf(retry.state, linkId), "connecting");
   assert.deepEqual(retry.effects, [{ type: "start", linkId, attempt: B, iceServers: [] }]);
+});
+
+test("a decline while receiving on a request link fails and locks it", () => {
+  const link = createLink(ORIGIN);
+  const { linkId } = link;
+  const { state } = run(
+    initialSenderState,
+    { type: "add", link, name: "", jobKey: "key" },
+    joined(linkId, A),
+    { type: "channel-open", linkId },
+    { type: "accepted", linkId },
+    { type: "progress", linkId, bytesSent: 10 },
+  );
+  const stopped = update(state, { type: "declined", linkId });
+  const recipient = findRecipient(stopped.state, linkId);
+  assert.equal(recipient?.status, "failed");
+  assert.equal(recipient?.error, TOO_SLOW);
+  assert.equal(recipient?.bytesSent, 0);
+  assert.deepEqual(stopped.effects, [{ type: "close", linkId }]);
+  assert.deepEqual(hostedLinks(stopped.state), []);
+
+  const late = update(stopped.state, joined(linkId, B));
+  assert.equal(late.state, stopped.state);
+  assert.deepEqual(late.effects, [{ type: "refuse", linkId, attempt: B, reason: "used" }]);
+});
+
+test("a decline while receiving on a recipient link ends the attempt as a drop", () => {
+  const { state: s0, linkId } = withRecipient();
+  const { state } = run(
+    s0,
+    joined(linkId, A),
+    { type: "channel-open", linkId },
+    { type: "accepted", linkId },
+  );
+  const stopped = update(state, { type: "declined", linkId });
+  assert.deepEqual(stopped, update(state, { type: "dropped", linkId }));
+  assert.equal(findRecipient(stopped.state, linkId)?.error, INTERRUPTED);
+  assert.deepEqual(hostedLinks(stopped.state), [linkId]);
 });
 
 test("a mismatching receipt fails the transfer and the next join retries", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { encodeBase64url } from "./base64url.ts";
 import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink } from "./bundle.ts";
 import type { Field } from "./form.ts";
@@ -24,6 +24,8 @@ import { createLink } from "./link.ts";
 import {
   CREDIT_WINDOW_CHUNKS,
   type FileOffer,
+  GROUP_STALL_BYTES,
+  GROUP_STALL_MS,
   ReceiveError,
   type ReceiveFailure,
   type ReceiveFileOptions,
@@ -32,6 +34,9 @@ import {
   type Sink,
 } from "./receive-file.ts";
 import { type FileSource, type FrameChannel, type SendResult, sendFile } from "./send-file.ts";
+
+/** The real clock, so that frames still travel and waits still end in a test that mocks setTimeout. */
+const realTimeout = setTimeout;
 
 type Transit = {
   /** Called for each sender → recipient frame. Return undefined to drop it, several to deliver them in order. */
@@ -63,7 +68,7 @@ function channelPair(transit: Transit = {}): Pair {
   let flapping = false;
 
   const deliver = (to: EventTarget, data: Uint8Array<ArrayBuffer>) => {
-    setTimeout(() => {
+    realTimeout(() => {
       if (readyState === "open") {
         to.dispatchEvent(new MessageEvent("message", { data: data.buffer }));
       }
@@ -91,7 +96,7 @@ function channelPair(transit: Transit = {}): Pair {
         }
       } else {
         deliver(other, copy);
-        setTimeout(() => transit.afterToSender?.(copy, pair));
+        realTimeout(() => transit.afterToSender?.(copy, pair));
       }
     },
     addEventListener: self.addEventListener.bind(self) as FrameChannel["addEventListener"],
@@ -441,7 +446,7 @@ function confirmation() {
   return { promise, resolve };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const settle = () => new Promise((resolve) => realTimeout(resolve, 20));
 
 /** Waits, for up to 5 s, until `done()` holds, then a little longer for anything that should not follow. */
 async function until(done: () => boolean) {
@@ -1482,4 +1487,238 @@ test("1 GiB through a slow sink keeps memory bounded", {
   );
   assert.ok(count.peak <= CREDIT_WINDOW_CHUNKS, `peak ${count.peak}`);
   assert.ok(mib < 64, `peak memory growth ${mib.toFixed(1)} MiB`);
+});
+
+// A time limit on a group's submission after ACCEPT (0125 point 2).
+
+const MiB = GROUP_STALL_BYTES;
+const FIELDS: Field[] = [{ kind: "text", label: "Lunch" }];
+
+/** A file of `size` zeros that hands out only the bytes before the last `allow()`; a read past them waits. */
+function heldFile(size: number) {
+  let allowed = 0;
+  const waiting: (() => void)[] = [];
+  const file: FileSource = {
+    name: BUNDLE_NAME,
+    type: BUNDLE_TYPE,
+    size,
+    slice: (start, end) => ({
+      async arrayBuffer() {
+        while (end > allowed) {
+          await new Promise<void>((resolve) => waiting.push(resolve));
+        }
+        return new ArrayBuffer(end - start);
+      },
+    }),
+  };
+  const allow = (bytes: number) => {
+    allowed = bytes;
+    for (const resume of waiting.splice(0)) {
+      resume();
+    }
+  };
+  return { file, allow };
+}
+
+/** Starts a submission of a held file on the real sendFile, and mocks the clock first. */
+function held(
+  t: TestContext,
+  size: number,
+  options: Partial<RunOptions> = {},
+  chunkSize = MiB / 32,
+) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { file, allow } = heldFile(size);
+  const sink = new RecordingSink();
+  const r = run({
+    bytes: new Uint8Array(size),
+    file,
+    sink,
+    fields: FIELDS,
+    group: true,
+    maxMessageSize: chunkSize + FRAME_OVERHEAD_BYTES,
+    ...options,
+  });
+  // Stops the sender's progress timer if an assertion fails first.
+  t.after(() => r.pair.close());
+  let ended = false;
+  const over = () => {
+    ended = true;
+  };
+  r.receiving.then(over, over);
+  return {
+    ...r,
+    sink,
+    /** Lets the sender send the file's first `bytes`, and waits until the sink has them. */
+    async bring(bytes: number) {
+      allow(bytes);
+      await until(() => sink.writes * chunkSize >= bytes);
+      assert.equal(sink.writes * chunkSize, bytes);
+    },
+    /** Moves the clock on, and checks that the receive goes on. */
+    async goesOn(ms: number) {
+      t.mock.timers.tick(ms);
+      await settle();
+      assert.equal(ended, false);
+    },
+    /** Moves the clock on, and checks that the receive ends. */
+    async ends(ms: number) {
+      t.mock.timers.tick(ms);
+      await until(() => ended);
+      assert.equal(ended, true);
+    },
+  };
+}
+
+test("a group's submission that stalls is declined on both sides and discarded", async (t) => {
+  const r = held(t, 3 * MiB);
+  await r.bring(MiB / 2);
+  await r.goesOn(GROUP_STALL_MS - 1);
+  await r.ends(1);
+  assert.deepEqual(await r.receiving, { type: "declined" });
+  assert.deepEqual(await r.sending, { type: "declined" }, "the sender could decrypt DECLINE");
+  assert.equal(r.sink.aborts, 1);
+  assert.equal(r.sink.closed, false);
+});
+
+test("a group's sender that sends nothing after ACCEPT is cut", async (t) => {
+  const pair = channelPair();
+  let granted = false;
+  pair.sender.addEventListener("message", (event) => {
+    granted ||= new Uint8Array(event.data)[1] === RecipientKind.CREDIT;
+  });
+  const r = held(t, MiB, { pair });
+  await until(() => granted);
+  await r.ends(GROUP_STALL_MS);
+  assert.deepEqual(await r.receiving, { type: "declined" });
+  assert.deepEqual(await r.sending, { type: "declined" });
+  assert.equal(r.sink.aborts, 1);
+});
+
+test("DECLINE follows the CREDITs that went out before a stall", async (t) => {
+  // Small chunks, so that the window is topped up several times before the stall.
+  const r = held(t, 2 * MiB, {}, 2048);
+  await r.bring(MiB / 2);
+  await r.ends(GROUP_STALL_MS);
+  assert.deepEqual(await r.sending, { type: "declined" });
+});
+
+test("a group's submission that trickles in under 1 MiB a minute is cut", async (t) => {
+  const r = held(t, 3 * MiB);
+  await r.bring(MiB / 4);
+  await r.goesOn(GROUP_STALL_MS / 2);
+  await r.bring(MiB - MiB / 32);
+  await r.ends(GROUP_STALL_MS / 2);
+  assert.deepEqual(await r.receiving, { type: "declined" });
+  assert.deepEqual(await r.sending, { type: "declined" });
+});
+
+test("a group's submission that brings 1 MiB in each minute is never cut", async (t) => {
+  const r = held(t, 3.5 * MiB);
+  for (const bytes of [MiB, 2 * MiB, 3 * MiB]) {
+    await r.goesOn(GROUP_STALL_MS - 1);
+    await r.bring(bytes);
+  }
+  // Less than 1 MiB is left, so the end has a minute too.
+  await r.goesOn(GROUP_STALL_MS - 1);
+  await r.bring(3.5 * MiB);
+  assert.equal((await r.receiving).type, "received");
+  assert.deepEqual(await r.sending, { type: "receipt", match: true });
+  assert.equal(r.sink.aborts, 0);
+});
+
+test("without a group a submission that stalls is never cut", async (t) => {
+  const r = held(t, MiB, { group: false });
+  await r.bring(MiB / 2);
+  await r.goesOn(60 * GROUP_STALL_MS);
+  await r.bring(MiB);
+  assert.equal((await r.receiving).type, "received");
+  assert.deepEqual(await r.sending, { type: "receipt", match: true });
+});
+
+test("a group's submission that ended in time is kept however long the check takes", async (t) => {
+  const { promise, resolve } = confirmation();
+  let checking = false;
+  const r = held(t, MiB / 2, {
+    check: () => {
+      checking = true;
+      return promise;
+    },
+  });
+  await r.bring(MiB / 2);
+  await until(() => checking);
+  await r.goesOn(2 * GROUP_STALL_MS);
+  resolve(true);
+  assert.equal((await r.receiving).type, "received");
+  assert.deepEqual(await r.sending, { type: "receipt", match: true });
+  assert.equal(r.sink.aborts, 0);
+});
+
+test("a group's frames that wait for a slow sink count, even when the minute ends meanwhile", async (t) => {
+  const slow = confirmation();
+  const sink = new RecordingSink();
+  const write = sink.write.bind(sink);
+  let writing = false;
+  sink.write = async (chunk) => {
+    writing = true;
+    await slow.promise;
+    await write(chunk);
+  };
+  const bytes = new Uint8Array(100_000);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { pair, kinds } = watchedPair();
+  const r = run({ bytes, pair, sink, fields: FIELDS, group: true });
+  // Everything, END included, waits behind the first write.
+  await until(() => writing && kinds.at(-1) === SenderKind.END);
+  t.mock.timers.tick(GROUP_STALL_MS);
+  await settle();
+  slow.resolve(true);
+  assert.equal((await r.receiving).type, "received");
+  assert.deepEqual(await r.sending, { type: "receipt", match: true });
+});
+
+test("a lost connection stays one when the minute ends right after it", async (t) => {
+  const r = held(t, 3 * MiB);
+  await r.bring(MiB / 2);
+  r.pair.close();
+  await r.ends(GROUP_STALL_MS);
+  const error = await outcome(r.receiving);
+  assert.ok(failedWith("connection")(error) && /closed/.test(String(error)), String(error));
+  await (error as ReceiveError).resumable?.sink.abort();
+});
+
+test("a bad frame stays invalid when the minute ended before the page read it", async (t) => {
+  const r = held(t, 3 * MiB);
+  // The write never finishes, so the page is held up while a frame that can't decrypt arrives.
+  const write = r.sink.write.bind(r.sink);
+  r.sink.write = async (chunk) => {
+    await write(chunk);
+    await new Promise(() => {});
+  };
+  await r.bring(MiB / 32);
+  await r.goesOn(GROUP_STALL_MS);
+  r.pair.sender.send(new Uint8Array(64));
+  const error = await outcome(r.receiving);
+  assert.ok(failedWith("invalid")(error), String(error));
+  assert.equal(r.sink.aborts, 1);
+});
+
+test("a DECLINE that can't go out still ends the receive, with nothing kept", async (t) => {
+  const pair = channelPair();
+  const send = pair.recipient.send.bind(pair.recipient);
+  pair.recipient.send = (frame) => {
+    if (frame[1] === RecipientKind.DECLINE) {
+      throw new Error("channel is gone");
+    }
+    send(frame);
+  };
+  const r = held(t, 3 * MiB, { pair });
+  await r.bring(MiB / 2);
+  await r.ends(GROUP_STALL_MS);
+  const error = await outcome(r.receiving);
+  assert.ok(failedWith("connection")(error), String(error));
+  assert.ok(!(error as ReceiveError).resumable, "nothing kept");
+  assert.equal(r.sink.aborts, 1);
+  pair.close();
+  await assert.rejects(r.sending);
 });
