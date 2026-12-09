@@ -16,7 +16,13 @@ import {
   type RequestTarget,
 } from "@fidant/transfer/request";
 import { type FrameChannel, sendFile } from "@fidant/transfer/send-file";
-import { type FakePeer, type Fakes, fakes, openInfo } from "@fidant/transfer/sender-fakes";
+import {
+  channelPair,
+  type FakePeer,
+  type Fakes,
+  fakes,
+  openInfo,
+} from "@fidant/transfer/sender-fakes";
 import { textFile } from "@fidant/transfer/text-secret";
 import {
   REQUEST_FORM,
@@ -128,37 +134,6 @@ async function pair(
   }
   await until(() => h.peers.length > before, "a peer");
   return { peer: h.peers.at(-1), secret: target.link.secret, attempt, target };
-}
-
-/** Two data channel ends wired to each other; closing either closes both. */
-function channelPair() {
-  const ends = [new EventTarget(), new EventTarget()] as const;
-  let readyState: RTCDataChannelState = "open";
-  const make = (self: EventTarget, other: EventTarget) =>
-    Object.assign(self, {
-      bufferedAmount: 0,
-      bufferedAmountLowThreshold: 0,
-      get readyState() {
-        return readyState;
-      },
-      send(data: Uint8Array) {
-        const copy = data.slice();
-        setTimeout(() => {
-          if (readyState === "open") {
-            other.dispatchEvent(new MessageEvent("message", { data: copy.buffer }));
-          }
-        });
-      },
-      close() {
-        if (readyState === "open") {
-          readyState = "closed";
-          for (const end of ends) {
-            end.dispatchEvent(new Event("close"));
-          }
-        }
-      },
-    });
-  return { sender: make(ends[0], ends[1]), recipient: make(ends[1], ends[0]) };
 }
 
 /**
