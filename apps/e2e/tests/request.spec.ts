@@ -819,6 +819,9 @@ test("a one-person answer over the cap waits for Receive or Decline", async ({
 
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
     await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeEnabled();
+    await expect(
+      page.getByRole("status").getByText("A reply from Sender is waiting.", { exact: true }),
+    ).toHaveCount(1);
     const decline = page.getByRole("button", { name: "Decline", exact: true });
     await expect(decline).toBeEnabled();
     expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
@@ -1273,12 +1276,28 @@ test("a sender connecting to one request link leaves focus where the requester p
   await expect(shown).toHaveText(/\/s\//);
   const name = page.getByRole("textbox", { name: "Name" });
   await name.focus();
+  // The card's status line is there, empty, before the reply: screen readers announce only a
+  // change to a line they already know.
+  const own = page.getByRole("listitem", { name: "Person 2", exact: true });
+  const line = own.locator("p.sr-only[role=status]");
+  await expect(line).toHaveText("");
+  await line.evaluate((el) => {
+    const said: (string | null)[] = [];
+    Object.assign(globalThis, { said });
+    new MutationObserver(() => said.push(el.textContent)).observe(el, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
 
   const sender = await openSubmit(demo, (await shown.textContent()) ?? "", "sender");
   await sender.getByLabel(label).fill("x");
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  const own = page.getByRole("listitem", { name: "Person 2", exact: true });
   await expect(own.getByRole("heading", { name: label })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (globalThis as { said?: string[] }).said))
+    .toEqual(["Receiving the reply from Sender…", "The reply from Sender has arrived."]);
   await expect(name).toBeFocused();
 });
 
@@ -2091,6 +2110,7 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await expect(
     page.getByRole("heading", { name: "Avsändaren har svarat på din förfrågan" }),
   ).toBeVisible();
+  await expect(page.getByText(/^Ett svar från .+ väntar\.$/)).toHaveCount(1);
   await fits(page, "/sv/be-om with an offer");
   await choose(page, "Språk", "English");
   await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
