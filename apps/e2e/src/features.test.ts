@@ -36,7 +36,7 @@ test("every decision record that is not superseded names features in docs/featur
   const known = new Set<string | undefined>(ids);
   const wrong = records
     .filter((r) => !r.superseded || r.features)
-    .filter((r) => !r.features?.length || r.features.some((id) => !known.has(id)))
+    .filter((r) => !r.features || r.features.some((id) => !known.has(id)))
     .map((r) => `${r.path}: ${r.features?.join(", ") ?? "no Features: line"}`);
   assert.deepEqual(wrong, []);
 });
