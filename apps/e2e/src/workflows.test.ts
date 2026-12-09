@@ -14,7 +14,7 @@ const safeEvents = ["push", "pull_request", "schedule", "workflow_dispatch"];
 const reviewCondition = [
   "github.event.pull_request.head.repo.full_name == github.repository &&",
   "github.event.pull_request.base.ref == 'main' &&",
-  `contains(fromJSON('[633855,12341157]'), github.event.pull_request.user.id) &&`,
+  `contains(fromJSON('[633855,12341157,366906199]'), github.event.pull_request.user.id) &&`,
   "github.event.pull_request.draft == false",
 ].join(" ");
 
@@ -40,7 +40,7 @@ test("every workflow runs only on push, pull_request, schedule or workflow_dispa
   }
 });
 
-test("the Claude review runs only for maintainers' pull requests from this repository into main", () => {
+test("the Claude review runs only for maintainers' and the agent App's pull requests from this repository into main", () => {
   const jobs = Object.entries(
     (parse("claude-review.yml").jobs ?? {}) as Record<string, { if?: unknown }>,
   );

@@ -15,7 +15,7 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.base.ref == 'main' &&
-      contains(fromJSON('[633855,12341157]'), github.event.pull_request.user.id) &&
+      contains(fromJSON('[633855,12341157,366906199]'), github.event.pull_request.user.id) &&
       github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
