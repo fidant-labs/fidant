@@ -766,7 +766,7 @@ Checked by `apps/e2e/tests/delivery.spec.ts` ("refuses used, unknown and malform
 | `refuse` | sender → server | `link`, `attempt`, `reason` | failures and refusals | no; the reason `turn` is never logged |
 | `refused` | server → recipient | `reason` | failures and refusals | no |
 | `left` | server → sender | `link` | all | no |
-| `host-gone` | server → recipient | none | failures and refusals | no |
+| `host-gone` | server → recipient | none | failures and refusals; group request | no |
 | `error` | server → page | `code` | failures and refusals | no |
 | `path` | sender → server | `link`, `path` | all | no; logged without the link |
 | `email` | sender → server | `link`, `to`, `secret`, `from`, `lang` | emailed | **yes: the link's secret, the address and the typed name** |
@@ -806,7 +806,7 @@ A group request (0108, 0118) logs no other event, only more of the same lines, a
 | `rate-limited` | none | failures and refusals |
 | `error` | `code` | failures and refusals |
 | `host` | `links` | all |
-| `host-gone` | `link` | failures and refusals |
+| `host-gone` | `link` | failures and refusals; group request |
 | `host-closed` | `links` | all |
 | `joined` | `link` | all |
 | `parked` | `link` | request, 0074 |

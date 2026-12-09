@@ -5,7 +5,7 @@
 - Linear: FID-803
 - Features: request, signaling
 
-This record amends 0118 (`0118-concurrent-group-senders.md`): read the points of it that "Replacements" below lists with those replacements, from FID-803's merge. Every replacement is about a group link's pairing whose submission was delivered, so one-person requests and send links keep every rule they have. It changes nothing in what counts as a leak (see point 7).
+This record amends 0108 (`0108-group-requests.md`), 0112 (`0112-several-request-links.md`), 0118 (`0118-concurrent-group-senders.md`) and 0122 (`0122-tab-memory-budget-for-group-links.md`): read the points of them that "Replacements" below lists with those replacements, from FID-803's merge. Every replacement is about a group link's pairing whose submission was delivered, so one-person requests and send links keep every rule they have. It changes nothing in what counts as a leak (see point 7).
 
 ## Context
 
@@ -70,16 +70,19 @@ From FID-803's merge, read these points with these replacements.
 
 | Record | Where it says                                                                                                                              | Read                                                                                                                                                                              |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0108   | Point 3: the page stops collecting at Stop or at 100 submissions, and "It then closes its socket and never joins again"                    | The same, except that a delivered pairing's socket closes by itself at `host-gone`, or after 5 s (0124 points 2 and 4).                                                           |
+| 0112   | Point 3: "Removing a card closes its socket, so its server wait ends and its link stops working"                                           | The same, except that a delivered pairing's socket closes by itself, as in the row above.                                                                                         |
 | 0118   | Point 4: "when the pairing ends its attempt closes its socket and never parks again, with no 5 s pause"                                    | The same, except that after a delivered submission the attempt keeps its socket until `host-gone`, or for 5 s. The card counts the pairing as ended at once (0124 points 1 to 3). |
 | 0118   | Point 4: "So a card holds one parked place and at most 4 sockets, and 8 waiting group links use at most 32, `socketsPerAddress`"           | The same, plus one socket for each delivered sender that hasn't let go yet, for at most 5 s each (0124 point 2).                                                                  |
 | 0118   | Point 7: "FID-771's group mode for `fidant request` follows this record: one parked join with `group`, up to 4 pairings and the same caps" | The same, as 0122 amends it, and it also holds a delivered pairing's socket (0124 point 6).                                                                                       |
 | 0118   | "Replacements": its row for 0112 point 2, "at most 4 sockets in all"                                                                       | At most 4 sockets, plus one for each delivered sender that hasn't let go yet, for at most 5 s each (0124 point 2).                                                                |
 | 0118   | "Consequences": "A page with 8 group links, each with 4 pairings, uses all 32 sockets its network address may open"                        | The same. For up to 5 s, a page with fewer pairings can use them all too, while delivered senders let go (0124 point 2).                                                          |
+| 0122   | Point 5: each group link "lets its pairings in flight finish, closes its socket"                                                           | The same, except that a delivered pairing's socket closes by itself at `host-gone`, or after 5 s (0124 point 2).                                                                  |
 
 ## Consequences
 
 - A sender that arrives as another delivers pairs at once, instead of up to 5 s or more later.
 - A card has more sockets open for a short time. Past 32 from one network address the server refuses the upgrade with 429, and the client tries again with a growing wait.
-- A sender that never got the RECEIPT, because its connection dropped just then, stays hosted. It gets the parked join only once the hold ends, up to 5 s later than before.
+- A sender that never got the RECEIPT, because its connection dropped just then, stays hosted. If the submit page notices during the hold, it gets the parked join at once. If `fidant submit` does, it refuses with `turn`, so the server gives it the parked join only after 30 s (`TAKEOVER_MS`, 0118 point 2), and new senders get `already-hosted` until then (FID-821). One that notices later pairs through the card's retries every 5 s, as before.
 - Still open: a sender that hosts between a new sender's `joined` and its key gets `already-hosted`, since the card parks its next join only at the key (0118 point 4).
 - Still open: a sender whose submission wasn't delivered and that stays hosted still takes the next parked join.
