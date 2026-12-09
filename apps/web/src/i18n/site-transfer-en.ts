@@ -677,10 +677,10 @@ export const transfer = {
         title: "Another sender connected to this request",
         body: "It wasn't the sender you took a file or text from, or whose safety number you answered, so the page turned it away. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
       },
-      /** On a one-person request, whose own page made the link, in place of offline and offlineReceiving. */
+      /** On a one-person request, whose own page made the link, in place of offlineReceiving; before the file arrives the page waits again by itself. */
       senderLeft: {
         title: "The sender is no longer connected",
-        body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Ask them to open your request link again, or to run fidant submit again, and wait for a new sender.",
+        body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Press Wait for a new sender, then ask them to send it again with the same request link.",
       },
       oldServer: {
         title: "The server can't hold requests yet",

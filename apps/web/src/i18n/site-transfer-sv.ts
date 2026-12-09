@@ -614,7 +614,7 @@ export const transfer: TransferText = {
       },
       senderLeft: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Be avsändaren öppna din förfrågningslänk igen, eller köra fidant submit igen, och vänta på en ny avsändare.",
+        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Tryck på Vänta på en ny avsändare och be sedan avsändaren skicka det igen med samma förfrågningslänk.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",

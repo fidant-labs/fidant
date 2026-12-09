@@ -293,7 +293,7 @@ const SUBMISSIONS: Submission[] = [
 ];
 
 type ProblemKey = keyof typeof en.receive.problems;
-/** Problems that end the link for this page; the rest offer Try again. */
+/** Problems shown as refused, with no Try again; the rest offer it. */
 const REFUSED: ReadonlySet<ProblemKey> = new Set([
   "unknown",
   "unbound",

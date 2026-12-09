@@ -535,7 +535,7 @@ type OneToOneRequest = {
   onSenderKey(key: string): void;
   /** Called with the sender key each time the page takes an offer (its own or Receive); the first is pinned. */
   pin(key: string): void;
-  /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
+  /** Clears the pin, when the recipient asks to wait for a new sender, after a refused one or once the pinned one left. */
   unpin(): void;
   /** FORM asks the sender to show the connection's safety number (decision 0120). */
   number?: boolean;
