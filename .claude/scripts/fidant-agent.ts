@@ -1,6 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createPrivateKey, randomUUID, sign } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 
@@ -16,8 +24,11 @@ const PERMISSIONS = {
   workflows: "write",
 };
 
+const bin = join(import.meta.dirname, "bin");
 const cache = () => join(homedir(), ".cache", "fidant-agent", "token.json");
 const base64url = (text: string) => Buffer.from(text).toString("base64url");
+const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function jwt(pem: string, now: number): string {
   const s = Math.floor(now / 1000);
@@ -79,6 +90,85 @@ export async function token(now = Date.now()): Promise<string> {
   return answer.token;
 }
 
+function session(env: NodeJS.ProcessEnv): string {
+  const refuse = (reason: string) =>
+    `This session acts on GitHub as its maintainer, not as fidant-agent[bot]: ${reason}.`;
+  try {
+    const file = env.CLAUDE_ENV_FILE;
+    if (!file) {
+      return refuse("Claude Code gave the hook no CLAUDE_ENV_FILE");
+    }
+    const keyed =
+      process.platform === "darwin"
+        ? spawnSync(
+            "security",
+            ["find-generic-password", "-s", "fidant-agent", "-a", "private-key"],
+            { stdio: "ignore" },
+          ).status === 0
+        : existsSync(join(homedir(), ".config", "fidant-agent", "private-key.pem"));
+    if (!keyed) {
+      return refuse("this laptop holds no key of the App");
+    }
+    if (existsSync(join(homedir(), ".netrc"))) {
+      return refuse("the home directory holds a .netrc");
+    }
+    if (env.NETRC !== undefined) {
+      return refuse("NETRC is set");
+    }
+    const config = execFileSync(
+      "git",
+      ["-C", env.CLAUDE_PROJECT_DIR ?? process.cwd(), "config", "--list", "-z"],
+      { encoding: "utf8", stdio: "pipe" },
+    );
+    for (const entry of config.split("\0")) {
+      if (/^http\.(.+\.)?extraheader(\n|$)/.test(entry)) {
+        return refuse("the git config sets an http.extraHeader");
+      }
+      if (/https?:\/\/[^/@\s]*@/i.test(entry)) {
+        return refuse("a URL in the git config carries a login");
+      }
+    }
+    const gh = spawnSync("gh", ["config", "get", "user", "-h", "github.com"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const login = gh.status === 0 ? gh.stdout.trim() : "";
+    if (!login) {
+      return refuse("gh is signed in to no account on github.com");
+    }
+    const settings: [string, string][] = [
+      ["credential.helper", ""],
+      ["credential.helper", `!node ${quote(import.meta.filename)}`],
+      ["url.https://github.com/.insteadOf", "git@github.com:"],
+      ["url.https://github.com/.insteadOf", "ssh://git@github.com/"],
+      ["user.name", "fidant-agent[bot]"],
+      ["user.email", "366906199+fidant-agent[bot]@users.noreply.github.com"],
+      ["commit.gpgSign", "false"],
+    ];
+    const exports = {
+      GIT_CONFIG_COUNT: String(settings.length),
+      ...Object.fromEntries(
+        settings.flatMap(([name, value], n) => [
+          [`GIT_CONFIG_KEY_${n}`, name],
+          [`GIT_CONFIG_VALUE_${n}`, value],
+        ]),
+      ),
+      GIT_ALLOW_PROTOCOL: "https:file",
+      GIT_ASKPASS: "false",
+      GIT_TERMINAL_PROMPT: "0",
+      GH_TOKEN: "use-the-gh-wrapper-in-.claude/scripts/bin",
+      FIDANT_MAINTAINER: login,
+    };
+    const lines = Object.entries(exports).map(
+      ([name, value]) => `export ${name}=${quote(value)}\n`,
+    );
+    appendFileSync(file, `\n${lines.join("")}export PATH=${quote(bin)}:"$PATH"\n`);
+    return `This session acts on GitHub as fidant-agent[bot] (0088). Put the line "Session: ${login}" in the body of each pull request it opens.`;
+  } catch (error) {
+    return refuse(message(error));
+  }
+}
+
 if (import.meta.main) {
   const [mode, ...args] = process.argv.slice(2);
   try {
@@ -89,11 +179,12 @@ if (import.meta.main) {
       }
     } else if (mode === "erase") {
       rmSync(cache(), { force: true });
+    } else if (mode === "session") {
+      console.log(session(process.env));
     } else if (mode === "gh") {
       if (process.env.FIDANT_AGENT_GH) {
         throw new Error("found no gh on PATH but its wrapper");
       }
-      const bin = join(import.meta.dirname, "bin");
       const PATH = (process.env.PATH ?? "")
         .split(delimiter)
         .filter((entry) => resolve(entry) !== bin)
@@ -109,7 +200,7 @@ if (import.meta.main) {
       process.exit(gh.status ?? 1);
     }
   } catch (error) {
-    console.error(`fidant-agent: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`fidant-agent: ${message(error)}`);
     process.exit(1);
   }
 }

@@ -50,18 +50,33 @@ const tmp = () => {
 const tools = tmp();
 writeFileSync(
   join(tools, "security"),
-  `#!/bin/sh\n[ "$*" = "find-generic-password -s fidant-agent -a private-key -w" ] || exit 44\nprintf '%s\\n' '${Buffer.from(pem).toString("base64")}'\n`,
+  `#!/bin/sh
+case "$*" in
+"find-generic-password -s fidant-agent -a private-key") [ -f "$HOME/.config/fidant-agent/private-key.pem" ] ;;
+"find-generic-password -s fidant-agent -a private-key -w") printf '%s\\n' '${Buffer.from(pem).toString("base64")}' ;;
+*) exit 44 ;;
+esac
+`,
   { mode: 0o755 },
 );
 symlinkSync(process.execPath, join(tools, "node"));
-symlinkSync(
-  spawnSync("sh", ["-c", "command -v dirname"], { encoding: "utf8" }).stdout.trim(),
-  join(tools, "dirname"),
-);
+const which = (name: string) =>
+  spawnSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
+symlinkSync(which("dirname"), join(tools, "dirname"));
+const shell = tmp();
+for (const name of ["git", "bash"]) {
+  symlinkSync(which(name), join(shell, name));
+}
 const stubs = tmp();
-writeFileSync(join(stubs, "gh"), '#!/bin/sh\n[ "$1" = fail ] && exit 3\necho "$GH_TOKEN $*"\n', {
-  mode: 0o755,
-});
+writeFileSync(
+  join(stubs, "gh"),
+  `#!/bin/sh
+[ "$1" = fail ] && exit 3
+[ "$*" = "config get user -h github.com" ] && { [ -n "$STUB_LOGIN" ] && echo "$STUB_LOGIN"; exit; }
+echo "$GH_TOKEN $*"
+`,
+  { mode: 0o755 },
+);
 process.env.PATH = tools;
 
 const cacheIn = (home: string) => join(home, ".cache", "fidant-agent", "token.json");
@@ -224,4 +239,192 @@ test("the gh wrapper says so when gh is not installed", () => {
     [result.status, result.stdout, result.stderr],
     [1, "", "fidant-agent: gh is not installed\n"],
   );
+});
+
+const prefilled = "export X=1";
+function laptop() {
+  const home = makeHome("test-token-kept");
+  const repo = tmp();
+  const gitconfig = join(home, "gitconfig");
+  writeFileSync(
+    gitconfig,
+    `[credential]
+\thelper = "!echo username=maintainer; echo password=maintainer"
+[credential "https://github.com"]
+\thelper = "!echo username=m2; echo password=m2"
+[core]
+\taskPass = /bin/echo
+[commit]
+\tgpgSign = true
+`,
+  );
+  const envFile = join(home, "claude-env");
+  writeFileSync(envFile, prefilled);
+  const vars: NodeJS.ProcessEnv = {
+    ...env,
+    HOME: home,
+    PATH: [stubs, tools, shell].join(delimiter),
+    GIT_CONFIG_GLOBAL: gitconfig,
+    GIT_CONFIG_NOSYSTEM: "1",
+    CLAUDE_ENV_FILE: envFile,
+    CLAUDE_PROJECT_DIR: repo,
+    STUB_LOGIN: "tester",
+  };
+  const git = (...args: string[]) => {
+    const result = spawnSync("git", ["-C", repo, ...args], { env: vars, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git("init", "-q");
+  git("remote", "add", "origin", "git@github.com:fidant-labs/fidant.git");
+  return { home, repo, envFile, vars, git };
+}
+const session = (vars: NodeJS.ProcessEnv) =>
+  spawnSync(process.execPath, [script, "session"], {
+    env: vars,
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+const refused = (reason: string) =>
+  `This session acts on GitHub as its maintainer, not as fidant-agent[bot]: ${reason}.\n`;
+
+test("a session on a laptop with a key acts as the App in git and gh", () => {
+  const { repo, vars } = laptop();
+  const set = session(vars);
+  assert.deepEqual(
+    [set.status, set.stdout, set.stderr],
+    [
+      0,
+      'This session acts on GitHub as fidant-agent[bot] (0088). Put the line "Session: tester" in the body of each pull request it opens.\n',
+      "",
+    ],
+  );
+  const sourced = (command: string) => {
+    const { status, stdout, stderr } = spawnSync(
+      "bash",
+      ["-c", `. "$CLAUDE_ENV_FILE"; ${command}`],
+      { cwd: repo, env: { ...vars, SSH_ASKPASS: "/bin/echo" }, encoding: "utf8", timeout: 10_000 },
+    );
+    return { status, stdout, stderr };
+  };
+  assert.equal(sourced('echo "$X"').stdout, "1\n");
+  assert.equal(
+    sourced(
+      "git remote get-url --push origin; git ls-remote --get-url ssh://git@github.com/fidant-labs/fidant.git",
+    ).stdout,
+    "https://github.com/fidant-labs/fidant.git\n".repeat(2),
+  );
+  assert.equal(sourced("command -v gh").stdout, `${wrapper}\n`);
+  assert.equal(
+    sourced('echo "$GH_TOKEN $FIDANT_MAINTAINER"').stdout,
+    "use-the-gh-wrapper-in-.claude/scripts/bin tester\n",
+  );
+  assert.deepEqual(sourced("git commit -q --allow-empty -m x && git log -1 --format='%an <%ae>'"), {
+    status: 0,
+    stdout: "fidant-agent[bot] <366906199+fidant-agent[bot]@users.noreply.github.com>\n",
+    stderr: "",
+  });
+  assert.deepEqual(
+    sourced("printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill"),
+    {
+      status: 0,
+      stdout:
+        "protocol=https\nhost=github.com\nusername=x-access-token\npassword=test-token-kept\n",
+      stderr: "",
+    },
+  );
+  const other = sourced("printf 'protocol=https\\nhost=example.com\\n\\n' | git credential fill");
+  assert.deepEqual([other.status, other.stdout], [128, ""]);
+  assert.match(other.stderr, /terminal prompts disabled/);
+  for (const command of [
+    "git ls-remote ssh://git@example.invalid/x",
+    "git -c url.git@github.com:.pushInsteadOf=https://github.com/ push --no-verify --dry-run https://github.com/x/y HEAD:refs/heads/z",
+  ]) {
+    const result = sourced(command);
+    assert.notEqual(result.status, 0, command);
+    assert.match(result.stderr, /transport 'ssh' not allowed/, command);
+  }
+});
+
+for (const [when, reason, change] of [
+  [
+    "Claude Code gives no CLAUDE_ENV_FILE",
+    "Claude Code gave the hook no CLAUDE_ENV_FILE",
+    ({ vars }) => delete vars.CLAUDE_ENV_FILE,
+  ],
+  [
+    "the laptop holds no key",
+    "this laptop holds no key of the App",
+    ({ home }) => rmSync(join(home, ".config", "fidant-agent", "private-key.pem")),
+  ],
+  [
+    "the home directory holds a .netrc",
+    "the home directory holds a .netrc",
+    ({ home }) => writeFileSync(join(home, ".netrc"), ""),
+  ],
+  ["NETRC is set, even empty", "NETRC is set", ({ vars }) => (vars.NETRC = "")],
+  [
+    "the git config sets an http.extraHeader",
+    "the git config sets an http.extraHeader",
+    ({ git }) => git("config", "http.extraHeader", "Authorization: x"),
+  ],
+  [
+    "the git config sets an http.<url>.extraHeader",
+    "the git config sets an http.extraHeader",
+    ({ git }) => git("config", "http.https://github.com/.extraHeader", "Authorization: x"),
+  ],
+  [
+    "a rewrite in the git config carries a login",
+    "a URL in the git config carries a login",
+    ({ git }) => git("config", "url.https://u:p@github.com/.insteadOf", "https://github.com/"),
+  ],
+  [
+    "a remote in the git config carries a login",
+    "a URL in the git config carries a login",
+    ({ git }) => git("config", "remote.origin.pushurl", "https://u:p@github.com/x/y"),
+  ],
+  [
+    "gh fails to name its login",
+    "gh is signed in to no account on github.com",
+    ({ vars }) => delete vars.STUB_LOGIN,
+  ],
+  [
+    "gh names an empty login",
+    "gh is signed in to no account on github.com",
+    ({ vars }) => (vars.STUB_LOGIN = " "),
+  ],
+] as [string, string, (machine: ReturnType<typeof laptop>) => unknown][]) {
+  test(`a session acts as its maintainer when ${when}`, () => {
+    const machine = laptop();
+    change(machine);
+    const result = session(machine.vars);
+    assert.deepEqual([result.status, result.stdout, result.stderr], [0, refused(reason), ""]);
+    assert.equal(readFileSync(machine.envFile, "utf8"), prefilled);
+  });
+}
+
+test("a session acts as its maintainer and says why when a check fails", () => {
+  const machine = laptop();
+  machine.vars.CLAUDE_PROJECT_DIR = join(machine.repo, "missing");
+  const result = session(machine.vars);
+  assert.equal(result.status, 0);
+  assert.match(
+    result.stdout,
+    /^This session acts on GitHub as its maintainer, .*: Command failed: git -C /,
+  );
+  assert.equal(readFileSync(machine.envFile, "utf8"), prefilled);
+});
+
+test("registers the session set-up as a SessionStart hook with no matcher", () => {
+  const settings = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../settings.json", import.meta.url)), "utf8"),
+  );
+  const entries = settings.hooks.SessionStart.filter(
+    (entry: { matcher?: string; hooks: { command: string }[] }) =>
+      entry.matcher === undefined &&
+      entry.hooks.some(
+        (hook) =>
+          hook.command === 'node "$CLAUDE_PROJECT_DIR/.claude/scripts/fidant-agent.ts" session',
+      ),
+  );
+  assert.equal(entries.length, 1);
 });
