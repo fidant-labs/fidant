@@ -49,6 +49,33 @@ test("llmsTxt lists each page with its link and description", () => {
   );
 });
 
+test("llmsTxt puts any details between the summary and the links", () => {
+  assert.equal(
+    llmsTxt(
+      "Files encrypted.",
+      [
+        {
+          heading: "English",
+          pages: [{ title: "About", description: "Who.", url: "https://fidant.se/about" }],
+        },
+      ],
+      "## For AI agents\n\nRun it in the background.",
+    ),
+    `# Fidant
+
+> Files encrypted.
+
+## For AI agents
+
+Run it in the background.
+
+## English
+
+- [About](https://fidant.se/about): Who.
+`,
+  );
+});
+
 test("pageUrl names the page in its language", () => {
   assert.equal(pageUrl("/", "en"), "https://fidant.se/");
   assert.equal(pageUrl("/", "sv"), "https://fidant.se/sv");

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-# A guardrail against mistakes, not a security control: the box refuses commits not on main.
+# A second layer behind the production-maintainers ruleset, which refuses the agent App (0088); only a guardrail for a session that acts as its maintainer. release.yml refuses commits not on main.
 input=$(cat)
 cmd=$(jq -r '.tool_input.command // ""' <<<"$input")
 cwd=$(jq -r '.cwd // ""' <<<"$input")

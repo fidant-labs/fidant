@@ -55,6 +55,16 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/scripts/fidant-agent.ts\" session"
+          }
+        ]
+      }
     ]
   },
   "enabledPlugins": {

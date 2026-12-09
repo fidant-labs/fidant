@@ -102,6 +102,8 @@ test("other files are served at their own path", () => {
     "signals.json",
     "sitemap.xml",
     "llms.txt",
+    "request-template.txt",
+    "request-template.schema.json",
     ".well-known/security.txt",
   ]) {
     assert.deepEqual(servedAt(file), {

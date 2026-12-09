@@ -4,6 +4,13 @@ import { cliFile } from "@fidant/transfer/cli-floor";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import { writeGeist } from "./scripts/geist.ts";
+import {
+  agentSection,
+  TEMPLATE_DOC,
+  TEMPLATE_SCHEMA,
+  TEMPLATE_SCHEMA_FILE,
+  templateDoc,
+} from "./src/agent-files.ts";
 import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./src/i18n/language.ts";
 import { MESSAGES, pageHeadPreview, pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
@@ -212,7 +219,9 @@ export default defineConfig({
             );
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
-          emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections));
+          emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections, agentSection()));
+          emit(TEMPLATE_DOC, templateDoc());
+          emit(TEMPLATE_SCHEMA_FILE, `${JSON.stringify(TEMPLATE_SCHEMA, null, 2)}\n`);
           // The CLI reads it to open its WebSocket where these pages open theirs.
           if (signals.file !== undefined) {
             emit("signals.json", signals.file);
