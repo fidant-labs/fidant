@@ -1,8 +1,9 @@
-// Puts the terminal in raw mode for the CLI's key readers (the menu, the secret prompt and
-// + under --print-links) and gives it back. Reads arrive as text, decoded across reads, so a
-// character split between two reads arrives whole. A crash would otherwise leave the terminal in
-// raw mode, so while the helper holds it, an uncaught exception or unhandled rejection restores
-// the terminal before the caller's onCrash writes what it may and exits.
+// Puts the terminal in raw mode for the CLI's key readers (the menu, the secret prompt, + under
+// --print-links and the safety number question of `fidant request --check`) and gives it back.
+// Reads arrive as text, decoded across reads, so a character split between two reads arrives
+// whole. A crash would otherwise leave the terminal in raw mode, so while the helper holds it, an
+// uncaught exception or unhandled rejection restores the terminal before the caller's onCrash
+// writes what it may and exits.
 
 import { StringDecoder } from "node:string_decoder";
 
