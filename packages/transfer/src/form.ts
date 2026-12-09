@@ -197,3 +197,73 @@ export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string):
     picks.every((at, i) => at >= 0 && (i === 0 || at > (picks[i - 1] as number)))
   );
 }
+
+/** The longest template fragment, `#t=` excluded, that parseTemplate reads (0119 point 6). */
+export const MAX_TEMPLATE_LENGTH = 8192;
+
+/** A template link's fragment, `#t=` and the fields as percent-encoded JSON (0119 points 3 and 10). */
+export function templateFragment(fields: readonly Field[]): string {
+  const named = fields.map((f) =>
+    f.kind === "choice"
+      ? { kind: f.kind, label: f.label, options: f.options, ...(f.multi && { multi: true }) }
+      : { kind: f.kind, label: f.label },
+  );
+  return "#t=" + encodeURIComponent(JSON.stringify({ v: 1, fields: named }));
+}
+
+function plainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** An own property of a parsed JSON object, so nothing comes from its prototype. */
+function own(o: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(o, key) ? o[key] : undefined;
+}
+
+/**
+ * Reads a template from a `location.hash`: undefined when it holds no `#t=`, "invalid" when the
+ * template is malformed or breaks a rule of FORM, else its fields. Untrusted input, all or nothing (0119).
+ */
+export function parseTemplate(hash: string): Field[] | "invalid" | undefined {
+  if (!hash.startsWith("#t=")) {
+    return undefined;
+  }
+  const raw = hash.slice(3);
+  if (raw.length > MAX_TEMPLATE_LENGTH) {
+    return "invalid";
+  }
+  let template: unknown;
+  try {
+    template = JSON.parse(decodeURIComponent(raw));
+  } catch {
+    return "invalid";
+  }
+  if (!plainObject(template) || own(template, "v") !== 1) {
+    return "invalid";
+  }
+  const entries = own(template, "fields");
+  if (!Array.isArray(entries)) {
+    return "invalid";
+  }
+  const fields: Field[] = [];
+  for (const entry of entries) {
+    if (!plainObject(entry)) {
+      return "invalid";
+    }
+    const [kind, label, options, multi] = ["kind", "label", "options", "multi"].map((k) =>
+      own(entry, k),
+    );
+    if (typeof kind !== "string" || !isKind(kind) || typeof label !== "string") {
+      return "invalid";
+    }
+    if (kind !== "choice") {
+      fields.push({ kind, label });
+    } else if (Array.isArray(options) && (multi === undefined || typeof multi === "boolean")) {
+      fields.push({ kind, label, multi: multi ?? false, options: options as string[] });
+    } else {
+      return "invalid";
+    }
+  }
+  // formFits checks every label and option (validFields) and the whole form against FORM.
+  return formFits(fields) ? fields : "invalid";
+}

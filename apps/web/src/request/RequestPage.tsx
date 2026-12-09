@@ -15,9 +15,14 @@
 //   collecting.
 // - Remove on a card drops that link, as on the send page. The form stays locked, even once no
 //   link is left.
-// - Once every link is done, this page offers a new request, with an empty form and no links.
+// - Once every link is done, this page offers a new request, with an empty form and no links, or
+//   the template's fields again.
+// - Opened from a template link, /request#t=… (decision 0119), step 1 starts with the template's
+//   fields, read once at load. The fragment stays in the address, so a reload reads it again.
+//   Copy template link in step 1 copies the form's fields as such a link to the clipboard, and
+//   shows it on the page when the clipboard refuses.
 
-import type { Field } from "@fidant/transfer/form";
+import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
@@ -28,7 +33,7 @@ import { CheckDialog } from "../components/CheckDialog.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
-import { field, glideTo, lede, Page, Problem } from "../ui.tsx";
+import { field, glideTo, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 import { checkId, RequestLink } from "./RequestLink.tsx";
 
@@ -96,6 +101,9 @@ export function RequestPage({
   const id = useId();
   // Counts start-overs, so a new one remounts the form.
   const [count, setCount] = useState(0);
+  // A template link's fields, held in state so the builder seeds from the same object on each
+  // remount (Request another file), or "invalid" when the link can't be read.
+  const [template, setTemplate] = useState<BuilderPreview | "invalid" | undefined>(undefined);
   // The form's fields, from the first Add link on; each link's card makes its own request.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
   // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
@@ -140,6 +148,14 @@ export function RequestPage({
   const linksHeading = useRef<HTMLHeadingElement>(null);
   const createHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
+  const { note, copy } = useCopyNote();
+  // The note clears after 4 s; the fallback link stays until a copy works.
+  const [copyFailed, setCopyFailed] = useState(false);
+  useEffect(() => {
+    if (note) {
+      setCopyFailed(note === "failed");
+    }
+  }, [note]);
 
   const names = links.map((link) => link.name);
   const nextNumber = (group: boolean) => {
@@ -156,6 +172,17 @@ export function RequestPage({
     if (!preview && !webRtcAvailable()) {
       setBlocked(true);
     }
+    if (!preview) {
+      const fields = parseTemplate(location.hash);
+      setTemplate(fields === "invalid" || !fields ? fields : { fields });
+    }
+    // A template link opened in a tab already on this page changes only the fragment, so load it
+    // afresh; the beforeunload prompt still guards live links.
+    const reload = () => location.hash.startsWith("#t=") && location.reload();
+    if (!preview) {
+      addEventListener("hashchange", reload);
+    }
+    return () => removeEventListener("hashchange", reload);
   }, []);
   // Each dev panel state replaces the page's state in place.
   useEffect(() => {
@@ -212,6 +239,12 @@ export function RequestPage({
       setCue(true);
     }
   };
+
+  const templateFields = form ?? (draft.why === "" ? draft.fields : undefined);
+  // A function, since the prerender has no location. Always /request, also on /sv/be-om:
+  // prepaint.js sends a Swedish browser on with the fragment.
+  const templateUrl = (fields: readonly Field[]) =>
+    `${location.origin}/request${templateFragment(fields)}`;
 
   const allDone = links.length > 0 && open.length === 0;
   useEffect(
@@ -302,26 +335,58 @@ export function RequestPage({
         <h2 ref={formHeading} class="mt-0 mb-2 text-base font-semibold">
           {a.form.heading}
         </h2>
+        {template && !form && (
+          <p class={`mt-0 mb-2 ${template === "invalid" ? "text-destructive" : caption}`}>
+            {template === "invalid" ? a.form.badTemplate : a.form.fromTemplate}
+          </p>
+        )}
         <FormBuilder
           key={count}
           locked={form && { fields: form, group: pick }}
           onChange={setDraft}
-          preview={preview?.building}
+          preview={preview ? preview.building : template === "invalid" ? undefined : template}
         />
-        <Button
-          type="button"
-          size="lg"
-          className="mt-6"
-          disabled={draft.why !== "" || form !== undefined}
-          aria-describedby={draft.why && !form ? `${id}-why` : undefined}
-          onClick={() => {
-            setContinued(true);
-            // The frame comes after the render that adds step 2.
-            requestAnimationFrame(() => goTo(createHeading.current));
-          }}
-        >
-          {t.send.continue}
-        </Button>
+        <div class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button
+            type="button"
+            size="lg"
+            disabled={draft.why !== "" || form !== undefined}
+            aria-describedby={draft.why && !form ? `${id}-why` : undefined}
+            onClick={() => {
+              setContinued(true);
+              // The frame comes after the render that adds step 2.
+              requestAnimationFrame(() => goTo(createHeading.current));
+            }}
+          >
+            {t.send.continue}
+          </Button>
+          <Button
+            type="button"
+            size="lg"
+            variant="outline"
+            disabled={!templateFields}
+            aria-describedby={templateFields ? undefined : `${id}-why`}
+            onClick={() => templateFields && copy(templateUrl(templateFields))}
+          >
+            <SwapLabel
+              idle={a.form.copyTemplate}
+              active={a.form.templateNote.copied}
+              on={note === "copied"}
+            />
+          </Button>
+          <span
+            class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+            role="status"
+          >
+            {note && a.form.templateNote[note]}
+          </span>
+        </div>
+        {/* Once a copy has failed, so the requester can copy it by hand. Text, not a link. */}
+        {copyFailed && templateFields && (
+          <output class="mt-2 block font-mono text-[0.7rem] wrap-anywhere text-muted-foreground select-all">
+            {templateUrl(templateFields)}
+          </output>
+        )}
         {/* Always there, so a screen reader announces why Continue is off. */}
         <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
           {!form && draft.why && a.form[draft.why]}
