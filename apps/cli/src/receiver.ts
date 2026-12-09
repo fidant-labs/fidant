@@ -22,7 +22,7 @@
 // - Every answer is a bundle of one file (0114 point 7), read as it streams with BundleSink: the CLI
 //   accepts the offer at once, and claims the file under the manifest's item name once the manifest
 //   arrives. The file is removed on every end but a checked one (receiveFile aborts the sink).
-// - With `group` (0124) the run takes one submission of a group link, and whoever collects from the
+// - With `group` (0128) the run takes one submission of a group link, and whoever collects from the
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
 //   Only a `refused` with `turn` starts another attempt, for the sender the server keeps for it.
@@ -154,7 +154,7 @@ export type ReceiverOptions = {
   folder: string;
   /** Like wss://fidant.se/signal. */
   signalingUrl: string;
-  /** Take one submission of a group link (0124): one pairing, one file up to the group's cap. */
+  /** Take one submission of a group link (0128): one pairing, one file up to the group's cap. */
   group?: boolean;
   onEvent(event: ReceiverEvent): void;
   /** For tests. */

@@ -1,4 +1,4 @@
-// Collects a group's submissions on one request link (fidant request --group, 0124): one receiver
+// Collects a group's submissions on one request link (fidant request --group, 0128): one receiver
 // (receiver.ts) per submission, each with its own pin, file and cleanup, so one that fails touches
 // no other. One receiver waits parked on the link, and the next one parks once it is paired, while
 // groupWaits allows: at most MAX_GROUP_PAIRINGS at once, MAX_SUBMISSIONS files, and the files plus
@@ -20,7 +20,7 @@ import {
 
 /** Before parking again after a receiver that ended before it was paired (0118 point 4). */
 const REPARK_MS = 5000;
-/** How long accepted files may take after close() (0124 point 4). */
+/** How long accepted files may take after close() (0128 point 4). */
 const DRAIN_MS = 300_000;
 
 /** What one receiver says, from its first `waiting` to its end. */
