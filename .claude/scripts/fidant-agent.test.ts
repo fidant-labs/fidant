@@ -53,7 +53,7 @@ writeFileSync(
   `#!/bin/sh
 case "$*" in
 "find-generic-password -s fidant-agent -a private-key") [ -f "$HOME/.config/fidant-agent/private-key.pem" ] ;;
-"find-generic-password -s fidant-agent -a private-key -w") printf '%s\\n' '${Buffer.from(pem).toString("base64")}' ;;
+"find-generic-password -s fidant-agent -a private-key -w") [ -f "$HOME/.config/fidant-agent/private-key.pem" ] && printf '%s\\n' '${Buffer.from(pem).toString("base64")}' ;;
 *) exit 44 ;;
 esac
 `,
@@ -241,7 +241,75 @@ test("the gh wrapper says so when gh is not installed", () => {
   );
 });
 
+test("the gh wrapper keeps working when a second checkout's wrapper is on PATH", () => {
+  const home = makeHome("test-token-kept");
+  const other = join(tmp(), ".claude", "scripts");
+  mkdirSync(join(other, "bin"), { recursive: true });
+  symlinkSync(script, join(other, "fidant-agent.ts"));
+  symlinkSync(wrapper, join(other, "bin", "gh"));
+  const path = [join(other, "bin"), dirname(wrapper), stubs, tools].join(delimiter);
+  const view = run(wrapper, ["pr", "view", "1"], home, "", path);
+  assert.deepEqual([view.status, view.stdout, view.stderr], [0, "test-token-kept pr view 1\n", ""]);
+});
+
+test("the gh wrapper ignores a decoy GH_TOKEN in its environment", () => {
+  const home = makeHome("test-token-kept");
+  const path = [dirname(wrapper), stubs, tools].join(delimiter);
+  const result = spawnSync(wrapper, ["pr"], {
+    env: { ...env, HOME: home, PATH: path, GH_TOKEN: "decoy" },
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  assert.equal(result.stdout, "test-token-kept pr\n");
+});
+
+test("the gh wrapper refuses to start itself again", () => {
+  const home = makeHome("test-token-kept");
+  const result = spawnSync(wrapper, [], {
+    env: {
+      ...env,
+      HOME: home,
+      PATH: [dirname(wrapper), stubs, tools].join(delimiter),
+      FIDANT_AGENT_GH: "1",
+    },
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  assert.deepEqual(
+    [result.status, result.stdout, result.stderr],
+    [1, "", "fidant-agent: found no gh on PATH but its wrapper\n"],
+  );
+});
+
+test("with no kept token and no key, the wrapper and get fail closed", () => {
+  const home = makeHome();
+  rmSync(join(home, ".config", "fidant-agent", "private-key.pem"));
+  const marker = join(home, "gh-ran");
+  const mine = tmp();
+  writeFileSync(join(mine, "gh"), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+  const result = run(wrapper, ["pr"], home, "", [dirname(wrapper), mine, tools].join(delimiter));
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(
+    result.stderr,
+    /^fidant-agent: could not read the App's key \(0088, runbook step 2\): /,
+  );
+  assert.equal(existsSync(marker), false);
+  const get = run(process.execPath, [script, "get"], home, "protocol=https\nhost=github.com\n\n");
+  assert.equal(get.status, 1);
+  assert.equal(get.stdout, "");
+});
+
+test("a mint that cannot reach GitHub says so", async (t) => {
+  process.env.HOME = makeHome();
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("fetch failed");
+  });
+  await assert.rejects(token(), { message: "could not reach GitHub: fetch failed" });
+});
+
 const prefilled = "export X=1";
+const bot = "fidant-agent[bot] <366906199+fidant-agent[bot]@users.noreply.github.com>";
 function laptop() {
   const home = makeHome("test-token-kept");
   const repo = tmp();
@@ -256,6 +324,12 @@ function laptop() {
 \taskPass = /bin/echo
 [commit]
 \tgpgSign = true
+[author]
+\tname = Maintainer
+\temail = maint@example.com
+[committer]
+\tname = Maintainer
+\temail = maint@example.com
 `,
   );
   const envFile = join(home, "claude-env");
@@ -269,6 +343,7 @@ function laptop() {
     CLAUDE_ENV_FILE: envFile,
     CLAUDE_PROJECT_DIR: repo,
     STUB_LOGIN: "tester",
+    GIT_AUTHOR_EMAIL: "maint@example.com",
   };
   const git = (...args: string[]) => {
     const result = spawnSync("git", ["-C", repo, ...args], { env: vars, encoding: "utf8" });
@@ -318,11 +393,14 @@ test("a session on a laptop with a key acts as the App in git and gh", () => {
     sourced('echo "$GH_TOKEN $FIDANT_MAINTAINER"').stdout,
     "use-the-gh-wrapper-in-.claude/scripts/bin tester\n",
   );
-  assert.deepEqual(sourced("git commit -q --allow-empty -m x && git log -1 --format='%an <%ae>'"), {
-    status: 0,
-    stdout: "fidant-agent[bot] <366906199+fidant-agent[bot]@users.noreply.github.com>\n",
-    stderr: "",
-  });
+  assert.deepEqual(
+    sourced("git commit -q --allow-empty -m x && git log -1 --format='%an <%ae>|%cn <%ce>'"),
+    {
+      status: 0,
+      stdout: `${bot}|${bot}\n`,
+      stderr: "",
+    },
+  );
   assert.deepEqual(
     sourced("printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill"),
     {
