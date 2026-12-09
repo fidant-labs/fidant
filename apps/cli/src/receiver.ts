@@ -26,6 +26,8 @@
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
 //   Only a `refused` with `turn` starts another attempt, for the sender the server keeps for it.
+//   Once its file is saved it says so and keeps its socket until the sender lets go of the link, for
+//   at most 5 s, so the server doesn't hand that sender the parked run's join (0124 point 6).
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
 // the item's name and size and the offer's `from`, which the command prints through printable().
@@ -109,7 +111,12 @@ export type ReceiverEvent =
   /** The manifest named the file and its sink is claimed; the file starts arriving. Every field is the sender's. */
   | { type: "offer"; name: string; size: number; from: string }
   /** The file's bytes so far, the bundle's header left out. */
-  | { type: "progress"; bytes: number };
+  | { type: "progress"; bytes: number }
+  /**
+   * The checksum matched and the run will end as this. `done` still waits for the sender to close
+   * the channel and, with `group`, for the socket's hold.
+   */
+  | Extract<ReceiverEnd, { type: "saved" }>;
 
 /** Every wait, in milliseconds; tests shorten them. */
 const DELAYS = {
@@ -121,7 +128,7 @@ const DELAYS = {
   starting: 1000,
   /** After the peer drops before the file, for a `host-gone` that parks again instead. */
   hostGoneGrace: 1000,
-  /** After DECLINE or RECEIPT, for the sender to close the channel first. */
+  /** After DECLINE or RECEIPT, for the sender to close the channel first, and in a group to let go of the link. */
   linger: 5000,
   /** For the signaling socket's close (CLOSE_WAIT_MS in sender.ts). */
   closeWait: 1000,
@@ -182,6 +189,8 @@ type Attempt = {
   receiving: boolean;
   heardSender: boolean;
   hostGone: boolean;
+  /** The socket dropped once the channel was open, and stays closed. */
+  offline: boolean;
   relayUp: boolean;
   awaitingKey?: JoinedMessage | undefined;
   pairing?: Promise<void>;
@@ -220,20 +229,40 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     resolveDone = resolve;
   });
 
-  const release = async (a: Attempt, linger: Promise<void> = Promise.resolve()) => {
+  /** Until the sender lets go of the link, the socket drops, or delays.linger. */
+  const letsGo = (a: Attempt) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, delays.linger);
+      const over = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      a.signaling.subscribe((message) => {
+        if (message.t === "host-gone") {
+          over();
+        }
+      });
+      // The close that follows stops the client before it reconnects.
+      a.signaling.onClose(over);
+    });
+
+  /** Closes what the attempt holds: the peer after `linger`, the socket at once or, with `hold`, once letsGo. */
+  const release = async (a: Attempt, linger: Promise<void> = Promise.resolve(), hold = false) => {
     for (const timer of a.timers) {
       clearTimeout(timer);
     }
     a.abort.abort(new Error("attempt ended"));
     // Not unref'd: it keeps the process alive until the close frame is out.
-    const socket = new Promise<void>((resolve) => {
-      const cap = setTimeout(resolve, delays.closeWait);
-      const closed = () => {
-        clearTimeout(cap);
-        resolve();
-      };
-      a.signaling.close().then(closed, closed);
-    });
+    const close = () =>
+      new Promise<void>((resolve) => {
+        const cap = setTimeout(resolve, delays.closeWait);
+        const closed = () => {
+          clearTimeout(cap);
+          resolve();
+        };
+        a.signaling.close().then(closed, closed);
+      });
+    const socket = hold && !a.hostGone && !a.offline ? letsGo(a).then(close) : close();
     await linger;
     a.peer?.close();
     await socket;
@@ -246,7 +275,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     }
     ended = true;
     clearTimeout(startTimer);
-    const closing = current ? release(current, linger) : Promise.resolve();
+    const hold = group && result.type === "saved";
+    const closing = current ? release(current, linger, hold) : Promise.resolve();
     void Promise.all([closing, ...settling])
       .then(() =>
         result.type === "saved"
@@ -272,6 +302,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       receiving: false,
       heardSender: false,
       hostGone: false,
+      offline: false,
       relayUp: false,
     };
     current = a;
@@ -406,7 +437,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       receiving.then(
         (result) => {
           if (result.type === "received" && path) {
-            end({ type: "saved", path }, linger());
+            if (!ended) {
+              const saved = { type: "saved", path } as const;
+              end(saved, linger());
+              onEvent(saved);
+            }
           } else if (result.type === "declined") {
             end({ type: "failed", reason: "too-big" }, linger());
           } else {
@@ -517,6 +552,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       });
       if (action === "close") {
         // The transfer goes on without the server.
+        a.offline = true;
         void a.signaling.close();
       } else if (action === "lost" || spent()) {
         error("lost");

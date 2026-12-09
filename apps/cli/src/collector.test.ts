@@ -17,7 +17,7 @@ const MIB = 1024 * 1024;
 const REPARK = 5000;
 const DRAIN = 300_000;
 const LOST: ReceiverEnd = { type: "error", problem: "lost" };
-const SAVED: ReceiverEnd = { type: "saved", path: "/nowhere/a.txt" };
+const SAVED: Extract<ReceiverEnd, { type: "saved" }> = { type: "saved", path: "/nowhere/a.txt" };
 
 /** Lets every settled promise reach the collector; setImmediate is never mocked here. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -27,13 +27,13 @@ type Run = {
   options: ReceiverOptions;
   stops: number;
   ended: boolean;
-  /** Its file's checksum matched, so a stop still ends it as saved. */
-  checked: boolean;
   /** What the run reported, in order: event types, then its end. */
   reported: string[];
   emit(...events: ReceiverEvent["type"][]): void;
   /** The `offer`, of a file of `size` bytes. */
   offer(size: number): void;
+  /** Its file is saved, and it holds its socket until `end`. */
+  hold(): void;
   end(end: ReceiverEnd): Promise<void>;
 };
 
@@ -75,7 +75,6 @@ async function start(): Promise<Harness> {
         options,
         stops: 0,
         ended: false,
-        checked: false,
         reported: reports.at(-1) ?? [],
         emit(...types) {
           for (const type of types) {
@@ -83,7 +82,14 @@ async function start(): Promise<Harness> {
           }
         },
         offer: (size) => options.onEvent({ type: "offer", name: "a.txt", size, from: "" }),
+        hold() {
+          run.ended = true;
+          options.onEvent(SAVED);
+        },
         async end(end) {
+          if (end.type === "saved" && !run.ended) {
+            run.hold();
+          }
           run.ended = true;
           resolve(end);
           await settle();
@@ -95,7 +101,7 @@ async function start(): Promise<Harness> {
         stop() {
           run.stops++;
           run.ended = true;
-          resolve(run.checked ? SAVED : { type: "stopped" });
+          resolve({ type: "stopped" });
           return promise;
         },
       };
@@ -254,13 +260,53 @@ test("stop during the drain ends every receiver at once", async (t) => {
   assert.equal(h.runs[0]?.stops, 1);
 });
 
-test("stop counts a file that was already checked", async () => {
+test("a saved file counts at once, and the next receiver parks without waiting for the hold", async () => {
   const h = await start();
-  h.last().checked = true;
-  h.last().emit("paired", "sender-key");
-  h.last().emit("paired", "sender-key");
+  for (let n = 0; n < MAX_GROUP_PAIRINGS; n++) {
+    h.last().emit("paired", "sender-key");
+  }
+  const delivered = h.runs[0];
+  delivered?.offer(1);
+  delivered?.hold();
+  assert.equal(delivered?.reported.at(-1), "saved");
+  assert.equal(h.runs.length, MAX_GROUP_PAIRINGS + 1);
+  await delivered?.end(SAVED);
+  assert.equal(delivered?.reported.filter((line) => line === "saved").length, 1);
+  assert.equal(h.runs.length, MAX_GROUP_PAIRINGS + 1);
   assert.deepEqual(await h.collector.stop(), { saved: 1 });
 });
+
+test("a link that fills ends once the last held socket is closed", async () => {
+  const h = await start();
+  for (let n = 0; n < 15; n++) {
+    await save(h, MAX_GROUP_FILES_BYTES);
+  }
+  const last = h.last();
+  last.emit("paired", "sender-key");
+  last.offer(1);
+  last.hold();
+  await settle();
+  assert.deepEqual(h.ends, []);
+  await last.end(SAVED);
+  assert.deepEqual(h.ends, [{ saved: 16 }]);
+});
+
+for (const way of ["close", "stop"] as const) {
+  test(`${way} during a hold waits for the held socket and keeps the file`, async (t) => {
+    mockTimers(t);
+    const h = await start();
+    h.last().emit("paired", "sender-key");
+    const [delivered, parked] = h.runs;
+    delivered?.hold();
+    void h.collector[way]();
+    await settle();
+    assert.equal(parked?.stops, 1);
+    assert.equal(delivered?.stops, 0);
+    assert.deepEqual(h.ends, []);
+    await delivered?.end(SAVED);
+    assert.deepEqual(h.ends, [{ saved: 1 }]);
+  });
+}
 
 for (const way of ["close", "stop"] as const) {
   test(`${way} during the pause ends at once`, async (t) => {

@@ -558,6 +558,89 @@ test("a group's join after a turn refusal that nobody answers ends instead of st
   await joinsNoMore(h, 2);
 });
 
+/** Delivers one file to a run whose hold lasts 5 s, longer than any wait here, and returns once its sender has closed the channel. */
+async function deliver(options: {
+  group: boolean;
+  delays?: ReceiverOptions["delays"];
+  onEvent?: (event: ReceiverEvent) => void;
+}): Promise<{ h: Harness; ended: () => boolean }> {
+  const { onEvent, group, delays } = options;
+  const h = await start(onEvent, { group, delays: { linger: 5000, ...delays } });
+  let ended = false;
+  void h.receiver.done.then(() => {
+    ended = true;
+  });
+  const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  return { h, ended: () => ended };
+}
+
+const hostGone = (h: Harness) => h.receive({ t: "host-gone" });
+
+for (const [what, letGo] of [
+  ["host-gone", hostGone],
+  ["a dropped socket", (h: Harness) => h.drop()],
+] as const) {
+  test(`a group's run that saved its file says so at once and keeps its socket until ${what}`, async () => {
+    const { h, ended } = await deliver({ group: true });
+    const saved = { type: "saved", path: join(dir, "report.txt") } as const;
+    await until(() => h.events.some((e) => e.type === "saved"), "saved");
+    assert.deepEqual(h.events.at(-1), saved);
+    await until(() => h.peers[0]?.closed === true, "the peer's close, which waits for no hold");
+    assert.equal(h.closes(), 0);
+    assert.equal(ended(), false);
+    // A stop during the hold cuts neither the file nor the hold.
+    void h.receiver.stop();
+    assert.equal(h.closes(), 0);
+    letGo(h);
+    await until(ended, "the end");
+    assert.deepEqual(await h.receiver.done, saved);
+    assert.equal(h.closes(), 1);
+    await joinsNoMore(h, 1);
+    assert.equal(await readFile(join(dir, "report.txt"), "utf8"), "hello there");
+  });
+}
+
+test("a group's run lets a held socket go after the linger", async () => {
+  const { h, ended } = await deliver({ group: true, delays: { linger: 50 } });
+  assert.equal(h.closes(), 0);
+  await until(ended, "the end");
+  assert.equal(h.closes(), 1);
+});
+
+for (const [what, group, leave] of [
+  ["a group's run whose sender's host-gone came first", true, hostGone],
+  ["a group's run whose socket dropped during the transfer", true, (h: Harness) => h.drop()],
+  ["a one-person run", false, () => {}],
+] as const) {
+  test(`${what} holds no socket after its file`, async () => {
+    const { h, ended } = await deliver({
+      group,
+      onEvent: (event) => {
+        if (event.type === "offer" && harness) {
+          leave(harness);
+        }
+      },
+    });
+    await until(ended, "the end");
+    assert.equal((await h.receiver.done).type, "saved");
+  });
+}
+
+test("a group's run whose checksum doesn't match holds no socket", async () => {
+  const h = await start(undefined, { group: true, delays: { linger: 5000 } });
+  send(await pair(h), [new File(["hello"], "report.txt")], new Uint8Array(32));
+  let ended = false;
+  void h.receiver.done.then(() => {
+    ended = true;
+  });
+  await until(() => ended, "the end");
+  assert.equal(
+    h.events.some((e) => e.type === "saved"),
+    false,
+  );
+});
+
 test("a group's offer over the cap is declined before the accept and makes no file", async () => {
   const cap = maxGroupBundleBytes(REQUEST_FORM);
   // The manifest's length varies with the size's digits, which both sizes share.
