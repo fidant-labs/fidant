@@ -716,10 +716,10 @@ export function ReceivePage({
     void kept?.sink.abort();
   };
 
-  // Attempts whose peer lingers after DECLINE or RECEIPT, and the socket a group's delivered one
-  // holds, each with the timer that closes them. A group's page starts its next attempt meanwhile,
-  // so pagehide closes these as well as the current one. Unmount leaves them to their timers, so
-  // RECEIPT still reaches the sender after Stop or the last submission.
+  // Attempts whose peer lingers after DECLINE or RECEIPT, and the socket a group's delivered or
+  // cut one holds, each with the timer that closes them. A group's page starts its next attempt
+  // meanwhile, so pagehide closes these as well as the current one. Unmount leaves them to their
+  // timers, so RECEIPT still reaches the sender after Stop or the last submission.
   const lingering = useRef(new Map<Attempt, ReturnType<typeof setTimeout>>());
 
   const closePeer = (attempt: Attempt) => {

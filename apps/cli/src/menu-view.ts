@@ -18,7 +18,6 @@ import {
   type Recipient,
   SENDER_OUTDATED,
   type SenderState,
-  TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
 import { FROM_ROW, MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
@@ -76,7 +75,6 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
   [FILE_LOST]: "the file can't be read any more, so this link no longer works",
-  [TOO_SLOW]: "the requester's page stopped the submission, most likely because it took too long",
 });
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how

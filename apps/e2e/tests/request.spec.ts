@@ -2137,12 +2137,17 @@ test("a group link cuts a sender that never offers and one that stalls, and the 
   );
   await expect(listed(label)).toHaveCount(0);
 
-  // B gets in meanwhile.
-  const b = await openSubmit(demo, link, "sender-b", (p) => p.clock.install());
-  await waitOut([page, b], b.getByLabel(label));
+  // B gets in meanwhile. From here the clock only runs, since a jump would end the 5 s a sender has
+  // to read its receipt. Each host waits until only the parked join is left, so it pairs at once.
+  const onlyParked = () => expect.poll(async () => (await sockets(observed)).open).toBe(1);
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(b.getByLabel(label)).toBeVisible();
+  await onlyParked();
   await b.getByLabel(label).fill(texts[1] ?? "");
   await b.getByRole("button", { name: "Submit", exact: true }).click();
-  await waitOut([page, b], listed(texts[1]));
+  await expect(listed(texts[1])).toBeVisible();
+  await expect(delivered(b, "Request")).toBeVisible();
+  await onlyParked();
 
   // Remove, then Submit, sends A's again.
   await a.evaluate(() => Object.assign(globalThis, { stalled: false }));
@@ -2151,7 +2156,7 @@ test("a group link cuts a sender that never offers and one that stalls, and the 
     .click();
   await expect(a.getByRole("heading", { level: 1 })).toBeFocused();
   await submit.click();
-  await waitOut([page, a], listed(texts[0]));
+  await expect(listed(texts[0])).toBeVisible();
   await expect(delivered(a, "Request")).toBeVisible();
   await expect(listed(label)).toHaveCount(2);
 });

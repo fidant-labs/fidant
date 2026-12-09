@@ -427,7 +427,6 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
           options.onProgress(verifier.bytesReceived);
         }
       } else if (frame.kind === SenderKind.END) {
-        clearTimeout(stallTimer);
         try {
           sha256 = verifier.end(frame.body);
         } catch (error) {
