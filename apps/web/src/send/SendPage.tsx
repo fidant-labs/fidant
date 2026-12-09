@@ -210,6 +210,10 @@ export function SendPage({
   // A form of several fields, filled with FormFill and sent as one bundle (decision 0109), or of a
   // lone choice field, whose text goes as a bundle of one item (0114, 0115).
   const several = form && !asked && form.length <= MAX_FIELDS ? form : undefined;
+  // A script pipes in one text at most, and fidant submit can't pick from a list yet (0125).
+  const scriptable =
+    !several?.some((field) => field.kind === "choice") &&
+    (several?.filter((field) => field.kind === "text").length ?? 0) <= 1;
   // The secret box shows: the send holds a secret, or will once typed.
   const [secretOpen, setSecretOpen] = useState(!!secret);
   // The send page's files, in the order added. Read through the ref from callbacks.
@@ -1349,7 +1353,7 @@ export function SendPage({
         {submitting ? (
           <p class={lede}>
             {t.submit.lede(several ? "several" : text ? "secret" : "file")}
-            {!several && (
+            {scriptable && (
               <>
                 {" "}
                 {t.submit.script}{" "}

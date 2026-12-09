@@ -1433,8 +1433,8 @@ test("a request of several fields is filled, submitted and received under each l
   await expect(sender.getByLabel(planLabel)).toBeVisible();
   expect(inOrder(await sender.locator("label").allTextContents(), order)).toEqual(order);
   await expect(sender.getByText(spareLabel)).toHaveCount(0);
-  // fidant submit refuses a form of several fields, so the page doesn't point to it (0109).
-  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveCount(0);
+  // A script can fill files and one text, so the page points to fidant submit (0125).
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toBeVisible();
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await sender.getByLabel(codeLabel).fill(text);
   await chooseFor(sender, contractLabel, contract);
@@ -1640,6 +1640,8 @@ test("a choice of several arrives with a text in one bundle, one pick per line i
   const picks = sender.getByRole("group", { name: label });
   await expect(picks.getByRole("checkbox")).toHaveCount(3);
   await expect(picks).toHaveAccessibleDescription("Pick one or more.");
+  // fidant submit can't pick from a list, so the page doesn't point to it (0125).
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveCount(0);
   await sender.getByLabel(codeLabel).fill(text);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await expect(submit).toBeDisabled();
