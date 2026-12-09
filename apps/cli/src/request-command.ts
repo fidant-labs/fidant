@@ -158,6 +158,8 @@ function failedMessage(
       return `This CLI is older than the sender's; ${upgrade}.`;
     case "peer-outdated":
       return "The sender's page or CLI is older than this CLI; they should reload or upgrade it.";
+    case "too-big":
+      return "The sender offered more than 32 MiB, so the CLI declined it.";
   }
 }
 
@@ -169,4 +171,5 @@ const ERROR_MESSAGES: Record<Extract<ReceiverEnd, { type: "error" }>["problem"],
   check: "The sender turned the safety number on, which a request doesn't have.",
   lost: "The connection to the sender was lost, so the file was removed.",
   save: "The file couldn't be saved, so it was removed.",
+  name: "The file couldn't be saved under its name: the folder doesn't take that name, or has 100 files with it.",
 };

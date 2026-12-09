@@ -154,11 +154,13 @@ for (const [end, exit, words] of [
   [{ type: "failed", reason: "invalid" }, EXIT.failed, /isn't valid/],
   [{ type: "failed", reason: "outdated" }, EXIT.failed, /older than the sender's; upgrade it\./],
   [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /reload or upgrade/],
+  [{ type: "failed", reason: "too-big" }, EXIT.failed, /more than 32 MiB/],
   [{ type: "error", problem: "old-server" }, EXIT.error, OLD_SERVER],
   [{ type: "error", problem: "taken" }, EXIT.error, TAKEN],
   [{ type: "error", problem: "bad-key" }, EXIT.error, /The sender's key didn't work\./],
   [{ type: "error", problem: "lost" }, EXIT.error, /lost/],
   [{ type: "error", problem: "save" }, EXIT.error, /couldn't be saved/],
+  [{ type: "error", problem: "name" }, EXIT.error, /under its name/],
   [{ type: "error", problem: "check" }, EXIT.error, /safety number/],
   [{ type: "error", problem: "server" }, EXIT.error, /server/],
 ] as const) {

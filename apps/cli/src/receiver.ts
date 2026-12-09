@@ -22,6 +22,10 @@
 // - Every answer is a bundle of one file (0114 point 7), read as it streams with BundleSink: the CLI
 //   accepts the offer at once, and claims the file under the manifest's item name once the manifest
 //   arrives. The file is removed on every end but a checked one (receiveFile aborts the sink).
+// - With `group` (0124) the run takes one submission of a group link, and whoever collects from the
+//   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
+//   paired run never waits for another sender: where a one-person run would park again, it ends.
+//   Only a `refused` with `turn` starts another attempt, for the sender the server keeps for it.
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
 // the item's name and size and the offer's `from`, which the command prints through printable().
@@ -29,7 +33,7 @@
 
 import type { JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
-import { type BundleEntry, BundleSink } from "@fidant/transfer/bundle";
+import { type BundleEntry, BundleSink, maxGroupBundleBytes } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES } from "@fidant/transfer/link";
@@ -74,13 +78,21 @@ export type ReceiverProblem =
   /** The connection failed, dropped or was given up. */
   | "lost"
   /** The file couldn't be created or written. */
-  | "save";
+  | "save"
+  /** The folder takes no file under the sender's name: every "(n)" is taken, or the file system refuses it. */
+  | "name";
 
 export type ReceiverEnd =
   /** The checksum matched and the file is at `path`: exit 0. */
   | { type: "saved"; path: string }
-  /** receiveFile failed on the sender's data, a reply that isn't a file, or a version: exit 21. */
-  | { type: "failed"; reason: "checksum" | "invalid" | "mismatch" | "outdated" | "peer-outdated" }
+  /**
+   * receiveFile failed on the sender's data, a reply that isn't a file, or a version, or a group's
+   * offer was over the cap and declined (`too-big`): exit 21.
+   */
+  | {
+      type: "failed";
+      reason: "checksum" | "invalid" | "mismatch" | "outdated" | "peer-outdated" | "too-big";
+    }
   | { type: "error"; problem: ReceiverProblem }
   /** stop() ended it. */
   | { type: "stopped" };
@@ -88,6 +100,8 @@ export type ReceiverEnd =
 export type ReceiverEvent =
   /** A `join` with `wait` went out: the request waits for a sender. */
   | { type: "waiting" }
+  /** A sender's key arrived and works: a group's next `join` can park. Said again after a turn restart. */
+  | { type: "paired" }
   /** The accepted sender's key, said once at the accept; `fingerprint` is keyFingerprint's 22 characters. */
   | { type: "sender-key"; fingerprint: string }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
@@ -121,6 +135,15 @@ const DELAYS = {
  */
 export const REQUEST_FORM: readonly Field[] = [{ kind: "file", label: "File" }];
 
+/** What a file system answers to a name it can't take. */
+const NAME_CODES = new Set(["ENAMETOOLONG", "EILSEQ", "EINVAL"]);
+
+/** Whether createFileSink failed on the sender's name, not the folder or the disk. Its own errors, such as no free name, have no code. */
+function refusesName(cause: unknown): boolean {
+  const code = (cause as NodeJS.ErrnoException).code;
+  return code === undefined || NAME_CODES.has(code);
+}
+
 /** How many new attempts a `refused` with `turn` may start (the page's MAX_TURN_RESTARTS). */
 const MAX_TURN_RESTARTS = 4;
 
@@ -131,6 +154,8 @@ export type ReceiverOptions = {
   folder: string;
   /** Like wss://fidant.se/signal. */
   signalingUrl: string;
+  /** Take one submission of a group link (0124): one pairing, one file up to the group's cap. */
+  group?: boolean;
   onEvent(event: ReceiverEvent): void;
   /** For tests. */
   connect?: (options: { url: string }) => SignalingClient;
@@ -168,7 +193,7 @@ type Attempt = {
 };
 
 export function receiveRequest(options: ReceiverOptions): Receiver {
-  const { request, folder, onEvent } = options;
+  const { request, folder, onEvent, group = false } = options;
   const { linkId } = request;
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createRecipientPeer;
@@ -176,6 +201,9 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   const delays = { ...DELAYS, ...options.delays };
 
   let pinned: string | undefined;
+  let paired = false;
+  /** A group's run that paired: another run may be parked on the link by now, so this one never parks again. */
+  const spent = () => group && paired;
   let ended = false;
   let current: Attempt | undefined;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -258,7 +286,13 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       startTimer = setTimeout(() => start(nextTurnRestarts, nextReparks), delay);
     };
     const join = () => {
-      a.signaling.send({ t: "join", link: linkId, attempt: a.id, wait: true });
+      a.signaling.send({
+        t: "join",
+        link: linkId,
+        attempt: a.id,
+        wait: true,
+        ...(group && { group }),
+      });
     };
     let connectTimer: ReturnType<typeof setTimeout> | undefined;
     // Without it, a sender whose signals never arrive leaves the run waiting for good.
@@ -266,11 +300,15 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       clearTimeout(connectTimer);
       connectTimer = setTimeout(() => {
         if (live() && !a.channelOpen) {
-          error(a.peer ? "lost" : "server");
+          error(a.peer || spent() ? "lost" : "server");
         }
       }, delays.connect);
       a.timers.push(connectTimer);
     };
+    if (spent()) {
+      // The join after a turn refusal. If its sender left, the server parks it and says nothing.
+      armConnect();
+    }
     // Before the file, the peer dropping may be the sender leaving: a `host-gone` within the grace parks again.
     const lost = () => {
       if (!live()) {
@@ -288,6 +326,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       a.channelOpen = true;
       clearTimeout(connectTimer);
       let path: string | undefined;
+      let saveProblem: "save" | "name" = "save";
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
         new Promise<void>((resolve) => {
@@ -316,6 +355,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         try {
           made = await createFileSink(folder, entry.name);
         } catch (cause) {
+          saveProblem = refusesName(cause) ? "name" : "save";
           throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
             cause,
           });
@@ -353,7 +393,9 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         attempt: a.id,
         signal: a.abort.signal,
         fields: REQUEST_FORM,
-        onOffer: async (offer) => claim(offer),
+        group,
+        onOffer: async (offer) =>
+          group && offer.size > maxGroupBundleBytes(REQUEST_FORM) ? undefined : claim(offer),
         onProgress: (bytes) => {
           if (header !== undefined) {
             onEvent({ type: "progress", bytes: Math.max(0, bytes - header) });
@@ -365,6 +407,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         (result) => {
           if (result.type === "received" && path) {
             end({ type: "saved", path }, linger());
+          } else if (result.type === "declined") {
+            end({ type: "failed", reason: "too-big" }, linger());
           } else {
             error("check");
           }
@@ -372,7 +416,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         (failure: unknown) => {
           const reason = failure instanceof ReceiveError ? failure.reason : "connection";
           if (reason === "save") {
-            error("save");
+            error(saveProblem);
           } else if (reason === "connection") {
             lost();
           } else {
@@ -447,6 +491,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           }
         },
       });
+      paired = true;
+      onEvent({ type: "paired" });
     };
 
     a.signaling.onOpen(() => {
@@ -472,7 +518,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       if (action === "close") {
         // The transfer goes on without the server.
         void a.signaling.close();
-      } else if (action === "lost") {
+      } else if (action === "lost" || spent()) {
         error("lost");
       } else {
         // Waiting has no limit but --wait, so this is no failed attempt; the backoff grows.
@@ -526,7 +572,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             }
           } else if (!takesRefusal(a, message.reason)) {
             // The answer to a `join` that crossed the transfer, which goes on.
-          } else if (a.heardSender || message.reason === "drop") {
+          } else if (a.heardSender || message.reason === "drop" || spent()) {
             error("lost");
           } else if (retriesRefusal(a, message.reason)) {
             later(message.reason === "busy" ? delays.busy : delays.starting, join);
@@ -539,7 +585,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             hostGoneAction({
               receiving: a.receiving,
               aborted: a.abort.signal.aborted,
-              request: true,
+              request: !group,
             })
           ) {
             case "remember":
