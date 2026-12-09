@@ -19,11 +19,12 @@
 //   each group card's files and reservations in `tab`, and while their files pass TAB_FULL_BYTES,
 //   Add link is off for a group. A removed card stops counting at once.
 // - Once every link is done, this page offers a new request, with an empty form and no links, or
-//   the template's fields again.
+//   the template's fields and pick again.
 // - Opened from a template link, /request#t=… (decision 0119), step 1 starts with the template's
-//   fields, read once at load. The fragment stays in the address, so a reload reads it again.
-//   Copy template link in step 1 copies the form's fields as such a link to the clipboard, and
-//   shows it on the page when the clipboard refuses.
+//   fields and step 2 on its pick, One person or A group (decision 0123), read once at load. The
+//   fragment stays in the address, so a reload reads it again. Copy template link in step 1 copies
+//   the form's fields and step 2's current pick as such a link to the clipboard, and shows it on
+//   the page when the clipboard refuses.
 
 import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
@@ -109,8 +110,8 @@ export function RequestPage({
   const id = useId();
   // Counts start-overs, so a new one remounts the form.
   const [count, setCount] = useState(0);
-  // A template link's fields, held in state so the builder seeds from the same object on each
-  // remount (Request another file), or "invalid" when the link can't be read.
+  // A template link's fields and group (decision 0123), held in state so the builder seeds from the
+  // same object on each remount (Request another file), or "invalid" when the link can't be read.
   const [template, setTemplate] = useState<BuilderPreview | "invalid" | undefined>(undefined);
   // The form's fields, from the first Add link on; each link's card makes its own request.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
@@ -196,8 +197,9 @@ export function RequestPage({
       setBlocked(true);
     }
     if (!preview) {
-      const fields = parseTemplate(location.hash);
-      setTemplate(fields === "invalid" || !fields ? fields : { fields });
+      const read = parseTemplate(location.hash);
+      setTemplate(read);
+      setPick(read !== "invalid" && !!read?.group);
     }
     // A template link opened in a tab already on this page changes only the fragment, so load it
     // afresh; the beforeunload prompt still guards live links.
@@ -273,8 +275,8 @@ export function RequestPage({
   const templateFields = form ?? (draft.why === "" ? draft.fields : undefined);
   // A function, since the prerender has no location. Always /request, also on /sv/be-om:
   // prepaint.js sends a Swedish browser on with the fragment.
-  const templateUrl = (fields: readonly Field[]) =>
-    `${location.origin}/request${templateFragment(fields)}`;
+  const templateUrl = (fields: Field[]) =>
+    `${location.origin}/request${templateFragment({ fields, group: pick })}`;
 
   const allDone = links.length > 0 && open.length === 0;
   useEffect(
@@ -315,7 +317,7 @@ export function RequestPage({
   const askAgain = () => {
     setForm(undefined);
     setContinued(false);
-    setPick(false);
+    setPick(template !== "invalid" && !!template?.group);
     setVerify("plain");
     setName("");
     setNameError("");

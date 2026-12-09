@@ -6,11 +6,11 @@
 
 import { FORBIDDEN_CHARACTERS } from "@fidant/protocol";
 import {
-  type Field,
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
   MAX_OPTIONS,
   MAX_TEMPLATE_LENGTH,
+  type Template,
   templateFragment,
 } from "@fidant/transfer/form";
 import { FORM_PADDED_BYTES } from "@fidant/transfer/frames";
@@ -19,17 +19,20 @@ import { ORIGIN } from "./site-files.ts";
 export const TEMPLATE_DOC = "request-template.txt";
 export const TEMPLATE_SCHEMA_FILE = "request-template.schema.json";
 
-/** The example in the format doc: a short lunch menu as a form. */
-export const TEMPLATE_EXAMPLE: readonly Field[] = [
-  { kind: "text", label: "Your name" },
-  {
-    kind: "choice",
-    label: "Main course",
-    multi: false,
-    options: ["Fish soup", "Chicken curry", "Falafel bowl"],
-  },
-  { kind: "choice", label: "Extras", multi: true, options: ["Bread", "Salad", "Coffee"] },
-];
+/** The example in the format doc: a short lunch menu as a group's form (0123). */
+export const TEMPLATE_EXAMPLE: Template = {
+  group: true,
+  fields: [
+    { kind: "text", label: "Your name" },
+    {
+      kind: "choice",
+      label: "Main course",
+      multi: false,
+      options: ["Fish soup", "Chicken curry", "Falafel bowl"],
+    },
+    { kind: "choice", label: "Extras", multi: true, options: ["Bread", "Salad", "Coffee"] },
+  ],
+};
 
 /** The example as a link, as the request page's copy button writes it. */
 export const TEMPLATE_EXAMPLE_LINK = `${ORIGIN}/request${templateFragment(TEMPLATE_EXAMPLE)}`;
@@ -45,7 +48,7 @@ const label = {
 /** What the schema can't check, said in its description and in the doc's limits. */
 const SCHEMA_GAPS = `The page also counts a label's length in UTF-16 code units, so a character outside the Basic Multilingual Plane, such as most emoji, counts as two, refuses a lone surrogate, and refuses a form that doesn't fit ${FORM_PADDED_BYTES} bytes as it encodes it. The label pattern needs Unicode property escapes (the u flag).`;
 
-/** The template's JSON, before percent-encoding (0119 point 3). */
+/** The template's JSON, before percent-encoding (0119 point 3, 0123 point 1). */
 export const TEMPLATE_SCHEMA = {
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: `${ORIGIN}/${TEMPLATE_SCHEMA_FILE}`,
@@ -55,6 +58,7 @@ export const TEMPLATE_SCHEMA = {
   required: ["v", "fields"],
   properties: {
     v: { const: 1 },
+    group: { type: "boolean", default: false },
     fields: {
       type: "array",
       minItems: 1,
@@ -94,7 +98,7 @@ const exampleJson = decodeURIComponent(templateFragment(TEMPLATE_EXAMPLE).slice(
 export function templateDoc(): string {
   return `# Fidant request template links
 
-A template link opens Fidant's Request a file page with a form already filled in. Write one to turn a list, such as a menu, into a request: the user opens the link, checks the fields, and makes request links to send to the people who should answer. Each person who opens a request link fills in the form and sends the answers, and any files, encrypted, straight to the user's open page.
+A template link opens Fidant's Request a file page with a form already filled in. Write one to turn a list, such as a menu, into a request: the user opens the link, checks the fields, and makes request links to send to the people who should answer. Each person who opens a request link fills in the form and sends the answers, and any files, encrypted, straight to the user's open page. A request link takes one person's answers. If the template turns on group mode, everyone can answer on the same link.
 
 You need no account, install or tool. Write the link as text.
 
@@ -106,9 +110,10 @@ The JSON goes after #t= in the fragment, never in a query string (?): a browser 
 
 ## The JSON
 
-{"v":1,"fields":[<field>, ...]}
+{"v":1,"group":true,"fields":[<field>, ...]}
 
 - "v" is the format's version and must be 1. A later version gets a new number, so links made for version 1 keep working.
+- "group" is optional. With "group":true the page starts with "A group" picked under "Who submits", so many people can answer on one link, such as for a lunch order. Anyone with that link can answer, and the names they give aren't checked. Leave "group" out, or write false, when each link is for one person. It must be true or false, without quotes.
 - "fields" holds 1 to ${MAX_FIELDS} fields, in the order the form shows them. Each field is one of:
   - {"kind":"file","label":"..."}: asks for one file.
   - {"kind":"text","label":"..."}: asks for a text.
@@ -139,7 +144,7 @@ Letters, digits and - _ . ! ~ * ' ( ) may stay. Encode { } [ ] : , as %7B %7D %5
 
 ## Example
 
-A lunch menu: a name, one main course, and any extras.
+A lunch menu for a group: a name, one main course, and any extras. Everyone answers on the same link.
 
 The JSON:
 
@@ -151,7 +156,7 @@ ${TEMPLATE_EXAMPLE_LINK}
 
 ## What the user sees
 
-The page fills step 1 of the form with these fields. The user checks them, can change them, and presses Continue to make request links. The answers go straight to that page, so the user keeps it open until everyone has answered. Anyone can write a template link, so tell the user to check the fields before they make request links. The link holds no key and opens no request by itself. Anyone who reads the link reads its labels and options.
+The page fills step 1 of the form with these fields. The user checks them, can change them, and presses Continue to make request links. With "group":true, "A group" is already picked there, and the user can change it. The answers go straight to that page, so the user keeps it open until everyone has answered. Anyone can write a template link, so tell the user to check the fields, and what is picked under "Who submits", before they make request links. The link holds no key and opens no request by itself. Anyone who reads the link reads its labels and options, and whether it is for a group.
 
 ## Check your JSON
 
@@ -184,7 +189,7 @@ The CLI keeps running until every recipient has taken the file, and waits up to 
 ### Asking a person for a file or answers
 
 - Send the user to ${ORIGIN}/request (Request a file). They build a form, make request links and keep the page open while people send.
-- To fill that form for them, such as turning a menu into a lunch order, write a template link: ${ORIGIN}/${TEMPLATE_DOC}. It needs no tools.
+- To fill that form for them, such as turning a menu into a lunch order, write a template link: ${ORIGIN}/${TEMPLATE_DOC}. Add "group":true to it when several people should answer on one link. It needs no tools.
 - With a shell, fidant request [<folder>] prints a request link on stdout, receives one file on it and saves it in the folder. It waits like fidant send, so run it in the background the same way: fidant request > request.txt 2> fidant-request.log < /dev/null &. The request link holds no secret, only the request's public key, so you may read it and pass it on. If you read the saved file, its content goes to your model provider: leave it for the user unless they ask.
 
 ### More

@@ -13,6 +13,7 @@ import {
   parseTemplate,
   sameFields,
   singleField,
+  type Template,
   templateFragment,
   UnknownFieldKindError,
 } from "./form.ts";
@@ -327,12 +328,14 @@ test("a template round-trips through its fragment", () => {
     { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
     { kind: "choice", label: "Toppings", multi: true, options: ["Ham", "Egg"] },
   ];
-  assert.deepEqual(parseTemplate(templateFragment(fields)), fields);
+  for (const group of [false, true]) {
+    assert.deepEqual(parseTemplate(templateFragment({ fields, group })), { fields, group });
+  }
 });
 
-test("templateFragment writes options only for a choice and multi only when true", () => {
-  const json = (fields: Field[]) =>
-    JSON.parse(decodeURIComponent(templateFragment(fields).slice(3))) as unknown;
+test("templateFragment writes options only for a choice, and multi and group only when true", () => {
+  const json = (fields: Field[], group = false) =>
+    JSON.parse(decodeURIComponent(templateFragment({ fields, group }).slice(3))) as unknown;
   assert.deepEqual(
     json([
       { kind: "file", label: "a" },
@@ -348,18 +351,30 @@ test("templateFragment writes options only for a choice and multi only when true
       ],
     },
   );
+  const file = { kind: "file", label: "a" } as const;
+  assert.deepEqual(json([file], true), { v: 1, group: true, fields: [file] });
 });
 
 test("a hand-written template link reads as the browser encodes it", () => {
   const raw =
     '{"v":1,"fields":[{"kind":"text","label":"Your name å 🙂"},' +
     '{"kind":"choice","label":"Pick one","options":["Yes please","No"],"multi":true}]}';
-  const expected: Field[] = [
-    { kind: "text", label: "Your name å 🙂" },
-    { kind: "choice", label: "Pick one", multi: true, options: ["Yes please", "No"] },
-  ];
+  const expected: Template = {
+    group: false,
+    fields: [
+      { kind: "text", label: "Your name å 🙂" },
+      { kind: "choice", label: "Pick one", multi: true, options: ["Yes please", "No"] },
+    ],
+  };
   assert.deepEqual(parseTemplate(new URL(`https://fidant.se/request#t=${raw}`).hash), expected);
   assert.deepEqual(parseTemplate(`#t=${encodeURIComponent(raw)}`), expected);
+});
+
+test("parseTemplate reads a group, false when left out", () => {
+  const fields = [{ kind: "file", label: "a" }];
+  assert.deepEqual(parseTemplate(hash({ v: 1, group: true, fields })), { fields, group: true });
+  assert.deepEqual(parseTemplate(hash({ v: 1, group: false, fields })), { fields, group: false });
+  assert.deepEqual(parseTemplate(hash({ v: 1, fields })), { fields, group: false });
 });
 
 test("parseTemplate says when the hash holds no template", () => {
@@ -380,6 +395,9 @@ test("parseTemplate refuses an invalid template, all or nothing", () => {
     hash({ v: 2, fields: [file] }),
     hash({ v: "1", fields: [file] }),
     hash({ v: 1 }),
+    hash({ v: 1, group: "yes", fields: [file] }),
+    hash({ v: 1, group: 1, fields: [file] }),
+    hash({ v: 1, group: null, fields: [file] }),
     hash({ v: 1, fields: [] }),
     hash({ v: 1, fields: [file, ["file", "a"]] }),
     hash({ v: 1, fields: [{ kind: "date", label: "a" }] }),
@@ -414,9 +432,10 @@ test("parseTemplate refuses an invalid template, all or nothing", () => {
 test("parseTemplate refuses a fragment over MAX_TEMPLATE_LENGTH before decoding it", () => {
   const fits = hash({ v: 1, fields: [{ kind: "file", label: "a", pad: "" }] });
   const pad = "x".repeat(MAX_TEMPLATE_LENGTH - (fits.length - 3));
-  assert.deepEqual(parseTemplate(hash({ v: 1, fields: [{ kind: "file", label: "a", pad }] })), [
-    { kind: "file", label: "a" },
-  ]);
+  assert.deepEqual(parseTemplate(hash({ v: 1, fields: [{ kind: "file", label: "a", pad }] })), {
+    group: false,
+    fields: [{ kind: "file", label: "a" }],
+  });
   const over = hash({ v: 1, fields: [{ kind: "file", label: "a", pad: `${pad}x` }] });
   assert.equal(parseTemplate(over), "invalid");
   assert.equal(parseTemplate(`#t=${"%".repeat(MAX_TEMPLATE_LENGTH + 1)}`), "invalid");
@@ -434,9 +453,12 @@ test("parseTemplate ignores keys it doesn't know", () => {
         ],
       }),
     ),
-    [
-      { kind: "text", label: "a" },
-      { kind: "choice", label: "b", multi: false, options: ["x"] },
-    ],
+    {
+      group: false,
+      fields: [
+        { kind: "text", label: "a" },
+        { kind: "choice", label: "b", multi: false, options: ["x"] },
+      ],
+    },
   );
 });
