@@ -16,7 +16,7 @@ export function takesGate(attempt: { current: boolean; ourLink: boolean; channel
 /**
  * Once the channel is open, `busy` answers a repeated `join` (the server's cap, or an older
  * sender's page), and so does any refusal after `host-gone`. While the page is joining again
- * (the sender's `turn`, decision 0050, or a channel that can send nothing, decision 0139), every
+ * (the sender's `turn`, decision 0050, or a channel that can send nothing, decision 0141), every
  * other refusal is the answer to a `join` that crossed it, for example `drop` from a sender that
  * already closed: the rejection starts the new attempt, which gets the real answer. Otherwise other refusals still end the attempt.
  */

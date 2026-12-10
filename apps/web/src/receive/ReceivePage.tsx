@@ -109,7 +109,7 @@
 //   sent. A message that arrives in that state makes the page join again in the
 //   same way, counted with the rejoins after a dropped socket (MAX_REJOINS).
 //   On a link the sender made with the safety number on, on a group's link or
-//   past that count, the attempt ends as a lost connection instead (decision 0139).
+//   past that count, the attempt ends as a lost connection instead (decision 0141).
 // - When the data channel opens with the safety number on, the page shows the
 //   number before anything about the file, and receiveFile holds the offer
 //   until the recipient said it matches and the sender's page said so too.
@@ -1648,7 +1648,7 @@ export function ReceivePage({
       }
       // Chromium has applied every open by the time a message arrives, so one that arrives while
       // readyState reads "connecting" means it stays so and nothing can be sent: join again, as
-      // after `refused` with `turn` (decision 0139). Not with the sender's safety number, where a new
+      // after `refused` with `turn` (decision 0141). Not with the sender's safety number, where a new
       // connection is another guess, nor on a group's link, whose card already parked a join that
       // takes this sender.
       let stuck = false;

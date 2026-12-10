@@ -1,4 +1,4 @@
-# 0139: The recipient's page joins again when its data channel stays connecting
+# 0141: The recipient's page joins again when its data channel stays connecting
 
 - Status: Accepted
 - Date: 2026-12-10
