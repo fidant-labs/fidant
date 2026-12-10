@@ -44,6 +44,7 @@ import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FileDrop } from "../components/FileDrop.tsx";
 import { FileRow } from "../components/FileRow.tsx";
 import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
@@ -58,7 +59,6 @@ import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
 import {
   field,
   glideTo,
-  Icon,
   Link,
   LostServer,
   lastStep,
@@ -776,42 +776,23 @@ function FileBox({
   return (
     <div class="my-8">
       <Label htmlFor={id("file")}>{label}</Label>
-      <div
-        class={`relative mt-2 flex flex-col justify-center rounded-2xl border-2 ${file ? "border-solid" : "border-dashed"} border-border bg-card ${locked ? "" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
-      >
-        {!locked && (
-          // Over the whole box, so it takes every click and drop.
-          <input
-            id={id("file")}
-            type="file"
-            required
-            class="absolute inset-0 size-full cursor-pointer opacity-0"
-            onChange={onChange}
-            aria-invalid={error ? "true" : "false"}
-            aria-describedby={error ? id("file-error") : undefined}
-          />
-        )}
-        {file ? (
-          <div class="flex items-center gap-3 px-4 py-4">
-            <FileRow file={file} />
-            {!locked && (
-              <span class="font-medium underline underline-offset-4">{t.send.change}</span>
-            )}
-          </div>
-        ) : (
-          <label
-            for={id("file")}
-            class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
-          >
-            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-              <Icon name="file" class="size-7" />
-            </span>
-            <span>
-              <strong class="text-foreground">{t.send.chooseFile}</strong> {t.send.orDrop}
-            </span>
-          </label>
-        )}
-      </div>
+      <FileDrop
+        id={id("file")}
+        action={t.send.chooseFile}
+        input={locked ? undefined : { required: true, onChange }}
+        errorId={error ? id("file-error") : undefined}
+        chosen={
+          file && (
+            <div class="flex items-center gap-3 px-4 py-4">
+              <FileRow file={file} />
+              {!locked && (
+                <span class="font-medium underline underline-offset-4">{t.send.change}</span>
+              )}
+            </div>
+          )
+        }
+        class="mt-2"
+      />
       <p class="sr-only" role="status">
         {file && t.send.fileChosen(file.name, formatBytes(file.size, lang))}
       </p>

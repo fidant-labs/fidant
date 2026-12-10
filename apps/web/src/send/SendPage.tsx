@@ -43,6 +43,7 @@ import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FileDrop } from "../components/FileDrop.tsx";
 import { FileRow } from "../components/FileRow.tsx";
 import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
 import { BarShell } from "../components/PageBar.tsx";
@@ -1128,30 +1129,12 @@ export function SendPage({
   // the items or they are full, so nothing moves.
   const off = hasRecipients || itemsFull;
   const addFileBox = (
-    <div
-      class={`group relative flex flex-col justify-center rounded-2xl border-2 border-dashed border-border bg-card ${off ? "opacity-50" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
+    <FileDrop
+      id="file"
+      action={t.send.addFile}
+      input={{ multiple: true, disabled: off, onChange: onFileChange }}
+      errorId={fileError ? "file-error" : undefined}
     >
-      <input
-        id="file"
-        type="file"
-        multiple
-        disabled={off}
-        class="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-        onChange={onFileChange}
-        aria-invalid={fileError ? "true" : "false"}
-        aria-describedby={fileError ? "file-error" : undefined}
-      />
-      <label
-        for="file"
-        class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
-      >
-        <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-          <Icon name="file" class="size-7" />
-        </span>
-        <span>
-          <strong class="text-foreground">{t.send.addFile}</strong> {t.send.orDrop}
-        </span>
-      </label>
       {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
           the browser's question about this device (FID-671). */}
       <p class="m-0" role="status">
@@ -1159,7 +1142,7 @@ export function SendPage({
           <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
         )}
       </p>
-    </div>
+    </FileDrop>
   );
   // The name locks with the item once a link exists, so it belongs to this step.
   const nameField = (
