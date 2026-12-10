@@ -535,7 +535,7 @@ type OneToOneRequest = {
   onSenderKey(key: string): void;
   /** Called with the sender key each time the page takes an offer (its own or Receive); the first is pinned. */
   pin(key: string): void;
-  /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
+  /** Clears the pin, when the recipient asks to wait for a new sender, after a refused one or once the pinned one left. */
   unpin(): void;
   /** FORM asks the sender to show the connection's safety number (decision 0120). */
   number?: boolean;
@@ -820,7 +820,9 @@ export function ReceivePage({
 
     const current = () => attemptRef.current === attempt && !attempt.ended;
     const lostMessage = () => peerLostProblem(attempt);
-    const offlineMessage = () => (attempt.receiving ? "offlineReceiving" : "offline");
+    // A one-to-one request's link is this page's own, so there is no new one to ask the sender for.
+    const offlineMessage = () =>
+      oneToOne ? "senderLeft" : attempt.receiving ? "offlineReceiving" : "offline";
     const finish = (next: View, linger = false) => {
       if (!current()) {
         return;
@@ -1993,6 +1995,21 @@ export function ReceivePage({
 
   const emailed = link?.mark !== undefined;
 
+  const waitAgain = (
+    <Button
+      type="button"
+      size="lg"
+      onClick={() => {
+        // A new sender never continues another sender's file.
+        oneToOne?.unpin();
+        discardKept();
+        startAgain();
+      }}
+    >
+      {t.receive.waitAgain}
+    </Button>
+  );
+
   let body: VNode;
   switch (view.s) {
     case "connecting":
@@ -2132,7 +2149,12 @@ export function ReceivePage({
       break;
     }
     case "refused":
-      body = <Problem {...problemFor(view)} heading={Heading} />;
+      body = (
+        <>
+          <Problem {...problemFor(view)} heading={Heading} />
+          {view.problem === "senderLeft" && waitAgain}
+        </>
+      );
       break;
     case "offer":
     case "save":
@@ -2424,26 +2446,13 @@ export function ReceivePage({
         <>
           <Problem {...problem} heading={Heading} />
           {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
-          {view.problem === "taken" ? (
-            <Button
-              type="button"
-              size="lg"
-              onClick={() => {
-                // A new sender never continues another sender's file.
-                oneToOne?.unpin();
-                discardKept();
-                startAgain();
-              }}
-            >
-              {t.receive.waitAgain}
-            </Button>
-          ) : (
-            view.problem !== "browser" && (
-              <Button type="button" size="lg" onClick={startAgain}>
-                {t.receive.tryAgain}
-              </Button>
-            )
-          )}
+          {view.problem === "taken"
+            ? waitAgain
+            : view.problem !== "browser" && (
+                <Button type="button" size="lg" onClick={startAgain}>
+                  {t.receive.tryAgain}
+                </Button>
+              )}
           {problem.detail && (
             <p class={`mt-8 ${caption}`}>
               {t.receive.whatHappened}: {problem.detail}
