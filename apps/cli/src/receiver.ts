@@ -145,6 +145,9 @@ export type ReceiverEvent =
    */
   | Extract<ReceiverEnd, { type: "saved" }>;
 
+/** From a drop after the accept until new bytes of the file (0132 point 3). */
+export const GIVE_UP_MS = 120_000;
+
 /** Every wait, in milliseconds; tests shorten them. */
 const DELAYS = {
   /** From `joined` until the channel opens (0084 point 7). */
@@ -153,8 +156,7 @@ const DELAYS = {
   offer: GROUP_OFFER_MS,
   /** Before the same `join` after `busy` (0074), and after an attempt that never opened (0132). */
   busy: 5000,
-  /** From a drop after the accept until new bytes of the file (0132 point 3). */
-  giveUp: 120_000,
+  giveUp: GIVE_UP_MS,
   /** Before the same `join` after `starting` (0018). */
   starting: 1000,
   /** After the peer drops before the file, for a `host-gone` that parks again instead. */
