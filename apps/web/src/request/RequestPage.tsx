@@ -422,6 +422,8 @@ export function RequestPage({
           {a.title}
         </h1>
         <p class={lede}>{a.lede}</p>
+        {/* Not components/NameField.tsx: with this page too, that would be one more script for each of
+            the three pages to load. */}
         <div class={`my-8 ${field}`}>
           <Label htmlFor={`${id}-from`}>
             {t.send.fromLabel}{" "}

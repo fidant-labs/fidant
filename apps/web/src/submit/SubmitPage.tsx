@@ -17,12 +17,7 @@
 
 import { bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
-import {
-  fileProblem,
-  hasForbiddenCharacters,
-  MAX_FROM_LENGTH,
-  metaFits,
-} from "@fidant/transfer/frames";
+import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
 import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
 import {
@@ -42,11 +37,11 @@ import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
-import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FileDrop } from "../components/FileDrop.tsx";
 import { FileRow } from "../components/FileRow.tsx";
 import { LostServer } from "../components/LostServer.tsx";
+import { NameField } from "../components/NameField.tsx";
 import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -58,7 +53,6 @@ import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
 import {
-  field,
   fieldError,
   glideTo,
   hint,
@@ -628,36 +622,18 @@ export function SubmitPage({
                 onFill={(items) => prepare(items ?? [], form.length === 1)}
               />
             )}
-            <div class={`mt-6 ${field}`}>
-              <Label htmlFor={id("from")}>
-                {t.send.fromLabel}{" "}
-                <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-              </Label>
-              <Input
-                id={id("from")}
-                type="text"
-                autoComplete="name"
-                maxLength={MAX_FROM_LENGTH}
-                value={from}
-                onInput={(event) => {
-                  setFrom(event.currentTarget.value);
-                  setFromError("");
-                }}
-                disabled={submitted}
-                aria-invalid={fromError ? "true" : "false"}
-                aria-describedby={
-                  fromError ? `${id("from-error")} ${id("from-hint")}` : id("from-hint")
-                }
-              />
-              {fromError && (
-                <p id={id("from-error")} class={fieldError}>
-                  {t.send.fromError[fromError]}
-                </p>
-              )}
-              <p id={id("from-hint")} class={`m-0 ${hint}`}>
-                {t.submit.fromHint}
-              </p>
-            </div>
+            <NameField
+              id={id("from")}
+              class="mt-6"
+              value={from}
+              error={fromError && t.send.fromError[fromError]}
+              hint={t.submit.fromHint}
+              locked={submitted}
+              onInput={(value) => {
+                setFrom(value);
+                setFromError("");
+              }}
+            />
             <Button
               type="button"
               className="mt-4"
