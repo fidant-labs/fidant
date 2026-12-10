@@ -137,7 +137,11 @@
 // carries `wait`, which the server parks until a sender hosts the link, with no connect timeout
 // until `joined`; `busy` while parked joins again after BUSY_RETRY_MS, and a socket that drops
 // while parked, after a growing jittered wait (`retryDelay`), or `host-gone` before the file
-// arrives parks again, never counting as a rejoin.
+// arrives parks again, never counting as a rejoin. A one-to-one request whose connection ends
+// before the offer parks again too, and after BUSY_RETRY_MS when the sender itself says `busy`
+// (decision 0131). Each connection that ends so counts as a rejoin, not each `busy`, and a channel
+// open for STEADY_MS starts that count over, so a sender that fails the same way each time ends on
+// the failed view.
 // A server from before 0074 answers `wait` with `bad-message`, which ends the page. On each
 // pairing the sender's first `relay` is its public key: the page derives the link secret from it
 // and only then makes its peer, so the signals after it wait. A key that isn't valid, is the
@@ -438,6 +442,8 @@ type Attempt = {
   text: boolean;
   /** Set while a sent bundle's item is unknown, so later problems use neutral wording (decision 0111). */
   bundle?: boolean | undefined;
+  /** Set once the sender's offer arrived. */
+  offered?: boolean;
   /** Set once the recipient accepted and the file started arriving. */
   receiving: boolean;
   /** Set once the channel opened with a part an earlier attempt kept, until a different offer discards it. */
@@ -510,6 +516,8 @@ const MAX_TURN_RESTARTS = 4;
 const STARTING_RETRY_MS = 1000;
 /** How long a request page waits before parking again after `busy` (decision 0074). */
 const BUSY_RETRY_MS = 5000;
+/** A one-to-one request's connection open this long starts the count of rejoins over (decision 0131). */
+const STEADY_MS = 10_000;
 
 /**
  * A request this page waits on (decisions 0063 and 0074), from the Request a file page, which
@@ -535,7 +543,7 @@ type OneToOneRequest = {
   onSenderKey(key: string): void;
   /** Called with the sender key each time the page takes an offer (its own or Receive); the first is pinned. */
   pin(key: string): void;
-  /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
+  /** Clears the pin, when the recipient asks to wait for a new sender, after a refused one or once the pinned one left. */
   unpin(): void;
   /** FORM asks the sender to show the connection's safety number (decision 0120). */
   number?: boolean;
@@ -820,9 +828,24 @@ export function ReceivePage({
 
     const current = () => attemptRef.current === attempt && !attempt.ended;
     const lostMessage = () => peerLostProblem(attempt);
-    const offlineMessage = () => (attempt.receiving ? "offlineReceiving" : "offline");
+    // A one-to-one request's link is this page's own, so there is no new one to ask the sender for.
+    const offlineMessage = () =>
+      oneToOne ? "senderLeft" : attempt.receiving ? "offlineReceiving" : "offline";
     const finish = (next: View, linger = false) => {
       if (!current()) {
+        return;
+      }
+      // A one-to-one request whose connection ended before the sender's offer waits again, as after
+      // `host-gone`, within both limits (decision 0131).
+      if (
+        oneToOne &&
+        "problem" in next &&
+        next.problem === "lost" &&
+        !attempt.offered &&
+        rejoins < MAX_REJOINS &&
+        turnRestarts < MAX_TURN_RESTARTS
+      ) {
+        start(rejoins + 1, turnRestarts);
         return;
       }
       // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
@@ -1391,6 +1414,11 @@ export function ReceivePage({
                 message.reason === "busy" ? BUSY_RETRY_MS : STARTING_RETRY_MS,
               ),
             );
+          } else if (oneToOne && message.reason === "busy" && !keptRef.current) {
+            // The sender hasn't noticed yet that the last connection dropped (decision 0131).
+            attempt.timers.push(
+              setTimeout(() => current() && start(rejoins, turnRestarts), BUSY_RETRY_MS),
+            );
           } else if (message.reason !== "starting") {
             // retriesRefusal always takes `starting`.
             finish(
@@ -1451,6 +1479,13 @@ export function ReceivePage({
         attempt.resuming = true;
       }
       attempt.channelOpen = true;
+      if (oneToOne) {
+        attempt.timers.push(
+          setTimeout(() => {
+            rejoins = 0;
+          }, STEADY_MS),
+        );
+      }
       attempt.check = info.check;
       // A Safety-number request's page compares this connection's number (decision 0120).
       const senderKey = attempt.senderKey;
@@ -1643,6 +1678,7 @@ export function ReceivePage({
           }),
         onOffer(received) {
           attempt.resuming = false;
+          attempt.offered = true;
           itemRef.current = undefined;
           sentRef.current = undefined;
           return new Promise((resolve) => {
@@ -1993,6 +2029,21 @@ export function ReceivePage({
 
   const emailed = link?.mark !== undefined;
 
+  const waitAgain = (
+    <Button
+      type="button"
+      size="lg"
+      onClick={() => {
+        // A new sender never continues another sender's file.
+        oneToOne?.unpin();
+        discardKept();
+        startAgain();
+      }}
+    >
+      {t.receive.waitAgain}
+    </Button>
+  );
+
   let body: VNode;
   switch (view.s) {
     case "connecting":
@@ -2132,7 +2183,12 @@ export function ReceivePage({
       break;
     }
     case "refused":
-      body = <Problem {...problemFor(view)} heading={Heading} />;
+      body = (
+        <>
+          <Problem {...problemFor(view)} heading={Heading} />
+          {view.problem === "senderLeft" && waitAgain}
+        </>
+      );
       break;
     case "offer":
     case "save":
@@ -2424,26 +2480,13 @@ export function ReceivePage({
         <>
           <Problem {...problem} heading={Heading} />
           {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
-          {view.problem === "taken" ? (
-            <Button
-              type="button"
-              size="lg"
-              onClick={() => {
-                // A new sender never continues another sender's file.
-                oneToOne?.unpin();
-                discardKept();
-                startAgain();
-              }}
-            >
-              {t.receive.waitAgain}
-            </Button>
-          ) : (
-            view.problem !== "browser" && (
-              <Button type="button" size="lg" onClick={startAgain}>
-                {t.receive.tryAgain}
-              </Button>
-            )
-          )}
+          {view.problem === "taken"
+            ? waitAgain
+            : view.problem !== "browser" && (
+                <Button type="button" size="lg" onClick={startAgain}>
+                  {t.receive.tryAgain}
+                </Button>
+              )}
           {problem.detail && (
             <p class={`mt-8 ${caption}`}>
               {t.receive.whatHappened}: {problem.detail}

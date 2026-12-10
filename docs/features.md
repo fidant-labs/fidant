@@ -4,6 +4,8 @@ What Fidant can do, and where each feature's decisions, work and code are. Start
 
 A pull request that changes what a user or operator can do updates this list, and one that adds a decision record gives it a `Features:` line. `apps/e2e/src/features.test.ts` fails when a record that is not superseded has no `Features:` line or names an id that isn't in the table, when two rows share an id or no such record names a row's id, and when a row names a path or spec that doesn't exist.
 
+For an example that uses request links, a template link and the CLI together, see [the lunch order demo](lunch-order-demo.md).
+
 Status: **shipped** (on fidant.se), **partial** (shipped in part, or on one sender only), **off** (built but turned off), **planned** (decided, not built).
 
 | Feature | Status | Id | Linear | Code | End-to-end specs |
