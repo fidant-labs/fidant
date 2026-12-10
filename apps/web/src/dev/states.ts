@@ -732,6 +732,10 @@ export const STATES: readonly DevState[] = [
 
   submit("Waiting for the requester's page", () => ({})),
   submit("One file asked", () => ({ form: [{ kind: "file", label: "Signed contract" }] })),
+  submit("Requester gave a name", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    requester: "Anna Lind",
+  })),
   submit("File chosen", () => ({
     form: [{ kind: "file", label: "Signed contract" }],
     file: FILE,

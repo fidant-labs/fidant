@@ -98,6 +98,8 @@ const id = (name: string) => `submit-${name}`;
 export type SubmitPreview = {
   /** The form the requester's page sent, none yet when left out. */
   form?: Field[];
+  /** The requester's name, none when left out. */
+  requester?: string;
   group?: boolean;
   file?: FileSource;
   hash?: Hash;
@@ -130,6 +132,8 @@ export function SubmitPage({
   // The form from the requester's page, shown from its first FORM and compared with each later one.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
   const formRef = useRef<Field[] | undefined>(undefined);
+  // The name the requester typed, "" without one. Nobody checked it (decision 0145).
+  const [requester, setRequester] = useState("");
   const [formChanged, setFormChanged] = useState(false);
   // Whether the form is a group request's (decision 0108): the page then holds its link only from
   // Submit until delivery.
@@ -307,7 +311,7 @@ export function SubmitPage({
       origin: location.origin,
       // What a request sends comes from `onForm`.
       payload: () => undefined,
-      onForm: async (linkId, fields, _signal, isGroup) => {
+      onForm: async (linkId, fields, _signal, isGroup, name) => {
         const known = formRef.current;
         if (known && (!sameFields(known, fields) || isGroup !== groupRef.current)) {
           // Never the new form under the old input: the page stops hosting and says to reload.
@@ -321,6 +325,7 @@ export function SubmitPage({
         formRef.current = fields;
         groupRef.current = isGroup;
         setGroup(isGroup);
+        setRequester(name);
         setForm(fields);
         if (isGroup && !submittedRef.current) {
           // A group's page lets go of the link while its user fills in the form, so others can
@@ -378,6 +383,7 @@ export function SubmitPage({
     setSender(senderRef.current);
     formRef.current = preview.form;
     setForm(preview.form);
+    setRequester(preview.requester ?? "");
     groupRef.current = preview.group ?? false;
     setGroup(groupRef.current);
     setFormChanged(preview.formChanged ?? false);
@@ -611,6 +617,13 @@ export function SubmitPage({
         {/* Kept once shown, so a later outdated page doesn't wipe what was filled in. */}
         {form && fillable && (
           <>
+            {requester && (
+              <p class={`${stepLabel} wrap-anywhere`}>
+                <span>{t.submit.from(requester)}</span>
+                <span aria-hidden="true"> · </span>
+                <span>{t.receive.notVerified}</span>
+              </p>
+            )}
             {group && <p class={hint}>{t.submit.groupNote}</p>}
             {loneFile ? (
               <FileBox

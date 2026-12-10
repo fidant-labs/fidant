@@ -857,6 +857,8 @@ export const transfer = {
     lede: "Someone asked you for this with a request link. What you submit goes encrypted from this browser straight to their open page, and is never stored along the way.",
     script: "From a script or a CI job, use",
     fromHint: "Shown to the person who asked.",
+    /** Over the form, with `receive.notVerified` after it, when the requester gave a name. */
+    from: (name: string) => `Request from ${name}`,
     /** The status line of step 1 when the requester's form arrives. Nothing moves, so it is only said. */
     formReady: "The form is ready.",
     outdated: "This request needs a newer version of this page. Reload the page to fill it in.",

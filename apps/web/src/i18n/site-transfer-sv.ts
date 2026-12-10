@@ -778,6 +778,7 @@ export const transfer: TransferText = {
     lede: "Någon har bett dig om det här med en förfrågningslänk. Det du skickar in går krypterat från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.",
     script: "Från ett skript eller ett CI-jobb använder du",
     fromHint: "Visas för den som bad om det.",
+    from: (name: string) => `Förfrågan från ${name}`,
     formReady: "Formuläret är klart.",
     outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
     tooBig:
