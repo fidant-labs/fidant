@@ -309,6 +309,12 @@ export const transfer = {
     removeSecret: "Remove secret",
     fromCommand:
       "Getting the file from the CLI… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
+    handed: {
+      title: "Take this file from the CLI?",
+      body: "A program on this computer handed it over. Take it only if you just ran fidant browser for it. This page can't tell if that program is the CLI.",
+      take: "Take the file",
+      other: "Choose another file",
+    },
     preparing: "Getting the file ready…",
     readFailed: "Couldn't read the file. Choose it again.",
     lostLink: "The file can't be sent any more, so this link no longer works.",

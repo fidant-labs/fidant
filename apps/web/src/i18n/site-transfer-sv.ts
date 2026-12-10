@@ -261,6 +261,12 @@ export const transfer: TransferText = {
     removeSecret: "Ta bort hemligheten",
     fromCommand:
       "Hämtar filen från CLI:t… Din webbläsare kan först fråga om webbplatsen får komma åt andra appar och tjänster på den här enheten. Välj Tillåt, annars kan filen inte komma fram.",
+    handed: {
+      title: "Ta emot den här filen från CLI:t?",
+      body: "Ett program på den här datorn lämnade över den. Ta bara emot den om du nyss körde fidant browser för den. Sidan kan inte avgöra om det programmet är CLI:t.",
+      take: "Ta emot filen",
+      other: "Välj en annan fil",
+    },
     preparing: "Gör i ordning filen…",
     readFailed: "Det gick inte att läsa filen. Välj den igen.",
     lostLink: "Filen kan inte skickas längre, så den här länken fungerar inte längre.",

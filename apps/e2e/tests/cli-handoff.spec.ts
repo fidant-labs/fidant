@@ -14,7 +14,7 @@ import {
   parseHandoffContentRange,
   parseHandoffFragment,
 } from "@fidant/protocol";
-import type { Route } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { startHandoff } from "../src/cli.ts";
 import {
   canaryFile,
@@ -28,10 +28,14 @@ import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
 // The CLI (`fidant browser <file>`, apps/cli) serves one file on 127.0.0.1 and opens the
 // send page with `#local=<port>.<token>`, and the page trades the token for a session token, opens
-// GET /hold with that and reads the file range by range while it holds it (decisions 0040, 0042
-// and 0085). When the person picks another file first, the page tells the CLI with GET /drop
-// (0052). Here the CLI runs with --no-open, and the test opens the address it prints in a
-// recorded sender.
+// GET /hold with that, asks the person whether to take the file (0099), and reads it range by range
+// while it holds it (decisions 0040, 0042 and 0085). When the person picks or asks for another file
+// first, the page tells the CLI with GET /drop (0052). Here the CLI runs with --no-open, and the
+// test opens the address it prints in a recorded sender.
+
+/** The page's question about the handed file, which a screen reader hears and the page shows. */
+const question = (page: Page, title = "Take this file from the CLI?") =>
+  page.getByRole("region", { name: title });
 
 /** The CLI's exit, or a failure when it hasn't exited within `ms` (0085: within 5 s). */
 async function exitWithin(exited: Promise<{ code: number | null; output: string }>, ms: number) {
@@ -60,9 +64,9 @@ async function checkTokenScope(
   port: number | undefined,
   token: string,
   dropped: boolean,
+  actors = ["sender", "recipient"],
 ) {
   const local = `http://127.0.0.1:${port}/`;
-  const actors = ["sender", "recipient"];
   const all = async () =>
     (await Promise.all(actors.map((actor) => observed(actor).records()))).flatMap((records, i) =>
       records.map((record) => ({ actor: actors[i], record })),
@@ -74,7 +78,7 @@ async function checkTokenScope(
     }
   }
   // The page trades the address's token once, opens one hold with the session token and reads
-  // the file with it, unless the person picked another file first.
+  // the file with it, unless the person picked or asked for another file first.
   const asked = (await observed("sender").records()).flatMap((record) =>
     record.type === "request" && record.url.startsWith(local) ? [record] : [],
   );
@@ -86,7 +90,7 @@ async function checkTokenScope(
   } else {
     expect(calls).toContain(`GET ${HANDOFF_FILE}`);
   }
-  // The page tells the CLI it took another file only when the person picked one first.
+  // The page tells the CLI it moved on only when the person picked or asked for another file first.
   expect(calls.filter((call) => call === `GET ${HANDOFF_DROP}`)).toHaveLength(dropped ? 1 : 0);
   for (const record of asked) {
     const auth = record.headers.authorization ?? "";
@@ -188,6 +192,15 @@ test("the CLI hands a file to the send page, which sends it", async ({
     await sender.goto(cli.address);
     // The page takes the token out of the address at once.
     await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
+    // The page asks before it takes the file (0099).
+    const asking = question(sender);
+    await expect(asking.getByRole("status")).toContainText(file.name);
+    await expect(asking.getByRole("status")).toContainText("300 KB");
+    await expect(asking.getByRole("heading")).toBeFocused();
+    await expect(sender.locator("#continue")).toBeDisabled();
+    await expect(sender.getByRole("status").filter({ hasText: "File chosen:" })).toHaveCount(0);
+    await asking.getByRole("button", { name: "Take the file" }).click();
+    await expect(asking).toHaveCount(0);
     await expect(sender.getByRole("status").filter({ hasText: "File chosen:" })).toHaveText(
       `File chosen: ${file.name}, 300 KB`,
     );
@@ -423,6 +436,54 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
   }
 });
 
+test("a question left open never takes focus from typing, and goes when the CLI stops", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+  loopback,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const path = join(dir, file.name);
+  await writeFile(path, file.bytes);
+  const origin = new URL(baseURL ?? "").origin;
+  const cli = await startHandoff(origin, path);
+  try {
+    const { port } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
+    loopback(`http://127.0.0.1:${port}`);
+    const { page } = await actor("sender");
+    // Holds the page's hold request back until the person types, so the question comes after that.
+    let held: (route: Route) => void = () => {};
+    const holding = new Promise<Route>((resolve) => {
+      held = resolve;
+    });
+    await page.route(`http://127.0.0.1:${port}${HANDOFF_HOLD}`, (route) =>
+      route.request().method() === "GET" ? held(route) : route.fallback(),
+    );
+    await page.goto(cli.address);
+    const route = await holding;
+    const from = page.getByLabel("Your name");
+    await from.fill(makeName(leaks, canary, "Anna"));
+    await route.fallback();
+    await expect(question(page)).toBeVisible();
+
+    cli.child.kill("SIGINT");
+    await expect(page.locator("#file-error")).toHaveText(
+      "The CLI stopped, so the file it handed over can't be sent any more. Run the CLI again, or choose the file here.",
+    );
+    await expect(question(page)).toHaveCount(0);
+    await expect(page.locator("#continue")).toBeDisabled();
+    // Checked last: had the question taken focus, it would have lost it when it went.
+    await expect(from).toBeFocused();
+  } finally {
+    cli.child.kill();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("once the CLI stops, the page stops hosting the handed file's links", async ({
   demo,
   leaks,
@@ -443,6 +504,7 @@ test("once the CLI stops, the page stops hosting the handed file's links", async
     loopback(`http://127.0.0.1:${port}`);
     const sender = await demo.open("sender");
     await sender.goto(cli.address);
+    await question(sender).getByRole("button", { name: "Take the file" }).click();
     await expect.poll(cli.output).toContain(handedLine);
     await continueToLinks(sender);
     const name = makeName(leaks, canary, "Anna");
@@ -472,7 +534,7 @@ test("once the CLI stops, the page stops hosting the handed file's links", async
 test.describe("in a Swedish browser", () => {
   test.use({ locale: "sv-SE" });
 
-  test("the page's script sends the address on to the Swedish page, which takes the file", async ({
+  test("the page's script sends the address on to the Swedish page, which asks before it takes the file", async ({
     demo,
     leaks,
     canary,
@@ -498,22 +560,27 @@ test.describe("in a Swedish browser", () => {
       // prepaint.js moves the address, fragment and all, to the Swedish page, a full load whose
       // answer must still let the page reach the CLI.
       await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE_SV}`);
-      await expect(sender.getByRole("status").filter({ hasText: "Vald fil:" })).toHaveText(
-        `Vald fil: ${file.name}, 100 KB`,
+      const asking = question(sender, "Ta emot den här filen från CLI:t?");
+      await expect(asking.getByRole("status")).toContainText(file.name);
+      await expect(asking.getByRole("status")).toContainText("100 KB");
+      await asking.getByRole("button", { name: "Välj en annan fil" }).click();
+      await expect(asking).toHaveCount(0);
+      await expect(sender.locator("#file")).toBeFocused();
+      // The page told the CLI, which had already handed the file over.
+      const ended = await exitWithin(cli.exited, 5_000);
+      expect(ended.code, ended.output).toBe(1);
+      expect(ended.output).toContain(
+        "fidant: the send page moved on without the file; stopped. The file had started to go out",
       );
-      // The page holds the file until it closes.
-      await expect.poll(cli.output).toContain(handedLine);
       // The demo's checks need a signaling frame each way, which a page closed too soon never sends.
       const framed = async () => {
         const types = new Set((await observed("sender").records()).map((record) => record.type));
         return types.has("frame-sent") && types.has("frame-received");
       };
       await expect.poll(framed, "the page's signaling frames").toBe(true);
-      const closing = sender.close();
-      const ended = await exitWithin(cli.exited, 5_000);
-      await closing;
-      expect(ended.code, ended.output).toBe(0);
-      expect(ended.output).toContain(letGoLine);
+      // No range was read. The page reads a file it takes at once, for its checksum, so a file taken
+      // before the person answered would show here.
+      await checkTokenScope(observed, port, token ?? "", true, ["sender"]);
     } finally {
       cli.child.kill();
       await rm(dir, { recursive: true, force: true });
