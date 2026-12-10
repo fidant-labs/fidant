@@ -90,7 +90,7 @@ Options A, E, G and J. `fidant request --max-size <size>` refuses a larger file,
   - On FAT32 and ExFAT disk images the same command exits 1 with "No such file".
   - The form in point 7, with nothing after the last `;`, is a browser's own: 789 files in one Mac's Downloads and Applications folders have it, with `Chrome` as the name.
   - Writing the mark adds no row to macOS's own list of downloads, the `QuarantineEventsV2` database.
-- Not tested: that Gatekeeper shows its dialog for a file marked this way, which needs a person at the screen. No issue tracks that check yet.
+- Not tested: that Gatekeeper shows its dialog for a file marked this way, which needs a person at the screen. FID-829 tracks that check.
 - Not tested: network disks (SMB and NFS). Point 8 covers them if the mark fails there.
 - CI runs on Linux only, so the test that reads the mark back runs only on a Mac, in the git hooks.
 - FID-756's pull request updates `docs/how-fidant-works.md`, `docs/features.md` and the `/how/cli` text, which say today that the mark and a limit for a one-person run are missing.
