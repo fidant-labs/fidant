@@ -719,8 +719,16 @@ export function SendPage({
       controllerRef.current?.fileLost();
       clearItems();
     } else {
+      // Whatever had focus may go or be disabled with the step, which would drop focus to the body.
+      const focused = document.activeElement;
       setItems(filesRef.current.filter((f) => f !== lost));
       setContinued(false);
+      setCue(null);
+      requestAnimationFrame(() => {
+        if (focused && (!focused.isConnected || focused.matches(":disabled"))) {
+          document.getElementById(id("file"))?.focus();
+        }
+      });
     }
     if (handed) {
       setFileError(linked ? "localLostLinks" : "localLost");
@@ -734,6 +742,7 @@ export function SendPage({
     if (!secretOpen) {
       dropHandoff();
       setCue(null);
+      setFileError("");
       setSecretOpen(true);
     }
     // After the render that brings the box.
@@ -1185,6 +1194,7 @@ export function SendPage({
     wasChat.current = forChat !== undefined;
   }, [forChat]);
   const goToRecipients = () => {
+    setFileError("");
     setContinued(true);
     // The frame comes after the render that adds step 2.
     requestAnimationFrame(() => {

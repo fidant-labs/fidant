@@ -338,11 +338,15 @@ test("a picked file that is deleted leaves the send, or stops the links once the
     await expect(listed).toHaveCount(1);
     await expect(listed).toContainText(a.name);
     await expect(sender.getByLabel("Your secret")).toHaveValue(text);
+    // The loss is in step 1, so focus stays where the person was typing.
+    await expect(sender.getByLabel("Your secret")).toBeFocused();
     await expect(sender.getByRole("heading", { name: "Add recipients" })).toHaveCount(0);
 
     // What is left is still the send, until its file goes too.
     await expect(traces).toContainText(await bundleHash([a, secret]));
     await continueToLinks(sender);
+    // A new send step drops the old message.
+    await expect(error).toHaveCount(0);
     const anna = makeName(leaks, canary, "Anna");
     const annaLink = await addRecipient(leaks, sender, anna);
     const bo = makeName(leaks, canary, "Bo");
@@ -373,10 +377,70 @@ test("a picked file that is deleted leaves the send, or stops the links once the
     const late = await demo.open("bo");
     await late.goto(boLink);
     await expect(late.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
+
+    // Starting again clears the message, so it isn't beside links that work.
+    await expect(error).toBeVisible();
+    for (const name of [anna, bo]) {
+      await sender.getByRole("button", { name: `Remove ${name}` }).click();
+    }
+    await sender.getByRole("button", { name: "Add secret" }).click();
+    await expect(error).toHaveCount(0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+for (const step of [1, 2]) {
+  test(`a picked file lost in step ${step} with no links puts focus on the file picker`, async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const a = {
+      ...leaks.watch(canaryFile(canary.fork("lost file"), { size: 100_001, ext: "fidant" })),
+      mime: "",
+    };
+    const dir = await mkdtemp(join(tmpdir(), "fidant-picked-"));
+    try {
+      const path = join(dir, a.name);
+      await writeFile(path, a.bytes);
+      const sender = await demo.open("sender");
+      // The checksum's first read waits for the test, so the file is gone before it runs.
+      await sender.addInitScript(() => {
+        const read = Blob.prototype.arrayBuffer;
+        const { promise: held, resolve } = Promise.withResolvers<void>();
+        (globalThis as unknown as { releaseReads: () => void }).releaseReads = resolve;
+        Blob.prototype.arrayBuffer = async function (this: Blob) {
+          await held;
+          return read.call(this);
+        };
+      });
+      await sender.goto("/send");
+      await sender.getByLabel("Add file").setInputFiles(path);
+      const chosen = sender.getByRole("status").filter({ hasText: "File chosen:" });
+      if (step === 1) {
+        // Picking moves focus to Continue, which the loss disables.
+        await expect(sender.getByRole("button", { name: "Continue" })).toBeFocused();
+        await expect(chosen).toHaveCount(1);
+      } else {
+        await sender.getByRole("button", { name: "Continue" }).click();
+        await expect(sender.getByRole("textbox", { name: "Who is it for?" })).toBeFocused();
+      }
+      await rm(path);
+      await sender.evaluate(() =>
+        (globalThis as unknown as { releaseReads: () => void }).releaseReads(),
+      );
+      await expect(sender.locator("#file-error")).toHaveText(
+        "This page can't read a file you chose, so it's no longer in the list. It may have been changed, moved or deleted. Choose it again.",
+      );
+      await expect(sender.getByRole("heading", { name: "Add recipients" })).toHaveCount(0);
+      await expect(sender.getByLabel("Add file")).toBeFocused();
+      await expect(chosen).toHaveCount(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 /**
  * Runs in the page through addInitScript, so it may use nothing from this module. The page's first
