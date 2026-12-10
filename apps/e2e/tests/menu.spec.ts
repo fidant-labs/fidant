@@ -402,9 +402,31 @@ test("the traces sheet and the theme menu open without a CSP violation", async (
   await expect.poll(() => logged.length).toBe(1);
 });
 
+// The panel's space beside the page goes with it, so a panel that left later would move the page under a click (FID-567).
+test("with reduced motion, the traces leave with the click that closes them", async ({ page }) => {
+  await page.goto("/send");
+  const sheet = page.getByRole("dialog", { name: "Traces" });
+  // A phone, where it is a drawer over the page, and the default 1280 px, where it is a panel.
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.getByRole("button", { name: "Traces" }).click();
+    await expect(sheet).toBeVisible();
+    const left = await sheet.getByRole("button", { name: "Close" }).evaluate(async (close) => {
+      const panel = close.closest("[role=dialog]");
+      const sliding = panel?.getAnimations().length;
+      (close as HTMLButtonElement).click();
+      // A task later the click's render is done, long before a slide would be.
+      await new Promise((done) => setTimeout(done));
+      return { sliding, gone: !panel?.isConnected };
+    });
+    expect(left, `${width} px`).toEqual({ sliding: 0, gone: true });
+  }
+});
+
 test("focus moved into the page while the traces panel slides out stays there", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   // The default 1280 px, where the traces are a panel beside the page.
   await page.goto("/send");
   const button = page.getByRole("button", { name: "Traces" });
