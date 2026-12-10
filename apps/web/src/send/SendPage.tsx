@@ -24,7 +24,7 @@ import {
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import { type FileSource, hashFile } from "@fidant/transfer/send-file";
+import { type FileSource, hashFile, watchReads } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
   createSenderController,
@@ -455,7 +455,20 @@ export function SendPage({
   const prepare = (items: readonly FileSource[], secret = false) => {
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
-    const bundle = items.length === 0 ? undefined : bundleSource(items);
+    const controller = new AbortController();
+    // A picked file is lost at its first failed read, by the checksum or a transfer. A read that
+    // fails after this bundle was replaced or the page closed says nothing. A handed file isn't
+    // watched: its onLost tells.
+    const watched = items.map((item) =>
+      filesRef.current.includes(item) && item instanceof File
+        ? watchReads(item, () => {
+            if (!controller.signal.aborted) {
+              loseFile(item);
+            }
+          })
+        : item,
+    );
+    const bundle = items.length === 0 ? undefined : bundleSource(watched);
     setFile(bundle);
     setGoing(items);
     if (bundle && senderRef.current.fileLost) {
@@ -468,7 +481,6 @@ export function SendPage({
       setHash({ status: "none" });
       return;
     }
-    const controller = new AbortController();
     hashAbortRef.current = controller;
     // Hashed once; every recipient's transfer awaits the same promise, and the page shows it: the
     // bundle's checksum. A lone secret's bundle keeps to one CHUNK.
@@ -558,11 +570,47 @@ export function SendPage({
     setFileError("");
   };
 
+  /**
+   * One of the send page's files can't be read any more. With links, the controller's `fileLost`
+   * fails every one that hasn't got it, so the next host leaves them out, and the page lets go of
+   * every item, so nobody can be added. Without, the page lets go of this file only, the rest
+   * stays its send, and the sender goes back to step 1 to see what is left.
+   */
+  const loseFile = (lost: FileSource) => {
+    if (!filesRef.current.includes(lost)) {
+      return;
+    }
+    // Read before the page lets go of it.
+    const handed = lost === heldRef.current;
+    const linked = senderRef.current.recipients.length > 0;
+    if (linked) {
+      controllerRef.current?.fileLost();
+      clearItems();
+    } else {
+      // Whatever had focus may go or be disabled with the step, which would drop focus to the body.
+      const focused = document.activeElement;
+      setItems(filesRef.current.filter((f) => f !== lost));
+      setContinued(false);
+      setCue(null);
+      requestAnimationFrame(() => {
+        if (focused && (!focused.isConnected || focused.matches(":disabled"))) {
+          document.getElementById("file")?.focus();
+        }
+      });
+    }
+    if (handed) {
+      setFileError(linked ? "localLostLinks" : "localLost");
+    } else {
+      setFileError(linked ? "pickedLostLinks" : "pickedLost");
+    }
+  };
+
   // Add secret opens the box beside the files. Pressed again, it only moves focus.
   const openSecret = () => {
     if (!secretOpen) {
       dropHandoff();
       setCue(null);
+      setFileError("");
       setSecretOpen(true);
     }
     // After the render that brings the box.
@@ -637,22 +685,8 @@ export function SendPage({
         ) {
           if (choose([taken])) {
             heldRef.current = taken;
-            // The CLI stopped while the page held the file: reads fail from here on. With links,
-            // the controller's `fileLost` fails every one that hasn't got it, so the next host
-            // leaves them out, and the page lets go of every item, so nobody can be added. Without,
-            // the page lets go of this file only, and the rest stays its send.
-            taken.onLost(() => {
-              if (heldRef.current === taken) {
-                const linked = senderRef.current.recipients.length > 0;
-                if (linked) {
-                  controllerRef.current?.fileLost();
-                  clearItems();
-                } else {
-                  setItems(filesRef.current.filter((f) => f !== taken));
-                }
-                setFileError(linked ? "localLostLinks" : "localLost");
-              }
-            });
+            // The CLI stopped while the page held the file: reads fail from here on.
+            taken.onLost(() => loseFile(taken));
           } else {
             // The page's file check refused it, so it never became the page's file: tell the
             // CLI, which then stops (decision 0085's point 9).
@@ -940,6 +974,7 @@ export function SendPage({
     wasChat.current = forChat !== undefined;
   }, [forChat]);
   const goToRecipients = () => {
+    setFileError("");
     setContinued(true);
     // The frame comes after the render that adds step 2.
     requestAnimationFrame(() => {
@@ -1195,7 +1230,7 @@ export function SendPage({
           </button>
         </div>
         {fileError && (
-          <p id="file-error" class={fieldError}>
+          <p id="file-error" class={fieldError} role="alert">
             {t.send.fileError[fileError]}
           </p>
         )}

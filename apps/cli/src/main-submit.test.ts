@@ -277,6 +277,46 @@ test("fidant request refuses --check with --group, whose links have no safety nu
   assert.equal(result.stdout, "");
 });
 
+test("fidant request refuses --max-size with --group, which takes at most 32 MiB for each submission", async () => {
+  const result = await run(["request", "--group", "--max-size", "5MB", ...UNREACHABLE]);
+  assert.equal(result.code, EXIT.usage);
+  assert.equal(
+    result.stderr,
+    "fidant: --max-size can't be used with --group, which takes at most 32 MiB for each submission.\n",
+  );
+  assert.equal(result.stdout, "");
+});
+
+test("fidant request refuses a --max-size it can't read, before the server is checked", async () => {
+  for (const size of ["500", "0B", "-1MB", "5MiB", "1e3MB", "1,5GB", ""]) {
+    const result = await run(["request", `--max-size=${size}`, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.usage, size);
+    assert.equal(
+      result.stderr,
+      "fidant: --max-size must be a number and a unit (B, kB, MB, GB or TB), like 500MB\n",
+      size,
+    );
+    assert.equal(result.stdout, "", size);
+  }
+  // parseArgs takes neither a missing value nor one that looks like an option.
+  for (const args of [["--max-size"], ["--max-size", "-1MB"]]) {
+    const result = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(result.code, EXIT.usage, args.join(" "));
+    assert.match(result.stderr, /^fidant: Option '--max-size/, args.join(" "));
+    assert.equal(result.stdout, "", args.join(" "));
+  }
+});
+
+test("fidant request refuses --max-size with --secret", async () => {
+  const result = await run(["request", "--secret", "--max-size", "5MB", ...UNREACHABLE]);
+  assert.equal(result.code, EXIT.usage);
+  assert.equal(
+    result.stderr,
+    "fidant: --max-size can't be used with --secret: a secret is at most 32 KiB.\n",
+  );
+  assert.equal(result.stdout, "");
+});
+
 test("fidant request refuses a bad --file label by its place, or too many, and never shows a label", async () => {
   const bad = (place: number) =>
     `fidant: --file ${place} isn't a label the form can show: use 1 to 60 ordinary characters.\n`;
@@ -335,7 +375,14 @@ test("fidant request needs an existing folder it can write to, and never makes o
       assert.equal(result.stdout, "", folder);
     }
     await assert.rejects(stat(join(dir, "missing")), "the folder is never made");
-    for (const flags of [[], ["-y"], ["--no-interactive"], ["--group"], ["--group", "-y"]]) {
+    for (const flags of [
+      [],
+      ["-y"],
+      ["--no-interactive"],
+      ["--group"],
+      ["--group", "-y"],
+      ["--max-size", "500mb"],
+    ]) {
       const ok = await run(["request", ...flags, dir, ...UNREACHABLE]);
       assert.equal(ok.code, EXIT.error);
       assert.match(ok.stderr, /Can't reach/, "a good folder goes on to the floor check");
@@ -355,6 +402,7 @@ test("--help lists fidant request, and its own --help its options", async () => 
     "--file",
     "--check",
     "--group",
+    "--max-size",
     "--secret",
     "--origin",
     "--signaling",

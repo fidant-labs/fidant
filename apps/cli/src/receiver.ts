@@ -18,8 +18,9 @@
 // - The safety number (0126) is asked about only with `confirm`, which holds the answer to the
 //   offer until the requester says it matches; numbers that differ end the run, since there is no
 //   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
-// - With `ask` (0132) each offer waits, before ACCEPT, until the requester takes its files. A no sends
-//   DECLINE and ends the run. An answer that continues after a drop is not asked about again (0133).
+// - With `ask` (0132) each offer that `maxSize` doesn't decline waits, before ACCEPT, until the
+//   requester takes its files. A no sends DECLINE and ends the run. An answer that continues after a
+//   drop is not asked about again (0133).
 // - A bundle with a text in place of a file or the other way round, or with fewer items than the form
 //   has fields, fails as `mismatch` before any file is made (0134 point 3, 0143 point 8).
 // - The form, `fields`, has file fields only, or is SECRET_FORM. Without it it is one file labelled
@@ -31,6 +32,8 @@
 //   the CLI accepts the offer at once, or once `confirm` and `ask` said yes, and claims each file
 //   under its manifest item's name, or a secret under TEXT_NAME, once the manifest arrives. They are saved only together: every one
 //   is removed on every end but a checked one (`discards`).
+// - With `maxSize` (0136) an offer that is clearly over it is declined, and files that only the
+//   manifest shows to be over it together fail before any is made. Both end as `too-big`.
 // - With `group` (0128) the run takes one submission of a group link, and whoever collects from the
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
@@ -47,7 +50,12 @@
 
 import type { JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
-import { type BundleEntry, BundleSink, maxGroupBundleBytes } from "@fidant/transfer/bundle";
+import {
+  type BundleEntry,
+  BundleSink,
+  maxGroupBundleBytes,
+  maxTextBundleBytes,
+} from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES } from "@fidant/transfer/link";
@@ -114,9 +122,10 @@ export type ReceiverEnd =
   /** The checksum matched, and with no `folder` this is the secret: exit 0. */
   | { type: "saved"; secret: Uint8Array }
   /**
-   * receiveFile failed on the sender's data, a reply that doesn't hold what each field asks for, or a version, or a
-   * group's offer was over the cap and declined (`too-big`), or its sender took too long (`too-slow`, 0125):
-   * exit 21, or with `group` only a failed submission.
+   * receiveFile failed on the sender's data, a reply that doesn't hold what each field asks for, or
+   * a version, or the files were over `maxSize` or a group's offer over its cap (`too-big`, 0136), or
+   * a group's sender took too long (`too-slow`, 0125): exit 21, or with `group` only a failed
+   * submission.
    */
   | {
       type: "failed";
@@ -149,10 +158,17 @@ export type ReceiverEvent =
   | { type: "relay-wait" }
   /**
    * The manifest named the files, one per field in the form's order, and their sinks are claimed;
-   * the first starts arriving. `size` is their total. Everything in it is the sender's. A secret's name
-   * and size are never shown (0143 point 6).
+   * the first starts arriving. `size` is their total. Names, sizes and from are the sender's. A
+   * secret's name and size are never shown (0143 point 6). `unmarked`: macOS's quarantine mark
+   * couldn't be set on at least one of them (0136).
    */
-  | { type: "offer"; files: { name: string; size: number }[]; size: number; from: string }
+  | {
+      type: "offer";
+      files: { name: string; size: number }[];
+      size: number;
+      from: string;
+      unmarked?: true;
+    }
   /** The files' bytes so far, all together, the bundle's header left out. Never said of a secret. */
   | { type: "progress"; bytes: number }
   /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0133). */
@@ -240,6 +256,8 @@ export type ReceiverOptions = {
   signalingUrl: string;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
   group?: boolean;
+  /** The most bytes the files may have together (0136). Never set with `group` or SECRET_FORM: main.ts refuses it. */
+  maxSize?: number;
   onEvent(event: ReceiverEvent): void;
   /**
    * Asks the requester whether the sender sees the same safety `number` (0126): FORM then asks the
@@ -251,9 +269,10 @@ export type ReceiverOptions = {
   confirm?(number: string, signal: AbortSignal): Promise<boolean>;
   /**
    * Asks the requester whether to take the offer's files (0132): no offer is accepted before this
-   * resolves true, and false declines it and ends the run. Called at each offer, after `confirm`'s match.
-   * `size` is the whole bundle's, and `from` is the sender's own word. `signal` and the answer are
-   * as for `confirm`. Never set with `group`, whose files are saved unasked (0116 point 7).
+   * resolves true, and false declines it and ends the run. Called at each offer that `maxSize`
+   * doesn't decline, after `confirm`'s match. `size` is the whole bundle's, and `from` is the
+   * sender's own word. `signal` and the answer are as for `confirm`. Never set with `group`, whose
+   * files are saved unasked (0116 point 7).
    */
   ask?(
     offer: { fingerprint: string; size: number; from: string },
@@ -263,6 +282,7 @@ export type ReceiverOptions = {
   connect?: (options: { url: string }) => SignalingClient;
   createPeer?: typeof createRecipientPeer;
   rtc?: typeof RTCPeerConnection;
+  mark?: Parameters<typeof createFileSink>[2];
   delays?: Partial<typeof DELAYS>;
 };
 
@@ -297,9 +317,19 @@ type Attempt = {
 };
 
 export function receiveRequest(options: ReceiverOptions): Receiver {
-  const { request, folder, fields = REQUEST_FORM, onEvent, confirm, group = false } = options;
+  const {
+    request,
+    folder,
+    fields = REQUEST_FORM,
+    onEvent,
+    confirm,
+    group = false,
+    maxSize = Infinity,
+  } = options;
   const asksText = fields[0]?.kind === "text";
   const { linkId } = request;
+  /** The largest bundle to accept: the files' own sizes come only with the manifest. */
+  const maxOffer = group ? maxGroupBundleBytes(fields) : maxSize + maxTextBundleBytes(0);
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createRecipientPeer;
   const rtc = options.rtc ?? NodeRTC;
@@ -334,6 +364,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   /** The bundle's bytes before the files: its header, known once the manifest is in. */
   let header: number | undefined;
   let saveProblem: "save" | "name" = "save";
+  /** An offer or its manifest was over the limit, which ends the run. */
+  let tooBig = false;
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -549,13 +581,20 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             resolve();
           });
         });
-      /** Claims the files the manifest names, or the memory for a secret with no folder; a reply that doesn't fit the form fails before any is made. */
+      /**
+       * Claims the files the manifest names, or the memory for a secret with no folder; a reply that
+       * doesn't fit the form, or whose files are over maxSize, fails before any is made.
+       */
       const open = async (offer: FileOffer, entries: BundleEntry[]) => {
         // More items than fields never get here: BundleSink's `maxItems`.
         if (entries.length < fields.length || entries.some((e) => isTextOffer(e) !== asksText)) {
           throw new ReceiveError("mismatch", "the reply doesn't hold what each field asks for");
         }
         const size = entries.reduce((sum, entry) => sum + entry.size, 0);
+        if (size > maxSize) {
+          tooBig = true;
+          throw new ReceiveError("mismatch", "the files are over maxSize");
+        }
         const files = entries.map((entry) => ({ name: entry.name, size: entry.size }));
         if (folder === undefined) {
           const held = memorySink();
@@ -566,8 +605,12 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         }
         const made: Awaited<ReturnType<typeof createFileSink>>[] = [];
         for (const { name } of entries) {
+          if (ended) {
+            // Each mark takes a moment, and the files made so far are removed anyway.
+            throw new ReceiveError("connection", "the run ended");
+          }
           try {
-            const file = await createFileSink(folder, asksText ? TEXT_NAME : name);
+            const file = await createFileSink(folder, asksText ? TEXT_NAME : name, options.mark);
             discards.push(file.discard);
             made.push(file);
           } catch (cause) {
@@ -583,7 +626,17 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           // Progress, which starts with this, would tell a secret's length.
           header = offer.size - size;
         }
-        onEvent({ type: "offer", files, size, from: offer.from });
+        // The run can end while a mark is being set, and the files are then removed.
+        if (!ended) {
+          const unmarked = made.some((file) => file.unmarked);
+          onEvent({
+            type: "offer",
+            files,
+            size,
+            from: offer.from,
+            ...(unmarked && { unmarked }),
+          });
+        }
         return made.map((file) => file.sink);
       };
       const claim = (offer: FileOffer) => {
@@ -629,6 +682,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             // The attempt ended, so receiveFile sends nothing, and `claim` must not run.
             return undefined;
           }
+          if (offer.size > maxOffer) {
+            // Before the question: nobody is asked about a file that is declined anyway.
+            tooBig = true;
+            return undefined;
+          }
           if (options.ask) {
             // After a drop the pinned sender can offer another file. The part of the old one is gone,
             // so until the answer the run waits as before its first accept (0133 point 4).
@@ -650,7 +708,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
               return undefined;
             }
           }
-          return group && offer.size > maxGroupBundleBytes(fields) ? undefined : claim(offer);
+          return claim(offer);
         },
         ...(resumable && { resumable }),
         onResume: () => {
@@ -683,7 +741,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             end({ type: "declined" }, linger());
           } else if (result.type === "declined") {
             // After the accept, only a sender that stalled is declined (0125).
-            end({ type: "failed", reason: a.receiving ? "too-slow" : "too-big" }, linger());
+            end({ type: "failed", reason: tooBig ? "too-big" : "too-slow" }, linger());
           } else {
             error("check");
           }
@@ -693,6 +751,9 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           if (declined) {
             // The sender left before DECLINE was out. The no still ends the run.
             end({ type: "declined" });
+          } else if (tooBig) {
+            // Also when the connection was lost before DECLINE was out.
+            end({ type: "failed", reason: "too-big" });
           } else if (reason === "save") {
             error(saveProblem);
           } else if (reason === "connection") {

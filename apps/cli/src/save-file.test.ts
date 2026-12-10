@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { lstat, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { promisify } from "node:util";
 import { MAX_NAME_BYTES } from "@fidant/transfer/file-name";
 import { createFileSink } from "./save-file.ts";
 
@@ -84,4 +86,42 @@ test("no free name after (99) is an error", async () => {
     await writeFile(join(dir, `a (${n}).txt`), "");
   }
   await assert.rejects(createFileSink(dir, "a.txt"), /no free file name/);
+});
+
+test("a mark that can't be set is said, and the file is still written", async () => {
+  const dir = await folder();
+  const { sink, path, unmarked } = await createFileSink(dir, "a.txt", async () => {
+    throw new Error("no marks here");
+  });
+  assert.equal(unmarked, true);
+  await sink.write(new TextEncoder().encode("hello"));
+  await sink.close();
+  assert.equal(await readFile(path, "utf8"), "hello");
+});
+
+test("macOS's quarantine mark is set before the first byte and stays after close", {
+  skip: process.platform !== "darwin",
+}, async (t) => {
+  const dir = await folder();
+  const probe = await stat(dir);
+  if (!(await stat(`/.vol/${probe.dev}/${probe.ino}`).catch(() => undefined))) {
+    t.skip("this file system has no /.vol");
+    return;
+  }
+  const before = Math.floor(Date.now() / 1000);
+  const { sink, path, unmarked } = await createFileSink(dir, "my report (final).txt");
+  const mark = async () =>
+    (
+      await promisify(execFile)("/usr/bin/xattr", ["-p", "com.apple.quarantine", path])
+    ).stdout.trim();
+  assert.equal(unmarked, false);
+  assert.equal((await stat(path)).size, 0);
+  const set = await mark();
+  const time = Number.parseInt(/^0081;([0-9a-f]+);Fidant;$/.exec(set)?.[1] ?? "", 16);
+  assert.ok(time >= before && time <= Date.now() / 1000, set);
+  await sink.write(new TextEncoder().encode("hello"));
+  await sink.close();
+  assert.equal(await mark(), set);
+  assert.equal(await readFile(path, "utf8"), "hello");
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
 });

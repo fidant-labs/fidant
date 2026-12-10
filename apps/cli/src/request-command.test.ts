@@ -18,7 +18,7 @@ const URL_LINE = "https://fidant.test/s/abc#key";
 const FINGERPRINT = "F".repeat(22);
 
 /** What a run asks for and where it goes: files or a secret it saves, or a secret it shows. */
-type Answer = Pick<RequestOptions, "secret" | "fields" | "folder">;
+type Answer = Pick<RequestOptions, "secret" | "fields" | "folder" | "maxSize">;
 const FILE: Answer = { folder: "/tmp/in" };
 const SAVE_SECRET: Answer = { secret: true, folder: "/tmp/in" };
 const SHOW_SECRET: Answer = { secret: true, folder: undefined };
@@ -174,6 +174,52 @@ test("prints the link, then the saved path only once the checksum matched", asyn
   assert.equal(err.match(/Received /g)?.length, 10, "a line per 10 % step");
   assert.match(err, /Checksum matched\.\nSaved \/tmp\/in\/a_b\.txt\n$/);
   assert.ok(!err.includes("\x1b") && !err.includes(BIDI), "no escape or bidi control");
+});
+
+test("a file that macOS's quarantine mark couldn't be set on is said once", async () => {
+  const offer: ReceiverEvent = {
+    type: "offer",
+    files: [{ name: "a.txt", size: 10 }],
+    size: 10,
+    from: "",
+  };
+  const line =
+    "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.\n";
+  for (const unmarked of [false, true]) {
+    const h = harness();
+    await h.ready();
+    h.emit({ ...offer, ...(unmarked && { unmarked }) });
+    h.emit({ type: "progress", bytes: 10 });
+    h.finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
+    assert.equal(await h.code, EXIT.delivered);
+    assert.equal(h.err().split(line).length, unmarked ? 2 : 1);
+  }
+  const several = harness(60_000, true, undefined, undefined, CONTRACT_AND_ID);
+  await several.ready();
+  several.emit({
+    ...offer,
+    files: [
+      { name: "a.txt", size: 4 },
+      { name: "b.txt", size: 6 },
+    ],
+    unmarked: true,
+  });
+  assert.ok(
+    several
+      .err()
+      .endsWith(
+        "\nmacOS's quarantine mark couldn't be set on every file, so macOS won't check them all when you first open them.\n",
+      ),
+  );
+  several.events.emit("SIGINT", "SIGINT");
+  await several.code;
+  const group = await groupHarness();
+  group.run(0).emit({ type: "paired" });
+  group.run(0).emit({ type: "sender-key", fingerprint: "F".repeat(22) });
+  group.run(0).emit({ ...offer, unmarked: true });
+  assert.ok(group.err().endsWith(`\nSubmission 1: ${line}`));
+  group.events.emit("SIGINT", "SIGINT");
+  await group.code;
 });
 
 test("--wait stops the receiver and exits 124 when no file started arriving", async (t) => {
@@ -753,7 +799,7 @@ for (const [end, exit, words] of [
   [{ type: "failed", reason: "invalid" }, EXIT.failed, /isn't valid/],
   [{ type: "failed", reason: "outdated" }, EXIT.failed, /older than the sender's; upgrade it\./],
   [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /reload or upgrade/],
-  [{ type: "failed", reason: "too-big" }, EXIT.failed, /more than 32 MiB/],
+  [{ type: "failed", reason: "too-big" }, EXIT.failed, /more than --max-size,/],
   [{ type: "failed", reason: "too-slow" }, EXIT.failed, /took too long/],
   [
     { type: "declined" },
@@ -787,6 +833,16 @@ for (const [end, exit, words] of [
     }
   });
 }
+
+test("--max-size reaches the receiver, and a larger file exits 21 with no second stdout line", async () => {
+  const h = harness(60_000, true, undefined, undefined, { ...FILE, maxSize: 500 });
+  await h.ready();
+  assert.equal(h.options()?.maxSize, 500);
+  h.finish({ type: "failed", reason: "too-big" });
+  assert.equal(await h.code, EXIT.failed);
+  assert.equal(h.err(), "The sender offered more than --max-size, so the CLI declined it.\n");
+  assert.deepEqual(h.out, [URL_LINE]);
+});
 
 /** runRequest with --group on the real collector, with receivers that the test drives. */
 async function groupHarness(waitMs = 60_000, answer = FILE) {

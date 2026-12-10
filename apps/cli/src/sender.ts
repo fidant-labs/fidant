@@ -90,7 +90,7 @@ import { BUNDLE_NAME, bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transf
 import { type Field, MAX_FIELDS, sameFields } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
-import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
+import { type FileSource, type SendPayload, watchReads } from "@fidant/transfer/send-file";
 import {
   type Capability,
   createSenderController,
@@ -400,23 +400,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           lose();
         }
       });
-      const source: FileSource = {
-        name: item.name,
-        type: item.type,
-        size: item.size,
-        slice: (start, end) => ({
-          arrayBuffer: () =>
-            item
-              .slice(start, end)
-              .arrayBuffer()
-              .catch((error: unknown) => {
-                lose();
-                throw error;
-              }),
-        }),
-      };
       payload = {
-        file: source,
+        file: watchReads(item, lose),
         sha256,
         from,
         ...(loneSecret && { minChunkBytes: MAX_TEXT_BYTES }),
