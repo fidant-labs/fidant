@@ -315,7 +315,7 @@ function Choice<T extends string>({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  // Set by a key on the button, so a keyboard open enters the menu and a pointer open doesn't.
+  // Set by each click on the button, so a keyboard open enters the menu and a pointer open doesn't.
   const entering = useRef(false);
   const items = () => [
     ...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]") ?? []),
@@ -332,17 +332,18 @@ function Choice<T extends string>({
         aria-expanded={open}
         popovertarget={`${id}-menu`}
         class={`${buttonVariants({ variant: "ghost" })} text-muted-foreground`}
+        onClick={(event) => {
+          // 0 for a key's click and for click(). Not set on keydown: Space clicks on keyup, and a toggle event can run in between.
+          entering.current = event.detail === 0;
+        }}
         onKeyDown={(event) => {
           // The popover's own state: `open` waits for the toggle event and a render.
           const shown = menu.current?.matches(":popover-open") ?? false;
-          if (event.key === "Enter" || event.key === " ") {
-            entering.current = true;
-          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             if (shown) {
               enter();
             } else {
-              entering.current = true;
               trigger.current?.click();
             }
           } else if (event.key === "Tab" && shown) {
@@ -367,8 +368,6 @@ function Choice<T extends string>({
           setOpen(opening);
           const box = menu.current;
           const button = trigger.current;
-          const keyboard = entering.current;
-          entering.current = false;
           if (!opening || !box || !button) {
             return;
           }
@@ -379,7 +378,7 @@ function Choice<T extends string>({
             box.style.top = `${at.top - box.offsetHeight - 8}px`;
           }
           // A keyboard open enters the menu; a pointer open leaves focus on the button, without a ring, unless it is already in the menu.
-          if (keyboard) {
+          if (entering.current) {
             enter();
           } else if (!box.contains(document.activeElement)) {
             button.focus({ focusVisible: false });

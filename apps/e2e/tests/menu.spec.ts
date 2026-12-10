@@ -516,17 +516,31 @@ test("the footer menus work from the keyboard, and a pointer open leaves the foc
   await expect(html).not.toHaveAttribute("data-theme");
 });
 
-test("ArrowDown before a pointer open's toggle event still enters the menu", async ({ page }) => {
+test("the footer menus enter from the keyboard around a late toggle event", async ({ page }) => {
   await page.goto("/privacy");
   const button = footer(page).getByRole("button", { name: "Theme" });
-  // One task, so the popover's toggle event runs after the key.
+  const checked = page.getByRole("menuitemradio", { name: "System" });
+  // One task, so a pointer open's toggle event runs after the key.
   await button.evaluate((node: HTMLElement) => {
-    node.click();
+    node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     node.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
   // Set by the toggle event, so the focus is checked after it ran.
   await expect(button).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("menuitemradio", { name: "System" })).toBeFocused();
+  await expect(checked).toBeFocused();
+  // The menu closes as Space goes down, so its toggle event runs before Space comes up and clicks.
+  await button.focus();
+  await button.evaluate((node) =>
+    document.addEventListener(
+      "keydown",
+      () => (node.nextElementSibling as HTMLElement).hidePopover(),
+      { once: true, capture: true },
+    ),
+  );
+  await page.keyboard.down("Space");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.up("Space");
+  await expect(checked).toBeFocused();
 });
 
 test("Tab wraps inside the traces drawer, and moves on out of the panel beside the page", async ({
