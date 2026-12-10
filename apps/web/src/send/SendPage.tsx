@@ -70,12 +70,11 @@ import {
   lastStep,
   lede,
   Page,
-  secretBox,
   stepLabel,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
-import { AddedFiles, NameField } from "./what-to-send.tsx";
+import { AddedFiles, NameField, SecretField } from "./what-to-send.tsx";
 
 type Hash =
   | { status: "none" }
@@ -1168,42 +1167,18 @@ export function SendPage({
           <AddedFiles files={files} locked={hasRecipients} onRemove={removeFile} />
         )}
         {secretOpen && (
-          <div class={`my-8 ${field}`}>
-            <Label htmlFor="text">{t.secret.label}</Label>
-            <textarea
-              id="text"
-              {...secretBox}
-              defaultValue={preview?.text}
-              disabled={hasRecipients}
-              onInput={(event) => {
-                const value = event.currentTarget.value;
-                setTextLength(value.length);
-                secretTextRef.current = value;
-                setItems(filesRef.current);
-              }}
-              aria-invalid={tooLong ? "true" : "false"}
-              aria-describedby={tooLong ? "text-error text-hint" : "text-hint"}
-            />
-            <p id="text-hint" class={`m-0 ${hint}`}>
-              {t.secret.hint(MAX_TEXT_LENGTH)}
-            </p>
-            {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-            <p id="text-error" class={tooLong ? fieldError : "-mt-2 mb-0"}>
-              {tooLong && `${t.secret.count(textLength, MAX_TEXT_LENGTH)} `}
-              <span role="status">{tooLong && t.secret.tooLong}</span>
-            </p>
-            {!hasRecipients && (
-              <Button
-                type="button"
-                variant="link"
-                className="self-start px-0"
-                aria-label={t.send.removeSecret}
-                onClick={removeSecret}
-              >
-                {t.send.remove}
-              </Button>
-            )}
-          </div>
+          <SecretField
+            defaultValue={preview?.text}
+            length={textLength}
+            tooLong={tooLong}
+            locked={hasRecipients}
+            onInput={(value) => {
+              setTextLength(value.length);
+              secretTextRef.current = value;
+              setItems(filesRef.current);
+            }}
+            onRemove={removeSecret}
+          />
         )}
         {handedQuestion}
         {/* Below the added items, side by side, or stacked on a narrow screen. Off while the list

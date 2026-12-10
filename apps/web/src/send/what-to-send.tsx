@@ -3,13 +3,14 @@
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import type { FileSource } from "@fidant/transfer/send-file";
+import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FileRow } from "../components/FileRow.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
-import { field, fieldError, hint } from "../ui.tsx";
+import { field, fieldError, hint, secretBox } from "../ui.tsx";
 
 /** The sender's name. It locks with the item once a link exists, so it belongs to this step. */
 export function NameField({
@@ -95,5 +96,59 @@ export function AddedFiles({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The box for a secret, with Remove until the first link. */
+export function SecretField({
+  defaultValue,
+  length,
+  tooLong,
+  locked,
+  onInput,
+  onRemove,
+}: {
+  /** The text as the box mounts: it is not a controlled field. */
+  defaultValue: string | undefined;
+  /** How long the typed text is. */
+  length: number;
+  tooLong: boolean;
+  locked: boolean;
+  onInput(value: string): void;
+  onRemove(): void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div class={`my-8 ${field}`}>
+      <Label htmlFor="text">{t.secret.label}</Label>
+      <textarea
+        id="text"
+        {...secretBox}
+        defaultValue={defaultValue}
+        disabled={locked}
+        onInput={(event) => onInput(event.currentTarget.value)}
+        aria-invalid={tooLong ? "true" : "false"}
+        aria-describedby={tooLong ? "text-error text-hint" : "text-hint"}
+      />
+      <p id="text-hint" class={`m-0 ${hint}`}>
+        {t.secret.hint(MAX_TEXT_LENGTH)}
+      </p>
+      {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
+      <p id="text-error" class={tooLong ? fieldError : "-mt-2 mb-0"}>
+        {tooLong && `${t.secret.count(length, MAX_TEXT_LENGTH)} `}
+        <span role="status">{tooLong && t.secret.tooLong}</span>
+      </p>
+      {!locked && (
+        <Button
+          type="button"
+          variant="link"
+          className="self-start px-0"
+          aria-label={t.send.removeSecret}
+          onClick={onRemove}
+        >
+          {t.send.remove}
+        </Button>
+      )}
+    </div>
   );
 }
