@@ -9,7 +9,7 @@ import { useState } from "preact/hooks";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
-import { field, secretBox } from "../ui.tsx";
+import { field, fieldError, hint, secretBox } from "../ui.tsx";
 import { type Filled, fieldProblem, fill } from "./form-fill.ts";
 
 export function FormFill({
@@ -44,7 +44,7 @@ export function FormFill({
       {fields.map((f, i) => {
         const key = id(`field-${i}`);
         if (f.kind === "choice") {
-          const hint = `${key}-hint`;
+          const hintId = `${key}-hint`;
           return (
             // A choice can't be too long or a bad file, so it has no problem to show. Its picks go
             // one per line in the field's order, which is the order of its inputs.
@@ -52,7 +52,7 @@ export function FormFill({
               key={i}
               class="m-0 min-w-0 border-0 p-0"
               disabled={disabled}
-              aria-describedby={f.multi ? hint : undefined}
+              aria-describedby={f.multi ? hintId : undefined}
               onChange={(event) =>
                 change(
                   i,
@@ -64,7 +64,7 @@ export function FormFill({
             >
               <legend class="mb-1 p-0 text-sm font-medium">{f.label}</legend>
               {f.multi && (
-                <p id={hint} class="m-0 text-[0.9rem] text-muted-foreground">
+                <p id={hintId} class={`m-0 ${hint}`}>
                   {t.submit.pickSeveral}
                 </p>
               )}
@@ -85,7 +85,7 @@ export function FormFill({
         }
         const value = values[i];
         const problem = fieldProblem(value);
-        const hint = f.kind === "text" ? `${key}-hint` : "";
+        const hintId = f.kind === "text" ? `${key}-hint` : "";
         return (
           // The form can't change while the page shows it, so the index is a stable key.
           <div key={i} class={field}>
@@ -98,7 +98,7 @@ export function FormFill({
                 required
                 onInput={(event) => change(i, event.currentTarget.value)}
                 aria-invalid={problem ? "true" : "false"}
-                aria-describedby={problem ? `${key}-error ${hint}` : hint}
+                aria-describedby={problem ? `${key}-error ${hintId}` : hintId}
               />
             ) : (
               <Input
@@ -111,14 +111,14 @@ export function FormFill({
                 aria-describedby={problem ? `${key}-error` : undefined}
               />
             )}
-            {hint && (
-              <p id={hint} class="m-0 text-[0.9rem] text-muted-foreground">
+            {hintId && (
+              <p id={hintId} class={`m-0 ${hint}`}>
                 {t.secret.hint(MAX_TEXT_LENGTH)}
               </p>
             )}
             {/* Always rendered so the problem is announced; a text's count stays outside the
                 status so each key isn't read out. */}
-            <p id={`${key}-error`} class={problem ? "m-0 text-destructive" : "sr-only"}>
+            <p id={`${key}-error`} class={problem ? fieldError : "sr-only"}>
               {problem === "textTooLong" &&
                 typeof value === "string" &&
                 `${t.secret.count(value.length, MAX_TEXT_LENGTH)} `}
@@ -132,7 +132,7 @@ export function FormFill({
         );
       })}
       {tooBig && (
-        <p class="m-0 text-destructive" role="alert">
+        <p class={fieldError} role="alert">
           {tooBig === "tooBig" ? t.submit.tooBig : t.send.fileError.groupTooBig}
         </p>
       )}

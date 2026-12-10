@@ -46,7 +46,9 @@ import { formatBytes } from "../lib/format.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import {
   field,
+  fieldError,
   glideTo,
+  hint,
   lastStep,
   lede,
   Page,
@@ -59,7 +61,6 @@ import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx"
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { checkId, RequestLink } from "./RequestLink.tsx";
 
-const caption = "text-[0.9rem] text-muted-foreground";
 const stepSection = "mt-12 scroll-mt-16 border-t border-border pt-8";
 const stepHeading = "m-0 text-[1.75rem] font-bold";
 
@@ -441,11 +442,11 @@ export function RequestPage({
             aria-describedby={`${fromError ? `${id}-from-error ` : ""}${id}-from-hint`}
           />
           {fromError && (
-            <p id={`${id}-from-error`} class="m-0 text-destructive">
+            <p id={`${id}-from-error`} class={fieldError}>
               {fromError === "unsafe" ? t.send.fromError.unsafe : a.form.fromTooLong}
             </p>
           )}
-          <p id={`${id}-from-hint`} class={`m-0 ${caption}`}>
+          <p id={`${id}-from-hint`} class={`m-0 ${hint}`}>
             {a.form.fromHint}
           </p>
         </div>
@@ -453,7 +454,7 @@ export function RequestPage({
           {a.form.heading}
         </h2>
         {template && !form && (
-          <p class={`mt-0 mb-2 ${template === "invalid" ? "text-destructive" : caption}`}>
+          <p class={`mt-0 mb-2 ${template === "invalid" ? "text-destructive" : hint}`}>
             {template === "invalid" ? a.form.badTemplate : a.form.fromTemplate}
           </p>
         )}
@@ -505,11 +506,11 @@ export function RequestPage({
           </output>
         )}
         {/* Always there, so a screen reader announces why Continue is off. */}
-        <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+        <p id={`${id}-why`} class={`mt-2 empty:sr-only ${hint}`} role="status">
           {!form && draft.why && a.form[draft.why]}
         </p>
         {/* Not Link, which shows the not-found page for a file. A new tab keeps the form. */}
-        <p class={`mt-4 mb-0 ${caption}`}>
+        <p class={`mt-4 mb-0 ${hint}`}>
           {a.form.templateFormat}{" "}
           <a
             href="/request-template.txt"
@@ -549,7 +550,7 @@ export function RequestPage({
                 ))}
               </div>
             </fieldset>
-            {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
+            {pick && <p class={`mt-2 mb-0 ${hint}`}>{a.form.groupNote}</p>}
             {pick && (
               <div class={`mt-6 ${field}`}>
                 <Label id={`${id}-max-label`} htmlFor={`${id}-max`}>
@@ -577,11 +578,11 @@ export function RequestPage({
                   <span id={`${id}-max-unit`}>{a.form.maxUnit}</span>
                 </div>
                 {maxError && (
-                  <p id={`${id}-max-error`} class="m-0 text-destructive">
+                  <p id={`${id}-max-error`} class={fieldError}>
                     {a.form.maxError(MAX_SUBMISSIONS)}
                   </p>
                 )}
-                <p id={`${id}-max-hint`} class={`m-0 ${caption}`}>
+                <p id={`${id}-max-hint`} class={`m-0 ${hint}`}>
                   {a.form.maxHint}
                 </p>
               </div>
@@ -615,7 +616,7 @@ export function RequestPage({
               </fieldset>
             )}
             {!pick && verify === "check" && (
-              <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${caption}`}>
+              <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${hint}`}>
                 {a.form.numberHint}
               </p>
             )}
@@ -640,11 +641,11 @@ export function RequestPage({
                 aria-describedby={`${nameError ? `${id}-name-error ` : ""}${id}-name-hint`}
               />
               {nameError && (
-                <p id={`${id}-name-error`} class="m-0 text-destructive">
+                <p id={`${id}-name-error`} class={fieldError}>
                   {t.send.nameError[nameError]}
                 </p>
               )}
-              <p id={`${id}-name-hint`} class={`m-0 ${caption}`}>
+              <p id={`${id}-name-hint`} class={`m-0 ${hint}`}>
                 {a.form.nameHint}
               </p>
             </div>
@@ -657,7 +658,7 @@ export function RequestPage({
               {a.form.addLink}
             </Button>
             {/* Always there, so a screen reader announces why Add link turned off. */}
-            <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+            <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${hint}`} role="status">
               {addWhy === "linksFull"
                 ? a.form.linksFull(MAX_REQUEST_LINKS)
                 : addWhy === "tabFull"
@@ -713,7 +714,7 @@ export function RequestPage({
               {links.every((link) => link.group) ? a.group.again : a.askAgain}
             </Button>
           ) : (
-            <p class={`mt-3 mb-0 ${caption}`}>
+            <p class={`mt-3 mb-0 ${hint}`}>
               {open.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
             </p>
           )}

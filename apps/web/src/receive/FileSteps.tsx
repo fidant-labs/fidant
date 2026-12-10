@@ -11,10 +11,9 @@ import { Direct, type DirectState } from "../components/Direct.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../lib/format.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile } from "../lib/sink.ts";
-import { PathLine } from "../ui.tsx";
+import { hint, PathLine } from "../ui.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import {
-  caption,
   fileBox,
   fromLabel,
   type HeadingTag,
@@ -88,7 +87,7 @@ function FileStep({
             state={state}
             via={path === "relay" ? t.connection.relay.place : undefined}
           />
-          <p class={caption}>
+          <p class={hint}>
             {view.s === "offer" || view.s === "save"
               ? t.receive.offerCaption(offer.from)
               : view.s === "receiving"
@@ -180,7 +179,7 @@ function OfferBox({
           {children}
         </div>
       </div>
-      {!fields && <p class={`-mt-2 ${caption} ${untilDone}`}>{t.receive.onceNotice}</p>}
+      {!fields && <p class={`-mt-2 ${hint} ${untilDone}`}>{t.receive.onceNotice}</p>}
     </>
   );
 }
@@ -376,7 +375,7 @@ export function DoneStep({
               // RECEIPT already went out, so the link is spent: no Try again.
               onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
             />
-            <p class={caption}>{t.secret.notSaved}</p>
+            <p class={hint}>{t.secret.notSaved}</p>
           </>
         )
       ) : (

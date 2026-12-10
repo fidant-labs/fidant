@@ -64,11 +64,10 @@ import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
 import { SaveLink } from "../receive/ReceivedItem.tsx";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
-import { field, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
+import { field, hint, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 
-const caption = "text-[0.9rem] text-muted-foreground";
 /** The emerald of a match, at 4.5:1 or more on the page in both themes, as the receive page's done line. */
 const matchColor = "text-emerald-700 dark:text-emerald-400";
 
@@ -518,7 +517,7 @@ export function RequestLink({
                 aria-invalid={result === "no-match" ? "true" : "false"}
                 aria-describedby={`${id}-help ${id}-result`}
               />
-              <p id={`${id}-help`} class={`m-0 ${caption}`}>
+              <p id={`${id}-help`} class={`m-0 ${hint}`}>
                 {a.fingerprint.help}
               </p>
               {/* Always there, so a screen reader announces each result as it changes. */}

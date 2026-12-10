@@ -6,16 +6,8 @@ import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
-import { CheckNumber, field, formRows, lede } from "../ui.tsx";
-import {
-  caption,
-  fileBox,
-  fromLabel,
-  type HeadingTag,
-  headingClass,
-  stage,
-  type View,
-} from "./view.ts";
+import { CheckNumber, field, formRows, hint, lede } from "../ui.tsx";
+import { fileBox, fromLabel, type HeadingTag, headingClass, stage, type View } from "./view.ts";
 
 export function ConnectingStep({
   view,
@@ -136,7 +128,7 @@ export function VerifyStep({
       )}
       <p
         id="code-note"
-        class={isError ? "mt-3 text-destructive" : `mt-3 ${caption}`}
+        class={isError ? "mt-3 text-destructive" : `mt-3 ${hint}`}
         aria-live="polite"
       >
         {view.sending ? verify.sending : view.result && verify.results[view.result]}
@@ -174,12 +166,12 @@ export function CheckStep({
             </div>
           </>
         )}
-        <p class={`m-0 empty:sr-only ${caption}`} role="status">
+        <p class={`m-0 empty:sr-only ${hint}`} role="status">
           {view.said && check.waiting}
         </p>
       </div>
-      <p class={caption}>{check.why}</p>
-      <p class={caption}>{check.expires}</p>
+      <p class={hint}>{check.why}</p>
+      <p class={hint}>{check.expires}</p>
     </>
   );
 }
