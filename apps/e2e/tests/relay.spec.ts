@@ -299,6 +299,24 @@ async function asked(
   return { file, sender, recipient, allow, linkId, hosts };
 }
 
+/**
+ * Init script: withholds the page's server-reflexive candidates, so its only address is a private
+ * one, which the relay refuses. A recipient that can use only the relay then has no pair left.
+ */
+function onlyPrivateAddress() {
+  const Native = globalThis.RTCPeerConnection;
+  globalThis.RTCPeerConnection = class extends Native {
+    constructor(config?: RTCConfiguration) {
+      super(config);
+      this.addEventListener("icecandidate", (event) => {
+        if (event.candidate?.candidate.includes(" typ srflx")) {
+          event.stopImmediatePropagation();
+        }
+      });
+    }
+  };
+}
+
 test("a sender who is asked and allows the relay: no credentials before, the relay after", async ({
   actor,
   observed,
@@ -314,6 +332,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     observed,
     leaks,
     canary,
+    (page) => page.addInitScript(onlyPrivateAddress),
   );
 
   // The alerts: one beep now, two a minute later, three five minutes after the ask, with fixed text.
@@ -372,7 +391,14 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   );
   const refusal = sent.findIndex((message) => message.t === "refuse" && message.reason === "turn");
   expect(refusal).toBeGreaterThan(sent.findIndex((message) => "turnLinks" in message));
-  // The recipient's page joins again by itself: nothing is pressed there before Download.
+  // The recipient's page joins again by itself: nothing is pressed there before Download. Its ICE
+  // fails at once, since the relay refuses the sender's only address, and the page waits for the
+  // sender to add its relay, 3 s after the answer on its faked clock (FID-869). WebKit doesn't
+  // report that failure.
+  if (browserName === "chromium") {
+    await expect.poll(() => peerList(recipient, "peerStates")).toContain("failed");
+  }
+  await sender.clock.fastForward(3000);
   const download = takeButton(recipient);
   await expect(download).toBeVisible({ timeout: 30_000 });
   const downloading = recipient.waitForEvent("download", { timeout: 60_000 });
