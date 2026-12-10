@@ -319,6 +319,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   /** The bundle's bytes before the file: its header, known once the manifest is in. */
   let header: number | undefined;
   let saveProblem: "save" | "name" = "save";
+  /** An offer or its manifest was over the limit, which ends the run. */
+  let tooBig = false;
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -521,8 +523,6 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       });
       // A set pin is this sender's key (takesSender), so its number already matched.
       const matched = confirm && !pinned ? matches(checkNumber, confirm) : undefined;
-      /** The offer or its manifest is over the limit, which ends the run. */
-      let tooBig = false;
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
         new Promise<void>((resolve) => {

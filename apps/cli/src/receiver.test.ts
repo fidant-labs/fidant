@@ -292,10 +292,10 @@ test("a file whose mark fails is saved, and its offer says so", async () => {
   );
 });
 
-for (const how of ["stop", "a lost connection"] as const) {
+for (const how of ["stop", "a connection lost in a group"] as const) {
   test(`${how} while the mark is being set removes the file`, async () => {
     const marking = Promise.withResolvers<void>();
-    const h = await start(undefined, { mark: () => marking.promise });
+    const h = await start(undefined, { mark: () => marking.promise, group: how !== "stop" });
     const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
     await until(() => existsSync(join(dir, "report.txt")), "the file");
     let over = false;
@@ -320,6 +320,20 @@ for (const how of ["stop", "a lost connection"] as const) {
     }
   });
 }
+
+test("a connection lost while the mark is being set continues the file once it is", async () => {
+  const marking = Promise.withResolvers<void>();
+  const h = await start(undefined, { mark: () => marking.promise });
+  const first = await pair(h);
+  const { channels } = send(first, [big()]);
+  await until(() => existsSync(bigPath()), "the file");
+  channels.sender.close();
+  marking.resolve();
+  await rejoins(h, 1);
+  sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(times(h, "offer"), 1);
+});
 
 test("a reply that holds a shared secret fails as a mismatch and makes no file", async () => {
   const h = await start();
@@ -1907,6 +1921,18 @@ for (const asks of [false, true]) {
     assert.deepEqual(await readdir(dir), []);
   });
 }
+
+test("a file that the manifest shows to be over maxSize only after a drop ends as too-big", async () => {
+  const h = await start(undefined, { maxSize: BIG.length - 1 });
+  const first = await pair(h);
+  (await sendPart(h, first, 0)).channels.sender.close();
+  await rejoins(h, 1);
+  const { channels } = sendRest(await pair(h, { target: first.target }));
+  const end = await h.receiver.done;
+  channels.sender.close();
+  assert.deepEqual(end, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await readdir(dir), []);
+});
 
 test("a file within maxSize continues after a drop", async () => {
   const h = await start(undefined, { maxSize: BIG.length });
