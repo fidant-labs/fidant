@@ -16,6 +16,7 @@ import {
 } from "@fidant/transfer/sender-state";
 import { REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
+import type { ChoiceField } from "./pick.ts";
 import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
 
 /**
@@ -43,7 +44,7 @@ export type SendOutcome =
   | "unfillable"
   | "too-slow";
 
-/** The files at `paths`, then a secret `text` (checked by secretProblem), and how to send them. */
+/** The files at `paths`, then a secret `text` (checked by secretProblem), or with `target` also `picks`, and how to send them. */
 export type SendOptions = SenderInput & {
   /** Like https://fidant.se. The links are built on it. */
   origin: string;
@@ -71,16 +72,19 @@ export type SendOptions = SenderInput & {
   log(line: string): void;
   /**
    * Bytes a recipient has taken so far, out of `size`. With a secret in the send, `size` gives
-   * the secret's length away: never show it.
+   * the secret's length away: never show it. Never called when the answer to a request holds a
+   * pick, or a text that was asked for: the size would narrow the pick down (0130 point 10).
    */
   onProgress?(name: string, sent: number, size: number): void;
   /** With `target`: each field's label and kind, once (sender.ts's onLabel). */
   onLabel?(label: string): void;
   /**
    * With `target`: asks for the text of one field (sender.ts's askText). `waitMs` stops until it
-   * settles, then starts over, and `onProgress` is never called: the size isn't known.
+   * settles, then starts over.
    */
   askText?(label: string, signal: AbortSignal): Promise<string>;
+  /** With `target` and no `picks`: asks for the answer to one choice field (sender.ts's askPick), as `askText` does. */
+  askPick?(field: ChoiceField, signal: AbortSignal): Promise<string>;
   /** With `target`: the connection's safety number, when the request's FORM asks for it (0120). */
   onCheckNumber?(number: string): void;
   /** Called once per recipient, as it ends, with the outcome the result will carry. */
@@ -88,7 +92,7 @@ export type SendOptions = SenderInput & {
   /**
    * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
    * yet to press Receive, starting over once the file is offered; a download under way is
-   * never cut off, nor a person asked for a text (`askText`).
+   * never cut off, nor a person asked for a text or a pick (`askText`, `askPick`).
    */
   waitMs?: number;
   signal?: AbortSignal;
@@ -157,10 +161,12 @@ type Tracked = {
  * order and then in the order they were added.
  */
 export async function send(options: SendOptions): Promise<SendResult[]> {
+  const { askText, askPick } = options;
   const tracked: Tracked[] = (options.names.length > 0 ? options.names : [""]).map((name) => ({
     name,
     status: "",
-    sent: -1,
+    // Progress from 0 bytes comes before the form, so before it's known whether anything is asked for.
+    sent: askText || askPick ? 0 : -1,
   }));
   const byLink = new Map<string, Tracked>();
   let done = false;
@@ -177,7 +183,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   let removeLink: (linkId: string) => void = () => {};
 
   // Idle while nobody is on the link or the recipient has yet to press Receive, unless the run
-  // itself waits for a person to type a text.
+  // itself waits for a person to type a text or a pick.
   let asking = false;
   const idle = (t: Tracked) => !asking && (t.status === "waiting" || t.status === "offered");
   const setAsking = (on: boolean) => {
@@ -189,7 +195,21 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       }
     }
   };
-  const { askText } = options;
+  // Whether the answer holds a pick or a text that was asked for: then no progress, whose size
+  // would tell of it. formProblem sends no given picks to a form without a choice.
+  let sizeHidden = (options.picks?.length ?? 0) > 0;
+  /** `ask` with `waitMs` stopped until it settles. */
+  const paused =
+    <T>(ask: (about: T, signal: AbortSignal) => Promise<string>) =>
+    async (about: T, signal: AbortSignal) => {
+      sizeHidden = true;
+      setAsking(true);
+      try {
+        return await ask(about, signal);
+      } finally {
+        setAsking(false);
+      }
+    };
 
   const end = (t: Tracked, outcome: SendOutcome) => {
     if (t.outcome || done) {
@@ -222,6 +242,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   const input: SenderInput = {
     ...(options.paths && { paths: options.paths }),
     ...(options.text !== undefined && { text: options.text }),
+    ...(options.picks && { picks: options.picks }),
   };
   const sender = await createSender({
     ...options.sender,
@@ -242,16 +263,8 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         refusedAt = Date.now();
       },
       ...(options.onLabel && { onLabel: options.onLabel }),
-      ...(askText && {
-        async askText(label: string, signal: AbortSignal) {
-          setAsking(true);
-          try {
-            return await askText(label, signal);
-          } finally {
-            setAsking(false);
-          }
-        },
-      }),
+      ...(askText && { askText: paused(askText) }),
+      ...(askPick && { askPick: paused(askPick) }),
       ...(options.onCheckNumber && {
         onCheckNumber: (_linkId: string, number: string) => options.onCheckNumber?.(number),
       }),
@@ -289,7 +302,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         // offset the recipient kept, which can be behind what this run already reported. It counts
         // the bundle's header too (0111), so it stops at the size Sender.file gives.
         const sent = Math.min(recipient.bytesSent, sender.file.size);
-        if (sent > t.sent && !askText) {
+        if (sent > t.sent && !sizeHidden) {
           t.sent = sent;
           options.onProgress?.(t.name, t.sent, sender.file.size);
         }

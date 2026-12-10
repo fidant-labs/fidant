@@ -27,7 +27,7 @@
 //   accepts the offer at once, or once `confirm` and `ask` said yes, and claims the file under the
 //   manifest's item name once the manifest arrives. The file is removed on every end but a
 //   checked one (receiveFile aborts the sink).
-// - With `maxSize` (0133) an offer that is clearly over it is declined, and a file that only the
+// - With `maxSize` (0136) an offer that is clearly over it is declined, and a file that only the
 //   manifest shows to be over it fails before any file is made. Both end as `too-big`.
 // - With `group` (0128) the run takes one submission of a group link, and whoever collects from the
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
@@ -110,7 +110,7 @@ export type ReceiverEnd =
   | { type: "saved"; path: string }
   /**
    * receiveFile failed on the sender's data, a reply that isn't a file, or a version, or the file
-   * was over `maxSize` or a group's offer over its cap (`too-big`, 0133), or a group's sender took
+   * was over `maxSize` or a group's offer over its cap (`too-big`, 0136), or a group's sender took
    * too long (`too-slow`, 0125): exit 21, or with `group` only a failed submission.
    */
   | {
@@ -141,7 +141,7 @@ export type ReceiverEvent =
   | { type: "relay-wait" }
   /**
    * The manifest named the file and its sink is claimed; the file starts arriving. Name, size and
-   * from are the sender's. `unmarked`: macOS's quarantine mark couldn't be set on the file (0133).
+   * from are the sender's. `unmarked`: macOS's quarantine mark couldn't be set on the file (0136).
    */
   | { type: "offer"; name: string; size: number; from: string; unmarked?: true }
   /** The file's bytes so far, the bundle's header left out. */
@@ -199,7 +199,7 @@ export type ReceiverOptions = {
   signalingUrl: string;
   /** Take one submission of a group link (0128): one pairing, one file up to the group's cap. */
   group?: boolean;
-  /** The most bytes the file may have (0133). Never set with `group`, as `confirm` never is: main.ts refuses it. */
+  /** The most bytes the file may have (0136). Never set with `group`, as `confirm` never is: main.ts refuses it. */
   maxSize?: number;
   onEvent(event: ReceiverEvent): void;
   /**

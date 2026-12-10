@@ -54,7 +54,7 @@ export async function runRequest(options: {
   prompt?: { keys: CheckPromptOptions["stdin"]; check: boolean; file: boolean };
   /** Collect files from many senders (0128). */
   group?: boolean;
-  /** --max-size: the most bytes the file may have (0133). Never set with `group`, as main.ts refuses it. */
+  /** --max-size: the most bytes the file may have (0136). Never set with `group`, as main.ts refuses it. */
   maxSize?: number;
   /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
   upgrade?: string;
@@ -81,7 +81,7 @@ export async function runRequest(options: {
     signalingUrl: options.signalingUrl,
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   };
-  /** What a `too-big` file was over: a group's cap, or --max-size, which a group never has (0133 point 6). */
+  /** What a `too-big` file was over: a group's cap, or --max-size, which a group never has (0136 point 6). */
   const cap = options.group ? "32 MiB" : "--max-size";
 
   let waited = false;

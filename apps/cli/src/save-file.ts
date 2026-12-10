@@ -4,7 +4,7 @@
 // a plain file name in the chosen folder. createFileSink claims that name with
 // O_CREAT | O_EXCL, so it never replaces a file and never follows a symlink,
 // and tries "name (1).ext" up to "name (99).ext" when the name is taken.
-// On macOS it then sets the quarantine mark, as a browser does on a download (0133).
+// On macOS it then sets the quarantine mark, as a browser does on a download (0136).
 
 import { execFile } from "node:child_process";
 import { type FileHandle, open, unlink } from "node:fs/promises";
