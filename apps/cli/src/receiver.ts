@@ -132,7 +132,10 @@ export type ReceiverEvent =
   | { type: "waiting" }
   /** A sender's key arrived and works: a group's next `join` can park. Said again after a turn restart. */
   | { type: "paired" }
-  /** The accepted sender's key, said once at the accept; `fingerprint` is keyFingerprint's 22 characters. */
+  /**
+   * The accepted sender's key, said at the accept, and again when `ask` takes another offer after a
+   * drop, which stops --wait again. `fingerprint` is keyFingerprint's 22 characters.
+   */
   | { type: "sender-key"; fingerprint: string }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
@@ -542,8 +545,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         // The accept: this attempt's sender is pinned (0107), if a match didn't already.
         pinned = a.senderKey;
         header = undefined;
-        // Said once, for the sender whose file is saved, and for no one before. Another offer of
-        // the pinned sender after a drop comes here again.
+        // Said for the sender whose file is saved, and for no one before. Another offer of the
+        // pinned sender after a drop comes here again, and says it again only if `ask` took it.
         if (a.fingerprint && !accepted) {
           onEvent({ type: "sender-key", fingerprint: a.fingerprint });
         }
