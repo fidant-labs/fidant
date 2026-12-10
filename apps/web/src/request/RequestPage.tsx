@@ -41,18 +41,24 @@ import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
-import { field, glideTo, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
+import {
+  field,
+  glideTo,
+  lastStep,
+  lede,
+  Page,
+  Problem,
+  SwapLabel,
+  stepLabel,
+  useCopyNote,
+} from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { checkId, RequestLink } from "./RequestLink.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
-// ponytail: copies of the send page's step classes (SendPage.tsx); share them in ui.tsx if a third page needs them.
-const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
 const stepSection = "mt-12 scroll-mt-16 border-t border-border pt-8";
 const stepHeading = "m-0 text-[1.75rem] font-bold";
-/** The last step's height on the send page, so the two pages end alike. */
-const lastStep = "min-h-[calc(100dvh-4rem)]";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
