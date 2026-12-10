@@ -4,6 +4,7 @@ import { maskAddress } from "@fidant/protocol";
 import { bundleSource } from "@fidant/transfer/bundle";
 import type { Download, Page } from "@playwright/test";
 import {
+  appReady,
   canaryFile,
   chooseFile,
   expect,
@@ -194,6 +195,7 @@ export async function openSender(
   await setup?.(page);
   await page.goto("/send");
   if (from) {
+    await appReady(page);
     await page.getByLabel("Your name").fill(from);
   }
   await chooseFile(page, {
