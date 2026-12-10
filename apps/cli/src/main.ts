@@ -418,8 +418,9 @@ if (picks.length > 0 && requestLink === undefined) {
 }
 /**
  * Whether the CLI may ask a person for the picks of the request's form (0130 point 4). It runs
- * ps(1) last, so only when all else allows it, and is asked again right before the terminal is
- * read, since a shell can have moved the job to the background meanwhile.
+ * ps(1) last, so only when all else allows it, and is asked again right before the run starts, after
+ * the network has been waited for. A job moved to the background after that is stopped by the
+ * terminal when the question opens (0130, Consequences).
  */
 const mayAsk = () =>
   requestLink !== undefined &&
@@ -813,8 +814,8 @@ if (sending) {
   const { runSend } = await import("./send-command.ts");
   // + adds a recipient while the run goes on (0080), read only from a terminal on stdin with
   // the Name: line on a terminal on stderr, with --to names, and only in the terminal's
-  // foreground, where raw mode can't stop the job. Otherwise stdin is never touched. A typed
-  // secret's prompt has given the terminal back by now.
+  // foreground, where raw mode can't stop the job. Otherwise only the prompts for a request's form
+  // read stdin (`typed`, `pickOn`). A typed secret's prompt has given the terminal back by now.
   const keys =
     names.length > 0 &&
     process.stdin.isTTY === true &&
