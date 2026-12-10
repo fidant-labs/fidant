@@ -40,7 +40,7 @@ test.skip(!process.env.FIDANT_E2E_RELAYS_FILE, "coturn not found; brew install c
 test.beforeAll(({ playwright }) => relayUp(playwright));
 
 const loopbackRelay =
-  "Firefox pairs the local coturn's 127.0.0.1 relay candidates with no LAN candidate and ends ICE at once, before the sender falls back to the relay";
+  "Firefox pairs the local coturn's 127.0.0.1 relay candidates with no LAN candidate and ends ICE at once, and adding the sender's relay doesn't bring it back";
 
 const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 

@@ -212,11 +212,12 @@ export type PeerOptions = {
    * Recipient only: the connection went "disconnected", "failed" straight
    * from "connected", or "failed" while a recovery deadline runs, after the
    * channel opened, and the peer stays open. Any other "failed" with no
-   * deadline closes the peer instead. Send the same `join` again. Called once
-   * per such state change, never on a timer: each join is a pairing on the
-   * server. Return false when no join goes now or later: on a straight
-   * "failed" the peer then closes with "connection-failed". The return value
-   * counts only there.
+   * deadline closes the peer instead, except before the channel opens on a
+   * peer with TURN servers. Send the same `join` again. Called once per such
+   * state change, never on a timer: each join is a pairing on the server.
+   * Return false when no join goes now or later: on a straight "failed" the
+   * peer then closes with "connection-failed". The return value counts only
+   * there.
    */
   onStalled?(): boolean | undefined;
   /**

@@ -44,5 +44,7 @@ Option C.
 
 - After a grant, a recipient that lost its first candidate pair connects once the sender adds the relay, about 3 s after the answer.
 - A connection that can't work even with the relay shows its failure when the sender's 20 s run out, and not when the browser gives up.
+- Without the relay allowed, nothing changes: a page whose ICE fails within 3 s of the answer still closes before it stalls, so the sender isn't asked. FID-451 tracks that.
+- Firefox still doesn't connect in the end-to-end tests whose recipient can use only the local relay, so those stay skipped there.
 - `node-datachannel` can't restart ICE (0041), so a CLI whose ICE failed doesn't connect any more on that attempt. It ends at the timeout, or at the `restart-offer` it can't take (0106).
 - Checks: `packages/transfer/src/peer.test.ts`, and "a sender who is asked and allows the relay" in `apps/e2e/tests/relay.spec.ts`, which withholds the sender's public address so that ICE fails on every run.
