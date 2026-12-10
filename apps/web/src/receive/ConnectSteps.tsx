@@ -26,7 +26,7 @@ export function ConnectingStep({
       <Heading class={headingClass[Heading]}>
         {view.waiting ? t.receive.waiting.title : t.receive.connecting}
       </Heading>
-      <p class="mt-1 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
+      <p class={`mt-1 mb-0 ${hint} empty:sr-only`} role="status">
         {view.asking && t.receive.askingRelay}
       </p>
       <ul class="m-0 mt-3 flex list-none flex-col gap-2 p-0">

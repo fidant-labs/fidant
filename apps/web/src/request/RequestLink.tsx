@@ -437,7 +437,7 @@ export function RequestLink({
             </p>
           )}
           {done && (
-            <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
+            <p id={`${id}-ended`} class={`mt-3 mb-0 ${hint}`}>
               {group
                 ? fullBy === "count"
                   ? a.group.full(max)
@@ -449,7 +449,7 @@ export function RequestLink({
           )}
           {/* Always there on a group card, so a screen reader announces when it waits for room. */}
           {group && (
-            <p class="mt-3 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
+            <p class={`mt-3 mb-0 ${hint} empty:sr-only`} role="status">
               {noRoom && a.group.noRoom}
             </p>
           )}
