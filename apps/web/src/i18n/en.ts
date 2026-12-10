@@ -500,13 +500,13 @@ export const en = {
     } satisfies Record<string, Section>,
     how: {
       title: "How it works",
-      lede: "What happens to your file, step by step. In short: it is locked on your computer, and only someone with the link can unlock it.",
+      lede: "What happens to your file, step by step. In short: your browser locks it in a box, and the key to the box is in the link you share.",
       sections: {
         stays: {
           heading: "Your file stays on your computer",
           body: [
-            "You choose a file in your browser. It is not uploaded anywhere.",
-            "Your browser locks it before it leaves your computer.",
+            "When you post a parcel, you hand it in at the post office. Here you hand nothing in: the file you choose isn't uploaded anywhere.",
+            "Your browser locks it in a box before it leaves your computer.",
           ],
         },
         secret: {
@@ -519,7 +519,7 @@ export const en = {
         link: {
           heading: "You get a link with the key inside",
           body: [
-            "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
+            "The link is how you give someone the key to the box. Each person gets their own link, and each link works once. You send it yourself, for example by email or chat.",
             "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
             "Anyone with the link can open the file. Send each link only to the person it is for.",
           ],
@@ -527,7 +527,7 @@ export const en = {
         open: {
           heading: "They open the link while your page is open",
           body: [
-            "The file isn't stored along the way, so your page must stay open until they have it.",
+            "It is like handing the box over in person. There is no post office to hold it for you, so your page must stay open until they have the file.",
             "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
             "They see the file's size and choose whether to receive it. Only then do they see its name.",
           ],
@@ -535,18 +535,18 @@ export const en = {
         direct: {
           heading: "The file goes straight to them, locked",
           body: [
-            "When the networks allow it, the file goes straight from your computer to theirs. It stays locked the whole way.",
+            "When the networks allow it, you hand the box straight to them: the file goes from your computer to theirs, locked the whole way.",
             "Their browser unlocks it and checks that it is exactly the file you sent.",
-            "Like on a video call, each device can see the other's internet address.",
+            "Just as a parcel carries both addresses, each device can see the other's internet address.",
           ],
         },
         relay: {
           heading: "Sometimes it goes through our relay",
           body: [
-            "Some networks can't connect directly to each other. This is common on mobile data and office networks.",
-            "Then the sender can allow our relay. If the relay is available, the file goes through it instead, still locked.",
-            "The relay can't open the file and doesn't keep it.",
-            "It sees the internet address of each device and roughly how big the file is.",
+            "You can't always hand the box over yourself. Some networks can't connect directly to each other, which is common on mobile data and office networks.",
+            "Then the sender can allow our relay, which works like a courier without the key. If the relay is available, the file goes through it instead, still locked.",
+            "The relay can't open the box and doesn't keep it.",
+            "Like a courier, it sees both addresses, here the internet address of each device, and roughly how big the file is.",
           ],
         },
         never: {
@@ -559,8 +559,8 @@ export const en = {
         encryption: {
           heading: "It is locked twice",
           body: [
-            "Your browser locks the file with a key that comes from the link. Without the link, nobody can unlock it.",
-            "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
+            "Your browser locks the file in a box, with a key that comes from the link. Without the link, nobody can unlock it.",
+            "The connection between the two browsers is locked as well. So on its way, the file is in a locked box inside another locked box.",
           ],
         },
         protection: {
