@@ -162,6 +162,12 @@ export const lede = "mt-2 mb-6 text-[1.05rem] text-muted-foreground";
 
 export const field = "flex flex-col gap-2";
 
+/** Small muted text: a field's hint, or a note on the page. */
+export const hint = "text-[0.9rem] text-muted-foreground";
+
+/** What is wrong with a field, under it. */
+export const fieldError = "m-0 text-destructive";
+
 /** The "Step 1 of 2" line over a step's heading, on the send, request and submit pages. */
 export const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
 

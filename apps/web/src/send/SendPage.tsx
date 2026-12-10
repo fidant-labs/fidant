@@ -16,14 +16,9 @@
 // `email` message carries its address, its secret and the sender's typed
 // name (decision 0012). Recipient names never leave this tab.
 
-import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
+import { isAddress, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
 import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
-import {
-  fileProblem,
-  hasForbiddenCharacters,
-  MAX_FROM_LENGTH,
-  metaFits,
-} from "@fidant/transfer/frames";
+import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { type FileSource, hashFile, watchReads } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
@@ -39,13 +34,9 @@ import {
 import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
-import { Alert, AlertDescription } from "#components/ui/alert";
-import { Button, buttonVariants } from "#components/ui/button";
-import { Input } from "#components/ui/input";
-import { Label } from "#components/ui/label";
+import { Button } from "#components/ui/button";
 import { FileDrop } from "../components/FileDrop.tsx";
-import { FileRow } from "../components/FileRow.tsx";
-import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
+import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { BarShell } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
@@ -65,20 +56,26 @@ import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import {
-  field,
-  formRows,
+  fieldError,
   glideTo,
+  hint,
   Icon,
-  Link,
   LostServer,
   lastStep,
   lede,
   Page,
-  secretBox,
   stepLabel,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
+import {
+  ConnectionOptions,
+  type LinkKind,
+  type RecipientFields,
+  RecipientForm,
+} from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
+import { SendBarRow } from "./SendBar.tsx";
+import { AddedFiles, HandedQuestion, NameField, SecretField } from "./what-to-send.tsx";
 
 type Hash =
   | { status: "none" }
@@ -88,10 +85,6 @@ type Hash =
 
 /** What a send sends, ready, with its checksum on the way. */
 type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
-
-/** The kinds of link the sender can add, in the toggle's order. BankID joins as a third. */
-const LINK_KINDS = ["plain", "check"] as const;
-type LinkKind = (typeof LINK_KINDS)[number];
 
 /** What the page's status region says, kept as data so its text follows a language switch. */
 type Cue =
@@ -105,9 +98,6 @@ type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
-
-const fieldError = "m-0 text-destructive";
-const hint = "text-[0.9rem] text-muted-foreground";
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
@@ -197,17 +187,21 @@ export function SendPage({
   // Only in page memory; kept through a new send, which adds a marker line.
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
-  const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
   const [mail, setMail] = useState(false);
-  // Emailing a link is opt-in: until the sender ticks it, there is no email field.
-  const [useEmail, setUseEmail] = useState(false);
   const startKind: LinkKind = chat ? "check" : "plain";
   const forChat = post?.open ? post.channel : undefined;
   const [channelLinks, setChannelLinks] = useState<ReadonlySet<string>>(new Set());
-  const [linkKind, setLinkKind] = useState<LinkKind>(startKind);
+  const startFields: RecipientFields = {
+    linkKind: startKind,
+    useEmail: false,
+    nameError: "",
+    emailError: false,
+  };
+  const [fields, setFields] = useState(startFields);
+  const changeFields = (patch: Partial<RecipientFields>) =>
+    setFields((all) => ({ ...all, ...patch }));
   // Each open check's number, by link ID: on screen only, gone with its connection.
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
-  const [emailError, setEmailError] = useState(false);
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
   // "waiting" while the page waits for the file from the CLI, which may wait for the browser's
   // question about reaching this device (FID-671). Then that file, while the page asks whether to
@@ -421,14 +415,16 @@ export function SendPage({
     setChecks(preview.checks ?? {});
     setLostServer(preview.lostServer ?? false);
     setMail(preview.mail ?? false);
-    setUseEmail(preview.useEmail ?? false);
-    setLinkKind(preview.linkKind ?? (preview.useEmail ? "check" : startKind));
+    setFields({
+      linkKind: preview.linkKind ?? (preview.useEmail ? "check" : startKind),
+      useEmail: preview.useEmail ?? false,
+      nameError: preview.nameError ?? "",
+      emailError: preview.emailError ?? false,
+    });
     setFrom(preview.from ?? "");
     setFileError(preview.fileError ?? "");
     setFromCli(preview.handed);
-    setNameError(preview.nameError ?? "");
     setFromError(preview.fromError ?? "");
-    setEmailError(preview.emailError ?? false);
     setTextLength(preview.text?.length ?? 0);
     setSecretOpen(preview.text !== undefined);
     setContinued(preview.continued ?? state.recipients.length > 0);
@@ -775,21 +771,21 @@ export function SendPage({
         )
       : (input?.value.trim() ?? "");
     if (!name) {
-      setNameError("missing");
+      changeFields({ nameError: "missing" });
       input?.focus();
       return;
     }
     if (listed.some((r) => r.name === name)) {
-      setNameError("taken");
+      changeFields({ nameError: "taken" });
       input?.focus();
       return;
     }
-    setNameError("");
+    changeFields({ nameError: "" });
     const emailInput = form.elements.namedItem("email") as HTMLInputElement | null;
     const email = emailInput?.value.trim() ?? "";
     // The field exists only once the sender opted in to email, and then it needs a real address.
     if (emailInput && !isAddress(email)) {
-      setEmailError(true);
+      changeFields({ emailError: true });
       emailInput?.focus();
       return;
     }
@@ -798,7 +794,7 @@ export function SendPage({
     }
     const first = listed.length === 0;
     const linkId = controllerRef.current?.add(name, {
-      check: linkKind === "check",
+      check: fields.linkKind === "check",
       ...(email && { email: { to: email, from: fromRef.current, lang } }),
     });
     if (linkId && forChat) {
@@ -849,11 +845,8 @@ export function SendPage({
     }
     setChecks({});
     clearItems();
-    setNameError("");
+    setFields(startFields);
     setFromError("");
-    setEmailError(false);
-    setUseEmail(false);
-    setLinkKind(startKind);
     notifyMe.clear();
     setContinued(false);
     setCue(null);
@@ -1079,51 +1072,6 @@ export function SendPage({
 
   // The file the page asks about, if any.
   const asked = fromCli === "waiting" ? undefined : fromCli;
-  // Above the pickers, where a taken file is then listed. The status region is rendered empty before
-  // the question, so it is announced when it appears, and holds no control. Whoever handed the file
-  // over chose its name: it comes after the warning, in a block of its own that clips what it
-  // paints outside its lines.
-  const handedQuestion = (
-    <section
-      aria-labelledby={asked && "handed-title"}
-      class={asked && "my-8 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"}
-    >
-      <div role="status">
-        {asked && (
-          <>
-            <h2 id="handed-title" tabIndex={-1} class="m-0 text-[1.25rem] font-bold outline-none">
-              {t.send.handed.title}
-            </h2>
-            <p class="mt-2 mb-0">{t.send.handed.body}</p>
-            <div class="mt-4 flex items-center gap-3">
-              <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-              <div class="min-w-0 flex-1">
-                <div class="overflow-hidden font-semibold wrap-anywhere">{asked.name}</div>
-                <div class="text-muted-foreground">{formatBytes(asked.size, lang)}</div>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-      {asked && (
-        <div class="mt-4 flex flex-wrap gap-3">
-          <Button type="button" onClick={() => takeHanded(asked)}>
-            {t.send.handed.take}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              dropHandoff();
-              document.getElementById("file")?.focus();
-            }}
-          >
-            {t.send.handed.other}
-          </Button>
-        </div>
-      )}
-    </section>
-  );
 
   // The added files are listed above it, so it never shows one. It stays, off, while the list locks
   // the items or they are full, so nothing moves.
@@ -1144,37 +1092,6 @@ export function SendPage({
       </p>
     </FileDrop>
   );
-  // The name locks with the item once a link exists, so it belongs to this step.
-  const nameField = (
-    <div class={`mt-8 ${field}`}>
-      <Label htmlFor="from">
-        {t.send.fromLabel} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-      </Label>
-      <Input
-        id="from"
-        type="text"
-        autoComplete="name"
-        maxLength={MAX_FROM_LENGTH}
-        value={from}
-        onInput={(event) => {
-          setFrom(event.currentTarget.value);
-          setFromError("");
-        }}
-        disabled={hasRecipients}
-        aria-invalid={fromError ? "true" : "false"}
-        aria-describedby={fromError ? "from-error from-hint" : "from-hint"}
-      />
-      {fromError && (
-        <p id="from-error" class={fieldError}>
-          {t.send.fromError[fromError]}
-        </p>
-      )}
-      <p id="from-hint" class={`m-0 ${hint}`}>
-        {t.send.fromHint}
-        {mail && ` ${t.send.fromHintEmail}`}
-      </p>
-    </div>
-  );
 
   return (
     <Page
@@ -1191,76 +1108,41 @@ export function SendPage({
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
         <p class={lede}>{t.send.lede}</p>
 
-        {nameField}
+        <NameField
+          value={from}
+          error={fromError}
+          locked={hasRecipients}
+          mail={mail}
+          onInput={(value) => {
+            setFrom(value);
+            setFromError("");
+          }}
+        />
         {files.length > 0 && (
-          // The added files, in the order they go, each with Remove until the first link.
-          <ul id="files" class="my-8 flex list-none flex-col gap-3 p-0">
-            {files.map((added, index) => (
-              <li
-                // Keyed by place: the same file may be added twice.
-                key={index}
-                class="flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"
-              >
-                <FileRow file={added} />
-                {!hasRecipients && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    aria-label={t.send.removeFor(added.name)}
-                    // Focus moves to the next Remove button, so a held Enter would remove it too.
-                    onKeyDown={(event) => {
-                      if (event.repeat) {
-                        event.preventDefault();
-                      }
-                    }}
-                    onClick={() => removeFile(index)}
-                  >
-                    {t.send.remove}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <AddedFiles files={files} locked={hasRecipients} onRemove={removeFile} />
         )}
         {secretOpen && (
-          <div class={`my-8 ${field}`}>
-            <Label htmlFor="text">{t.secret.label}</Label>
-            <textarea
-              id="text"
-              {...secretBox}
-              defaultValue={preview?.text}
-              disabled={hasRecipients}
-              onInput={(event) => {
-                const value = event.currentTarget.value;
-                setTextLength(value.length);
-                secretTextRef.current = value;
-                setItems(filesRef.current);
-              }}
-              aria-invalid={tooLong ? "true" : "false"}
-              aria-describedby={tooLong ? "text-error text-hint" : "text-hint"}
-            />
-            <p id="text-hint" class={`m-0 ${hint}`}>
-              {t.secret.hint(MAX_TEXT_LENGTH)}
-            </p>
-            {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-            <p id="text-error" class={tooLong ? fieldError : "-mt-2 mb-0"}>
-              {tooLong && `${t.secret.count(textLength, MAX_TEXT_LENGTH)} `}
-              <span role="status">{tooLong && t.secret.tooLong}</span>
-            </p>
-            {!hasRecipients && (
-              <Button
-                type="button"
-                variant="link"
-                className="self-start px-0"
-                aria-label={t.send.removeSecret}
-                onClick={removeSecret}
-              >
-                {t.send.remove}
-              </Button>
-            )}
-          </div>
+          <SecretField
+            defaultValue={preview?.text}
+            length={textLength}
+            tooLong={tooLong}
+            locked={hasRecipients}
+            onInput={(value) => {
+              setTextLength(value.length);
+              secretTextRef.current = value;
+              setItems(filesRef.current);
+            }}
+            onRemove={removeSecret}
+          />
         )}
-        {handedQuestion}
+        <HandedQuestion
+          asked={asked}
+          onTake={takeHanded}
+          onOther={() => {
+            dropHandoff();
+            document.getElementById("file")?.focus();
+          }}
+        />
         {/* Below the added items, side by side, or stacked on a narrow screen. Off while the list
             locks the items, and still there, so step 1 keeps its height and nothing below it moves.
             Add file is off too once the items are full, and Add secret once they are and hold none. */}
@@ -1334,181 +1216,25 @@ export function SendPage({
             {forChat ? t.send.chat.lede(text ? "secret" : "file", forChat) : t.send.peopleLede}
           </p>
           {post && !forChat && <p class={lede}>{t.send.chat.closed}</p>}
-          <form
-            class={formRows}
+          <RecipientForm
+            fields={fields}
+            onChange={changeFields}
             onSubmit={onAdd}
-            // A held Enter that started on the last Remove button lands here and would submit an empty name.
-            onKeyDown={(event) => {
-              if (event.repeat && event.key === "Enter") {
-                event.preventDefault();
-              }
+            forChat={forChat}
+            mail={mail}
+            text={text}
+            off={!file || full}
+            problem={recipientHint}
+          />
+          <ConnectionOptions
+            allowRelay={allowRelay}
+            onChange={(allow) => {
+              setAllowRelay(allow);
+              // Ticking it answers every open ask, so no recipient is left waiting.
+              controllerRef.current?.setRelay(allow);
             }}
-            noValidate
-          >
-            <fieldset
-              class="m-0 flex basis-full flex-col gap-2 border-0 p-0"
-              disabled={!file || full}
-            >
-              <legend class="mb-2 p-0 text-sm font-medium">{t.send.linkKind.label}</legend>
-              {/* Native radios, so arrows move the choice; each lies unseen over its label, which wears the look of a toggle. */}
-              <div class="flex w-fit max-w-full gap-0.5 rounded-xl border border-border p-0.5">
-                {LINK_KINDS.map((kind) => (
-                  <label
-                    key={kind}
-                    class={`${buttonVariants({ variant: linkKind === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
-                  >
-                    <input
-                      type="radio"
-                      name="kind"
-                      value={kind}
-                      class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                      checked={linkKind === kind}
-                      onChange={() => setLinkKind(kind)}
-                      aria-describedby={
-                        kind === "check" && linkKind === "check" ? "check-hint" : undefined
-                      }
-                    />
-                    {t.send.linkKind[kind]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            {!forChat && (
-              <div class={`basis-full ${field}`}>
-                <Label htmlFor="recipient-name">{t.send.recipientLabel}</Label>
-                <Input
-                  id="recipient-name"
-                  name="name"
-                  type="text"
-                  placeholder={t.send.recipientPlaceholder}
-                  autoComplete="off"
-                  maxLength={100}
-                  disabled={!file || full}
-                  onInput={() => setNameError("")}
-                  aria-invalid={nameError ? "true" : "false"}
-                  aria-describedby={
-                    [nameError && "name-error", recipientHint && "recipient-hint"]
-                      .filter(Boolean)
-                      .join(" ") || undefined
-                  }
-                />
-                {nameError && (
-                  <p id="name-error" class={fieldError}>
-                    {t.send.nameError[nameError]}
-                  </p>
-                )}
-              </div>
-            )}
-            {mail && !forChat && (
-              <div class={`basis-full ${field}`}>
-                {/* Off by default: the safe way is to pass the link on yourself. */}
-                <Label className="items-start leading-snug font-normal">
-                  <input
-                    type="checkbox"
-                    class="mt-0.5 size-4 flex-none accent-primary"
-                    checked={useEmail}
-                    disabled={!file || full}
-                    onChange={(event) => {
-                      const checked = event.currentTarget.checked;
-                      setUseEmail(checked);
-                      // An emailed link passes our mail service, so it starts with the safety number.
-                      if (checked) {
-                        setLinkKind("check");
-                      }
-                      setEmailError(false);
-                    }}
-                  />
-                  {t.send.emailChoice}
-                </Label>
-                {useEmail && (
-                  <>
-                    <Alert role="note" id="email-notice">
-                      <AlertDescription>
-                        {text ? t.secret.emailNotice : t.send.emailNotice}{" "}
-                        <Link href="/how/link" class="font-medium underline underline-offset-4">
-                          {t.send.emailMore}
-                        </Link>
-                      </AlertDescription>
-                    </Alert>
-                    <Label htmlFor="recipient-email">{t.send.emailLabel}</Label>
-                    <Input
-                      id="recipient-email"
-                      name="email"
-                      type="email"
-                      required
-                      autoComplete="off"
-                      maxLength={MAX_ADDRESS}
-                      disabled={!file || full}
-                      onInput={() => setEmailError(false)}
-                      aria-invalid={emailError ? "true" : "false"}
-                      aria-describedby={emailError ? "email-error email-notice" : "email-notice"}
-                    />
-                    {emailError && (
-                      <p id="email-error" class={fieldError}>
-                        {t.send.emailError}
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            <div class="flex basis-full flex-wrap gap-2">
-              <Button
-                type="submit"
-                id="add"
-                disabled={!file || full}
-                aria-describedby={forChat && recipientHint ? "recipient-hint" : undefined}
-              >
-                {forChat
-                  ? t.send.chat.create(forChat)
-                  : mail && useEmail
-                    ? linkKind === "check"
-                      ? t.send.addEmailCheck
-                      : t.send.addEmail
-                    : linkKind === "check"
-                      ? t.send.addCheck
-                      : t.send.add}
-              </Button>
-            </div>
-          </form>
-          {file && !full && linkKind === "check" && (
-            <p id="check-hint" class={`mb-0 ${hint}`}>
-              {t.send.check.hint(text ? "secret" : "file")}
-            </p>
-          )}
-          {recipientHint && (
-            <p id="recipient-hint" class={hint}>
-              {recipientHint}
-            </p>
-          )}
-          <details class="mt-6 text-[0.9rem]">
-            <summary class="cursor-pointer text-muted-foreground">
-              {t.send.connectionOptions}
-            </summary>
-            <div class="mt-4 flex items-start gap-2.5">
-              <input
-                type="checkbox"
-                id="allow-relay"
-                class="mt-0.5 size-4 flex-none accent-primary"
-                checked={allowRelay}
-                aria-describedby="allow-relay-description"
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  setAllowRelay(checked);
-                  // Ticking it answers every open ask, so no recipient is left waiting.
-                  controllerRef.current?.setRelay(checked);
-                }}
-              />
-              <div class="flex flex-col gap-1">
-                <Label htmlFor="allow-relay" className="leading-snug">
-                  {t.send.allowRelay}
-                </Label>
-                <p id="allow-relay-description" class={`m-0 leading-snug ${hint}`}>
-                  {t.send.allowRelayHint(text ? "secret" : "file")}
-                </p>
-              </div>
-            </div>
-          </details>
+            text={text}
+          />
           {/* Leads to the links until the sender has reached them and the first one moves: from then on step 3 has their attention. */}
           <Button
             type="button"
@@ -1581,69 +1307,13 @@ export function SendPage({
         }
         visible={shown}
       >
-        {/* All three texts share one grid cell, the hidden ones keeping their space, so the bar is
-            as tall at a step as while sending and when done, whichever text wraps to more lines
-            (see SwapLabel). While every link has delivered, the other two leave the cell, so the
-            narrower text beside Send a new file or secret sets its height alone and fits in three
-            rows at 320 px; a link added then brings them back with the button gone. The text gives
-            way on a narrow phone, hyphenating a long word, or breaking it where the browser can't,
-            so the buttons beside it stay on the screen. */}
-        <p
-          class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
-          aria-hidden="true"
-        >
-          <span
-            class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "invisible" : ""}`}
-          >
-            <span class="flex size-4 flex-none items-center justify-center">
-              <span class="size-2 rounded-full bg-muted-foreground" />
-            </span>
-            <span>{stepText}</span>
-          </span>
-          <span
-            class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "" : "invisible"}`}
-          >
-            {/* In a box as wide as the check that replaces it, so the text starts at the same place. */}
-            <span class="flex size-4 flex-none items-center justify-center">
-              <span class="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
-            </span>
-            <span>
-              <span class="block">{sendingText}</span>
-              <span class="block font-normal text-muted-foreground">{t.send.keepOpen}</span>
-            </span>
-          </span>
-          <span
-            class={`col-start-1 row-start-1 flex items-center gap-2 sm:gap-3 ${allDone ? "" : "invisible"}`}
-          >
-            <Icon name="check" class="size-4 flex-none" />
-            <span>
-              {/* Short, like "0 of 1 delivered" before it, so it fits beside Notify me on a phone;
-                  the status line says it in full. */}
-              <span class="block">{t.send.doneTitle}</span>
-              <span class="block font-normal">{t.send.closeTab}</span>
-            </span>
-          </span>
-        </p>
-        {/* Once there is a link, Notify me while sending, the browser's answer and Send a new
-            file or secret once done share one grid cell. That button is only there once done, so
-            while sending the cell is as narrow as the bell and the bar's text keeps to two rows. */}
-        {(hasRecipients || notifyMe.canAsk || notifyMe.answer) && (
-          <NotifyMe notifyMe={notifyMe} waiting={unfinished} done={allDone}>
-            {hasRecipients && allDone && (
-              // Only once every link has delivered, so it never cuts a transfer off.
-              <Button
-                type="button"
-                size="sm"
-                // On a phone it wraps to two short rows rather than squeezing the bar's text,
-                // narrow enough that the done text beside it keeps to three rows at 320 px.
-                className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
-                onClick={onNewSend}
-              >
-                {t.send.newSend}
-              </Button>
-            )}
-          </NotifyMe>
-        )}
+        <SendBarRow
+          status={status}
+          stepText={stepText}
+          sendingText={sendingText}
+          notifyMe={notifyMe}
+          onNewSend={onNewSend}
+        />
       </BarShell>
     </Page>
   );
