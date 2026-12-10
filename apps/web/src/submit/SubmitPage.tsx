@@ -44,19 +44,21 @@ import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FileDrop } from "../components/FileDrop.tsx";
+import { FileRow } from "../components/FileRow.tsx";
+import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
-import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
+import { armSound, beep, notify } from "../lib/notify.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
 import {
   field,
   glideTo,
-  Icon,
   Link,
   LostServer,
   lastStep,
@@ -155,8 +157,6 @@ export function SubmitPage({
   // The open connection's safety number: on screen only, gone with its connection.
   const [number, setNumber] = useState<string | undefined>(undefined);
   const [lostServer, setLostServer] = useState(false);
-  const [canAskToNotify, setCanAskToNotify] = useState(false);
-  const [notifyAnswer, setNotifyAnswer] = useState<"on" | "blocked" | undefined>(undefined);
   // Only in page memory.
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
@@ -395,21 +395,7 @@ export function SubmitPage({
 
   const status: TransferStatus = unfinished ? "active" : delivered ? "done" : "idle";
   useEffect(() => onStatus(status), [onStatus, status]);
-  useEffect(() => {
-    if (submitted) {
-      setCanAskToNotify(notifyPermission() === "default");
-    }
-  }, [submitted]);
-  // When the answer replaces the button, it takes the focus the button (or nothing) held.
-  useEffect(() => {
-    const active = document.activeElement;
-    if (
-      notifyAnswer &&
-      (active === document.body || active === document.getElementById(id("notify-me")))
-    ) {
-      document.getElementById(id("notify-answer"))?.focus();
-    }
-  }, [notifyAnswer]);
+  const notifyMe = useNotifyMe(id("notify"), submitted);
 
   // One beep when the request asks for the relay, then louder ones, and a notification each time
   // where the submitter turned them on.
@@ -766,16 +752,7 @@ export function SubmitPage({
             : []
         }
         visible={shown}
-        notifyId={id("notify")}
-        canAskToNotify={canAskToNotify}
-        notifyAnswer={notifyAnswer}
-        onNotify={async () => {
-          const permission = await askToNotify();
-          if (permission !== "default") {
-            setCanAskToNotify(false);
-            setNotifyAnswer(permission === "granted" ? "on" : "blocked");
-          }
-        }}
+        notifyMe={notifyMe}
       />
     </Page>
   );
@@ -799,46 +776,23 @@ function FileBox({
   return (
     <div class="my-8">
       <Label htmlFor={id("file")}>{label}</Label>
-      <div
-        class={`relative mt-2 flex flex-col justify-center rounded-2xl border-2 ${file ? "border-solid" : "border-dashed"} border-border bg-card ${locked ? "" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
-      >
-        {!locked && (
-          // Over the whole box, so it takes every click and drop.
-          <input
-            id={id("file")}
-            type="file"
-            required
-            class="absolute inset-0 size-full cursor-pointer opacity-0"
-            onChange={onChange}
-            aria-invalid={error ? "true" : "false"}
-            aria-describedby={error ? id("file-error") : undefined}
-          />
-        )}
-        {file ? (
-          <div class="flex items-center gap-3 px-4 py-4">
-            <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-            <span class="min-w-0 flex-1">
-              <span class="block font-semibold wrap-anywhere">{file.name}</span>
-              <span class="block text-muted-foreground">{formatBytes(file.size, lang)}</span>
-            </span>
-            {!locked && (
-              <span class="font-medium underline underline-offset-4">{t.send.change}</span>
-            )}
-          </div>
-        ) : (
-          <label
-            for={id("file")}
-            class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
-          >
-            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-              <Icon name="file" class="size-7" />
-            </span>
-            <span>
-              <strong class="text-foreground">{t.send.chooseFile}</strong> {t.send.orDrop}
-            </span>
-          </label>
-        )}
-      </div>
+      <FileDrop
+        id={id("file")}
+        action={t.send.chooseFile}
+        input={locked ? undefined : { required: true, onChange }}
+        errorId={error ? id("file-error") : undefined}
+        chosen={
+          file && (
+            <div class="flex items-center gap-3 px-4 py-4">
+              <FileRow file={file} />
+              {!locked && (
+                <span class="font-medium underline underline-offset-4">{t.send.change}</span>
+              )}
+            </div>
+          )
+        }
+        class="mt-2"
+      />
       <p class="sr-only" role="status">
         {file && t.send.fileChosen(file.name, formatBytes(file.size, lang))}
       </p>

@@ -43,6 +43,10 @@ import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FileDrop } from "../components/FileDrop.tsx";
+import { FileRow } from "../components/FileRow.tsx";
+import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
+import { BarShell } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { nextChannelCard } from "../lib/chat.ts";
@@ -56,7 +60,7 @@ import {
   takesHandoff,
   unreachable,
 } from "../lib/local-file.ts";
-import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
+import { armSound, beep, notify } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
@@ -72,7 +76,6 @@ import {
   Page,
   secretBox,
   stepLabel,
-  TraceDrawer,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
@@ -214,7 +217,6 @@ export function SendPage({
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
   const [textLength, setTextLength] = useState(0);
-  const [canAskToNotify, setCanAskToNotify] = useState(false);
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
   const [continued, setContinued] = useState(false);
   // Step 3 waits below the fold, as step 2 does, until the sender continues or scrolls to it.
@@ -223,17 +225,6 @@ export function SendPage({
   const linksTopRef = useRef<number | undefined>(undefined);
   // Screen readers hear it; focus moves on, so nothing else would say what happened.
   const [cue, setCue] = useState<Cue>(null);
-  const [notifyAnswer, setNotifyAnswer] = useState<"on" | "blocked" | undefined>(undefined);
-  // When the answer replaces the button, it takes the focus the button (or nothing) held.
-  useEffect(() => {
-    const active = document.activeElement;
-    if (
-      notifyAnswer &&
-      (active === document.body || active === document.getElementById("notify-me"))
-    ) {
-      document.getElementById("notify-answer")?.focus();
-    }
-  }, [notifyAnswer]);
 
   // Mutable state used from network callbacks, outside render.
   const senderRef = useRef<SenderState>(initialSenderState);
@@ -863,7 +854,7 @@ export function SendPage({
     setEmailError(false);
     setUseEmail(false);
     setLinkKind(startKind);
-    setNotifyAnswer(undefined);
+    notifyMe.clear();
     setContinued(false);
     setCue(null);
   };
@@ -944,12 +935,8 @@ export function SendPage({
   // effect, so even if the effect ran in the render where App bumps the count, it would report the
   // old one and App would read it as idle.
   useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
-  // Asked only once there is a link to wait for, and never during prerender.
-  useEffect(() => {
-    if (hasRecipients) {
-      setCanAskToNotify(notifyPermission() === "default");
-    }
-  }, [hasRecipients]);
+  // Asked only once there is a link to wait for.
+  const notifyMe = useNotifyMe("notify", hasRecipients);
   // One beep when a link asks for the relay, then louder ones, and a notification each time
   // where the sender turned them on. Only fixed text: the system keeps a notification.
   // Each ask has its own schedule, so one that shows or ends leaves the others' as they are.
@@ -1142,30 +1129,12 @@ export function SendPage({
   // the items or they are full, so nothing moves.
   const off = hasRecipients || itemsFull;
   const addFileBox = (
-    <div
-      class={`group relative flex flex-col justify-center rounded-2xl border-2 border-dashed border-border bg-card ${off ? "opacity-50" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
+    <FileDrop
+      id="file"
+      action={t.send.addFile}
+      input={{ multiple: true, disabled: off, onChange: onFileChange }}
+      errorId={fileError ? "file-error" : undefined}
     >
-      <input
-        id="file"
-        type="file"
-        multiple
-        disabled={off}
-        class="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-        onChange={onFileChange}
-        aria-invalid={fileError ? "true" : "false"}
-        aria-describedby={fileError ? "file-error" : undefined}
-      />
-      <label
-        for="file"
-        class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
-      >
-        <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-          <Icon name="file" class="size-7" />
-        </span>
-        <span>
-          <strong class="text-foreground">{t.send.addFile}</strong> {t.send.orDrop}
-        </span>
-      </label>
       {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
           the browser's question about this device (FID-671). */}
       <p class="m-0" role="status">
@@ -1173,7 +1142,7 @@ export function SendPage({
           <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
         )}
       </p>
-    </div>
+    </FileDrop>
   );
   // The name locks with the item once a link exists, so it belongs to this step.
   const nameField = (
@@ -1232,11 +1201,7 @@ export function SendPage({
                 key={index}
                 class="flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"
               >
-                <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-                <span class="min-w-0 flex-1">
-                  <span class="block font-semibold wrap-anywhere">{added.name}</span>
-                  <span class="block text-muted-foreground">{formatBytes(added.size, lang)}</span>
-                </span>
+                <FileRow file={added} />
                 {!hasRecipients && (
                   <Button
                     type="button"
@@ -1597,162 +1562,89 @@ export function SendPage({
       <p class="sr-only" role="status">
         {post && !forChat && t.send.chat.closed}
       </p>
-      <div
-        data-bottom-bar
-        data-page-bar
-        // White on emerald-700 is 5.5:1.
-        class={`fixed inset-x-0 bottom-0 z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${allDone ? "text-white" : ""}`}
+      <BarShell
+        done={allDone}
+        // The fill comes with the first link: the page is prerendered without links, and the CSP
+        // blocks the style attribute that sets the fill's width.
+        progress={hasRecipients ? progress : undefined}
+        traces={traces}
+        facts={
+          about && !text
+            ? [
+                ...(sentFiles.length === going.length
+                  ? [[t.common.size, t.format.bytes(about.size)] as const]
+                  : []),
+                [t.common.type, about.type || t.common.typeMissing],
+                ["SHA-256", hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending],
+              ]
+            : []
+        }
+        visible={shown}
       >
-        {/* The green that takes the bar once every link has delivered. It waits above the bar and
-            slides down from the progress line, its soft lower edge first; 60 % of its height is
-            solid, which covers the whole bar when it has landed. */}
-        <div
-          class={`absolute inset-x-0 top-0 h-[170%] bg-linear-to-b from-emerald-700 from-60% to-transparent transition-transform duration-700 ease-out motion-reduce:transition-none ${allDone ? "translate-y-0" : "-translate-y-full"}`}
+        {/* All three texts share one grid cell, the hidden ones keeping their space, so the bar is
+            as tall at a step as while sending and when done, whichever text wraps to more lines
+            (see SwapLabel). While every link has delivered, the other two leave the cell, so the
+            narrower text beside Send a new file or secret sets its height alone and fits in three
+            rows at 320 px; a link added then brings them back with the button gone. The text gives
+            way on a narrow phone, hyphenating a long word, or breaking it where the browser can't,
+            so the buttons beside it stay on the screen. */}
+        <p
+          class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
           aria-hidden="true"
-        />
-        {/* The bar's top edge: a track that fills with what has gone through all links together.
-            It is always there, and stays full in a lighter green once every link has delivered, so
-            the bar never changes height. Its fill comes with the first link: the page is prerendered
-            without links, and the CSP blocks the style attribute that sets the fill's width. */}
-        <div class="absolute inset-x-0 top-0 h-1 bg-border" aria-hidden="true">
-          {hasRecipients && (
-            <div
-              class={`h-full transition-[width,background-color] motion-reduce:transition-none ${allDone ? "bg-emerald-400" : "bg-emerald-600"}`}
-              style={{ width: `${progress * 100}%` }}
-            />
-          )}
-        </div>
-        {/* As tall at every step: two lines of text with room around them, and three lines, which a
-            phone beside Notify me needs, in the same height with less room. */}
-        {/* The row with the text and Notify me is centred with the page's column, at most as wide;
-            the Traces button is at the bar's right edge. On a phone the row takes what the button
-            leaves. */}
-        <div class="relative grid grid-cols-[1fr_minmax(0,36rem)_1fr] items-center">
-          <div
-            data-bar-row
-            class="col-start-2 flex min-h-[3.95rem] min-w-0 items-center gap-2 sm:gap-3"
+        >
+          <span
+            class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "invisible" : ""}`}
           >
-            {/* All three texts share one grid cell, the hidden ones keeping their space, so the bar is
-              as tall at a step as while sending and when done, whichever text wraps to more lines
-              (see SwapLabel). While every link has delivered, the other two leave the cell, so the
-              narrower text beside Send a new file or secret sets its height alone and fits in three
-              rows at 320 px; a link added then brings them back with the button gone. The text gives
-              way on a narrow phone, hyphenating a long word, or breaking it where the browser can't,
-              so the buttons beside it stay on the screen. */}
-            <p
-              class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
-              aria-hidden="true"
-            >
-              <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "invisible" : ""}`}
+            <span class="flex size-4 flex-none items-center justify-center">
+              <span class="size-2 rounded-full bg-muted-foreground" />
+            </span>
+            <span>{stepText}</span>
+          </span>
+          <span
+            class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "" : "invisible"}`}
+          >
+            {/* In a box as wide as the check that replaces it, so the text starts at the same place. */}
+            <span class="flex size-4 flex-none items-center justify-center">
+              <span class="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+            </span>
+            <span>
+              <span class="block">{sendingText}</span>
+              <span class="block font-normal text-muted-foreground">{t.send.keepOpen}</span>
+            </span>
+          </span>
+          <span
+            class={`col-start-1 row-start-1 flex items-center gap-2 sm:gap-3 ${allDone ? "" : "invisible"}`}
+          >
+            <Icon name="check" class="size-4 flex-none" />
+            <span>
+              {/* Short, like "0 of 1 delivered" before it, so it fits beside Notify me on a phone;
+                  the status line says it in full. */}
+              <span class="block">{t.send.doneTitle}</span>
+              <span class="block font-normal">{t.send.closeTab}</span>
+            </span>
+          </span>
+        </p>
+        {/* Once there is a link, Notify me while sending, the browser's answer and Send a new
+            file or secret once done share one grid cell. That button is only there once done, so
+            while sending the cell is as narrow as the bell and the bar's text keeps to two rows. */}
+        {(hasRecipients || notifyMe.canAsk || notifyMe.answer) && (
+          <NotifyMe notifyMe={notifyMe} waiting={unfinished} done={allDone}>
+            {hasRecipients && allDone && (
+              // Only once every link has delivered, so it never cuts a transfer off.
+              <Button
+                type="button"
+                size="sm"
+                // On a phone it wraps to two short rows rather than squeezing the bar's text,
+                // narrow enough that the done text beside it keeps to three rows at 320 px.
+                className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
+                onClick={onNewSend}
               >
-                <span class="flex size-4 flex-none items-center justify-center">
-                  <span class="size-2 rounded-full bg-muted-foreground" />
-                </span>
-                <span>{stepText}</span>
-              </span>
-              <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "" : "invisible"}`}
-              >
-                {/* In a box as wide as the check that replaces it, so the text starts at the same place. */}
-                <span class="flex size-4 flex-none items-center justify-center">
-                  <span class="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
-                </span>
-                <span>
-                  <span class="block">{sendingText}</span>
-                  <span class="block font-normal text-muted-foreground">{t.send.keepOpen}</span>
-                </span>
-              </span>
-              <span
-                class={`col-start-1 row-start-1 flex items-center gap-2 sm:gap-3 ${allDone ? "" : "invisible"}`}
-              >
-                <Icon name="check" class="size-4 flex-none" />
-                <span>
-                  {/* Short, like "0 of 1 delivered" before it, so it fits beside Notify me on a phone;
-                    the status line says it in full. */}
-                  <span class="block">{t.send.doneTitle}</span>
-                  <span class="block font-normal">{t.send.closeTab}</span>
-                </span>
-              </span>
-            </p>
-            {/* Once there is a link, Notify me while sending, the browser's answer and Send a new
-              file or secret once done share one grid cell. That button is only there once done, so
-              while sending the cell is as narrow as the bell and the bar's text keeps to two rows. */}
-            {(hasRecipients || canAskToNotify || notifyAnswer) && (
-              <div class="grid flex-none items-center justify-items-end">
-                <Button
-                  id="notify-me"
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  // A bell alone on a phone, where the bar's text needs the room; the bell and the
-                  // words from sm up. The words stay for screen readers either way.
-                  className={`col-start-1 row-start-1 size-9 px-0 sm:h-7 sm:w-auto sm:px-2.5 ${unfinished && canAskToNotify ? "" : "invisible"}`}
-                  title={t.send.notifyMe}
-                  onClick={async () => {
-                    const answer = await askToNotify();
-                    if (answer !== "default") {
-                      setCanAskToNotify(false);
-                      setNotifyAnswer(answer === "granted" ? "on" : "blocked");
-                    }
-                  }}
-                >
-                  <Icon name="bell" class="size-4" />
-                  <span class="sr-only sm:not-sr-only">{t.send.notifyMe}</span>
-                </Button>
-                {notifyAnswer && (
-                  // Takes the focus the button held, and tells the sender what the browser answered.
-                  // Invisible while the button is offered again after an earlier answer.
-                  <p
-                    id="notify-answer"
-                    tabIndex={-1}
-                    role="status"
-                    // Narrow, so the answer wraps instead of taking much width from the bar's text.
-                    class={`col-start-1 row-start-1 m-0 w-max max-w-28 text-right text-[0.8rem] leading-tight ${canAskToNotify || allDone ? "invisible" : ""} text-muted-foreground`}
-                  >
-                    {notifyAnswer === "on" ? t.send.notifyOn : t.send.notifyBlocked}
-                  </p>
-                )}
-                {hasRecipients && allDone && (
-                  // Only once every link has delivered, so it never cuts a transfer off.
-                  <Button
-                    type="button"
-                    size="sm"
-                    // On a phone it wraps to two short rows rather than squeezing the bar's text,
-                    // narrow enough that the done text beside it keeps to three rows at 320 px.
-                    className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
-                    onClick={onNewSend}
-                  >
-                    {t.send.newSend}
-                  </Button>
-                )}
-              </div>
+                {t.send.newSend}
+              </Button>
             )}
-          </div>
-          {/* At the bar's end on every step. */}
-          <div class="col-start-3 flex justify-end pl-2 sm:pl-3">
-            <TraceDrawer
-              onGreen={allDone}
-              visible={shown}
-              traces={traces}
-              facts={
-                about && !text
-                  ? [
-                      ...(sentFiles.length === going.length
-                        ? [[t.common.size, t.format.bytes(about.size)] as const]
-                        : []),
-                      [t.common.type, about.type || t.common.typeMissing],
-                      [
-                        "SHA-256",
-                        hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending,
-                      ],
-                    ]
-                  : []
-              }
-            />
-          </div>
-        </div>
-      </div>
+          </NotifyMe>
+        )}
+      </BarShell>
     </Page>
   );
 }
