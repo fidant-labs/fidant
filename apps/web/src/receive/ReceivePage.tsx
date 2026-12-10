@@ -187,7 +187,7 @@
 // this demo). The file name and size, or the text, are shown, never logged or
 // sent anywhere.
 
-import { type CodeResult, isLinkId, type JoinedMessage } from "@fidant/protocol";
+import { isLinkId, type JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
 import {
   type BundleEntry,
@@ -243,7 +243,6 @@ import { LinkSteps } from "../components/LinkSteps.tsx";
 import { type NotifyMeState, useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
-import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import {
   displayName,
@@ -299,19 +298,21 @@ import {
   SwapLabel,
   useCopyNote,
 } from "../ui.tsx";
+import {
+  caption,
+  type DoneItem,
+  fileBox,
+  fromLabel,
+  type HeadingTag,
+  headingClass,
+  type Offer,
+  type ProblemKey,
+  stage,
+  type View,
+} from "./view.ts";
 
-const caption = "text-[0.9rem] text-muted-foreground";
 /** The emerald the bottom bar turns once the file has arrived, at 4.5:1 or more on the page in both themes. */
 const doneColor = "text-emerald-700 dark:text-emerald-400";
-/** The sender's name above the heading, styled as the send page's step label. */
-const fromLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere";
-/** The box the file sits in, as on the send page. */
-const fileBox = "my-6 rounded-2xl border-2 border-border bg-card p-4";
-/**
- * The part of the file's box that changes from step to step: the buttons, the progress, the check.
- * Tall enough for each of them, so the box keeps its height and nothing below it moves.
- */
-const stage = "flex min-h-24 flex-col justify-center sm:min-h-20";
 
 /**
  * The offered file, the same box on every step from the offer to done, as the send page keeps its
@@ -392,46 +393,7 @@ function Encryption({ emailed, sha256 }: { emailed: boolean; sha256?: string | u
 const progressBar =
   "h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-emerald-600 [&::-webkit-progress-value]:transition-[width] motion-reduce:[&::-webkit-progress-value]:transition-none";
 
-/** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
-type ProblemKey = keyof Messages["receive"]["problems"];
-
 type ProblemText = { title: string; body: string; detail?: string };
-
-/** `bundle`: a file or a secret sent as a bundle, offered before its list of items arrives (decision 0111). */
-type Offer = FileOffer & { text: boolean; bundle?: true };
-
-export type View =
-  | { s: "connecting"; asking?: true; waiting?: true }
-  | { s: "verify"; to: string; asked: boolean; sending: boolean; result: CodeResult | undefined }
-  | { s: "check"; number: string | undefined; said?: boolean }
-  | { s: "refused"; problem: ProblemKey; text?: boolean; bundle?: true }
-  | { s: "offer"; offer: Offer }
-  | { s: "receiving"; offer: Offer; bytes: number; left?: number | undefined }
-  /**
-   * After Receive, a sent bundle's file waits for the save dialog, or its files for the folder
-   * picker (`folder`): its activation lapsed, or the recipient closed it. `file`: the one file's
-   * name, when it came with a secret and the offer is still the bundle's.
-   */
-  | { s: "save"; offer: Offer; folder?: true; file?: string }
-  | {
-      s: "done";
-      offer: Offer;
-      blob: Blob | undefined;
-      sha256: string;
-      /** A bundle's items, each under its field's label (decision 0109), or a sent bundle's, unlabelled. */
-      items?: DoneItem[];
-      /** A sent bundle's files without a blob went into the folder the recipient picked. */
-      folder?: true;
-    }
-  /** `bundle`: a sent bundle declined before its list of items said whether it was a file or a secret. */
-  | { s: "declined"; bundle?: true }
-  | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
-
-/**
- * A received bundle's item; a sent bundle's file saved by the browser has no blob. `saved`: its
- * Download was pressed.
- */
-type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob; saved?: true };
 
 type Attempt = {
   abort: AbortController;
@@ -627,9 +589,8 @@ export function ReceivePage({
 }) {
   const { t, lang } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
+  // It sits in the request's card (FID-775), so headingClass makes it one of the card's lines.
   const Heading = request ? "h2" : "h1";
-  // On a request, the page sits in the request's card (FID-775), so its headings are the card's lines.
-  const headingClass = request ? "mt-3 mb-0 text-[1.05rem] font-semibold wrap-anywhere" : "";
   const group = request?.onSubmission !== undefined;
   // Every request answer is a bundle (decision 0114). A form of several fields, or a group's, is
   // held in memory and checked by readBundle before RECEIPT (decision 0109); a one-to-one request
@@ -2071,7 +2032,7 @@ export function ReceivePage({
       body = request ? (
         // In the request's card: what it waits for, field by field.
         <>
-          <Heading class={headingClass}>
+          <Heading class={headingClass[Heading]}>
             {view.waiting ? t.receive.waiting.title : t.receive.connecting}
           </Heading>
           <p class="mt-1 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
@@ -2096,7 +2057,7 @@ export function ReceivePage({
             {t.receive.from(t.common.sender)} · {t.receive.notVerified}
           </p>
           <div class="mb-2">
-            <Heading class={`${headingClass} m-0`}>
+            <Heading class={`${headingClass[Heading]} m-0`}>
               {view.waiting ? t.receive.waiting.title : t.receive.connecting}
             </Heading>
             {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
@@ -2130,7 +2091,7 @@ export function ReceivePage({
       const isError = !view.sending && view.result !== undefined && view.result !== "sent";
       body = (
         <>
-          <Heading class={headingClass}>{verify.title}</Heading>
+          <Heading class={headingClass[Heading]}>{verify.title}</Heading>
           <p class={lede}>{verify.body(view.to)}</p>
           <Button
             type="button"
@@ -2177,7 +2138,7 @@ export function ReceivePage({
       const { check } = t.receive;
       body = (
         <>
-          <Heading class={headingClass}>{check.heading}</Heading>
+          <Heading class={headingClass[Heading]}>{check.heading}</Heading>
           <div class={`${fileBox} flex min-h-24 flex-col justify-center gap-4`}>
             <CheckNumber number={view.number} />
             {view.number && view.said === undefined && (
@@ -2266,7 +2227,7 @@ export function ReceivePage({
             <span>{t.receive.notVerified}</span>
           </p>
           {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
-          <Heading class={headingClass}>
+          <Heading class={headingClass[Heading]}>
             {(request && singleField(request.fields)?.label) ??
               (memory ? t.receive.bundle.title : t.receive.sent.title)}
             {status && <span class="sr-only">: {status}</span>}
@@ -2485,7 +2446,7 @@ export function ReceivePage({
     case "declined":
       body = (
         <>
-          <Heading class={headingClass}>
+          <Heading class={headingClass[Heading]}>
             {view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle}
           </Heading>
           <p class={lede}>{t.receive.declinedBody}</p>
@@ -2637,7 +2598,7 @@ function ReceiveBar({
 }
 
 /** Moves focus to the step's heading, an h1 or on a request an h2, under `root` so a screen reader announces it. */
-function focusHeading(root: HTMLElement | null, level: "h1" | "h2", userStep = false): void {
+function focusHeading(root: HTMLElement | null, level: HeadingTag, userStep = false): void {
   const heading = root?.querySelector<HTMLElement>(level);
   if (!heading) {
     return;
