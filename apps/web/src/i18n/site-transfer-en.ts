@@ -311,7 +311,7 @@ export const transfer = {
       "Getting the file from the CLI… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
     handed: {
       title: "Take this file from the CLI?",
-      body: "The CLI on this computer handed it over. Take it only if you just ran fidant browser for it. This page can't tell if someone else handed it over instead.",
+      body: "A program on this computer handed it over. Take it only if you just ran fidant browser for it. This page can't tell if that program is the CLI.",
       take: "Take the file",
       other: "Choose another file",
     },

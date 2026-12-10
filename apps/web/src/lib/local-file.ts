@@ -117,8 +117,9 @@ export function startLocalHandoff(
   // and every range read.
   const closing = new AbortController();
   const holding = new AbortController();
-  // The session token, kept while the page opens the hold and holds the file, or until the drop
-  // request is sent (decisions 0052, 0085). The handle outlives the handoff, so every end clears it.
+  // The session token, kept while the page opens the hold, asks about the file and holds it, or
+  // until the drop request is sent (decisions 0052, 0085). The handle outlives the handoff, so
+  // every end clears it.
   let session: string | undefined;
   let dropped = false;
   let closed = false;
