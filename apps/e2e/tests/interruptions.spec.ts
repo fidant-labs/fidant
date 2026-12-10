@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import type { Page } from "@playwright/test";
 import {
+  appReady,
   breakableSender,
   canaryFile,
   canaryKey,
@@ -318,6 +319,7 @@ test("a picked file that is deleted leaves the send, or stops the links once the
     await writeFile(pathB, b.bytes);
     const sender = await demo.open("sender");
     await sender.goto("/send");
+    await appReady(sender);
     await sender.getByLabel("Add file").setInputFiles([pathA, pathB]);
     await expect(sender.locator("#continue")).toBeFocused();
     await continueToLinks(sender);
@@ -413,6 +415,7 @@ for (const step of [1, 2]) {
         };
       });
       await sender.goto("/send");
+      await appReady(sender);
       await sender.getByLabel("Add file").setInputFiles(path);
       const chosen = sender.getByRole("status").filter({ hasText: "File chosen:" });
       if (step === 1) {
