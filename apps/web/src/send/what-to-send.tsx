@@ -2,8 +2,11 @@
 // decides what each change does.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
+import type { FileSource } from "@fidant/transfer/send-file";
+import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FileRow } from "../components/FileRow.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { field, fieldError, hint } from "../ui.tsx";
@@ -50,5 +53,47 @@ export function NameField({
         {mail && ` ${t.send.fromHintEmail}`}
       </p>
     </div>
+  );
+}
+
+/** The added files, in the order they go, each with Remove until the first link. */
+export function AddedFiles({
+  files,
+  locked,
+  onRemove,
+}: {
+  files: readonly FileSource[];
+  locked: boolean;
+  onRemove(index: number): void;
+}) {
+  const { t } = useI18n();
+  return (
+    <ul id="files" class="my-8 flex list-none flex-col gap-3 p-0">
+      {files.map((added, index) => (
+        <li
+          // Keyed by place: the same file may be added twice.
+          key={index}
+          class="flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"
+        >
+          <FileRow file={added} />
+          {!locked && (
+            <Button
+              type="button"
+              variant="link"
+              aria-label={t.send.removeFor(added.name)}
+              // Focus moves to the next Remove button, so a held Enter would remove it too.
+              onKeyDown={(event) => {
+                if (event.repeat) {
+                  event.preventDefault();
+                }
+              }}
+              onClick={() => onRemove(index)}
+            >
+              {t.send.remove}
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -39,7 +39,6 @@ import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FileDrop } from "../components/FileDrop.tsx";
-import { FileRow } from "../components/FileRow.tsx";
 import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
 import { BarShell } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -76,7 +75,7 @@ import {
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
-import { NameField } from "./what-to-send.tsx";
+import { AddedFiles, NameField } from "./what-to-send.tsx";
 
 type Hash =
   | { status: "none" }
@@ -1166,34 +1165,7 @@ export function SendPage({
           }}
         />
         {files.length > 0 && (
-          // The added files, in the order they go, each with Remove until the first link.
-          <ul id="files" class="my-8 flex list-none flex-col gap-3 p-0">
-            {files.map((added, index) => (
-              <li
-                // Keyed by place: the same file may be added twice.
-                key={index}
-                class="flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"
-              >
-                <FileRow file={added} />
-                {!hasRecipients && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    aria-label={t.send.removeFor(added.name)}
-                    // Focus moves to the next Remove button, so a held Enter would remove it too.
-                    onKeyDown={(event) => {
-                      if (event.repeat) {
-                        event.preventDefault();
-                      }
-                    }}
-                    onClick={() => removeFile(index)}
-                  >
-                    {t.send.remove}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <AddedFiles files={files} locked={hasRecipients} onRemove={removeFile} />
         )}
         {secretOpen && (
           <div class={`my-8 ${field}`}>
