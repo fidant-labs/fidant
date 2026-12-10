@@ -40,7 +40,6 @@ import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../components/CheckDialog.tsx";
-import { type LinkKind, LinkKindToggle } from "../components/LinkKindToggle.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
@@ -60,6 +59,7 @@ import {
 } from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
+import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, RequestLink } from "./RequestLink.tsx";
 
 const stepSection = "mt-12 scroll-mt-16 border-t border-border pt-8";
@@ -103,23 +103,6 @@ export type TabBytes = { files: number; held: number };
 
 /** Why the requester's name can't go, or "" (decision 0145). */
 type FromError = "" | "unsafe" | "tooLong";
-
-/** What step 2's form holds. Every field but the name keeps its value between adds. */
-type LinkFields = {
-  /** Who submits: a group, or one person. */
-  group: boolean;
-  /** A one-person link's verification; a group link has none (decision 0120). */
-  verify: LinkKind;
-  /** A group link's limit as typed (decision 0138). */
-  max: string;
-  maxError: boolean;
-  /**
-   * The next link's name, only ever on this page; left empty, it is the placeholder: the next
-   * Person n or Group n, counted per kind over this tab's links, skipping names in use.
-   */
-  name: string;
-  nameError: "" | "taken";
-};
 
 const START_LINK: LinkFields = {
   group: false,
@@ -544,119 +527,21 @@ export function RequestPage({
           <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
             {a.form.createHeading}
           </h2>
-          <form class="m-0" onSubmit={onAdd} noValidate>
-            <fieldset class="m-0 mt-4 border-0 p-0" disabled={full}>
-              <legend class="mb-1 p-0 font-semibold">{a.form.who}</legend>
-              <div class="flex flex-wrap gap-x-6">
-                {([false, true] as const).map((value) => (
-                  <label key={String(value)} class="flex items-center gap-2 py-2">
-                    <input
-                      type="radio"
-                      name={`${id}-who`}
-                      class="size-4 accent-primary"
-                      checked={linkFields.group === value}
-                      onChange={() => changeLink({ group: value })}
-                    />
-                    {value ? a.form.whoGroup : a.form.whoOne}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            {linkFields.group && <p class={`mt-2 mb-0 ${hint}`}>{a.form.groupNote}</p>}
-            {linkFields.group && (
-              <div class={`mt-6 ${field}`}>
-                <Label id={`${id}-max-label`} htmlFor={`${id}-max`}>
-                  {a.form.max}
-                </Label>
-                <div class="flex items-center gap-2">
-                  <Input
-                    id={`${id}-max`}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={MAX_SUBMISSIONS}
-                    step={1}
-                    className="w-20"
-                    disabled={full}
-                    value={linkFields.max}
-                    onInput={(event) =>
-                      changeLink({ max: event.currentTarget.value, maxError: false })
-                    }
-                    aria-labelledby={`${id}-max-label ${id}-max-unit`}
-                    aria-invalid={linkFields.maxError ? "true" : "false"}
-                    aria-describedby={`${linkFields.maxError ? `${id}-max-error ` : ""}${id}-max-hint`}
-                  />
-                  <span id={`${id}-max-unit`}>{a.form.maxUnit}</span>
-                </div>
-                {linkFields.maxError && (
-                  <p id={`${id}-max-error`} class={fieldError}>
-                    {a.form.maxError(MAX_SUBMISSIONS)}
-                  </p>
-                )}
-                <p id={`${id}-max-hint`} class={`m-0 ${hint}`}>
-                  {a.form.maxHint}
-                </p>
-              </div>
-            )}
-            {/* The send page's toggle (decision 0034), for a one-person link only (decision 0120). */}
-            {!linkFields.group && (
-              <LinkKindToggle
-                name={`${id}-verify`}
-                value={linkFields.verify}
-                hintId={`${id}-number-hint`}
-                disabled={full}
-                class="mt-6"
-                onChange={(verify) => changeLink({ verify })}
-              />
-            )}
-            {!linkFields.group && linkFields.verify === "check" && (
-              <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${hint}`}>
-                {a.form.numberHint}
-              </p>
-            )}
-            <div class={`mt-6 ${field}`}>
-              <Label htmlFor={`${id}-name`}>
-                {a.form.name}{" "}
-                <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-              </Label>
-              <Input
-                id={`${id}-name`}
-                type="text"
-                autoComplete="off"
-                disabled={full}
-                maxLength={100}
-                placeholder={a.form.defaultName(linkFields.group, nextNumber(linkFields.group))}
-                value={linkFields.name}
-                onInput={(event) => changeLink({ name: event.currentTarget.value, nameError: "" })}
-                aria-invalid={linkFields.nameError ? "true" : "false"}
-                aria-describedby={`${linkFields.nameError ? `${id}-name-error ` : ""}${id}-name-hint`}
-              />
-              {linkFields.nameError && (
-                <p id={`${id}-name-error`} class={fieldError}>
-                  {t.send.nameError[linkFields.nameError]}
-                </p>
-              )}
-              <p id={`${id}-name-hint`} class={`m-0 ${hint}`}>
-                {a.form.nameHint}
-              </p>
-            </div>
-            <Button
-              type="submit"
-              className="mt-6"
-              disabled={addWhy !== ""}
-              aria-describedby={addWhy ? `${id}-create-why` : undefined}
-            >
-              {a.form.addLink}
-            </Button>
-            {/* Always there, so a screen reader announces why Add link turned off. */}
-            <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${hint}`} role="status">
-              {addWhy === "linksFull"
+          <LinkForm
+            id={id}
+            fields={linkFields}
+            onChange={changeLink}
+            onSubmit={onAdd}
+            placeholder={a.form.defaultName(linkFields.group, nextNumber(linkFields.group))}
+            full={full}
+            why={
+              addWhy === "linksFull"
                 ? a.form.linksFull(MAX_REQUEST_LINKS)
                 : addWhy === "tabFull"
                   ? a.form.tabFull(formatBytes(MAX_GROUP_TAB_BYTES, lang))
-                  : addWhy && a.form[addWhy]}
-            </p>
-          </form>
+                  : addWhy && a.form[addWhy]
+            }
+          />
           <Button
             type="button"
             size="lg"
