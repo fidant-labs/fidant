@@ -22,7 +22,8 @@
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
 //   and saves it in the folder (request-command.ts, 0106). On a terminal it asks first, unless -y
 //   is given (0132). With --group it collects files from many senders on the one link (0128), and
-//   each --file adds a labelled file to what the link asks for (0134).
+//   each --file adds a labelled file to what the link asks for (0134). With --secret it asks for a
+//   secret text, and shows it when stdout is a terminal and no folder is named (0143).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { access, constants, open, realpath, stat } from "node:fs/promises";
@@ -119,14 +120,15 @@ const HELP_HELP = "  -h, --help           Show this help";
 
 const helps: Record<Command | "fidant", string> = {
   fidant: `Sends a file, or a secret text, straight from this machine to each
-recipient's browser, or receives a file on a request link it makes.
+recipient's browser, or receives one on a request link it makes.
 
 Usage: fidant <command> [options]
 
 Commands:
   send <file>...          Send files, with --secret a secret text, or both
   submit <link> <file>... Send to the page that made this request link
-  request [<folder>]      Make a request link and save the file sent to it
+  request [<folder>]      Make a request link for a file, or with --secret for
+                          a secret text
   browser <file>          Open Fidant's send page with the file chosen
 
 Examples:
@@ -208,7 +210,7 @@ Prints a request link, waits for one sender to submit a file to it, and
 saves the file in the folder (default .) under the sender's name, never
 replacing a file. In a terminal it shows the sender's key fingerprint and
 asks before it saves. Prints the saved file's path once its checksum
-matched.
+matched. With --secret it asks for a secret text instead.
 
 Options:
   --file <label>       Ask for a file under this label, which the sender sees:
@@ -221,7 +223,11 @@ Options:
   --group              Collect files from many senders on the one link, up to
                        32 MiB each time, until --wait runs out or you stop
                        it. Never asks before it saves
-  -y, --no-interactive Save the file without asking
+  --secret             Ask for a secret text. In a terminal, with no folder
+                       named, it shows the secret and saves nothing.
+                       Otherwise it saves the secret as secret.txt.
+                       Not with --file
+  -y, --no-interactive Save or show without asking
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The sender's page must use the same server
@@ -287,13 +293,13 @@ function checkSignaling(): void {
  * fidant request (0106): every check before the request is made, then the run. Never returns.
  * The sender decides the relay and the name, and a request names no one, so those options stop it.
  * --check asks about the sender's safety number (0126), so it needs a person at the terminal. The
- * question about the file (0132) needs one too, but without it the file is saved unasked.
+ * question about the file (0132) needs one too, but without it the file is saved unasked. With
+ * --secret no usage error repeats what was given (0143 point 10).
  */
 async function requestCommand(): Promise<never> {
   const refused = [
     values.to && "--to",
     values.from !== undefined && "--from",
-    values.secret && "--secret",
     values.pick && "--pick",
     values.relay && "--relay",
     values["print-links"] && "--print-links",
@@ -307,6 +313,10 @@ async function requestCommand(): Promise<never> {
   if (values.check && values.group) {
     // 0120 point 2.
     usageError("--check can't be used with --group: a group link has no safety number.");
+  }
+  if (values.secret && values.file) {
+    // A form of files and texts is FID-834.
+    usageError("--secret can't be used with --file: ask for a secret or for files.");
   }
   if (positionals.length > 1) {
     usageError(`name one folder.\n\n${shortUsage("request")}`);
@@ -330,17 +340,25 @@ async function requestCommand(): Promise<never> {
   if (waitMs === undefined) {
     usageError("--wait must be at least 1 second and at most 35791 minutes");
   }
-  // The folder must already be a directory the CLI can make files in; it is never created.
+  // The folder must already be a directory the CLI can make files in; it is never created. A run
+  // that shows a secret uses none (0143 point 2). What stands beside --secret can be a secret typed
+  // where the folder goes.
+  const secret = values.secret ?? false;
   const given = positionals[0] ?? ".";
-  let folder: string;
-  try {
-    folder = await realpath(given);
-    if (!(await stat(folder)).isDirectory()) {
-      usageError(`${printable(given)} is not a folder.`);
+  const unnamed = secret && positionals.length > 0;
+  const refuse = (message: string) =>
+    usageError(unnamed ? `a folder given with --secret can't be used; ${UNNAMED}.` : message);
+  let folder: string | undefined;
+  if (!secret || positionals.length > 0 || !isatty(1)) {
+    try {
+      folder = await realpath(given);
+      if (!(await stat(folder)).isDirectory()) {
+        refuse(`${printable(given)} is not a folder.`);
+      }
+      await access(folder, constants.W_OK | constants.X_OK);
+    } catch (error) {
+      return refuse(`can't save in ${printable(given)}: ${errorReason(error)}`);
     }
-    await access(folder, constants.W_OK | constants.X_OK);
-  } catch (error) {
-    return usageError(`can't save in ${printable(given)}: ${errorReason(error)}`);
   }
   const check = values.check ?? false;
   const file = !values["no-interactive"] && !values.group;
@@ -374,6 +392,7 @@ async function requestCommand(): Promise<never> {
       origin,
       signalingUrl: found.url,
       folder,
+      secret,
       ...(fields && { fields }),
       waitMs,
       ...(terminal && { prompt: { keys: process.stdin, check, file } }),
@@ -384,11 +403,18 @@ async function requestCommand(): Promise<never> {
 
 // The refusal names no part of the secret: a secret given as an argument is already in the
 // shell's history, and needn't be on the screen or in a log too.
-const SECRET_ARGUMENT = "--secret takes no argument: pipe the secret in, or type it at the prompt.";
+const SECRET_ARGUMENT =
+  command === "request"
+    ? "--secret takes no value: it asks the sender for the secret."
+    : "--secret takes no argument: pipe the secret in, or type it at the prompt.";
 
 // parseArgs's errors quote the option they stumble on ("Unknown option '--hunter2pw'"), and
 // beside --secret that option can be a mistyped secret (FID-598), so none of its words is shown.
-const SECRET_PARSE_ERROR = `an option or its value wasn't understood, and with --secret it isn't shown in case it is the secret: pipe the secret in, or type it at the prompt. ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
+const SECRET_PARSE_ERROR = `an option or its value wasn't understood, and with --secret it isn't shown in case it is the secret${command === "request" ? "" : ": pipe the secret in, or type it at the prompt"}. ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
+
+// With --secret, no error names a file or folder given beside it: a mistyped command can put the
+// secret where one goes, and it needn't be on the screen or in a log too (FID-774).
+const UNNAMED = "it isn't named in case it is the secret";
 
 // The same beside --pick: one without quotes, or with a dash first, reads as options (0130 point 9).
 const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --pick it isn't shown in case it is part of a pick: put each pick in quotes, and write one that starts with a dash as --pick="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
@@ -633,11 +659,10 @@ if (output.output === "print") {
 }
 const menuOpen = output.output === "menu";
 
-// With --secret, no error names a file given beside it: a mistyped command can put the secret
-// where a file goes, and it needn't be on the screen or in a log too (FID-774).
-// The same with --pick, whose value without quotes goes on as files (0130 point 9).
+// With --secret, no error names a file given beside it (UNNAMED, above). The same with --pick, whose
+// value without quotes goes on as files (0130 point 9).
 const unnamed = secret
-  ? { flag: "--secret", why: "it isn't named in case it is the secret" }
+  ? { flag: "--secret", why: UNNAMED }
   : picks.length > 0
     ? { flag: "--pick", why: "it isn't named in case it is part of a pick that needs quotes" }
     : undefined;
