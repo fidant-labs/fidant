@@ -240,6 +240,7 @@ import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { LinkSteps } from "../components/LinkSteps.tsx";
+import { type NotifyMeState, useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
@@ -252,7 +253,7 @@ import {
   formatTimeLeft,
   toHex,
 } from "../lib/format.ts";
-import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
+import { notify } from "../lib/notify.ts";
 import {
   answersChoices,
   certificateProblem,
@@ -693,21 +694,7 @@ export function ReceivePage({
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const [traces, addTrace] = useReducer(recordAt, "recipient", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
-  const [canAskToNotify, setCanAskToNotify] = useState(false);
-  const [notifyAnswer, setNotifyAnswer] = useState<"on" | "blocked" | undefined>(undefined);
-  const notifyId = useId();
-  // When the answer replaces the button, it takes the focus the button (or nothing) held.
-  useEffect(() => {
-    const active = document.activeElement;
-    if (
-      notifyAnswer &&
-      (active === document.body || active === document.getElementById(`${notifyId}-me`))
-    ) {
-      document.getElementById(`${notifyId}-answer`)?.focus();
-    }
-  }, [notifyAnswer]);
-  // Never during prerender.
-  useEffect(() => setCanAskToNotify(notifyPermission() === "default"), []);
+  const notifyMe = useNotifyMe(useId(), true);
   const [path, setPath] = useState<OpenPath | undefined>(undefined);
   const attemptRef = useRef<Attempt | undefined>(undefined);
   // A group's page paired once: it handles that one pairing (decision 0118 point 4).
@@ -2574,21 +2561,7 @@ export function ReceivePage({
             )}
         </p>
       )}
-      <ReceiveBar
-        view={view}
-        traces={traces}
-        visible={shown}
-        notifyId={notifyId}
-        canAskToNotify={canAskToNotify}
-        notifyAnswer={notifyAnswer}
-        onNotify={async () => {
-          const answer = await askToNotify();
-          if (answer !== "default") {
-            setCanAskToNotify(false);
-            setNotifyAnswer(answer === "granted" ? "on" : "blocked");
-          }
-        }}
-      />
+      <ReceiveBar view={view} traces={traces} visible={shown} notifyMe={notifyMe} />
     </>
   );
   // The request's own page holds this one in its column.
@@ -2603,18 +2576,12 @@ function ReceiveBar({
   view,
   traces,
   visible,
-  notifyId,
-  canAskToNotify,
-  notifyAnswer,
-  onNotify,
+  notifyMe,
 }: {
   view: View;
   traces: Log;
   visible: boolean;
-  notifyId: string;
-  canAskToNotify: boolean;
-  notifyAnswer: "on" | "blocked" | undefined;
-  onNotify(): void;
+  notifyMe: NotifyMeState;
 }) {
   const { t } = useI18n();
   const { bar } = t.receive;
@@ -2666,10 +2633,7 @@ function ReceiveBar({
       // Its size and type are on the page already.
       facts={[]}
       visible={visible}
-      notifyId={notifyId}
-      canAskToNotify={canAskToNotify}
-      notifyAnswer={notifyAnswer}
-      onNotify={onNotify}
+      notifyMe={notifyMe}
     />
   );
 }
