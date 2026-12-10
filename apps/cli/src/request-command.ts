@@ -199,8 +199,8 @@ export async function runRequest(options: {
     onEvent: (event: ReceiverEvent) => {
       if (event.type === "waiting") {
         if (unanswered) {
-          // Said here, not when the question closes: only a sender who left brings the run back
-          // here, while Ctrl-C, a signal, --wait and a lost connection end it.
+          // Said here, not when the question closes: only a sender who left or whose connection
+          // dropped brings the run back here, while Ctrl-C, a signal and --wait end it.
           unanswered = false;
           waited = false;
           log("The sender disconnected before you answered.");

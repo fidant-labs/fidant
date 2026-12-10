@@ -442,6 +442,9 @@ test("stop ends the run as stopped and joins no more", async () => {
   assert.equal(joins(h).length, 1);
 });
 
+const hostGone = (h: Harness) => h.receive({ t: "host-gone" });
+const peerCloses = (h: Harness) => h.peers.at(-1)?.onClose("connection-failed");
+
 type Question = { number: string; signal: AbortSignal; answer: (matches: boolean) => void };
 
 /** A run with `confirm`, whose questions the test answers. */
@@ -473,10 +476,10 @@ async function offer(paired: Awaited<ReturnType<typeof pair>>, name: string, num
   return { ...sent, frames };
 }
 
-/** The sender leaves and the request parks again. */
-async function leave(h: Harness) {
+/** The sender leaves, or with `how` its connection ends another way, and the request parks again. */
+async function leave(h: Harness, how: (h: Harness) => void = hostGone) {
   const before = joins(h).length;
-  h.receive({ t: "host-gone" });
+  how(h);
   await until(() => {
     h.open();
     return joins(h).length === before + 1;
@@ -523,11 +526,16 @@ test("numbers that differ end the run, with no DECLINE, no file and no pending q
   assert.deepEqual(await second.h.receiver.done, { type: "error", problem: "differs" });
 });
 
-for (const late of [true, false]) {
-  test(`a late ${late ? "match" : "differs"} for a sender that left changes nothing, and the next sender is asked about`, async () => {
+for (const [late, what, how] of [
+  [true, "left", hostGone],
+  [false, "left", hostGone],
+  [true, "dropped", peerCloses],
+  [false, "dropped", peerCloses],
+] as const) {
+  test(`a late ${late ? "match" : "differs"} for a sender that ${what} changes nothing, and the next sender is asked about`, async () => {
     const { h, questions } = await startAsking();
     const first = await offer(await pair(h), "first.txt", "111 111");
-    await leave(h);
+    await leave(h, how);
     assert.equal(questions[0]?.signal.aborted, true, "the question ended with its connection");
     questions[0]?.answer(late);
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -552,19 +560,6 @@ for (const late of [true, false]) {
   });
 }
 
-test("a late answer after the connection dropped changes nothing", async () => {
-  for (const matches of [true, false]) {
-    const { h, questions } = await startAsking();
-    const { channels } = await offer(await pair(h), "report.txt", "482 913");
-    channels.sender.close();
-    await until(() => !!questions[0]?.signal.aborted, "the question's end");
-    questions[0]?.answer(matches);
-    assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
-    assert.equal(said(h, "sender-key"), false);
-    assert.deepEqual(await readdir(dir), []);
-  }
-});
-
 test("a connection that ended before its number was known asks nothing", async () => {
   const { h, questions } = await startAsking();
   const { peer } = await pair(h);
@@ -582,7 +577,12 @@ test("a connection that ended before its number was known asks nothing", async (
 });
 
 test("a match pins the sender's key: it isn't asked about again, and another key is taken", async () => {
-  for (const same of [true, false]) {
+  for (const [same, how] of [
+    [true, hostGone],
+    [false, hostGone],
+    [true, peerCloses],
+    [false, peerCloses],
+  ] as const) {
     const { h, questions } = await startAsking();
     const first = await pair(h);
     first.peer?.onOpen(channelPair().recipient as unknown as RTCDataChannel, openInfo());
@@ -591,7 +591,7 @@ test("a match pins the sender's key: it isn't asked about again, and another key
     // The answer is in before the sender leaves.
     await new Promise((resolve) => setTimeout(resolve, 5));
     assert.equal(said(h, "sender-key"), false, "no accept yet");
-    await leave(h);
+    await leave(h, how);
     if (same) {
       const { sending, asks } = send(await pair(h, { target: first.target }), [
         new File(["hello there"], "report.txt"),
@@ -599,6 +599,7 @@ test("a match pins the sender's key: it isn't asked about again, and another key
       assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
       await sending;
       assert.deepEqual(asks, [true], "FORM still asks");
+      await rm(join(dir, "report.txt"));
     } else {
       await pair(h, { expectPeer: false });
       assert.deepEqual(await h.receiver.done, { type: "error", problem: "taken" });
@@ -688,6 +689,13 @@ for (const [what, leave] of [
   ],
   ["a dropped socket", (h: Harness) => h.drop()],
   ["a refusal", (h: Harness) => h.receive({ t: "refused", reason: "drop" })],
+  [
+    "a drop of its open connection",
+    (h: Harness) => {
+      openOnly({ peer: h.peers.at(-1) });
+      peerCloses(h);
+    },
+  ],
 ] as const) {
   test(`${what} ends a group's run once it is paired, with no new join`, async () => {
     const h = await start(undefined, { group: true });
@@ -757,8 +765,6 @@ async function deliver(options: {
   assert.deepEqual(await sending, { type: "receipt", match: true });
   return { h, ended: () => ended };
 }
-
-const hostGone = (h: Harness) => h.receive({ t: "host-gone" });
 
 for (const [what, letGo] of [
   ["host-gone", hostGone],
@@ -975,6 +981,148 @@ for (const [folder, problem] of [
     assert.deepEqual(end, { type: "error", problem });
   });
 }
+
+// A drop before the accept (0132 point 8).
+
+/** Opens the pairing's channel; its sender offers nothing. */
+function openOnly({ peer }: Pick<Paired, "peer">) {
+  const channels = channelPair();
+  peer?.onOpen(channels.recipient as unknown as RTCDataChannel, openInfo());
+  return { channels };
+}
+type Opened = ReturnType<typeof openOnly>;
+
+const DROPS = [
+  ["its channel closes", (_h: Harness, { channels }: Opened) => channels.sender.close()],
+  ["its peer closes", peerCloses],
+  ["the sender refuses with turn", (h: Harness) => refusal(h, "turn")],
+  ["the sender refuses with drop", (h: Harness) => refusal(h, "drop")],
+  [
+    "its peer closes and the sender leaves",
+    (h: Harness, { channels }: Opened) => {
+      peerCloses(h);
+      hostGone(h);
+      channels.sender.close();
+    },
+  ],
+  [
+    "its peer closes after the socket dropped",
+    (h: Harness) => {
+      h.drop();
+      peerCloses(h);
+    },
+  ],
+] as const;
+
+for (const [what, lose] of DROPS) {
+  test(`a connection that opened waits again before the accept when ${what}`, async () => {
+    const h = await start();
+    const first = await pair(h);
+    lose(h, openOnly(first));
+    await rejoins(h, 1);
+    const [a, b] = joins(h);
+    assert.deepEqual(b, { ...a, attempt: b?.attempt }, "the same join, with wait");
+    assert.notEqual(b?.attempt, a?.attempt, "a new attempt");
+    assert.equal(first.peer?.closed, true);
+    // Nothing is pinned yet: another sender's key is taken.
+    const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+    assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
+    await sending;
+    assert.equal(said(h, "dropped"), false, "no file was under way");
+  });
+}
+
+test("only 4 drops in a row before the accept wait again, whatever ends the connection", async () => {
+  const h = await start();
+  for (const [i, [, lose]] of DROPS.slice(0, 4).entries()) {
+    const opened = openOnly(await pair(h));
+    await leave(h, () => lose(h, opened));
+    assert.equal(joins(h).length, 2 + 2 * i);
+    // A sender that leaves doesn't count, and doesn't start the count over.
+    openOnly(await pair(h));
+    await leave(h);
+  }
+  const before = joins(h).length;
+  openOnly(await pair(h));
+  peerCloses(h);
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+  await joinsNoMore(h, before);
+});
+
+test("a channel that stayed open starts the count of drops over", async () => {
+  const h = await start(undefined, { delays: { steady: 5 } });
+  for (let drop = 0; drop < 6; drop++) {
+    openOnly(await pair(h));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await leave(h, peerCloses);
+  }
+});
+
+test("before the accept, busy from the sender is retried only after a drop", async () => {
+  const joinedThenBusy = (h: Harness) => {
+    const { linkId } = h.request;
+    const attempt = lastAttempt(h);
+    h.receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn: false });
+    refusal(h, "busy");
+  };
+  // The connect timeout of the refused pairing must not end the wait.
+  const h = await start(undefined, { delays: { connect: 500 } });
+  openOnly(await pair(h));
+  await leave(h, peerCloses);
+  const attempt = lastAttempt(h);
+  for (const before of [2, 3]) {
+    joinedThenBusy(h);
+    await rejoins(h, before);
+    assert.equal(lastAttempt(h), attempt, "the same attempt");
+  }
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(joins(h).length, 4);
+  send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
+
+  const fresh = await start();
+  joinedThenBusy(fresh);
+  assert.deepEqual(await fresh.receiver.done, { type: "error", problem: "server" });
+});
+
+for (const [what, lose] of [
+  ["its peer closes", peerCloses],
+  ["the sender refuses with drop", (h: Harness) => refusal(h, "drop")],
+] as const) {
+  test(`a connection that never opened ends the run before the accept when ${what}, and after a drop counts as another`, async () => {
+    const fresh = await start();
+    await pair(fresh);
+    lose(fresh);
+    assert.deepEqual(await fresh.receiver.done, { type: "error", problem: "lost" });
+    await joinsNoMore(fresh, 1);
+
+    const h = await start();
+    openOnly(await pair(h));
+    await leave(h, peerCloses);
+    for (let drop = 2; drop <= 4; drop++) {
+      await pair(h);
+      await leave(h, lose);
+    }
+    await pair(h);
+    lose(h);
+    assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+    await joinsNoMore(h, 5);
+  });
+}
+
+test("after a drop, a sender the server still lists but that sends no key is waited for again", async () => {
+  const h = await start(undefined, { delays: { connect: 50 } });
+  openOnly(await pair(h));
+  await leave(h, peerCloses);
+  // The server hasn't noticed yet that the sender's network is gone.
+  await leave(h, () => {
+    const { linkId } = h.request;
+    const attempt = lastAttempt(h);
+    h.receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn: false });
+  });
+  send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
+});
 
 // Continuing a dropped file (0132). The file is four chunks and a bit, and random, so that a chunk
 // sent twice or left out fails its checksum.

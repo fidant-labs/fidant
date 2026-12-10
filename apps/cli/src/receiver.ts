@@ -9,9 +9,10 @@
 //   then starts a new attempt, whose `joined` says `turn`.
 // - Recovery (0132): once the offer is accepted, a lost connection starts a new attempt on a new
 //   socket, and receiveFile continues the file from the part the old one kept, for 2 minutes from
-//   the drop until new bytes arrive. It never sends the repeated `join` of 0031. Before the accept a
-//   lost connection ends the run. The server's resume tokens are never kept, so a dropped socket
-//   after the channel opened leaves the transfer to go on without the server.
+//   the drop until new bytes arrive. Before the accept, a connection that had opened and was lost
+//   parks the run again, at most 4 times in a row as on the page (0131), and a first one that never
+//   opened ends it. It never sends the repeated `join` of 0031. The server's resume tokens are never kept,
+//   so a dropped socket after the channel opened leaves the transfer to go on without the server.
 // - The safety number (0126) is asked about only with `confirm`, which holds the answer to the
 //   offer until the requester says it matches; numbers that differ end the run, since there is no
 //   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
@@ -159,8 +160,10 @@ const DELAYS = {
   giveUp: GIVE_UP_MS,
   /** Before the same `join` after `starting` (0018). */
   starting: 1000,
-  /** After the peer drops before the file, for a `host-gone` that parks again instead. */
+  /** After the peer drops before the channel opened, for a `host-gone` that parks again instead. */
   hostGoneGrace: 1000,
+  /** A channel open this long starts the count of MAX_REJOINS over (0131 point 2). */
+  steady: 10_000,
   /** After DECLINE or RECEIPT, for the sender to close the channel first, and in a group to let go of the link. */
   linger: 5000,
   /** For the signaling socket's close (CLOSE_WAIT_MS in sender.ts). */
@@ -186,6 +189,9 @@ function refusesName(cause: unknown): boolean {
 
 /** How many new attempts a `refused` with `turn` may start before the accept (the page's MAX_TURN_RESTARTS). */
 const MAX_TURN_RESTARTS = 4;
+
+/** How many connections in a row may be lost before the accept and park the run again (the page's MAX_REJOINS). */
+const MAX_REJOINS = 4;
 
 export type ReceiverOptions = {
   /** From createRequest: its link ID and key pair. */
@@ -256,6 +262,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   const spent = () => group && paired;
   /** An offer was accepted: from here on a lost connection doesn't end a one-person run (0132). */
   let accepted = false;
+  /** Drops before the accept, up to MAX_REJOINS. A `host-gone` neither counts nor starts it over. */
+  let rejoins = 0;
   /** What a dropped attempt kept, until the next one's receiveFile takes it over. */
   let kept: Resumable | undefined;
   /** Runs from a drop until new bytes arrive. */
@@ -389,7 +397,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       clearTimeout(connectTimer);
       connectTimer = setTimeout(() => {
         if (live() && !a.channelOpen) {
-          if (a.peer || spent() || accepted) {
+          if (a.peer || spent() || accepted || rejoins > 0) {
             dropped();
           } else {
             error("server");
@@ -402,10 +410,20 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       // The join after a turn refusal. If its sender left, the server parks it and says nothing.
       armConnect();
     }
-    /** A lost connection: ends the run before the accept and in a group, and otherwise starts a new attempt. */
+    /**
+     * A lost connection: starts a new attempt, or ends the run in a group, or before the accept on
+     * a first connection that never opened or one drop too many. After a drop, a connection that
+     * doesn't open counts as another: the server can list a sender whose network is gone for a minute.
+     */
     const dropped = () => {
-      if (!accepted || group) {
+      if (group || (!accepted && (!(a.channelOpen || rejoins > 0) || rejoins >= MAX_REJOINS))) {
         error("lost");
+        return;
+      }
+      if (!accepted) {
+        // Nothing has arrived, so the run just waits for a sender again, bounded by --wait.
+        rejoins++;
+        again(turnRestarts, 0);
         return;
       }
       if (!kept) {
@@ -420,17 +438,17 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       }
       again(0, 0, a.channelOpen ? 0 : delays.busy);
     };
-    // Before the file, the peer dropping may be the sender leaving: a `host-gone` within the grace parks again.
+    // Before the channel opened, the peer dropping may be the sender leaving: a `host-gone` within the grace parks again.
     const lost = () => {
       if (!live()) {
         return;
       }
-      if (accepted || a.hostGone) {
+      if (accepted || a.channelOpen) {
         dropped();
         return;
       }
       a.abort.abort(new Error("connection lost"));
-      later(delays.hostGoneGrace, () => error("lost"));
+      later(delays.hostGoneGrace, dropped);
     };
 
     /** Whether the requester said `number` matches, which pins this attempt's sender; false once the attempt ended. */
@@ -462,6 +480,9 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       a.channelOpen = true;
       a.receiving = accepted;
       clearTimeout(connectTimer);
+      later(delays.steady, () => {
+        rejoins = 0;
+      });
       // A set pin is this sender's key (takesSender), so its number already matched.
       const matched = confirm && !pinned ? matches(checkNumber, confirm) : undefined;
       /** Until the sender closes the channel, or delays.linger. */
@@ -759,7 +780,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             dropped();
           } else if (a.heardSender || spent()) {
             error("lost");
-          } else if (accepted && message.reason === "busy") {
+          } else if ((accepted || rejoins > 0) && message.reason === "busy") {
             // The server, or the sender while it still holds the old connection: the `join` parks again.
             a.parked = true;
             a.awaitingKey = undefined;

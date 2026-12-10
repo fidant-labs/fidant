@@ -354,6 +354,31 @@ test("--wait starts a full window at each question", async (t) => {
   assert.doesNotMatch(h.err(), /disconnected|Nobody/);
 });
 
+test("--wait runs on when the run waits for a sender again, with or without a question before", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const keys of [undefined, fakeKeys()]) {
+    const h = harness(5000, true, keys);
+    await h.ready();
+    h.emit({ type: "waiting" });
+    h.emit({ type: "paired" });
+    if (keys) {
+      t.mock.timers.tick(4000);
+      // 500 ms into the question's own window.
+      await h.ask(t, NUMBER);
+      await h.leave();
+    } else {
+      t.mock.timers.tick(500);
+    }
+    h.emit({ type: "waiting" });
+    h.emit({ type: "paired" });
+    t.mock.timers.tick(4400);
+    assert.equal(h.stops(), 0);
+    t.mock.timers.tick(100);
+    assert.equal(h.stops(), 1);
+    assert.equal(await h.code, EXIT.timeout);
+  }
+});
+
 test("--wait that runs out at the first question doesn't say that nobody came", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness(5000, true, fakeKeys());
