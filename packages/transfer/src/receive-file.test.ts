@@ -1379,19 +1379,38 @@ test("a replayed INIT does not make the recipient use one key and nonce twice (F
   );
 });
 
-test("a slow sink holds the sender to the credit window", async () => {
+// The timeout only ends a run whose sender stops short of its window, which would wait forever.
+test("a slow sink holds the sender to the credit window", { timeout: 60_000 }, async (t) => {
   const maxMessageSize = 4096;
   const chunkSize = maxMessageSize - FRAME_OVERHEAD_BYTES;
   const bytes = new Uint8Array(randomBytes(4 * CREDIT_WINDOW_CHUNKS * chunkSize));
   const { pair, count } = inFlight();
+  // Ends a sender that a failure leaves waiting, which would keep the process alive.
+  t.after(() => pair.close());
+  // The sender reads a chunk only once it has credit for it. One that overruns its credit reads
+  // the next chunk in the same task as it sends the last, before any timer, however busy the machine.
+  let peakRead = 0;
+  const blob = new Blob([bytes]);
+  const file: FileSource = {
+    name: BUNDLE_NAME,
+    type: BUNDLE_TYPE,
+    size: bytes.length,
+    slice(start, end) {
+      peakRead = Math.max(peakRead, end / chunkSize - count.written);
+      return blob.slice(start, end);
+    },
+  };
   const sink = new RecordingSink();
   const write = sink.write.bind(sink);
   sink.write = async (chunk) => {
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    // The first write waits until the sender, however slow, has filled the window.
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    } while (count.peak < CREDIT_WINDOW_CHUNKS && !t.signal.aborted);
     await write(chunk);
     count.written++;
   };
-  const r = run({ bytes, pair, sink, maxMessageSize });
+  const r = run({ bytes, file, pair, sink, maxMessageSize });
   const result = await r.receiving;
   assert.equal(result.type, "received");
   if (result.type !== "received") {
@@ -1400,8 +1419,7 @@ test("a slow sink holds the sender to the credit window", async () => {
   assert.deepEqual(new Uint8Array(await (result.blob as Blob).arrayBuffer()), bytes);
   assert.deepEqual(await r.sending, { type: "receipt", match: true });
   assert.equal(count.sent, 4 * CREDIT_WINDOW_CHUNKS);
-  assert.ok(count.peak <= CREDIT_WINDOW_CHUNKS, `peak ${count.peak}`);
-  assert.ok(count.peak > CREDIT_WINDOW_CHUNKS / 2, `peak ${count.peak}`);
+  assert.equal(peakRead, CREDIT_WINDOW_CHUNKS);
 });
 
 /** Deterministic bytes for positions [start, end) of a generated file. */
