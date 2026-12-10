@@ -111,6 +111,25 @@ export type FileSource = {
   slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
 };
 
+/** `source` with a watch on its reads: each one that fails calls `lost`, then rejects as before. */
+export function watchReads(source: FileSource, lost: () => void): FileSource {
+  return {
+    name: source.name,
+    type: source.type,
+    size: source.size,
+    slice: (start, end) => ({
+      arrayBuffer: () =>
+        source
+          .slice(start, end)
+          .arrayBuffer()
+          .catch((error: unknown) => {
+            lost();
+            throw error;
+          }),
+    }),
+  };
+}
+
 /** What a transfer sends. */
 export type SendPayload = {
   file: FileSource;
