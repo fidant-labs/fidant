@@ -1741,12 +1741,9 @@ test("a request link's own page keeps what was typed when the connection drops b
   );
   const field = sender.getByLabel(label);
   await field.fill(text);
-  // The channel drops under the filled form. The requester tries again, and the same form comes back.
+  // The channel drops under the filled form. The requester's page waits again without a click, and
+  // the same form comes back (decision 0131).
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
-  await expect(
-    page.getByRole("heading", { name: "The connection to the sender was lost" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Try again" }).click();
   await expect
     .poll(
       async () =>
@@ -1761,6 +1758,64 @@ test("a request link's own page keeps what was typed when the connection drops b
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
+});
+
+test("a request whose connection keeps dropping before the offer stops and offers Try again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", makeLabel(leaks, canary, "Gate code"), "number");
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  // The dialog shows while the channel is open, with a new number on each connection.
+  const dialog = checkDialog(page, "Person 1");
+  const seen = new Set<string>();
+  for (let drop = 0; drop < 5; drop++) {
+    await expect
+      .poll(
+        async () => {
+          const number = await requesterNumber(page, "Person 1");
+          return seen.has(number) ? "" : number;
+        },
+        { timeout: 30_000 },
+      )
+      .not.toBe("");
+    seen.add(await requesterNumber(page, "Person 1"));
+    await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  }
+  await expect(
+    page.getByRole("heading", { name: "The connection to the sender was lost" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog).toBeVisible();
+});
+
+test("a connection that drops once the offer arrived still asks the requester to try again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Alarm code");
+  const page = await demo.open("recipient");
+  // The unanswered number holds the offer open (decision 0120).
+  const link = await ask(page, "text", label, "number");
+
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeAttached();
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(
+    page.getByRole("heading", { name: "The connection to the sender was lost" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("a submit page reloaded before the requester takes anything is served", async ({
@@ -2180,6 +2235,45 @@ test("the sender the requester took a file from is pinned until it waits for a n
 
   // Waiting for a new sender clears the pin, and B gets through.
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await chooseFor(b, label, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  const bytes = await downloadItem(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(delivered(b, "Request")).toBeVisible();
+});
+
+test("a sender that leaves mid-download leaves the requester a way to wait for a new one", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Rental agreement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label);
+
+  // A's file is on its way when A closes its page.
+  const a = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await a.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect
+    .poll(() => a.evaluate(() => (globalThis as { stalled?: boolean }).stalled))
+    .toBe(true);
+  await a.close();
+
+  // The requester made the link, so the page never says to ask for a new one.
+  await expect(
+    page.getByRole("heading", { name: "The sender is no longer connected" }),
+  ).toBeVisible();
+  await expect(page.getByText("send it again with the same request link")).toBeVisible();
+  await expect(page.getByText("Ask them for a new link")).toHaveCount(0);
+
+  // The same link takes the sender's new page, which has another key than the pinned one.
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  const b = await openSubmit(demo, link, "sender-b");
   await chooseFor(b, label, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   const bytes = await downloadItem(page, file);
