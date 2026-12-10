@@ -1,6 +1,6 @@
 # Runbooks
 
-Procedures a maintainer follows by hand, one file each. The rules every runbook follows are in "Runbooks" in `docs/decisions/README.md`. The rules an agent must know without opening a runbook stay in the root `AGENTS.md`. Accepted decision records that hold their own runbooks keep them.
+Procedures a maintainer follows by hand, one file each. The rules every runbook follows are in "Runbooks" in `docs/decisions/README.md`. The rules an agent must know without opening a runbook stay in the root `AGENTS.md`. Accepted decision records that hold their own runbooks keep them, except for the steps that 0140 moved from 0088 to `agent-app.md`.
 
 | File                   | What it covers                                                                                                                    |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,6 +19,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `mail-receiving.md`    | Receiving mail at `limit@relay.fidant.se` and checking it end to end                                                              |
 | `promote-by-hand.md`   | Promoting a commit to `production` by hand                                                                                        |
 | `release-failures.md`  | A skipped server image, moving `live` back, and the stops that work without a promotion                                           |
+| `agent-app.md`         | The `fidant-agent` App's keys: setting up a laptop, what to do if a key leaks, and taking the App back                            |
 
 ## Older references
 

@@ -65,7 +65,7 @@ export async function token(now = Date.now()): Promise<string> {
   try {
     signed = jwt(key(), now);
   } catch (error) {
-    throw new Error(`could not read the App's key (0088, runbook step 2): ${message(error)}`);
+    throw new Error(`could not read the App's key (docs/runbooks/agent-app.md): ${message(error)}`);
   }
   const response = await fetch(
     `https://api.github.com/app/installations/${INSTALLATION_ID}/access_tokens`,
@@ -88,7 +88,7 @@ export async function token(now = Date.now()): Promise<string> {
   };
   if (!response.ok || typeof answer.token !== "string") {
     throw new Error(
-      `GitHub gave no token (${response.status}: ${answer.message ?? response.statusText}). Check the App's key (0088, runbook step 2), the clock, and that the installation isn't suspended.`,
+      `GitHub gave no token (${response.status}: ${answer.message ?? response.statusText}). Check the App's key (docs/runbooks/agent-app.md), the clock, and that the installation isn't suspended.`,
     );
   }
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
