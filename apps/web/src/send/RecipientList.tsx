@@ -72,6 +72,7 @@ export type CheckView = { number: string; said?: boolean; later?: boolean };
 
 type Props = {
   recipients: readonly Recipient[];
+  /** The files' bytes, without any text sent with them; 0 shows no progress (FID-781). */
   fileSize: number;
   statusText: StatusText;
   onRemove(linkId: string): void;
@@ -195,7 +196,7 @@ function RecipientRow({
 }: RowProps) {
   const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
     recipient;
-  // Bytes of the bundle the file goes in, its header included (0111): never shown past the file.
+  // Bytes of the bundle the files go in, its header and any text included (0111): never shown past the files.
   const bytesSent = Math.min(recipient.bytesSent, fileSize);
   const { t, lang } = useI18n();
   const { note, copy } = useCopyNote();
@@ -389,14 +390,14 @@ function RecipientRow({
               {check?.said && t.send.check.waiting}
             </p>
           )}
-          {status === "receiving" && (
+          {status === "receiving" && fileSize > 0 && (
             <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground tabular-nums">
               {/* The receiving step above draws this; screen readers get it here. */}
               <progress
                 class="sr-only"
                 aria-label={t.send.progressFor(name)}
-                max={Math.max(fileSize, 1)}
-                value={fileSize > 0 ? bytesSent : 0}
+                max={fileSize}
+                value={bytesSent}
               />
               {formatProgress(bytesSent, fileSize, lang)}
             </p>

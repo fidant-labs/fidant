@@ -604,7 +604,7 @@ test.describe("no relay up", { tag: "@recovery" }, () => {
       await sender.page.clock.fastForward(
         Math.max(0, beforeJoin + SETUP_TIMEOUT_MS - 2_000 - (await now())),
       );
-      await sender.page.waitForTimeout(500);
+      await sender.page.clock.runFor(500);
       await expect(noConnect, "the sender 2 s before the deadline").toHaveCount(0);
       await expect(ask, "the sender 2 s before the deadline").toHaveCount(0);
       // The sender's setup timeout ends the attempt.

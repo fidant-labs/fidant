@@ -40,6 +40,7 @@ import {
   makeName,
   type Observed,
   openTraces,
+  recordTotals,
   submission,
   submitted,
 } from "../src/fixtures.ts";
@@ -906,7 +907,8 @@ test.describe("submitting to a request with the CLI", () => {
     /**
      * Starts `fidant request <flags> --origin <proxy> <folder>` into a new folder, which the CLI
      * names by its real path. Its output holds each file's name and each sender's `from`, as the
-     * page shows them (0106 point 9), so both are masked in the scan.
+     * page shows them (0106 point 9), and each label given with `--file` (0134 point 9), so a test
+     * passes them as `names`, which are masked in the scan of this output only.
      */
     async function request(
       proxy: { origin: string; cert: string },
@@ -969,19 +971,29 @@ test.describe("submitting to a request with the CLI", () => {
       return sender;
     }
 
-    /** Checks a run that saved `file` in `folder`, and returns the fingerprint it printed. */
+    /**
+     * Checks a run that saved `file` in `folder`, or with `--file` each `[label, file]` in the
+     * form's order (decision 0134), and returns the fingerprint it printed.
+     */
     async function expectSaved(
       ended: { code: number | null; stdout: string; stderr: string },
       folder: string,
-      file: { name: string; bytes: Uint8Array },
+      file: CanaryFile | [label: string, file: CanaryFile][],
     ): Promise<string> {
       expect(ended.code, ended.stderr).toBe(0);
-      const [link, path, ...rest] = ended.stdout.split("\n");
+      const [link, ...saved] = ended.stdout.split("\n");
       expect(link).toMatch(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
-      expect(path).toBe(join(folder, file.name));
-      expect(rest, "stdout holds the link and the path only").toEqual([""]);
-      expect(sha256Hex(await readFile(path ?? ""))).toBe(sha256Hex(file.bytes));
-      expect(await readdir(folder), "no partial or other file").toEqual([file.name]);
+      const files = Array.isArray(file) ? file.map(([, one]) => one) : [file];
+      const lines = Array.isArray(file)
+        ? file.map(([label, one]) => `${label}\t${join(folder, one.name)}`)
+        : [join(folder, file.name)];
+      expect(saved, "stdout holds the link and a line per file only").toEqual([...lines, ""]);
+      for (const { name, bytes } of files) {
+        expect(sha256Hex(await readFile(join(folder, name)))).toBe(sha256Hex(bytes));
+      }
+      expect((await readdir(folder)).sort(), "no partial or other file").toEqual(
+        files.map(({ name }) => name).sort(),
+      );
       return /^Sender's key fingerprint: ([A-Za-z0-9_-]{22})$/m.exec(ended.stderr)?.[1] ?? "";
     }
 
@@ -1039,6 +1051,91 @@ test.describe("submitting to a request with the CLI", () => {
       expect(await expectSaved(await cli.exited, folder, file), "the fingerprints match").toBe(
         shown,
       );
+    });
+
+    test.describe("with --file", () => {
+      // fidant request takes --file after 0.22.0 (decision 0134).
+      needsCliAfter("0.22.0");
+
+      /**
+       * Starts `fidant request --file <label> --file <label>`, the first label with spaces around
+       * it, and returns the labels as the form has them, each with the file that answers it.
+       */
+      async function requestTwo(
+        proxy: { origin: string; cert: string },
+        leaks: Leaks,
+        canary: SeededRandom,
+        from: string,
+      ) {
+        const contract = leaks.watch(canaryFile(canary.fork("contract"), { size: 300_001 }));
+        const plan = leaks.watch(canaryFile(canary.fork("plan"), { size: 28 }));
+        const contractLabel = makeLabel(leaks, canary, "Signed contract");
+        const planLabel = makeLabel(leaks, canary, "Floor plan");
+        const { cli, folder } = await request(
+          proxy,
+          [contract.name, plan.name, from, contractLabel, planLabel],
+          "--file",
+          `  ${contractLabel} `,
+          "--file",
+          planLabel,
+        );
+        const answer: [label: string, file: CanaryFile][] = [
+          [contractLabel, contract],
+          [planLabel, plan],
+        ];
+        return { cli, folder, answer };
+      }
+
+      test("fidant request --file shows its labels on the link's page and saves a file for each", async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const from = makeName(leaks, canary, "Anna");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const { cli, folder, answer } = await requestTwo(proxy, leaks, canary, from);
+        const labels = answer.map(([label]) => label);
+        const sender = await openSubmit(demo, await cli.link, "sender");
+        await expect(sender.getByLabel(labels[1] ?? "")).toBeVisible();
+        expect(inOrder(await sender.locator("label").allTextContents(), labels)).toEqual(labels);
+        for (const [label, file] of answer) {
+          await chooseFor(sender, label, file);
+        }
+        await sender.getByLabel("Your name").fill(from);
+        await sender.getByRole("button", { name: "Submit", exact: true }).click();
+        const shown = await submittedFingerprint(sender);
+        await expect(submitted(sender)).toBeVisible();
+
+        const ended = await cli.exited;
+        expect(await expectSaved(ended, folder, answer), "the fingerprints match").toBe(shown);
+        for (const [label, file] of answer) {
+          expect(ended.stderr).toContain(`${label}: ${file.name} (`);
+        }
+      });
+
+      test("fidant submit answers fidant request --file with a file for each label", async ({
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const from = makeName(leaks, canary, "Build");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const { cli, folder, answer } = await requestTwo(proxy, leaks, canary, from);
+        const proxyB = await recordingProxy("cli-b", {
+          sends: ["host", "relay", "refuse", "path"],
+        });
+        const [first = "", second = ""] = await written(answer.map(([, file]) => file));
+        const job = startCli(proxyB.origin, proxyB.cert, second, {
+          yes: false,
+          args: ["submit", requestAt(proxyB, await cli.link), "--from", from, first],
+        });
+        // Not the labels: fidant submit prints none off a terminal (0107 point 13).
+        track(job, [from]);
+        const sent = await job.exited;
+        expect(sent.code, sent.stderr).toBe(0);
+        await expectSaved(await cli.exited, folder, answer);
+      });
     });
 
     test("fidant request continues a file whose connection drops halfway, sending only the rest", async ({
@@ -1632,6 +1729,8 @@ test("a request link's own page shows a one-text form under its label", async ({
     sender.getByRole("heading", { level: 1, name: "Submit to a request" }),
   ).toBeVisible();
   await expect(sender.getByText(/^Someone asked you for this with a request link\./)).toBeVisible();
+  // The form's arrival moves the footer, which would move the menu under the click.
+  await expect(sender.getByLabel(label)).toBeVisible();
   await choose(sender, "Language", "Svenska");
   await expect(
     sender.getByRole("heading", { level: 1, name: "Skicka in till en förfrågan" }),
@@ -2396,6 +2495,7 @@ test("a request of several fields is filled, submitted and received under each l
   await expect(submit).toBeDisabled();
   await chooseFor(sender, planLabel, plan);
   await sender.getByLabel("Your name").fill(from);
+  const totals = await recordTotals(sender);
   await submit.click();
   const shown = await submittedFingerprint(sender);
 
@@ -2426,6 +2526,9 @@ test("a request of several fields is filled, submitted and received under each l
     [planLabel, plan],
   ]);
   await expect(submitted(sender)).toBeVisible();
+  // The files alone: a total with the text in it would show its length (FID-781).
+  expect(await totals()).toEqual([contract.bytes.length + plan.bytes.length]);
+  await expect(await openTraces(sender)).not.toContainText("bytes");
 });
 
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({
@@ -3115,6 +3218,63 @@ harness("a group link takes a form with a file field", async ({ actor }) => {
   await expect(page.getByText(/texts and choices only/)).toHaveCount(0);
   await page.getByRole("button", { name: "Add link" }).click();
   await expect(page.getByRole("status", { name: "Request link for Group 1" })).toBeVisible();
+});
+
+test("a group link closes by itself at the number of submissions picked for it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const texts = ["A", "B"].map((who) => {
+    const text = base32Token(canary.fork(`text ${who}`), 40);
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const page = await demo.open("recipient");
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const limit = page.getByRole("spinbutton", { name: "Stop after submissions" });
+  // Only a group has a limit.
+  await expect(limit).toHaveCount(0);
+  await page.getByRole("radio", { name: "A group" }).check();
+  await expect(limit).toHaveValue("100");
+
+  // Nothing but a whole number from 1 to 100 makes a link.
+  const add = page.getByRole("button", { name: "Add link" });
+  const shown = page.getByRole("status", { name: "Request link for Group 1" });
+  for (const bad of ["", "0", "101", "2.5"]) {
+    await limit.fill(bad);
+    await add.click();
+    await expect(page.getByText("Enter a whole number from 1 to 100.")).toBeVisible();
+    await expect(limit).toBeFocused();
+    await expect(shown).toHaveCount(0);
+  }
+  await limit.fill("2");
+  await expect(page.getByText("Enter a whole number from 1 to 100.")).toHaveCount(0);
+  await add.click();
+  await expect(shown).toHaveText(/^https:/);
+  const link = (await shown.textContent()) ?? "";
+  // A later change of the box leaves the link already made alone.
+  await limit.fill("50");
+  await expect(page.getByText("0 of up to 2 submissions")).toBeVisible();
+
+  const listed = page
+    .getByRole("list", { name: "Submissions" })
+    .getByRole("listitem")
+    .filter({ hasText: "not verified" });
+  for (const [i, text] of texts.entries()) {
+    const sender = await openSubmit(demo, link, `sender-${"ab"[i]}`, (p) => p.clock.install());
+    await sender.getByLabel(label).fill(text);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    await waitOut([page, sender], listed.nth(i));
+    await expect(submitted(sender)).toBeVisible();
+  }
+  await expect(page.getByText("This request has 2 submissions, the most it takes")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop collecting" })).toHaveCount(0);
+  await expect(listed).toHaveCount(2);
 });
 
 test("the request pages fit a 320 px phone in English and Swedish", async ({

@@ -158,7 +158,7 @@ export function SubmissionCard({
 }: {
   /** The request's link in the sender's state. None for the moment before a group's link is hosted again. */
   recipient: Recipient | undefined;
-  /** The size of what was submitted. */
+  /** The submitted files' bytes, without any text sent with them; 0 shows no progress (FID-781). */
   size: number;
   fingerprint: string | undefined;
   /** The connection's safety number, when the requester's form asks for it (decision 0120 point 4). */
@@ -170,7 +170,7 @@ export function SubmissionCard({
   const problem = problemOf(recipient, t.submit);
   const status = recipient?.status ?? "waiting";
   const error = recipient?.error;
-  // Bytes of the bundle it goes in, its header included (0111): never shown past what was submitted.
+  // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
   return (
     <Card>
@@ -199,15 +199,10 @@ export function SubmissionCard({
           <span>{problem ?? statusOf(recipient, t.submit)}</span>
         </p>
         {recipient?.path && <PathNote path={recipient.path} />}
-        {status === "receiving" && (
+        {status === "receiving" && size > 0 && (
           <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground tabular-nums">
             {/* The receiving step above draws this; screen readers get it here. */}
-            <progress
-              class="sr-only"
-              aria-label={t.submit.progress}
-              max={Math.max(size, 1)}
-              value={sent}
-            />
+            <progress class="sr-only" aria-label={t.submit.progress} max={size} value={sent} />
             {formatProgress(sent, size, lang)}
           </p>
         )}

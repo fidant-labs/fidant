@@ -104,6 +104,12 @@
 //   ends on the failed view, keeping its part for Try again. Reaching the code
 //   step doesn't reset that count, so a server that forges the message gets no
 //   more connections than that without a click.
+// - Chromium can leave an open channel's readyState at "connecting" for good
+//   (see @fidant/transfer/channel-open): messages arrive, but nothing can be
+//   sent. A message that arrives in that state makes the page join again in the
+//   same way, counted with the rejoins after a dropped socket (MAX_REJOINS).
+//   On a link the sender made with the safety number on, on a group's link or
+//   past that count, the attempt ends as a lost connection instead (decision 0141).
 // - When the data channel opens with the safety number on, the page shows the
 //   number before anything about the file, and receiveFile holds the offer
 //   until the recipient said it matches and the sender's page said so too.
@@ -130,7 +136,7 @@
 // After DECLINE or RECEIPT the peer stays up for a moment so that frame
 // reaches the sender, which closes the channel itself. "Try again" starts a
 // fresh attempt with a new socket and a new peer, and hands it the part a lost connection kept (see
-// @fidant/transfer/receive-file), as does a new join after `refused` with `turn`. Only an attempt that ends on the failed view keeps it,
+// @fidant/transfer/receive-file), as does a new join after `refused` with `turn` or on a stuck channel. Only an attempt that ends on the failed view keeps it,
 // and not one that ended as "differed" (keepsPart in lib/receive-problem.ts).
 //
 // With `request`, the page waits on a request link instead (decisions 0063 and 0074). Its `join`
@@ -461,8 +467,9 @@ type Attempt = {
   /** Set once the data channel opened with the safety number on. */
   check?: boolean;
   /**
-   * The sender asked for a new join once the channel was open (`refused` with `turn`): the
-   * transfer is aborted, and receiveFile's rejection, which hands back the kept part, starts it.
+   * The page joins again once the channel was open: the sender asked for it (`refused` with
+   * `turn`), or the channel is stuck on "connecting". The transfer is aborted, and receiveFile's
+   * rejection, which hands back the kept part, starts the new attempt.
    */
   rejoining?: boolean;
   /** receiveFile rejected with a lost connection and the attempt waits for `host-gone` (lost()). */
@@ -505,7 +512,7 @@ const HOST_GONE_GRACE_MS = 1000;
 const LINGER_MS = 5000;
 /** How long to wait for the data channel before giving up on the sender. */
 const CONNECT_TIMEOUT_MS = 30_000;
-/** How many new attempts follow a socket that drops after opening before giving up. */
+/** How many new attempts follow a socket that drops after opening, or a channel stuck on "connecting", before giving up. */
 const MAX_REJOINS = 4;
 /**
  * How many new attempts `refused` with `turn` starts by itself before the recipient's next click.
@@ -1639,6 +1646,28 @@ export function ReceivePage({
           }
         });
       }
+      // Chromium has applied every open by the time a message arrives, so one that arrives while
+      // readyState reads "connecting" means it stays so and nothing can be sent: join again, as
+      // after `refused` with `turn` (decision 0141). Not with the sender's safety number, where a new
+      // connection is another guess, nor on a group's link, whose card already parked a join that
+      // takes this sender.
+      let stuck = false;
+      channel.addEventListener(
+        "message",
+        () => {
+          if (channel.readyState !== "connecting") {
+            return;
+          }
+          if (info.check || group || rejoins >= MAX_REJOINS) {
+            lost();
+            return;
+          }
+          stuck = true;
+          attempt.rejoining = true;
+          attempt.abort.abort(new Error("joining again"));
+        },
+        { signal: attempt.abort.signal },
+      );
       receiveFile({
         channel,
         maxMessageSize: info.maxMessageSize,
@@ -1802,8 +1831,13 @@ export function ReceivePage({
           } else if (reason === "outdated" || reason === "peer-outdated") {
             outdated(reason);
           } else if (attempt.rejoining && current()) {
-            // Only now, with the part kept above: start() hands it to the new attempt.
-            start(rejoins, turnRestarts + 1);
+            // Only now, with the part kept above: start() hands it to the new attempt. A stuck channel
+            // isn't counted in turnRestarts, which also makes the new attempt start with our relay.
+            if (stuck) {
+              start(rejoins + 1, turnRestarts);
+            } else {
+              start(rejoins, turnRestarts + 1);
+            }
           } else {
             attempt.receiveFailed = true;
             lost();

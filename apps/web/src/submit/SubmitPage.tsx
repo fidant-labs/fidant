@@ -39,7 +39,7 @@ import {
   type SenderState,
 } from "@fidant/transfer/sender-state";
 import { connectSignaling } from "@fidant/transfer/signaling-client";
-import { MAX_TEXT_BYTES } from "@fidant/transfer/text-secret";
+import { MAX_TEXT_BYTES, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
@@ -141,6 +141,11 @@ export function SubmitPage({
   const answerRef = useRef(answer());
   // What goes: the only item, or the bundle of several.
   const [file, setFile] = useState<FileSource | undefined>(undefined);
+  // What `file` holds. The page shows the files' bytes only: a total with a text in it would show
+  // the text's length (FID-781).
+  const [going, setGoing] = useState<readonly FileSource[]>([]);
+  const sentFiles = going.filter((item) => item.type !== TEXT_TYPE);
+  const fileSize = sentFiles.reduce((sum, item) => sum + item.size, 0);
   const [hash, setHash] = useState<Hash>({ status: "none" });
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
   const [from, setFrom] = useState("");
@@ -379,6 +384,7 @@ export function SubmitPage({
     submittedRef.current = preview.submitted ?? false;
     setSubmitted(submittedRef.current);
     setFile(preview.file);
+    setGoing(preview.file ? [preview.file] : []);
     setHash(preview.hash ?? { status: "none" });
     setFileError("");
     setFingerprint("q3J9xT2mVb7LkP0sWd4HfA");
@@ -435,6 +441,7 @@ export function SubmitPage({
   const prepare = (items: readonly FileSource[], padded = false) => {
     hashAbortRef.current?.abort(new Error("a different answer was filled in"));
     hashAbortRef.current = undefined;
+    setGoing(items);
     if (items.length === 0) {
       fileRef.current = undefined;
       setFile(undefined);
@@ -717,7 +724,7 @@ export function SubmitPage({
           {recipient?.locked ? <div class="h-4" /> : <p class={lede}>{t.submit.statusLede}</p>}
           <SubmissionCard
             recipient={recipient}
-            size={file?.size ?? 0}
+            size={fileSize}
             fingerprint={fingerprint}
             number={number}
             onAllow={onAllow}
@@ -742,15 +749,17 @@ export function SubmitPage({
         progress={
           delivered
             ? 1
-            : recipient?.status === "receiving" && file?.size
-              ? Math.min(recipient.bytesSent / file.size, 1)
+            : recipient?.status === "receiving" && fileSize > 0
+              ? Math.min(recipient.bytesSent / fileSize, 1)
               : 0
         }
         traces={traces}
         facts={
           file && single?.kind !== "text"
             ? [
-                [t.common.size, t.format.bytes(file.size)],
+                ...(sentFiles.length === going.length
+                  ? [[t.common.size, t.format.bytes(file.size)] as const]
+                  : []),
                 [t.common.type, file.type || t.common.typeMissing],
                 ["SHA-256", hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending],
               ]

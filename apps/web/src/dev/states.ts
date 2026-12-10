@@ -711,6 +711,12 @@ export const STATES: readonly DevState[] = [
     submissions: SUBMISSIONS,
     confirming: true,
   }),
+  ask(4, "Group, full", {
+    fields: LUNCH,
+    group: true,
+    max: SUBMISSIONS.length,
+    submissions: SUBMISSIONS,
+  }),
   ask(4, "Group, stopped", { fields: LUNCH, group: true, submissions: SUBMISSIONS, stopped: true }),
 
   submit("Waiting for the requester's page", () => ({})),
