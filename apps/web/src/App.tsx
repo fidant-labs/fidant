@@ -1,7 +1,10 @@
 import { HANDOFF_PAGE } from "@fidant/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { LiveDot } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { CliPage } from "./cli/CliPage.tsx";
+import { Footer } from "./components/Footer.tsx";
+import { Header, LocalhostBar } from "./components/Header.tsx";
 import type { HowPage } from "./how/HowPage.tsx";
 import { DETAILS, DOC_PAGE, howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
@@ -30,17 +33,7 @@ import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
 import { SlackPage } from "./slack/SlackPage.tsx";
 import type { SubmitPage, SubmitPreview } from "./submit/SubmitPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
-import {
-  Footer,
-  Header,
-  Link,
-  LiveDot,
-  LocalhostBar,
-  lede,
-  Page,
-  Problem,
-  type Route,
-} from "./ui.tsx";
+import { Link, lede, Page, Problem, type Route } from "./ui.tsx";
 
 function InsecurePage() {
   const { t } = useI18n();

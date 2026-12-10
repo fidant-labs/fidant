@@ -12,13 +12,14 @@ import {
   TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { LinkSteps } from "../components/LinkSteps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { formatProgress } from "../lib/format.ts";
-import { CheckNumber, Icon, PathNote } from "../ui.tsx";
+import { CheckNumber, PathNote } from "../ui.tsx";
 
 type Submit = Messages["submit"];
 

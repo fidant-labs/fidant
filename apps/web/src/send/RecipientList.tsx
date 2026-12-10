@@ -29,6 +29,7 @@ import {
   unmarked,
 } from "@fidant/transfer/sender-state";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { CheckDialog } from "../components/CheckDialog.tsx";
@@ -36,7 +37,7 @@ import { LinkSteps as Steps } from "../components/LinkSteps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { formatProgress } from "../lib/format.ts";
-import { Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
+import { PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 

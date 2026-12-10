@@ -54,6 +54,7 @@ import {
   takesSender,
 } from "@fidant/transfer/request-pin";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { Input } from "#components/ui/input";
@@ -63,7 +64,7 @@ import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
 import { SaveLink } from "../receive/ReceivedItem.tsx";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
-import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
+import { field, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 

@@ -4,8 +4,9 @@
 
 import type { ComponentChildren } from "preact";
 import type { TraceLog } from "../lib/trace-log.ts";
-import { Icon, TraceDrawer } from "../ui.tsx";
+import { Icon } from "./icons.tsx";
 import { NotifyMe, type NotifyMeState } from "./NotifyMe.tsx";
+import { TraceDrawer } from "./TraceDrawer.tsx";
 
 export function BarShell({
   done,

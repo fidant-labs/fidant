@@ -87,9 +87,9 @@
   }
   html {
     @apply font-sans;
-    /* The sticky header (ui.tsx, h-16 and a 1px border) covers the top of the viewport, so a
-       control that focus or scrollIntoView brings into view stops below it, as does a section a
-       link jumps to. Its own scroll-margin adds to this. */
+    /* The sticky header (components/Header.tsx, h-16 and a 1px border) covers the top of the
+       viewport, so a control that focus or scrollIntoView brings into view stops below it, as does a
+       section a link jumps to. Its own scroll-margin adds to this. */
     scroll-padding-top: calc(4rem + 1px);
   }
   /* Scrolling in a modal dialog, or over its backdrop, never scrolls the page behind it, and the

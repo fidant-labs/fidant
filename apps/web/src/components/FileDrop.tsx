@@ -3,7 +3,7 @@
 import { cn } from "cn";
 import type { ComponentChildren } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
-import { Icon } from "../ui.tsx";
+import { Icon } from "./icons.tsx";
 
 export function FileDrop({
   id,

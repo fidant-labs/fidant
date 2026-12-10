@@ -1,17 +1,15 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
-import { useI18n } from "../i18n/I18n.tsx";
-import { technicalText } from "../i18n/texts.ts";
 import {
   ArtAt as At,
   ArtComputer as Computer,
-  display,
   ICONS,
-  Link,
   ArtLockedFile as LockedFile,
   ArtServer as Server,
-  useCopyNote,
-} from "../ui.tsx";
+} from "#components/icons";
+import { useI18n } from "../i18n/I18n.tsx";
+import { technicalText } from "../i18n/texts.ts";
+import { display, Link, useCopyNote } from "../ui.tsx";
 import { HerePath } from "./here.ts";
 import { termParts } from "./terms.ts";
 

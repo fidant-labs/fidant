@@ -1,11 +1,12 @@
 // The receive page's steps before the offer: connecting, the emailed code and the safety number.
 
 import type { Field } from "@fidant/transfer/form";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
-import { CheckNumber, field, formRows, Icon, lede } from "../ui.tsx";
+import { CheckNumber, field, formRows, lede } from "../ui.tsx";
 import {
   caption,
   fileBox,

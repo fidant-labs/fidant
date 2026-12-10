@@ -1,10 +1,10 @@
 // What the send page puts in the bottom bar's row (BarShell in components/PageBar.tsx).
 
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { NotifyMe, type NotifyMeState } from "../components/NotifyMe.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { Icon } from "../ui.tsx";
 
 /** The open step, then how the links are doing, and Notify me or Send a new file or secret beside it. */
 export function SendBarRow({

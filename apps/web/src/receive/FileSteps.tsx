@@ -5,11 +5,13 @@ import { type Field, singleField } from "@fidant/transfer/form";
 import type { OpenPath } from "@fidant/transfer/peer";
 import type { ComponentChildren } from "preact";
 import type { Dispatch, StateUpdater } from "preact/hooks";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
+import { Direct, type DirectState } from "../components/Direct.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../lib/format.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile } from "../lib/sink.ts";
-import { Direct, type DirectState, Icon, PathLine } from "../ui.tsx";
+import { PathLine } from "../ui.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import {
   caption,

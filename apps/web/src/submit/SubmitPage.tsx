@@ -46,6 +46,7 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FileDrop } from "../components/FileDrop.tsx";
 import { FileRow } from "../components/FileRow.tsx";
+import { LostServer } from "../components/LostServer.tsx";
 import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -62,7 +63,6 @@ import {
   glideTo,
   hint,
   Link,
-  LostServer,
   lastStep,
   lede,
   Page,
