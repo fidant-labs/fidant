@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { allowClipboard, expect, test } from "../src/fixtures.ts";
+import { allowClipboard, expect, started, test } from "../src/fixtures.ts";
 
 // The drawings animate, which the config's reduced motion would turn off.
 test.use({ reducedMotion: "no-preference" });
@@ -152,6 +152,7 @@ test("each step has a Read more page with the docs menu and the previous and nex
     "protection",
   ];
   await page.goto("/how/overview");
+  await started(page);
   const menu = page.getByRole("navigation", { name: "Documentation" });
   const item = (name: string) => menu.getByRole("link", { name, exact: true });
   await expect(item("Overview")).toHaveAttribute("aria-current", "page");
@@ -197,6 +198,7 @@ test("each step has a Read more page with the docs menu and the previous and nex
 
   // A technical word links to its entry in the word list, which scrolls into view and takes focus.
   await page.goto("/how/direct");
+  await started(page);
   await page.locator('main a[href="/how/tech#stun"]').first().click();
   await expect(page).toHaveURL(/\/how\/tech#stun$/);
   await expect(page.locator("#stun h2")).toBeFocused();
@@ -260,6 +262,7 @@ test("the old /technical address opens /how", async ({ page }) => {
 
 test("a heading's button copies a link to its section", async ({ page, context }) => {
   await page.goto("/how/link");
+  await started(page);
   await allowClipboard(context, new URL(page.url()).origin);
   await page.locator("#linkWho h2").hover();
   await page.locator("#linkWho").getByRole("button", { name: "Copy link to this part" }).click();
@@ -310,7 +313,7 @@ test("opening /how/overview#relay shows the relay step below the header", async 
 
 test("an in-app link to /how/overview#relay shows and focuses the relay step", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("main h1")).toBeVisible();
+  await started(page);
   await page.evaluate(() => {
     history.pushState(null, "", "/how/overview#relay");
     dispatchEvent(new PopStateEvent("popstate"));
@@ -386,16 +389,16 @@ test("only the How it works page looks up its fragment as an anchor", async ({ p
   const lookups = () =>
     page.evaluate(() => (window as unknown as { idLookups: string[] }).idLookups);
 
-  // The tab title is set by the effect that runs just before the anchor lookup.
   for (const [path, title] of [
     [`/r/unknown#${fragment}`, "Receive – Fidant"],
     [`/#${fragment}`, "Fidant: private file transfer"],
   ] as const) {
     await page.goto(path);
+    await started(page);
     await expect(page).toHaveTitle(title);
     expect(await lookups()).not.toContain(fragment);
   }
   await page.goto("/how/overview#relay");
   await expect(page).toHaveTitle("How it works – Fidant");
-  expect(await lookups()).toContain("relay");
+  await expect.poll(lookups).toContain("relay");
 });

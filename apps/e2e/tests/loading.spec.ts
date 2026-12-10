@@ -2,10 +2,7 @@
 // script and site text part only on that page.
 
 import type { Page } from "@playwright/test";
-import { choose, expect, ownScripts, test } from "../src/fixtures.ts";
-
-/** Only the app adds the localhost bar, so once it shows the app has rendered. */
-const started = (page: Page) => expect(page.locator('[data-banner="localhost"]')).toBeVisible();
+import { choose, expect, ownScripts, started, test } from "../src/fixtures.ts";
 
 const shown = (page: Page) => page.locator("main:not([hidden] *) h1").first();
 

@@ -1,4 +1,5 @@
 import {
+  appReady,
   barText,
   choose,
   chooseFile,
@@ -6,6 +7,7 @@ import {
   expect,
   makeName,
   ownScripts,
+  started,
   test,
 } from "../src/fixtures.ts";
 import { showButton } from "../src/transfer.ts";
@@ -103,6 +105,7 @@ test("the send page fetches the same fonts whatever the file is called", async (
     }
   });
   await page.goto("/send");
+  await appReady(page);
   await page.evaluate(() => document.fonts.ready);
   expect(fonts.map((name) => name.split("-").slice(0, 2).join("-"))).toEqual(["geist-latin"]);
   const before = [...fonts];
@@ -420,6 +423,7 @@ test("back after a language switch shows the earlier page in the new language", 
   page,
 }) => {
   await page.goto("/privacy");
+  await started(page);
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
   await expect(page).toHaveURL(/\/how$/);
   await choose(page, "Language", "Svenska");
@@ -435,6 +439,7 @@ test("back pressed at once after a language switch shows the earlier page in the
   page,
 }) => {
   await page.goto("/privacy");
+  await started(page);
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
   await expect(page).toHaveURL(/\/how$/);
   await page.getByRole("button", { name: /^Language/ }).click();

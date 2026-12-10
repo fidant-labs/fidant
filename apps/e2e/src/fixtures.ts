@@ -600,6 +600,10 @@ export async function appReady(page: Page): Promise<void> {
   await expect(page.locator("[inert]")).toHaveCount(0);
 }
 
+/** Waits until the app has rendered, on any page opened on localhost: only the app adds the localhost bar. Before that a link loads the whole page, which moves no focus, and a menu button does nothing. */
+export const started = (page: Page) =>
+  expect(page.locator('[data-banner="localhost"]')).toBeVisible();
+
 /** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to Continue a frame later, which would otherwise take the focus from a field being filled, and continues to step 2. */
 export async function chooseFile(
   page: Page,
@@ -962,6 +966,7 @@ export async function allowClipboard(context: BrowserContext, origin: string): P
 
 /** Opens a footer menu by its button name, picks one of its radio options and waits for the menu to close. */
 export async function choose(page: Page, menu: string, option: string): Promise<void> {
+  await started(page);
   await page.locator("footer").getByRole("button", { name: menu }).click();
   await page.getByRole("menuitemradio", { name: option }).click();
   await expect(page.getByRole("menu")).toBeHidden();
