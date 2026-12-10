@@ -19,6 +19,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `mail-receiving.md`    | Receiving mail at `limit@relay.fidant.se` and checking it end to end                                                              |
 | `promote-by-hand.md`   | Promoting a commit to `production` by hand                                                                                        |
 | `release-failures.md`  | A skipped server image, moving `live` back, and the stops that work without a promotion                                           |
+| `agent-app.md`         | The `fidant-agent` App's keys: setting up a laptop, what to do if a key leaks, and taking the App back                            |
 
 ## Older references
 
