@@ -44,12 +44,13 @@ import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
-import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
+import { armSound, beep, notify } from "../lib/notify.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
@@ -155,8 +156,6 @@ export function SubmitPage({
   // The open connection's safety number: on screen only, gone with its connection.
   const [number, setNumber] = useState<string | undefined>(undefined);
   const [lostServer, setLostServer] = useState(false);
-  const [canAskToNotify, setCanAskToNotify] = useState(false);
-  const [notifyAnswer, setNotifyAnswer] = useState<"on" | "blocked" | undefined>(undefined);
   // Only in page memory.
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
@@ -395,21 +394,7 @@ export function SubmitPage({
 
   const status: TransferStatus = unfinished ? "active" : delivered ? "done" : "idle";
   useEffect(() => onStatus(status), [onStatus, status]);
-  useEffect(() => {
-    if (submitted) {
-      setCanAskToNotify(notifyPermission() === "default");
-    }
-  }, [submitted]);
-  // When the answer replaces the button, it takes the focus the button (or nothing) held.
-  useEffect(() => {
-    const active = document.activeElement;
-    if (
-      notifyAnswer &&
-      (active === document.body || active === document.getElementById(id("notify-me")))
-    ) {
-      document.getElementById(id("notify-answer"))?.focus();
-    }
-  }, [notifyAnswer]);
+  const notifyMe = useNotifyMe(id("notify"), submitted);
 
   // One beep when the request asks for the relay, then louder ones, and a notification each time
   // where the submitter turned them on.
@@ -766,16 +751,7 @@ export function SubmitPage({
             : []
         }
         visible={shown}
-        notifyId={id("notify")}
-        canAskToNotify={canAskToNotify}
-        notifyAnswer={notifyAnswer}
-        onNotify={async () => {
-          const permission = await askToNotify();
-          if (permission !== "default") {
-            setCanAskToNotify(false);
-            setNotifyAnswer(permission === "granted" ? "on" : "blocked");
-          }
-        }}
+        notifyMe={notifyMe}
       />
     </Page>
   );

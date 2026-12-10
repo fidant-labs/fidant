@@ -2,10 +2,9 @@
 // Notify me and the traces. The send page has its own, with what several links need.
 
 import type { ComponentChildren } from "preact";
-import { Button } from "#components/ui/button";
-import { useI18n } from "../i18n/I18n.tsx";
 import type { TraceLog } from "../lib/trace-log.ts";
 import { Icon, TraceDrawer } from "../ui.tsx";
+import { NotifyMe, type NotifyMeState } from "./NotifyMe.tsx";
 
 export function PageBar({
   main,
@@ -16,10 +15,7 @@ export function PageBar({
   traces,
   facts,
   visible,
-  notifyId,
-  canAskToNotify,
-  notifyAnswer,
-  onNotify,
+  notifyMe,
 }: {
   main: string;
   sub: string | undefined;
@@ -33,12 +29,8 @@ export function PageBar({
   /** The file's facts for the traces panel. The file's name never shows there. */
   facts: ReadonlyArray<readonly [string, ComponentChildren]>;
   visible: boolean;
-  notifyId: string;
-  canAskToNotify: boolean;
-  notifyAnswer: "on" | "blocked" | undefined;
-  onNotify(): void;
+  notifyMe: NotifyMeState;
 }) {
-  const { t } = useI18n();
   return (
     <div
       data-bottom-bar
@@ -92,35 +84,8 @@ export function PageBar({
               )}
             </span>
           </p>
-          {/* Notify me and the browser's answer share one grid cell, the hidden one keeping its
-            space, so the bar's text doesn't move as they swap. */}
-          {(canAskToNotify || notifyAnswer) && (
-            <div class="grid flex-none items-center justify-items-end">
-              <Button
-                id={`${notifyId}-me`}
-                type="button"
-                variant="outline"
-                size="sm"
-                // A bell alone on a phone, the bell and the words from sm up, as on the send page.
-                className={`col-start-1 row-start-1 size-9 px-0 sm:h-7 sm:w-auto sm:px-2.5 ${waiting && canAskToNotify ? "" : "invisible"}`}
-                title={t.send.notifyMe}
-                onClick={onNotify}
-              >
-                <Icon name="bell" class="size-4" />
-                <span class="sr-only sm:not-sr-only">{t.send.notifyMe}</span>
-              </Button>
-              {notifyAnswer && (
-                // Takes the focus the button held, and tells the recipient what the browser answered.
-                <p
-                  id={`${notifyId}-answer`}
-                  tabIndex={-1}
-                  role="status"
-                  class={`col-start-1 row-start-1 m-0 w-max max-w-28 text-right text-[0.8rem] leading-tight ${canAskToNotify || done ? "invisible" : ""} text-muted-foreground`}
-                >
-                  {notifyAnswer === "on" ? t.send.notifyOn : t.send.notifyBlocked}
-                </p>
-              )}
-            </div>
+          {(notifyMe.canAsk || notifyMe.answer) && (
+            <NotifyMe notifyMe={notifyMe} waiting={waiting} done={done} />
           )}
         </div>
         <div class="col-start-3 flex justify-end pl-2 sm:pl-3">

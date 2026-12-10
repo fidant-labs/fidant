@@ -43,6 +43,7 @@ import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { nextChannelCard } from "../lib/chat.ts";
@@ -56,7 +57,7 @@ import {
   takesHandoff,
   unreachable,
 } from "../lib/local-file.ts";
-import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
+import { armSound, beep, notify } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
@@ -214,7 +215,6 @@ export function SendPage({
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
   const [textLength, setTextLength] = useState(0);
-  const [canAskToNotify, setCanAskToNotify] = useState(false);
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
   const [continued, setContinued] = useState(false);
   // Step 3 waits below the fold, as step 2 does, until the sender continues or scrolls to it.
@@ -223,17 +223,6 @@ export function SendPage({
   const linksTopRef = useRef<number | undefined>(undefined);
   // Screen readers hear it; focus moves on, so nothing else would say what happened.
   const [cue, setCue] = useState<Cue>(null);
-  const [notifyAnswer, setNotifyAnswer] = useState<"on" | "blocked" | undefined>(undefined);
-  // When the answer replaces the button, it takes the focus the button (or nothing) held.
-  useEffect(() => {
-    const active = document.activeElement;
-    if (
-      notifyAnswer &&
-      (active === document.body || active === document.getElementById("notify-me"))
-    ) {
-      document.getElementById("notify-answer")?.focus();
-    }
-  }, [notifyAnswer]);
 
   // Mutable state used from network callbacks, outside render.
   const senderRef = useRef<SenderState>(initialSenderState);
@@ -863,7 +852,7 @@ export function SendPage({
     setEmailError(false);
     setUseEmail(false);
     setLinkKind(startKind);
-    setNotifyAnswer(undefined);
+    notifyMe.clear();
     setContinued(false);
     setCue(null);
   };
@@ -944,12 +933,8 @@ export function SendPage({
   // effect, so even if the effect ran in the render where App bumps the count, it would report the
   // old one and App would read it as idle.
   useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
-  // Asked only once there is a link to wait for, and never during prerender.
-  useEffect(() => {
-    if (hasRecipients) {
-      setCanAskToNotify(notifyPermission() === "default");
-    }
-  }, [hasRecipients]);
+  // Asked only once there is a link to wait for.
+  const notifyMe = useNotifyMe("notify", hasRecipients);
   // One beep when a link asks for the relay, then louder ones, and a notification each time
   // where the sender turned them on. Only fixed text: the system keeps a notification.
   // Each ask has its own schedule, so one that shows or ends leaves the others' as they are.
@@ -1678,41 +1663,8 @@ export function SendPage({
             {/* Once there is a link, Notify me while sending, the browser's answer and Send a new
               file or secret once done share one grid cell. That button is only there once done, so
               while sending the cell is as narrow as the bell and the bar's text keeps to two rows. */}
-            {(hasRecipients || canAskToNotify || notifyAnswer) && (
-              <div class="grid flex-none items-center justify-items-end">
-                <Button
-                  id="notify-me"
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  // A bell alone on a phone, where the bar's text needs the room; the bell and the
-                  // words from sm up. The words stay for screen readers either way.
-                  className={`col-start-1 row-start-1 size-9 px-0 sm:h-7 sm:w-auto sm:px-2.5 ${unfinished && canAskToNotify ? "" : "invisible"}`}
-                  title={t.send.notifyMe}
-                  onClick={async () => {
-                    const answer = await askToNotify();
-                    if (answer !== "default") {
-                      setCanAskToNotify(false);
-                      setNotifyAnswer(answer === "granted" ? "on" : "blocked");
-                    }
-                  }}
-                >
-                  <Icon name="bell" class="size-4" />
-                  <span class="sr-only sm:not-sr-only">{t.send.notifyMe}</span>
-                </Button>
-                {notifyAnswer && (
-                  // Takes the focus the button held, and tells the sender what the browser answered.
-                  // Invisible while the button is offered again after an earlier answer.
-                  <p
-                    id="notify-answer"
-                    tabIndex={-1}
-                    role="status"
-                    // Narrow, so the answer wraps instead of taking much width from the bar's text.
-                    class={`col-start-1 row-start-1 m-0 w-max max-w-28 text-right text-[0.8rem] leading-tight ${canAskToNotify || allDone ? "invisible" : ""} text-muted-foreground`}
-                  >
-                    {notifyAnswer === "on" ? t.send.notifyOn : t.send.notifyBlocked}
-                  </p>
-                )}
+            {(hasRecipients || notifyMe.canAsk || notifyMe.answer) && (
+              <NotifyMe notifyMe={notifyMe} waiting={unfinished} done={allDone}>
                 {hasRecipients && allDone && (
                   // Only once every link has delivered, so it never cuts a transfer off.
                   <Button
@@ -1726,7 +1678,7 @@ export function SendPage({
                     {t.send.newSend}
                   </Button>
                 )}
-              </div>
+              </NotifyMe>
             )}
           </div>
           {/* At the bar's end on every step. */}
