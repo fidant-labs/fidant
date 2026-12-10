@@ -121,5 +121,8 @@ test("the agent section links the template doc and the CLI's pages", () => {
   assert.match(section, /--print-links > links\.tsv/);
   assert.match(section, /Don't read the links yourself/);
   assert.match(section, /fidant request --group --wait/);
+  // A folder keeps a requested secret out of the agent's transcript (0134).
+  assert.match(section, /fidant request --secret <folder>/);
+  assert.match(section, /Don't read the file: pass its path/);
   assert.match(section, /21 if a transfer failed, else 20 if someone declined, else 124/);
 });
