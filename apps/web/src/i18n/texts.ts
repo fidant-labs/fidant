@@ -65,9 +65,23 @@ let technicalOpened = false;
 
 const isSitePart = (part: Part): part is SitePart => (SITE_PARTS as readonly Part[]).includes(part);
 
+/** Each text file's load, by file and language, so loads that overlap share one fetch; a failed one can run again. */
+const loads = new Map<string, Promise<unknown>>();
+function loadOnce<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const running =
+    loads.get(key) ??
+    load().catch((error: unknown) => {
+      loads.delete(key);
+      throw error;
+    });
+  loads.set(key, running);
+  return running as Promise<T>;
+}
+
 async function loadSite(lang: Lang) {
-  const base =
-    lang === "sv" ? (await import("./site-sv.ts")).sv : (await import("./site-en.ts")).en;
+  const base = await loadOnce(`site-${lang}`, async () =>
+    lang === "sv" ? (await import("./site-sv.ts")).sv : (await import("./site-en.ts")).en,
+  );
   site[lang] ??= Object.assign(
     { ...base },
     ...SITE_PARTS.map((part) => partTexts[part][lang]),
@@ -75,13 +89,14 @@ async function loadSite(lang: Lang) {
 }
 
 async function loadBase(lang: Lang) {
-  technical[lang] ??=
-    lang === "sv" ? (await import("./sv.ts")).sv.technical : (await import("./en.ts")).en.technical;
+  technical[lang] ??= await loadOnce(`technical-${lang}`, async () =>
+    lang === "sv" ? (await import("./sv.ts")).sv.technical : (await import("./en.ts")).en.technical,
+  );
 }
 
 async function loadPart<P extends Part>(part: P, lang: Lang) {
   const texts: Partial<Record<Lang, PartTexts[P]>> = partTexts[part];
-  texts[lang] ??= await partLoaders[part](lang);
+  texts[lang] ??= await loadOnce(`${part}-${lang}`, () => partLoaders[part](lang));
   if (isSitePart(part)) {
     Object.assign(site[lang] ?? {}, texts[lang]);
   }

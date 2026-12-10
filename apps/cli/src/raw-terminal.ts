@@ -1,5 +1,5 @@
 // Puts the terminal in raw mode for the CLI's key readers (the menu, the secret prompt, + under
-// --print-links and the safety number question of `fidant request --check`) and gives it back.
+// --print-links and the questions of `fidant request`) and gives it back.
 // Reads arrive as text, decoded across reads, so a character split between two reads arrives
 // whole. A crash would otherwise leave the terminal in raw mode, so while the helper holds it, an
 // uncaught exception or unhandled rejection restores the terminal before the caller's onCrash

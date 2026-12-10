@@ -16,7 +16,7 @@ export function formatBytes(bytes: number): string {
 
 /**
  * The bytes of a size written as formatBytes prints it, like 500MB or 1.5 GB, in any case, rounded
- * to a whole byte (0132 point 1). Undefined for anything else, for less than 1 byte and for more
+ * to a whole byte (0133 point 1). Undefined for anything else, for less than 1 byte and for more
  * than a safe integer.
  */
 export function parseSize(text: string): number | undefined {

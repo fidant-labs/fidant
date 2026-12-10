@@ -2,9 +2,9 @@
 // stdout's first line, receives one file on it (receiver.ts) and prints the saved file's absolute
 // path as stdout's second line, only once its checksum matched. Status and progress go to stderr,
 // every string from the sender through printable(). --wait times only the wait for a sender to
-// be accepted, never a transfer under way. With --check it asks on the terminal whether each
-// connection's safety number matches (check-prompt.ts, 0126), and each question starts a full
-// --wait window.
+// be accepted, never a transfer under way. With `prompt` it asks on the terminal (check-prompt.ts)
+// whether each connection's safety number matches (--check, 0126) and whether to save each offered
+// file (0132), and each question starts a full --wait window.
 //
 // With --group (0128) it collects files from many senders on the link (collector.ts): stdout gets
 // one path per saved file, and stderr numbers the submissions at their accept. --wait then times
@@ -12,7 +12,7 @@
 
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { createRequest } from "@fidant/transfer/request";
-import { askMatch, type CheckPromptOptions } from "./check-prompt.ts";
+import { askKey, type CheckPromptOptions } from "./check-prompt.ts";
 import { collectRequest, type Report } from "./collector.ts";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
@@ -34,6 +34,10 @@ export const TAKEN =
 /** What the CLI prints for a server from before 0074, which can't hold a request (0084 point 8). */
 export const OLD_SERVER = "The server can't hold requests yet.";
 
+/** Shown with the sender's key fingerprint: at the question about the file, or else at the accept. */
+const COMPARE = "Compare it with the one the sender's fidant submit or request page shows.";
+const fingerprintLine = (fingerprint: string) => `Sender's key fingerprint: ${fingerprint}`;
+
 /** Makes the request, saves one file, or a group's files, in `folder`; returns the exit code. */
 export async function runRequest(options: {
   origin: string;
@@ -43,14 +47,14 @@ export async function runRequest(options: {
   /** How long to wait for a sender to be accepted, or to collect from a group, validated by waitMilliseconds. */
   waitMs: number;
   /**
-   * With --check: the terminal to answer on. main.ts passes it only when stdin and stderr are
-   * terminals and the CLI runs in the foreground, and never with `group`; without it, stdin is
-   * never touched.
+   * The terminal to answer on, and whether to ask about each safety number (`check`) and each file
+   * (`file`). main.ts passes it only when stdin and stderr are terminals and the CLI runs in the
+   * foreground, and never with `group`; without it, stdin is never touched.
    */
-  keys?: CheckPromptOptions["stdin"];
+  prompt?: { keys: CheckPromptOptions["stdin"]; check: boolean; file: boolean };
   /** Collect files from many senders (0128). */
   group?: boolean;
-  /** --max-size: the most bytes the file may have (0132). Never set with `group`, as main.ts refuses it. */
+  /** --max-size: the most bytes the file may have (0133). Never set with `group`, as main.ts refuses it. */
   maxSize?: number;
   /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
   upgrade?: string;
@@ -63,7 +67,7 @@ export async function runRequest(options: {
 }): Promise<number> {
   const { out, err } = options.io ?? processIO;
   const log = (line: string) => err.write(`${printable(line)}\n`);
-  const { keys } = options;
+  const { prompt } = options;
   const events = options.events ?? process;
   const { receive = receiveRequest } = options;
   const upgrade = options.upgrade ?? upgradeHow(installKind());
@@ -77,7 +81,7 @@ export async function runRequest(options: {
     signalingUrl: options.signalingUrl,
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   };
-  /** What a `too-big` file was over: a group's cap, or --max-size, which a group never has (0132 point 6). */
+  /** What a `too-big` file was over: a group's cap, or --max-size, which a group never has (0133 point 6). */
   const cap = options.group ? "32 MiB" : "--max-size";
 
   let waited = false;
@@ -85,6 +89,8 @@ export async function runRequest(options: {
   let timedOut = false;
   /** Whether the last safety number was confirmed; undefined before the first question. */
   let confirmed: boolean | undefined;
+  /** Whether it has asked about a file. */
+  let offered = false;
   /** The last question's connection ended before an answer. */
   let unanswered = false;
   let timer: IdleTimer | undefined;
@@ -201,6 +207,33 @@ export async function runRequest(options: {
     return EXIT.delivered;
   }
 
+  /** Asks on the prompt's terminal, for a full --wait window. `unreadable`: what to say when it can't. */
+  const askOn = async (
+    keys: CheckPromptOptions["stdin"],
+    shown: string,
+    question: string,
+    unreadable: string,
+    signal: AbortSignal,
+  ) => {
+    timer?.update(true);
+    const answer = await askKey(shown, question, signal, {
+      stdin: keys,
+      stderr: err,
+      events,
+      exit: (code) => process.exit(code),
+      // Both stop the receiver at once, which aborts `signal`, so neither reads as `n`.
+      onQuit() {
+        signalled ??= "SIGINT";
+        void receiver.stop();
+      },
+      onUnreadable() {
+        log(unreadable);
+        void receiver.stop();
+      },
+    });
+    unanswered = !answer && signal.aborted;
+    return answer;
+  };
   const print = reporter(log);
   const receiver = receive({
     ...common,
@@ -217,33 +250,41 @@ export async function runRequest(options: {
       } else if (event.type === "sender-key") {
         // The accept: from here on the transfer is under way (0114 point 7).
         timer?.stop();
+        if (prompt?.file) {
+          // The question showed the fingerprint already.
+          return;
+        }
       }
       print(event);
       if (event.type === "sender-key") {
-        log("Compare it with the one the sender's fidant submit or request page shows.");
+        log(COMPARE);
       }
     },
-    ...(keys && {
+    ...(prompt?.check && {
       confirm: async (number: string, signal: AbortSignal) => {
-        timer?.update(true);
         confirmed = false;
-        confirmed = await askMatch(number, signal, {
-          stdin: keys,
-          stderr: err,
-          events,
-          exit: (code) => process.exit(code),
-          // Both stop the receiver at once, which aborts `signal`, so neither reads as "it differs".
-          onQuit() {
-            signalled ??= "SIGINT";
-            void receiver.stop();
-          },
-          onUnreadable() {
-            log("The terminal can't be read, so the safety number can't be confirmed.");
-            void receiver.stop();
-          },
-        });
-        unanswered = !confirmed && signal.aborted;
+        confirmed = await askOn(
+          prompt.keys,
+          `Safety number: ${printable(number)}`,
+          "Press y if the sender sees the same number, n if it differs.",
+          "The terminal can't be read, so the safety number can't be confirmed.",
+          signal,
+        );
         return confirmed;
+      },
+    }),
+    ...(prompt?.file && {
+      ask: ({ fingerprint, size, from }, signal) => {
+        offered = true;
+        // "At most": the size is the bundle's, with its manifest (0132 point 3).
+        const offer = `Offered: at most ${formatBytes(size)}${from && ` from ${printable(from)} (not verified)`}`;
+        return askOn(
+          prompt.keys,
+          `${fingerprintLine(fingerprint)}\n${COMPARE}\n${offer}`,
+          "Press y to save the file, n to decline it.",
+          "The terminal can't be read, so nobody can accept the file. Use -y to save it without asking.",
+          signal,
+        );
       },
     }),
   });
@@ -255,6 +296,9 @@ export async function runRequest(options: {
     case "failed":
       log(failedMessage(end.reason, upgrade, cap));
       return EXIT.failed;
+    case "declined":
+      log("You declined the file, so nothing was saved. Run fidant request again for a new link.");
+      return EXIT.declined;
     case "error":
       log(ERROR_MESSAGES[end.problem]);
       return EXIT.error;
@@ -263,7 +307,7 @@ export async function runRequest(options: {
         return SIGNAL_EXIT[signalled];
       }
       if (timedOut) {
-        log(timeoutMessage(confirmed));
+        log(timeoutMessage(confirmed, offered));
         return EXIT.timeout;
       }
       return EXIT.error;
@@ -271,7 +315,10 @@ export async function runRequest(options: {
 }
 
 /** A question means that someone connected, and an unanswered one may have held an offer. */
-function timeoutMessage(confirmed: boolean | undefined): string {
+function timeoutMessage(confirmed: boolean | undefined, offered: boolean): string {
+  if (offered) {
+    return "No file was accepted in time, so nothing was saved.";
+  }
   if (confirmed === undefined) {
     return "Nobody submitted a file in time.";
   }
@@ -287,7 +334,7 @@ function reporter(log: (line: string) => void): (event: ReceiverEvent) => void {
   return (event) => {
     switch (event.type) {
       case "sender-key":
-        log(`Sender's key fingerprint: ${event.fingerprint}`);
+        log(fingerprintLine(event.fingerprint));
         break;
       case "relay-wait":
         log("Waiting for the sender to allow our relay…");

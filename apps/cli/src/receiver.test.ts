@@ -70,7 +70,7 @@ async function until(check: () => boolean, what: string): Promise<void> {
 
 async function start(
   onEvent?: (event: ReceiverEvent) => void,
-  options: Pick<ReceiverOptions, "confirm" | "group" | "maxSize" | "delays" | "mark"> & {
+  options: Pick<ReceiverOptions, "confirm" | "ask" | "group" | "maxSize" | "delays" | "mark"> & {
     folder?: string;
   } = {},
 ): Promise<Harness> {
@@ -87,6 +87,7 @@ async function start(
       onEvent?.(event);
     },
     ...(options.confirm && { confirm: options.confirm }),
+    ...(options.ask && { ask: options.ask }),
     // save-file.test.ts covers the real mark; here it would start a program for every file.
     mark: options.mark ?? (async () => {}),
     delays: {
@@ -676,6 +677,202 @@ test("stop ends a question, and its late match changes nothing", async () => {
   assert.deepEqual(await stopped, { type: "stopped" });
   assert.equal(said(h, "sender-key"), false);
   channels.sender.close();
+});
+
+type Offered = Parameters<NonNullable<ReceiverOptions["ask"]>>[0];
+type SaveQuestion = { offer: Offered; signal: AbortSignal; answer: (save: boolean) => void };
+
+/** A run with `ask`, whose questions the test answers. */
+async function startHolding(
+  options: Pick<ReceiverOptions, "confirm"> = {},
+): Promise<{ h: Harness; questions: SaveQuestion[] }> {
+  const questions: SaveQuestion[] = [];
+  const h = await start(undefined, {
+    ...options,
+    ask: (offer, signal) =>
+      new Promise((answer) => {
+        questions.push({ offer, signal, answer });
+      }),
+  });
+  return { h, questions };
+}
+
+/** The offer reached `ask`, which on a loaded machine can take longer than `offer` waits. */
+const asked = (questions: SaveQuestion[], count: number) =>
+  until(() => questions.length === count, "the question about the file");
+
+test("with ask, an offer gets no ACCEPT, pins nobody and makes no file until the answer is yes", async () => {
+  const { h, questions } = await startHolding();
+  const paired = await pair(h);
+  const { sending, asks, frames } = await offer(paired, "report.txt", "");
+  assert.deepEqual(asks, [false], "FORM asks for no number");
+  await asked(questions, 1);
+  assert.deepEqual(
+    questions.map((q) => q.offer),
+    [
+      {
+        fingerprint: await keyFingerprint(paired.target.jobKey),
+        size: bundleOf([new File(["hello there"], "report.txt")]).size,
+        from: "Anna",
+      },
+    ],
+  );
+  assert.equal(frames.recipient, 1, "FORM only");
+  assert.deepEqual(await readdir(dir), []);
+  assert.deepEqual(h.events, [{ type: "waiting" }, { type: "paired" }]);
+  questions[0]?.answer(true);
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.equal(h.events.filter((e) => e.type === "sender-key").length, 1);
+});
+
+test("a no to the file sends DECLINE and ends the run as declined, with no file", async () => {
+  const { h, questions } = await startHolding();
+  const { sending, frames } = await offer(await pair(h), "report.txt", "");
+  await asked(questions, 1);
+  questions[0]?.answer(false);
+  assert.deepEqual(await h.receiver.done, { type: "declined" });
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(frames.recipient, 2, "FORM and DECLINE");
+  assert.equal(said(h, "sender-key"), false);
+  assert.deepEqual(await readdir(dir), []);
+  assert.equal(joins(h).length, 1);
+});
+
+test("a no ends the run as declined even when the sender leaves before DECLINE is out", async () => {
+  const { h, questions } = await startHolding();
+  const { channels } = await offer(await pair(h), "report.txt", "");
+  await asked(questions, 1);
+  questions[0]?.answer(false);
+  // Enough microtasks for the answer to count, while DECLINE's encryption needs a later task.
+  for (let i = 0; i < 10; i++) {
+    await null;
+  }
+  h.receive({ t: "host-gone" });
+  let end: ReceiverEnd | undefined;
+  void h.receiver.done.then((result) => {
+    end = result;
+  });
+  await until(() => end !== undefined, "the end");
+  assert.deepEqual(end, { type: "declined" });
+  channels.sender.close();
+});
+
+for (const late of [true, false]) {
+  test(`a late ${late ? "yes" : "no"} for a sender that left changes nothing, and the next offer has its own question`, async () => {
+    const { h, questions } = await startHolding();
+    const first = await offer(await pair(h), "first.txt", "");
+    await asked(questions, 1);
+    await leave(h);
+    assert.equal(questions[0]?.signal.aborted, true, "the question ended with its connection");
+    questions[0]?.answer(late);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    first.channels.sender.close();
+    assert.equal(first.frames.recipient, 1, "FORM only");
+    assert.equal(said(h, "sender-key"), false);
+    assert.deepEqual(await readdir(dir), []);
+
+    // Another key: it would end the run as `taken` had the late answer pinned the first.
+    const second = await pair(h);
+    const { sending } = await offer(second, "second.txt", "");
+    await asked(questions, 2);
+    assert.equal(said(h, "sender-key"), false, "the new offer waits");
+    questions[1]?.answer(true);
+    assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "second.txt") });
+    await sending;
+  });
+
+  test(`a late ${late ? "yes" : "no"} after the connection dropped or the run stopped changes nothing`, async () => {
+    for (const stops of [false, true]) {
+      const { h, questions } = await startHolding();
+      const { channels, frames } = await offer(await pair(h), "report.txt", "");
+      await asked(questions, 1);
+      const { done } = h.receiver;
+      if (stops) {
+        void h.receiver.stop();
+        assert.equal(questions[0]?.signal.aborted, true, "at once");
+      } else {
+        channels.sender.close();
+        await until(() => !!questions[0]?.signal.aborted, "the question's end");
+      }
+      questions[0]?.answer(late);
+      assert.deepEqual(
+        await done,
+        stops ? { type: "stopped" } : { type: "error", problem: "lost" },
+      );
+      assert.equal(frames.recipient, 1, "FORM only");
+      assert.equal(said(h, "sender-key"), false);
+      assert.deepEqual(await readdir(dir), []);
+      channels.sender.close();
+    }
+  });
+}
+
+test("with confirm and ask, the file is asked about only after the number matched", async () => {
+  for (const save of [true, false]) {
+    let match = (_matches: boolean) => {};
+    const { h, questions } = await startHolding({
+      confirm: () =>
+        new Promise((answer) => {
+          match = answer;
+        }),
+    });
+    const { sending, frames } = await offer(await pair(h), "report.txt", "482 913");
+    assert.equal(questions.length, 0, "the number first");
+    match(true);
+    await asked(questions, 1);
+    assert.equal(frames.recipient, 1, "FORM only");
+    assert.deepEqual(await readdir(dir), []);
+    questions[0]?.answer(save);
+    assert.deepEqual(
+      await h.receiver.done,
+      save ? { type: "saved", path: join(dir, "report.txt") } : { type: "declined" },
+    );
+    await sending;
+    await rm(join(dir, "report.txt"), { force: true });
+  }
+});
+
+test("numbers that differ, or a sender that leaves before its number is answered, ask nothing about the file", async () => {
+  for (const leaves of [true, false]) {
+    let match = (_matches: boolean) => {};
+    const { h, questions } = await startHolding({
+      confirm: () =>
+        new Promise((answer) => {
+          match = answer;
+        }),
+    });
+    const { channels } = await offer(await pair(h), "report.txt", "482 913");
+    if (leaves) {
+      await leave(h);
+    }
+    match(leaves);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(questions.length, 0);
+    await h.receiver.stop();
+    channels.sender.close();
+  }
+});
+
+test("a sender whose number matched and who connects again is asked only about its file", async () => {
+  let numbers = 0;
+  const { h, questions } = await startHolding({
+    confirm: async () => {
+      numbers++;
+      return true;
+    },
+  });
+  const first = await pair(h);
+  const { channels } = await offer(first, "report.txt", "482 913");
+  await asked(questions, 1);
+  await leave(h);
+  channels.sender.close();
+  const { sending } = await offer(await pair(h, { target: first.target }), "report.txt", "111 111");
+  await asked(questions, 2);
+  assert.equal(numbers, 1);
+  questions[1]?.answer(true);
+  assert.equal((await h.receiver.done).type, "saved");
+  await sending;
 });
 
 /** The sender allows our relay, so the receiver joins again on a new attempt with the freed sender. */
