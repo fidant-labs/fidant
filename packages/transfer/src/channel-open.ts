@@ -2,9 +2,14 @@
  * Chromium's RTCDataChannel keeps its own copy of the channel state and applies
  * each change in a task posted from the WebRTC thread, with the state read when
  * the task was posted and no check that it moves forward. A stale "connecting"
- * can land after "open" fired, so readyState reads "connecting" for a moment and
- * then "open" again, which fires a second open event. send() throws in that gap
- * (FID-385), so senders wait it out here instead of failing the transfer.
+ * can land after "open" fired. Usually "open" follows at once and fires a second
+ * open event. send() throws in that gap (FID-385), so senders wait it out here
+ * instead of failing the transfer.
+ *
+ * Sometimes the stale "connecting" is the last change, and no second open event
+ * ever comes (FID-600). Messages still arrive, so the recipient's page joins again
+ * when one arrives in that state. The timeout below covers a stale state that
+ * lands after the last message.
  */
 
 /** How long a channel that opened may read "connecting" before it counts as lost. */

@@ -41,11 +41,15 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     why: "With --group, a lost connection ends the submission in fidant request; the request page can recover it inside the same pairing by an ICE restart, which node-datachannel can't take.",
   },
   {
-    issue: "FID-759",
-    why: 'fidant request, also with --group, sends a fixed form of one field, a file labelled "File" or with --secret a text labelled "Secret"; the request page lets its user add up to 10 fields, label them and receive them as one bundle (0107, 0109), and fidant request takes no template link (0119).',
-  },
-  {
     issue: "FID-834",
     why: "fidant request can't ask for a choice, or for a text under a label of its own; the request page can (0107, 0115).",
+  },
+  {
+    issue: "FID-835",
+    why: "fidant request takes no template link; the request page opens one with the form filled in (0119).",
+  },
+  {
+    issue: "FID-843",
+    why: "fidant request --group always takes up to 100 submissions; the request page lets its user pick a lower limit for each group link (0138).",
   },
 ];

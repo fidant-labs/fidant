@@ -1,4 +1,4 @@
-// Where `fidant request` saves a received file (0106, "Saving the file"), or a secret (0134).
+// Where `fidant request` saves a received file (0106, "Saving the file"), or a secret (0143).
 //
 // A file's name comes from the sender's bundle manifest, so it is untrusted: safeName makes it
 // a plain file name in the chosen folder. createFileSink claims that name with

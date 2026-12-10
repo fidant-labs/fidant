@@ -23,7 +23,7 @@ export function printable(text: string): string {
 }
 
 /**
- * A received secret as the terminal shows it (0134 point 5): decoded as the page's decodeText does,
+ * A received secret as the terminal shows it (0143 point 5): decoded as the page's decodeText does,
  * with line breaks and tabs kept and every other unprintable character replaced by "?". `exact` is
  * false when a character was replaced, invalid UTF-8 included.
  */
