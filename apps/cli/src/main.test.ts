@@ -49,10 +49,15 @@ test("each command refuses the other commands' flags", async () => {
     [["--group", "--print-links", main], /--group is an option of fidant request/],
     [["submit", "--group", "link", main], /--group is an option of fidant request/],
     [["browser", "--group", main], /--group is an option of fidant request/],
+    [["send", "--file", "Private label", main], /--file is an option of fidant request\.\n$/],
+    [["--file=Private label", main], /--file is an option of fidant request\.\n$/],
+    [["submit", "--file=Private label", "link"], /--file is an option of fidant request\.\n$/],
+    [["browser", "--file=Private label", main], /--file is an option of fidant request\.\n$/],
   ] as const) {
     const result = await run([...args]);
     assert.equal(result.code, 2, args.join(" "));
     assert.match(result.stderr, problem, args.join(" "));
+    assert.doesNotMatch(result.stderr, /Private label/, args.join(" "));
   }
 });
 

@@ -440,7 +440,7 @@ export const en = {
       secret: {
         heading: "Sharing a secret",
         body: [
-          "The send page sends a secret that the sender types or pastes after Add secret. The shared secret is sent the same way as a file: the same keys, frames, checks and one-time links. The shared secret isn't stored along the way, so the sender's page must stay open until each recipient has it.",
+          "The send page sends a secret that the sender types or pastes after Add secret. The shared secret is sent the same way as a file: the same keys, frames, checks and one-time links. The shared secret isn't stored along the way, so the sender's page must stay open until each recipient has it. The progress it shows counts only the files sent with the secret, so it doesn't show the secret's length.",
           "The sender's browser turns the shared secret into a file that exists only in memory, with a fixed name and a type that marks it as a shared secret. META says only that it is a bundle, and the name and type travel in the list inside the first encrypted chunk. A shared secret can have up to 10,000 characters, which is at most 30,000 bytes.",
           "The text box tells the browser to turn off spell checking, autocorrect, automatic capitals, autocomplete, writing suggestions and translation for it.",
           "The send page sends a shared secret with the list in front of it, like a file, so the recipient first sees only the sender's typed name and a size, and chooses Receive or Decline. After Receive the list says it is a shared secret, which the recipient's browser accepts only with exactly that type and at most 32 KiB. A shared secret that answers a request comes with the list too. After Decline the link still works.",

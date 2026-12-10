@@ -353,6 +353,8 @@ test.describe("safety number", () => {
         if ((JSON.parse(text.toString()) as Signal).t === "gate" && !injected) {
           injected = true;
           ws.send(JSON.stringify({ t: "token", link: emailed.linkId, token: "A".repeat(22) }));
+          // The page handles messages in order, so once it shows this one it has handled the token.
+          ws.send(JSON.stringify({ t: "code", link: emailed.linkId, result: "wrong" }));
         }
       });
     });
@@ -360,7 +362,7 @@ test.describe("safety number", () => {
     await expect(
       recipient.getByRole("heading", { name: "Confirm your email to open this link" }),
     ).toBeVisible();
-    await recipient.waitForTimeout(1000);
+    await expect(recipient.getByText("That code is wrong. Try again.")).toBeVisible();
     await expect(
       recipient.getByRole("heading", { name: "Confirm your email to open this link" }),
     ).toBeVisible();
