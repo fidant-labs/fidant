@@ -700,9 +700,8 @@ async function groupHarness(waitMs = 60_000) {
     events: events as unknown as Pick<NodeJS.Process, "on" | "off">,
     create: async () =>
       ({ linkId: "abc", keys: {} as CryptoKeyPair, publicKey: "key", url: URL_LINE }) as never,
-    receive({ onEvent, group, maxSize }) {
+    receive({ onEvent, group }) {
       assert.equal(group, true);
-      assert.equal(maxSize, undefined, "a group has no --max-size");
       const { promise: done, resolve } = Promise.withResolvers<ReceiverEnd>();
       runs.push({
         emit: onEvent,

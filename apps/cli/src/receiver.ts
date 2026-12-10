@@ -13,8 +13,8 @@
 // - The safety number (0126) is asked about only with `confirm`, which holds the answer to the
 //   offer until the requester says it matches; numbers that differ end the run, since there is no
 //   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
-// - With `ask` (0132) each offer waits, before ACCEPT, until the requester takes the file. A no sends
-//   DECLINE and ends the run.
+// - With `ask` (0132) each offer that `maxSize` doesn't decline waits, before ACCEPT, until the
+//   requester takes the file. A no sends DECLINE and ends the run.
 // - No shared secret: a bundle whose item is a text fails as `mismatch` before any file is made
 //   (0114 point 7). Receiving a secret is FID-755.
 // - The form is fixed: one file field labelled "File" (FORM), sent on every attempt (0107).
@@ -212,9 +212,10 @@ export type ReceiverOptions = {
   confirm?(number: string, signal: AbortSignal): Promise<boolean>;
   /**
    * Asks the requester whether to take the file (0132): no offer is accepted before this resolves
-   * true, and false declines it and ends the run. Called at each offer, after `confirm`'s match.
-   * `size` is the whole bundle's, and `from` is the sender's own word. `signal` and the answer are
-   * as for `confirm`. Never set with `group`, whose files are saved unasked (0116 point 7).
+   * true, and false declines it and ends the run. Called at each offer that `maxSize` doesn't
+   * decline, after `confirm`'s match. `size` is the whole bundle's, and `from` is the sender's own
+   * word. `signal` and the answer are as for `confirm`. Never set with `group`, whose files are
+   * saved unasked (0116 point 7).
    */
   ask?(
     offer: { fingerprint: string; size: number; from: string },
