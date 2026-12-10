@@ -590,11 +590,22 @@ export async function openTraces(page: Page): Promise<Locator> {
   return traces;
 }
 
+/**
+ * Waits until the app has taken over the page. The send and request pages arrive prerendered, with
+ * their form `inert` until then (App.tsx). `goto` can return before that, and Playwright's focus,
+ * fill and setInputFiles ignore `inert`, so the page would never learn of the input (FID-628).
+ * Passes at once on a page with no inert form.
+ */
+export async function appReady(page: Page): Promise<void> {
+  await expect(page.locator("[inert]")).toHaveCount(0);
+}
+
 /** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to Continue a frame later, which would otherwise take the focus from a field being filled, and continues to step 2. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
+  await appReady(page);
   const input = page.getByLabel("Add file");
   await input.focus();
   await input.setInputFiles(file);
