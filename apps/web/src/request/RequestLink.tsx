@@ -62,11 +62,11 @@ import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
-import { SaveLink } from "../receive/ReceivedItem.tsx";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
-import { field, hint, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
+import { field, hint, SwapLabel, useCopyNote } from "../ui.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
+import { Submissions } from "./Submissions.tsx";
 
 /** The emerald of a match, at 4.5:1 or more on the page in both themes, as the receive page's done line. */
 const matchColor = "text-emerald-700 dark:text-emerald-400";
@@ -299,7 +299,6 @@ export function RequestLink({
     }
   }, [answered]);
 
-  const latest = submissions.at(-1);
   const fullBy = groupFull(submissions, tabFull ? Infinity : tabFiles, max);
   const full = fullBy !== "";
   // A link stopped for the tab stays stopped, also once a Remove frees room. One the user stopped
@@ -531,92 +530,18 @@ export function RequestLink({
             </div>
           )}
           {group && (
-            <section aria-labelledby={`${id}-submissions`} class="mt-6">
-              <h3 id={`${id}-submissions`} class={subHeading}>
-                {a.group.heading}
-              </h3>
-              <div class="flex flex-wrap items-center gap-3">
-                <p class="m-0" role="status">
-                  {latest && (
-                    <span class="sr-only">{a.group.latest(latest.from || t.common.sender)} </span>
-                  )}
-                  {a.group.count(submissions.length, max)}
-                </p>
-                {!done && !confirming && (
-                  <Button
-                    id={`${id}-stop`}
-                    type="button"
-                    variant="outline"
-                    onClick={() => confirm(true)}
-                  >
-                    {a.group.stop}
-                  </Button>
-                )}
-              </div>
-              {!done && confirming && (
-                <fieldset class="m-0 mt-3 border-0 p-0">
-                  <legend class="mb-3 p-0">{a.group.confirm}</legend>
-                  <div class="flex flex-wrap items-center gap-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setStopped(true);
-                        setConfirming(false);
-                      }}
-                    >
-                      {a.group.stopYes}
-                    </Button>
-                    <Button id={`${id}-keep`} type="button" onClick={() => confirm(false)}>
-                      {a.group.keep}
-                    </Button>
-                  </div>
-                </fieldset>
-              )}
-              {/* Plain text, never markup, and kept from the browser's translation service. */}
-              <ol
-                class="m-0 mt-4 flex list-none flex-col gap-4 p-0"
-                translate={false}
-                aria-labelledby={`${id}-submissions`}
-              >
-                {submissions.map((submission, i) => (
-                  <li key={i} class="rounded-2xl border-2 border-border bg-card p-4">
-                    <p class="m-0 mb-2 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere">
-                      {t.receive.from(submission.from || t.common.sender)}
-                      <span aria-hidden="true"> · </span>
-                      {t.receive.notVerified}
-                    </p>
-                    <dl class="m-0 flex flex-col gap-2">
-                      {submission.items.map((item, j) => (
-                        <div key={j}>
-                          <dt class="font-semibold wrap-anywhere">{item.label}</dt>
-                          {"blob" in item ? (
-                            // The sender's file name, as plain text; saved only on a click (decision 0116 point 3).
-                            <dd class="m-0 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                              <span class="flex min-w-0 flex-wrap gap-x-1.5">
-                                <span class="wrap-anywhere">{item.name}</span>
-                                <span aria-hidden="true">·</span>
-                                <span class="text-muted-foreground">
-                                  {formatBytes(item.size, lang)}
-                                </span>
-                              </span>
-                              <SaveLink
-                                blob={item.blob}
-                                name={item.name}
-                                label={t.receive.download}
-                                auto={false}
-                              />
-                            </dd>
-                          ) : (
-                            <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{item.text}</dd>
-                          )}
-                        </div>
-                      ))}
-                    </dl>
-                  </li>
-                ))}
-              </ol>
-            </section>
+            <Submissions
+              id={id}
+              submissions={submissions}
+              max={max}
+              done={done}
+              confirming={confirming}
+              onConfirm={confirm}
+              onStop={() => {
+                setStopped(true);
+                setConfirming(false);
+              }}
+            />
           )}
         </CardContent>
       </Card>
