@@ -1,6 +1,6 @@
 // Transfers that don't go to plan: a connection that fails, a declined offer, a recipient that can't
-// connect or reach the server, a sender that goes offline, a transfer dropped halfway and resumed,
-// a recipient who leaves, and a save dialog that is cancelled or fails.
+// connect or reach the server, a sender that goes offline, a channel stuck on connecting, a transfer
+// dropped halfway and resumed, a recipient who leaves, and a save dialog that is cancelled or fails.
 
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
@@ -286,6 +286,84 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
   await expect(bo.getByText("The file may not have been saved.")).toBeVisible();
+});
+
+/**
+ * Runs in the page through addInitScript, so it may use nothing from this module. The page's first
+ * channel opens as usual, then reads "connecting" for good from the first message on, as when
+ * Chromium applies a stale state after the open event: messages arrive, and send() throws.
+ */
+function stuckChannel() {
+  let first: RTCDataChannel | undefined;
+  let stale = false;
+  const Native = globalThis.RTCPeerConnection;
+  globalThis.RTCPeerConnection = class extends Native {
+    constructor(config?: RTCConfiguration) {
+      super(config);
+      // Before the page's own listeners, so the stale state is there when they get the message.
+      this.addEventListener("datachannel", ({ channel }) => {
+        if (!first) {
+          first = channel;
+          channel.addEventListener("message", () => {
+            stale = true;
+          });
+        }
+      });
+    }
+  };
+  const proto = RTCDataChannel.prototype;
+  const state = Object.getOwnPropertyDescriptor(proto, "readyState") as PropertyDescriptor;
+  Object.defineProperty(proto, "readyState", {
+    ...state,
+    get(this: RTCDataChannel) {
+      const real = state.get?.call(this) as RTCDataChannelState;
+      return stale && this === first && real === "open" ? "connecting" : real;
+    },
+  });
+  const send = proto.send;
+  proto.send = function (this: RTCDataChannel, ...args: unknown[]) {
+    if (this.readyState === "connecting") {
+      throw new DOMException("RTCDataChannel.readyState is not 'open'", "InvalidStateError");
+    }
+    Reflect.apply(send, this, args);
+  } as RTCDataChannel["send"];
+}
+
+test("a channel stuck on connecting joins again, but not with the safety number", async ({
+  demo,
+  observed,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file);
+  const joins = async (actor: string) =>
+    (await observed(actor).records()).filter(
+      (r) =>
+        r.type === "frame-sent" &&
+        !r.base64 &&
+        (JSON.parse(r.payload) as { t: string }).t === "join",
+    ).length;
+
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+  const anna = await demo.open("anna");
+  await anna.addInitScript(stuckChannel);
+  await anna.goto(link);
+  await expect(takeButton(anna)).toBeVisible({ timeout: 30_000 });
+  const bytes = await download(anna, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, name)).toBeAttached();
+  expect(await joins("anna")).toBe(2);
+
+  // A new connection would be another guess at the number, so only Try again makes one.
+  const checked = await addRecipient(leaks, sender, makeName(leaks, canary, "Erik"), true);
+  const erik = await demo.open("erik");
+  await erik.addInitScript(stuckChannel);
+  await erik.goto(checked);
+  await expect(erik.getByText("The connection to the sender was lost")).toBeVisible();
+  await expect(erik.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(await joins("erik")).toBe(1);
 });
 
 for (const dialog of [false, true]) {
