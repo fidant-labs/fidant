@@ -19,9 +19,11 @@ import { transfer as en } from "../i18n/site-transfer-en.ts";
 import type { ReceivePreview, Submission, View } from "../receive/ReceivePage.tsx";
 import { MAX_REQUEST_LINKS, type RequestPreview } from "../request/RequestPage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
+import type { SubmitPreview } from "../submit/SubmitPage.tsx";
 
 export type DevState = { group: string; name: string } & (
-  | { page: "send" | "submit"; preview(): SendPreview }
+  | { page: "send"; preview(): SendPreview }
+  | { page: "submit"; preview(): SubmitPreview }
   | { page: "receive"; preview(): ReceivePreview }
   | { page: "request"; preview(): RequestPreview }
 );
@@ -244,12 +246,21 @@ const verify = (more: Partial<Extract<View, { s: "verify" }>>): ReceivePreview =
 });
 
 const WAITING = { s: "connecting", waiting: true } as const;
-const REQUEST_CARD = en.submit.cardName;
-const submit = (name: string, preview: () => SendPreview): DevState => ({
+const submit = (name: string, preview: () => SubmitPreview): DevState => ({
   group: "Submit to a request",
   name,
   page: "submit",
   preview,
+});
+/** The submit page's one link after these steps. */
+const submission = (steps: Step[]) => build([{ name: "request", request: true, steps }]);
+/** A file submitted to a one-file request, its link after these steps. */
+const submittedFile = (steps: Step[]): SubmitPreview => ({
+  form: [{ kind: "file", label: "Signed contract" }],
+  file: FILE,
+  hash: { status: "ready", hex: SHA256 },
+  sender: submission(steps),
+  submitted: true,
 });
 const FINGERPRINT = "q3J9xT2mVb7LkP0sWd4HfA";
 const SEVERAL: Field[] = [
@@ -712,21 +723,28 @@ export const STATES: readonly DevState[] = [
   submit("One text asked", () => ({ form: [{ kind: "text", label: "API key" }] })),
   submit("Several fields", () => ({ form: SEVERAL })),
   submit("Group request", () => ({ form: LUNCH, group: true })),
-  submit("Sending", () => ({
-    ...sending([{ name: REQUEST_CARD, steps: SENDING }]),
-    form: [{ kind: "file", label: "Signed contract" }],
-    submitted: true,
+  submit("Couldn't connect", () => ({
+    sender: submission([joined(), on("timeout")]),
   })),
-  submit("Delivered", () => ({
-    ...sending([{ name: REQUEST_CARD, steps: DELIVERED }]),
-    form: [{ kind: "file", label: "Signed contract" }],
-    submitted: true,
+  submit("Asks for our relay", () => ({
+    sender: submission([joined(false), turnUp, on("stalled")]),
   })),
-  submit("Took too long", () => ({
-    ...sending([{ name: REQUEST_CARD, request: true, steps: [...SENDING, on("declined")] }]),
+  submit("Submitted, waiting", () => submittedFile([])),
+  submit("Submitted, asks for our relay", () =>
+    submittedFile([joined(false), turnUp, on("stalled")]),
+  ),
+  submit("Sending", () => submittedFile(SENDING)),
+  submit("Safety number", () => ({
+    ...submittedFile([joined(), on("channel-open"), path("direct")]),
+    number: "482 913",
+  })),
+  submit("Delivered", () => submittedFile(DELIVERED)),
+  submit("Declined", () => submittedFile([joined(), on("channel-open"), on("declined")])),
+  submit("Interrupted", () => submittedFile([...SENDING, on("dropped")])),
+  submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
+  submit("Server unreachable", () => ({
     form: [{ kind: "file", label: "Signed contract" }],
-    group: true,
-    submitted: true,
+    lostServer: true,
   })),
   submit("Form changed", () => ({
     form: [{ kind: "file", label: "Signed contract" }],

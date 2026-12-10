@@ -271,15 +271,6 @@ export const transfer: TransferText = {
       missing: "Skriv ett namn.",
       taken: "Det namnet finns redan på listan.",
     },
-    /** Skicka in-sidans kort för förfrågan som den svarar på (beslut 0063, 0105, 0113). */
-    submit: {
-      fingerprint: "Nyckelns fingeravtryck:",
-      fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
-      number: "Kontrollnummer:",
-      numberHint: "De ska se samma nummer på sin skärm.",
-      tooSlow:
-        "Sidan hos den som bad om det slutade vänta, troligen för att det tog för lång tid, så inget kom fram. Ta bort det här och försök igen.",
-    },
     emailChoice: "Mejla länken åt mig (mindre privat)",
     emailMore: "Vad det innebär att mejla en länk",
     emailLabel: "Mottagarens mejladress",
@@ -766,17 +757,11 @@ export const transfer: TransferText = {
         `Grupplänkarna på sidan delar på ${size} av flikens minne, och deras filer fyller det. Ta bort en länk vars filer du har sparat för att lägga till en grupplänk. Du kan fortfarande lägga till en länk för en person.`,
     },
   },
-  /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */
+  /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID> (beslut 0105 och 0137). */
   submit: {
-    title: {
-      file: "Skicka in en fil",
-      secret: "Skicka in en hemlighet",
-      request: "Skicka in till en förfrågan",
-    },
-    lede: (kind) =>
-      `Någon har bett dig om det här med en förfrågningslänk. ${kind === "several" ? "Allt du fyller i går krypterat" : `${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad`} från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
+    title: "Skicka in till en förfrågan",
+    lede: "Någon har bett dig om det här med en förfrågningslänk. Det du skickar in går krypterat från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.",
     script: "Från ett skript eller ett CI-jobb använder du",
-    cardName: "Förfrågan",
     fromHint: "Visas för den som bad om det.",
     waiting: "Väntar på sidan hos den som bad om det…",
     outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
@@ -792,6 +777,40 @@ export const transfer: TransferText = {
     statusLede:
       "Det går iväg så fort deras sida är ansluten. Håll fliken öppen tills det har kommit fram.",
     locked: "Ta bort det nedan för att ändra vad du skickar in.",
+    remove: "Ta bort det du skickar in",
+    lostServer:
+      "Anslutningen till servern bröts. Försöker ansluta igen… Det som redan är på väg kan komma fram. Håll sidan öppen.",
+    fingerprint: "Din nyckels fingeravtryck:",
+    fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
+    number: "Kontrollnummer:",
+    numberHint: "De ska se samma nummer på sin skärm.",
+    steps: { opened: "Ansluten", receiving: "Skickar" },
+    progress: "Hur mycket av det du skickar in som har gått iväg",
+    status: {
+      waiting: "Väntar på sidan hos den som bad om det…",
+      connecting: "Ansluter till sidan hos den som bad om det…",
+      offered: "Ansluten. Väntar på att deras sida ska ta emot det…",
+      receiving: "Skickar till sidan hos den som bad om det",
+      delivered: "Levererat till sidan hos den som bad om det",
+      declined:
+        "Den som bad om det avböjde. Om de väntar på svar på länken igen erbjuds det på nytt.",
+      interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
+      failed: "Det kom inte fram oskadat. Det skickas igen när deras sida ansluter igen.",
+      unsendable:
+        "Hemligheten skickades inte, eftersom dess längd skulle ha synts på den här anslutningen. Den skickas igen när deras sida ansluter igen.",
+      requesterOutdated:
+        "Sidan hos den som bad om det kör en äldre version av Fidant, så inget skickades. Be dem ladda om den och skicka en ny förfrågningslänk.",
+      tooSlow:
+        "Sidan hos den som bad om det slutade vänta, troligen för att det tog för lång tid, så inget kom fram. Ta bort det här och försök igen.",
+      ask: "Det gick inte att ansluta direkt till sidan hos den som bad om det. Den väntar på att du ska tillåta vårt relä.",
+      noRelay:
+        "Det gick inte att ansluta direkt till sidan hos den som bad om det, och vårt relä är inte tillgängligt just nu. Ett nytt försök görs när deras sida ansluter igen.",
+      noConnect:
+        "Det gick inte att ansluta till sidan hos den som bad om det. Ett nytt försök görs när deras sida ansluter igen.",
+    },
+    allowRelay: "Tillåt vårt relä",
+    askTitle: "Förfrågan väntar på dig",
+    bar: { sending: "Skickar in", done: "Inskickat" },
     broken: {
       title: "Länken är trasig",
       body: "En del av den kan saknas. Kontrollera att du kopierade hela länken, eller be om en ny förfrågningslänk.",

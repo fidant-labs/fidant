@@ -17,16 +17,14 @@
 // name (decision 0012). Recipient names never leave this tab.
 
 import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
-import { bundleSource, MAX_GROUP_FILES_BYTES, MAX_ITEMS } from "@fidant/transfer/bundle";
-import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
+import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
 import {
   fileProblem,
   hasForbiddenCharacters,
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
-import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
+import { type FileSource, hashFile } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
   createSenderController,
@@ -35,7 +33,6 @@ import {
 } from "@fidant/transfer/sender-controller";
 import {
   initialSenderState,
-  SENDER_OUTDATED,
   type SenderAction,
   type SenderState,
 } from "@fidant/transfer/sender-state";
@@ -69,14 +66,15 @@ import {
   glideTo,
   Icon,
   Link,
+  LostServer,
+  lastStep,
   lede,
   Page,
-  Problem,
   secretBox,
+  stepLabel,
   TraceDrawer,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
-import { FormFill } from "./FormFill.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 
 type Hash =
@@ -102,17 +100,11 @@ type Cue =
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
 
-/** Request mode's answer to the form: Submit resolves it, and every attempt awaits it. */
-const answer = () => Promise.withResolvers<SendPayload>();
-
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
 
 const fieldError = "m-0 text-destructive";
 const hint = "text-[0.9rem] text-muted-foreground";
-const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
-/** On the last step shown, and on step 2 until the sender reaches step 3: tall enough to the page's end that a glide always brings its top to its scroll margin. */
-const lastStep = "min-h-[calc(100dvh-4rem)]";
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
@@ -140,12 +132,6 @@ export type SendPreview = {
   continued?: boolean;
   /** The sender reached step 3. Defaults to whether the list has a link; false keeps step 2's Continue on. */
   atLinks?: boolean;
-  /** Request mode only: the form the requester's page sent, none yet when left out. */
-  form?: Field[];
-  group?: boolean;
-  formChanged?: boolean;
-  submitted?: boolean;
-  broken?: boolean;
 };
 
 export function SendPage({
@@ -157,16 +143,9 @@ export function SendPage({
   onNewSend,
   preview,
   shown = true,
-  request,
 }: {
   /** The address has `#secret` (0110): while nothing is added, the secret box shows and takes focus. */
   secret?: object | undefined;
-  /**
-   * Request mode, on a request link's own page (/s/<link ID>): that link's path and fragment. The
-   * page then hosts it alone as soon as it opens, with no recipients, link kinds or relay box, and
-   * shows the form the requester's page sends (decisions 0063, 0105 and 0107).
-   */
-  request?: string | undefined;
   /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
   chat: string;
   /** Where each card can post its link, while the page holds a valid Slack target. */
@@ -174,8 +153,7 @@ export function SendPage({
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
   /**
-   * Told "active" while any recipient is unfinished, which a submission that stopped is not, the
-   * same test that guards closing the tab, and "done" once all have the file or text, each time
+   * Told "active" while any recipient is unfinished, the same test that guards closing the tab, and "done" once all have the file or text, each time
    * with the new send the page had cleared up to (lib/send-lock.ts).
    */
   onStatus(report: SendReport): void;
@@ -190,28 +168,6 @@ export function SendPage({
   preview?: SendPreview | undefined;
 }) {
   const { t, lang } = useI18n();
-  const submitting = request !== undefined;
-  // Request mode: the form from the requester's page, shown from its first FORM and compared with
-  // each later one; whether a later one differed; and whether Submit handed over the answer.
-  const [form, setForm] = useState<Field[] | undefined>(undefined);
-  const formRef = useRef<Field[] | undefined>(undefined);
-  // Whether that form is a group request's (decision 0108): the page then holds its link only
-  // from Submit until delivery.
-  const groupRef = useRef(false);
-  const [group, setGroup] = useState(false);
-  const [formChanged, setFormChanged] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const submittedRef = useRef(false);
-  // Resolved by Submit; every attempt gets the same answer, built and hashed once, so a drop resumes.
-  const answerRef = useRef(answer());
-  // A form's lone file or text field, which the page's own file box or secret box fills.
-  const lone = form && singleField(form);
-  const asked = lone?.kind === "choice" ? undefined : lone;
-  // A form of several fields, filled with FormFill and sent as one bundle (decision 0109), or of a
-  // lone choice field, whose text goes as a bundle of one item (0114, 0115).
-  const several = form && !asked && form.length <= MAX_FIELDS ? form : undefined;
-  // A script pipes in one text at most (0129), and gives the files and picks as arguments (0130).
-  const scriptable = (several?.filter((field) => field.kind === "text").length ?? 0) <= 1;
   // The secret box shows: the send holds a secret, or will once typed.
   const [secretOpen, setSecretOpen] = useState(!!secret);
   // The send page's files, in the order added. Read through the ref from callbacks.
@@ -220,16 +176,9 @@ export function SendPage({
   // The secret box's text, "" while it is closed.
   const secretTextRef = useRef("");
   // The secret's wording only for a secret sent alone.
-  const text = submitting ? asked?.kind === "text" : secretOpen && files.length === 0;
+  const text = secretOpen && files.length === 0;
   const textRef = useRef(text);
   textRef.current = text;
-  // The submit page can be mounted beside the send page, so it prefixes its element IDs.
-  const id = (name: string) => `${submitting ? "submit-" : ""}${name}`;
-  // Parsed once: the request link this page submits to, or undefined when it is broken.
-  const [requestLink] = useState(() =>
-    request === undefined ? undefined : parseRequestLink(location.origin + request),
-  );
-  const [broken, setBroken] = useState(submitting && !requestLink);
   const [file, setFile] = useState<FileSource | undefined>(undefined);
   const [hash, setHash] = useState<Hash>({ status: "none" });
   const [sender, setSender] = useState<SenderState>(initialSenderState);
@@ -238,8 +187,6 @@ export function SendPage({
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
-  // Each answered request's key fingerprint, by link ID: shown on its card for the requester to compare.
-  const [fingerprints, setFingerprints] = useState<Readonly<Record<string, string>>>({});
   const [mail, setMail] = useState(false);
   // Emailing a link is opt-in: until the sender ticks it, there is no email field.
   const [useEmail, setUseEmail] = useState(false);
@@ -273,9 +220,9 @@ export function SendPage({
     const active = document.activeElement;
     if (
       notifyAnswer &&
-      (active === document.body || active === document.getElementById(id("notify-me")))
+      (active === document.body || active === document.getElementById("notify-me"))
     ) {
-      document.getElementById(id("notify-answer"))?.focus();
+      document.getElementById("notify-answer")?.focus();
     }
   }, [notifyAnswer]);
 
@@ -283,13 +230,11 @@ export function SendPage({
   const senderRef = useRef<SenderState>(initialSenderState);
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  // What a send sends, to a link and to a request alike: a bundle of its items (0114).
+  // What a send sends: a bundle of its items (0114).
   const fileRef = useRef<Prepared | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // None while a dev preview is set: the page then connects to nothing.
   const controllerRef = useRef<SenderController | undefined>(undefined);
-  // Request mode's job key pair, made once for its request link.
-  const targetRef = useRef<Promise<RequestTarget> | undefined>(undefined);
   // Read when a notification or an alert fires, so a language switch mid-transfer applies to it.
   const tRef = useRef(t);
   tRef.current = t;
@@ -320,14 +265,8 @@ export function SendPage({
   // closes the connection when a preview starts. Production never passes a
   // preview. Everything it uses is read through refs.
   useEffect(() => {
-    // A broken request link opens no socket: there is nothing to submit to.
-    if (preview || broken) {
+    if (preview) {
       return;
-    }
-    // A request link's address holds the requester's public key and the link ID, as ReceivePage's does.
-    if (requestLink) {
-      trace({ t: "address-bar", request: true });
-      trace({ t: "page-loaded", link: requestLink.linkId });
     }
     let disposed = false;
     let lost: ReturnType<typeof setTimeout> | undefined;
@@ -353,11 +292,6 @@ export function SendPage({
         const { recipients } = state;
         const done = recipients.filter((r) => r.status === "delivered").length;
         const all = done === recipients.length;
-        // A group's page lets go of the link once delivered, so a late join isn't refused `used`
-        // by it (0108 point 5). Its card stays delivered.
-        if (submitting && groupRef.current) {
-          void controllerRef.current?.close();
-        }
         const { send, secret } = tRef.current;
         const words = textRef.current ? secret : send;
         notify(
@@ -433,28 +367,6 @@ export function SendPage({
       }),
       origin: location.origin,
       payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
-      // The page's own request's form (decision 0107), which waits for Submit. Only request mode
-      // adds a link with a request, so only it gets one.
-      onForm: async (linkId, fields, _signal, group) => {
-        const shown = formRef.current;
-        if (shown && (!sameFields(shown, fields) || group !== groupRef.current)) {
-          // Never the new form under the old input: the page stops hosting and says to reload.
-          controllerRef.current?.remove(linkId);
-          setFormChanged(true);
-          throw new Error("the request's form changed");
-        }
-        formRef.current = fields;
-        groupRef.current = group;
-        setGroup(group);
-        setForm(fields);
-        if (group && !submittedRef.current) {
-          // A group's page lets go of the link while its user fills in the form, so others can
-          // submit meanwhile; Submit hosts it again with the same key pair (0108 point 5).
-          controllerRef.current?.remove(linkId);
-          throw new Error("a group's request is hosted again at Submit");
-        }
-        return answerRef.current.promise;
-      },
       relay: "refused",
       asks: true,
       capabilities: ALL_CAPABILITIES,
@@ -465,13 +377,7 @@ export function SendPage({
 
     // Closing the tab ends every transfer, so ask first while any is unfinished.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      // A request hosted before Submit has nothing on its way, nor has one whose card is locked.
-      if (
-        (!submitting || submittedRef.current) &&
-        senderRef.current.recipients.some(
-          (r) => r.status !== "delivered" && !(submitting && r.locked),
-        )
-      ) {
+      if (senderRef.current.recipients.some((r) => r.status !== "delivered")) {
         event.preventDefault();
       }
     };
@@ -508,10 +414,8 @@ export function SendPage({
     senderRef.current = state;
     setSender(state);
     setFile(preview.file);
-    if (!submitting) {
-      filesRef.current = preview.file && preview.text === undefined ? [preview.file] : [];
-      setFiles(filesRef.current);
-    }
+    filesRef.current = preview.file && preview.text === undefined ? [preview.file] : [];
+    setFiles(filesRef.current);
     setHash(preview.hash ?? { status: "none" });
     setChecks(preview.checks ?? {});
     setLostServer(preview.lostServer ?? false);
@@ -524,23 +428,11 @@ export function SendPage({
     setFromError(preview.fromError ?? "");
     setEmailError(preview.emailError ?? false);
     setTextLength(preview.text?.length ?? 0);
-    if (!submitting) {
-      setSecretOpen(preview.text !== undefined);
-    }
+    setSecretOpen(preview.text !== undefined);
     setContinued(preview.continued ?? state.recipients.length > 0);
     setAtLinks(preview.atLinks ?? state.recipients.length > 0);
-    if (submitting) {
-      formRef.current = preview.form;
-      setForm(preview.form);
-      groupRef.current = preview.group ?? false;
-      setGroup(groupRef.current);
-      setFormChanged(preview.formChanged ?? false);
-      submittedRef.current = preview.submitted ?? false;
-      setSubmitted(submittedRef.current);
-      setBroken(preview.broken ?? false);
-    }
     // The box is not a controlled field, so its text is set here, or as it mounts (defaultValue).
-    const box = document.getElementById(id("text"));
+    const box = document.getElementById("text");
     if (box instanceof HTMLTextAreaElement) {
       box.value = preview.text ?? "";
     }
@@ -551,15 +443,13 @@ export function SendPage({
   // page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
   /**
-   * Bundles what goes: a send's items, or a request answer's one item or form's items in order
-   * (0114). `secret` when the only item is the secret box's text, which goes in one CHUNK.
+   * Bundles a send's items (0114). `secret` when the only item is the secret box's text, which goes in one CHUNK.
    */
   const prepare = (items: readonly FileSource[], secret = false) => {
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
     const bundle = items.length === 0 ? undefined : bundleSource(items);
-    // A request answer of one item shows that item; anything else shows as its bundle.
-    setFile(submitting && items.length === 1 ? items[0] : bundle);
+    setFile(bundle);
     if (bundle && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
       // The relay box keeps its tick, so the relay follows it.
@@ -617,26 +507,15 @@ export function SendPage({
    * or refused whole, with an error, and a refused one changes nothing. False when refused.
    */
   const choose = (chosen: readonly FileSource[]): boolean => {
-    const next = submitting ? chosen.slice(0, 1) : [...filesRef.current, ...chosen];
+    const next = [...filesRef.current, ...chosen];
     const problem =
       chosen.map(fileProblem).find(Boolean) ??
-      (next.length + (secretOpen && !submitting ? 1 : 0) > MAX_ITEMS
-        ? "tooMany"
-        : // A group request's one file (decision 0116, point 5).
-          submitting && groupRef.current && (next[0]?.size ?? 0) > MAX_GROUP_FILES_BYTES
-          ? "groupTooBig"
-          : "");
+      (next.length + (secretOpen ? 1 : 0) > MAX_ITEMS ? "tooMany" : "");
     setFileError(problem);
     if (problem) {
-      if (submitting) {
-        // Request mode's one file: a refused one leaves it with none.
-        prepare([]);
-      }
       return false;
     }
-    if (submitting) {
-      prepare(next);
-    } else if (chosen.length > 0) {
+    if (chosen.length > 0) {
       setItems(next);
     }
     const [first] = chosen;
@@ -648,11 +527,8 @@ export function SendPage({
           : { kind: "files", count: chosen.length, size: chosen.reduce((n, f) => n + f.size, 0) },
     );
     if (first) {
-      // The next control of this step: Continue, or in request mode, which asks for the name after
-      // the file, the name.
-      requestAnimationFrame(() =>
-        document.getElementById(id(submitting ? "from" : "continue"))?.focus(),
-      );
+      // The next control of this step.
+      requestAnimationFrame(() => document.getElementById("continue")?.focus());
     }
     return true;
   };
@@ -666,12 +542,8 @@ export function SendPage({
   // No item, an empty picker and no file error.
   const clearItems = () => {
     closeSecret();
-    if (submitting) {
-      prepare([]);
-    } else {
-      setItems([]);
-    }
-    const input = document.getElementById(id("file"));
+    setItems([]);
+    const input = document.getElementById("file");
     if (input instanceof HTMLInputElement) {
       input.value = "";
     }
@@ -686,14 +558,14 @@ export function SendPage({
       setSecretOpen(true);
     }
     // After the render that brings the box.
-    requestAnimationFrame(() => document.getElementById(id("text"))?.focus());
+    requestAnimationFrame(() => document.getElementById("text")?.focus());
   };
 
   // The secret's Remove: the box goes, the files stay, and focus goes back to Add secret.
   const removeSecret = () => {
     closeSecret();
     setItems(filesRef.current);
-    requestAnimationFrame(() => document.getElementById(id("add-secret"))?.focus());
+    requestAnimationFrame(() => document.getElementById("add-secret")?.focus());
   };
 
   // A file's Remove: focus goes to the Remove now in its place, the one before it, or Add file.
@@ -702,8 +574,8 @@ export function SendPage({
     setFileError("");
     setCue(null);
     requestAnimationFrame(() => {
-      const buttons = document.querySelectorAll<HTMLElement>(`#${id("files")} button`);
-      (buttons[index] ?? buttons[index - 1] ?? document.getElementById(id("file")))?.focus();
+      const buttons = document.querySelectorAll<HTMLElement>(`#${"files"} button`);
+      (buttons[index] ?? buttons[index - 1] ?? document.getElementById("file"))?.focus();
     });
   };
 
@@ -721,17 +593,15 @@ export function SendPage({
     const input = event.currentTarget as HTMLInputElement;
     // Copied first: clearing the input empties its list.
     const picked = Array.from(input.files ?? []);
-    // The send page lists what it took, so its input stays empty for the next pick. Request mode's
-    // input shows its file, unless refused.
-    if (!choose(picked) || !submitting) {
-      input.value = "";
-    }
+    // The page lists what it took, so its input stays empty for the next pick.
+    choose(picked);
+    input.value = "";
   };
 
   // A file handed over by the CLI (`fidant browser <file>`, lib/local-file.ts). The token is
   // single use, so it leaves the address at once.
   useEffect(() => {
-    const handoff = preview || submitting ? undefined : parseHandoffFragment(location.hash);
+    const handoff = preview ? undefined : parseHandoffFragment(location.hash);
     if (!handoff) {
       return;
     }
@@ -804,9 +674,7 @@ export function SendPage({
   const lockFrom = () => {
     const typed = from.trim();
     // What goes and, on a link, each item in it.
-    const items = submitting
-      ? [file]
-      : [file, ...filesRef.current, textFile(secretTextRef.current)];
+    const items = [file, ...filesRef.current, textFile(secretTextRef.current)];
     const problem = hasForbiddenCharacters(typed)
       ? "unsafe"
       : items.some((item) => item && !metaFits(item, typed))
@@ -814,7 +682,7 @@ export function SendPage({
         : "";
     setFromError(problem);
     if (problem) {
-      document.getElementById(id("from"))?.focus();
+      document.getElementById("from")?.focus();
       return false;
     }
     fromRef.current = typed;
@@ -873,68 +741,7 @@ export function SendPage({
     }
   };
 
-  // Request mode hosts the page's own request link as soon as the page opens, so the requester's
-  // page can send its form (decision 0107). After the effect that makes the controller. Submits to
-  // a request link (decision 0063): the request's own link, with this page's job key sent first on
-  // each new attempt. Its fingerprint is the check, and its card shows the safety number only when
-  // the requester's FORM asks for it (0120 point 4).
-  const hostHere = async () => {
-    if (!requestLink) {
-      return;
-    }
-    // One job key pair for the page's request link: the requester's page pins the first key it
-    // sees, so a Remove and a new Submit offer the same one (request.ts: once per job).
-    targetRef.current ??= joinRequest(requestLink);
-    // Undefined when the key isn't a point on the curve.
-    const target = await targetRef.current.catch(() => undefined);
-    if (!target) {
-      void controllerRef.current?.close();
-      setBroken(true);
-      return;
-    }
-    if (controllerRef.current?.add(t.submit.cardName, { request: target })) {
-      setFingerprints((all) => ({ ...all, [target.link.linkId]: target.fingerprint }));
-    }
-  };
-  useEffect(() => {
-    if (!preview && !broken) {
-      void hostHere();
-    }
-  }, []);
-
-  // Request mode's Submit, in step 1: hands what was filled in to the waiting form, then on to its card.
-  const onSubmitHere = () => {
-    const payload = fileRef.current;
-    if (!payload || !lockFrom()) {
-      return;
-    }
-    armSound();
-    submittedRef.current = true;
-    setSubmitted(true);
-    answerRef.current.resolve({ ...payload, from: fromRef.current });
-    // A group's page let go of the link once it had the form: it hosts it again, reads the form
-    // again on that pairing and sends only if it is unchanged (0108 point 5).
-    if (groupRef.current) {
-      void hostHere();
-    }
-    setCue({ kind: "links" });
-    requestAnimationFrame(goToLinks);
-  };
-
   const onRemove = (linkId: string) => {
-    if (submitting) {
-      // Unlocks step 1 to change what is submitted, and hosts again with a new answer to wait for,
-      // except for a group, whose page holds the link only from Submit (0108 point 5).
-      controllerRef.current?.remove(linkId);
-      submittedRef.current = false;
-      setSubmitted(false);
-      answerRef.current = answer();
-      if (!groupRef.current) {
-        void hostHere();
-      }
-      requestAnimationFrame(() => document.getElementById(id("send-title"))?.focus());
-      return;
-    }
     const list = senderRef.current.recipients;
     const index = list.findIndex((r) => r.linkId === linkId);
     const neighbour = list[index + 1] ?? list[index - 1];
@@ -944,7 +751,7 @@ export function SendPage({
       const button = neighbour
         ? document.querySelector<HTMLElement>(`[data-remove="${neighbour.linkId}"]`)
         : null;
-      (button ?? document.getElementById(id(forChat ? "add" : "recipient-name")))?.focus();
+      (button ?? document.getElementById(forChat ? "add" : "recipient-name"))?.focus();
     });
   };
 
@@ -987,11 +794,11 @@ export function SendPage({
     // from a frame callback asked for before this one, so a task queued from this one comes after.
     requestAnimationFrame(() =>
       setTimeout(() => {
-        const top = document.getElementById(id("choose"));
+        const top = document.getElementById("choose");
         if (top) {
           glideTo(top);
         }
-        document.getElementById(id("file"))?.focus({ preventScroll: true });
+        document.getElementById("file")?.focus({ preventScroll: true });
       }),
     );
   };
@@ -1010,27 +817,16 @@ export function SendPage({
   }, [newSend.count, newSend.opens]);
 
   const hasRecipients = sender.recipients.length > 0;
-  // Step 1's input locks with the first link, or in request mode, which hosts on open, with Submit.
-  const inputLocked = submitting ? submitted : hasRecipients;
-  // A label while the file can still be changed, plain text once the list locks it.
-  const FileRow = inputLocked ? "div" : "label";
+  // Step 1's input locks with the first link.
+  const inputLocked = hasRecipients;
   const fileStatus =
     !text && (hash.status === "preparing" || hash.status === "failed") ? hash.status : undefined;
   const tooLong = textLength > MAX_TEXT_LENGTH;
   // The send page's items fill MAX_ITEMS, an open secret box counting as one: Add file turns off.
-  const itemsFull = !submitting && files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
+  const itemsFull = files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
   const pending = sender.recipients.some((r) => r.status !== "delivered");
-  // The submission's card is locked, as once the requester's page stopped it (decision 0125): the
-  // page no longer hosts the link, so nothing goes until Remove and a new Submit.
-  const stopped = submitting && sender.recipients.some((r) => r.locked);
-  // In request mode nothing is on its way before Submit, or once it stopped.
-  const unfinished = pending && (!submitting || submitted) && !stopped;
-  // The requester's page is newer and its form has a kind this page doesn't know, or
-  // more fields than MAX_FIELDS (decisions 0107 and 0109).
-  const outdated =
-    submitting &&
-    (sender.recipients[0]?.error === SENDER_OUTDATED || (form !== undefined && !asked && !several));
+  const unfinished = pending;
   // `#secret` in the address (a Slack reply or a link within the app) opens the box and focuses it,
   // unless links exist already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
@@ -1039,7 +835,7 @@ export function SendPage({
       openSecret();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const frame = requestAnimationFrame(() => {
-        timer = setTimeout(() => document.getElementById(id("text"))?.focus());
+        timer = setTimeout(() => document.getElementById("text")?.focus());
       });
       return () => {
         cancelAnimationFrame(frame);
@@ -1111,23 +907,13 @@ export function SendPage({
     ? `${sendingText}. ${t.send.keepOpen}.`
     : `${doneText}. ${t.send.closeTab}.`;
   // The trace drawer's facts: a lone file's own, or what goes.
-  const about = (!submitting && !secretOpen && files.length === 1 && files[0]) || file;
+  const about = (!secretOpen && files.length === 1 && files[0]) || file;
   // Before the first link the bar names the open step, as its label and heading do.
-  const title = submitting
-    ? t.submit.title[asked ? (text ? "secret" : "file") : "request"]
-    : post
-      ? t.send.chat.title(post.channel)
-      : t.send.title;
+  const title = post ? t.send.chat.title(post.channel) : t.send.title;
   const peopleHeading = forChat ? t.send.chat.heading(forChat) : t.send.peopleHeading;
-  // Request mode has two steps: the file or secret, then its card.
-  const steps = submitting ? 2 : 3;
-  const step = (n: number) => t.send.step(n, steps);
-  const linksHeading = submitting ? t.submit.statusHeading : t.send.linksHeading;
-  const stepText = stopped
-    ? `${step(steps)}: ${linksHeading}`
-    : continued
-      ? `${t.send.step(2)}: ${peopleHeading}`
-      : `${step(1)}: ${title}`;
+  const stepText = continued
+    ? `${t.send.step(2)}: ${peopleHeading}`
+    : `${t.send.step(1)}: ${title}`;
   // Step 2's explanation says what the hint would say before anything goes wrong, so the hint only reports problems.
   const recipientHint = !file
     ? tooLong
@@ -1142,8 +928,8 @@ export function SendPage({
       : undefined;
   const wasChat = useRef(forChat !== undefined);
   useEffect(() => {
-    if (wasChat.current && !forChat && document.activeElement?.id === id("add")) {
-      document.getElementById(id("recipient-name"))?.focus();
+    if (wasChat.current && !forChat && document.activeElement?.id === "add") {
+      document.getElementById("recipient-name")?.focus();
     }
     wasChat.current = forChat !== undefined;
   }, [forChat]);
@@ -1151,13 +937,11 @@ export function SendPage({
     setContinued(true);
     // The frame comes after the render that adds step 2.
     requestAnimationFrame(() => {
-      const target = document.getElementById(id("recipients"));
+      const target = document.getElementById("recipients");
       if (target) {
         glideTo(target);
       }
-      document
-        .getElementById(id(forChat ? "add" : "recipient-name"))
-        ?.focus({ preventScroll: true });
+      document.getElementById(forChat ? "add" : "recipient-name")?.focus({ preventScroll: true });
     });
   };
 
@@ -1167,7 +951,7 @@ export function SendPage({
       setAtLinks(false);
       return;
     }
-    const links = document.getElementById(id("links"));
+    const links = document.getElementById("links");
     if (atLinks || !links) {
       return;
     }
@@ -1186,7 +970,7 @@ export function SendPage({
   useLayoutEffect(() => {
     const before = linksTopRef.current;
     linksTopRef.current = undefined;
-    const links = document.getElementById(id("links"));
+    const links = document.getElementById("links");
     if (atLinks && before !== undefined && links) {
       scrollBy({ top: links.getBoundingClientRect().top - before, behavior: "instant" });
     }
@@ -1200,7 +984,7 @@ export function SendPage({
       links.querySelector<HTMLElement>("[data-status]")
     )?.focus(options);
   const goToLinks = () => {
-    const target = document.getElementById(id("links"));
+    const target = document.getElementById("links");
     if (target) {
       glideTo(target);
       focusFirstCard(target, { preventScroll: true });
@@ -1213,93 +997,65 @@ export function SendPage({
   // because a browser may drop a disabled button's focus before an effect could see it.
   const toLinksOff = started && atLinks;
   const toLinksFocusRef = useRef(false);
-  if (toLinksOff && document.activeElement?.id === id("to-links")) {
+  if (toLinksOff && document.activeElement?.id === "to-links") {
     toLinksFocusRef.current = true;
   }
   useLayoutEffect(() => {
     if (toLinksOff && toLinksFocusRef.current) {
       toLinksFocusRef.current = false;
       // Step 3's top is in view when it turns off by scrolling, but not always when a link starts.
-      const links = document.getElementById(id("links"));
+      const links = document.getElementById("links");
       if (links) {
         focusFirstCard(links);
       }
     }
   }, [toLinksOff]);
 
-  // The file the box shows: none while the item is a secret.
-  const shownFile = text ? undefined : file;
-  // One box before and after the list locks the file, so nothing below it moves.
-  // With `empty`, it shows no file: the send page's Add file, whose files are listed above it.
-  const fileBox = (margin: string, empty = false) => {
-    const shown = empty ? undefined : shownFile;
-    const off = inputLocked || itemsFull;
-    return (
-      <div
-        class={`group relative flex flex-col justify-center ${margin} rounded-2xl border-2 ${shown ? "border-solid" : "border-dashed"} border-border bg-card ${off ? (empty ? "opacity-50" : "") : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
+  // The added files are listed above it, so it never shows one. It stays, off, while the list locks
+  // the items or they are full, so nothing moves.
+  const off = inputLocked || itemsFull;
+  const addFileBox = (
+    <div
+      class={`group relative flex flex-col justify-center rounded-2xl border-2 border-dashed border-border bg-card ${off ? "opacity-50" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
+    >
+      <input
+        id="file"
+        type="file"
+        multiple
+        disabled={off}
+        class="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+        onChange={onFileChange}
+        aria-invalid={fileError ? "true" : "false"}
+        aria-describedby={fileError ? "file-error" : undefined}
+      />
+      <label
+        for="file"
+        class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
       >
-        {/* The send page's Add file stays, off, while the list locks the items or they are full, so nothing moves. */}
-        {(!inputLocked || empty) && (
-          <input
-            id={id("file")}
-            type="file"
-            multiple={!submitting}
-            disabled={off}
-            required={submitting}
-            class="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-            onChange={onFileChange}
-            aria-invalid={fileError ? "true" : "false"}
-            aria-describedby={fileError ? id("file-error") : undefined}
-          />
-        )}
-        {shown ? (
-          <FileRow
-            class="flex items-center gap-3 px-4 py-4"
-            {...(!inputLocked && { for: id("file") })}
-          >
-            <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-            <span class="min-w-0 flex-1">
-              <span class="block font-semibold wrap-anywhere">{shown.name}</span>
-              <span class="block text-muted-foreground">{formatBytes(shown.size, lang)}</span>
-            </span>
-            {!inputLocked && (
-              <span class="font-medium underline underline-offset-4">{t.send.change}</span>
-            )}
-          </FileRow>
-        ) : (
-          <label
-            for={id("file")}
-            class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
-          >
-            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-              <Icon name="file" class="size-7" />
-            </span>
-            <span>
-              <strong class="text-foreground">
-                {submitting ? t.send.chooseFile : t.send.addFile}
-              </strong>{" "}
-              {t.send.orDrop}
-            </span>
-          </label>
-        )}
-        {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
+        <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
+          <Icon name="file" class="size-7" />
+        </span>
+        <span>
+          <strong class="text-foreground">{t.send.addFile}</strong> {t.send.orDrop}
+        </span>
+      </label>
+      {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
           the browser's question about this device (FID-671). */}
-        <p class="m-0" role="status">
-          {fromCli && !file && !fileError && (
-            <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
-          )}
-        </p>
-      </div>
-    );
-  };
+      <p class="m-0" role="status">
+        {fromCli && !file && !fileError && (
+          <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
+        )}
+      </p>
+    </div>
+  );
   // The name locks with the item once a link exists, so it belongs to this step.
   const nameField = (
-    <div class={`${submitting ? "mt-6" : "mt-8"} ${field}`}>
-      <Label htmlFor={id("from")}>
+    <div class={`mt-8 ${field}`}>
+      <Label htmlFor="from">
         {t.send.fromLabel} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
       </Label>
       <Input
-        id={id("from")}
+        id="from"
         type="text"
         autoComplete="name"
         maxLength={MAX_FROM_LENGTH}
@@ -1310,89 +1066,39 @@ export function SendPage({
         }}
         disabled={inputLocked}
         aria-invalid={fromError ? "true" : "false"}
-        aria-describedby={fromError ? `${id("from-error")} ${id("from-hint")}` : id("from-hint")}
+        aria-describedby={fromError ? "from-error from-hint" : "from-hint"}
       />
       {fromError && (
-        <p id={id("from-error")} class={fieldError}>
+        <p id="from-error" class={fieldError}>
           {t.send.fromError[fromError]}
         </p>
       )}
-      <p id={id("from-hint")} class={`m-0 ${hint}`}>
-        {submitting ? t.submit.fromHint : t.send.fromHint}
+      <p id="from-hint" class={`m-0 ${hint}`}>
+        {t.send.fromHint}
         {mail && ` ${t.send.fromHintEmail}`}
       </p>
     </div>
   );
 
-  if (broken) {
-    return (
-      <Page tall>
-        <Problem {...t.submit.broken} />
-      </Page>
-    );
-  }
-
   return (
     <Page
       full
       banner={
-        lostServer && (
-          // A bar like the localhost bar, just below the header and held there while the page
-          // scrolls. The header gives its height back to the page, so the top margin puts the bar
-          // under it, and the bottom margin gives that back too: the page moves down by the bar's
-          // height only, and nothing on it ends up under the bar.
-          <p
-            role="alert"
-            data-banner="lost-server"
-            class="sticky top-[calc(4rem+1px)] z-40 mt-[calc(4rem+1px)] -mb-[calc(4rem+1px)] bg-red-700 px-4 py-1.5 text-center text-sm text-white"
-          >
-            {text ? t.secret.lostServer : t.send.lostServer}
-          </p>
-        )
+        lostServer && <LostServer>{text ? t.secret.lostServer : t.send.lostServer}</LostServer>
       }
     >
-      <section id={id("choose")} aria-labelledby={id("send-title")}>
-        <p class={stepLabel}>{step(1)}</p>
-        {/* Takes focus after Remove in request mode. */}
-        <h1 id={id("send-title")} class="mt-0" tabIndex={-1}>
+      <section id="choose" aria-labelledby="send-title">
+        <p class={stepLabel}>{t.send.step(1)}</p>
+        <h1 id="send-title" class="mt-0" tabIndex={-1}>
           {title}
         </h1>
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
-        {submitting ? (
-          <p class={lede}>
-            {t.submit.lede(several ? "several" : text ? "secret" : "file")}
-            {scriptable && (
-              <>
-                {" "}
-                {t.submit.script}{" "}
-                <Link href="/how/cli" class="font-medium underline underline-offset-4">
-                  fidant submit
-                </Link>
-                .
-              </>
-            )}
-          </p>
-        ) : (
-          <p class={lede}>{t.send.lede}</p>
-        )}
-        {group && <p class={hint}>{t.submit.groupNote}</p>}
+        <p class={lede}>{t.send.lede}</p>
 
-        {submitting && !asked && !several && (
-          // Until the requester's page sends its form (decision 0107).
-          <p class={`my-8 ${outdated ? fieldError : "text-muted-foreground"}`} role="status">
-            {outdated ? t.submit.outdated : t.submit.waiting}
-          </p>
-        )}
-        {/* A later attempt brought another form: the page shows it only after a reload. */}
-        {formChanged && (
-          <p class={`mt-8 ${fieldError}`} role="alert">
-            {t.submit.formChanged}
-          </p>
-        )}
-        {!submitting && nameField}
-        {!submitting && files.length > 0 && (
+        {nameField}
+        {files.length > 0 && (
           // The added files, in the order they go, each with Remove until the first link.
-          <ul id={id("files")} class="my-8 flex list-none flex-col gap-3 p-0">
+          <ul id="files" class="my-8 flex list-none flex-col gap-3 p-0">
             {files.map((added, index) => (
               <li
                 // Keyed by place: the same file may be added twice.
@@ -1424,42 +1130,32 @@ export function SendPage({
             ))}
           </ul>
         )}
-        {(submitting ? text : secretOpen) && (
+        {secretOpen && (
           <div class={`my-8 ${field}`}>
-            <Label htmlFor={id("text")}>{asked ? asked.label : t.secret.label}</Label>
+            <Label htmlFor="text">{t.secret.label}</Label>
             <textarea
-              id={id("text")}
+              id="text"
               {...secretBox}
               defaultValue={preview?.text}
               disabled={inputLocked}
-              required={submitting}
               onInput={(event) => {
                 const value = event.currentTarget.value;
                 setTextLength(value.length);
-                if (submitting) {
-                  prepare(
-                    [textFile(value)].filter((item) => item !== undefined),
-                    true,
-                  );
-                } else {
-                  secretTextRef.current = value;
-                  setItems(filesRef.current);
-                }
+                secretTextRef.current = value;
+                setItems(filesRef.current);
               }}
               aria-invalid={tooLong ? "true" : "false"}
-              aria-describedby={
-                tooLong ? `${id("text-error")} ${id("text-hint")}` : id("text-hint")
-              }
+              aria-describedby={tooLong ? "text-error text-hint" : "text-hint"}
             />
-            <p id={id("text-hint")} class={`m-0 ${hint}`}>
+            <p id="text-hint" class={`m-0 ${hint}`}>
               {t.secret.hint(MAX_TEXT_LENGTH)}
             </p>
             {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-            <p id={id("text-error")} class={tooLong ? fieldError : "-mt-2 mb-0"}>
+            <p id="text-error" class={tooLong ? fieldError : "-mt-2 mb-0"}>
               {tooLong && `${t.secret.count(textLength, MAX_TEXT_LENGTH)} `}
               <span role="status">{tooLong && t.secret.tooLong}</span>
             </p>
-            {!submitting && !inputLocked && (
+            {!inputLocked && (
               <Button
                 type="button"
                 variant="link"
@@ -1472,67 +1168,39 @@ export function SendPage({
             )}
           </div>
         )}
-        {!submitting && (
-          // Below the added items, side by side, or stacked on a narrow screen. Off while the list
-          // locks the items, and still there, so step 1 keeps its height and nothing below it moves.
-          // Add file is off too once the items are full, and Add secret once they are and hold none.
-          <div class="my-8 grid gap-4 sm:grid-cols-2">
-            {fileBox("", true)}
-            <button
-              type="button"
-              id={id("add-secret")}
-              aria-expanded={secretOpen}
-              aria-controls={secretOpen ? id("text") : undefined}
-              disabled={inputLocked || (itemsFull && !secretOpen)}
-              onClick={openSecret}
-              class={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-4 py-10 text-center transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:py-14 lg:py-20`}
-            >
-              <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-                <Icon name="key" class="size-7" />
-              </span>
-              <strong class="text-foreground">{t.send.addSecret}</strong>
-            </button>
-          </div>
-        )}
-        {several && (
-          // Keyed by the page's clears, so a new send empties it.
-          <FormFill
-            key={cleared}
-            fields={several}
-            id={id}
-            disabled={inputLocked}
-            group={group}
-            // A lone choice's text goes in one padded chunk, like a secret's, so its size doesn't
-            // tell which option it is.
-            onFill={(items) => prepare(items ?? [], several.length === 1)}
-          />
-        )}
-        {asked?.kind === "file" && (
-          <Label htmlFor={id("file")} className="mt-8 -mb-6">
-            {asked.label}
-          </Label>
-        )}
-        {asked?.kind === "file" && (file || !inputLocked) && fileBox("my-8")}
+        {/* Below the added items, side by side, or stacked on a narrow screen. Off while the list
+            locks the items, and still there, so step 1 keeps its height and nothing below it moves.
+            Add file is off too once the items are full, and Add secret once they are and hold none. */}
+        <div class="my-8 grid gap-4 sm:grid-cols-2">
+          {addFileBox}
+          <button
+            type="button"
+            id="add-secret"
+            aria-expanded={secretOpen}
+            aria-controls={secretOpen ? "text" : undefined}
+            disabled={inputLocked || (itemsFull && !secretOpen)}
+            onClick={openSecret}
+            class={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-4 py-10 text-center transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:py-14 lg:py-20`}
+          >
+            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
+              <Icon name="key" class="size-7" />
+            </span>
+            <strong class="text-foreground">{t.send.addSecret}</strong>
+          </button>
+        </div>
         {fileError && (
-          <p id={id("file-error")} class={fieldError}>
+          <p id="file-error" class={fieldError}>
             {t.send.fileError[fileError]}
           </p>
         )}
-        {submitting && nameField}
         <Button
           type="button"
-          id={id("continue")}
+          id="continue"
           className="mt-4"
-          // Request mode: the form's fields are required, a text one with at least one character.
-          disabled={
-            !file ||
-            tooLong ||
-            inputLocked ||
-            (submitting && ((!asked && !several) || formChanged || (text && textLength === 0)))
-          }
-          onClick={submitting ? onSubmitHere : goToRecipients}
+          disabled={!file || tooLong || inputLocked}
+          onClick={goToRecipients}
         >
-          {submitting ? t.submit.submit : t.send.continue}
+          {t.send.continue}
         </Button>
         {(file || text) && (
           // One line that is always there: the file's status, then the lock's hint. Both share a
@@ -1543,7 +1211,7 @@ export function SendPage({
             <span
               class={`col-start-1 row-start-1 ${inputLocked && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
-              {submitting ? t.submit.locked : (text ? t.secret : t.send).locked}
+              {(text ? t.secret : t.send).locked}
             </span>
             {fileStatus === "preparing" && (
               <span class="col-start-1 row-start-1" role="status">
@@ -1559,14 +1227,14 @@ export function SendPage({
         )}
       </section>
 
-      {continued && !submitting && (
+      {continued && (
         <section
-          id={id("recipients")}
+          id="recipients"
           class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${hasRecipients && atLinks ? "" : lastStep}`}
-          aria-labelledby={id("recipients-heading")}
+          aria-labelledby="recipients-heading"
         >
           <p class={stepLabel}>{t.send.step(2)}</p>
-          <h2 id={id("recipients-heading")} class="m-0 text-[1.75rem] font-bold">
+          <h2 id="recipients-heading" class="m-0 text-[1.75rem] font-bold">
             {peopleHeading}
           </h2>
           <p class={lede}>
@@ -1604,7 +1272,7 @@ export function SendPage({
                       checked={linkKind === kind}
                       onChange={() => setLinkKind(kind)}
                       aria-describedby={
-                        kind === "check" && linkKind === "check" ? id("check-hint") : undefined
+                        kind === "check" && linkKind === "check" ? "check-hint" : undefined
                       }
                     />
                     {t.send.linkKind[kind]}
@@ -1614,9 +1282,9 @@ export function SendPage({
             </fieldset>
             {!forChat && (
               <div class={`basis-full ${field}`}>
-                <Label htmlFor={id("recipient-name")}>{t.send.recipientLabel}</Label>
+                <Label htmlFor="recipient-name">{t.send.recipientLabel}</Label>
                 <Input
-                  id={id("recipient-name")}
+                  id="recipient-name"
                   name="name"
                   type="text"
                   placeholder={t.send.recipientPlaceholder}
@@ -1626,13 +1294,13 @@ export function SendPage({
                   onInput={() => setNameError("")}
                   aria-invalid={nameError ? "true" : "false"}
                   aria-describedby={
-                    [nameError && id("name-error"), recipientHint && id("recipient-hint")]
+                    [nameError && "name-error", recipientHint && "recipient-hint"]
                       .filter(Boolean)
                       .join(" ") || undefined
                   }
                 />
                 {nameError && (
-                  <p id={id("name-error")} class={fieldError}>
+                  <p id="name-error" class={fieldError}>
                     {t.send.nameError[nameError]}
                   </p>
                 )}
@@ -1661,7 +1329,7 @@ export function SendPage({
                 </Label>
                 {useEmail && (
                   <>
-                    <Alert role="note" id={id("email-notice")}>
+                    <Alert role="note" id="email-notice">
                       <AlertDescription>
                         {text ? t.secret.emailNotice : t.send.emailNotice}{" "}
                         <Link href="/how/link" class="font-medium underline underline-offset-4">
@@ -1669,9 +1337,9 @@ export function SendPage({
                         </Link>
                       </AlertDescription>
                     </Alert>
-                    <Label htmlFor={id("recipient-email")}>{t.send.emailLabel}</Label>
+                    <Label htmlFor="recipient-email">{t.send.emailLabel}</Label>
                     <Input
-                      id={id("recipient-email")}
+                      id="recipient-email"
                       name="email"
                       type="email"
                       required
@@ -1680,14 +1348,10 @@ export function SendPage({
                       disabled={!file || full}
                       onInput={() => setEmailError(false)}
                       aria-invalid={emailError ? "true" : "false"}
-                      aria-describedby={
-                        emailError
-                          ? `${id("email-error")} ${id("email-notice")}`
-                          : id("email-notice")
-                      }
+                      aria-describedby={emailError ? "email-error email-notice" : "email-notice"}
                     />
                     {emailError && (
-                      <p id={id("email-error")} class={fieldError}>
+                      <p id="email-error" class={fieldError}>
                         {t.send.emailError}
                       </p>
                     )}
@@ -1698,9 +1362,9 @@ export function SendPage({
             <div class="flex basis-full flex-wrap gap-2">
               <Button
                 type="submit"
-                id={id("add")}
+                id="add"
                 disabled={!file || full}
-                aria-describedby={forChat && recipientHint ? id("recipient-hint") : undefined}
+                aria-describedby={forChat && recipientHint ? "recipient-hint" : undefined}
               >
                 {forChat
                   ? t.send.chat.create(forChat)
@@ -1715,12 +1379,12 @@ export function SendPage({
             </div>
           </form>
           {file && !full && linkKind === "check" && (
-            <p id={id("check-hint")} class={`mb-0 ${hint}`}>
+            <p id="check-hint" class={`mb-0 ${hint}`}>
               {t.send.check.hint(text ? "secret" : "file")}
             </p>
           )}
           {recipientHint && (
-            <p id={id("recipient-hint")} class={hint}>
+            <p id="recipient-hint" class={hint}>
               {recipientHint}
             </p>
           )}
@@ -1731,10 +1395,10 @@ export function SendPage({
             <div class="mt-4 flex items-start gap-2.5">
               <input
                 type="checkbox"
-                id={id("allow-relay")}
+                id="allow-relay"
                 class="mt-0.5 size-4 flex-none accent-primary"
                 checked={allowRelay}
-                aria-describedby={`${id("allow-relay")}-description`}
+                aria-describedby={`${"allow-relay"}-description`}
                 onChange={(event) => {
                   const checked = event.currentTarget.checked;
                   setAllowRelay(checked);
@@ -1743,10 +1407,10 @@ export function SendPage({
                 }}
               />
               <div class="flex flex-col gap-1">
-                <Label htmlFor={id("allow-relay")} className="leading-snug">
+                <Label htmlFor="allow-relay" className="leading-snug">
                   {t.send.allowRelay}
                 </Label>
-                <p id={`${id("allow-relay")}-description`} class={`m-0 leading-snug ${hint}`}>
+                <p id={`${"allow-relay"}-description`} class={`m-0 leading-snug ${hint}`}>
                   {t.send.allowRelayHint(text ? "secret" : "file")}
                 </p>
               </div>
@@ -1755,7 +1419,7 @@ export function SendPage({
           {/* Leads to the links until the sender has reached them and the first one moves: from then on step 3 has their attention. */}
           <Button
             type="button"
-            id={id("to-links")}
+            id="to-links"
             className="mt-6"
             disabled={!hasRecipients || toLinksOff}
             onClick={goToLinks}
@@ -1767,24 +1431,15 @@ export function SendPage({
 
       {hasRecipients && (
         <section
-          id={id("links")}
+          id="links"
           class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${lastStep}`}
-          aria-labelledby={id("links-heading")}
+          aria-labelledby="links-heading"
         >
-          <p class={stepLabel}>{step(steps)}</p>
-          <h2 id={id("links-heading")} class="m-0 text-[1.75rem] font-bold">
-            {linksHeading}
+          <p class={stepLabel}>{t.send.step(3)}</p>
+          <h2 id="links-heading" class="m-0 text-[1.75rem] font-bold">
+            {t.send.linksHeading}
           </h2>
-          {/* Not once the submission stopped: nothing goes by itself then. */}
-          {!stopped && (
-            <p class={lede}>
-              {submitting
-                ? t.submit.statusLede
-                : forChat
-                  ? t.send.chat.linksLede(forChat)
-                  : t.send.linksLede}
-            </p>
-          )}
+          <p class={lede}>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</p>
           <RecipientList
             recipients={sender.recipients}
             fileSize={file?.size ?? 0}
@@ -1792,7 +1447,6 @@ export function SendPage({
             onRemove={onRemove}
             onAllow={onAllow}
             checks={checks}
-            fingerprints={fingerprints}
             onCheck={onCheck}
             onLater={onLater}
             visible={shown}
@@ -1807,7 +1461,7 @@ export function SendPage({
       <p class="sr-only" role="status">
         {cue?.kind === "file" && t.send.fileChosen(cue.name, formatBytes(cue.size, lang))}
         {cue?.kind === "files" && t.send.filesChosen(cue.count, formatBytes(cue.size, lang))}
-        {cue?.kind === "links" && hasRecipients && `${step(steps)}: ${linksHeading}`}
+        {cue?.kind === "links" && hasRecipients && `${t.send.step(3)}: ${t.send.linksHeading}`}
       </p>
       <p class="sr-only" role="status">
         {(unfinished || allDone) && barText}
@@ -1899,7 +1553,7 @@ export function SendPage({
             {(hasRecipients || canAskToNotify || notifyAnswer) && (
               <div class="grid flex-none items-center justify-items-end">
                 <Button
-                  id={id("notify-me")}
+                  id="notify-me"
                   type="button"
                   variant="outline"
                   size="sm"
@@ -1922,7 +1576,7 @@ export function SendPage({
                   // Takes the focus the button held, and tells the sender what the browser answered.
                   // Invisible while the button is offered again after an earlier answer.
                   <p
-                    id={id("notify-answer")}
+                    id="notify-answer"
                     tabIndex={-1}
                     role="status"
                     // Narrow, so the answer wraps instead of taking much width from the bar's text.
@@ -1931,7 +1585,7 @@ export function SendPage({
                     {notifyAnswer === "on" ? t.send.notifyOn : t.send.notifyBlocked}
                   </p>
                 )}
-                {hasRecipients && allDone && !submitting && (
+                {hasRecipients && allDone && (
                   // Only once every link has delivered, so it never cuts a transfer off.
                   <Button
                     type="button"
