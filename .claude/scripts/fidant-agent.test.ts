@@ -292,7 +292,7 @@ test("with no kept token and no key, the wrapper and get fail closed", () => {
   assert.equal(result.stdout, "");
   assert.match(
     result.stderr,
-    /^fidant-agent: could not read the App's key \(0088, runbook step 2\): /,
+    /^fidant-agent: could not read the App's key \(docs\/runbooks\/agent-app\.md\): /,
   );
   assert.equal(existsSync(marker), false);
   const get = run(process.execPath, [script, "get"], home, "protocol=https\nhost=github.com\n\n");
