@@ -132,7 +132,8 @@ test("the send page's form is inert until the app takes over, and chooseFile wai
     mimeType: "text/plain",
     buffer: Buffer.from("x"),
   });
-  // Time for a chooseFile that doesn't wait for the app to lose the file. Too short can't fail the test.
+  // Too short a wait can't fail the test.
+  // real wait: a chooseFile that doesn't wait for the app, to lose the file
   await page.waitForTimeout(300);
   release();
   await chosen;
