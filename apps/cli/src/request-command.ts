@@ -10,6 +10,7 @@
 // one path per saved file, and stderr numbers the submissions at their accept. --wait then times
 // the collecting, and a failed submission is reported but never decides the exit code.
 
+import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { createRequest } from "@fidant/transfer/request";
 import { askMatch, type CheckPromptOptions } from "./check-prompt.ts";
@@ -50,6 +51,8 @@ export async function runRequest(options: {
   keys?: CheckPromptOptions["stdin"];
   /** Collect files from many senders (0128). */
   group?: boolean;
+  /** --max-size: the most bytes the file, or with `group` each submission, may have (0132). */
+  maxSize?: number;
   /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
   upgrade?: string;
   /** For tests: stdout and stderr, the request and the receiver. */
@@ -69,7 +72,15 @@ export async function runRequest(options: {
   // Holds only the request's public key, no secret (0071).
   out(request.url);
 
-  const common = { request, folder: options.folder, signalingUrl: options.signalingUrl };
+  const { maxSize = Infinity } = options;
+  const common = {
+    request,
+    folder: options.folder,
+    signalingUrl: options.signalingUrl,
+    ...(options.maxSize !== undefined && { maxSize }),
+  };
+  /** What a `too-big` file was over: the lower of the two caps (0132 point 6). */
+  const cap = options.group && maxSize >= MAX_GROUP_FILES_BYTES ? "32 MiB" : "--max-size";
 
   let waited = false;
   let signalled: keyof typeof SIGNAL_EXIT | undefined;
@@ -147,7 +158,7 @@ export async function runRequest(options: {
               printSaved(say, end.path);
               break;
             case "failed":
-              say(failedMessage(end.reason, upgrade));
+              say(failedMessage(end.reason, upgrade, cap));
               break;
             case "error":
               // Every submit page pairs once just to read the form and then lets go, which tells the
@@ -244,7 +255,7 @@ export async function runRequest(options: {
       printSaved(log, end.path);
       return EXIT.delivered;
     case "failed":
-      log(failedMessage(end.reason, upgrade));
+      log(failedMessage(end.reason, upgrade, cap));
       return EXIT.failed;
     case "error":
       log(ERROR_MESSAGES[end.problem]);
@@ -311,6 +322,7 @@ function reporter(log: (line: string) => void): (event: ReceiverEvent) => void {
 function failedMessage(
   reason: Extract<ReceiverEnd, { type: "failed" }>["reason"],
   upgrade: string,
+  cap: string,
 ): string {
   switch (reason) {
     case "checksum":
@@ -324,7 +336,7 @@ function failedMessage(
     case "peer-outdated":
       return "The sender's page or CLI is older than this CLI; they should reload or upgrade it.";
     case "too-big":
-      return "The sender offered more than 32 MiB, so the CLI declined it.";
+      return `The sender offered more than ${cap}, so the CLI declined it.`;
     case "too-slow":
       return "The sender took too long, so the CLI stopped waiting for its file.";
   }

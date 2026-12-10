@@ -34,6 +34,7 @@ import { fileType } from "./file-type.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
+import { parseSize } from "./send-words.ts";
 import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
@@ -61,6 +62,7 @@ const OPTIONS = {
   "print-links": { type: "boolean" },
   "no-open": { type: "boolean" },
   group: { type: "boolean" },
+  "max-size": { type: "string" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
 } as const;
@@ -195,6 +197,9 @@ Options:
                        --group
   --group              Collect files from many senders on the one link, up to
                        32 MiB each, until --wait runs out or you stop it
+  --max-size <size>    Refuse a larger file: a number and B, kB, MB, GB or
+                       TB, like 500MB (1 kB is 1000 B). With --group it
+                       holds for each submission, and 32 MiB stays the most
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The sender's page must use the same server
@@ -289,6 +294,10 @@ async function requestCommand(): Promise<never> {
   if (waitMs === undefined) {
     usageError("--wait must be at least 1 second and at most 35791 minutes");
   }
+  const maxSize = values["max-size"] === undefined ? undefined : parseSize(values["max-size"]);
+  if (values["max-size"] !== undefined && maxSize === undefined) {
+    usageError("--max-size must be a number and a unit (B, kB, MB, GB or TB), like 500MB");
+  }
   // The folder must already be a directory the CLI can make files in; it is never created.
   const given = positionals[0] ?? ".";
   let folder: string;
@@ -332,6 +341,7 @@ async function requestCommand(): Promise<never> {
       waitMs,
       ...(values.check && { keys: process.stdin }),
       group: values.group ?? false,
+      ...(maxSize !== undefined && { maxSize }),
     }),
   );
 }
@@ -387,6 +397,9 @@ if (command === "request") {
 // Before anything else is checked, so that it is the answer whatever else is missing.
 if (values.group) {
   usageError("--group is an option of fidant request.");
+}
+if (values["max-size"] !== undefined) {
+  usageError("--max-size is an option of fidant request.");
 }
 const sending = !browser;
 const secret = values.secret ?? false;

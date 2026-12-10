@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { type TestContext, test } from "node:test";
+import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { EXIT } from "./exit-codes.ts";
 import type { ReceiverEnd, ReceiverEvent, ReceiverOptions } from "./receiver.ts";
 import { OLD_SERVER, runRequest, TAKEN } from "./request-command.ts";
@@ -28,7 +29,12 @@ function fakeKeys(setRawMode?: (raw: boolean) => void) {
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** runRequest with a fake request and receiver that the test drives; with `keys`, as --check. */
-function harness(waitMs = 60_000, stopEnds = true, keys?: ReturnType<typeof fakeKeys>) {
+function harness(
+  waitMs = 60_000,
+  stopEnds = true,
+  keys?: ReturnType<typeof fakeKeys>,
+  maxSize?: number,
+) {
   const out: string[] = [];
   let err = "";
   const events = new EventEmitter();
@@ -52,6 +58,7 @@ function harness(waitMs = 60_000, stopEnds = true, keys?: ReturnType<typeof fake
       },
     },
     events: events as unknown as Pick<NodeJS.Process, "on" | "off">,
+    ...(maxSize !== undefined && { maxSize }),
     ...(keys && { keys: keys as unknown as NonNullable<RequestOptions["keys"]> }),
     create: async () =>
       ({ linkId: "abc", keys: {} as CryptoKeyPair, publicKey: "key", url: URL_LINE }) as never,
@@ -88,6 +95,7 @@ function harness(waitMs = 60_000, stopEnds = true, keys?: ReturnType<typeof fake
     emit: (event: ReceiverEvent) => options?.onEvent(event),
     finish: (end: ReceiverEnd) => finish(end),
     confirms: () => options?.confirm !== undefined,
+    maxSize: () => options?.maxSize,
     /** A new connection asks about `number`, and the question is on the screen. */
     async ask(t: TestContext, number: string) {
       attempt = new AbortController();
@@ -364,7 +372,7 @@ for (const [end, exit, words] of [
   [{ type: "failed", reason: "invalid" }, EXIT.failed, /isn't valid/],
   [{ type: "failed", reason: "outdated" }, EXIT.failed, /older than the sender's; upgrade it\./],
   [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /reload or upgrade/],
-  [{ type: "failed", reason: "too-big" }, EXIT.failed, /more than 32 MiB/],
+  [{ type: "failed", reason: "too-big" }, EXIT.failed, /more than --max-size,/],
   [{ type: "failed", reason: "too-slow" }, EXIT.failed, /took too long/],
   [{ type: "error", problem: "old-server" }, EXIT.error, OLD_SERVER],
   [{ type: "error", problem: "taken" }, EXIT.error, TAKEN],
@@ -394,8 +402,18 @@ for (const [end, exit, words] of [
   });
 }
 
+test("--max-size reaches the receiver, and a larger file exits 21 with no second stdout line", async () => {
+  const h = harness(60_000, true, undefined, 500);
+  await h.ready();
+  assert.equal(h.maxSize(), 500);
+  h.finish({ type: "failed", reason: "too-big" });
+  assert.equal(await h.code, EXIT.failed);
+  assert.equal(h.err(), "The sender offered more than --max-size, so the CLI declined it.\n");
+  assert.deepEqual(h.out, [URL_LINE]);
+});
+
 /** runRequest with --group on the real collector, with receivers that the test drives. */
-async function groupHarness(waitMs = 60_000) {
+async function groupHarness(waitMs = 60_000, maxSize?: number) {
   const out: string[] = [];
   let err = "";
   const events = new EventEmitter();
@@ -413,6 +431,7 @@ async function groupHarness(waitMs = 60_000) {
     folder: "/tmp/in",
     waitMs,
     group: true,
+    ...(maxSize !== undefined && { maxSize }),
     upgrade: "upgrade it",
     io: {
       out: (line) => out.push(line),
@@ -425,8 +444,9 @@ async function groupHarness(waitMs = 60_000) {
     events: events as unknown as Pick<NodeJS.Process, "on" | "off">,
     create: async () =>
       ({ linkId: "abc", keys: {} as CryptoKeyPair, publicKey: "key", url: URL_LINE }) as never,
-    receive({ onEvent, group }) {
+    receive({ onEvent, group, maxSize: given }) {
       assert.equal(group, true);
+      assert.equal(given, maxSize);
       const { promise: done, resolve } = Promise.withResolvers<ReceiverEnd>();
       runs.push({
         emit: onEvent,
@@ -538,6 +558,23 @@ test("--group says when an accepted transfer is cut off after --wait and the ext
     h.err(),
     /Submission 1: Stopped before the whole file arrived.*\nNo file was saved in time\./,
   );
+});
+
+test("--group with --max-size says which cap was the lower one, and the link goes on", async () => {
+  for (const [maxSize, cap] of [
+    [MAX_GROUP_FILES_BYTES - 1, "--max-size"],
+    [MAX_GROUP_FILES_BYTES, "32 MiB"],
+    [1_000_000_000, "32 MiB"],
+  ] as const) {
+    const h = await groupHarness(60_000, maxSize);
+    h.run(0).emit({ type: "paired" });
+    await h.run(0).finish({ type: "failed", reason: "too-big" });
+    const line = `\nThe sender offered more than ${cap}, so the CLI declined it.\n`;
+    assert.ok(h.err().endsWith(line), h.err());
+    assert.equal(h.runs.length, 2, "another receiver is parked, with the same limit");
+    h.events.emit("SIGINT", "SIGINT");
+    await h.code;
+  }
 });
 
 test("--group before an accept prints only the failures that tell something, with no number", async () => {

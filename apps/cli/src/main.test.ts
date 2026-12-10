@@ -49,6 +49,10 @@ test("each command refuses the other commands' flags", async () => {
     [["--group", "--print-links", main], /--group is an option of fidant request/],
     [["submit", "--group", "link", main], /--group is an option of fidant request/],
     [["browser", "--group", main], /--group is an option of fidant request/],
+    [["send", "--max-size", "5MB", main], /--max-size is an option of fidant request/],
+    [["--max-size=", "--print-links", main], /--max-size is an option of fidant request/],
+    [["submit", "--max-size", "5MB", "link", main], /--max-size is an option of fidant request/],
+    [["browser", "--max-size", "5MB", main], /--max-size is an option of fidant request/],
   ] as const) {
     const result = await run([...args]);
     assert.equal(result.code, 2, args.join(" "));
