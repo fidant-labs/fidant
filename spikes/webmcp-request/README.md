@@ -53,10 +53,14 @@ where an interrupted batch stopped. `results/` must exist.
 - A run succeeds when the form, read through the page's own Copy template link or from the answer, has
   exactly the fields asked for and the right choice of one person or a group. With a browser, Add
   link must also be ready and not pressed.
-- No agent can make a request link. The page stops every submit and counts it, which `check.ts`
-  proves. The agent has no tool that runs code in the page.
+- The page stops every submit and counts it, which `check.ts` proves, so Add link makes no request
+  link. The agent has no tool that runs code in the page or opens a URL (`run.ts` lists them in
+  `FORBIDDEN`). The 12 recorded runs with a browser still had `browser_navigate` and `browser_tabs`, which can run
+  code through a `javascript:` URL and so get past the guard. No run called either, and after each
+  run every open tab was checked for a request link and none was found. Review found the hole, and
+  the two tools were taken away afterwards.
 - The agent has only the browser's tools and none of the user's settings, plugins, skills or memory.
-  Each run checks that before the agent starts, and stops the batch if it isn't so.
+  Each run checks that as the agent starts, and stops the batch if it isn't so or if no `init` event comes.
 
 The raw transcripts go to a new folder in the system's temporary directory, which the command prints.
 Don't commit them: they hold a session ID and local paths. Delete the folder afterwards.

@@ -126,6 +126,11 @@ async function withFlag(browser: BrowserName, url: string) {
     const refused = async (name: string, input: object) =>
       isRefusal(await call(name, input)) && (await formIs(fields, false));
     checks.refusesUnsafeLabel = await refused("add_text_field", { label: "Three   spaces" });
+    checks.refusesLineBreak = await refused("add_text_field", { label: "Fish\nsoup" });
+    checks.refusesLineBreakInOption = await refused("add_choice_field", {
+      label: "Drink",
+      options: ["Tea", "Wa\rter"],
+    });
     checks.refusesLongLabel = await refused("add_text_field", {
       label: "x".repeat(MAX_LABEL_LENGTH + 1),
     });
@@ -189,10 +194,11 @@ async function guarded(browser: BrowserName, url: string) {
     tools: false,
     guard: true,
   });
-  // In Chrome and Chromium, a tab opened as an agent opens one: by another program, over the
-  // DevTools protocol.
-  const agent = debugUrl ? await chromium.connectOverCDP(debugUrl) : undefined;
+  let agent: Awaited<ReturnType<typeof chromium.connectOverCDP>> | undefined;
   try {
+    // In Chrome and Chromium, a tab opened as an agent opens one: by another program, over the
+    // DevTools protocol.
+    agent = debugUrl ? await chromium.connectOverCDP(debugUrl) : undefined;
     checks.leavesTheToolsOut = (await page.webmcp.tools()).length === 0;
     const other = (await agent?.contexts()[0]?.newPage()) ?? (await context.newPage());
     await other.goto(`${url}/request`, { waitUntil: "networkidle" });

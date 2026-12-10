@@ -1,8 +1,10 @@
 // Lets an agent fill in the request form in three ways and judges the form it leaves:
 // node run.ts <results.json> [task condition]. Each run costs money: it calls `claude -p`.
 //
-// No agent can make a request link: the page has the guard of page.ts in every run. The results file
-// gets numbers, names of tools and fixed sentences, nothing the agent or the account said.
+// The page has the guard of page.ts in every run, and the agent has no tool that opens a URL. The
+// recorded runs with a browser, which still had browser_navigate and browser_tabs, were checked afterwards for a
+// request link in every tab (README.md). The results file gets numbers, names of tools and fixed
+// sentences, nothing the agent or the account said.
 
 import { strict as assert } from "node:assert";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -144,10 +146,17 @@ type Event = {
 };
 
 const PREFIX = "mcp__playwright__";
-/** Tools that would run code in the page, past the guard, or close it before it is judged. */
-const FORBIDDEN = ["browser_evaluate", "browser_run_code_unsafe", "browser_close"].map(
-  (name) => PREFIX + name,
-);
+/**
+ * Tools that would run code in the page, past the guard, or close it before it is judged. Opening a
+ * `javascript:` URL runs code, so the tools that open a URL are in the list too.
+ */
+const FORBIDDEN = [
+  "browser_evaluate",
+  "browser_run_code_unsafe",
+  "browser_close",
+  "browser_navigate",
+  "browser_tabs",
+].map((name) => PREFIX + name);
 
 /** Stops the batch unless the agent has the browser's tools and nothing of the user's own. */
 function assertIsolated(init: Event, browser: boolean): void {
@@ -207,6 +216,7 @@ async function ask(prompt: string, debugUrl: string | undefined, transcript: str
   const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
 
   const events: Event[] = [];
+  let sawInit = false;
   let timedOut = false;
   let limit: NodeJS.Timeout | undefined;
   try {
@@ -219,6 +229,7 @@ async function ask(prompt: string, debugUrl: string | undefined, transcript: str
             const event = JSON.parse(line) as Event;
             events.push(event);
             if (event.subtype === "init") {
+              sawInit = true;
               assertIsolated(event, debugUrl !== undefined);
             } else if (event.type === "result") {
               done();
@@ -242,6 +253,10 @@ async function ask(prompt: string, debugUrl: string | undefined, transcript: str
     throw error;
   } finally {
     clearTimeout(limit);
+  }
+  if (!sawInit) {
+    await leave();
+    throw new Error("claude sent no init event, so its tools were not checked");
   }
   return { events, timedOut, leave };
 }

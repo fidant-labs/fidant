@@ -66,9 +66,11 @@ export function registerTools(limits: Limits): void {
   const textProblem = (text: unknown) =>
     typeof text !== "string" || !text.trim()
       ? "Every label and option must be a text that isn't empty."
-      : text.trim().length > limits.label
-        ? `A label or an option can have at most ${limits.label} characters.`
-        : undefined;
+      : /[\r\n]/.test(text)
+        ? "A label or an option can't have a line break."
+        : text.trim().length > limits.label
+          ? `A label or an option can have at most ${limits.label} characters.`
+          : undefined;
 
   const addField = async (kind: string, label: string, options: string[] = [], several = false) => {
     const button = addButton(kind);

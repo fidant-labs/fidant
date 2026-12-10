@@ -105,50 +105,55 @@ export async function openRequestPage(
             ...(webmcp ? ["--enable-features=WebMCP"] : []),
           ],
         });
-  const page = context.pages()[0] ?? (await context.newPage());
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.name));
-  // On the context, not the page, so a tab that an agent opens gets them too.
-  let blocked = 0;
-  if (guard) {
-    await context.exposeBinding("submitBlocked", () => {
-      blocked++;
-    });
+  try {
+    const page = context.pages()[0] ?? (await context.newPage());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.name));
+    // On the context, not the page, so a tab that an agent opens gets them too.
+    let blocked = 0;
+    if (guard) {
+      await context.exposeBinding("submitBlocked", () => {
+        blocked++;
+      });
+      await context.addInitScript(() => {
+        // First in line: the capture phase on window, added before the page's own scripts run.
+        addEventListener(
+          "submit",
+          (event) => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            Reflect.get(window, "submitBlocked")();
+          },
+          true,
+        );
+      });
+    }
+    // Copy template link must never reach the real clipboard.
     await context.addInitScript(() => {
-      // First in line: the capture phase on window, added before the page's own scripts run.
-      addEventListener(
-        "submit",
-        (event) => {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          Reflect.get(window, "submitBlocked")();
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text: string) => {
+            Reflect.set(window, "copied", text);
+          },
         },
-        true,
-      );
+      });
     });
+    if (tools) {
+      await context.addInitScript(registerTools, { label: MAX_LABEL_LENGTH, options: MAX_OPTIONS });
+    }
+    // Idle, so the app has taken over the prerendered page.
+    await page.goto(`${url}/request`, { waitUntil: "networkidle" });
+    return {
+      context,
+      page,
+      debugUrl: debugPort ? `http://127.0.0.1:${debugPort}` : undefined,
+      errors,
+      blockedSubmits: () => blocked,
+    };
+  } catch (error) {
+    await context.close();
+    throw error;
   }
-  // Copy template link must never reach the real clipboard.
-  await context.addInitScript(() => {
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: async (text: string) => {
-          Reflect.set(window, "copied", text);
-        },
-      },
-    });
-  });
-  if (tools) {
-    await context.addInitScript(registerTools, { label: MAX_LABEL_LENGTH, options: MAX_OPTIONS });
-  }
-  // Idle, so the app has taken over the prerendered page.
-  await page.goto(`${url}/request`, { waitUntil: "networkidle" });
-  return {
-    context,
-    page,
-    debugUrl: debugPort ? `http://127.0.0.1:${debugPort}` : undefined,
-    errors,
-    blockedSubmits: () => blocked,
-  };
 }
 
 /** The form as the page's own Copy template link gives it, or undefined while that is off. */

@@ -9,7 +9,7 @@
 
 **No.** Don't build WebMCP tools into the request page.
 
-The tools work, and they beat clicking. But a template link (`/request#t=…`, decision 0119) did as well: both ways gave the right form in 6 of 6 runs. The link already ships and works in every browser, while WebMCP is off by default in every browser tested. The rule in `README.md`, fixed before the runs, says no in that case. Nothing follows, so no issue is filed.
+The tools work. They beat clicking on `menu` and, on `edit`, they were right more often. But a template link (`/request#t=…`, decision 0119) did as well: both ways gave the right form in 6 of 6 runs. The link already ships and works in every browser, while WebMCP is off by default in every browser tested. The rule in `README.md`, fixed before the runs, says no in that case. Nothing follows, so no issue is filed.
 
 Look again when both of these are true:
 
@@ -32,7 +32,7 @@ The prompts never mentioned WebMCP. Limits of this:
 
 - Three runs show only large differences.
 - Claude with Playwright stands in for an agent built into a browser. It isn't Gemini in Chrome, and one model was tested.
-- The agent couldn't run JavaScript in the page, which some agents can.
+- The agent had no tool that runs JavaScript in the page, which some agents have. One gap: in the 12 recorded runs with a browser it still had `browser_navigate` and `browser_tabs`, which can run code through a `javascript:` URL and so get past the guard that stops Add link. No run called either, and after each of them every open tab was checked for a request link and none was found. Review found the hole afterwards, and `run.ts` no longer gives the agent the two tools, so a new batch would differ from the recorded one.
 - Two pilot runs came first and aren't counted. Their prompt said "Stop when the form is ready", and the agent without tools stopped with step 1 filled in. The wording was changed to "Go on until only Add link is left to press, then stop", for both ways that use the page. The tools, their descriptions and the decision rule stayed as they were.
 
 ## Does the agent find and use the tools?
@@ -50,11 +50,11 @@ Yes, in all 6 runs, without being told about them. Medians of three runs:
 
 The 18 runs cost $1.09. No agent pressed Add link in any run.
 
-On `menu`, the tools cut the calls to less than a third. On `edit` they saved no calls at the median: two runs took 13 and one took 5.
+On `menu`, the tools cut the calls to less than a third. On `edit` the tools took two more calls than clicking at the median (13 against 11), but were right in 3 of 3 runs against 1 of 3.
 
 ## Where it fails
 
-- **The tools arrive late.** Playwright's server offers them to the agent only after the first look at the page. In 5 of 6 `tools` runs the agent had by then begun to click, and in two of the three `edit` runs it clicked through both fields and used only `create_request`. This comes from the agent's side, and another agent may do better.
+- **The tools arrive late.** Playwright's server offers them to the agent only after the first look at the page. In 5 of 6 `tools` runs the agent clicked after that first look and before it first used one of our tools, and in two of the three `edit` runs it clicked through both fields and used only `create_request`. This comes from the agent's side, and another agent may do better.
 - **Without tools, the agent stops a step early.** Both `page` failures had the right fields, but the agent never pressed Continue. It reported that the page has no Add link button, which is true until step 2 opens. `create_request` opens step 2, so no `tools` run had this problem.
 - **Small errors.** One `tools` run first called a tool by a name without its prefix, and recovered. No tool refused an agent's input.
 
@@ -95,12 +95,12 @@ If the question comes back, tools on the request page must never:
 
 - return, copy or describe a request link, its link ID, its fragment or the page's address;
 - press Add link, Copy or Share;
-- return what a sender answered, a file's name or its content, or press Download;
+- return what a sender answered, a file's name or its content, or press Download or Receive (the click that accepts a larger answer and pins that sender's key, decision 0121);
 - answer a safety number or fingerprint check;
 - be registered on the send, receive or submit pages, or be offered to other origins with `exposedTo`.
 
 The spike's tools keep the first two: `check.ts` makes a request link and finds it in no tool's output, every tool refuses once the form has a link, and `create_request` leaves Add link to the user. They return nothing from senders. One gap: they are registered as the page loads and stay while the tab moves on within the site, so a real version has to remove them when the request page is left.
 
-**These rules bind our tools, not the agent.** An agent that can read the page gets the fragment from the page itself: once a request link exists, a snapshot of the page holds it (`pageSnapshotHoldsTheFragment` in all three browsers). It can also press Add link, because the page can't tell an agent's click from the user's. The spike had to stop every submit to be sure that no agent made a link.
+**These rules bind our tools, not the agent.** An agent that can read the page gets the fragment from the page itself: once a request link exists, a snapshot of the page holds it (`pageSnapshotHoldsTheFragment` in all three browsers). It can also press Add link, because the page can't tell an agent's click from the user's. The spike stops every submit, so that no agent makes a link. In the recorded runs that rested on the guard and on the check of every tab afterwards (see "How it was measured").
 
 A request link's fragment holds only the page's public key, and the private key can't be exported (`packages/transfer/src/request.ts`), so reading it opens no file. But whoever has the link can answer the request. A link from the send page holds a real secret, and an agent that can read that page can read it. WebMCP changes none of this, for better or worse.
