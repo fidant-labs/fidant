@@ -1,5 +1,5 @@
 import { relayCapRoleName } from "./config.ts";
-import { usedServices } from "./watch.ts";
+import { ownStacks, usedServices } from "./watch.ts";
 
 type Event = Record<string, unknown>;
 
@@ -30,25 +30,54 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
   const [dns = "", poc = ""] = members;
   const write = (eventSource: string, account: string, more: Event = {}) =>
     event(`${eventSource}.amazonaws.com`, "CreateThing", { recipientAccountId: account, ...more });
+  const other = "999999999999";
+  const changeSet = (account: string, stackName: string, eventSource = "cloudformation") =>
+    event(`${eventSource}.amazonaws.com`, "CreateChangeSet", {
+      recipientAccountId: account,
+      requestParameters: { stackName, changeSetName: "cdk-deploy-change-set" },
+    });
   return {
-    // stackName per https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-api-logging-cloudtrail.html; changeSetType inferred, checked by runbook step 8; null parameters inferred from the sign-in example on https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html.
+    // stackName per https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-api-logging-cloudtrail.html and as logged on 2026-12-10, with no changeSetType; null parameters inferred from the sign-in example on https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html.
     "Fidant AWS new stack": {
       match: [
         stack("CreateStack", { stackName: "FidantNew" }),
         stack("CreateStackSet", { stackSetName: "fidant-new" }),
         stack("CreateStackInstances", { stackSetName: "fidant-new" }),
         stack("ImportStacksToStackSet", { stackSetName: "fidant-new" }),
-        stack("CreateChangeSet", { stackName: "FidantNew", changeSetType: "CREATE" }),
-        stack("CreateChangeSet", { stackName: "FidantApp", changeSetType: "IMPORT" }),
+        stack("DeleteStack", { stackName: "FidantApp" }),
+        changeSet(dns, "FidantNew"),
+        changeSet(dns, "FidantApp"),
+        changeSet(dns, "FidantDnsX"),
+        changeSet(other, "FidantNew"),
+        changeSet(other, "FidantDns"),
+        stack("CreateChangeSet", { stackName: "FidantNew" }),
         stack("CreateChangeSet"),
         event("cloudformation.amazonaws.com", "CreateChangeSet", { requestParameters: null }),
       ],
       miss: [
-        stack("CreateChangeSet", { stackName: "FidantApp", changeSetType: "UPDATE" }),
-        stack("CreateChangeSet", { stackName: "FidantApp" }),
-        stack("ExecuteChangeSet", { stackName: "FidantApp" }),
+        ...ownStacks.dns.map((name) => changeSet(dns, name)),
+        ...ownStacks.mgmt.map((name) => changeSet(other, name)),
+        stack("CreateChangeSet", { stackName: "FidantWatch" }),
+        changeSet(poc, "FidantNew"),
+        changeSet(poc, "FidantApp"),
+        stack("ExecuteChangeSet", { stackName: "FidantNew" }),
         stack("UpdateStack", { stackName: "FidantApp" }),
         event("opsworks.amazonaws.com", "CreateStack"),
+      ],
+    },
+    "Fidant AWS new stack in fidant-poc": {
+      match: [
+        changeSet(poc, "FidantNew"),
+        changeSet(poc, "FidantDns"),
+        changeSet(poc, "FidantOrg"),
+        changeSet(poc, "FidantAppX"),
+      ],
+      miss: [
+        ...ownStacks.poc.map((name) => changeSet(poc, name)),
+        changeSet(dns, "FidantNew"),
+        changeSet(other, "FidantNew"),
+        stack("CreateChangeSet", { stackName: "FidantNew" }),
+        changeSet(poc, "FidantNew", "servicecatalog"),
       ],
     },
     // Lambda's dated names as https://docs.aws.amazon.com/lambda/latest/dg/logging-using-cloudtrail.html shows CreateFunction20150331; the other suffixes are inferred, and runbook step 8 checks the logged names; the rest are API operation names.

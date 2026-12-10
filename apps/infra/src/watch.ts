@@ -43,14 +43,35 @@ export const usedServices = [
   "wafv2",
 ];
 
+const bootstrapStacks = ["CDKToolkit", "CDKToolkitFidantCi"];
+
+export const ownStacks = {
+  dns: ["FidantDns", "FidantCi", "FidantDnssec", ...bootstrapStacks],
+  poc: [
+    "FidantCi",
+    "FidantApp",
+    "FidantPagesCerts",
+    "FidantSignalCerts",
+    "FidantPages",
+    "FidantPagesBucket",
+    "FidantSignal",
+    ...bootstrapStacks,
+  ],
+  mgmt: ["FidantOrg", "FidantWatch"],
+};
+
 const anyOf = (values: string[], field = "eventName") =>
   values.map((value) => `($.${field} = "${value}")`).join(" || ");
+
+const noneOf = (stacks: string[]) =>
+  stacks.map((stack) => `($.requestParameters.stackName != "${stack}")`).join(" && ");
 
 const issuer = "$.userIdentity.sessionContext.sessionIssuer.userName";
 
 type Watch = { name: string; metric: string; pattern: string; silent?: true };
 
 export function watches(members: string[]): Watch[] {
+  const [dns = "", poc = ""] = members;
   return [
     {
       name: "Fidant AWS new stack",
@@ -60,7 +81,13 @@ export function watches(members: string[]): Watch[] {
         "CreateStackSet",
         "CreateStackInstances",
         "ImportStacksToStackSet",
-      ])} || (($.eventName = "CreateChangeSet") && (($.requestParameters.changeSetType = "CREATE") || ($.requestParameters.changeSetType = "IMPORT") || ($.requestParameters.stackName NOT EXISTS)))) }`,
+        "DeleteStack",
+      ])} || (($.eventName = "CreateChangeSet") && (($.requestParameters.stackName NOT EXISTS) || (($.recipientAccountId = "${dns}") && ${noneOf(ownStacks.dns)}) || ((($.recipientAccountId NOT EXISTS) || (($.recipientAccountId != "${dns}") && ($.recipientAccountId != "${poc}"))) && ${noneOf(ownStacks.mgmt)})))) }`,
+    },
+    {
+      name: "Fidant AWS new stack in fidant-poc",
+      metric: "NewStackInPoc",
+      pattern: `{ ($.eventSource = "cloudformation.amazonaws.com") && ($.eventName = "CreateChangeSet") && ($.recipientAccountId = "${poc}") && ${noneOf(ownStacks.poc)} }`,
     },
     {
       name: "Fidant AWS code or box created",

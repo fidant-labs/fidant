@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { App } from "aws-cdk-lib";
+import { App, Stack } from "aws-cdk-lib";
 import { addStacks } from "./app.ts";
-import { usedServices, watches as watchesFor } from "./watch.ts";
+import { ownStacks, usedServices, watches as watchesFor } from "./watch.ts";
 import { samples as samplesFor } from "./watch-samples.ts";
 
 const mgmtAccount = "444444444444";
@@ -267,6 +267,27 @@ test("each watch's pattern matches its sample events and misses its others", () 
       assert.ok(!matches(node, event), `${name} matches ${JSON.stringify(event)}`);
     }
   }
+});
+
+test("the new stack watches know each account's own stacks: those addStacks makes there, and in the member accounts CDK's two bootstrap stacks", () => {
+  const made = (account: string, more: Record<string, string> = {}) => {
+    const app = new App();
+    addStacks(app, {
+      CDK_DEFAULT_ACCOUNT: account,
+      FIDANT_DNS_ACCOUNT: members[0],
+      FIDANT_POC_ACCOUNT: members[1],
+      ...more,
+    });
+    return app.node.children.filter(Stack.isStack).map((stack) => stack.stackName);
+  };
+  const bootstrap = ["CDKToolkit", "CDKToolkitFidantCi"];
+  const sorted = (names: string[]) => [...names].sort();
+  assert.deepEqual(sorted(ownStacks.dns), sorted([...made(members[0] ?? ""), ...bootstrap]));
+  assert.deepEqual(sorted(ownStacks.poc), sorted([...made(members[1] ?? ""), ...bootstrap]));
+  assert.deepEqual(
+    sorted(ownStacks.mgmt),
+    sorted(made(mgmtAccount, { FIDANT_MGMT_ACCOUNT: mgmtAccount, FIDANT_ORG_ID: orgId })),
+  );
 });
 
 test("each eventName a watch lists matches one of its sample events", () => {
