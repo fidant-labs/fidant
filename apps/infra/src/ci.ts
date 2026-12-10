@@ -16,6 +16,8 @@ import {
   siteDistributionId,
 } from "./config.ts";
 
+export const bootstrapStacks = ["CDKToolkit", "CDKToolkitFidantCi"];
+
 export type CiStackProps = StackProps & { release?: boolean };
 
 export class CiStack extends Stack {
@@ -179,7 +181,7 @@ export class CiStack extends Stack {
             "cloudformation:List*",
             "cloudformation:Detect*",
           ],
-          resources: ["FidantCi", "CDKToolkit", "CDKToolkitFidantCi"].map(
+          resources: ["FidantCi", ...bootstrapStacks].map(
             (stack) => `arn:aws:cloudformation:*:${this.account}:stack/${stack}/*`,
           ),
         }),
