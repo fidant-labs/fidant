@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // DOM types cover tools.ts and the callbacks that run in the browser.
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    // The spike has no package of its own (README.md), so it borrows the harness's types.
+    "typeRoots": ["../../apps/e2e/node_modules/@types"],
+    "paths": { "@playwright/test": ["../../apps/e2e/node_modules/@playwright/test/index.d.ts"] },
+    "types": ["node"]
+  },
+  "include": ["*.ts"]
+}
