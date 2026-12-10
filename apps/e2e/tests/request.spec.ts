@@ -14,6 +14,7 @@ import {
   closed,
   expectRecorded,
   framesOf,
+  hasCliAfter,
   needsCliAfter,
   startCli,
   startMenu,
@@ -762,6 +763,39 @@ test.describe("submitting to a request with the CLI", () => {
       return { cli, folder };
     }
 
+    /**
+     * Starts `fidant request <flags>` as `request` does, but in a terminal, which its questions
+     * need, with only stdout in a file. Resolves once it waits for a sender.
+     */
+    async function requestInTerminal(
+      proxy: { origin: string; cert: string },
+      names: string[],
+      ...flags: string[]
+    ): Promise<{ terminal: Terminal; folder: string; stdout: () => Promise<string> }> {
+      const folder = await realpath(await mkdtemp(join(dir, "in-")));
+      const out = `${folder}.out`;
+      const stdout = () => readFile(out, "utf8");
+      const terminal = startMenu(proxy.origin, proxy.cert, folder, {
+        args: ["request", ...flags],
+        wrap: `exec "$@" >${shellQuote(out)}`,
+      });
+      started.push({
+        end: async () => {
+          const { transcript } = await terminal.kill();
+          return {
+            stdout: await stdout().catch(() => ""),
+            stderr: stripVTControlCharacters(transcript),
+          };
+        },
+        names,
+      });
+      await terminal.waitFor(/Waiting for a sender…/);
+      return { terminal, folder, stdout };
+    }
+
+    /** The question about the file (decision 0132). */
+    const SAVE = /Press y to save the file, n to decline it\./;
+
     /** Opens the request `link` on its own page, and submits `file` there as `from`. */
     async function submitOnPage(
       demo: Parameters<typeof openSubmit>[0],
@@ -943,40 +977,101 @@ test.describe("submitting to a request with the CLI", () => {
       expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000, 1000, 1000]);
     });
 
+    test.describe("in a terminal", () => {
+      // fidant request asks before it saves, and takes -y, after 0.19.0 (decision 0132).
+      needsCliAfter("0.19.0");
+
+      test("fidant request saves the file only after y", async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const file = makeFile(leaks, canary, 300_001);
+        const from = makeName(leaks, canary, "Anna");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const { terminal, folder, stdout } = await requestInTerminal(proxy, [file.name, from]);
+        const link = await stdout();
+        const sender = await submitOnPage(demo, link.trimEnd(), file, from);
+
+        await terminal.waitFor(SAVE);
+        const asked = terminal.screen();
+        expect(asked).toContain(`Sender's key fingerprint: ${await submittedFingerprint(sender)}`);
+        expect(asked).toMatch(/^Offered: at most 30\d kB from /m);
+        expect(asked).toContain(` from ${from} (not verified)`);
+        expect(asked.includes(file.name), "the name comes only after the accept").toBe(false);
+        expect(await readdir(folder), "nothing is saved").toEqual([]);
+        expect(await stdout(), "stdout holds the link only").toBe(link);
+
+        await terminal.press("y");
+        await expect(delivered(sender, "Request")).toBeVisible();
+        const { code, transcript } = await terminal.exited;
+        const stderr = stripVTControlCharacters(transcript);
+        await expectSaved({ code, stdout: await stdout(), stderr }, folder, file);
+        expect(stderr.match(/key fingerprint: /g), "the fingerprint is shown once").toHaveLength(1);
+      });
+
+      test("fidant request declines the file after n", async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const file = makeFile(leaks, canary, 30_001);
+        const from = makeName(leaks, canary, "Anna");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        // The file's name is never shown, so the scan doesn't mask it.
+        const { terminal, folder, stdout } = await requestInTerminal(proxy, [from]);
+        const link = await stdout();
+        const sender = await submitOnPage(demo, link.trimEnd(), file, from);
+        await terminal.waitFor(SAVE);
+        await terminal.press("n");
+
+        const { code } = await terminal.exited;
+        expect(code, terminal.screen()).toBe(20);
+        expect(terminal.screen()).toContain(
+          "You declined the file, so nothing was saved. Run fidant request again for a new link.",
+        );
+        await expect(recipientRow(sender, "Request").getByText(/was declined/)).toBeVisible();
+        expect(await readdir(folder), "nothing is saved").toEqual([]);
+        expect(await stdout(), "stdout holds the link only").toBe(link);
+      });
+
+      for (const flag of ["-y", "--group"]) {
+        test(`fidant request ${flag} asks nothing`, async ({ leaks, canary, recordingProxy }) => {
+          const file = makeFile(leaks, canary, 30_001);
+          const from = makeName(leaks, canary, "Build");
+          const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+          const { terminal, folder, stdout } = await requestInTerminal(
+            proxy,
+            [file.name, from],
+            flag,
+          );
+          const proxyB = await recordingProxy("cli-b", {
+            sends: ["host", "relay", "refuse", "path"],
+          });
+          const job = await submit(proxyB, (await stdout()).trimEnd(), file, from);
+          const sent = await job.cli.exited;
+          expect(sent.code, sent.stderr).toBe(0);
+          if (flag === "--group") {
+            // The link stays open until Ctrl-C.
+            await terminal.waitFor(/Saved \//);
+            await terminal.press("\x03");
+          }
+          const { code } = await terminal.exited;
+          expect(code, terminal.screen()).toBe(flag === "--group" ? 130 : 0);
+          expect(terminal.screen()).not.toMatch(/Offered:|Press y/);
+          expect(await readdir(folder)).toEqual([file.name]);
+          expect(sha256Hex(await readFile(join(folder, file.name)))).toBe(sha256Hex(file.bytes));
+        });
+      }
+    });
+
     test.describe("with --check", () => {
       // fidant request takes --check after 0.18.0 (decision 0126).
       needsCliAfter("0.18.0");
 
       const QUESTION = /Press y if the sender sees the same number, n if it differs\./;
-
-      /**
-       * Starts `fidant request --check` as `request` does, but in a terminal, which the safety
-       * number needs, with only stdout in a file. Resolves once it waits for a sender.
-       */
-      async function requestChecked(
-        proxy: { origin: string; cert: string },
-        names: string[],
-      ): Promise<{ terminal: Terminal; folder: string; stdout: () => Promise<string> }> {
-        const folder = await realpath(await mkdtemp(join(dir, "in-")));
-        const out = `${folder}.out`;
-        const stdout = () => readFile(out, "utf8");
-        const terminal = startMenu(proxy.origin, proxy.cert, folder, {
-          args: ["request", "--check"],
-          wrap: `exec "$@" >${shellQuote(out)}`,
-        });
-        started.push({
-          end: async () => {
-            const { transcript } = await terminal.kill();
-            return {
-              stdout: await stdout().catch(() => ""),
-              stderr: stripVTControlCharacters(transcript),
-            };
-          },
-          names,
-        });
-        await terminal.waitFor(/Waiting for a sender…/);
-        return { terminal, folder, stdout };
-      }
 
       test("fidant request --check holds the file until y, and a y typed too early answers nothing", async ({
         demo,
@@ -987,7 +1082,11 @@ test.describe("submitting to a request with the CLI", () => {
         const file = makeFile(leaks, canary, 300_001);
         const from = makeName(leaks, canary, "Anna");
         const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
-        const { terminal, folder, stdout } = await requestChecked(proxy, [file.name, from]);
+        const { terminal, folder, stdout } = await requestInTerminal(
+          proxy,
+          [file.name, from],
+          "--check",
+        );
         const link = await stdout();
         // Not in raw mode yet, so the terminal echoes the key once it holds it for the CLI.
         const mark = terminal.output().length;
@@ -1008,6 +1107,12 @@ test.describe("submitting to a request with the CLI", () => {
         expect(link).toMatch(/^\S+\n$/);
 
         await terminal.press("y");
+        if (hasCliAfter("0.19.0")) {
+          // The file has a question of its own after the number's (decision 0132).
+          await terminal.waitFor(SAVE);
+          expect(await readdir(folder), "nothing is saved yet").toEqual([]);
+          await terminal.press("y");
+        }
         await expect(delivered(sender, "Request")).toBeVisible();
         const { code, transcript } = await terminal.exited;
         const ended = {
@@ -1027,7 +1132,11 @@ test.describe("submitting to a request with the CLI", () => {
         const file = makeFile(leaks, canary, 30_001);
         const from = makeName(leaks, canary, "Anna");
         const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
-        const { terminal, folder, stdout } = await requestChecked(proxy, [file.name, from]);
+        const { terminal, folder, stdout } = await requestInTerminal(
+          proxy,
+          [file.name, from],
+          "--check",
+        );
         const link = await stdout();
         await submitOnPage(demo, link.trimEnd(), file, from);
         await terminal.waitFor(QUESTION);
