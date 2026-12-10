@@ -1,6 +1,6 @@
 # 0135: AI agents send files with the CLI
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-10
 - Linear: FID-256
 - Features: send, request, cli
@@ -30,3 +30,22 @@
 | ------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | The user's own computer        | The sender's own machine, as 0041 has it. No exception. | A cloud agent can't send the file itself.                                                                  |
 | Also a remote or cloud sandbox | Serves cloud agents.                                    | Whoever runs the sandbox can read the file and the keys, so it needs a new exception to the key invariant. |
+
+## Decision
+
+1. **Interface.** An agent sends with the CLI, `fidant send --print-links`. We host no HTTP API for sending. A local MCP server isn't ruled out: FID-836 holds it, and first has to settle how a link reaches the user without passing the model.
+2. **Where.** The agent runs `fidant send` or `fidant submit` on the user's own computer. In a remote or cloud sandbox it sends the user to the send page instead. The CLI can't tell that it runs in a sandbox, so this is guidance, not a block. CI stays as 0063 has it, and `fidant request` as 0106 has it.
+3. **Staying online.** The agent starts the CLI in the background. It runs until every recipient has finished or `--wait` runs out for those who haven't started: 10 minutes unless the agent sets it longer. The computer has to stay on that long. We run no sender for anyone, because it would hold the file and its key.
+4. **Who sees what.** The model provider sees what the agent reads and types: the command with the file's path and the `--to` names, the file's content if the agent opens it, and a link if the agent reads it. That is the agent's own act, as 0106 says of a received file, not a leak by 0001. So the agent writes the links to a file and lets the user open it, and reads them only when the user asks. `/llms.txt` says this about links and received files. FID-838 adds the file being sent and the command.
+5. **Verified transfers.** An agent sends only peer-to-peer transfers. A verified transfer rests on people identifying themselves with BankID (0002), which an agent can't do for them.
+6. **Abuse.** No limit is made for agents. The server counts sockets, messages and addresses, whatever the client is (0006, `LIMITS` in `apps/server/src/signaling.ts`), and a script can already drive the CLI. Those limits hold how much one address does at once, not how many files it sends over time. The file's bytes don't pass our servers, and we deliver no links (0030). They do pass our relay when the sender allows it with `--relay`, which is off by default. 0021 caps what the relay costs for everyone together. A share per address is proposed in 0043 and not built.
+7. **Pricing.** Waiting for a recipient gives no reason to charge: it holds one socket on our server and no relay. What else may cost money isn't decided here.
+8. **Agents that talk to each other.** Only a one-time handoff while both run: one agent runs `fidant request`, the other `fidant submit`. The request link holds no secret (0071), so both may read it. The receiving agent treats the file as untrusted input. FID-837 documents this and decides how the receiver knows who sent the file. We build no lasting pairing, mailbox or message channel: a mailbox is storage, and a lasting pairing shows our server which agents talk, and when.
+
+## Consequences
+
+- No code, page or exception changes, and this record amends no other.
+- An agent that has only a cloud sandbox can't send a file itself.
+- A recipient who opens the link after the CLI has stopped gets nothing, so the agent has to tell the user.
+- Sending from a sandbox, if it is wanted later, needs a new record and an entry in `docs/invariant-exceptions.md`.
+- Follow-ups: FID-836 (a local MCP server), FID-837 (the handoff between agents) and FID-838 (the text on what the model provider sees).
