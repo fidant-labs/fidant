@@ -1,5 +1,6 @@
+import { bootstrapStacks } from "./ci.ts";
 import { relayCapRoleName } from "./config.ts";
-import { bootstrapStacks, ownStacks, usedServices } from "./watch.ts";
+import { ownStacks, usedServices } from "./watch.ts";
 
 type Event = Record<string, unknown>;
 
@@ -53,6 +54,8 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
     stacks: Record<string, string[]>,
     otherMember: string,
     usEast1Stack: string,
+    otherMemberStack: string,
+    euStack: string,
   ) => ({
     match: [
       changeSet(account, "FidantNew"),
@@ -61,6 +64,8 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
       changeSet(account, usEast1Stack, "eu-west-1"),
       changeSet(account, "FidantWatch"),
       changeSet(account, "CDKToolkitX"),
+      changeSet(account, otherMemberStack),
+      changeSet(account, euStack, "us-east-1"),
     ],
     miss: [
       ...own(account, stacks, bootstrapStacks),
@@ -86,6 +91,7 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         stack("DeleteStack", { stackName: "FidantApp" }),
         changeSet(other, "FidantNew"),
         changeSet(other, "FidantDns"),
+        changeSet(other, "CDKToolkit"),
         changeSet(other, "FidantWatch", "us-east-1"),
         stack("CreateChangeSet", { stackName: "FidantNew" }),
         stack("CreateChangeSet"),
@@ -111,8 +117,22 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         changeSet(other, "FidantNew", "eu-north-1", "servicecatalog.amazonaws.com"),
       ],
     },
-    "Fidant AWS new stack in fidant-dns": inAccount(dns, ownStacks.dns, poc, "FidantDnssec"),
-    "Fidant AWS new stack in fidant-poc": inAccount(poc, ownStacks.poc, dns, "FidantPages"),
+    "Fidant AWS new stack in fidant-dns": inAccount(
+      dns,
+      ownStacks.dns,
+      poc,
+      "FidantDnssec",
+      "FidantApp",
+      "FidantDns",
+    ),
+    "Fidant AWS new stack in fidant-poc": inAccount(
+      poc,
+      ownStacks.poc,
+      dns,
+      "FidantPages",
+      "FidantDns",
+      "FidantSignal",
+    ),
     // Lambda's dated names as https://docs.aws.amazon.com/lambda/latest/dg/logging-using-cloudtrail.html shows CreateFunction20150331; the other suffixes are inferred, and runbook step 8 checks the logged names; the rest are API operation names.
     "Fidant AWS code or box created": {
       match: [

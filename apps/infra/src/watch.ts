@@ -8,6 +8,7 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
+import { bootstrapStacks } from "./ci.ts";
 import { relayCapRoleName } from "./config.ts";
 
 export type WatchStackProps = StackProps & {
@@ -43,8 +44,6 @@ export const usedServices = [
   "wafv2",
 ];
 
-export const bootstrapStacks = ["CDKToolkit", "CDKToolkitFidantCi"];
-
 export const ownStacks: Record<"dns" | "poc" | "mgmt", Record<string, string[]>> = {
   dns: { "eu-north-1": ["FidantDns", "FidantCi"], "us-east-1": ["FidantDnssec"] },
   poc: {
@@ -66,16 +65,13 @@ const anyOf = (values: string[], field = "eventName") =>
 const noneOf = (stacks: string[]) =>
   stacks.map((stack) => `($.requestParameters.stackName != "${stack}")`).join(" && ");
 
-const notOwn = (stacks: Record<string, string[]>, anyRegion: string[] = []) =>
-  [
-    ...Object.entries(stacks).map(
-      ([region, names]) => `(($.awsRegion != "${region}") || (${noneOf(names)}))`,
-    ),
-    ...(anyRegion.length > 0 ? [noneOf(anyRegion)] : []),
-  ].join(" && ");
+const notOwn = (stacks: Record<string, string[]>) =>
+  Object.entries(stacks)
+    .map(([region, names]) => `(($.awsRegion != "${region}") || (${noneOf(names)}))`)
+    .join(" && ");
 
 const newStackIn = (account: string, stacks: Record<string, string[]>) =>
-  `{ ($.eventSource = "cloudformation.amazonaws.com") && ($.eventName = "CreateChangeSet") && ($.recipientAccountId = "${account}") && ${notOwn(stacks, bootstrapStacks)} }`;
+  `{ ($.eventSource = "cloudformation.amazonaws.com") && ($.eventName = "CreateChangeSet") && ($.recipientAccountId = "${account}") && ${notOwn(stacks)} && ${noneOf(bootstrapStacks)} }`;
 
 const issuer = "$.userIdentity.sessionContext.sessionIssuer.userName";
 

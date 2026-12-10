@@ -282,12 +282,16 @@ test("the new stack watches know each account's own stacks by Region: those addS
     for (const stack of app.node.children.filter(Stack.isStack)) {
       byRegion[stack.region] = [...(byRegion[stack.region] ?? []), stack.stackName];
     }
-    return byRegion;
+    return sorted(byRegion);
   };
-  assert.deepEqual(ownStacks.dns, made(members[0] ?? ""));
-  assert.deepEqual(ownStacks.poc, made(members[1] ?? ""));
+  const sorted = (byRegion: Record<string, string[]>) =>
+    Object.fromEntries(
+      Object.entries(byRegion).map(([region, names]) => [region, [...names].sort()]),
+    );
+  assert.deepEqual(sorted(ownStacks.dns), made(members[0] ?? ""));
+  assert.deepEqual(sorted(ownStacks.poc), made(members[1] ?? ""));
   assert.deepEqual(
-    ownStacks.mgmt,
+    sorted(ownStacks.mgmt),
     made(mgmtAccount, { FIDANT_MGMT_ACCOUNT: mgmtAccount, FIDANT_ORG_ID: orgId }),
   );
 });
