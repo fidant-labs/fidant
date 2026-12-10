@@ -160,7 +160,7 @@ const DELAYS = {
   giveUp: GIVE_UP_MS,
   /** Before the same `join` after `starting` (0018). */
   starting: 1000,
-  /** After the peer drops before the channel opened, for a `host-gone` that parks again instead. */
+  /** After the peer drops before the accept, for a `host-gone` that parks again, uncounted, or ends a group's run. */
   hostGoneGrace: 1000,
   /** A channel open this long starts the count of MAX_REJOINS over (0131 point 2). */
   steady: 10_000,
@@ -438,12 +438,14 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       }
       again(0, 0, a.channelOpen ? 0 : delays.busy);
     };
-    // Before the channel opened, the peer dropping may be the sender leaving: a `host-gone` within the grace parks again.
+    // Before the accept, the peer dropping may be the sender leaving: a `host-gone` within the grace
+    // then parks again, uncounted, or ends a group's run. A submit page closes its connection before
+    // it lets go of the link, so a socket closed at once has the server pair it with the next join.
     const lost = () => {
       if (!live()) {
         return;
       }
-      if (accepted || a.channelOpen) {
+      if (accepted) {
         dropped();
         return;
       }

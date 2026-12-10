@@ -1049,6 +1049,30 @@ test("only 4 drops in a row before the accept wait again, whatever ends the conn
   await joinsNoMore(h, before);
 });
 
+for (const group of [false, true]) {
+  test(`a drop before the accept holds the socket until the server says the sender left${group ? ", in a group too" : ", and doesn't count then"}`, async () => {
+    // A submit page closes its connection before it lets go of the link: a socket that closes in
+    // between has the server pair the sender that leaves with the next join.
+    const h = await start(undefined, { group, delays: { hostGoneGrace: 5000 } });
+    for (let visit = 0; visit < (group ? 1 : 6); visit++) {
+      const { channels } = openOnly(await pair(h));
+      const closes = h.closes();
+      const before = joins(h).length;
+      channels.sender.close();
+      peerCloses(h);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(h.closes(), closes, "the socket is held");
+      assert.equal(joins(h).length, before);
+      if (group) {
+        hostGone(h);
+        assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+      } else {
+        await leave(h);
+      }
+    }
+  });
+}
+
 test("a channel that stayed open starts the count of drops over", async () => {
   const h = await start(undefined, { delays: { steady: 5 } });
   for (let drop = 0; drop < 6; drop++) {
