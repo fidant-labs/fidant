@@ -89,6 +89,15 @@ type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?:
 const LINK_KINDS = ["plain", "check"] as const;
 type LinkKind = (typeof LINK_KINDS)[number];
 
+/** What the recipient form holds between renders, apart from the typed name and address. */
+type RecipientFields = {
+  linkKind: LinkKind;
+  /** Emailing a link is opt-in: until the sender ticks it, there is no email field. */
+  useEmail: boolean;
+  nameError: ErrorOf<"nameError">;
+  emailError: boolean;
+};
+
 /** What the page's status region says, kept as data so its text follows a language switch. */
 type Cue =
   | { kind: "file"; name: string; size: number }
@@ -190,17 +199,21 @@ export function SendPage({
   // Only in page memory; kept through a new send, which adds a marker line.
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
-  const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
   const [mail, setMail] = useState(false);
-  // Emailing a link is opt-in: until the sender ticks it, there is no email field.
-  const [useEmail, setUseEmail] = useState(false);
   const startKind: LinkKind = chat ? "check" : "plain";
   const forChat = post?.open ? post.channel : undefined;
   const [channelLinks, setChannelLinks] = useState<ReadonlySet<string>>(new Set());
-  const [linkKind, setLinkKind] = useState<LinkKind>(startKind);
+  const startFields: RecipientFields = {
+    linkKind: startKind,
+    useEmail: false,
+    nameError: "",
+    emailError: false,
+  };
+  const [fields, setFields] = useState(startFields);
+  const changeFields = (patch: Partial<RecipientFields>) =>
+    setFields((all) => ({ ...all, ...patch }));
   // Each open check's number, by link ID: on screen only, gone with its connection.
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
-  const [emailError, setEmailError] = useState(false);
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
   // "waiting" while the page waits for the file from the CLI, which may wait for the browser's
   // question about reaching this device (FID-671). Then that file, while the page asks whether to
@@ -414,14 +427,16 @@ export function SendPage({
     setChecks(preview.checks ?? {});
     setLostServer(preview.lostServer ?? false);
     setMail(preview.mail ?? false);
-    setUseEmail(preview.useEmail ?? false);
-    setLinkKind(preview.linkKind ?? (preview.useEmail ? "check" : startKind));
+    setFields({
+      linkKind: preview.linkKind ?? (preview.useEmail ? "check" : startKind),
+      useEmail: preview.useEmail ?? false,
+      nameError: preview.nameError ?? "",
+      emailError: preview.emailError ?? false,
+    });
     setFrom(preview.from ?? "");
     setFileError(preview.fileError ?? "");
     setFromCli(preview.handed);
-    setNameError(preview.nameError ?? "");
     setFromError(preview.fromError ?? "");
-    setEmailError(preview.emailError ?? false);
     setTextLength(preview.text?.length ?? 0);
     setSecretOpen(preview.text !== undefined);
     setContinued(preview.continued ?? state.recipients.length > 0);
@@ -768,21 +783,21 @@ export function SendPage({
         )
       : (input?.value.trim() ?? "");
     if (!name) {
-      setNameError("missing");
+      changeFields({ nameError: "missing" });
       input?.focus();
       return;
     }
     if (listed.some((r) => r.name === name)) {
-      setNameError("taken");
+      changeFields({ nameError: "taken" });
       input?.focus();
       return;
     }
-    setNameError("");
+    changeFields({ nameError: "" });
     const emailInput = form.elements.namedItem("email") as HTMLInputElement | null;
     const email = emailInput?.value.trim() ?? "";
     // The field exists only once the sender opted in to email, and then it needs a real address.
     if (emailInput && !isAddress(email)) {
-      setEmailError(true);
+      changeFields({ emailError: true });
       emailInput?.focus();
       return;
     }
@@ -791,7 +806,7 @@ export function SendPage({
     }
     const first = listed.length === 0;
     const linkId = controllerRef.current?.add(name, {
-      check: linkKind === "check",
+      check: fields.linkKind === "check",
       ...(email && { email: { to: email, from: fromRef.current, lang } }),
     });
     if (linkId && forChat) {
@@ -842,11 +857,8 @@ export function SendPage({
     }
     setChecks({});
     clearItems();
-    setNameError("");
+    setFields(startFields);
     setFromError("");
-    setEmailError(false);
-    setUseEmail(false);
-    setLinkKind(startKind);
     notifyMe.clear();
     setContinued(false);
     setCue(null);
@@ -1237,17 +1249,17 @@ export function SendPage({
                 {LINK_KINDS.map((kind) => (
                   <label
                     key={kind}
-                    class={`${buttonVariants({ variant: linkKind === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
+                    class={`${buttonVariants({ variant: fields.linkKind === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
                   >
                     <input
                       type="radio"
                       name="kind"
                       value={kind}
                       class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                      checked={linkKind === kind}
-                      onChange={() => setLinkKind(kind)}
+                      checked={fields.linkKind === kind}
+                      onChange={() => changeFields({ linkKind: kind })}
                       aria-describedby={
-                        kind === "check" && linkKind === "check" ? "check-hint" : undefined
+                        kind === "check" && fields.linkKind === "check" ? "check-hint" : undefined
                       }
                     />
                     {t.send.linkKind[kind]}
@@ -1266,17 +1278,18 @@ export function SendPage({
                   autoComplete="off"
                   maxLength={100}
                   disabled={!file || full}
-                  onInput={() => setNameError("")}
-                  aria-invalid={nameError ? "true" : "false"}
+                  // Only while an error shows: a new object would draw every card again on each key.
+                  onInput={() => fields.nameError && changeFields({ nameError: "" })}
+                  aria-invalid={fields.nameError ? "true" : "false"}
                   aria-describedby={
-                    [nameError && "name-error", recipientHint && "recipient-hint"]
+                    [fields.nameError && "name-error", recipientHint && "recipient-hint"]
                       .filter(Boolean)
                       .join(" ") || undefined
                   }
                 />
-                {nameError && (
+                {fields.nameError && (
                   <p id="name-error" class={fieldError}>
-                    {t.send.nameError[nameError]}
+                    {t.send.nameError[fields.nameError]}
                   </p>
                 )}
               </div>
@@ -1288,21 +1301,21 @@ export function SendPage({
                   <input
                     type="checkbox"
                     class="mt-0.5 size-4 flex-none accent-primary"
-                    checked={useEmail}
+                    checked={fields.useEmail}
                     disabled={!file || full}
                     onChange={(event) => {
                       const checked = event.currentTarget.checked;
-                      setUseEmail(checked);
-                      // An emailed link passes our mail service, so it starts with the safety number.
-                      if (checked) {
-                        setLinkKind("check");
-                      }
-                      setEmailError(false);
+                      changeFields({
+                        useEmail: checked,
+                        emailError: false,
+                        // An emailed link passes our mail service, so it starts with the safety number.
+                        ...(checked && { linkKind: "check" }),
+                      });
                     }}
                   />
                   {t.send.emailChoice}
                 </Label>
-                {useEmail && (
+                {fields.useEmail && (
                   <>
                     <Alert role="note" id="email-notice">
                       <AlertDescription>
@@ -1321,11 +1334,13 @@ export function SendPage({
                       autoComplete="off"
                       maxLength={MAX_ADDRESS}
                       disabled={!file || full}
-                      onInput={() => setEmailError(false)}
-                      aria-invalid={emailError ? "true" : "false"}
-                      aria-describedby={emailError ? "email-error email-notice" : "email-notice"}
+                      onInput={() => fields.emailError && changeFields({ emailError: false })}
+                      aria-invalid={fields.emailError ? "true" : "false"}
+                      aria-describedby={
+                        fields.emailError ? "email-error email-notice" : "email-notice"
+                      }
                     />
-                    {emailError && (
+                    {fields.emailError && (
                       <p id="email-error" class={fieldError}>
                         {t.send.emailError}
                       </p>
@@ -1343,17 +1358,17 @@ export function SendPage({
               >
                 {forChat
                   ? t.send.chat.create(forChat)
-                  : mail && useEmail
-                    ? linkKind === "check"
+                  : mail && fields.useEmail
+                    ? fields.linkKind === "check"
                       ? t.send.addEmailCheck
                       : t.send.addEmail
-                    : linkKind === "check"
+                    : fields.linkKind === "check"
                       ? t.send.addCheck
                       : t.send.add}
               </Button>
             </div>
           </form>
-          {file && !full && linkKind === "check" && (
+          {file && !full && fields.linkKind === "check" && (
             <p id="check-hint" class={`mb-0 ${hint}`}>
               {t.send.check.hint(text ? "secret" : "file")}
             </p>
