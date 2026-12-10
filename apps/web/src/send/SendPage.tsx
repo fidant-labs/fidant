@@ -40,7 +40,7 @@ import {
   type SenderState,
 } from "@fidant/transfer/sender-state";
 import { connectSignaling } from "@fidant/transfer/signaling-client";
-import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
+import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
@@ -231,6 +231,11 @@ export function SendPage({
   );
   const [broken, setBroken] = useState(submitting && !requestLink);
   const [file, setFile] = useState<FileSource | undefined>(undefined);
+  // What `file` holds. The page shows the files' bytes only: a total with a text in it would show
+  // the text's length (FID-781).
+  const [going, setGoing] = useState<readonly FileSource[]>([]);
+  const sentFiles = going.filter((item) => item.type !== TEXT_TYPE);
+  const fileSize = sentFiles.reduce((sum, item) => sum + item.size, 0);
   const [hash, setHash] = useState<Hash>({ status: "none" });
   const [sender, setSender] = useState<SenderState>(initialSenderState);
   const [lostServer, setLostServer] = useState(false);
@@ -508,6 +513,7 @@ export function SendPage({
     senderRef.current = state;
     setSender(state);
     setFile(preview.file);
+    setGoing(preview.file ? [preview.file] : []);
     if (!submitting) {
       filesRef.current = preview.file && preview.text === undefined ? [preview.file] : [];
       setFiles(filesRef.current);
@@ -560,6 +566,7 @@ export function SendPage({
     const bundle = items.length === 0 ? undefined : bundleSource(items);
     // A request answer of one item shows that item; anything else shows as its bundle.
     setFile(submitting && items.length === 1 ? items[0] : bundle);
+    setGoing(items);
     if (bundle && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
       // The relay box keeps its tick, so the relay follows it.
@@ -1059,8 +1066,8 @@ export function SendPage({
         sum +
         (r.status === "delivered"
           ? 1
-          : r.status === "receiving" && file?.size
-            ? Math.min(r.bytesSent / file.size, 1)
+          : r.status === "receiving" && fileSize > 0
+            ? Math.min(r.bytesSent / fileSize, 1)
             : 0),
       0,
     ) / Math.max(sender.recipients.length, 1);
@@ -1787,7 +1794,7 @@ export function SendPage({
           )}
           <RecipientList
             recipients={sender.recipients}
-            fileSize={file?.size ?? 0}
+            fileSize={fileSize}
             statusText={text ? { ...t.send.status, ...t.secret.status } : t.send.status}
             onRemove={onRemove}
             onAllow={onAllow}
@@ -1956,7 +1963,9 @@ export function SendPage({
               facts={
                 about && !text
                   ? [
-                      [t.common.size, t.format.bytes(about.size)],
+                      ...(sentFiles.length === going.length
+                        ? [[t.common.size, t.format.bytes(about.size)] as const]
+                        : []),
                       [t.common.type, about.type || t.common.typeMissing],
                       [
                         "SHA-256",
