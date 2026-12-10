@@ -1,6 +1,6 @@
 # Runbooks
 
-Procedures a maintainer follows by hand, one file each. The rules every runbook follows are in "Runbooks" in `docs/decisions/README.md`. The rules an agent must know without opening a runbook stay in the root `AGENTS.md`. Accepted decision records that hold their own runbooks keep them.
+Procedures a maintainer follows by hand, one file each. The rules every runbook follows are in "Runbooks" in `docs/decisions/README.md`. The rules an agent must know without opening a runbook stay in the root `AGENTS.md`. Accepted decision records that hold their own runbooks keep them, except for the steps that 0140 moved from 0088 to `agent-app.md`.
 
 | File                   | What it covers                                                                                                                    |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
