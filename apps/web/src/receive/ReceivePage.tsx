@@ -275,7 +275,7 @@ import {
 import { Page, Problem } from "../ui.tsx";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
-import { FileStep } from "./FileSteps.tsx";
+import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
 import type { DoneItem, HeadingTag, Offer, View } from "./view.ts";
 
 type Attempt = {
@@ -473,7 +473,7 @@ export function ReceivePage({
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
   // It sits in the request's card (FID-775), so headingClass makes it one of the card's lines.
-  const Heading = request ? "h2" : "h1";
+  const Heading: HeadingTag = request ? "h2" : "h1";
   const group = request?.onSubmission !== undefined;
   // Every request answer is a bundle (decision 0114). A form of several fields, or a group's, is
   // held in memory and checked by readBundle before RECEIPT (decision 0109); a one-to-one request
@@ -1889,6 +1889,8 @@ export function ReceivePage({
     startAgain();
   };
 
+  // What the four steps around the file share.
+  const file = { heading: Heading, fields: request?.fields, memory, emailed, path };
   let body: VNode;
   switch (view.s) {
     case "connecting":
@@ -1904,26 +1906,25 @@ export function ReceivePage({
       body = <RefusedStep view={view} heading={Heading} onWaitAgain={onWaitAgain} />;
       break;
     case "offer":
-    case "save":
-    case "receiving":
-    case "done":
       body = (
-        <FileStep
+        <OfferStep
+          {...file}
           view={view}
-          heading={Heading}
-          fields={request?.fields}
-          memory={memory}
-          emailed={emailed}
-          path={path}
           holdFile={holdFile}
           picking={picking}
           onReceive={onReceive}
           onDecline={onDecline}
-          onSave={onSave}
-          onStop={onStop}
-          setView={setView}
         />
       );
+      break;
+    case "save":
+      body = <SaveStep {...file} view={view} picking={picking} onSave={onSave} onStop={onStop} />;
+      break;
+    case "receiving":
+      body = <ReceivingStep {...file} view={view} />;
+      break;
+    case "done":
+      body = <DoneStep {...file} view={view} holdFile={holdFile} setView={setView} />;
       break;
     case "declined":
       body = <DeclinedStep view={view} heading={Heading} onShowAgain={startAgain} />;
