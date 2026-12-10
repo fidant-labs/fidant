@@ -2651,7 +2651,13 @@ test("a request of several fields is filled, submitted and received under each l
   await expect(submitted(sender)).toBeVisible();
   // The files alone: a total with the text in it would show its length (FID-781).
   expect(await totals()).toEqual([contract.bytes.length + plan.bytes.length]);
-  await expect(await openTraces(sender)).not.toContainText("bytes");
+  // A late setup message is listed in bytes, which says nothing about the text (FID-866).
+  const traces = (await (await openTraces(sender)).textContent())?.replace(
+    /(setup messages? |their sizes )\([\d,]+ bytes( in all)?\)/g,
+    "$1",
+  );
+  expect(traces).toContain("setup message");
+  expect(traces).not.toContain("bytes");
 });
 
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({
