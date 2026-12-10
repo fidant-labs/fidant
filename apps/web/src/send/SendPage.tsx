@@ -18,12 +18,7 @@
 
 import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
 import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
-import {
-  fileProblem,
-  hasForbiddenCharacters,
-  MAX_FROM_LENGTH,
-  metaFits,
-} from "@fidant/transfer/frames";
+import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { type FileSource, hashFile, watchReads } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
@@ -81,6 +76,7 @@ import {
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
+import { NameField } from "./what-to-send.tsx";
 
 type Hash =
   | { status: "none" }
@@ -1143,37 +1139,6 @@ export function SendPage({
       </p>
     </FileDrop>
   );
-  // The name locks with the item once a link exists, so it belongs to this step.
-  const nameField = (
-    <div class={`mt-8 ${field}`}>
-      <Label htmlFor="from">
-        {t.send.fromLabel} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-      </Label>
-      <Input
-        id="from"
-        type="text"
-        autoComplete="name"
-        maxLength={MAX_FROM_LENGTH}
-        value={from}
-        onInput={(event) => {
-          setFrom(event.currentTarget.value);
-          setFromError("");
-        }}
-        disabled={hasRecipients}
-        aria-invalid={fromError ? "true" : "false"}
-        aria-describedby={fromError ? "from-error from-hint" : "from-hint"}
-      />
-      {fromError && (
-        <p id="from-error" class={fieldError}>
-          {t.send.fromError[fromError]}
-        </p>
-      )}
-      <p id="from-hint" class={`m-0 ${hint}`}>
-        {t.send.fromHint}
-        {mail && ` ${t.send.fromHintEmail}`}
-      </p>
-    </div>
-  );
 
   return (
     <Page
@@ -1190,7 +1155,16 @@ export function SendPage({
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
         <p class={lede}>{t.send.lede}</p>
 
-        {nameField}
+        <NameField
+          value={from}
+          error={fromError}
+          locked={hasRecipients}
+          mail={mail}
+          onInput={(value) => {
+            setFrom(value);
+            setFromError("");
+          }}
+        />
         {files.length > 0 && (
           // The added files, in the order they go, each with Remove until the first link.
           <ul id="files" class="my-8 flex list-none flex-col gap-3 p-0">
