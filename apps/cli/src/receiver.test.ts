@@ -1262,6 +1262,26 @@ test("a run declines an offer over maxSize and the largest header", async () => 
   assert.deepEqual(await readdir(dir), []);
 });
 
+for (const group of [false, true]) {
+  test(`an offer over the limit ends the run as too-big when the connection is lost before DECLINE${group ? ", in a group" : ""}`, async () => {
+    const h = await start(undefined, group ? { group } : { maxSize: 10 });
+    const size = group ? maxGroupBundleBytes(REQUEST_FORM) : 20_000;
+    const { channels } = send(await pair(h), [new File([new Uint8Array(size)], "big.bin")]);
+    const sendFrame = channels.recipient.send;
+    let frames = 0;
+    channels.recipient.send = (data: Uint8Array) => {
+      // FORM, then DECLINE.
+      if (++frames === 2) {
+        channels.sender.close();
+        throw new Error("closed");
+      }
+      sendFrame(data);
+    };
+    assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+    assert.equal(frames, 2);
+  });
+}
+
 test("with confirm, the number is answered before an offer over maxSize is declined", async () => {
   const { h, questions } = await startAsking(10);
   const { sending, frames } = await offer(

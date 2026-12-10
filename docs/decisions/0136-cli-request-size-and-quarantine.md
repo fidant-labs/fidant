@@ -92,6 +92,7 @@ Options A, E, G, J and L. `fidant request --max-size <size>` refuses a larger fi
 | 0132   | Point 5: "After `y` it accepts the offer, pins the sender, and goes on as before"                                                                         | The same, except that a file that only the manifest shows to be over `--max-size` then ends the run with exit 21 (0136 point 4).                               |
 | 0133   | Point 4: if META differs, the CLI "removes the part and takes the new offer from the start", and a run that asks "asks about that offer first"            | The same, except that an offer that point 3 here declines is neither asked about nor taken, and ends the run with exit 21. The part is removed (0136 point 3). |
 | 0133   | Point 5: what still ends the run is "Everything that ends it today but a lost connection"                                                                 | Also a file larger than `--max-size` (0136 point 5).                                                                                                           |
+| 0133   | Point 8: a connection that is lost before the CLI accepted an offer "waits again on the same link"                                                        | The same, except that an offer that point 3 here declines ends the run with exit 21, also when the connection is lost before DECLINE is out (0136 point 3).    |
 
 ## Consequences
 
