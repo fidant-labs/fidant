@@ -44,6 +44,7 @@ import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FileRow } from "../components/FileRow.tsx";
 import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -792,11 +793,7 @@ function FileBox({
         )}
         {file ? (
           <div class="flex items-center gap-3 px-4 py-4">
-            <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-            <span class="min-w-0 flex-1">
-              <span class="block font-semibold wrap-anywhere">{file.name}</span>
-              <span class="block text-muted-foreground">{formatBytes(file.size, lang)}</span>
-            </span>
+            <FileRow file={file} />
             {!locked && (
               <span class="font-medium underline underline-offset-4">{t.send.change}</span>
             )}

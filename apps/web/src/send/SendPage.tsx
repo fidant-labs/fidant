@@ -43,6 +43,7 @@ import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FileRow } from "../components/FileRow.tsx";
 import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
 import { BarShell } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -1217,11 +1218,7 @@ export function SendPage({
                 key={index}
                 class="flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"
               >
-                <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-                <span class="min-w-0 flex-1">
-                  <span class="block font-semibold wrap-anywhere">{added.name}</span>
-                  <span class="block text-muted-foreground">{formatBytes(added.size, lang)}</span>
-                </span>
+                <FileRow file={added} />
                 {!hasRecipients && (
                   <Button
                     type="button"
