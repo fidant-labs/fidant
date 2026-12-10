@@ -20,6 +20,10 @@ This record amends 0050 (`0050-command-recovers-on-a-new-attempt.md`), 0106 (`01
 - Measured on 2026-12-10 with `node-datachannel` 0.33.7 on macOS, between two of its own peers through a UDP forwarder on the same machine that we cut. Four connections ran at the same time, in one run of the script:
   - Two connections with data in flight closed 16.6 to 16.8 s after the cut, on both sides. An idle one closed after 28 s. None reported `disconnected` or `failed` first. Both sides of the busy ones had data to send. A real recipient sends little, so its own time may be anywhere up to the idle one.
   - After a cut of 8 s, the fourth went on over the same connection.
+- Measured on 2026-12-10 with the code of this record: 6 runs of `apps/e2e/tests/networks.spec.ts`'s route cut under `fidant request`, on one Mac. The CLI ran in a Linux container, and the submit page in Playwright 1.65.2's Chromium sent 1 MiB behind another simulated NAT, over a link of 4 Mbit/s with 80 ms delay and 2 % loss each way. All UDP between them was dropped and signaling stayed up. The route came back once the CLI said that the connection had dropped. Times are from the cut:
+  - The page let go of the old connection, with `refused` `drop`, after 14.5 to 16.1 s. In the 5 runs that recorded it, Chromium reported `disconnected` after 5.1 to 6.0 s and `failed` 10 s later.
+  - That refusal told the CLI: it said that the connection had dropped 0.1 to 0.2 s after it, at 14.7 to 16.2 s. So no run got a `busy`.
+  - The CLI said that the file continues after 17.8 to 19.8 s.
 
 ## Options considered
 
@@ -85,12 +89,12 @@ Those of 0106 are for a run without `--group`. With it, 0128's replacements hold
 
 - A short loss of network costs a pause instead of a new link, and a large file doesn't start over. Both `fidant submit` and the submit page work, released CLIs included.
 - A group's submission stays unresumed. Its receiver handles one pairing, and another one already waits on the link. A sender that comes back pairs with that one, which doesn't hold the part, and senders are told apart only by keys that live for one submission (0108 point 3). A submission is at most 32 MiB, so sending it again costs little.
-- The pause is longer than the outage. The CLI notices a drop only when its own connection closes, and a page then answers `busy` until its browser gives up too.
+- The pause is longer than a short outage. The CLI notices a drop when the sender refuses the old attempt or its own connection closes, and a page whose browser hasn't given up by then answers `busy` until it does.
 - A sender who quits in the middle looks like one who lost the network, so the requester waits 2 minutes for the exit. Ctrl-C ends it at once.
 - A sender who reloads the submit page or runs `fidant submit` again has a new key, so the run ends as "Another sender connected to this request". Anyone with the link who connects during the wait ends it the same way. They get no file and no answer, and the sender submits on a new link.
 - A pinned sender that drops again and again with a little new data each time can keep a run going. Without `--group`, a sender that stalls after the accept already could (0125 point 7).
 - A new connection can take our relay when the direct route is gone, if the sender allows it. An ICE restart between two pages never adds it (0031).
 - The unfinished file stays in the folder, readable only by its owner, for up to 2 minutes longer. A run that is killed outright leaves it there, as today.
 - The leak model doesn't change: the part stays in the folder and in the CLI's memory, where 0106 puts it. The server sees new `join`s on a link it knows and logs the same kinds of lines, more of them. They tell it that the transfer dropped and continued.
-- Not measured: when a browser reports `failed` after a route drops, and so how long a page answers `busy`. If that takes longer than the 2 minutes, the file isn't continued. The times under "Context" come from one run on one macOS machine, not from Linux, Windows, a real network or a connection over the relay.
+- Not measured: when Firefox and Safari report `failed` after a route drops, and how long a page answers `busy` when the CLI's own connection closes first. If that takes longer than the 2 minutes, the file isn't continued. The times under "Context" come from one Mac and its containers, not from Windows, a real network, a connection over the relay or a drop that takes signaling too.
 - The pull request updates `docs/how-fidant-works.md`, `docs/features.md` and the `/how/cli` text. `docs/invariant-exceptions.md` doesn't change.

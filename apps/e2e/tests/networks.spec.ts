@@ -5,7 +5,7 @@ import {
   publicEncrypt,
   randomBytes,
 } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -64,6 +64,7 @@ import {
   signalLogs,
   startCli,
   startMenu,
+  startRequest,
   turnIp,
   winningJournald,
 } from "../src/stack/networks.ts";
@@ -761,11 +762,11 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
 });
 
 // The CLI (apps/cli, decision 0041) as the sender, in cli-a1 at a1's address, and a
-// recipient's browser in site B. The CLI is a Node process, not a browser, so the harness
+// recipient's browser in site B; in the last test the CLI requests and that browser submits. The CLI is a Node process, not a browser, so the harness
 // records neither its sockets nor its connection: the leak checks see what reaches the server, its
-// logs and coturn, and the recipient's recorded traffic, with the file and the link's key watched.
+// logs and coturn, and the page's recorded traffic, with the file and a send link's key watched.
 test.describe("the CLI", () => {
-  test.use({ remoteBrowsers: { recipient: remoteBrowsers.b1 } });
+  test.use({ remoteBrowsers: { recipient: remoteBrowsers.b1, sender: remoteBrowsers.b1 } });
 
   test("sends across home routers", async ({ actor, observed, leaks, canary, baseURL }) => {
     await routerMode("router-b", "cone");
@@ -1196,6 +1197,74 @@ test.describe("the CLI", () => {
       const ended = await cli.stop();
       // stdout is the link with its key: print it with the fragment masked.
       console.error(`The CLI's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`);
+      throw error;
+    } finally {
+      await cli.stop();
+    }
+  });
+
+  // The CLI as the requester (decision 0132): a drop ends its attempt too, and it joins again as a
+  // new one once its own connection closed or the submitter's page refused the old attempt.
+  // Chromium gives a dead route up after about 15 s, and the page's refusal came first in every
+  // measured run, so no `busy` is expected here. Untagged like the test above.
+  test("continues a requested file on a new attempt after a route cut", async ({
+    actor,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    test.setTimeout(180_000);
+    await routerMode("router-b", "lossy");
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 1024 * 1024 + 1 }));
+    const from = makeName(leaks, canary, "Anna");
+    const origin = new URL(baseURL ?? "").origin;
+    const cli = await startRequest("a1", { origin });
+    const said = (line: string) =>
+      expect.poll(() => cli.stderr().includes(line), {
+        message: `the CLI said "${line}"`,
+        timeout: 60_000,
+        intervals: [100],
+      });
+    try {
+      const { page } = await actor("sender");
+      await recordPeerConnections(page.context());
+      await page.goto(await cli.link);
+      await page.getByLabel("Choose a file").setInputFiles({
+        name: file.name,
+        mimeType: file.mime,
+        buffer: file.bytes,
+      });
+      await page.getByLabel("Your name").fill(from);
+      await page.getByRole("button", { name: "Submit", exact: true }).click();
+      await said("Received ").toBe(true);
+
+      // The containers are shared across the run, so the route comes back whatever happens here.
+      try {
+        await cutRoute();
+        await said("The connection to the sender dropped. Trying to continue the file").toBe(true);
+      } finally {
+        await restoreRoute();
+      }
+
+      const ended = await cli.exited;
+      expect(ended.stderr).toContain("Connected to the sender again. The file continues.");
+      expect(ended.code, ended.stderr).toBe(0);
+      const path = join(cli.folder, file.name);
+      expect(sha256Hex(await readFile(path))).toBe(sha256Hex(file.bytes));
+      expect(await readdir(cli.folder), "no partial or other file").toEqual([file.name]);
+      await expect(deliveredRow(page, "Request")).toBeVisible();
+
+      // A connection per attempt, the second one direct again.
+      expect(await readPeerConnections(page), "sender peer connections").toHaveLength(2);
+      await expect.poll(() => pathOf(page)).toMatch(/^srflx\/(srflx|prflx)$/);
+      await watchIcePasswords(leaks, "sender", page);
+    } catch (error) {
+      const ended = await cli.stop();
+      // stdout holds the link and its key, and the saved file's path.
+      console.error(
+        withoutKey(`The CLI's output:\n${ended.stdout}${ended.stderr}`, "", [file.name, from]),
+      );
+      maskError(error, "", [file.name, from]);
       throw error;
     } finally {
       await cli.stop();

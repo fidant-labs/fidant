@@ -314,10 +314,10 @@ const killScript =
   'for i in $(seq 50); do if [ -s "$0/pid" ]; then kill -"$1" "$(cat "$0/pid")" 2>/dev/null; exit 0; fi; sleep 0.1; done';
 
 /**
- * Makes the test's own directory, mounted at /cli/<dir> in the CLI's container, with the file
- * under its own name and the server's certificate as cert.pem.
+ * Makes the test's own directory, mounted at /cli/<dir> in the CLI's container, with the file,
+ * if any, under its own name and the server's certificate as cert.pem.
  */
-async function cliDir(file: {
+async function cliDir(file?: {
   name: string;
   bytes: Uint8Array;
 }): Promise<{ dir: string; inside: string }> {
@@ -327,7 +327,9 @@ async function cliDir(file: {
     throw new Error("The stack names no server certificate or CLI directory.");
   }
   const dir = await mkdtemp(join(shared, "run-"));
-  await writeFile(join(dir, file.name), file.bytes);
+  if (file) {
+    await writeFile(join(dir, file.name), file.bytes);
+  }
   await copyFile(cert, join(dir, "cert.pem"));
   return { dir, inside: `/cli/${basename(dir)}` };
 }
@@ -336,12 +338,23 @@ async function cliDir(file: {
 export type CliEnd = { code: number | null; stdout: string; stderr: string };
 
 /**
+ * A run of the CLI in its container. `link` resolves with the link it prints on stdout; `stderr`
+ * gives its stderr so far; `exited` resolves once it has ended and its output is complete. `stop`
+ * kills it, waits for that and removes its directory: call it from a `finally`, since the CLI
+ * outlives a killed `docker compose exec`, and the container is shared across the run. It is safe
+ * to call twice.
+ */
+type CliRun = {
+  link: Promise<string>;
+  stderr: () => string;
+  exited: Promise<CliEnd>;
+  stop: () => Promise<CliEnd>;
+};
+
+/**
  * Runs `fidant -y --print-links --origin <origin> [args] <file>` (apps/cli) in cli-a1, at a1's
  * address in site A, with the file under its own name and the server's certificate trusted. `args`
- * are more flags, such as `--relay`, placed after the origin and before the file. `link` resolves
- * with the link it prints on stdout; `exited` once it has ended and its output is complete. `stop`
- * kills it and waits for that: call it from a `finally`, since the CLI outlives a killed
- * `docker compose exec`, and the container is shared across the run. It is safe to call twice.
+ * are more flags, such as `--relay`, placed after the origin and before the file.
  */
 export async function startCli(
   site: "a1",
@@ -350,13 +363,33 @@ export async function startCli(
     file: { name: string; bytes: Uint8Array };
     args?: readonly string[];
   },
-): Promise<{
-  link: Promise<string>;
-  exited: Promise<CliEnd>;
-  stop: () => Promise<CliEnd>;
-}> {
-  const service = `cli-${site}`;
+): Promise<CliRun> {
   const { dir, inside } = await cliDir(options.file);
+  return runCli(site, dir, inside, [
+    ...["-y", "--print-links", "--origin", options.origin],
+    ...(options.args ?? []),
+    `${inside}/${options.file.name}`,
+  ]);
+}
+
+/**
+ * Runs `fidant request --origin <origin> <folder>` (apps/cli) in cli-a1, as `startCli` runs a send,
+ * into a new folder. `folder` is that folder on the host, which `stop` removes.
+ */
+export async function startRequest(
+  site: "a1",
+  options: { origin: string },
+): Promise<CliRun & { folder: string }> {
+  const { dir, inside } = await cliDir();
+  const folder = join(dir, "in");
+  await mkdir(folder);
+  const cli = runCli(site, dir, inside, ["request", "--origin", options.origin, `${inside}/in`]);
+  return { ...cli, folder };
+}
+
+/** Runs `fidant <argv>` in the site's CLI container, with `dir` mounted at `inside` (`cliDir`). */
+function runCli(site: "a1", dir: string, inside: string, argv: readonly string[]): CliRun {
+  const service = `cli-${site}`;
   const child = spawn(
     "docker",
     [
@@ -366,9 +399,7 @@ export async function startCli(
       ...["exec", "-T", "-e", `NODE_EXTRA_CA_CERTS=${inside}/cert.pem`, "-e", "CI=", service],
       // Writes its PID first, so stop() can kill it inside the container.
       ...["sh", "-c", 'echo $$ > "$0/pid" && exec "$@"', inside],
-      ...["node", "apps/cli/src/main.ts", "-y", "--print-links", "--origin", options.origin],
-      ...(options.args ?? []),
-      `${inside}/${options.file.name}`,
+      ...["node", "apps/cli/src/main.ts", ...argv],
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -418,7 +449,7 @@ export async function startCli(
     })();
     return stopping;
   };
-  return { link, exited, stop };
+  return { link, stderr: () => stderr, exited, stop };
 }
 
 /**
