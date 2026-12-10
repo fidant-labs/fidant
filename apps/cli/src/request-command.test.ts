@@ -1095,6 +1095,20 @@ for (const [end, words] of [
   });
 }
 
+test("with several fields, a drop and what continues speak of the files", async () => {
+  const h = harness(60_000, true, undefined, undefined, CONTRACT_AND_ID);
+  await h.ready();
+  h.emit({ type: "dropped" });
+  h.emit({ type: "resumed" });
+  assert.equal(
+    h.err(),
+    "The connection to the sender dropped. Trying to continue the files for 2 minutes…\n" +
+      "Connected to the sender again. The files continue.\n",
+  );
+  h.finish({ type: "stopped" });
+  await h.code;
+});
+
 test("--group with fields prints each submission's files together, and counts files", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await groupHarness(5000, [field("Contract"), field("ID")]);

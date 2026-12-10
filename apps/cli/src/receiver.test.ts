@@ -1337,6 +1337,7 @@ for (const [what, cut, end] of [
       cut(h, () => channels.sender.close());
       assert.deepEqual(await h.receiver.done, end);
       channels.sender.close();
+      assert.equal(said(h, "dropped"), end.type === "error" && !group);
       assert.deepEqual(await readdir(dir), ["a.pdf"]);
       assert.equal(await readFile(join(dir, "a.pdf"), "utf8"), "another submission's");
     });
@@ -1539,11 +1540,11 @@ const BIG_CHUNKS = 5;
 
 type Paired = Awaited<ReturnType<typeof pair>>;
 
-/** Sends `items` but loses every frame after INIT, META and `chunks` CHUNKs, and returns once those are in. */
-async function sendPart(h: Harness, paired: Paired, chunks: number) {
+/** Sends `items`, BIG last, but loses every frame after INIT, META and `chunks` CHUNKs, and returns once those are in. */
+async function sendPart(h: Harness, paired: Paired, chunks: number, items = [big()]) {
   const size = () => (existsSync(bigPath()) ? statSync(bigPath()).size : 0);
   const before = size();
-  const sent = send(paired, [big()]);
+  const sent = send(paired, items);
   const sendFrame = sent.channels.sender.send;
   let frames = 0;
   sent.channels.sender.send = (data: Uint8Array) => {
@@ -1932,6 +1933,49 @@ test("another offer after a drop removes the part and leaves only the new file",
   assert.equal(times(h, "offer"), 2);
   assert.equal(times(h, "sender-key"), 1, "the same sender");
   assert.equal(times(h, "resumed"), 0);
+});
+
+/** An answer to TWO_FILES whose second file is BIG: its first CHUNK ends inside that one. */
+const twoItems = () => [new File(["the contract"], "a.pdf"), big()];
+
+test("an answer of two files continues after a drop during the second", async () => {
+  const h = await start(undefined, { fields: TWO_FILES });
+  const first = await pair(h);
+  (await sendPart(h, first, 2, twoItems())).channels.sender.close();
+  await rejoins(h, 1);
+  const { sending, count } = sendRest(await pair(h, { target: first.target }), twoItems());
+  const paths = [join(dir, "a.pdf"), bigPath()];
+  assert.deepEqual(await h.receiver.done, { type: "saved", paths });
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.deepEqual((await readdir(dir)).sort(), ["a.pdf", "big.bin"]);
+  assert.equal(await readFile(join(dir, "a.pdf"), "utf8"), "the contract");
+  assert.ok(BIG.equals(await readFile(bigPath())), "the same bytes");
+  assert.equal(count.frames, 2 + (BIG_CHUNKS - 2) + 1, "only the rest is sent");
+  assert.deepEqual(
+    [times(h, "dropped"), times(h, "resumed"), times(h, "offer"), times(h, "sender-key")],
+    [1, 1, 1, 1],
+  );
+});
+
+test("another offer of two files after a drop removes both old ones and saves only the new", async () => {
+  const h = await start(undefined, { fields: TWO_FILES });
+  const first = await pair(h);
+  (await sendPart(h, first, 2, twoItems())).channels.sender.close();
+  await rejoins(h, 1);
+  assert.deepEqual((await readdir(dir)).sort(), ["a.pdf", "big.bin"], "kept until the new offer");
+  sendRest(await pair(h, { target: first.target }), [
+    new File(["another contract"], "a.pdf"),
+    new File(["the ID"], "id.pdf"),
+  ]);
+  // Had the old a.pdf still been there, the new one would be "a (1).pdf".
+  const paths = [join(dir, "a.pdf"), join(dir, "id.pdf")];
+  assert.deepEqual(await h.receiver.done, { type: "saved", paths });
+  assert.deepEqual((await readdir(dir)).sort(), ["a.pdf", "id.pdf"]);
+  assert.deepEqual(await Promise.all(paths.map((path) => readFile(path, "utf8"))), [
+    "another contract",
+    "the ID",
+  ]);
+  assert.deepEqual([times(h, "offer"), times(h, "resumed")], [2, 0]);
 });
 
 test("with ask, a file that continues is not asked about again", async () => {

@@ -1053,8 +1053,8 @@ test.describe("submitting to a request with the CLI", () => {
     });
 
     test.describe("with --file", () => {
-      // fidant request takes --file after 0.21.0 (decision 0134).
-      needsCliAfter("0.21.0");
+      // fidant request takes --file after 0.22.0 (decision 0134).
+      needsCliAfter("0.22.0");
 
       /**
        * Starts `fidant request --file <label> --file <label>`, the first label with spaces around
