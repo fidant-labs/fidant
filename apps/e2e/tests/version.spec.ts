@@ -324,6 +324,8 @@ test.describe("pages of different versions", () => {
     await page.goto("/");
     const first = bareAttempt();
     await joinBare(page, "first", linkId, first);
+    // The sender's only signal on this attempt, so a `relay` the second join gets is its own.
+    await expect.poll(() => seenBare(page, "first")).toContain("relay");
     await sendBare(page, "first", linkId, await seal(first, "r", marker(FRAME_VERSION)));
     await page.evaluate(
       () =>
@@ -334,7 +336,8 @@ test.describe("pages of different versions", () => {
         }),
     );
     await joinBare(page, "second", linkId, bareAttempt());
-    await page.waitForTimeout(1500);
+    // The sender answers a join it took with its marker, and one it refuses with `refused`.
+    await expect.poll(() => seenBare(page, "second")).toContain("relay");
     expect(await seenBare(page, "second")).not.toContain("refused:busy");
   });
 
