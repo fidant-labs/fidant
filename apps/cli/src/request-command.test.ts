@@ -344,6 +344,11 @@ for (const [end, exit, words] of [
   [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /reload or upgrade/],
   [{ type: "failed", reason: "too-big" }, EXIT.failed, /more than 32 MiB/],
   [{ type: "failed", reason: "too-slow" }, EXIT.failed, /took too long/],
+  [
+    { type: "declined" },
+    EXIT.declined,
+    "You declined the file, so nothing was saved. Run fidant request again for a new link.\n",
+  ],
   [{ type: "error", problem: "old-server" }, EXIT.error, OLD_SERVER],
   [{ type: "error", problem: "taken" }, EXIT.error, TAKEN],
   [{ type: "error", problem: "bad-key" }, EXIT.error, /The sender's key didn't work\./],

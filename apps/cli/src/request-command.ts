@@ -251,6 +251,9 @@ export async function runRequest(options: {
     case "failed":
       log(failedMessage(end.reason, upgrade));
       return EXIT.failed;
+    case "declined":
+      log("You declined the file, so nothing was saved. Run fidant request again for a new link.");
+      return EXIT.declined;
     case "error":
       log(ERROR_MESSAGES[end.problem]);
       return EXIT.error;
