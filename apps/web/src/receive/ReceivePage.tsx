@@ -139,8 +139,9 @@
 // while parked, after a growing jittered wait (`retryDelay`), or `host-gone` before the file
 // arrives parks again, never counting as a rejoin. A one-to-one request whose connection ends
 // before the offer parks again too, and after BUSY_RETRY_MS when the sender itself says `busy`
-// (decision 0131). Each such end counts as a rejoin, and a channel open for STEADY_MS starts that
-// count over, so a sender that fails the same way each time ends on the failed view.
+// (decision 0131). Each connection that ends so counts as a rejoin, not each `busy`, and a channel
+// open for STEADY_MS starts that count over, so a sender that fails the same way each time ends on
+// the failed view.
 // A server from before 0074 answers `wait` with `bad-message`, which ends the page. On each
 // pairing the sender's first `relay` is its public key: the page derives the link secret from it
 // and only then makes its peer, so the signals after it wait. A key that isn't valid, is the
