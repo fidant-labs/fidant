@@ -241,6 +241,14 @@ async function downloadItem(page: Page, file: { name: string }): Promise<Buffer>
   return readFile(await saved.path());
 }
 
+/** Whether `page` asks before its tab closes. */
+const closing = (page: Page) =>
+  page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+
 /** Resolves with the fingerprint the CLI prints on stderr, or rejects if it exits first. */
 const fingerprintOf = (cli: Cli) => printed(cli, /^Key fingerprint: ([A-Za-z0-9_-]{22})$/m);
 
@@ -1780,14 +1788,14 @@ test("a request link's own page's one-file answer is taken into memory, saved on
   await page.close({ runBeforeUnload: true });
   await expect.poll(() => dialogs).toEqual(["beforeunload"]);
   expect(page.isClosed()).toBe(false);
+  expect(await closing(page), "asks until downloaded").toBe(true);
   const bytes = await downloadItem(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   expect(downloads).toBe(1);
   // Preact runs effects, which drop the question, after the next frame: let that frame pass.
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
-  await page.close({ runBeforeUnload: true });
-  await expect.poll(() => page.isClosed() || dialogs.length > 1).toBe(true);
-  expect(dialogs, "no question once downloaded").toEqual(["beforeunload"]);
+  // Not a real close: in WebKit, Playwright's does nothing on a page that has no question to ask.
+  expect(await closing(page), "no question once downloaded").toBe(false);
   // A request link is used once: no new send to start from here.
   await expect(sender.getByRole("button", { name: "Send a new file or secret" })).toHaveCount(0);
 
@@ -2441,13 +2449,7 @@ test("a submit page whose form changed after Submit stops sending and no longer 
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await submit.click();
   await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeAttached();
-  const closing = () =>
-    sender.evaluate(() => {
-      const event = new Event("beforeunload", { cancelable: true });
-      dispatchEvent(event);
-      return event.defaultPrevented;
-    });
-  expect(await closing(), "the tab asks before closing while it sends").toBe(true);
+  expect(await closing(sender), "the tab asks before closing while it sends").toBe(true);
 
   // The next pairing brings another form.
   await sender.evaluate(() => {
@@ -2459,7 +2461,7 @@ test("a submit page whose form changed after Submit stops sending and no longer 
   await expect(sender.getByRole("alert").filter({ hasText: "The request changed" })).toBeVisible();
   await expect(submission(sender)).toHaveCount(0);
   await expect(submit).toBeDisabled();
-  expect(await closing(), "nothing is sending any more").toBe(false);
+  expect(await closing(sender), "nothing is sending any more").toBe(false);
 });
 
 test("a submit page reloaded before the requester takes anything is served", async ({
