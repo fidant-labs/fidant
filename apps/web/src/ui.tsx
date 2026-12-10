@@ -315,13 +315,48 @@ function Choice<T extends string>({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  // Set by a key on the button, so a keyboard open enters the menu and a pointer open doesn't.
+  // Set by each click on the button, so a keyboard open enters the menu and a pointer open doesn't.
   const entering = useRef(false);
   const items = () => [
     ...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]") ?? []),
   ];
   const enter = () =>
     (items().find((item) => item.getAttribute("aria-checked") === "true") ?? items()[0])?.focus();
+  const opened = () => {
+    const box = menu.current;
+    const button = trigger.current;
+    setOpen(true);
+    if (!box || !button) {
+      return;
+    }
+    // ponytail: placed once on open in browsers without anchor positioning; it doesn't follow a scroll.
+    if (!CSS.supports("position-area", "block-start")) {
+      const at = button.getBoundingClientRect();
+      box.style.left = `${Math.max(8, at.right - box.offsetWidth)}px`;
+      box.style.top = `${at.top - box.offsetHeight - 8}px`;
+    }
+    // A keyboard open enters the menu; a pointer open leaves focus on the button, without a ring, unless it is already in the menu.
+    if (entering.current) {
+      enter();
+    } else if (!box.contains(document.activeElement)) {
+      button.focus({ focusVisible: false });
+    }
+  };
+  // The page the server sent holds the menu, so it can open before this renders, with no handler run. Its button has a focus ring only after a key.
+  useLayoutEffect(() => {
+    const box = menu.current;
+    if (!box || !("popover" in HTMLElement.prototype) || !box.matches(":popover-open")) {
+      return;
+    }
+    // Focus that left both button and menu (a Tab) closes it, as the Tab and focusout handlers do. Safari leaves a clicked button unfocused.
+    const at = document.activeElement;
+    if (at !== document.body && at !== trigger.current && !box.contains(at)) {
+      box.hidePopover();
+      return;
+    }
+    entering.current = trigger.current?.matches(":focus-visible") ?? false;
+    opened();
+  }, []);
   return (
     <>
       <button
@@ -332,17 +367,18 @@ function Choice<T extends string>({
         aria-expanded={open}
         popovertarget={`${id}-menu`}
         class={`${buttonVariants({ variant: "ghost" })} text-muted-foreground`}
+        onClick={(event) => {
+          // 0 for a key's click and for click(). Not set on keydown: Space clicks on keyup, and a toggle event can run in between.
+          entering.current = event.detail === 0;
+        }}
         onKeyDown={(event) => {
           // The popover's own state: `open` waits for the toggle event and a render.
           const shown = menu.current?.matches(":popover-open") ?? false;
-          if (event.key === "Enter" || event.key === " ") {
-            entering.current = true;
-          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             if (shown) {
               enter();
             } else {
-              entering.current = true;
               trigger.current?.click();
             }
           } else if (event.key === "Tab" && shown) {
@@ -363,26 +399,10 @@ function Choice<T extends string>({
         aria-labelledby={`${id}-button`}
         class="inset-auto m-0 mb-2 min-w-40 rounded-xl border border-border bg-popover/90 p-1 text-popover-foreground shadow-xl backdrop-blur-xl [position-area:block-start_span-inline-start] [position-try-fallbacks:flip-block] animate-in fade-in zoom-in-95"
         onToggle={(event) => {
-          const opening = event.newState === "open";
-          setOpen(opening);
-          const box = menu.current;
-          const button = trigger.current;
-          const keyboard = entering.current;
-          entering.current = false;
-          if (!opening || !box || !button) {
-            return;
-          }
-          // ponytail: placed once on open in browsers without anchor positioning; it doesn't follow a scroll.
-          if (!CSS.supports("position-area", "block-start")) {
-            const at = button.getBoundingClientRect();
-            box.style.left = `${Math.max(8, at.right - box.offsetWidth)}px`;
-            box.style.top = `${at.top - box.offsetHeight - 8}px`;
-          }
-          // A keyboard open enters the menu; a pointer open leaves focus on the button, without a ring, unless it is already in the menu.
-          if (keyboard) {
-            enter();
-          } else if (!box.contains(document.activeElement)) {
-            button.focus({ focusVisible: false });
+          if (event.newState === "open") {
+            opened();
+          } else {
+            setOpen(false);
           }
         }}
         onKeyDown={(event) => {

@@ -1,6 +1,7 @@
 import {
   barText,
   choose,
+  chooseFile,
   continueToLinks,
   expect,
   makeName,
@@ -112,6 +113,29 @@ test("the send page fetches the same fonts whatever the file is called", async (
   await expect(page.getByText(name).first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   expect(fonts).toEqual(before);
+});
+
+test("the send page's form is inert until the app takes over, and chooseFile waits for that", async ({
+  page,
+}) => {
+  // A script the app waits for, held back so the page stays the prerendered one.
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route("**/assets/site-transfer-en-*.js", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  // WebKit fires `load` only once the held script has arrived.
+  await page.goto("/send", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("[inert] #file")).toBeAttached();
+  const chosen = chooseFile(page, {
+    name: "a.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("x"),
+  });
+  // Time for a chooseFile that doesn't wait for the app to lose the file. Too short can't fail the test.
+  await page.waitForTimeout(300);
+  release();
+  await chosen;
 });
 
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {
