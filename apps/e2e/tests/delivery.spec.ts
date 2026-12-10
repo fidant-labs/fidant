@@ -3,6 +3,7 @@ import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import type { Locator, Page } from "@playwright/test";
 import {
   allowRelay,
+  appReady,
   barText,
   canaryFile,
   canaryKey,
@@ -557,6 +558,7 @@ test("the sender's name must fit with the file name, and stray drops are ignored
   });
   const page = await demo.open("sender");
   await page.goto("/send");
+  await appReady(page);
   await page.getByLabel("Your name").fill("x".repeat(100));
   await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
   // Focus moved on to step 2, so the status region says which file was taken.
@@ -679,6 +681,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
 
   const sender = await demo.open("sender");
   await sender.goto("/send");
+  await appReady(sender);
   const addFile = sender.getByLabel("Add file");
   const listed = sender.locator("#files > li");
   // A pick of 11 files is refused whole.

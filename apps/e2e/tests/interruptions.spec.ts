@@ -1,13 +1,19 @@
 // Transfers that don't go to plan: a connection that fails, a declined offer, a recipient that can't
 // connect or reach the server, a sender that goes offline, a channel stuck on connecting, a transfer
-// dropped halfway and resumed, a recipient who leaves, and a save dialog that is cancelled or fails.
+// dropped halfway and resumed, a recipient who leaves, a picked file that goes away, and a save
+// dialog that is cancelled or fails.
 
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import type { Page } from "@playwright/test";
 import {
+  appReady,
   breakableSender,
   canaryFile,
   canaryKey,
+  continueToLinks,
   delivered,
   expect,
   fakeSavePicker,
@@ -16,8 +22,10 @@ import {
   openTraces,
   recipientRow,
 } from "../src/fixtures.ts";
+import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
+  bundleHash,
   type Demo,
   download,
   MiB,
@@ -288,6 +296,151 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
   await expect(bo.getByText("The file may not have been saved.")).toBeVisible();
 });
+
+test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  // The browser types a file it opens by path from its extension, so one it doesn't know has none.
+  const pick = (label: string) => ({
+    ...leaks.watch(canaryFile(canary.fork(label), { size: 100_001, ext: "fidant" })),
+    mime: "",
+  });
+  const a = pick("first file");
+  const b = pick("second file");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const secret = { name: TEXT_NAME, mime: TEXT_TYPE, bytes: Buffer.from(text) };
+  const dir = await mkdtemp(join(tmpdir(), "fidant-picked-"));
+  try {
+    const [pathA, pathB] = [join(dir, a.name), join(dir, b.name)];
+    await writeFile(pathA, a.bytes);
+    await writeFile(pathB, b.bytes);
+    const sender = await demo.open("sender");
+    await sender.goto("/send");
+    await appReady(sender);
+    await sender.getByLabel("Add file").setInputFiles([pathA, pathB]);
+    await expect(sender.locator("#continue")).toBeFocused();
+    await continueToLinks(sender);
+    const traces = await openTraces(sender);
+    const listed = sender.locator("#files > li");
+    const error = sender.locator("#file-error");
+    await expect(listed).toHaveCount(2);
+    await expect(traces).toContainText(await bundleHash([a, b]));
+
+    // Deleted, not rewritten: Firefox reads a rewritten file's new bytes with no error. The secret
+    // has the page hash every item again, so it reads the file that is gone.
+    await rm(pathB);
+    await sender.getByRole("button", { name: "Add secret" }).click();
+    await sender.getByLabel("Your secret").fill(text);
+    await expect(error).toHaveText(
+      "This page can't read a file you chose, so it's no longer in the list. It may have been changed, moved or deleted. Choose it again.",
+    );
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText(a.name);
+    await expect(sender.getByLabel("Your secret")).toHaveValue(text);
+    // The loss is in step 1, so focus stays where the person was typing.
+    await expect(sender.getByLabel("Your secret")).toBeFocused();
+    await expect(sender.getByRole("heading", { name: "Add recipients" })).toHaveCount(0);
+
+    // What is left is still the send, until its file goes too.
+    await expect(traces).toContainText(await bundleHash([a, secret]));
+    await continueToLinks(sender);
+    // A new send step drops the old message.
+    await expect(error).toHaveCount(0);
+    const anna = makeName(leaks, canary, "Anna");
+    const annaLink = await addRecipient(leaks, sender, anna);
+    const bo = makeName(leaks, canary, "Bo");
+    const boLink = await addRecipient(leaks, sender, bo);
+    await rm(pathA);
+
+    // Nothing watches the disk, so Anna's page still gets the offer, and its transfer fails.
+    const recipient = await demo.open("anna");
+    await recipient.goto(annaLink);
+    await takeButton(recipient).click();
+    await expect(
+      recipient.getByRole("heading", { name: "The connection to the sender was lost" }),
+    ).toBeVisible();
+    await expect(error).toHaveText(
+      "This page can't read a file you chose, so links that haven't got it no longer work. It may have been changed, moved or deleted. Remove everyone, then choose what to send again.",
+    );
+    for (const name of [anna, bo]) {
+      await expect(
+        recipientRow(sender, name).getByText(
+          "The file can't be sent any more, so this link no longer works.",
+        ),
+      ).toBeVisible();
+    }
+    await expect(listed).toHaveCount(0);
+    await expect(sender.getByRole("button", { name: "Add recipient", exact: true })).toBeDisabled();
+
+    // The page no longer hosts Bo's link, so the server knows no sender for it.
+    const late = await demo.open("bo");
+    await late.goto(boLink);
+    await expect(late.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
+
+    // Starting again clears the message, so it isn't beside links that work.
+    await expect(error).toBeVisible();
+    for (const name of [anna, bo]) {
+      await sender.getByRole("button", { name: `Remove ${name}` }).click();
+    }
+    await sender.getByRole("button", { name: "Add secret" }).click();
+    await expect(error).toHaveCount(0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+for (const step of [1, 2]) {
+  test(`a picked file lost in step ${step} with no links puts focus on the file picker`, async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const a = leaks.watch(canaryFile(canary.fork("lost file"), { size: 100_001 }));
+    const dir = await mkdtemp(join(tmpdir(), "fidant-picked-"));
+    try {
+      const path = join(dir, a.name);
+      await writeFile(path, a.bytes);
+      const sender = await demo.open("sender");
+      // The checksum's first read waits for the test, so the file is gone before it runs.
+      await sender.addInitScript(() => {
+        const read = Blob.prototype.arrayBuffer;
+        const { promise: held, resolve } = Promise.withResolvers<void>();
+        (globalThis as unknown as { releaseReads: () => void }).releaseReads = resolve;
+        Blob.prototype.arrayBuffer = async function (this: Blob) {
+          await held;
+          return read.call(this);
+        };
+      });
+      await sender.goto("/send");
+      await appReady(sender);
+      await sender.getByLabel("Add file").setInputFiles(path);
+      const chosen = sender.getByRole("status").filter({ hasText: "File chosen:" });
+      if (step === 1) {
+        // Picking moves focus to Continue, which the loss disables.
+        await expect(sender.getByRole("button", { name: "Continue" })).toBeFocused();
+        await expect(chosen).toHaveCount(1);
+      } else {
+        await sender.getByRole("button", { name: "Continue" }).click();
+        await expect(sender.getByRole("textbox", { name: "Who is it for?" })).toBeFocused();
+      }
+      await rm(path);
+      await sender.evaluate(() =>
+        (globalThis as unknown as { releaseReads: () => void }).releaseReads(),
+      );
+      await expect(sender.locator("#file-error")).toHaveText(
+        "This page can't read a file you chose, so it's no longer in the list. It may have been changed, moved or deleted. Choose it again.",
+      );
+      await expect(sender.getByRole("heading", { name: "Add recipients" })).toHaveCount(0);
+      await expect(sender.getByLabel("Add file")).toBeFocused();
+      await expect(chosen).toHaveCount(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 /**
  * Runs in the page through addInitScript, so it may use nothing from this module. The page's first
