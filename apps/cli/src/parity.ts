@@ -41,8 +41,12 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     why: "fidant request ends the run on a lost connection, and with --group the submission; the request page continues the transfer by an ICE restart, which node-datachannel can't take.",
   },
   {
-    issue: "FID-759",
-    why: 'fidant request, also with --group, sends a fixed form of one file field labelled "File"; the request page lets its user add up to 10 file and text fields, label them and receive them as one bundle (0107, 0109), and fidant request takes no template link (0119).',
+    issue: "FID-834",
+    why: "fidant request can't ask for a text or a choice; the request page can (0107, 0115).",
+  },
+  {
+    issue: "FID-835",
+    why: "fidant request takes no template link; the request page opens one with the form filled in (0119).",
   },
   {
     issue: "FID-755",
@@ -50,6 +54,6 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-782",
-    why: "fidant submit can't answer a request form with a choice field, and fidant request can't ask for one; the submit page picks one option or several, and the request page lets its user add choice fields (0115).",
+    why: "fidant submit can't answer a request form with a choice field; the submit page picks one option or several (0115).",
   },
 ];
