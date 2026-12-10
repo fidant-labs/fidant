@@ -388,7 +388,7 @@ export type SenderAction =
   | { type: "dropped"; linkId: string; rejoin?: true }
   | { type: "timeout"; linkId: string }
   | { type: "left"; linkId: string }
-  /** The file another program handed the page can't be read any more: every unsent link stops working. */
+  /** A file of the send can't be read any more: every unsent link stops working. */
   | { type: "file-lost" }
   /** Our signaling socket closed. `armed` names the links whose attempt the next socket may take back. */
   | { type: "server-lost"; armed?: readonly string[] }
