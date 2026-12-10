@@ -15,7 +15,10 @@
 //   request link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to
 //   stderr. The files fill the request's file fields in order, and --secret its text fields: a
 //   pipe fills one, and on a terminal each is typed at a hidden prompt under its label once the
-//   request's form has come (send-command.ts, 0129).
+//   request's form has come (send-command.ts, 0129). Each --pick answers one of its choice fields,
+//   in order. With none, the CLI asks for the picks in the terminal's foreground, unless -y is
+//   given (0130). A pick is content, so beside --pick no error names a file or shows an option
+//   that wasn't understood, in case it is part of one.
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
 //   and saves it in the folder (request-command.ts, 0106). On a terminal it asks first, unless -y
 //   is given (0132). With --group it collects files from many senders on the one link (0128). With
@@ -34,6 +37,7 @@ import cli from "../package.json" with { type: "json" };
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
+import { isForeground } from "./foreground.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
@@ -60,6 +64,7 @@ const OPTIONS = {
   relay: { type: "boolean" },
   check: { type: "boolean" },
   secret: { type: "boolean" },
+  pick: { type: "string", multiple: true },
   "no-interactive": { type: "boolean", short: "y" },
   "print-links": { type: "boolean" },
   "no-open": { type: "boolean" },
@@ -95,7 +100,8 @@ const synopses: Record<Command | "fidant", string> = {
   send: `Usage: fidant send [options] <file>...
        fidant send [options] [<file>...] --secret`,
   submit: `Usage: fidant submit [options] <request link> <file>...
-       fidant submit [options] <request link> [<file>...] --secret`,
+       fidant submit [options] <request link> [<file>...] --secret
+       fidant submit [options] <request link> [<file>...] --pick <answer>...`,
   request: "Usage: fidant request [options] [<folder>]",
   browser: "Usage: fidant browser [options] <file>",
 };
@@ -165,12 +171,13 @@ ${HELP_HELP}
 ${documentation}`,
   submit: `${synopses.submit}
 
-Sends files, secret texts, or both, to the page that made the request
-link (https://fidant.se/s/...), with no menu and no link printed. Prints
-the key fingerprint on stderr, for the requester to paste into their
-page, and on a terminal what the request asks for. The files fill the
-request's file fields in order, and --secret its text fields. Open a
-request with a list to pick from in a browser.
+Sends files, secret texts, picks from a list, or several of these, to the
+page that made the request link (https://fidant.se/s/...), with no menu
+and no link printed. Prints the key fingerprint on stderr, for the
+requester to paste into their page, and on a terminal what the request
+asks for. The files fill the request's file fields in order, --secret its
+text fields, and --pick its lists to pick from. On a terminal, leave
+--pick out to be shown each list and type the number of your pick.
 
 Options:
   --from <name>        Your name, shown to the requester (not verified)
@@ -178,6 +185,15 @@ Options:
   --secret             Fill the request's text fields: each typed at a
                        hidden prompt on a terminal, or one text piped in,
                        never from an argument
+  --pick <answer>      Answer a list to pick from, with the exact text of
+                       an option; one --pick per list, in the order the
+                       request asks for them. For several options of one
+                       list, put them in one --pick, one per line. The pick
+                       stays in the shell's history, and other users can
+                       see it in the process list while the CLI runs. On a
+                       terminal, leave --pick out to keep it out of both
+  -y, --no-interactive Don't ask for a pick: without --pick, a request with
+                       a list to pick from is refused
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The requester's page must use the same server
@@ -277,6 +293,7 @@ async function requestCommand(): Promise<never> {
   const refused = [
     values.to && "--to",
     values.from !== undefined && "--from",
+    values.pick && "--pick",
     values.relay && "--relay",
     values["print-links"] && "--print-links",
     values["no-open"] && "--no-open",
@@ -325,7 +342,6 @@ async function requestCommand(): Promise<never> {
   // isatty, because reading process.stdin opens it, and a run that doesn't ask never touches it.
   if ((check || file) && isatty(0) && isatty(2)) {
     // As for + below: raw mode would stop a background job.
-    const { isForeground } = await import("./foreground.ts");
     terminal = isForeground(process.pid);
   }
   if (check && !terminal) {
@@ -375,6 +391,9 @@ const SECRET_PARSE_ERROR = `an option or its value wasn't understood, and with -
 // secret where one goes, and it needn't be on the screen or in a log too (FID-774).
 const UNNAMED = "it isn't named in case it is the secret";
 
+// The same beside --pick: one without quotes, or with a dash first, reads as options (0130 point 9).
+const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --pick it isn't shown in case it is part of a pick: put each pick in quotes, and write one that starts with a dash as --pick="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
+
 function parse() {
   const args = process.argv.slice(2).filter((_, at) => at !== commandAt);
   const end = args.indexOf("--");
@@ -392,6 +411,9 @@ function parse() {
     // Any --secret before `--` counts, even as another option's value: showing less is safe.
     if (flags.includes("--secret")) {
       return usageError(SECRET_PARSE_ERROR);
+    }
+    if (flags.some((arg) => arg === "--pick" || arg.startsWith("--pick="))) {
+      return usageError(PICK_PARSE_ERROR);
     }
     return usageError(`${(error as Error).message}\n\n${shortUsage(command)}`);
   }
@@ -421,6 +443,23 @@ if (values.group) {
 }
 const sending = !browser;
 const secret = values.secret ?? false;
+const picks = values.pick ?? [];
+if (picks.length > 0 && requestLink === undefined) {
+  usageError("--pick is an option of fidant submit.");
+}
+/**
+ * Whether the CLI may ask a person for the picks of the request's form (0130 point 4). It runs
+ * ps(1) last, so only when all else allows it, and is asked again right before the run starts, after
+ * the network has been waited for. A job moved to the background after that is stopped by the
+ * terminal when the question opens (0130, Consequences).
+ */
+const mayAsk = () =>
+  requestLink !== undefined &&
+  picks.length === 0 &&
+  !values["no-interactive"] &&
+  process.stdin.isTTY === true &&
+  process.stderr.isTTY === true &&
+  isForeground(process.pid);
 if (secret && browser) {
   usageError("--secret can't be used with fidant browser: type the secret on the send page.");
 }
@@ -430,16 +469,16 @@ if (command === undefined && !secret && positionals.length === 0) {
   console.error(helps.fidant);
   process.exit(EXIT.usage);
 }
-if (!secret && positionals.length === 0) {
+if (!secret && picks.length === 0 && positionals.length === 0 && !mayAsk()) {
   usageError(`name the file to send.\n\n${shortUsage(command)}`);
 }
 if (browser && positionals.length > 1) {
   usageError(`name one file.\n\n${shortUsage(command)}`);
 }
-// Counts only, so it names no file, in case one is the secret.
-if (positionals.length + (secret ? 1 : 0) > MAX_ITEMS) {
+// Counts only, so it names no file, in case one is the secret or part of a pick.
+if (positionals.length + (secret ? 1 : 0) + picks.length > MAX_ITEMS) {
   usageError(
-    `send at most ${MAX_ITEMS} items at once, the secret included.\n\n${shortUsage(command)}`,
+    `send at most ${MAX_ITEMS} items at once, the secret ${picks.length > 0 ? "and each --pick " : ""}included.\n\n${shortUsage(command)}`,
   );
 }
 if (!browser && values["no-open"]) {
@@ -592,20 +631,28 @@ if (output.output === "print") {
 }
 const menuOpen = output.output === "menu";
 
+// With --secret, no error names a file given beside it (UNNAMED, above). The same with --pick, whose
+// value without quotes goes on as files (0130 point 9).
+const unnamed = secret
+  ? { flag: "--secret", why: UNNAMED }
+  : picks.length > 0
+    ? { flag: "--pick", why: "it isn't named in case it is part of a pick that needs quotes" }
+    : undefined;
+
 /** One file to send, checked now. */
 async function chosenFile(given: string): Promise<{ path: string; size: number }> {
   const path = resolve(given);
   const cannotRead = (error: unknown) =>
     fail(
-      secret
-        ? `a file given with --secret can't be read; ${UNNAMED}.`
+      unnamed
+        ? `a file given with ${unnamed.flag} can't be read; ${unnamed.why}.`
         : `cannot read ${printable(path)}: ${errorReason(error)}`,
     );
   const info = await stat(path).catch(cannotRead);
   if (!info.isFile()) {
     fail(
-      secret
-        ? `something given with --secret is not a file; ${UNNAMED}.`
+      unnamed
+        ? `something given with ${unnamed.flag} is not a file; ${unnamed.why}.`
         : `${printable(path)} is not a file`,
     );
   }
@@ -617,7 +664,8 @@ async function chosenFile(given: string): Promise<{ path: string; size: number }
     .catch(cannotRead);
   return { path, size: info.size };
 }
-// The files to send, in the order given; none for a lone --secret.
+// The files to send, in the order given; none for a lone --secret, or when picks are all that is
+// given or asked for.
 const files: { path: string; size: number }[] = [];
 for (const given of positionals) {
   files.push(await chosenFile(given));
@@ -730,15 +778,16 @@ if (sending) {
     const meta = { name, type: fileType(name), size: file.size };
     const refusal = fileRefusal(meta);
     if (refusal) {
-      // Named only among several files, and never beside --secret.
-      fail(files.length > 1 && !secret ? `${printable(name)}: ${refusal}` : refusal);
+      // Named only among several files, and never beside --secret or --pick.
+      fail(files.length > 1 && !unnamed ? `${printable(name)}: ${refusal}` : refusal);
     }
     metas.push(meta);
   }
-  if (secret) {
+  if (secret || request) {
     // The secret's META as sender.ts sends it, with the largest size any secret can have
     // (three UTF-8 bytes per UTF-16 unit), so the sender's name is checked before the prompt
-    // asks for the secret, and a name that fits this fits every secret.
+    // asks for the secret, and a name that fits this fits every secret. A pick goes the same way,
+    // and only the request's form tells whether there is one.
     metas.push({ name: TEXT_NAME, type: TEXT_TYPE, size: 3 * MAX_TEXT_LENGTH });
   }
   // The send page checks the name beside every item; the words name none of them.
@@ -795,9 +844,8 @@ if (sending) {
   const { runSend } = await import("./send-command.ts");
   // + adds a recipient while the run goes on (0080), read only from a terminal on stdin with
   // the Name: line on a terminal on stderr, with --to names, and only in the terminal's
-  // foreground, where raw mode can't stop the job. Otherwise stdin is never touched. A typed
-  // secret's prompt has given the terminal back by now.
-  const { isForeground } = await import("./foreground.ts");
+  // foreground, where raw mode can't stop the job. Otherwise only the prompts for a request's form
+  // read stdin (`typed`, `pickOn`). A typed secret's prompt has given the terminal back by now.
   const keys =
     names.length > 0 &&
     process.stdin.isTTY === true &&
@@ -809,6 +857,7 @@ if (sending) {
     await runSend({
       paths: files.map((file) => file.path),
       ...(text !== undefined && { text }),
+      picks,
       origin,
       signalingUrl,
       waitMs,
@@ -818,6 +867,7 @@ if (sending) {
       ...(target && { target }),
       ...(keys && { keys }),
       ...(typed && { typed }),
+      ...(mayAsk() && { pickOn: process.stdin }),
       ...(sender && { sender }),
     }),
   );

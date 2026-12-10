@@ -44,6 +44,7 @@ import {
   FORM_CHANGED,
   formProblem,
   type Sender,
+  type SenderOptions,
 } from "./sender.ts";
 
 /** `logs`: every status line the sender logged. */
@@ -1400,16 +1401,128 @@ test("formProblem refuses a form of more fields than the CLI fills, by count onl
   assert.equal(formProblem(ten, 10, 0), undefined);
 });
 
-test("formProblem refuses any form with a choice", () => {
-  const rest = ", which the CLI can't make yet, so open the request link in a browser.";
-  assert.equal(
-    formProblem(formOf("choice"), 0, 1),
-    `This request asks for a pick from a list${rest}`,
-  );
-  assert.equal(
-    formProblem(formOf("choice", "file", "text", "choice"), 1, 1),
-    `This request asks for a file, a text and 2 picks from a list${rest}`,
-  );
+/** A choice field of these options, under a label that no message may hold. */
+const choiceOf = (options: string[], multi = false): Field => ({
+  kind: "choice",
+  label: "Secret label",
+  multi,
+  options,
+});
+
+test("formProblem takes one fitting pick per choice, or any number when the CLI can ask", () => {
+  const soup = choiceOf(["Soup", "Salad"]);
+  const days = choiceOf(["Mon", "Tue", "Wed"], true);
+  const typed = Number.POSITIVE_INFINITY;
+  for (const [fields, files, texts, picks] of [
+    [[soup], 0, 0, ["Salad"]],
+    [[soup, days], 0, 0, ["Soup", "Wed\nMon"]],
+    [[...formOf("file"), soup, ...formOf("text")], 1, 1, ["Soup"]],
+    [[soup, days], 0, 0, "asked"],
+    [[soup, ...formOf("text", "text")], 0, typed, "asked"],
+    [[soup, ...formOf("text", "text")], 0, typed, ["Soup"]],
+    [formOf("file"), 1, 0, "asked"],
+  ] satisfies [Field[], number, number, string[] | "asked"][]) {
+    assert.equal(formProblem(fields, files, texts, false, 0, picks), undefined);
+  }
+});
+
+test("formProblem says what a form with choices asks for and a command that fits all of it", () => {
+  const one = '--pick "<option>"';
+  const each = `one ${one} for each list in the order it asks for them`;
+  const typed = Number.POSITIVE_INFINITY;
+  for (const [fields, files, texts, picks, said] of [
+    // Nobody to ask.
+    [formOf("choice"), 0, 0, [], `a pick from a list. Run fidant submit with ${one}`],
+    [formOf("choice"), 0, 1, [], `a pick from a list. Run fidant submit with ${one}`],
+    [
+      formOf("choice", "choice"),
+      0,
+      0,
+      ["S"],
+      `2 picks from a list. Run fidant submit with ${each}`,
+    ],
+    [
+      formOf("choice", "file", "text", "choice"),
+      1,
+      1,
+      [],
+      `a file, a text and 2 picks from a list. Run fidant submit with the file, --secret and ${each}`,
+    ],
+    // A pipe fills one text, so the rest takes a terminal, where --pick works too.
+    [
+      formOf("text", "text", "choice"),
+      0,
+      1,
+      ["S"],
+      `2 texts and a pick from a list. Run fidant submit on a terminal with --secret and ${one}`,
+    ],
+    // Too many, and picks for a form with no choice.
+    [formOf("choice"), 0, 0, ["S", "S"], `a pick from a list. Run fidant submit with ${one}`],
+    [formOf("file"), 1, 0, ["S"], "a file. Run fidant submit with the file"],
+    // The counts first: a pick that doesn't fit its own field may be in another's place.
+    [
+      formOf("choice", "file"),
+      0,
+      0,
+      ["no"],
+      `a file and a pick from a list. Run fidant submit with the file and ${one}`,
+    ],
+    // The CLI can ask: no --pick, which would stay in the shell's history.
+    [
+      formOf("choice"),
+      1,
+      0,
+      "asked",
+      "a pick from a list. Run fidant submit on a terminal with only the request link",
+    ],
+    [
+      formOf("choice", "text"),
+      0,
+      0,
+      "asked",
+      "a text and a pick from a list. Run fidant submit on a terminal with --secret",
+    ],
+    [
+      formOf("choice", "file"),
+      0,
+      typed,
+      "asked",
+      "a file and a pick from a list. Run fidant submit on a terminal with the file",
+    ],
+    [formOf("file"), 0, 0, "asked", "a file. Run fidant submit with the file"],
+  ] satisfies [Field[], number, number, string[] | "asked", string][]) {
+    assert.equal(
+      formProblem(fields, files, texts, false, 0, picks),
+      `This request asks for ${said}, or open the request link in a browser.`,
+    );
+  }
+});
+
+test("formProblem says by position which picks don't fit, and nothing of them", () => {
+  const rest = "Correct that and run fidant submit again, or open the request link in a browser.";
+  const soup = choiceOf(["Soup", "Salad"]);
+  const days = choiceOf(["Mon", "Tue"], true);
+  for (const [picks, said] of [
+    [["soup", "Mon"], "The first --pick isn't the exact text of an option there. "],
+    [["Mon", "Mon"], "The first --pick isn't the exact text of an option there. "],
+    [["Soup", "Mon\nMon"], "The second --pick has the same option twice. "],
+    [
+      ["Soup\nSalad", ""],
+      "The first --pick has several lines, but only one option can be picked there. The second --pick is empty or has an empty line. ",
+    ],
+  ] satisfies [string[], string][]) {
+    assert.equal(formProblem([soup, days], 0, 0, false, 0, picks), `${said}${rest}`);
+  }
+  const last = formProblem(Array(10).fill(soup), 0, 0, false, 0, [...Array(9).fill("Soup"), "x"]);
+  assert.match(last ?? "", /^The tenth --pick /);
+});
+
+test("formProblem gives a group's file cap before a command that the cap would refuse", () => {
+  const over = MAX_GROUP_FILES_BYTES + 1;
+  const fields = formOf("file", "choice");
+  assert.match(formProblem(fields, 1, 0, true, over, []) ?? "", /takes up to 32 MiB/);
+  assert.match(formProblem(fields, 1, 0, true, over, ["no"]) ?? "", /takes up to 32 MiB/);
+  assert.match(formProblem(fields, 2, 0, true, over, []) ?? "", /Run fidant submit with the file/);
 });
 
 test("formProblem refuses files over a group request's cap, and a one-person request takes them", () => {
@@ -1423,8 +1536,8 @@ test("formProblem refuses files over a group request's cap, and a one-person req
 });
 
 /** acceptingChannel that also keeps every frame the sender sends it. */
-function keeping(secret: string, form?: Uint8Array<ArrayBuffer>) {
-  const channel = acceptingChannel(secret, ATTEMPT, 128, 0, "accept", undefined, form);
+function keeping(secret: string, form?: Uint8Array<ArrayBuffer>, attempt = ATTEMPT) {
+  const channel = acceptingChannel(secret, attempt, 128, 0, "accept", undefined, form);
   const frames: Uint8Array[] = [];
   const send = channel.send.bind(channel) as (data: Uint8Array) => void;
   Object.assign(channel, {
@@ -1437,13 +1550,13 @@ function keeping(secret: string, form?: Uint8Array<ArrayBuffer>) {
 }
 
 /** What the sender sent through `frames`, read as a recipient would, once END went out. */
-async function sentThrough(secret: string, frames: Uint8Array[]) {
+async function sentThrough(secret: string, frames: Uint8Array[], attempt = ATTEMPT) {
   const deadline = performance.now() + 5000;
   for (;;) {
     assert.ok(performance.now() < deadline, "END never went out");
     const [init, ...rest] = frames;
     if (init && rest.length > 0) {
-      const reader = new FrameReader(await deriveFileKey(secret, decodeInit(init), ATTEMPT), "s");
+      const reader = new FrameReader(await deriveFileKey(secret, decodeInit(init), attempt), "s");
       const decrypted = [];
       for (const frame of rest) {
         decrypted.push(await reader.decrypt(frame));
@@ -1597,18 +1710,29 @@ test("an answer to a request goes in the form's order, whatever the order of the
   assert.equal(new TextDecoder().decode(item), "a,b\nhunter2hello");
 });
 
-/** A sender of file.txt that asks for its texts, hosting a request's link, with what it asked for. */
-async function startAsking() {
+/**
+ * A sender of file.txt that asks for its picks, and its texts unless `typed` is false, hosting a
+ * request's link, with what it asked for.
+ */
+async function startAsking({
+  typed = true,
+  ...options
+}: Pick<SenderOptions, "paths" | "picks"> & { typed?: boolean } = {}) {
   const f = fakes();
   const asked: { label: string; signal: AbortSignal; give(text: string): void }[] = [];
+  const ask = (label: string, signal: AbortSignal) =>
+    new Promise<string>((give) => {
+      asked.push({ label, signal, give });
+    });
   const logs: string[] = [];
+  const problems: string[] = [];
   const sender = await createSender({
     ...f.seams,
     paths: [join(dir, "file.txt")],
-    askText: (label, signal) =>
-      new Promise((give) => {
-        asked.push({ label, signal, give });
-      }),
+    ...options,
+    ...(typed && { askText: ask }),
+    askPick: (field, signal) => ask(field.label, signal),
+    onFormProblem: (linkId) => problems.push(linkId),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     log: (line) => logs.push(line),
@@ -1621,15 +1745,15 @@ async function startAsking() {
   const linkId = sender.add("", target);
   assert.ok(linkId);
   /** Opens an attempt whose page sends `fields`, and returns the frames the sender sends it. */
-  const open = async (fields: Field[], group = false) => {
-    const peer = await f.join(linkId, ATTEMPT);
-    const { channel, frames } = keeping(target.link.secret, encodeFields(fields, group));
-    peer.onOpen?.(channel, openInfo("direct", 65536));
+  const open = async (fields: Field[], group = false, attempt = ATTEMPT, room = 65536) => {
+    const peer = await f.join(linkId, attempt);
+    const { channel, frames } = keeping(target.link.secret, encodeFields(fields, group), attempt);
+    peer.onOpen?.(channel, openInfo("direct", room));
     return { peer, frames };
   };
   /** The links of each `host` sent so far. */
   const hosts = () => f.sent.flatMap((m) => (m.t === "host" ? [m.links] : []));
-  return { f, sender, asked, logs, linkId, secret: target.link.secret, open, hosts };
+  return { f, sender, asked, logs, problems, linkId, secret: target.link.secret, open, hosts };
 }
 
 async function until(reached: () => boolean) {
@@ -1750,4 +1874,130 @@ test("a later attempt whose form is the same fields as a group's, or the reverse
   await until(() => run.logs.includes(FORM_CHANGED));
   await wait(10);
   assert.equal(frames.length, 1, "only INIT");
+});
+
+test("given picks go in the form's order, several in one field in its options' order", async () => {
+  const run = await startAsking({ typed: false, picks: ["Salad", "Wed\nMon"] });
+  const { frames } = await run.open([
+    choiceOf(["Soup", "Salad"]),
+    ...formOf("file"),
+    choiceOf(["Mon", "Tue", "Wed"], true),
+  ]);
+  const { bytes } = await sentThrough(run.secret, frames);
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [
+    [TEXT_NAME, TEXT_TYPE, 5],
+    ["file.txt", "text/plain", 5],
+    [TEXT_NAME, TEXT_TYPE, 7],
+  ]);
+  assert.equal(new TextDecoder().decode(item), "SaladhelloMon\nWed");
+  assert.deepEqual(run.asked, [], "given picks are never asked for");
+});
+
+test("picks are asked for in the form's order with the texts, and nothing is sent before the last", async () => {
+  const run = await startAsking();
+  const { frames } = await run.open([
+    ...formOf("text"),
+    choiceOf(["Soup", "Salad"]),
+    ...formOf("file"),
+  ]);
+  await until(() => run.asked.length > 0);
+  assert.equal(run.asked[0]?.label, "Label 0");
+  run.asked[0]?.give("typed");
+  await until(() => run.asked.length > 1);
+  assert.equal(run.asked[1]?.label, "Secret label");
+  assert.equal(frames.length, 1, "only INIT before the last answer");
+  run.asked[1]?.give("Salad");
+  const { bytes } = await sentThrough(run.secret, frames);
+  assert.equal(new TextDecoder().decode(onlyItem(bytes).item), "typedSaladhello");
+  assert.doesNotMatch(run.logs.join("\n"), /label|Soup|Salad/i);
+});
+
+test("picks that don't fit are refused before anything is asked or sent, with no label, option or pick", async () => {
+  for (const picks of [["Salad", "Soup"], ["Other"], ["Soup\nSalad"]]) {
+    const run = await startAsking({ picks });
+    const { frames } = await run.open([
+      ...formOf("text"),
+      choiceOf(["Soup", "Salad"]),
+      ...formOf("file"),
+    ]);
+    await until(() => run.problems.length > 0);
+    await wait(10);
+    assert.deepEqual(run.problems, [run.linkId]);
+    assert.deepEqual(run.asked, []);
+    assert.equal(frames.length, 1, "only INIT");
+    assert.match(run.logs.join("\n"), /--pick/);
+    assert.doesNotMatch(run.logs.join("\n"), /label|Soup|Salad|Other/i);
+    run.sender.close();
+  }
+});
+
+test("a lone pick goes in one chunk, and no frame's size tells a short option from a long one", async () => {
+  const options = ["A", "€".repeat(60)];
+  const sizes: number[][] = [];
+  for (const pick of options) {
+    const run = await startAsking({ typed: false, paths: [], picks: [pick] });
+    const { frames } = await run.open([choiceOf(options)]);
+    const { chunks, bytes } = await sentThrough(run.secret, frames);
+    assert.equal(chunks, 1);
+    assert.equal(new TextDecoder().decode(onlyItem(bytes).item), pick);
+    sizes.push(frames.map((frame) => frame.length));
+    run.sender.close();
+  }
+  assert.deepEqual(sizes[0], sizes[1]);
+  assert.ok(Math.max(...(sizes[0] ?? [])) >= MAX_TEXT_BYTES, "the CHUNK holds the longest text");
+});
+
+test("a lone pick on a connection too small for the longest text isn't sent, however short it is", async () => {
+  const run = await startAsking({ typed: false, paths: [], picks: ["Soup"] });
+  const { frames } = await run.open([choiceOf(["Soup", "Salad"])], false, ATTEMPT, 16384);
+  await until(() => run.sender.state().recipients[0]?.status === "failed");
+  assert.equal(run.sender.state().recipients[0]?.error, TOO_SMALL_FOR_TEXT);
+  assert.equal(frames.length, 1, "only INIT");
+});
+
+test("a dropped connection keeps a pick, and a form whose options changed sends nothing", async () => {
+  const run = await startAsking({ typed: false, paths: [] });
+  const first = await run.open([choiceOf(["Soup", "Salad"])]);
+  await until(() => run.asked.length > 0);
+  first.peer.onClose?.("channel-closed");
+  run.asked[0]?.give("Salad");
+  const { frames } = await run.open([choiceOf(["Soup", "Salad"])], false, ATTEMPT_2);
+  const { bytes } = await sentThrough(run.secret, frames, ATTEMPT_2);
+  assert.equal(new TextDecoder().decode(onlyItem(bytes).item), "Salad");
+  assert.equal(run.asked.length, 1, "asked once");
+  run.f.peers.at(-1)?.onClose?.("channel-closed");
+  const changed = await run.open([choiceOf(["Salad", "Soup"])], false, `${"C".repeat(21)}A`);
+  await until(() => run.logs.includes(FORM_CHANGED));
+  await wait(10);
+  assert.equal(changed.frames.length, 1, "only INIT");
+});
+
+test("a group's link is let go while a pick is asked for, and hosted again after", async () => {
+  const run = await startAsking({ typed: false, paths: [] });
+  const before = run.hosts().length;
+  await run.open([choiceOf(["Soup", "Salad"])], true);
+  await until(() => run.asked.length > 0);
+  assert.deepEqual(run.hosts().slice(before), [[]], "let go once the form came");
+  run.asked[0]?.give("Soup");
+  await until(() => run.hosts().length > before + 1);
+  const { frames } = await run.open([choiceOf(["Soup", "Salad"])], true);
+  const { bytes } = await sentThrough(run.secret, frames);
+  assert.equal(new TextDecoder().decode(onlyItem(bytes).item), "Soup");
+  assert.deepEqual(run.hosts().slice(before), [[], [run.linkId]]);
+});
+
+test("a group's link is kept when nothing is asked for: files only, or picks given", async () => {
+  for (const { picks, fields } of [
+    { picks: [], fields: formOf("file") },
+    { picks: ["Soup"], fields: [...formOf("file"), choiceOf(["Soup"])] },
+  ]) {
+    const run = await startAsking({ typed: false, picks });
+    const before = run.hosts().length;
+    const { frames } = await run.open(fields, true);
+    await sentThrough(run.secret, frames);
+    assert.deepEqual(run.hosts().slice(before), []);
+    assert.deepEqual(run.asked, []);
+    run.sender.close();
+  }
 });
