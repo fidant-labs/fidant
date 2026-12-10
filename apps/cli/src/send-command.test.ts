@@ -17,6 +17,7 @@ import {
 import { deriveFileKey } from "@fidant/transfer/keys";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
+import { PROGRESS_INTERVAL_MS } from "@fidant/transfer/send-file";
 import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
 import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
@@ -184,7 +185,7 @@ test("a secret nobody takes says the secret", async (t) => {
 
 for (const isTTY of [false, true]) {
   test(`files with a secret show no progress, which would show its length${isTTY ? " (a terminal)" : ""}`, async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
     const file = join(dir, "file.txt");
     /** stderr once the whole bundle went out, and the run ended unreceipted. */
     const sent = async (input: SenderInput) => {
@@ -199,17 +200,21 @@ for (const isTTY of [false, true]) {
         },
       });
       run.peer.onOpen?.(channel, openInfo());
-      // INIT, META, one CHUNK and END, then time for the progress the CHUNK would make.
-      const settled = performance.now() + 200;
-      while (frames < 4 || (performance.now() < settled && !run.err.text.includes("Sent"))) {
-        await new Promise((resolve) => setImmediate(resolve));
+      // INIT, META, one CHUNK and END, then the tick that reports the CHUNK's progress.
+      while (frames < 4) {
+        await tick();
       }
+      t.mock.timers.tick(PROGRESS_INTERVAL_MS);
       run.peer.onClose?.("channel-closed");
       t.mock.timers.tick(WAIT_MS);
       await run.code;
       return run.err.text;
     };
-    assert.match(await sent({ paths: [file, file] }), /Sent \d/, "files alone show progress");
+    assert.match(
+      await sent({ paths: [file, file] }),
+      /Sent \d.*\(100%\)/,
+      "files alone show progress",
+    );
     const err = await sent({ paths: [file, file], text: SECRET });
     assertNoSecret(err);
     assert.doesNotMatch(err, /\d+%|\/s/, "no percentage and no speed");
