@@ -1,6 +1,6 @@
-// The tab's icon follows the transfer: a green dot while one is open, like the one beside Send in
-// the header, and a green check once it is done. The screen that asks for a secure connection
-// shows a red stop sign, since nothing can be sent or received there.
+// The tab's icon follows the transfer: a green dot while one is open, like the one beside Send or
+// Request in the header, and a green check once it is done. The screen that asks for a secure
+// connection shows a red stop sign, since nothing can be sent or received there.
 //
 // The logo flips with the theme (docs/decisions/0035-logo-flips-with-the-theme.md): a black tile
 // with a white mark in the light theme, a light tile with a black mark in the dark one. It follows

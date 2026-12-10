@@ -2,9 +2,10 @@
 // stdout's first line, receives one file on it (receiver.ts) and prints the saved file's absolute
 // path as stdout's second line, only once its checksum matched. Status and progress go to stderr,
 // every string from the sender through printable(). --wait times only the wait for a sender to
-// be accepted, never a transfer under way. With `prompt` it asks on the terminal (check-prompt.ts)
-// whether each connection's safety number matches (--check, 0126) and whether to save each offered
-// file (0132), and each question starts a full --wait window.
+// be accepted, never a transfer under way, nor the wait for its sender to come back after a drop,
+// which stderr says with how long it lasts (0133). With `prompt` it asks on the terminal
+// (check-prompt.ts) whether each connection's safety number matches (--check, 0126) and whether to
+// save each offered file (0132), and each question starts a full --wait window.
 //
 // With --group (0128) it collects files from many senders on the link (collector.ts): stdout gets
 // one path per saved file, and stderr numbers the submissions at their accept. --wait then times
@@ -18,7 +19,7 @@ import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { printable } from "./printable.ts";
-import { type ReceiverEnd, type ReceiverEvent, receiveRequest } from "./receiver.ts";
+import { GIVE_UP_MS, type ReceiverEnd, type ReceiverEvent, receiveRequest } from "./receiver.ts";
 import type { SendIO } from "./send-command.ts";
 import { formatBytes } from "./send-words.ts";
 
@@ -240,8 +241,8 @@ export async function runRequest(options: {
     onEvent: (event: ReceiverEvent) => {
       if (event.type === "waiting") {
         if (unanswered) {
-          // Said here, not when the question closes: only a sender who left brings the run back
-          // here, while Ctrl-C, a signal, --wait and a lost connection end it.
+          // Said here, not when the question closes: only a sender who left or whose connection
+          // dropped brings the run back here, while Ctrl-C, a signal and --wait end it.
           unanswered = false;
           waited = false;
           log("The sender disconnected before you answered.");
@@ -331,15 +332,33 @@ function timeoutMessage(confirmed: boolean | undefined, offered: boolean): strin
 function reporter(log: (line: string) => void): (event: ReceiverEvent) => void {
   let shown = -1;
   let size = 0;
+  let dropped = false;
+  let relaySaid = false;
   return (event) => {
     switch (event.type) {
       case "sender-key":
         log(fingerprintLine(event.fingerprint));
         break;
       case "relay-wait":
-        log("Waiting for the sender to allow our relay…");
+        // After a drop the sender is the same one, and every new attempt may say it.
+        if (!relaySaid) {
+          log("Waiting for the sender to allow our relay…");
+        }
+        relaySaid = dropped;
+        break;
+      case "dropped":
+        dropped = true;
+        relaySaid = false;
+        log(
+          `The connection to the sender dropped. Trying to continue the file for ${GIVE_UP_MS / 60_000} minutes…`,
+        );
+        break;
+      case "resumed":
+        log("Connected to the sender again. The file continues.");
         break;
       case "offer":
+        // After a drop the sender may offer another file, which starts over.
+        shown = -1;
         size = event.size;
         log(`File: ${event.name}`);
         log(`Size: ${formatBytes(event.size)}`);

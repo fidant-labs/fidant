@@ -69,7 +69,7 @@ Options A, E, G, J and L. `fidant request --max-size <size>` refuses a larger fi
 7. **The mark.** On macOS, once the CLI has made the empty file and before it writes the first byte, it runs `/usr/bin/xattr -w com.apple.quarantine "0081;<time>;Fidant;" /.vol/<device>/<inode>` and waits for it, for at most 5 s. The time is in seconds since 1970, in hexadecimal. The device and the inode come from the open file. The mode stays `0600`. Other systems run nothing and say nothing. `/.vol` keeps the file's name out of the process list, but it doesn't reach a file on FAT32 or ExFAT, so there the CLI can't set the mark. `xattr` with the path would set it there (Consequences), and would put the name in the process list, which 0106 doesn't allow. So the trade is no mark on those disks, in return for no name in the process list.
 8. **When the mark fails.** The file is saved all the same, with the same exit code. stderr says once for that file: "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it." The CLI never tries again with the path, because that would put the name in the process list.
 9. **The leak model.** No exception is added or widened. No name, content or key goes anywhere new, and nothing new is sent. Two traces are new, both on the requester's machine: the process list briefly shows a device and an inode number, and the saved file carries a mark with "Fidant" and the time.
-10. **Versions.** `apps/cli` goes to 0.22.0. `MINIMUM_CLI` stays, because no form that a released CLI shares with the pages or the server changes (0055).
+10. **Versions.** `apps/cli` goes to 0.23.0. `MINIMUM_CLI` stays, because no form that a released CLI shares with the pages or the server changes (0055).
 
 ### Replacements
 
