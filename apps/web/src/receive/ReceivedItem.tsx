@@ -1,5 +1,5 @@
-// What the receive page's done step and a group request's submissions show of a received item: a
-// text with Copy, and a file's download link.
+// What the receive page shows of an item that has arrived: a text with Copy, and a file's download
+// link, which a group request's submissions use too.
 
 import { decodeText } from "@fidant/transfer/text-secret";
 import { cn } from "cn";
