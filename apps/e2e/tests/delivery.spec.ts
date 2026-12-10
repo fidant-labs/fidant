@@ -17,6 +17,7 @@ import {
   makeName,
   openTraces,
   recipientRow,
+  recordTotals,
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile } from "../src/leaks/canary.ts";
 import {
@@ -709,7 +710,11 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     b,
     { name: TEXT_NAME, mime: TEXT_TYPE, bytes: Buffer.from(text) },
   ]);
-  await expect(await openTraces(sender)).toContainText(hash);
+  const traces = await openTraces(sender);
+  await expect(traces).toContainText(hash);
+  // The whole send's size would show the secret's length beside the files' sizes (FID-781).
+  await expect(traces).not.toContainText("bytes");
+  const totals = await recordTotals(sender);
   await sender.getByRole("button", { name: "Close" }).click();
   await continueToLinks(sender);
   const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Erik")];
@@ -772,4 +777,6 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
   }
+  // Progress counts the files alone.
+  expect(await totals()).toEqual([a.bytes.length + b.bytes.length]);
 });
