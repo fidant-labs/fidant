@@ -36,7 +36,7 @@ import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, TEXT_TYPE, textFile } from "@fidant/tr
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { FileDrop } from "../components/FileDrop.tsx";
-import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
+import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { BarShell } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
@@ -74,6 +74,7 @@ import {
   RecipientForm,
 } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
+import { SendBarRow } from "./SendBar.tsx";
 import { AddedFiles, HandedQuestion, NameField, SecretField } from "./what-to-send.tsx";
 
 type Hash =
@@ -1306,69 +1307,13 @@ export function SendPage({
         }
         visible={shown}
       >
-        {/* All three texts share one grid cell, the hidden ones keeping their space, so the bar is
-            as tall at a step as while sending and when done, whichever text wraps to more lines
-            (see SwapLabel). While every link has delivered, the other two leave the cell, so the
-            narrower text beside Send a new file or secret sets its height alone and fits in three
-            rows at 320 px; a link added then brings them back with the button gone. The text gives
-            way on a narrow phone, hyphenating a long word, or breaking it where the browser can't,
-            so the buttons beside it stay on the screen. */}
-        <p
-          class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
-          aria-hidden="true"
-        >
-          <span
-            class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "invisible" : ""}`}
-          >
-            <span class="flex size-4 flex-none items-center justify-center">
-              <span class="size-2 rounded-full bg-muted-foreground" />
-            </span>
-            <span>{stepText}</span>
-          </span>
-          <span
-            class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "" : "invisible"}`}
-          >
-            {/* In a box as wide as the check that replaces it, so the text starts at the same place. */}
-            <span class="flex size-4 flex-none items-center justify-center">
-              <span class="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
-            </span>
-            <span>
-              <span class="block">{sendingText}</span>
-              <span class="block font-normal text-muted-foreground">{t.send.keepOpen}</span>
-            </span>
-          </span>
-          <span
-            class={`col-start-1 row-start-1 flex items-center gap-2 sm:gap-3 ${allDone ? "" : "invisible"}`}
-          >
-            <Icon name="check" class="size-4 flex-none" />
-            <span>
-              {/* Short, like "0 of 1 delivered" before it, so it fits beside Notify me on a phone;
-                  the status line says it in full. */}
-              <span class="block">{t.send.doneTitle}</span>
-              <span class="block font-normal">{t.send.closeTab}</span>
-            </span>
-          </span>
-        </p>
-        {/* Once there is a link, Notify me while sending, the browser's answer and Send a new
-            file or secret once done share one grid cell. That button is only there once done, so
-            while sending the cell is as narrow as the bell and the bar's text keeps to two rows. */}
-        {(hasRecipients || notifyMe.canAsk || notifyMe.answer) && (
-          <NotifyMe notifyMe={notifyMe} waiting={unfinished} done={allDone}>
-            {hasRecipients && allDone && (
-              // Only once every link has delivered, so it never cuts a transfer off.
-              <Button
-                type="button"
-                size="sm"
-                // On a phone it wraps to two short rows rather than squeezing the bar's text,
-                // narrow enough that the done text beside it keeps to three rows at 320 px.
-                className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
-                onClick={onNewSend}
-              >
-                {t.send.newSend}
-              </Button>
-            )}
-          </NotifyMe>
-        )}
+        <SendBarRow
+          status={status}
+          stepText={stepText}
+          sendingText={sendingText}
+          notifyMe={notifyMe}
+          onNewSend={onNewSend}
+        />
       </BarShell>
     </Page>
   );
