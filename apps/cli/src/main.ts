@@ -21,7 +21,8 @@
 //   that wasn't understood, in case it is part of one.
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
 //   and saves it in the folder (request-command.ts, 0106). On a terminal it asks first, unless -y
-//   is given (0132). With --group it collects files from many senders on the one link (0128).
+//   is given (0132). With --group it collects files from many senders on the one link (0128), and
+//   each --file adds a labelled file to what the link asks for (0134).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { access, constants, open, realpath, stat } from "node:fs/promises";
@@ -29,6 +30,7 @@ import { basename, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
 import { MAX_ITEMS } from "@fidant/transfer/bundle";
+import { type Field, isLabel, MAX_FIELDS, MAX_LABEL_LENGTH } from "@fidant/transfer/form";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import cli from "../package.json" with { type: "json" };
@@ -67,6 +69,7 @@ const OPTIONS = {
   "print-links": { type: "boolean" },
   "no-open": { type: "boolean" },
   group: { type: "boolean" },
+  file: { type: "string", multiple: true },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
 } as const;
@@ -208,12 +211,16 @@ asks before it saves. Prints the saved file's path once its checksum
 matched.
 
 Options:
+  --file <label>       Ask for a file under this label, which the sender sees:
+                       a label, not a path. Repeat for up to ${MAX_FIELDS} files, saved
+                       only together: --file "Signed contract" --file "ID"
+                       Each saved file then prints as label<TAB>path
   --check              Show a safety number that the sender sees too, and
                        go on only once you confirm they match. Needs a
                        terminal. Not with --group
   --group              Collect files from many senders on the one link, up to
-                       32 MiB each, until --wait runs out or you stop it.
-                       Never asks before it saves
+                       32 MiB each time, until --wait runs out or you stop
+                       it. Never asks before it saves
   -y, --no-interactive Save the file without asking
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
@@ -304,6 +311,19 @@ async function requestCommand(): Promise<never> {
   if (positionals.length > 1) {
     usageError(`name one folder.\n\n${shortUsage("request")}`);
   }
+  // Trimmed as the page trims them. No message shows a label (0134 point 2).
+  const fields = values.file?.map((label): Field => ({ kind: "file", label: label.trim() }));
+  if (fields && fields.length > MAX_FIELDS) {
+    usageError(
+      `a request takes at most ${MAX_FIELDS} fields: give --file at most ${MAX_FIELDS} times.`,
+    );
+  }
+  const bad = fields?.findIndex((field) => !isLabel(field.label)) ?? -1;
+  if (bad !== -1) {
+    usageError(
+      `--file ${bad + 1} isn't a label the form can show: use 1 to ${MAX_LABEL_LENGTH} ordinary characters.`,
+    );
+  }
   const origin = checkedOrigin();
   checkSignaling();
   const waitMs = waitMilliseconds(values.wait ?? WAIT_MINUTES);
@@ -354,6 +374,7 @@ async function requestCommand(): Promise<never> {
       origin,
       signalingUrl: found.url,
       folder,
+      ...(fields && { fields }),
       waitMs,
       ...(terminal && { prompt: { keys: process.stdin, check, file } }),
       group: values.group ?? false,
@@ -418,6 +439,9 @@ if (command === "request") {
 // Before anything else is checked, so that it is the answer whatever else is missing.
 if (values.group) {
   usageError("--group is an option of fidant request.");
+}
+if (values.file) {
+  usageError("--file is an option of fidant request.");
 }
 const sending = !browser;
 const secret = values.secret ?? false;
