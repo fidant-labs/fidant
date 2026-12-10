@@ -1403,10 +1403,13 @@ test("a slow sink holds the sender to the credit window", { timeout: 60_000 }, a
   const sink = new RecordingSink();
   const write = sink.write.bind(sink);
   sink.write = async (chunk) => {
-    // The first write waits until the sender, however slow, has filled the window.
+    // Each write waits until the sender, however slow, has used all its credit. The recipient
+    // grants a full window past what it wrote, again after every half window.
+    const toppedUp = count.written - (count.written % (CREDIT_WINDOW_CHUNKS / 2));
+    const granted = Math.min(toppedUp + CREDIT_WINDOW_CHUNKS, 4 * CREDIT_WINDOW_CHUNKS);
     do {
       await new Promise((resolve) => setTimeout(resolve, 1));
-    } while (count.peak < CREDIT_WINDOW_CHUNKS && !t.signal.aborted);
+    } while (count.sent < granted && !t.signal.aborted);
     await write(chunk);
     count.written++;
   };
