@@ -62,6 +62,7 @@ for (const recipients of [1, 3]) {
           const { port } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
           loopback(`http://127.0.0.1:${port}`);
           await sender.goto(cli.address);
+          await sender.getByRole("button", { name: "Take the file" }).click();
           await expect(
             sender.getByRole("status").filter({ hasText: "File chosen:" }),
           ).toContainText(file.name);

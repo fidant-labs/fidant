@@ -125,6 +125,8 @@ export type SendPreview = {
   linkKind?: LinkKind;
   from?: string;
   fileError?: ErrorOf<"fileError">;
+  /** The file from the CLI that the page asks about. */
+  handed?: HandedFile;
   nameError?: ErrorOf<"nameError">;
   fromError?: ErrorOf<"fromError">;
   emailError?: boolean;
@@ -204,9 +206,10 @@ export function SendPage({
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
   const [emailError, setEmailError] = useState(false);
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
-  // The page waits for the file from the CLI, which may wait for the browser's
-  // question about reaching this device (FID-671).
-  const [fromCli, setFromCli] = useState(false);
+  // "waiting" while the page waits for the file from the CLI, which may wait for the browser's
+  // question about reaching this device (FID-671). Then that file, while the page asks whether to
+  // take it (decision 0099).
+  const [fromCli, setFromCli] = useState<"waiting" | HandedFile | undefined>();
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
@@ -431,6 +434,7 @@ export function SendPage({
     setLinkKind(preview.linkKind ?? (preview.useEmail ? "check" : startKind));
     setFrom(preview.from ?? "");
     setFileError(preview.fileError ?? "");
+    setFromCli(preview.handed);
     setNameError(preview.nameError ?? "");
     setFromError(preview.fromError ?? "");
     setEmailError(preview.emailError ?? false);
@@ -570,6 +574,17 @@ export function SendPage({
     setFileError("");
   };
 
+  // Whatever had focus may go or be disabled with the next render, which would drop focus to the
+  // body: it goes to Add file then.
+  const keepFocus = () => {
+    const focused = document.activeElement;
+    requestAnimationFrame(() => {
+      if (focused && (!focused.isConnected || focused.matches(":disabled"))) {
+        document.getElementById("file")?.focus();
+      }
+    });
+  };
+
   /**
    * One of the send page's files can't be read any more. With links, the controller's `fileLost`
    * fails every one that hasn't got it, so the next host leaves them out, and the page lets go of
@@ -587,16 +602,10 @@ export function SendPage({
       controllerRef.current?.fileLost();
       clearItems();
     } else {
-      // Whatever had focus may go or be disabled with the step, which would drop focus to the body.
-      const focused = document.activeElement;
+      keepFocus();
       setItems(filesRef.current.filter((f) => f !== lost));
       setContinued(false);
       setCue(null);
-      requestAnimationFrame(() => {
-        if (focused && (!focused.isConnected || focused.matches(":disabled"))) {
-          document.getElementById("file")?.focus();
-        }
-      });
     }
     if (handed) {
       setFileError(linked ? "localLostLinks" : "localLost");
@@ -635,13 +644,28 @@ export function SendPage({
     });
   };
 
-  // The pending handoff. A file the person picks, a link they add or a new send wins, and the
-  // CLI is told so it stops (decision 0052). Cleared once the handoff ends either way.
+  // The pending handoff, until the person takes its file (decision 0099). A file they pick, a
+  // secret or link they add or a new send wins, and the CLI is told so it stops (decision 0052).
+  // Cleared once the handoff ends either way.
   const handoffRef = useRef<LocalHandoffHandle | undefined>(undefined);
   const dropHandoff = () => {
-    setFromCli(false);
+    setFromCli(undefined);
     handoffRef.current?.drop();
     handoffRef.current = undefined;
+  };
+
+  // Take the file: it becomes the page's file, and only now does the page read from it.
+  const takeHanded = (handed: HandedFile) => {
+    // Lost or dropped since this render, or a dev preview.
+    if (!handoffRef.current) {
+      return;
+    }
+    handoffRef.current = undefined;
+    setFromCli(undefined);
+    // Never refused: the page checked the file before it asked, and adding anything since ends the
+    // question.
+    choose([handed]);
+    heldRef.current = handed;
   };
 
   const onFileChange = (event: Event) => {
@@ -666,36 +690,50 @@ export function SendPage({
     handoffRef.current = handed;
     let closed = false;
     const settled = () => {
-      setFromCli(false);
+      setFromCli(undefined);
       if (handoffRef.current === handed) {
         handoffRef.current = undefined;
       }
     };
     setFileError("");
-    setFromCli(true);
+    setFromCli("waiting");
     handed.file.then(
       (taken) => {
-        settled();
-        if (
-          takesHandoff({
-            aborted: handed.dropped || closed,
-            hasRecipients: senderRef.current.recipients.length > 0,
-            hasFile: !!fileRef.current,
-          })
-        ) {
-          if (choose([taken])) {
-            heldRef.current = taken;
-            // The CLI stopped while the page held the file: reads fail from here on.
-            taken.onLost(() => loseFile(taken));
-          } else {
-            // The page's file check refused it, so it never became the page's file: tell the
-            // CLI, which then stops (decision 0085's point 9).
-            handed.drop();
+        const takes = takesHandoff({
+          aborted: handed.dropped || closed,
+          hasRecipients: senderRef.current.recipients.length > 0,
+          hasFile: !!fileRef.current,
+        });
+        // Checked before the page asks, so it never shows a name it refuses.
+        const problem = takes ? fileProblem(taken) : "";
+        if (!takes || problem) {
+          settled();
+          if (problem) {
+            setFileError(problem);
           }
-        } else {
           // Not taken: tell the CLI, which then stops (decision 0085's point 9).
           handed.drop();
+          return;
         }
+        // Asks first, because any program on this computer can hand over a file (decision 0099).
+        // handoffRef stays set, so whatever else the person does drops the handoff.
+        setFromCli(taken);
+        // The CLI stopped while the page asked, or while it held the file: reads fail from here on.
+        taken.onLost(() => {
+          if (handoffRef.current === handed) {
+            keepFocus();
+            settled();
+            setFileError("localLost");
+          } else {
+            loseFile(taken);
+          }
+        });
+        // To the question, not a button, and never away from a field the person types in.
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) {
+            document.getElementById("handed-title")?.focus();
+          }
+        });
       },
       (error: unknown) => {
         settled();
@@ -1052,6 +1090,54 @@ export function SendPage({
     }
   }, [toLinksOff]);
 
+  // The file the page asks about, if any.
+  const asked = fromCli === "waiting" ? undefined : fromCli;
+  // Above the pickers, where a taken file is then listed. The status region is rendered empty before
+  // the question, so it is announced when it appears, and holds no control. Whoever handed the file
+  // over chose its name: it comes after the warning, in a block of its own that clips what it
+  // paints outside its lines.
+  const handedQuestion = (
+    <section
+      aria-labelledby={asked && "handed-title"}
+      class={asked && "my-8 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"}
+    >
+      <div role="status">
+        {asked && (
+          <>
+            <h2 id="handed-title" tabIndex={-1} class="m-0 text-[1.25rem] font-bold outline-none">
+              {t.send.handed.title}
+            </h2>
+            <p class="mt-2 mb-0">{t.send.handed.body}</p>
+            <div class="mt-4 flex items-center gap-3">
+              <Icon name="file" class="size-8 flex-none text-muted-foreground" />
+              <div class="min-w-0 flex-1">
+                <div class="overflow-hidden font-semibold wrap-anywhere">{asked.name}</div>
+                <div class="text-muted-foreground">{formatBytes(asked.size, lang)}</div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+      {asked && (
+        <div class="mt-4 flex flex-wrap gap-3">
+          <Button type="button" onClick={() => takeHanded(asked)}>
+            {t.send.handed.take}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              dropHandoff();
+              document.getElementById("file")?.focus();
+            }}
+          >
+            {t.send.handed.other}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+
   // The added files are listed above it, so it never shows one. It stays, off, while the list locks
   // the items or they are full, so nothing moves.
   const off = hasRecipients || itemsFull;
@@ -1083,7 +1169,7 @@ export function SendPage({
       {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
           the browser's question about this device (FID-671). */}
       <p class="m-0" role="status">
-        {fromCli && !file && !fileError && (
+        {fromCli === "waiting" && !file && !fileError && (
           <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
         )}
       </p>
@@ -1209,6 +1295,7 @@ export function SendPage({
             )}
           </div>
         )}
+        {handedQuestion}
         {/* Below the added items, side by side, or stacked on a narrow screen. Off while the list
             locks the items, and still there, so step 1 keeps its height and nothing below it moves.
             Add file is off too once the items are full, and Add secret once they are and hold none. */}
