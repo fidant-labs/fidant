@@ -121,7 +121,7 @@ test("the /how/cli text names the CLI's requests and options", () => {
 // cli-en.ts and cli-sv.ts (/how/cli) and `cli` (its short page, /apps/cli).
 test("the web text describes the web app, not the CLI", () => {
   const banned =
-    /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/cli\.json|\/signals\.json/i;
+    /--signaling|--from|--print-links|--secret|--pick|shell's history|skalets historik|\/cli\.json|\/signals\.json/i;
   for (const [site, transfer, info, { technical }, traces, glossary] of [
     [en, enTransfer, enInfo, enHow, enTraces, { enGlossary, enProtect }],
     [sv, svTransfer, svInfo, svHow, svTraces, { svGlossary, svProtect }],
