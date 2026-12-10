@@ -2,8 +2,6 @@
 
 Secure file transfer. Files are encrypted in the sender's browser, or in the CLI on the sender's computer when it sends the file itself, and no infrastructure (our servers, hosts, relays, email) can read file content, as long as fidant.se serves the published code (see `docs/how-fidant-works.md`, "The served code"), except as Invariants says. Email is off. Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
 
-Planning lives in Linear: workspace `fidant`, team `FID`, issue keys like `FID-21`.
-
 ## Commands
 
 - `pnpm install`: installs dependencies and the git hooks.
@@ -66,7 +64,7 @@ Planning lives in Linear: workspace `fidant`, team `FID`, issue keys like `FID-2
 - Branches: `fid-<number>-<short-slug>` after the Linear issue. One pull request per issue. `main` is protected: changes land only through pull requests with green CI.
 - Pull request titles start with the Linear issue key (`FID-21: ...`) so Linear links them.
 - Keep the Linear issue's status current while working: assign it and set "In Progress" when work starts, link the pull request when it opens, and set "Done" when it merges.
-- No change adds a hand step to starting a new or replaced relay box, on any provider; `docs/decisions/0139-relay-proves-its-name.md` lists those left.
+- No change adds a hand step to starting a relay box, on any provider (0139).
 
 ## Agent workflow
 
