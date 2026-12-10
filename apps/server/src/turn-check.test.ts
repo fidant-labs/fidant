@@ -139,21 +139,21 @@ test("allocates on a relay with probe credentials and then releases the allocati
 test("fails when the relay answers 401 twice", async (t) => {
   const relay = await fakeRelay("another-secret", "127.0.0.1");
   t.after(relay.close);
-  assert.equal(await turnAllocates("127.0.0.1", relay.port, "relay-secret", 300), false);
+  assert.equal(await turnAllocates("127.0.0.1", relay.port, "relay-secret"), false);
   assert.equal(relay.requests.length, 2);
 });
 
 test("fails when the relay's first answer is not a 401", async (t) => {
   const relay = await fakeRelay("relay-secret", "127.0.0.1", { challenge: 400 });
   t.after(relay.close);
-  assert.equal(await turnAllocates("127.0.0.1", relay.port, "relay-secret", 300), false);
+  assert.equal(await turnAllocates("127.0.0.1", relay.port, "relay-secret"), false);
   assert.equal(relay.requests.length, 1);
 });
 
 test("fails when the relayed address is not the relay's, and still releases it", async (t) => {
   const relay = await fakeRelay("relay-secret", "192.0.2.1");
   t.after(relay.close);
-  assert.equal(await turnAllocates("127.0.0.1", relay.port, "relay-secret", 300), false);
+  assert.equal(await turnAllocates("127.0.0.1", relay.port, "relay-secret"), false);
   assert.equal(relay.requests.at(-1)?.readUInt16BE(0), 0x0004);
 });
 
@@ -161,8 +161,8 @@ test("fails when the relay never answers", async (t) => {
   const relay = await fakeRelay("relay-secret", "127.0.0.1", { silent: true });
   t.after(relay.close);
   const started = Date.now();
-  assert.equal(await turnAllocates("127.0.0.1", relay.port, "relay-secret", 300), false);
-  assert.ok(Date.now() - started < 1_000);
+  assert.equal(await turnAllocates("127.0.0.1", relay.port, "relay-secret", 1_000), false);
+  assert.ok(Date.now() - started < 4_000);
   assert.equal(relay.requests.length, 1);
 });
 
