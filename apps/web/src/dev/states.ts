@@ -334,6 +334,9 @@ export const STATES: readonly DevState[] = [
     hash: { status: "ready", hex: SHA256 },
     from: "Peter",
   })),
+  send(1, "File from the CLI to confirm", () => ({
+    handed: Object.assign(FILE, { close() {}, onLost() {} }),
+  })),
   send(1, "File could not be read", () => ({ fileError: "pickedLost" })),
   send(1, "File name not allowed", () => ({ fileError: "unsafe" })),
   send(1, "File name too long", () => ({ fileError: "tooLong" })),
