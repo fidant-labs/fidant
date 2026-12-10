@@ -268,8 +268,15 @@ test.describe("submitting to a request with the CLI", () => {
   // newest release that answers a one-field form plain (decision 0114).
   needsCliAfter("0.11.0");
 
-  /** How to end each CLI a test started and read its output, and the names it passed, for the scan. */
-  const started: { end: () => Promise<{ stdout: string; stderr: string }>; names: string[] }[] = [];
+  /**
+   * How to end each CLI a test started and read its output, and the names it passed, for the scan.
+   * `secret` is one that the CLI shows on the requester's terminal (decision 0143).
+   */
+  const started: {
+    end: () => Promise<{ stdout: string; stderr: string }>;
+    names: string[];
+    secret?: string;
+  }[] = [];
   const track = (cli: Cli, names: string[]) =>
     started.push({
       end: () => {
@@ -283,11 +290,12 @@ test.describe("submitting to a request with the CLI", () => {
     dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
   });
   test.afterEach(async ({ leaks }) => {
-    for (const { end, names } of started.splice(0)) {
+    for (const { end, names, secret } of started.splice(0)) {
       // In memory only, never written to observations/. The CLI prints no link; the typed
       // name is the sender's own, allowed in its stdout and stderr (decision 0079). The label
-      // is not: piped stderr never shows it (decision 0107).
-      leaks.capture(cliOutputCaptures("cli", await end(), undefined, names));
+      // is not: piped stderr never shows it (decision 0107). A shown secret is masked as a link
+      // is: its first exact copy on stdout only, so a second one, or one on stderr, is a leak.
+      leaks.capture(cliOutputCaptures("cli", await end(), secret, names));
     }
     await rm(dir, { recursive: true, force: true });
   });
@@ -971,6 +979,8 @@ test.describe("submitting to a request with the CLI", () => {
       return sender;
     }
 
+    type Saved = Pick<CanaryFile, "name" | "bytes">;
+
     /**
      * Checks a run that saved `file` in `folder`, or with `--file` each `[label, file]` in the
      * form's order (decision 0134), and returns the fingerprint it printed.
@@ -978,7 +988,7 @@ test.describe("submitting to a request with the CLI", () => {
     async function expectSaved(
       ended: { code: number | null; stdout: string; stderr: string },
       folder: string,
-      file: CanaryFile | [label: string, file: CanaryFile][],
+      file: Saved | [label: string, file: Saved][],
     ): Promise<string> {
       expect(ended.code, ended.stderr).toBe(0);
       const [link, ...saved] = ended.stdout.split("\n");
@@ -1406,6 +1416,91 @@ test.describe("submitting to a request with the CLI", () => {
           expect(sha256Hex(await readFile(join(folder, file.name)))).toBe(sha256Hex(file.bytes));
         });
       }
+    });
+
+    test.describe("with --secret", () => {
+      // fidant request takes --secret after 0.23.0 (decision 0143).
+      needsCliAfter("0.23.0");
+
+      /** A watched secret of two lines that aren't all ASCII. */
+      const makeSecret = (leaks: Leaks, canary: SeededRandom) => {
+        const secret = `${base32Token(canary.fork("secret"), 40)} åäö\n\tandra raden: ✓`;
+        leaks.watchContent("secret", secret);
+        return secret;
+      };
+      /** A size as the CLI writes it for a file, or its progress: both tell a secret's length. */
+      const SIZE = /\d k?B\b|\d%/;
+
+      test("fidant request --secret saves a secret submitted on the request link's page", async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const secret = makeSecret(leaks, canary);
+        const from = makeName(leaks, canary, "Anna");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const { cli, folder } = await request(proxy, [from], "--secret");
+        const sender = await openSubmit(demo, await cli.link, "sender");
+        await sender.getByLabel("Secret", { exact: true }).fill(secret);
+        await sender.getByLabel("Your name").fill(from);
+        await sender.getByRole("button", { name: "Submit", exact: true }).click();
+        await expect(submitted(sender)).toBeVisible();
+
+        const ended = await cli.exited;
+        await expectSaved(ended, folder, { name: "secret.txt", bytes: Buffer.from(secret) });
+        expect((await stat(join(folder, "secret.txt"))).mode & 0o777).toBe(0o600);
+        // The leak scan finds the secret itself in either stream: nothing exempts it here.
+        expect(ended.stderr).toContain(`From ${from} (not verified)`);
+        expect(ended.stdout + ended.stderr).not.toMatch(SIZE);
+      });
+
+      test("fidant request --secret shows the secret in a terminal, and saves nothing", async ({
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const secret = makeSecret(leaks, canary);
+        const from = makeName(leaks, canary, "Build");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const folder = await mkdtemp(join(dir, "in-"));
+        // No folder is named, so a save would go to the working folder. stderr stays in a file.
+        const terminal = startMenu(proxy.origin, proxy.cert, "--secret", {
+          args: ["request", "-y"],
+          wrap: `cd ${shellQuote(folder)} && exec "$@" 2>"$0"`,
+        });
+        /** What the CLI wrote to the terminal, with the returns the terminal adds taken out. */
+        const shown = () => terminal.screen().replaceAll("\r\n", "\n");
+        started.push({
+          end: async () => {
+            const { stderr } = await terminal.kill();
+            return { stdout: shown(), stderr };
+          },
+          names: [from],
+          secret,
+        });
+        const [link] = await terminal.waitFor(/^https:\S+#\S+(?=\r?\n)/m);
+        const proxyB = await recordingProxy("cli-b", {
+          sends: ["host", "relay", "refuse", "path"],
+        });
+        const job = startCli(proxyB.origin, proxyB.cert, "--secret", {
+          yes: false,
+          args: ["submit", requestAt(proxyB, link), "--from", from],
+          stdin: secret,
+        });
+        track(job, [from]);
+        const sent = await job.exited;
+        expect(sent.code, sent.stderr).toBe(0);
+
+        const { code, stderr } = await terminal.exited;
+        expect(code, stderr).toBe(0);
+        expect(shown(), "the terminal holds the link and the secret only").toBe(
+          `${link}\n${secret}\n`,
+        );
+        expect(stderr).toContain("Checksum matched.");
+        expect(stderr).not.toMatch(SIZE);
+        expect(await readdir(folder), "no file is made").toEqual([]);
+      });
     });
 
     test.describe("with --check", () => {
