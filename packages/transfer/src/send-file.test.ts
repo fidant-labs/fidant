@@ -224,7 +224,9 @@ function fakeChannel(
   };
   /** Sends the recipient's CHECK verdict once INIT has arrived. */
   const check = (matches: boolean) => frame(RecipientKind.CHECK, encodeCheck(matches));
-  return { channel, received, check, frame, done: () => incoming };
+  /** Resolves once every frame sent so far is decrypted and handled; `kinds` alone doesn't wait for that. */
+  const done = () => incoming;
+  return { channel, received, check, frame, done };
 }
 
 function sha256(bytes: Uint8Array): Uint8Array {
@@ -562,6 +564,7 @@ test("waits for both checks before META", async () => {
   own.resolve(true);
   await until(() => fake.received.kinds.length >= 2);
   assert.deepEqual(fake.received.kinds, [SenderKind.INIT, SenderKind.CHECK]);
+  await fake.done();
   assert.deepEqual(fake.received.checks, [true]);
   assert.equal(checked, 0);
 
