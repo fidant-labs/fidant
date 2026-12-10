@@ -458,7 +458,7 @@ export function App({
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
-      <Header current={route} live={sendOpen} />
+      <Header current={route} live={{ send: sendOpen, request: requestOpen }} />
       {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
           page's flow above the footer. The pages run under it only as far as their column must to clear
           it (styles.css), so on a wide enough screen the column stays where it was. */}

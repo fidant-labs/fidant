@@ -1680,6 +1680,12 @@ test("Remove drops a waiting request link, and the other one still receives", as
   await expect(shown("Person 1")).toHaveText(/\/s\//);
   await expect(shown("Person 2")).toHaveText(/\/s\//);
   const link = (await shown("Person 2").textContent()) ?? "";
+  // As beside Send during a send, the header's Request shows a live dot while a link waits.
+  const liveDot = page
+    .locator("header nav")
+    .getByRole("link", { name: "Request", exact: true })
+    .locator(".animate-ping");
+  await expect(liveDot).toHaveCount(1);
 
   // As on the send page: no confirm, and focus moves to the neighbour's Remove.
   await page.getByRole("button", { name: "Remove Person 1" }).click();
@@ -1692,6 +1698,7 @@ test("Remove drops a waiting request link, and the other one still receives", as
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
+  await expect(liveDot).toHaveCount(0);
 
   // A done card has Remove too; with no card left, focus goes back to step 2's name.
   await page.getByRole("button", { name: "Remove Person 2" }).click();
