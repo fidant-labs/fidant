@@ -503,7 +503,7 @@ export const sv: { technical: Technical } = {
         stays: {
           heading: "Din fil stannar på din dator",
           body: [
-            "Ett paket lämnar du in på posten. Här lämnar du inte in något: filen du väljer laddas inte upp någonstans.",
+            "Ett paket lämnar du in på postkontoret. Här lämnar du inte in något: filen du väljer laddas inte upp någonstans.",
             "Webbläsaren låser in den i en låda innan den lämnar din dator.",
           ],
         },
@@ -517,7 +517,7 @@ export const sv: { technical: Technical } = {
         link: {
           heading: "Du får en länk med nyckeln i",
           body: [
-            "Med länken ger du någon nyckeln till lådan. Varje person får en egen länk, och varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
+            "Filen skickas i en låst låda, och med länken ger du någon nyckeln. Varje person får en egen länk, och varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
             "Nyckeln som låser upp filen är delen efter tecknet #. Webbläsare skickar aldrig den delen till oss. Därför ser vi aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
             "Alla som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
           ],
@@ -525,7 +525,7 @@ export const sv: { technical: Technical } = {
         open: {
           heading: "De öppnar länken medan din sida är öppen",
           body: [
-            "Det är som att lämna över lådan personligen. Det finns inget postkontor som förvarar den åt dig, så din sida måste vara öppen tills de har fått filen.",
+            "Att skicka en fil är som att lämna över en låst låda personligen. Det finns inget postkontor som förvarar den: filen sparas inte på vägen, så din sida måste vara öppen tills de har fått den.",
             "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en telefonist som kopplar ett samtal. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
             "De ser filens storlek och väljer om de vill ta emot den. Först då ser de vad den heter.",
           ],
@@ -533,16 +533,16 @@ export const sv: { technical: Technical } = {
         direct: {
           heading: "Filen går direkt till dem, låst",
           body: [
-            "När nätverken tillåter det lämnar du lådan direkt till dem: filen går från din dator till deras, låst hela vägen.",
+            "När nätverken tillåter det går filen direkt från din dator till deras, som en låst låda du lämnar över personligen. Den är låst hela vägen.",
             "Deras webbläsare låser upp den och kontrollerar att det är exakt den fil du skickade.",
-            "Precis som båda adresserna står på ett paket kan varje enhet se den andras internetadress.",
+            "Precis som i ett videosamtal kan varje enhet se den andras internetadress.",
           ],
         },
         relay: {
           heading: "Ibland går den via vårt relä",
           body: [
-            "Det går inte alltid att lämna över lådan själv. Vissa nätverk kan inte ansluta direkt till varandra, vilket är vanligt på mobildata och på kontorsnätverk.",
-            "Då kan avsändaren tillåta vårt relä, som fungerar som ett bud utan nyckel. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
+            "Det går inte alltid att lämna över filen själv. Vissa nätverk kan inte ansluta direkt till varandra, vilket är vanligt på mobildata och på kontorsnätverk.",
+            "Då kan avsändaren tillåta vårt relä, som fungerar som ett bud som bär en låst låda utan att ha nyckeln. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
             "Reläet kan inte öppna lådan och behåller den inte.",
             "Precis som ett bud ser det båda adresserna, här varje enhets internetadress, och ungefär hur stor filen är.",
           ],
@@ -605,7 +605,7 @@ export const sv: { technical: Technical } = {
             heading: "Bara länken öppnar den",
             body: [
               "Din webbläsare låser lådan innan den lämnar din dator. Nyckeln finns i länken du delar.",
-              "Låset är kryptering. Nyckeln står efter tecknet # i länken, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
+              "Låset är kryptering: din webbläsare krypterar filen, och den är krypterad hela vägen. Nyckeln står efter tecknet # i länken, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
             ],
           },
           {
@@ -770,7 +770,7 @@ export const sv: { technical: Technical } = {
             heading: "Dela länken och låt fliken vara öppen",
             body: [
               "Skicka varje länk själv, till exempel via mejl eller chatt, och bara till den den är till: alla som har länken kan öppna den.",
-              "När de öppnar den går filen direkt från din webbläsare till deras. Det finns inget postkontor som förvarar den på vägen, så låt fliken vara öppen tills den har kommit fram.",
+              "När de öppnar den går filen direkt från din webbläsare till deras. Det finns inget postkontor emellan: filen sparas inte på vägen, så låt fliken vara öppen tills den har kommit fram.",
             ],
           },
           {

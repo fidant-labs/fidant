@@ -519,7 +519,7 @@ export const en = {
         link: {
           heading: "You get a link with the key inside",
           body: [
-            "The link is how you give someone the key to the box. Each person gets their own link, and each link works once. You send it yourself, for example by email or chat.",
+            "The file travels in a locked box, and the link is how you give someone the key. Each person gets their own link, and each link works once. You send it yourself, for example by email or chat.",
             "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
             "Anyone with the link can open the file. Send each link only to the person it is for.",
           ],
@@ -527,7 +527,7 @@ export const en = {
         open: {
           heading: "They open the link while your page is open",
           body: [
-            "It is like handing the box over in person. There is no post office to hold it for you, so your page must stay open until they have the file.",
+            "Sending a file is like handing over a locked box in person. There is no post office to hold it: the file isn't stored along the way, so your page must stay open until they have it.",
             "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
             "They see the file's size and choose whether to receive it. Only then do they see its name.",
           ],
@@ -535,16 +535,16 @@ export const en = {
         direct: {
           heading: "The file goes straight to them, locked",
           body: [
-            "When the networks allow it, you hand the box straight to them: the file goes from your computer to theirs, locked the whole way.",
+            "When the networks allow it, the file goes straight from your computer to theirs, like a locked box you hand over in person. It stays locked the whole way.",
             "Their browser unlocks it and checks that it is exactly the file you sent.",
-            "Just as a parcel carries both addresses, each device can see the other's internet address.",
+            "Like on a video call, each device can see the other's internet address.",
           ],
         },
         relay: {
           heading: "Sometimes it goes through our relay",
           body: [
-            "You can't always hand the box over yourself. Some networks can't connect directly to each other, which is common on mobile data and office networks.",
-            "Then the sender can allow our relay, which works like a courier without the key. If the relay is available, the file goes through it instead, still locked.",
+            "You can't always hand the file over yourself. Some networks can't connect directly to each other, which is common on mobile data and office networks.",
+            "Then the sender can allow our relay, which works like a courier carrying a locked box without having the key. If the relay is available, the file goes through it instead, still locked.",
             "The relay can't open the box and doesn't keep it.",
             "Like a courier, it sees both addresses, here the internet address of each device, and roughly how big the file is.",
           ],
@@ -610,7 +610,7 @@ export const en = {
             heading: "Only the link opens it",
             body: [
               "Your browser locks the box before it leaves your computer. The key is in the link you share.",
-              "The lock is encryption. The key comes after the # sign in the link, and browsers never send that part to any server when they open the link.",
+              "The lock is encryption: your browser encrypts the file, and it stays encrypted the whole way. The key comes after the # sign in the link, and browsers never send that part to any server when they open the link.",
             ],
           },
           {
@@ -779,7 +779,7 @@ export const en = {
             heading: "Share the link, and keep the tab open",
             body: [
               "Send each link yourself, for example by email or chat, and only to the person it is for: anyone with the link can open it.",
-              "When they open it, the file goes straight from your browser to theirs. There is no post office to hold it on the way, so keep your tab open until it has arrived.",
+              "When they open it, the file goes straight from your browser to theirs. There is no post office in between: the file isn't stored along the way, so keep your tab open until it has arrived.",
             ],
           },
           {
