@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { type TestContext, test } from "node:test";
 import { EXIT } from "./exit-codes.ts";
-import type { ReceiverEnd, ReceiverEvent, ReceiverOptions } from "./receiver.ts";
+import {
+  REQUEST_FORM,
+  type ReceiverEnd,
+  type ReceiverEvent,
+  type ReceiverOptions,
+  SECRET_FORM,
+} from "./receiver.ts";
 import { OLD_SERVER, runRequest, TAKEN } from "./request-command.ts";
 
 /** A right-to-left override, which printable() replaces. */
@@ -10,6 +16,12 @@ const BIDI = String.fromCharCode(0x202e);
 type RequestOptions = Parameters<typeof runRequest>[0];
 const URL_LINE = "https://fidant.test/s/abc#key";
 const FINGERPRINT = "F".repeat(22);
+
+/** What a run asks for and where it goes: a file or a secret it saves, or a secret it shows. */
+type Answer = Pick<RequestOptions, "secret" | "folder">;
+const FILE: Answer = { folder: "/tmp/in" };
+const SAVE_SECRET: Answer = { secret: true, folder: "/tmp/in" };
+const SHOW_SECRET: Answer = { secret: true, folder: undefined };
 
 /** A terminal to read keys from; `raw` says whether it is in raw mode. */
 function fakeKeys(setRawMode?: (raw: boolean) => void) {
@@ -37,6 +49,7 @@ function harness(
   stopEnds = true,
   keys?: ReturnType<typeof fakeKeys>,
   questions = { check: true, file: false },
+  answer = FILE,
 ) {
   const out: string[] = [];
   let err = "";
@@ -49,7 +62,7 @@ function harness(
   const code = runRequest({
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
-    folder: "/tmp/in",
+    ...answer,
     waitMs,
     upgrade: "upgrade it",
     io: {
@@ -116,6 +129,7 @@ function harness(
     finish: (end: ReceiverEnd) => finish(end),
     confirms: () => options?.confirm !== undefined,
     asks: () => options?.ask !== undefined,
+    options: () => options,
     /** A connection asks about `number`. */
     ask: (t: TestContext, number: string) =>
       question(t, (signal) => options?.confirm?.(number, signal)),
@@ -345,10 +359,13 @@ test("--wait runs on after a match until the accept", async (t) => {
 });
 
 /** A run that asks about the file, and with `check` about the number first. */
-async function askingHarness(t: TestContext, { waitMs = 60_000, check = false } = {}) {
+async function askingHarness(
+  t: TestContext,
+  { waitMs = 60_000, check = false, answer = FILE } = {},
+) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const keys = fakeKeys();
-  const h = harness(waitMs, true, keys, { check, file: true });
+  const h = harness(waitMs, true, keys, { check, file: true }, answer);
   await h.ready();
   return { h, keys };
 }
@@ -635,7 +652,7 @@ for (const [end, exit, words] of [
 }
 
 /** runRequest with --group on the real collector, with receivers that the test drives. */
-async function groupHarness(waitMs = 60_000) {
+async function groupHarness(waitMs = 60_000, answer = FILE) {
   const out: string[] = [];
   let err = "";
   const events = new EventEmitter();
@@ -650,7 +667,7 @@ async function groupHarness(waitMs = 60_000) {
   const code = runRequest({
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
-    folder: "/tmp/in",
+    ...answer,
     waitMs,
     group: true,
     upgrade: "upgrade it",
@@ -847,4 +864,237 @@ test("--group exits 0 and says so once the link is full", async () => {
   assert.equal(await h.code, EXIT.delivered);
   assert.equal(h.out.length, 101);
   assert.match(h.err(), /\nSaved 100 files\.\nThe link is full: .*100 files.*512 MiB.*\n$/);
+});
+
+/** The receiver takes a secret of 7 bytes that its sender named. */
+const secretOffer = { type: "offer", name: "hunter.txt", size: 7, from: "Anna" } as const;
+/** The end of a run that got `secret` to show. */
+const shown = (secret: string | Uint8Array): ReceiverEnd => ({
+  type: "saved",
+  secret: typeof secret === "string" ? new TextEncoder().encode(secret) : secret,
+});
+/** Neither stream may tell the secret's size or the name its sender gave it. */
+const untold = (h: { out: string[]; err(): string }) =>
+  assert.doesNotMatch(h.out.join("\n") + h.err(), /hunter\.txt|Size|Received|%|\b7\b|kB/);
+const ASKS_SECRET = `${KEY_LINES}Offered: an answer from Anna (not verified)\n`;
+const CANT_SHOW =
+  "Some characters of the secret can't be shown. To save it exactly, run fidant request again with a folder.\n";
+
+test("--secret asks for one text, and a run without it for one file", async () => {
+  for (const [answer, fields] of [
+    [FILE, REQUEST_FORM],
+    [SAVE_SECRET, SECRET_FORM],
+    [SHOW_SECRET, SECRET_FORM],
+  ] as const) {
+    const h = harness(60_000, true, undefined, undefined, answer);
+    await h.ready();
+    assert.deepEqual(h.options()?.fields, fields);
+    assert.equal(h.options()?.folder, answer.folder);
+    h.finish({ type: "stopped" });
+    await h.code;
+  }
+});
+
+test("a secret goes to stdout alone, once its checksum matched, without its size or name", async () => {
+  for (const [secret, printed, line] of [
+    ["two\r\nlines\tof 100%s", "two\nlines\tof 100%s", ""],
+    ["", "", ""],
+    ["\x1b[2Jhunter2", "?[2Jhunter2", CANT_SHOW],
+    [new Uint8Array([0x61, 0xff]), "a\ufffd", CANT_SHOW],
+  ] as const) {
+    const h = harness(60_000, true, undefined, undefined, SHOW_SECRET);
+    await h.ready();
+    h.emit({ type: "waiting" });
+    h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+    h.emit(secretOffer);
+    assert.deepEqual(h.out, [URL_LINE]);
+    h.finish(shown(secret));
+    assert.equal(await h.code, EXIT.delivered);
+    assert.deepEqual(h.out, [URL_LINE, printed]);
+    assert.equal(
+      h.err(),
+      `${WAITING}${KEY_LINES}From Anna (not verified)\nChecksum matched.\n${line}`,
+    );
+  }
+});
+
+test("a saved secret's path goes to stdout, without its size or the sender's name for it", async () => {
+  const h = harness(60_000, true, undefined, undefined, SAVE_SECRET);
+  await h.ready();
+  h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+  h.emit(secretOffer);
+  h.finish({ type: "saved", path: "/tmp/in/secret.txt" });
+  assert.equal(await h.code, EXIT.delivered);
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/secret.txt"]);
+  assert.equal(
+    h.err(),
+    `${KEY_LINES}From Anna (not verified)\nChecksum matched.\nSaved /tmp/in/secret.txt\n`,
+  );
+  untold(h);
+});
+
+for (const [answer, verb, done] of [
+  [SAVE_SECRET, "save", "saved"],
+  [SHOW_SECRET, "show", "shown"],
+] as const) {
+  const question = `Press y to ${verb} the secret, n to decline it.\n`;
+
+  test(`the question before a secret is ${done} tells no size, and n declines it`, async (t) => {
+    const { h, keys } = await askingHarness(t, { answer });
+    await h.offer(t);
+    keys.emit("data", Buffer.from("n"));
+    h.finish({ type: "declined" });
+    assert.equal(await h.code, EXIT.declined);
+    assert.equal(
+      h.err(),
+      `${ASKS_SECRET}${question}You declined the secret, so nothing was ${done}. Run fidant request again for a new link.\n`,
+    );
+    untold(h);
+    t.mock.timers.reset();
+
+    const unnamed = await askingHarness(t, { answer });
+    await unnamed.h.offer(t, "");
+    assert.equal(unnamed.h.err(), `${KEY_LINES}Offered: an answer\n${question}`);
+    unnamed.h.finish({ type: "stopped" });
+    await unnamed.h.code;
+  });
+
+  test(`--wait and a terminal that can't be read say that no secret was ${done}`, async (t) => {
+    const asked = await askingHarness(t, { waitMs: 5000, answer });
+    await asked.h.offer(t);
+    t.mock.timers.tick(5000);
+    assert.equal(await asked.h.code, EXIT.timeout);
+    assert.equal(
+      asked.h.err(),
+      `${ASKS_SECRET}${question}No secret was accepted in time, so nothing was ${done}.\n`,
+    );
+    t.mock.timers.reset();
+
+    const { h } = await askingHarness(t, { waitMs: 5000, answer });
+    t.mock.timers.tick(5000);
+    await h.code;
+    assert.equal(h.err(), "Nobody submitted a secret in time.\n");
+
+    const keys = fakeKeys(() => {
+      throw new Error("EIO");
+    });
+    const unread = harness(60_000, true, keys, { check: false, file: true }, answer);
+    await unread.ready();
+    await unread.offer(t);
+    assert.equal(await unread.code, EXIT.error);
+    assert.equal(
+      unread.err(),
+      `The terminal can't be read, so nobody can accept the secret. Use -y to ${verb} it without asking.\n`,
+    );
+  });
+
+  test(`no end of a run whose secret would be ${done} speaks of a file it asked for`, async () => {
+    for (const end of [
+      { type: "failed", reason: "checksum" },
+      { type: "failed", reason: "invalid" },
+      { type: "failed", reason: "mismatch" },
+      { type: "failed", reason: "too-big" },
+      { type: "failed", reason: "too-slow" },
+      { type: "error", problem: "differs" },
+      { type: "error", problem: "lost" },
+      { type: "error", problem: "taken" },
+      // Only a run that saves can fail to.
+      ...(done === "saved"
+        ? ([
+            { type: "error", problem: "save" },
+            { type: "error", problem: "name" },
+          ] as const)
+        : []),
+    ] as const) {
+      for (const group of [false, true]) {
+        const h = group
+          ? await groupHarness(60_000, answer)
+          : harness(60_000, true, undefined, undefined, answer);
+        if ("run" in h) {
+          h.run(0).accept("a");
+          await h.run(0).finish(end);
+          h.events.emit("SIGINT", "SIGINT");
+        } else {
+          await h.ready();
+          h.finish(end);
+        }
+        await h.code;
+        const label = `${JSON.stringify(end)} ${group}`;
+        assert.deepEqual(h.out, [URL_LINE], label);
+        const said = h.err().replace("it holds a file, not a secret", "");
+        assert.doesNotMatch(said, /\bfile\b|32 MiB/, label);
+        if (done === "shown") {
+          assert.doesNotMatch(said, /was removed|was saved/, label);
+        }
+      }
+    }
+  });
+}
+
+test("a reply of the wrong kind says which of the two the CLI asked for", async () => {
+  for (const [answer, words] of [
+    [FILE, "it holds a shared secret, not a file."],
+    [SAVE_SECRET, "it holds a file, not a secret."],
+    [SHOW_SECRET, "it holds a file, not a secret."],
+  ] as const) {
+    const h = harness(60_000, true, undefined, undefined, answer);
+    await h.ready();
+    h.finish({ type: "failed", reason: "mismatch" });
+    assert.equal(await h.code, EXIT.failed);
+    assert.equal(h.err(), `The sender's reply doesn't match this request: ${words}\n`);
+  }
+});
+
+test("--group shows each secret after its submission's line, and counts them", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await groupHarness(5000, SHOW_SECRET);
+  h.run(0).accept("a.txt", 7);
+  await settled();
+  h.run(1).accept("b.txt", 7);
+  await h.run(1).finish(shown("second"));
+  await h.run(0).finish(shown("fi\x1brst"));
+  t.mock.timers.tick(5000);
+  assert.equal(await h.code, EXIT.delivered);
+  assert.deepEqual(h.out, [URL_LINE, "second", "fi?rst"]);
+  assert.deepEqual(h.err().split("\n").slice(2), [
+    `Submission 1: Sender's key fingerprint: ${"a".repeat(22)}`,
+    `Submission 2: Sender's key fingerprint: ${"b".repeat(22)}`,
+    "Submission 2: Checksum matched.",
+    "Submission 1: Checksum matched.",
+    `Submission 1: ${CANT_SHOW.trimEnd()}`,
+    "Showed 2 secrets.",
+    "",
+  ]);
+});
+
+test("--group says in a secret's words that none came, that one was cut off and that the link is full", async (t) => {
+  for (const [answer, done, cut, count] of [
+    [SAVE_SECRET, "saved", "it was removed", "Saved 100 secrets."],
+    [SHOW_SECRET, "shown", "nothing was shown", "Showed 100 secrets."],
+  ] as const) {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const none = await groupHarness(5000, answer);
+    none.run(0).accept("a.txt");
+    none.events.emit("SIGTERM", "SIGTERM");
+    await none.code;
+    assert.ok(
+      none.err().endsWith(`Submission 1: Stopped before the whole secret arrived, so ${cut}.\n`),
+    );
+    const late = await groupHarness(5000, answer);
+    t.mock.timers.tick(5000);
+    assert.equal(await late.code, EXIT.timeout);
+    assert.ok(late.err().endsWith(`No secret was ${done} in time.\n`));
+    t.mock.timers.reset();
+
+    const full = await groupHarness(60_000, answer);
+    for (let at = 0; at < 100; at++) {
+      full.run(at).accept("a.txt", 7);
+      await full
+        .run(at)
+        .finish(answer.folder ? { type: "saved", path: `/tmp/in/${at}.txt` } : shown("x"));
+    }
+    assert.equal(await full.code, EXIT.delivered);
+    assert.equal(full.out.length, 101);
+    assert.ok(full.err().endsWith(`\n${count}\nThe link is full: it takes at most 100 secrets.\n`));
+  }
 });

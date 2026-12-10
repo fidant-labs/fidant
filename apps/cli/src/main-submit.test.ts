@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -120,7 +121,6 @@ test("fidant request refuses the sender's options and a second folder, before th
   for (const [flag, name] of [
     ["--to=Anna", "--to"],
     ["--from=Anna", "--from"],
-    ["--secret", "--secret"],
     ["--relay", "--relay"],
     ["--print-links", "--print-links"],
     ["--no-open", "--no-open"],
@@ -193,11 +193,91 @@ test("--help lists fidant request, and its own --help its options", async () => 
   assert.match(overview.stdout, /\n {2}request \[<folder>\] +/);
   const { stdout } = await run(["request", "--help"]);
   assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
-  for (const option of ["--check", "--group", "--origin", "--signaling", "--wait", "--help"]) {
+  for (const option of [
+    "--check",
+    "--group",
+    "--secret",
+    "--origin",
+    "--signaling",
+    "--wait",
+    "--help",
+  ]) {
     assert.match(stdout, new RegExp(`\n {2}(-h, )?${option} `), option);
   }
-  assert.match(stdout, /\n {2}-y, --no-interactive Save the file without asking/);
-  for (const option of ["--to", "--from", "--relay", "--secret", "--print-links"]) {
+  assert.match(stdout, /\n {2}-y, --no-interactive Save or show without asking/);
+  for (const option of ["--to", "--from", "--relay", "--print-links"]) {
     assert.doesNotMatch(stdout, new RegExp(`${option}\\b`), option);
+  }
+});
+
+test("fidant request --secret never shows what may be a secret in a usage error", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
+  try {
+    const file = join(dir, "hunter2");
+    await writeFile(file, "x");
+    const folder =
+      "a folder given with --secret can't be used; it isn't named in case it is the secret.\n";
+    for (const [args, stderr] of [
+      [["--secret=hunter2"], "--secret takes no value: it asks the sender for the secret.\n"],
+      [
+        ["--secret", "--hunter2"],
+        "an option or its value wasn't understood, and with --secret it isn't shown in case it is the secret. fidant request --help lists the options.\n",
+      ],
+      [["--secret", "hunter2"], folder],
+      [["hunter2", "--secret"], folder],
+      [["--secret", file], folder],
+      [["--secret", "hunter2", "hunter2"], undefined],
+      [["--secret", "--wait", "hunter2"], undefined],
+      [["--secret", "--origin", "hunter2"], undefined],
+      [["--secret", "--signaling", "hunter2"], undefined],
+      [["--secret", "--to", "hunter2"], undefined],
+    ] as const) {
+      const label = args.join(" ");
+      const result = await run(["request", ...UNREACHABLE, ...args]);
+      assert.equal(result.code, EXIT.usage, label);
+      assert.doesNotMatch(result.stderr, /hunter2|pipe the secret/, label);
+      assert.equal(result.stdout, "", label);
+      if (stderr) {
+        assert.equal(result.stderr, `fidant: ${stderr}`, label);
+      }
+    }
+    const ok = await run(["request", "--secret", "--group", dir, ...UNREACHABLE]);
+    assert.equal(ok.code, EXIT.error);
+    assert.match(ok.stderr, /Can't reach/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Only a run that saves checks the folder, so a current folder that takes no file tells which of
+// the two a run does. root can write anywhere, so the mode alone proves nothing there.
+test("fidant request --secret saves unless stdout is a terminal and no folder is named", {
+  skip: process.getuid?.() === 0,
+}, async () => {
+  const locked = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
+  await chmod(locked, 0o500);
+  /** The CLI's output on a terminal, under script(1) as in apps/e2e/src/terminal.ts, or on pipes. */
+  const output = (terminal: boolean, ...args: string[]) =>
+    new Promise<string>((resolve) => {
+      const argv = [process.execPath, main, "request", ...UNREACHABLE, ...args];
+      const command = argv.map((word) => `'${word}'`).join(" ");
+      const script =
+        process.platform === "darwin"
+          ? `script -q /dev/null ${command}`
+          : `script -qe -c "${command}" /dev/null`;
+      execFile(
+        "sh",
+        ["-c", `${terminal ? script : command} 2>&1 < /dev/null`],
+        { cwd: locked, timeout: 10_000 },
+        (_error, stdout) => resolve(stdout),
+      );
+    });
+  try {
+    assert.match(await output(true, "--secret"), /Can't reach/);
+    assert.match(await output(true, "--secret", "."), /a folder given with --secret can't be used/);
+    assert.match(await output(true), /can't save in \.: permission denied/);
+    assert.match(await output(false, "--secret"), /can't save in \.: permission denied/);
+  } finally {
+    await rm(locked, { recursive: true, force: true });
   }
 });

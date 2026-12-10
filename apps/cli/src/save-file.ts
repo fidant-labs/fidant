@@ -1,6 +1,6 @@
-// Where `fidant request` saves a received file (0106, "Saving the file").
+// Where `fidant request` saves a received file (0106, "Saving the file"), or a secret (0134).
 //
-// The name comes from the sender's bundle manifest, so it is untrusted: safeName makes it
+// A file's name comes from the sender's bundle manifest, so it is untrusted: safeName makes it
 // a plain file name in the chosen folder. createFileSink claims that name with
 // O_CREAT | O_EXCL, so it never replaces a file and never follows a symlink,
 // and tries "name (1).ext" up to "name (99).ext" when the name is taken.
@@ -14,7 +14,7 @@ import type { Sink } from "@fidant/transfer/receive-file";
 const MAX_SUFFIX = 99;
 
 /**
- * Claims a new file for `name` (the sender's, made safe here) in `dir` and
+ * Claims a new file for `name` (a file's is the sender's, made safe here) in `dir` and
  * returns the sink that writes it and its path. The file is 0600 and created
  * empty; abort() closes and removes it, close() keeps it. discard() removes it even
  * after close(), for a run that ends unsaved after the file was complete.
