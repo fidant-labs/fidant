@@ -74,7 +74,7 @@ import {
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
-import { AddedFiles, NameField, SecretField } from "./what-to-send.tsx";
+import { AddedFiles, HandedQuestion, NameField, SecretField } from "./what-to-send.tsx";
 
 type Hash =
   | { status: "none" }
@@ -1072,51 +1072,6 @@ export function SendPage({
 
   // The file the page asks about, if any.
   const asked = fromCli === "waiting" ? undefined : fromCli;
-  // Above the pickers, where a taken file is then listed. The status region is rendered empty before
-  // the question, so it is announced when it appears, and holds no control. Whoever handed the file
-  // over chose its name: it comes after the warning, in a block of its own that clips what it
-  // paints outside its lines.
-  const handedQuestion = (
-    <section
-      aria-labelledby={asked && "handed-title"}
-      class={asked && "my-8 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"}
-    >
-      <div role="status">
-        {asked && (
-          <>
-            <h2 id="handed-title" tabIndex={-1} class="m-0 text-[1.25rem] font-bold outline-none">
-              {t.send.handed.title}
-            </h2>
-            <p class="mt-2 mb-0">{t.send.handed.body}</p>
-            <div class="mt-4 flex items-center gap-3">
-              <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-              <div class="min-w-0 flex-1">
-                <div class="overflow-hidden font-semibold wrap-anywhere">{asked.name}</div>
-                <div class="text-muted-foreground">{formatBytes(asked.size, lang)}</div>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-      {asked && (
-        <div class="mt-4 flex flex-wrap gap-3">
-          <Button type="button" onClick={() => takeHanded(asked)}>
-            {t.send.handed.take}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              dropHandoff();
-              document.getElementById("file")?.focus();
-            }}
-          >
-            {t.send.handed.other}
-          </Button>
-        </div>
-      )}
-    </section>
-  );
 
   // The added files are listed above it, so it never shows one. It stays, off, while the list locks
   // the items or they are full, so nothing moves.
@@ -1180,7 +1135,14 @@ export function SendPage({
             onRemove={removeSecret}
           />
         )}
-        {handedQuestion}
+        <HandedQuestion
+          asked={asked}
+          onTake={takeHanded}
+          onOther={() => {
+            dropHandoff();
+            document.getElementById("file")?.focus();
+          }}
+        />
         {/* Below the added items, side by side, or stacked on a narrow screen. Off while the list
             locks the items, and still there, so step 1 keeps its height and nothing below it moves.
             Add file is off too once the items are full, and Add secret once they are and hold none. */}

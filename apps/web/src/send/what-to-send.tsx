@@ -10,7 +10,9 @@ import { Label } from "#components/ui/label";
 import { FileRow } from "../components/FileRow.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
-import { field, fieldError, hint, secretBox } from "../ui.tsx";
+import { formatBytes } from "../lib/format.ts";
+import type { HandedFile } from "../lib/local-file.ts";
+import { field, fieldError, hint, Icon, secretBox } from "../ui.tsx";
 
 /** The sender's name. It locks with the item once a link exists, so it belongs to this step. */
 export function NameField({
@@ -150,5 +152,58 @@ export function SecretField({
         </Button>
       )}
     </div>
+  );
+}
+
+/**
+ * Asks whether to take the file the CLI handed over. Above the pickers, where a taken file is then
+ * listed. The status region is rendered empty before the question, so it is announced when it
+ * appears, and holds no control. Whoever handed the file over chose its name: it comes after the
+ * warning, in a block of its own that clips what it paints outside its lines.
+ */
+export function HandedQuestion({
+  asked,
+  onTake,
+  onOther,
+}: {
+  /** The file the page asks about, if any. */
+  asked: HandedFile | undefined;
+  onTake(handed: HandedFile): void;
+  onOther(): void;
+}) {
+  const { t, lang } = useI18n();
+  return (
+    <section
+      aria-labelledby={asked && "handed-title"}
+      class={asked && "my-8 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"}
+    >
+      <div role="status">
+        {asked && (
+          <>
+            <h2 id="handed-title" tabIndex={-1} class="m-0 text-[1.25rem] font-bold outline-none">
+              {t.send.handed.title}
+            </h2>
+            <p class="mt-2 mb-0">{t.send.handed.body}</p>
+            <div class="mt-4 flex items-center gap-3">
+              <Icon name="file" class="size-8 flex-none text-muted-foreground" />
+              <div class="min-w-0 flex-1">
+                <div class="overflow-hidden font-semibold wrap-anywhere">{asked.name}</div>
+                <div class="text-muted-foreground">{formatBytes(asked.size, lang)}</div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+      {asked && (
+        <div class="mt-4 flex flex-wrap gap-3">
+          <Button type="button" onClick={() => onTake(asked)}>
+            {t.send.handed.take}
+          </Button>
+          <Button type="button" variant="outline" onClick={onOther}>
+            {t.send.handed.other}
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }
