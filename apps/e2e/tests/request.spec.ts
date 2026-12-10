@@ -1039,8 +1039,9 @@ test.describe("submitting to a request with the CLI", () => {
     }) => {
       // --max-size came after 0.21.0 (decision 0136).
       needsCliAfter("0.21.0");
-      // Over the limit by more than a bundle's header, so the offer alone shows it.
-      const file = makeFile(leaks, canary, 350_000);
+      // Over the limit by more than a bundle's header, so the offer alone shows it. Its hex, 57e41,
+      // has a letter: the leak check looks for hex too, and 350,000 is 55730, which a port can be.
+      const file = makeFile(leaks, canary, 360_001);
       const from = makeName(leaks, canary, "Build");
       const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
       const { cli, folder } = await request(proxy, [], "--max-size", "300kB");
