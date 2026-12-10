@@ -300,6 +300,7 @@ test.describe("pages of different versions", () => {
     await sender.clock.fastForward(
       Math.max(0, beforeJoin + SETUP_TIMEOUT_MS - 2_000 - (await now())),
     );
+    // real wait: a `refused:drop` the sender sent too early, on its way through the server
     await sender.waitForTimeout(500);
     expect(await seenBare(page, "forger"), "the forger 2 s before the deadline").not.toContain(
       "refused:drop",
