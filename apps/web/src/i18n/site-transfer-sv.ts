@@ -760,6 +760,11 @@ export const transfer: TransferText = {
         "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan du tar emot det avsändaren skickar, så att du vet vem det kom från.",
       groupNote:
         "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem bara i den här fliken: inget hamnar på din disk förrän du trycker på Ladda ner, och tar du bort länken försvinner de.",
+      max: "Sluta efter",
+      maxUnit: "svar",
+      maxHint:
+        "Länken stängs av sig själv vid det antalet. Det räknar svar, inte personer: den som skickar in två gånger använder två, så lämna plats för några extra.",
+      maxError: (max: number) => `Ange ett heltal från 1 till ${max}.`,
       linksFull: (max: number) =>
         `Du kan ha upp till ${max} länkar som väntar samtidigt. Vår server håller högst ${max} väntande länkar från en nätverksadress, och alla på den adressen delar på dem, till exempel dina andra flikar eller andra i ditt nätverk.`,
       tabFull: (size: string) =>
