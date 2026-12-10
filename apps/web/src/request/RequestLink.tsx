@@ -30,7 +30,7 @@
 //   the card lists the submissions as plain text, each sender's name marked as not verified, and
 //   each file by its name and size with a Download button: nothing reaches the disk until it is
 //   pressed (decision 0116). Stop, which asks first, unmounts every receive page, which closes its
-//   socket for good, and so does a full link (group-full.ts: MAX_SUBMISSIONS submissions, or the
+//   socket for good, and so does a full link (group-full.ts: the link's own `max` submissions, or the
 //   tab's group links holding more than TAB_FULL_BYTES of files) once its pairings in flight ended.
 //   A delivered pairing's socket closes by itself once its sender lets go (decision 0124).
 //   All group cards share one memory ceiling, MAX_GROUP_TAB_BYTES (decision 0122): each writes its
@@ -44,7 +44,7 @@
 // receive page joins with the link ID only.
 
 import type { Field } from "@fidant/transfer/form";
-import { groupWaits, MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
+import { groupWaits, MAX_GROUP_TAB_BYTES } from "@fidant/transfer/group-caps";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
 import {
   fingerprintResult,
@@ -90,6 +90,7 @@ export function RequestLink({
   linkKey,
   name,
   group,
+  max,
   check,
   numbers,
   fields,
@@ -109,6 +110,8 @@ export function RequestLink({
   /** The link's name, only ever on this page. */
   name: string;
   group: boolean;
+  /** A group link stops collecting at this many submissions (decision 0138). */
+  max: number;
   /** A one-person link that asks for the safety number (decision 0120). */
   check: boolean;
   /** A Safety-number link's check, which the page keeps. */
@@ -296,7 +299,7 @@ export function RequestLink({
   }, [answered]);
 
   const latest = submissions.at(-1);
-  const fullBy = groupFull(submissions, tabFull ? Infinity : tabFiles);
+  const fullBy = groupFull(submissions, tabFull ? Infinity : tabFiles, max);
   const full = fullBy !== "";
   // A link stopped for the tab stays stopped, also once a Remove frees room. One the user stopped
   // keeps saying so.
@@ -320,7 +323,7 @@ export function RequestLink({
     ? []
     : !group
       ? [0]
-      : groupPages(submissions, paired, parkedKey, full ? Infinity : others, unit, failedKey);
+      : groupPages(submissions, paired, parkedKey, full ? Infinity : others, unit, max, failedKey);
   const files = filesBytes(submissions);
   const parked = failedKey === undefined ? pages.length - paired.length : 0;
   const held = files + (ended ? 0 : (paired.length + parked) * unit);
@@ -332,7 +335,7 @@ export function RequestLink({
     !full &&
     failedKey === undefined &&
     parked === 0 &&
-    groupWaits(submissions.length, paired.length, files, 0);
+    groupWaits(submissions.length, paired.length, files, 0, max);
   // ponytail: written during render, so a card that renders later in the same flush sees this
   // card's new reservation before it parks; that relies on Preact rendering every card of a flush
   // synchronously, in order. Move the parking decision up to RequestPage if that ever changes.
@@ -437,7 +440,7 @@ export function RequestLink({
             <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
               {group
                 ? fullBy === "count"
-                  ? a.group.full(MAX_SUBMISSIONS)
+                  ? a.group.full(max)
                   : fullBy === "tab" && !stopped
                     ? a.group.fullTab(formatBytes(MAX_GROUP_TAB_BYTES, lang))
                     : a.group.stopped
@@ -536,7 +539,7 @@ export function RequestLink({
                   {latest && (
                     <span class="sr-only">{a.group.latest(latest.from || t.common.sender)} </span>
                   )}
-                  {a.group.count(submissions.length, MAX_SUBMISSIONS)}
+                  {a.group.count(submissions.length, max)}
                 </p>
                 {!done && !confirming && (
                   <Button
