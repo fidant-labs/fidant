@@ -6,6 +6,8 @@
 //   who submits and a name that never leaves the page (Person n or Group n when left empty, the
 //   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
 //   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
+//   Step 1 also takes the requester's own name (decision 0145), which locks with the form and goes
+//   to every link's sender in FORM, never in a link.
 //   A group link picks how many submissions it stops after (decision 0138), which keeps its value
 //   between adds too.
 //   A one-person link also picks its verification, Link or Safety number (decision 0120), which
@@ -28,7 +30,8 @@
 //   the form's fields and step 2's current pick as such a link to the clipboard, and shows it on
 //   the page when the clipboard refuses.
 
-import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
+import { type Field, formFits, parseTemplate, templateFragment } from "@fidant/transfer/form";
+import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
@@ -70,6 +73,9 @@ export type RequestPreview = ReceivePreview & {
   /** Step 1 still open with these fields, and no link yet. */
   building?: BuilderPreview;
   fields?: Field[];
+  /** The requester's name, none when left out, and what is wrong with it. */
+  requester?: string;
+  fromError?: FromError;
   group?: boolean;
   /** A group link's limit; MAX_SUBMISSIONS when left out. */
   max?: number;
@@ -92,6 +98,9 @@ export const MAX_REQUEST_LINKS = 8;
 
 /** A group card's files, and its files plus the memory its pairings and parked join reserve. */
 export type TabBytes = { files: number; held: number };
+
+/** Why the requester's name can't go, or "" (decision 0145). */
+type FromError = "" | "unsafe" | "tooLong";
 
 /** A one-person link's verification (decision 0120): the link alone, or a safety number too. */
 const VERIFY_KINDS = ["plain", "check"] as const;
@@ -126,6 +135,9 @@ export function RequestPage({
   const [template, setTemplate] = useState<BuilderPreview | "invalid" | undefined>(undefined);
   // The form's fields, from the first Add link on; each link's card makes its own request.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
+  // The requester's own name, optional, which locks with the form and stays for the next one.
+  const [from, setFrom] = useState("");
+  const [fromError, setFromError] = useState<FromError>("");
   // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
   const [continued, setContinued] = useState(false);
@@ -231,6 +243,8 @@ export function RequestPage({
     const fields = preview.fields ?? PREVIEW_FIELDS;
     const group = preview.group ?? false;
     setForm(preview.building ? undefined : fields);
+    setFrom(preview.requester ?? "");
+    setFromError(preview.fromError ?? "");
     setContinued(preview.building?.continued ?? !preview.building);
     setPick(preview.building?.group ?? group);
     setLinks(
@@ -262,6 +276,19 @@ export function RequestPage({
     event.preventDefault();
     if (addWhy) {
       return;
+    }
+    if (!form) {
+      const typed = from.trim();
+      const problem = hasForbiddenCharacters(typed)
+        ? "unsafe"
+        : formFits(draft.fields, typed)
+          ? ""
+          : "tooLong";
+      setFromError(problem);
+      if (problem) {
+        document.getElementById(`${id}-from`)?.focus();
+        return;
+      }
     }
     // A number input's value is "" while what is typed is no number, and "" reads as 0.
     const limit = Number(max);
@@ -394,6 +421,34 @@ export function RequestPage({
           {a.title}
         </h1>
         <p class={lede}>{a.lede}</p>
+        <div class={`my-8 ${field}`}>
+          <Label htmlFor={`${id}-from`}>
+            {t.send.fromLabel}{" "}
+            <span class="font-normal text-muted-foreground">{t.send.optional}</span>
+          </Label>
+          <Input
+            id={`${id}-from`}
+            type="text"
+            autoComplete="name"
+            maxLength={MAX_FROM_LENGTH}
+            value={from}
+            onInput={(event) => {
+              setFrom(event.currentTarget.value);
+              setFromError("");
+            }}
+            disabled={form !== undefined}
+            aria-invalid={fromError ? "true" : "false"}
+            aria-describedby={`${fromError ? `${id}-from-error ` : ""}${id}-from-hint`}
+          />
+          {fromError && (
+            <p id={`${id}-from-error`} class="m-0 text-destructive">
+              {fromError === "unsafe" ? t.send.fromError.unsafe : a.form.fromTooLong}
+            </p>
+          )}
+          <p id={`${id}-from-hint`} class={`m-0 ${caption}`}>
+            {a.form.fromHint}
+          </p>
+        </div>
         <h2 ref={formHeading} class="mt-0 mb-2 text-base font-semibold">
           {a.form.heading}
         </h2>
@@ -639,6 +694,7 @@ export function RequestPage({
                 check={link.check}
                 numbers={checks[link.key]}
                 fields={form}
+                from={from.trim()}
                 shown={shown}
                 preview={preview}
                 tab={tab}

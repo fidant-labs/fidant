@@ -252,6 +252,8 @@ export type ReceiverOptions = {
   folder: string | undefined;
   /** The request's form: valid file fields only (0134), or SECRET_FORM (0143). By default REQUEST_FORM. */
   fields?: readonly Field[];
+  /** The requester's name, which every attempt's FORM carries (0145). It must fit beside `fields`. */
+  from?: string;
   /** Like wss://fidant.se/signal. */
   signalingUrl: string;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
@@ -676,6 +678,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         fields,
         number: !!confirm,
         group,
+        ...(options.from && { from: options.from }),
         onOffer: async (offer) => {
           const { signal } = a.abort;
           if (matched && (!(await matched) || signal.aborted)) {

@@ -239,7 +239,6 @@ test("--help lists --check and no longer lists the safety number as a gap", asyn
 test("fidant request refuses the sender's options and a second folder, before the server is checked", async () => {
   for (const [flag, name] of [
     ["--to=Anna", "--to"],
-    ["--from=Anna", "--from"],
     ["--pick=Soup", "--pick"],
     ["--relay", "--relay"],
     ["--print-links", "--print-links"],
@@ -355,6 +354,47 @@ test("fidant request takes 10 --file labels, trimmed, two alike included", async
   assert.equal(result.stdout, "");
 });
 
+test("fidant request refuses a --from it can't send, before the server is checked", async () => {
+  const unsafe =
+    "fidant: Your name contains characters that can't be sent, or three or more spaces in a row. Remove them and try again.\n";
+  const long = "fidant: Your name is too long. Shorten it to 100 characters or fewer.\n";
+  const labels = Array<string>(10).fill(`--file=${"名".repeat(60)}`);
+  for (const [args, message] of [
+    [["--from=A\u202ena"], unsafe],
+    [["--from=Anna   Berg", "--secret"], unsafe],
+    [["--from=A\tB", "--file=ID"], unsafe],
+    [[`--from=${"x".repeat(101)}`], long],
+    [[`--from=${"x".repeat(101)}`, "--group", ...labels], long],
+    [
+      [`--from=${"名".repeat(100)}`, ...labels],
+      "fidant: Your name and the labels are too long together. Shorten your name or a label.\n",
+    ],
+  ] as const) {
+    const result = await run(["request", ...args, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.usage, message);
+    assert.equal(result.stderr, message);
+    assert.equal(result.stdout, "");
+  }
+});
+
+test("fidant request takes a --from, trimmed, with --file, --secret and --group, and a blank one", async () => {
+  // The spaces around it don't count towards the 100 characters.
+  const longest = `--from= ${"名".repeat(100)} `;
+  for (const args of [
+    [longest],
+    [longest, "--secret", "."],
+    [longest, "--group"],
+    [longest, "--file=ID"],
+    // Every label at its longest leaves no room for that name, but a blank one takes none.
+    ["--from=   ", ...Array<string>(10).fill(`--file=${"名".repeat(60)}`)],
+  ]) {
+    const result = await run(["request", ...args, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.error, args.join(" "));
+    assert.match(result.stderr, /Can't reach/, "a good name goes on to the floor check");
+    assert.equal(result.stdout, "");
+  }
+});
+
 test("fidant request needs an existing folder it can write to, and never makes one", async () => {
   const dir = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
   try {
@@ -400,6 +440,7 @@ test("--help lists fidant request, and its own --help its options", async () => 
   assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
   for (const option of [
     "--file",
+    "--from",
     "--check",
     "--group",
     "--max-size",
@@ -413,7 +454,7 @@ test("--help lists fidant request, and its own --help its options", async () => 
   }
   assert.match(stdout, /--file <label> [\s\S]*not a path/);
   assert.match(stdout, /\n {2}-y, --no-interactive Save or show without asking/);
-  for (const option of ["--to", "--from", "--relay", "--print-links"]) {
+  for (const option of ["--to", "--relay", "--print-links"]) {
     assert.doesNotMatch(stdout, new RegExp(`${option}\\b`), option);
   }
 });

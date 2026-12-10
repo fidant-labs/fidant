@@ -696,6 +696,9 @@ export const transfer: TransferText = {
       again: "Gör en ny förfrågan",
     },
     form: {
+      fromHint: "Visas för den som öppnar din förfrågningslänk, markerat som inte verifierat.",
+      fromTooLong:
+        "Ditt namn och formuläret är för långa tillsammans. Korta ditt namn, en etikett eller ett alternativ.",
       heading: "Vad du ber om",
       fromTemplate: "Fälten kommer från en mallänk. Kontrollera dem innan du skapar en länk.",
       badTemplate: "Mallänken går inte att läsa, så formuläret börjar tomt.",
@@ -778,6 +781,7 @@ export const transfer: TransferText = {
     lede: "Någon har bett dig om det här med en förfrågningslänk. Det du skickar in går krypterat från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.",
     script: "Från ett skript eller ett CI-jobb använder du",
     fromHint: "Visas för den som bad om det.",
+    from: (name: string) => `Förfrågan från ${name}`,
     formReady: "Formuläret är klart.",
     outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
     tooBig:

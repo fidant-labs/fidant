@@ -198,6 +198,8 @@ type RunOptions = {
   fields?: Field[];
   group?: boolean;
   number?: boolean;
+  /** The requester's name in FORM; `from` is the sender's. */
+  requester?: string;
   check?: ReceiveFileOptions["check"];
 };
 
@@ -222,6 +224,7 @@ function run(options: RunOptions) {
   const forms: Field[][] = [];
   const groups: boolean[] = [];
   const numbers: boolean[] = [];
+  const requesters: string[] = [];
   const payload = {
     file,
     from: options.from ?? "Anna",
@@ -232,10 +235,17 @@ function run(options: RunOptions) {
     maxMessageSize,
     ...(options.fields
       ? {
-          form: async (fields: Field[], _signal: AbortSignal, group: boolean, number: boolean) => {
+          form: async (
+            fields: Field[],
+            _signal: AbortSignal,
+            group: boolean,
+            number: boolean,
+            from: string,
+          ) => {
             forms.push(fields);
             groups.push(group);
             numbers.push(number);
+            requesters.push(from);
             return payload;
           },
         }
@@ -260,6 +270,7 @@ function run(options: RunOptions) {
     ...(options.fields ? { fields: options.fields } : {}),
     ...(options.group !== undefined ? { group: options.group } : {}),
     ...(options.number !== undefined ? { number: options.number } : {}),
+    ...(options.requester !== undefined ? { from: options.requester } : {}),
     ...(options.check ? { check: options.check } : {}),
     onOffer:
       options.onOffer ??
@@ -269,7 +280,7 @@ function run(options: RunOptions) {
       }),
     onProgress: (n) => progress.push(n),
   });
-  return { pair, sending, receiving, offers, progress, sink, forms, groups, numbers };
+  return { pair, sending, receiving, offers, progress, sink, forms, groups, numbers, requesters };
 }
 
 /** Runs a transfer that loses its channel during the sink's third write, and returns what the recipient kept. */
@@ -556,6 +567,20 @@ test("a request's FORM tells the sender when the requester compares the safety n
   const r = run({ bytes: new Uint8Array(randomBytes(100)), fields, number: true });
   assert.equal((await r.receiving).type, "received");
   assert.deepEqual(r.numbers, [true]);
+});
+
+test("a request's FORM tells the sender the requester's name, if there is one", async () => {
+  const fields: Field[] = [{ kind: "file", label: "Signed contract" }];
+  for (const requester of ["Kim", undefined]) {
+    const r = run({
+      bytes: new Uint8Array(randomBytes(100)),
+      fields,
+      ...(requester && { requester }),
+    });
+    assert.equal((await r.receiving).type, "received");
+    assert.deepEqual(r.requesters, [requester ?? ""]);
+    assert.equal(r.offers[0]?.from, "Anna", "the sender's own name stays in META");
+  }
 });
 
 test("a flipped flag: a recipient without the check refuses a CHECK", async () => {

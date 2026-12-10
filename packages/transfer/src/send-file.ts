@@ -169,8 +169,9 @@ export type SendFileOptions = {
   | {
       /**
        * A request transfer: called with the requester's FORM fields, whether the request
-       * is a group's (0108) and whether the requester compares the safety number (0120), once they arrive, and resolves with what answers them. `signal` aborts when this attempt ends. A FORM
-       * with a field kind this release doesn't know rejects sendFile with
+       * is a group's (0108), whether the requester compares the safety number (0120) and the
+       * requester's unverified name, "" without one (0145), once they arrive, and resolves with
+       * what answers them. `signal` aborts when this attempt ends. A FORM with a field kind this release doesn't know rejects sendFile with
        * UnknownFieldKindError (form.ts), so the caller can ask for a newer version.
        */
       form(
@@ -178,6 +179,7 @@ export type SendFileOptions = {
         signal: AbortSignal,
         group: boolean,
         number: boolean,
+        from: string,
       ): Promise<SendPayload>;
     }
 );
@@ -251,8 +253,8 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
       if (frame.kind !== RecipientKind.FORM) {
         throw new Error("expected FORM");
       }
-      const { fields, group, number } = decodeFields(frame.body);
-      payload = await abortable(options.form(fields, signal, group, number), signal);
+      const { fields, group, number, from } = decodeFields(frame.body);
+      payload = await abortable(options.form(fields, signal, group, number, from), signal);
     } else {
       payload = options;
     }

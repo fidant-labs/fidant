@@ -47,11 +47,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck, under Skicka in och på kortet för det du skickar in efter det, och, när förfrågan ber om det, varje anslutnings kontrollnummer, och det förfrågan ber om, med sina etiketter och alternativ, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
+            "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck, under Skicka in och på kortet för det du skickar in efter det, och, när förfrågan ber om det, varje anslutnings kontrollnummer, och det förfrågan ber om, med sina etiketter och alternativ och namnet på den som bad om det, om hen har angett det, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
             "",
-            "Om du öppnade en förfrågningslänk i din webbläsare, på dess egen sida (/s/ och länk-ID:t): förfrågningslänken, sannolikt i webbläsarens historik, som vilken adress som helst. Den innehåller länk-ID:t och den publika nyckeln hos den som bad om filen, och ingen hemlighet och aldrig det förfrågan ber om. Inget här testar om historiken sparar den. Det förfrågan ber om, med sina etiketter och alternativ, kommer krypterat från sidan hos den som bad om det när den har anslutit, och finns bara i den här flikens minne, tills du stänger den.",
+            "Om du öppnade en förfrågningslänk i din webbläsare, på dess egen sida (/s/ och länk-ID:t): förfrågningslänken, sannolikt i webbläsarens historik, som vilken adress som helst. Den innehåller länk-ID:t och den publika nyckeln hos den som bad om filen, och ingen hemlighet och aldrig det förfrågan ber om. Inget här testar om historiken sparar den. Det förfrågan ber om, med sina etiketter och alternativ, och namnet på den som bad om det, om hen har angett det, kommer krypterat från hens sida när den har anslutit, och finns bara i den här flikens minne, tills du stänger den.",
           ],
           [
             "",
@@ -389,11 +389,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sina etiketter och alternativ, avsändarens publika nyckel och dess fingeravtryck, på en länk med kontrollnummer den aktuella anslutningens nummer och deras svar för den avsändaren och, när den ber om flera filer, texter och val eller sidan tog emot svaret utan deras klick, allt som avsändaren skickade, eller, vid en gruppförfrågan, varje svars texter och filer med avsändarens namn, bara i flikens minne, tills fliken stängs eller laddas om, de tar bort länken eller de gör en ny förfrågan. En fil som sidan tog emot utan deras klick, eller en grupps fil, hamnar på deras disk först när de trycker på Ladda ner, och då där webbläsaren sparar nedladdningar. En förfrågningslänk eller mallänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel. Om de öppnade sidan från en mallänk finns också mallens etiketter och alternativ och, om den är för en grupp, det valet, efter #t= i adressfältet och webbläsarens historik. Var de än sparar eller delar en mallänk, till exempel i ett bokmärke, en anteckning eller en chatt, kan alla som läser den läsa allt det, men den innehåller ingen nyckel och kan inte öppna en förfrågan.",
+            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sina etiketter och alternativ, deras namn om de har angett det, avsändarens publika nyckel och dess fingeravtryck, på en länk med kontrollnummer den aktuella anslutningens nummer och deras svar för den avsändaren och, när den ber om flera filer, texter och val eller sidan tog emot svaret utan deras klick, allt som avsändaren skickade, eller, vid en gruppförfrågan, varje svars texter och filer med avsändarens namn, bara i flikens minne, tills fliken stängs eller laddas om, de tar bort länken eller de gör en ny förfrågan. Deras namn finns kvar tills fliken stängs eller laddas om. En fil som sidan tog emot utan deras klick, eller en grupps fil, hamnar på deras disk först när de trycker på Ladda ner, och då där webbläsaren sparar nedladdningar. En förfrågningslänk eller mallänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel. Om de öppnade sidan från en mallänk finns också mallens etiketter och alternativ och, om den är för en grupp, det valet, efter #t= i adressfältet och webbläsarens historik. Var de än sparar eller delar en mallänk, till exempel i ett bokmärke, en anteckning eller en chatt, kan alla som läser den läsa allt det, men den innehåller varken deras namn eller någon nyckel och kan inte öppna en förfrågan.",
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen och förfrågans etiketter och alternativ, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter, varje gång.",
+            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter, varje gång.",
           ],
           ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
         ],
@@ -408,7 +408,7 @@ export const traces: TracesText = {
           ["secret", "Inte hemlighetens längd: varje hemlighet är lika stor på nätet."],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: ett krypterat meddelande av fast storlek från deras sida varje gång en avsändare ansluter, som visar att det är en förfrågan men inget om dess etiketter eller alternativ.",
+            "Om mottagaren bad om filen på sidan Be om en fil: ett krypterat meddelande av fast storlek från deras sida varje gång en avsändare ansluter, som visar att det är en förfrågan men inget om dess etiketter eller alternativ eller om mottagaren har angett ett namn.",
           ],
         ],
       },

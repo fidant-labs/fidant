@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, type TestContext, test } from "node:test";
 import type { ClientMessage, IceServer } from "@fidant/protocol";
 import { bundleOf, maxGroupBundleBytes, maxTextBundleBytes } from "@fidant/transfer/bundle";
-import type { Field } from "@fidant/transfer/form";
-import { MAX_CHUNK_BYTES } from "@fidant/transfer/frames";
+import { type Field, formFits } from "@fidant/transfer/form";
+import { isFrom, MAX_CHUNK_BYTES, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import {
   createRequest,
@@ -74,7 +74,7 @@ async function start(
   onEvent?: (event: ReceiverEvent) => void,
   options: Pick<
     ReceiverOptions,
-    "confirm" | "ask" | "group" | "maxSize" | "delays" | "fields" | "mark"
+    "confirm" | "ask" | "group" | "maxSize" | "delays" | "fields" | "from" | "mark"
   > & {
     /** The test's folder by default; null holds the answer in memory. */
     folder?: string | null;
@@ -93,6 +93,7 @@ async function start(
       onEvent?.(event);
     },
     ...(options.fields && { fields: options.fields }),
+    ...(options.from && { from: options.from }),
     ...(options.confirm && { confirm: options.confirm }),
     ...(options.ask && { ask: options.ask }),
     // save-file.test.ts covers the real mark; here it would start a program for every file.
@@ -167,6 +168,8 @@ function send(
   const forms: Field[][] = [];
   /** Whether each FORM asked for the safety number. */
   const asks: boolean[] = [];
+  /** The requester's name in each FORM. */
+  const names: string[] = [];
   paired.peer?.onOpen(channels.recipient as unknown as RTCDataChannel, {
     ...openInfo(),
     checkNumber: Promise.resolve(number),
@@ -176,10 +179,11 @@ function send(
     sendFile({
       channel: channels.sender as unknown as FrameChannel,
       maxMessageSize: 65536,
-      form: async (fields, _signal, group, asked) => {
+      form: async (fields, _signal, group, asked, requester) => {
         forms.push(fields);
         groups.push(group);
         asks.push(asked);
+        names.push(requester);
         return {
           file,
           from: "Anna",
@@ -200,7 +204,7 @@ function send(
     () => channels.sender.close(),
     () => {},
   );
-  return { sending, channels, forms, groups, asks };
+  return { sending, channels, forms, groups, asks, names };
 }
 
 test("parks a join with wait and says it waits", async () => {
@@ -214,12 +218,15 @@ test("parks a join with wait and says it waits", async () => {
 test("saves a checked file, reports the sender's key and the offer, and closes the socket", async () => {
   const h = await start();
   const paired = await pair(h);
-  const { sending, forms, groups, asks } = send(paired, [new File(["hello there"], "report.txt")]);
+  const { sending, forms, groups, asks, names } = send(paired, [
+    new File(["hello there"], "report.txt"),
+  ]);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
   assert.deepEqual(await sending, { type: "receipt", match: true });
   assert.deepEqual(forms, [REQUEST_FORM], "one FORM: a file field labelled File");
   assert.deepEqual(asks, [false], "no safety number without confirm");
   assert.deepEqual(groups, [false]);
+  assert.deepEqual(names, [""], "no name without from");
   assert.equal(await readFile(join(dir, "report.txt"), "utf8"), "hello there");
   const key = h.events.find((e) => e.type === "sender-key");
   assert.equal(key?.type === "sender-key" && key.fingerprint.length, 22);
@@ -235,6 +242,29 @@ test("saves a checked file, reports the sender's key and the offer, and closes t
   assert.equal(paired.peer?.relayFromStart, false);
   assert.ok(h.closes() > 0);
   assert.equal(paired.peer?.closed, true);
+});
+
+test("FORM carries the requester's name, also beside the safety number", async () => {
+  const h = await start(undefined, { from: "Bo Ek", confirm: async () => true });
+  const { sending, asks, names } = send(
+    await pair(h),
+    [new File(["hello there"], "report.txt")],
+    undefined,
+    "123456",
+  );
+  assert.equal((await h.receiver.done).type, "saved");
+  await sending;
+  assert.deepEqual(asks, [true]);
+  assert.deepEqual(names, ["Bo Ek"]);
+});
+
+test("the fixed forms fit beside any valid name", () => {
+  // JSON writes a lone surrogate as 6 bytes, the most any character of a name takes.
+  const from = "\ud800".repeat(MAX_FROM_LENGTH);
+  assert.ok(isFrom(from));
+  for (const form of [REQUEST_FORM, SECRET_FORM]) {
+    assert.ok(formFits(form, from));
+  }
 });
 
 test("a checksum that doesn't match ends as failed and removes the file", async () => {

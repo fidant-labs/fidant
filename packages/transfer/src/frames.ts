@@ -82,11 +82,11 @@
 // Writers and readers keep state: await each encrypt or decrypt before
 // starting the next one. A reader stops accepting frames after any failure.
 
-import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/protocol";
+import { hasForbiddenCharacters, isFrom, MAX_FROM_LENGTH } from "@fidant/protocol";
 import type { Direction } from "./keys.ts";
 import { Sha256 } from "./sha256.ts";
 
-export { hasForbiddenCharacters, MAX_FROM_LENGTH };
+export { hasForbiddenCharacters, isFrom, MAX_FROM_LENGTH };
 
 /** Raise it for any change that breaks frames or signal payloads: the version marker in peer-signal.ts carries it. */
 export const FRAME_VERSION = 6;
@@ -461,7 +461,7 @@ function parseMeta(value: unknown): FileMeta | undefined {
   ) {
     return undefined;
   }
-  if (typeof from !== "string" || from.length > MAX_FROM_LENGTH || hasForbiddenCharacters(from)) {
+  if (!isFrom(from)) {
     return undefined;
   }
   // The padded transfer length must stay a safe integer too.
