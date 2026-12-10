@@ -108,8 +108,8 @@
 //   (see @fidant/transfer/channel-open): messages arrive, but nothing can be
 //   sent. A message that arrives in that state makes the page join again in the
 //   same way, counted with the rejoins after a dropped socket (MAX_REJOINS).
-//   With the safety number on, on a group's link or past that count, the
-//   attempt ends as a lost connection instead.
+//   On a link the sender made with the safety number on, on a group's link or
+//   past that count, the attempt ends as a lost connection instead (decision 0139).
 // - When the data channel opens with the safety number on, the page shows the
 //   number before anything about the file, and receiveFile holds the offer
 //   until the recipient said it matches and the sender's page said so too.
@@ -136,7 +136,7 @@
 // After DECLINE or RECEIPT the peer stays up for a moment so that frame
 // reaches the sender, which closes the channel itself. "Try again" starts a
 // fresh attempt with a new socket and a new peer, and hands it the part a lost connection kept (see
-// @fidant/transfer/receive-file), as does a new join after `refused` with `turn`. Only an attempt that ends on the failed view keeps it,
+// @fidant/transfer/receive-file), as does a new join after `refused` with `turn` or on a stuck channel. Only an attempt that ends on the failed view keeps it,
 // and not one that ended as "differed" (keepsPart in lib/receive-problem.ts).
 //
 // With `request`, the page waits on a request link instead (decisions 0063 and 0074). Its `join`
@@ -1648,8 +1648,9 @@ export function ReceivePage({
       }
       // Chromium has applied every open by the time a message arrives, so one that arrives while
       // readyState reads "connecting" means it stays so and nothing can be sent: join again, as
-      // after `refused` with `turn`. Not with the safety number, where a new connection is another
-      // guess, nor on a group's link, whose card already parked a join that takes this sender.
+      // after `refused` with `turn` (decision 0139). Not with the sender's safety number, where a new
+      // connection is another guess, nor on a group's link, whose card already parked a join that
+      // takes this sender.
       let stuck = false;
       channel.addEventListener(
         "message",

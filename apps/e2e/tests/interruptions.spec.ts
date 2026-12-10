@@ -22,6 +22,7 @@ import {
   download,
   MiB,
   makeFile,
+  messages,
   openSender,
   sha256Hex,
   takeButton,
@@ -337,13 +338,7 @@ test("a channel stuck on connecting joins again, but not with the safety number"
 }) => {
   const file = makeFile(leaks, canary, 100_001);
   const sender = await openSender(demo, file);
-  const joins = async (actor: string) =>
-    (await observed(actor).records()).filter(
-      (r) =>
-        r.type === "frame-sent" &&
-        !r.base64 &&
-        (JSON.parse(r.payload) as { t: string }).t === "join",
-    ).length;
+  const joins = async (actor: string) => (await messages(observed, actor, "join")).length;
 
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);

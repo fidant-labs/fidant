@@ -3,9 +3,9 @@
 - Status: Accepted
 - Date: 2026-12-10
 - Linear: FID-600
-- Features: send, request
+- Features: send, request, recovery
 
-This record amends 0050: its replacement for 0017's rule on the recipient's reconnects.
+This record amends 0050 (its replacement for 0017's rule on the recipient's reconnects) and point 5 of 0131.
 
 ## Context
 
@@ -31,14 +31,15 @@ Option B.
 2. Each such attempt counts as one of the page's 4 rejoins (`MAX_REJOINS`), not as one of the 4 restarts after `turn`, because an attempt after `turn` also starts with our relay. Past the 4, the attempt ends as a lost connection, with Try again.
 3. On a link the sender made with the safety number on, the page never does this: a new connection is another guess at the number. The attempt ends as a lost connection at once, and Try again starts the next.
 4. On a group's link the attempt ends the same way, because the page has already parked a join that takes the sender.
-5. A one-person request joins again on a Safety-number link too, as 0131 point 6 already allows before the offer.
+5. A one-person request joins again whenever the page sees this state, also after the offer or with a part of a file, and on a Safety-number link too. 0131 point 6 already allows a new connection there before the offer, and the page shows the new connection's number.
 6. The 5 s wait stays, for a state that goes stale after the last message.
 
 ### Replacements
 
-| Record | Where it says                                                                                                                                                                                                                                          | Read                                                                                                                                                            |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0050   | Its replacement for 0017, The recipient's reconnects: "One exception: on `refused` with `turn`, it joins again by itself, at most 4 times per click: before its channel has opened, and, on a link without the safety number, after it opened (0050)." | The same, and a second exception: on a link without the safety number, when its open channel can send nothing, at most 4 times, counted with its other rejoins. |
+| Record | Where it says                                                                                                                                                                                                                                          | Read                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0050   | Its replacement for 0017, The recipient's reconnects: "One exception: on `refused` with `turn`, it joins again by itself, at most 4 times per click: before its channel has opened, and, on a link without the safety number, after it opened (0050)." | The same, and a second exception: on a link without the safety number that isn't a group's, when its open channel can send nothing, at most 4 times, counted with its other rejoins. |
+| 0131   | Point 5: "Everything else ends as before: a connection that never opened, a drop once the offer arrived, an attempt that holds a part of a file, and any other failure."                                                                               | The same, except that a connection whose channel can send nothing starts a new attempt, within the 4 rejoins, also after the offer or with a part of a file.                         |
 
 ## Consequences
 
