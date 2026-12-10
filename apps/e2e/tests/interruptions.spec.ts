@@ -1,13 +1,17 @@
 // Transfers that don't go to plan: a connection that fails, a declined offer, a recipient that can't
 // connect or reach the server, a sender that goes offline, a transfer dropped halfway and resumed,
-// a recipient who leaves, and a save dialog that is cancelled or fails.
+// a recipient who leaves, a picked file that goes away, and a save dialog that is cancelled or fails.
 
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import type { Page } from "@playwright/test";
 import {
   breakableSender,
   canaryFile,
   canaryKey,
+  continueToLinks,
   delivered,
   expect,
   fakeSavePicker,
@@ -16,8 +20,10 @@ import {
   openTraces,
   recipientRow,
 } from "../src/fixtures.ts";
+import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
+  bundleHash,
   type Demo,
   download,
   MiB,
@@ -286,6 +292,88 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
   await expect(bo.getByText("The file may not have been saved.")).toBeVisible();
+});
+
+test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  // The browser types a file it opens by path from its extension, so one it doesn't know has none.
+  const pick = (label: string) => ({
+    ...leaks.watch(canaryFile(canary.fork(label), { size: 100_001, ext: "fidant" })),
+    mime: "",
+  });
+  const a = pick("first file");
+  const b = pick("second file");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const secret = { name: TEXT_NAME, mime: TEXT_TYPE, bytes: Buffer.from(text) };
+  const dir = await mkdtemp(join(tmpdir(), "fidant-picked-"));
+  try {
+    const [pathA, pathB] = [join(dir, a.name), join(dir, b.name)];
+    await writeFile(pathA, a.bytes);
+    await writeFile(pathB, b.bytes);
+    const sender = await demo.open("sender");
+    await sender.goto("/send");
+    await sender.getByLabel("Add file").setInputFiles([pathA, pathB]);
+    await expect(sender.locator("#continue")).toBeFocused();
+    await continueToLinks(sender);
+    const traces = await openTraces(sender);
+    const listed = sender.locator("#files > li");
+    const error = sender.locator("#file-error");
+    await expect(listed).toHaveCount(2);
+    await expect(traces).toContainText(await bundleHash([a, b]));
+
+    // Deleted, not rewritten: Firefox reads a rewritten file's new bytes with no error. The secret
+    // has the page hash every item again, so it reads the file that is gone.
+    await rm(pathB);
+    await sender.getByRole("button", { name: "Add secret" }).click();
+    await sender.getByLabel("Your secret").fill(text);
+    await expect(error).toHaveText(
+      "This page can't read a file you chose, so it's no longer in the list. It may have been changed, moved or deleted. Choose it again.",
+    );
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText(a.name);
+    await expect(sender.getByLabel("Your secret")).toHaveValue(text);
+    await expect(sender.getByRole("heading", { name: "Add recipients" })).toHaveCount(0);
+
+    // What is left is still the send, until its file goes too.
+    await expect(traces).toContainText(await bundleHash([a, secret]));
+    await continueToLinks(sender);
+    const anna = makeName(leaks, canary, "Anna");
+    const annaLink = await addRecipient(leaks, sender, anna);
+    const bo = makeName(leaks, canary, "Bo");
+    const boLink = await addRecipient(leaks, sender, bo);
+    await rm(pathA);
+
+    // Nothing watches the disk, so Anna's page still gets the offer, and its transfer fails.
+    const recipient = await demo.open("anna");
+    await recipient.goto(annaLink);
+    await takeButton(recipient).click();
+    await expect(
+      recipient.getByRole("heading", { name: "The connection to the sender was lost" }),
+    ).toBeVisible();
+    await expect(error).toHaveText(
+      "This page can't read a file you chose, so links that haven't got it no longer work. It may have been changed, moved or deleted. Remove everyone, then choose what to send again.",
+    );
+    for (const name of [anna, bo]) {
+      await expect(
+        recipientRow(sender, name).getByText(
+          "The file can't be sent any more, so this link no longer works.",
+        ),
+      ).toBeVisible();
+    }
+    await expect(listed).toHaveCount(0);
+    await expect(sender.getByRole("button", { name: "Add recipient", exact: true })).toBeDisabled();
+
+    // The page no longer hosts Bo's link, so the server knows no sender for it.
+    const late = await demo.open("bo");
+    await late.goto(boLink);
+    await expect(late.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 for (const dialog of [false, true]) {
