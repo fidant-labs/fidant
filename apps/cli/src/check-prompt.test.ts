@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { EventEmitter, getEventListeners } from "node:events";
 import { type TestContext, test } from "node:test";
-import { askMatch, type CheckPromptOptions } from "./check-prompt.ts";
+import { askKey, type CheckPromptOptions } from "./check-prompt.ts";
 
-const NUMBER = "Safety number: 482 913\n";
-const QUESTION = "Press y if the sender sees the same number, n if it differs.\n";
+const SHOWN = "First line\nSecond line\n";
+const QUESTION = "Press y for yes, n for no.\n";
 
-/** A terminal and a process for askMatch, recording what the prompt did to them. */
+/** A terminal and a process for askKey, recording what the prompt did to them. */
 function fakeTerminal(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const stdin = new EventEmitter() as EventEmitter & {
@@ -51,7 +51,7 @@ function fakeTerminal(t: TestContext) {
   /** Asks, and keeps the answer in `answers` once it comes. */
   const answers: boolean[] = [];
   const ask = () => {
-    const asked = askMatch("482 913", abort.signal, options);
+    const asked = askKey(SHOWN.trimEnd(), QUESTION.trimEnd(), abort.signal, options);
     void asked.then((answer) => answers.push(answer));
     return asked;
   };
@@ -65,25 +65,25 @@ function fakeTerminal(t: TestContext) {
   return { stdin, written, events, abort, ends, restored, answers, ask, type, tick, turn };
 }
 
-for (const [key, matches] of [
+for (const [key, answer] of [
   ["y", true],
   ["n", false],
 ] as const) {
-  test(`${key} answers ${matches} and gives the terminal back`, async (t) => {
+  test(`${key} answers ${answer} and gives the terminal back`, async (t) => {
     const term = fakeTerminal(t);
     const asked = term.ask();
     assert.ok(term.stdin.raw && term.stdin.reading, "raw mode, reading");
-    assert.deepEqual(term.written, [NUMBER], "the number shows at once, the question later");
+    assert.deepEqual(term.written, [SHOWN], "the text shows at once, the question later");
     await term.tick(500);
-    assert.deepEqual(term.written, [NUMBER, QUESTION]);
+    assert.deepEqual(term.written, [SHOWN, QUESTION]);
     term.type(key);
     assert.ok(term.restored());
-    assert.equal(await asked, matches);
+    assert.equal(await asked, answer);
     assert.deepEqual(term.ends, []);
   });
 }
 
-test("a key within 500 ms of the number answers nothing, alone or in a longer read", async (t) => {
+test("a key within 500 ms of the text answers nothing, alone or in a longer read", async (t) => {
   const term = fakeTerminal(t);
   const asked = term.ask();
   term.type("y");
@@ -91,7 +91,7 @@ test("a key within 500 ms of the number answers nothing, alone or in a longer re
   await term.tick(499);
   term.type("n");
   term.type("y");
-  assert.deepEqual(term.written, [NUMBER], "no question yet");
+  assert.deepEqual(term.written, [SHOWN], "no question yet");
   await term.tick(1);
   await term.turn();
   assert.deepEqual(term.answers, []);
@@ -108,7 +108,7 @@ test("a key that was waiting in the terminal when the 500 ms ended answers nothi
   term.type("y");
   await term.turn();
   assert.deepEqual(term.answers, []);
-  assert.deepEqual(term.written, [NUMBER, QUESTION]);
+  assert.deepEqual(term.written, [SHOWN, QUESTION]);
   term.type("y");
   assert.equal(await asked, true);
 });
@@ -123,7 +123,7 @@ test("only a read that is exactly y or n answers", async (t) => {
   }
   await term.turn();
   assert.deepEqual(term.answers, []);
-  assert.deepEqual(term.written, [NUMBER, QUESTION], "nothing is echoed");
+  assert.deepEqual(term.written, [SHOWN, QUESTION], "nothing is echoed");
   term.type("n");
   assert.equal(await asked, false);
 });
@@ -181,7 +181,7 @@ test("a signal that already aborted leaves the terminal alone", async (t) => {
   assert.ok(term.restored());
 });
 
-test("a terminal that can't be read shows no number and says so once everything is back", async (t) => {
+test("a terminal that can't be read shows no text and says so once everything is back", async (t) => {
   const term = fakeTerminal(t);
   term.stdin.resume = () => {
     throw new Error("no tty");
@@ -199,7 +199,7 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
     term.events.emit(event, new Error("boom \x07"));
     assert.deepEqual(term.ends, ["exit 1 restored=true"]);
     await term.tick(1000);
-    assert.deepEqual(term.written, [NUMBER, "boom ?\n"]);
+    assert.deepEqual(term.written, [SHOWN, "boom ?\n"]);
     await term.turn();
     assert.deepEqual(term.answers, [], "a crash is no answer");
   });
@@ -218,6 +218,6 @@ test("it asks again on the same terminal, with its own 500 ms", async (t) => {
   assert.deepEqual(term.answers, [false], "the early y didn't count");
   term.type("y");
   assert.equal(await second, true);
-  assert.deepEqual(term.written, [NUMBER, QUESTION, NUMBER, QUESTION]);
+  assert.deepEqual(term.written, [SHOWN, QUESTION, SHOWN, QUESTION]);
   assert.ok(term.restored());
 });
