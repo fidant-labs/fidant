@@ -36,6 +36,7 @@ export function RecipientForm({
 }: {
   fields: RecipientFields;
   onChange(patch: Partial<RecipientFields>): void;
+  /** The page reads the inputs named "name" and "email" from the submitted form. */
   onSubmit(event: Event): void;
   /** The channel the link goes to, which takes no name and no address. */
   forChat: string | undefined;
