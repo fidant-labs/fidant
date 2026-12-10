@@ -516,17 +516,74 @@ test("the footer menus work from the keyboard, and a pointer open leaves the foc
   await expect(html).not.toHaveAttribute("data-theme");
 });
 
-test("ArrowDown before a pointer open's toggle event still enters the menu", async ({ page }) => {
+test("the footer menus enter from the keyboard around a late toggle event", async ({ page }) => {
   await page.goto("/privacy");
   const button = footer(page).getByRole("button", { name: "Theme" });
-  // One task, so the popover's toggle event runs after the key.
+  const checked = page.getByRole("menuitemradio", { name: "System" });
+  // One task, so a pointer open's toggle event runs after the key.
   await button.evaluate((node: HTMLElement) => {
-    node.click();
+    node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     node.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
   // Set by the toggle event, so the focus is checked after it ran.
   await expect(button).toHaveAttribute("aria-expanded", "true");
+  await expect(checked).toBeFocused();
+  // The menu closes as Space goes down, so its toggle event runs before Space comes up and clicks.
+  await button.focus();
+  await button.evaluate((node) =>
+    document.addEventListener(
+      "keydown",
+      () => (node.nextElementSibling as HTMLElement).hidePopover(),
+      { once: true, capture: true },
+    ),
+  );
+  await page.keyboard.down("Space");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.up("Space");
+  await expect(checked).toBeFocused();
+});
+
+// Holds the page's script until the returned function runs.
+async function holdScript(page: Page) {
+  const { promise: held, resolve: run } = Promise.withResolvers<void>();
+  await page.route("**/assets/index-*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  return run;
+}
+
+test("a footer menu opened before the page's script runs takes the focus once it does", async ({
+  page,
+}) => {
+  const run = await holdScript(page);
+  // The sent page holds the footer, whose buttons open their menus without any script.
+  await page.goto("/privacy", { waitUntil: "commit" });
+  const button = footer(page).getByRole("button", { name: "Theme" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(button).toBeFocused();
+  run();
   await expect(page.getByRole("menuitemradio", { name: "System" })).toBeFocused();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a footer menu the focus left before the page's script runs closes once it does, and the focus stays", async ({
+  page,
+}) => {
+  const run = await holdScript(page);
+  await page.goto("/privacy", { waitUntil: "commit" });
+  await footer(page).getByRole("button", { name: "Language" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  // As Tab does, except in WebKit, whose Tab skips buttons.
+  const theme = footer(page).getByRole("button", { name: "Theme" });
+  await theme.focus();
+  await expect(page.getByRole("menu")).toBeVisible();
+  run();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(theme).toBeFocused();
 });
 
 test("Tab wraps inside the traces drawer, and moves on out of the panel beside the page", async ({
