@@ -1868,6 +1868,12 @@ test("Remove drops a waiting request link, and the other one still receives", as
   await expect(shown("Person 1")).toHaveText(/\/s\//);
   await expect(shown("Person 2")).toHaveText(/\/s\//);
   const link = (await shown("Person 2").textContent()) ?? "";
+  // As beside Send during a send, the header's Request shows a live dot while a link waits.
+  const liveDot = page
+    .locator("header nav")
+    .getByRole("link", { name: "Request", exact: true })
+    .locator(".animate-ping");
+  await expect(liveDot).toHaveCount(1);
 
   // As on the send page: no confirm, and focus moves to the neighbour's Remove.
   await page.getByRole("button", { name: "Remove Person 1" }).click();
@@ -1880,6 +1886,7 @@ test("Remove drops a waiting request link, and the other one still receives", as
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
+  await expect(liveDot).toHaveCount(0);
 
   // A done card has Remove too; with no card left, focus goes back to step 2's name.
   await page.getByRole("button", { name: "Remove Person 2" }).click();
@@ -3112,6 +3119,63 @@ harness("a group link takes a form with a file field", async ({ actor }) => {
   await expect(page.getByText(/texts and choices only/)).toHaveCount(0);
   await page.getByRole("button", { name: "Add link" }).click();
   await expect(page.getByRole("status", { name: "Request link for Group 1" })).toBeVisible();
+});
+
+test("a group link closes by itself at the number of submissions picked for it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const texts = ["A", "B"].map((who) => {
+    const text = base32Token(canary.fork(`text ${who}`), 40);
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const page = await demo.open("recipient");
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const limit = page.getByRole("spinbutton", { name: "Stop after submissions" });
+  // Only a group has a limit.
+  await expect(limit).toHaveCount(0);
+  await page.getByRole("radio", { name: "A group" }).check();
+  await expect(limit).toHaveValue("100");
+
+  // Nothing but a whole number from 1 to 100 makes a link.
+  const add = page.getByRole("button", { name: "Add link" });
+  const shown = page.getByRole("status", { name: "Request link for Group 1" });
+  for (const bad of ["", "0", "101", "2.5"]) {
+    await limit.fill(bad);
+    await add.click();
+    await expect(page.getByText("Enter a whole number from 1 to 100.")).toBeVisible();
+    await expect(limit).toBeFocused();
+    await expect(shown).toHaveCount(0);
+  }
+  await limit.fill("2");
+  await expect(page.getByText("Enter a whole number from 1 to 100.")).toHaveCount(0);
+  await add.click();
+  await expect(shown).toHaveText(/^https:/);
+  const link = (await shown.textContent()) ?? "";
+  // A later change of the box leaves the link already made alone.
+  await limit.fill("50");
+  await expect(page.getByText("0 of up to 2 submissions")).toBeVisible();
+
+  const listed = page
+    .getByRole("list", { name: "Submissions" })
+    .getByRole("listitem")
+    .filter({ hasText: "not verified" });
+  for (const [i, text] of texts.entries()) {
+    const sender = await openSubmit(demo, link, `sender-${"ab"[i]}`, (p) => p.clock.install());
+    await sender.getByLabel(label).fill(text);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    await waitOut([page, sender], listed.nth(i));
+    await expect(delivered(sender, "Request")).toBeVisible();
+  }
+  await expect(page.getByText("This request has 2 submissions, the most it takes")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop collecting" })).toHaveCount(0);
+  await expect(listed).toHaveCount(2);
 });
 
 test("the request pages fit a 320 px phone in English and Swedish", async ({

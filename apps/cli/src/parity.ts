@@ -49,6 +49,10 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     why: "fidant request takes no template link; the request page opens one with the form filled in (0119).",
   },
   {
+    issue: "FID-843",
+    why: "fidant request --group always takes up to 100 submissions; the request page lets its user pick a lower limit for each group link (0138).",
+  },
+  {
     issue: "FID-755",
     why: "fidant request fails a reply that holds a shared secret, with exit 21, or with --group fails that submission; the request page receives and shows it.",
   },
