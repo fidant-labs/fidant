@@ -178,10 +178,11 @@ ${documentation}`,
 Sends files, secret texts, picks from a list, or several of these, to the
 page that made the request link (https://fidant.se/s/...), with no menu
 and no link printed. Prints the key fingerprint on stderr, for the
-requester to paste into their page, and on a terminal what the request
-asks for. The files fill the request's file fields in order, --secret its
-text fields, and --pick its lists to pick from. On a terminal, leave
---pick out to be shown each list and type the number of your pick.
+requester to paste into their page, and on a terminal the name the
+requester gave (not verified) and what the request asks for. The files
+fill the request's file fields in order, --secret its text fields, and
+--pick its lists to pick from. On a terminal, leave --pick out to be shown
+each list and type the number of your pick.
 
 Options:
   --from <name>        Your name, shown to the requester (not verified)
