@@ -91,12 +91,7 @@ export function SubmitNotice({
   const problem = problemOf(recipient, t.submit);
   return (
     <div class={problem ? "my-8" : undefined}>
-      <p
-        id="submit-notice"
-        tabIndex={-1}
-        class="m-0 flex items-center gap-1.5 text-destructive outline-none empty:sr-only"
-        aria-live="polite"
-      >
+      <p class="m-0 flex items-center gap-1.5 text-destructive empty:sr-only" aria-live="polite">
         {problem && <Icon name="alert" />}
         {problem && <span>{problem}</span>}
       </p>
@@ -113,7 +108,7 @@ export function SubmitNotice({
  * The connection's safety number, when the requester's form asks for it (decision 0120 point 4).
  * Their page asks about it as soon as the two are connected, so step 1 shows it before Submit.
  */
-export function SafetyNumber({ number }: { number: string | undefined }) {
+function SafetyNumber({ number }: { number: string | undefined }) {
   const { t } = useI18n();
   return (
     <div class={number ? "mt-2 text-[0.85rem] text-muted-foreground" : undefined}>
@@ -124,6 +119,32 @@ export function SafetyNumber({ number }: { number: string | undefined }) {
       </div>
       {number && <p class="mt-0.5 mb-0">{t.submit.numberHint}</p>}
     </div>
+  );
+}
+
+/**
+ * What the requester can check against their page: the key fingerprint, which they may paste
+ * before the reply (0121), and the safety number. Step 1 shows it from when the form arrives
+ * until Submit, and the card after.
+ */
+export function KeyCheck({
+  fingerprint,
+  number,
+}: {
+  fingerprint: string | undefined;
+  number: string | undefined;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p class="mt-4 mb-0 text-[0.85rem] text-muted-foreground">
+        {t.submit.fingerprint}{" "}
+        <span class="font-mono text-foreground select-all wrap-anywhere">{fingerprint}</span>
+        <br />
+        {t.submit.fingerprintHint}
+      </p>
+      <SafetyNumber number={number} />
+    </>
   );
 }
 
@@ -190,13 +211,7 @@ export function SubmissionCard({
             {formatProgress(sent, size, lang)}
           </p>
         )}
-        <p class="mt-4 mb-0 text-[0.85rem] text-muted-foreground">
-          {t.submit.fingerprint}{" "}
-          <span class="font-mono text-foreground select-all wrap-anywhere">{fingerprint}</span>
-          <br />
-          {t.submit.fingerprintHint}
-        </p>
-        <SafetyNumber number={number} />
+        <KeyCheck fingerprint={fingerprint} number={number} />
         {/* Reversed, so the main button stays first for the keyboard and sits outermost for the thumb. */}
         <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
           {recipient?.ask !== undefined && <AllowRelay onAllow={onAllow} />}

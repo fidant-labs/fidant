@@ -1463,6 +1463,32 @@ function swapInForm([was, now]: string[]) {
   } as SubtleCrypto["decrypt"];
 }
 
+/**
+ * Like `swapInForm`, but only once the page sets `armed`, so the first form comes through as it was
+ * and a later one, on a new pairing, differs.
+ */
+function swapInFormWhenArmed([was, now]: string[]) {
+  const decrypt = SubtleCrypto.prototype.decrypt;
+  const from = new TextEncoder().encode(was);
+  const to = new TextEncoder().encode(now);
+  SubtleCrypto.prototype.decrypt = async function (
+    this: SubtleCrypto,
+    ...args: Parameters<SubtleCrypto["decrypt"]>
+  ) {
+    const plain = new Uint8Array(await Reflect.apply(decrypt, this, args));
+    if (!(globalThis as { armed?: boolean }).armed) {
+      return plain.buffer;
+    }
+    for (let i = 0; i + from.length <= plain.length; i++) {
+      if (from.every((byte, j) => plain[i + j] === byte)) {
+        plain.set(to, i);
+        break;
+      }
+    }
+    return plain.buffer;
+  } as SubtleCrypto["decrypt"];
+}
+
 /** Shows the page a request's text field as a file field, so it answers a text request with a file. */
 const fileForText = ['"fields":[["text",', '"fields":[["file",'];
 
@@ -1639,12 +1665,26 @@ test("a Safety-number link holds the file until the numbers match, then takes it
 
   const sender = await openSubmit(demo, link, "sender");
   await chooseFor(sender, label, file);
+  // Before Submit the requester is asked already, and the fingerprint may be pasted first (0121).
+  const before = sender.getByRole("region", { name: "Submit to a request" });
+  const numberBefore = before.getByText(NUMBER);
+  await expect(numberBefore).toBeVisible();
+  const first = (await numberBefore.textContent()) ?? "";
+  const fingerprintLine = before.getByText("Your key fingerprint:");
+  await expect(fingerprintLine).toHaveText(/Your key fingerprint: [A-Za-z0-9_-]{22}/);
+  const firstFingerprint = /: ([A-Za-z0-9_-]{22})/.exec(
+    (await fingerprintLine.textContent()) ?? "",
+  )?.[1];
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
   const shown = await submittedFingerprint(sender);
+  expect(shown, "the fingerprint on the card is the one shown before Submit").toBe(
+    firstFingerprint,
+  );
   const row = submission(sender);
   await expect(row.getByText("Safety number:")).toBeVisible();
   await expect(row.getByText("They should see the same number on their screen.")).toBeVisible();
   const theirs = (await row.getByText(NUMBER).textContent()) ?? "";
+  expect(theirs, "the number on the card is the one shown before Submit").toBe(first);
 
   // The requester's dialog shows the same number, and the file stays held while it asks.
   const dialog = checkDialog(page, "Person 1");
@@ -2157,6 +2197,47 @@ test("a connection that drops once the offer arrived still asks the requester to
     page.getByRole("heading", { name: "The connection to the sender was lost" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("a submit page whose form changed after Submit stops sending and no longer asks before closing", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Vault code");
+  const page = await demo.open("recipient");
+  // The unanswered number holds the offer open, so the submission is not delivered (decision 0120).
+  const link = await ask(page, "text", label, "number");
+
+  const sender = await openSubmit(demo, link, "sender", async (p) => {
+    await p.context().addInitScript(breakableSender);
+    await p.context().addInitScript(swapInFormWhenArmed, fileForText);
+  });
+  await sender.getByLabel(label).fill(text);
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await submit.click();
+  await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeAttached();
+  const closing = () =>
+    sender.evaluate(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  expect(await closing(), "the tab asks before closing while it sends").toBe(true);
+
+  // The next pairing brings another form.
+  await sender.evaluate(() => {
+    (globalThis as { armed?: boolean }).armed = true;
+    (globalThis as { cut?: () => void }).cut?.();
+  });
+  await page.getByRole("button", { name: "Try again" }).click();
+
+  await expect(sender.getByRole("alert").filter({ hasText: "The request changed" })).toBeVisible();
+  await expect(submission(sender)).toHaveCount(0);
+  await expect(submit).toBeDisabled();
+  expect(await closing(), "nothing is sending any more").toBe(false);
 });
 
 test("a submit page reloaded before the requester takes anything is served", async ({

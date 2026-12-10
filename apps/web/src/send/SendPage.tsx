@@ -153,8 +153,9 @@ export function SendPage({
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
   /**
-   * Told "active" while any recipient is unfinished, the same test that guards closing the tab, and "done" once all have the file or text, each time
-   * with the new send the page had cleared up to (lib/send-lock.ts).
+   * Told "active" while any recipient is unfinished, the same test that guards closing the tab, and
+   * "done" once all have the file or text, each time with the new send the page had cleared up to
+   * (lib/send-lock.ts).
    */
   onStatus(report: SendReport): void;
   /**
@@ -574,7 +575,7 @@ export function SendPage({
     setFileError("");
     setCue(null);
     requestAnimationFrame(() => {
-      const buttons = document.querySelectorAll<HTMLElement>(`#${"files"} button`);
+      const buttons = document.querySelectorAll<HTMLElement>("#files button");
       (buttons[index] ?? buttons[index - 1] ?? document.getElementById("file"))?.focus();
     });
   };
@@ -816,17 +817,15 @@ export function SendPage({
     }
   }, [newSend.count, newSend.opens]);
 
-  const hasRecipients = sender.recipients.length > 0;
   // Step 1's input locks with the first link.
-  const inputLocked = hasRecipients;
+  const hasRecipients = sender.recipients.length > 0;
   const fileStatus =
     !text && (hash.status === "preparing" || hash.status === "failed") ? hash.status : undefined;
   const tooLong = textLength > MAX_TEXT_LENGTH;
   // The send page's items fill MAX_ITEMS, an open secret box counting as one: Add file turns off.
   const itemsFull = files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
-  const pending = sender.recipients.some((r) => r.status !== "delivered");
-  const unfinished = pending;
+  const unfinished = sender.recipients.some((r) => r.status !== "delivered");
   // `#secret` in the address (a Slack reply or a link within the app) opens the box and focuses it,
   // unless links exist already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
@@ -844,7 +843,7 @@ export function SendPage({
     }
   }, [secret]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;
-  const allDone = hasRecipients && !pending;
+  const allDone = hasRecipients && !unfinished;
   const someDelivered = delivered > 0;
   // Some link has left "waiting": a recipient opened it, or it moved on from there.
   const started = sender.recipients.some((r) => r.status !== "waiting");
@@ -1013,7 +1012,7 @@ export function SendPage({
 
   // The added files are listed above it, so it never shows one. It stays, off, while the list locks
   // the items or they are full, so nothing moves.
-  const off = inputLocked || itemsFull;
+  const off = hasRecipients || itemsFull;
   const addFileBox = (
     <div
       class={`group relative flex flex-col justify-center rounded-2xl border-2 border-dashed border-border bg-card ${off ? "opacity-50" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
@@ -1064,7 +1063,7 @@ export function SendPage({
           setFrom(event.currentTarget.value);
           setFromError("");
         }}
-        disabled={inputLocked}
+        disabled={hasRecipients}
         aria-invalid={fromError ? "true" : "false"}
         aria-describedby={fromError ? "from-error from-hint" : "from-hint"}
       />
@@ -1089,7 +1088,7 @@ export function SendPage({
     >
       <section id="choose" aria-labelledby="send-title">
         <p class={stepLabel}>{t.send.step(1)}</p>
-        <h1 id="send-title" class="mt-0" tabIndex={-1}>
+        <h1 id="send-title" class="mt-0">
           {title}
         </h1>
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
@@ -1110,7 +1109,7 @@ export function SendPage({
                   <span class="block font-semibold wrap-anywhere">{added.name}</span>
                   <span class="block text-muted-foreground">{formatBytes(added.size, lang)}</span>
                 </span>
-                {!inputLocked && (
+                {!hasRecipients && (
                   <Button
                     type="button"
                     variant="link"
@@ -1137,7 +1136,7 @@ export function SendPage({
               id="text"
               {...secretBox}
               defaultValue={preview?.text}
-              disabled={inputLocked}
+              disabled={hasRecipients}
               onInput={(event) => {
                 const value = event.currentTarget.value;
                 setTextLength(value.length);
@@ -1155,7 +1154,7 @@ export function SendPage({
               {tooLong && `${t.secret.count(textLength, MAX_TEXT_LENGTH)} `}
               <span role="status">{tooLong && t.secret.tooLong}</span>
             </p>
-            {!inputLocked && (
+            {!hasRecipients && (
               <Button
                 type="button"
                 variant="link"
@@ -1178,7 +1177,7 @@ export function SendPage({
             id="add-secret"
             aria-expanded={secretOpen}
             aria-controls={secretOpen ? "text" : undefined}
-            disabled={inputLocked || (itemsFull && !secretOpen)}
+            disabled={hasRecipients || (itemsFull && !secretOpen)}
             onClick={openSecret}
             class={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-4 py-10 text-center transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:py-14 lg:py-20`}
           >
@@ -1197,7 +1196,7 @@ export function SendPage({
           type="button"
           id="continue"
           className="mt-4"
-          disabled={!file || tooLong || inputLocked}
+          disabled={!file || tooLong || hasRecipients}
           onClick={goToRecipients}
         >
           {t.send.continue}
@@ -1209,7 +1208,7 @@ export function SendPage({
           // Its first line sits in the gap above step 2, so the gap is as tall as step 2's above step 3.
           <p class={`mt-2 -mb-[calc(0.5rem+1lh)] grid ${hint}`}>
             <span
-              class={`col-start-1 row-start-1 ${inputLocked && !fileStatus && !someDelivered ? "" : "invisible"}`}
+              class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
               {(text ? t.secret : t.send).locked}
             </span>
@@ -1398,7 +1397,7 @@ export function SendPage({
                 id="allow-relay"
                 class="mt-0.5 size-4 flex-none accent-primary"
                 checked={allowRelay}
-                aria-describedby={`${"allow-relay"}-description`}
+                aria-describedby="allow-relay-description"
                 onChange={(event) => {
                   const checked = event.currentTarget.checked;
                   setAllowRelay(checked);
@@ -1410,7 +1409,7 @@ export function SendPage({
                 <Label htmlFor="allow-relay" className="leading-snug">
                   {t.send.allowRelay}
                 </Label>
-                <p id={`${"allow-relay"}-description`} class={`m-0 leading-snug ${hint}`}>
+                <p id="allow-relay-description" class={`m-0 leading-snug ${hint}`}>
                   {t.send.allowRelayHint(text ? "secret" : "file")}
                 </p>
               </div>

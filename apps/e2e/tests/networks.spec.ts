@@ -27,6 +27,7 @@ import {
   type Leaks,
   makeName,
   type Observed,
+  submitted,
   test,
 } from "../src/fixtures.ts";
 import { readPeerConnections, recordPeerConnections, selectedPair } from "../src/ice.ts";
@@ -1251,7 +1252,7 @@ test.describe("the CLI", () => {
       const path = join(cli.folder, file.name);
       expect(sha256Hex(await readFile(path))).toBe(sha256Hex(file.bytes));
       expect(await readdir(cli.folder), "no partial or other file").toEqual([file.name]);
-      await expect(deliveredRow(page, "Request")).toBeVisible();
+      await expect(submitted(page)).toBeVisible();
 
       // A connection per attempt, the second one direct again.
       expect(await readPeerConnections(page), "sender peer connections").toHaveLength(2);

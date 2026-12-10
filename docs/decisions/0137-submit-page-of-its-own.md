@@ -13,7 +13,7 @@ This record amends 0105 (`0105-request-and-submit.md`), 0107 (`0107-request-form
 - The submit page drew the name field, Submit and all of step 2 before the requester's form had arrived. The form then pushed them down, and the title changed from "Submit to a request" to "Submit a file". To the person who opened the link, the page flickered.
 - Step 2, "Your submission", showed before anything was submitted, with a card titled "Request". A maintainer who opened a request link took it for the requester's page.
 - The page can't wait in silence: without a direct connection it asks to allow our relay (0036), and the form can't arrive until that is answered.
-- On a Safety-number link the requester's page asks about the number as soon as the two are connected (0120 point 5), which is before Submit.
+- On a Safety-number link the requester's page asks about the number as soon as the two are connected (0120 point 5), which is before Submit. A requester may also paste the sender's key fingerprint before the reply, which then holds the answer (0121), so the submitter must be able to read it before Submit too.
 
 ## Options considered
 
@@ -28,26 +28,26 @@ This record amends 0105 (`0105-request-and-submit.md`), 0107 (`0107-request-form
 Option B.
 
 1. **The page.** `/s/<link ID>` is `apps/web/src/submit/SubmitPage.tsx`, with its own script. It shares the sender controller with the send page and the CLI, with `ALL_CAPABILITIES`, and does no reducer action and sends no signaling message itself. `apps/cli/src/parity.test.ts` checks that for both pages. How a request is hosted, filled in and sent is as before.
-2. **One thing at a time.** Until FORM arrives, step 1 shows its title, its intro, that it waits for the requester's page, and a grey box where the form will be. The fields, the name and Submit come together. Step 2, with the submission's card, comes with Submit and goes with Remove.
+2. **One thing at a time.** Until FORM arrives, step 1 shows its title, its intro, that it waits for the requester's page, and a grey box where the form will be. The fields, the name and Submit come together, and with them the key fingerprint and, when the form asks for one, the safety number. Step 2, with the submission's card, comes with Submit and goes with Remove.
 3. **The same title throughout.** "Submit to a request", whatever the form asks for, and an intro that names neither a file nor a secret.
-4. **What can't wait for Submit shows in step 1.** The relay question with its button, and a connection that failed. The safety number shows under Submit from when FORM arrives, and moves to the card with Submit.
-5. **The card is the submission's.** It has no title of its own under "Your submission". Its steps are Waiting, Connected, Sending and Done, its sentences name the requester's page instead of a link, and the fingerprint is "Your key fingerprint".
+4. **What can't wait for Submit shows in step 1.** The relay question with its button, and a connection that failed. The key fingerprint and the safety number show under Submit from when FORM arrives, as one block that moves to the card with Submit. A group's form shows the fingerprint too: the page keeps it after it lets go of the link. A change in the form after Submit ends the submission: the page stops, says to reload and no longer asks before the tab closes.
+5. **The card is the submission's.** It has no title of its own under "Your submission". Its steps are Waiting, Connected, Sending and Done, its sentences name the requester's page instead of a link, and the fingerprint is "Your key fingerprint". It holds the same block as step 1 shows.
 
 ### Replacements
 
-| Record | Where it says                                                                                                | Read                                                                               |
-| ------ | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| 0105   | "`/s/<link ID>` is the send page in a submit mode (`SendPage.tsx` with `request`), not a new page"           | It is a page of its own, `SubmitPage.tsx`, on the same sender controller (point 1) |
-| 0105   | "The words": "Submit a file" or "Submit a secret" on its page                                                | "Submit to a request" on its page (point 3). The tab's title stays "Submit a file" |
-| 0105   | "step 2 is the request's card with its key fingerprint"                                                      | Step 2 is the submission's card, and shows from Submit (points 2 and 5)            |
-| 0107   | Point 9: "Until FORM arrives, step 1 says it waits for the requester's page, with the key fingerprint shown" | Step 1 says it waits. The fingerprint shows on the card, from Submit (point 2)     |
-| 0120   | Point 4: the submit page shows the number "on its card beside the key fingerprint"                           | Under Submit before it is pressed, and on the card after (point 4)                 |
+| Record | Where it says                                                                                                | Read                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| 0105   | "`/s/<link ID>` is the send page in a submit mode (`SendPage.tsx` with `request`), not a new page"           | It is a page of its own, `SubmitPage.tsx`, on the same sender controller (point 1)        |
+| 0105   | "The words": "Submit a file" or "Submit a secret" on its page                                                | "Submit to a request" on its page (point 3). The tab's title stays "Submit a file"        |
+| 0105   | "step 2 is the request's card with its key fingerprint"                                                      | Step 2 is the submission's card, and shows from Submit (points 2 and 5)                   |
+| 0107   | Point 9: "Until FORM arrives, step 1 says it waits for the requester's page, with the key fingerprint shown" | Step 1 says it waits. The fingerprint shows from when FORM arrives (point 2)              |
+| 0120   | Point 4: the submit page shows the number "on its card beside the key fingerprint"                           | Beside the fingerprint under Submit before it is pressed, and on the card after (point 4) |
 
 ## Consequences
 
 - Nothing a person can use moves when the form arrives. A long form is still taller than the grey box.
 - The page is still blank until its script has run: its HTML holds no prerendered text, as on `/r/`.
-- The requester can't be given the fingerprint before Submit. Nothing has been sent to them then that it would check.
+- The fingerprint shows with the form, so a requester who pastes it before the reply (0121) can be given it. 0108 point 5 stays true: the fingerprint it showed is the one that sends.
 - A new script name, `SubmitPage`, tells the CDN that a request link's page opened. The address already did.
 - FID-819's "Verification" toggle (0127) goes on `SubmitPage.tsx`.
 - A change to how the pages wire the controller, such as a new sender event, may need an edit in both.

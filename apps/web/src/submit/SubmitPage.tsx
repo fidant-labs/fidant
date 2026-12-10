@@ -66,7 +66,7 @@ import {
   stepLabel,
 } from "../ui.tsx";
 import { FormFill } from "./FormFill.tsx";
-import { SafetyNumber, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
+import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
 
 /** What was filled in, bundled, with its checksum on the way. */
 type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
@@ -307,6 +307,9 @@ export function SubmitPage({
         if (known && (!sameFields(known, fields) || isGroup !== groupRef.current)) {
           // Never the new form under the old input: the page stops hosting and says to reload.
           controllerRef.current?.remove(linkId);
+          // Nothing is going any more: the page stops being "sending" and the tab may close.
+          submittedRef.current = false;
+          setSubmitted(false);
           setFormChanged(true);
           throw new Error("the request's form changed");
         }
@@ -554,13 +557,7 @@ export function SubmitPage({
       ? hash.status
       : "";
   const blocked = outdated || formChanged;
-  // The relay question or a connection problem: step 2 shows it after Submit.
-  const notice = !submitted && !blocked && <SubmitNotice recipient={recipient} onAllow={onAllow} />;
-  const troubled =
-    asking !== undefined ||
-    recipient?.noRelay === true ||
-    recipient?.noConnect === true ||
-    recipient?.error !== undefined;
+  const troubled = problemOf(recipient, t.submit) !== undefined;
 
   return (
     <Page full banner={lostServer && <LostServer>{t.submit.lostServer}</LostServer>}>
@@ -584,26 +581,28 @@ export function SubmitPage({
           </p>
         )}
 
-        {!form && !blocked && (
-          // Until the requester's page sends its form (decision 0107).
-          <>
-            {!troubled && (
-              <>
-                <p class="mt-8 mb-0 text-muted-foreground" role="status">
-                  {t.submit.waiting}
-                </p>
-                {/* Where the form will be, shaped like the drop box. Nothing to read. */}
-                <div
-                  class="mt-6 h-64 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              </>
-            )}
-            {notice}
-          </>
+        {/* One polite region that stays mounted, so the form's arrival is announced without moving focus.
+            A later connection problem leaves its text alone. */}
+        <p
+          class={form || blocked || troubled ? "sr-only" : "mt-8 mb-0 text-muted-foreground"}
+          role="status"
+        >
+          {blocked || (troubled && !form)
+            ? ""
+            : form
+              ? t.submit.formReady
+              : t.submit.status.waiting}
+        </p>
+        {!form && !blocked && !troubled && (
+          // Where the form will be, shaped like the drop box. Nothing to read.
+          <div
+            class="mt-6 h-64 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
+            aria-hidden="true"
+          />
         )}
 
-        {form && fillable && !outdated && (
+        {/* Kept once shown, so a later outdated page doesn't wipe what was filled in. */}
+        {form && fillable && (
           <>
             {group && <p class={hint}>{t.submit.groupNote}</p>}
             {loneFile ? (
@@ -656,7 +655,7 @@ export function SubmitPage({
             <Button
               type="button"
               className="mt-4"
-              disabled={!file || submitted || formChanged}
+              disabled={!file || submitted || outdated || formChanged}
               onClick={onSubmit}
             >
               {t.submit.submit}
@@ -677,9 +676,16 @@ export function SubmitPage({
                 </span>
               )}
             </p>
-            {/* Under Submit, so neither moves what is being filled in. Step 2 shows them after it. */}
-            {notice}
-            {!submitted && <SafetyNumber number={number} />}
+          </>
+        )}
+        {/* One place in the tree, before the form and under Submit after it, so its live region
+            survives the form's arrival. Step 2 shows a problem after Submit. */}
+        <SubmitNotice recipient={submitted || blocked ? undefined : recipient} onAllow={onAllow} />
+        {form && fillable && (
+          <>
+            {/* The requester may paste the fingerprint before the reply (0121), so it shows from now. */}
+            {/* Not when step 1 says to reload, which makes a new key. */}
+            {!submitted && !blocked && <KeyCheck fingerprint={fingerprint} number={number} />}
             {scriptable && (
               <p class={hint}>
                 {t.submit.script}{" "}
@@ -742,7 +748,7 @@ export function SubmitPage({
         }
         traces={traces}
         facts={
-          file && loneFile
+          file && single?.kind !== "text"
             ? [
                 [t.common.size, t.format.bytes(file.size)],
                 [t.common.type, file.type || t.common.typeMissing],
