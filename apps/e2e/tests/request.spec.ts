@@ -1733,6 +1733,36 @@ test("a request link's own page keeps what was typed when the connection drops b
   await expect(delivered(sender, "Request")).toBeVisible();
 });
 
+test("a request whose connection keeps dropping before the offer stops and offers Try again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", makeLabel(leaks, canary, "Gate code"), "number");
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  // The dialog shows while the channel is open, with a new number on each connection.
+  const dialog = checkDialog(page, "Person 1");
+  const seen = new Set<string>();
+  for (let drop = 0; drop < 5; drop++) {
+    await expect
+      .poll(async () => {
+        const number = await requesterNumber(page, "Person 1");
+        return seen.has(number) ? "" : number;
+      })
+      .not.toBe("");
+    seen.add(await requesterNumber(page, "Person 1"));
+    await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  }
+  await expect(
+    page.getByRole("heading", { name: "The connection to the sender was lost" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog).toBeVisible();
+});
+
 test("a connection that drops once the offer arrived still asks the requester to try again", async ({
   demo,
   leaks,
