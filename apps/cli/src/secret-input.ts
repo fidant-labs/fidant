@@ -102,7 +102,7 @@ export type SecretPromptIo = {
   stderr: {
     write(text: string): unknown;
     /** The terminal's width, read only with `echo`: what is typed may go on over several rows. */
-    readonly columns?: number;
+    readonly columns?: number | undefined;
   };
   /** Where the signal and crash handlers go. */
   events: Pick<NodeJS.Process, "on" | "once" | "off">;
