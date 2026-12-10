@@ -65,7 +65,8 @@ import { checkDialog, makeFile, NUMBER, openSender, sha256Hex, test } from "../s
 // them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
 // The file, the text, a choice's picks and the sender's typed name are watched as canaries, and so
 // is each field's label and each choice's options, the requester's own text (class M, decisions 0107
-// and 0115), which travels only inside the encrypted FORM frame. The public keys and the fingerprint are not secret (0071).
+// and 0115), which travels only inside the encrypted FORM frame. So is the requester's name, which
+// goes with them (decision 0145). The public keys and the fingerprint are not secret (0071).
 
 type Message = Record<string, unknown> & { t: string };
 
@@ -370,7 +371,10 @@ test.describe("submitting to a request with the CLI", () => {
     const from = makeName(leaks, canary, "Build");
     const label = makeLabel(leaks, canary, "Build artifact");
     const page = await demo.open("recipient");
-    const link = await ask(page, "file", label);
+    await page.goto("/request");
+    await page.getByLabel("Your name").fill(makeName(leaks, canary, "Requester"));
+    await addField(page, "file", label);
+    const link = await createLink(page);
     // Before any sender, a typed fingerprint has nothing to compare with.
     await fingerprint(page).fill("A".repeat(22));
     await expect(result(page, NO_SENDER)).toBeVisible();
@@ -405,8 +409,10 @@ test.describe("submitting to a request with the CLI", () => {
     const ended = await job.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
     expect(ended.stderr).toContain("Delivered");
-    // Piped stderr is most likely a CI log: it never names the field (decision 0107).
+    // Piped stderr is most likely a CI log: it never names the field (decision 0107), nor who asks
+    // (decision 0145).
     expect(ended.stderr).not.toContain("The request asks for");
+    expect(ended.stderr).not.toContain("Request from");
     expect(ended.stdout, "nothing on stdout").toBe("");
 
     // The request is used: the page closed its socket, and offers a new request instead.
@@ -614,7 +620,8 @@ test.describe("submitting to a request with the CLI", () => {
     const contractLabel = makeLabel(leaks, canary, "Signed contract");
     const keyLabel = makeLabel(leaks, canary, "API key");
     const planLabel = makeLabel(leaks, canary, "Floor plan");
-    const labels = [codeLabel, contractLabel, keyLabel, planLabel];
+    const requester = makeName(leaks, canary, "Requester");
+    const shown = [requester, codeLabel, contractLabel, keyLabel, planLabel];
     const page = await demo.open("recipient");
     await askFor(page, [
       ["text", codeLabel],
@@ -622,6 +629,7 @@ test.describe("submitting to a request with the CLI", () => {
       ["text", keyLabel],
       ["file", planLabel],
     ]);
+    await page.getByLabel("Your name").fill(requester);
     const link = await createLink(page);
     // After the cut the CLI may reconnect before the end, and then sends `resume` (decision 0033).
     const proxy = await recordingProxy("cli", {
@@ -652,14 +660,18 @@ test.describe("submitting to a request with the CLI", () => {
       const said = () => terminal.output();
       // The prompt comes with raw mode on, so what is typed now arrives as keys.
       await expect.poll(said, { timeout: 30_000 }).toContain(prompt(codeLabel));
-      // Every field was named first, in the form's order.
+      // Who asks, which fidant submit prints after 0.25.0 (decision 0145), and then every field, in
+      // the form's order, were named first.
       expect(
-        [...terminal.screen().matchAll(/^The request asks for: (.*?)\r*$/gm)].map(([, f]) => f),
+        [...terminal.screen().matchAll(/^(Request from .*?|The request asks for: .*?)\r*$/gm)].map(
+          ([, line]) => line,
+        ),
       ).toEqual([
-        `${codeLabel} (text)`,
-        `${contractLabel} (file)`,
-        `${keyLabel} (text)`,
-        `${planLabel} (file)`,
+        ...(hasCliAfter("0.25.0") ? [`Request from ${requester} (not verified)`] : []),
+        `The request asks for: ${codeLabel} (text)`,
+        `The request asks for: ${contractLabel} (file)`,
+        `The request asks for: ${keyLabel} (text)`,
+        `The request asks for: ${planLabel} (file)`,
       ]);
       expect(said(), "one prompt at a time").not.toContain(prompt(keyLabel));
       await terminal.press(`${code}\r`);
@@ -688,10 +700,10 @@ test.describe("submitting to a request with the CLI", () => {
       }
       expect(await readFile(out, "utf8"), "nothing on stdout").toBe("");
     } catch (error) {
-      maskError(error, "", [from, contract.name, plan.name, ...labels]);
+      maskError(error, "", [from, contract.name, plan.name, ...shown]);
       throw error;
     } finally {
-      await captureTerminals(leaks, { blind, typed }, out, labels);
+      await captureTerminals(leaks, { blind, typed }, out, shown);
     }
   });
 
@@ -1272,11 +1284,15 @@ test.describe("submitting to a request with the CLI", () => {
       const fileB = leaks.watch(canaryFile(canary.fork("file B"), { size: 31_000 }));
       const fromA = makeName(leaks, canary, "Anna");
       const fromB = makeName(leaks, canary, "Build");
+      // --from came after 0.25.0 (decision 0145). The name isn't in the list below, so the scan
+      // finds it if either CLI prints it.
+      const requester = hasCliAfter("0.25.0") ? makeName(leaks, canary, "Requester") : "";
       const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
       const { cli, folder } = await request(
         proxy,
         [fileA.name, fromA, fileB.name, fromB],
         "--group",
+        ...(requester ? ["--from", requester] : []),
       );
       const joins = async () =>
         (framesOf(await observed("cli").records(), proxy.origin, "frame-sent") as Message[]).filter(
@@ -1290,6 +1306,11 @@ test.describe("submitting to a request with the CLI", () => {
         p.addInitScript(breakableSender),
       );
       await chooseFor(a, "Choose a file", fileA);
+      if (requester) {
+        await expect(
+          a.getByText(`Request from ${requester} · not verified`, { exact: true }),
+        ).toBeVisible();
+      }
       await a.getByLabel("Your name").fill(fromA);
       await expect.poll(parks).toBe(2);
 
@@ -1735,6 +1756,8 @@ test("a request link's own page's one-file answer is taken into memory, saved on
     sender.getByRole("heading", { level: 1, name: "Submit to a request" }),
   ).toBeVisible();
   await expect(sender.getByText(label, { exact: true })).toBeVisible();
+  // The requester gave no name, so the page names no one (decision 0145).
+  await expect(sender.getByText("Request from")).toHaveCount(0);
   await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveAttribute(
     "href",
     "/how/cli",
@@ -3492,6 +3515,51 @@ harness("a request link's page waits for the requester's form", async ({ actor, 
   await expect(page.getByText("Step 2 of 2")).toHaveCount(0);
 });
 
+test("the requester's name heads the form on each kind of link, and one that can't go makes no link", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const requester = makeName(leaks, canary, "Requester");
+  // The longest labels of 3-byte characters leave room in FORM for that name, not for the longest.
+  const fields = Array.from({ length: 10 }, () => ({ kind: "text", label: "字".repeat(60) }));
+  const page = await demo.open("recipient");
+  await page.goto(`/request#t=${JSON.stringify({ v: 1, fields })}`);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const name = page.getByLabel("Your name");
+  const add = page.getByRole("button", { name: "Add link" });
+  for (const [bad, why] of [
+    [`${requester}   x`, /^Your name contains characters that can't be sent/],
+    ["字".repeat(100), /^Your name and the form are too long together/],
+  ] as const) {
+    await name.fill(bad);
+    await add.click();
+    await expect(name).toHaveAccessibleDescription(why);
+    await expect(name).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Your request links" })).toHaveCount(0);
+  }
+
+  await name.fill(requester);
+  for (const [who, card, actor] of [
+    ["One person", "Person 1", "sender-a"],
+    ["A group", "Group 1", "sender-b"],
+  ] as const) {
+    await page.getByRole("radio", { name: who }).check();
+    await add.click();
+    await expect(name).toBeDisabled();
+    const link = page.getByRole("status", { name: `Request link for ${card}` });
+    await expect(link).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
+    const sender = await openSubmit(demo, (await link.textContent()) ?? "", actor);
+    await expect(
+      sender.getByText(`Request from ${requester} · not verified`, { exact: true }),
+    ).toBeVisible();
+    await choose(sender, "Language", "Svenska");
+    await expect(
+      sender.getByText(`Förfrågan från ${requester} · inte verifierat`, { exact: true }),
+    ).toBeVisible();
+  }
+});
+
 // A template link, /request#t=<JSON> (decision 0119), carries the form's labels and options in the
 // fragment, which no browser sends and the recorder strips from every URL it keeps, so the leak
 // scan still finds no label anywhere outside the encrypted FORM frame.
@@ -3553,6 +3621,8 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   // No field yet, so nothing to copy.
   await expect(copy).toBeDisabled();
   await addField(page, "text", label);
+  const requester = makeName(leaks, canary, "Requester");
+  await page.getByLabel("Your name").fill(requester);
   // The pick goes along (decision 0123).
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("radio", { name: "A group" }).check();
@@ -3560,6 +3630,9 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied.startsWith(`${origin}/request#t=`)).toBe(true);
+  // The requester's name doesn't: a colleague asks in their own (decision 0145).
+  expect(decodeURIComponent(copied)).toContain(label);
+  expect(decodeURIComponent(copied)).not.toContain(requester);
 
   // A colleague opens the copied link in a page of their own.
   const { page: colleague } = await actor("colleague");
