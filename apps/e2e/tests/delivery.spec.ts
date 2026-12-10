@@ -125,6 +125,8 @@ test("delivers a file to two recipients with a verified checksum", async ({
   const tabIcon = (page: Page) => page.locator('link[rel="icon"][type="image/svg+xml"]');
   await expect(tabIcon(sender)).toHaveAttribute("href", /^data:image\/svg.*%2310b981/);
 
+  // Both recipients read the sender's traces at once: each would click the button, and the second click closes them.
+  await openTraces(sender);
   const received = await Promise.all(
     links.map((link, i) => receive(demo, `recipient-${i + 1}`, link, file, "8.4 MB", from, sender)),
   );

@@ -195,7 +195,7 @@ test.describe("safety number", () => {
       links.push(await addRecipient(leaks, sender, name, true));
     }
     // The Traces panel, open beside the page on this wide screen, leaves Escape to the dialog.
-    // openSender closed it; it slides out first.
+    // openSender closed it.
     await expect(sender.getByRole("dialog", { name: "Traces" })).toHaveCount(0);
     const traces = await openTraces(sender);
     await expect(traces).toBeVisible();

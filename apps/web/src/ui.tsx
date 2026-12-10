@@ -1148,9 +1148,9 @@ export function TraceDrawer({
               data-slot="sheet-content"
               data-state={open ? "open" : "closed"}
               class={cn(
-                "fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col overflow-y-auto overscroll-none border-l bg-background p-6 text-[0.9rem] shadow-lg transition ease-in-out outline-none data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:duration-500 data-[state=open]:slide-in-from-right motion-reduce:animate-none motion-reduce:transition-none max-sm:border-l-0 sm:max-w-sm lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]",
+                "fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col overflow-y-auto overscroll-none border-l bg-background p-6 text-[0.9rem] shadow-lg transition ease-in-out outline-none motion-safe:data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=closed]:slide-out-to-right motion-safe:data-[state=open]:animate-in data-[state=open]:duration-500 data-[state=open]:slide-in-from-right motion-reduce:transition-none max-sm:border-l-0 sm:max-w-sm lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]",
                 // A panel carried over from another page shows at once, without sliding in again.
-                carried.current && "data-[state=open]:animate-none",
+                carried.current && "motion-safe:data-[state=open]:animate-none",
               )}
               onAnimationEnd={(event) => {
                 if (!open && event.target === event.currentTarget) {
