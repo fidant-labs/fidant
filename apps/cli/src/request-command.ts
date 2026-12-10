@@ -1,25 +1,37 @@
 // The terminal side of `fidant request [<folder>]` (0106): makes a request link, prints it as
 // stdout's first line, receives one file on it (receiver.ts) and prints the saved file's absolute
-// path as stdout's second line, only once its checksum matched. Status and progress go to stderr,
-// every string from the sender through printable(). --wait times only the wait for a sender to
-// be accepted, never a transfer under way, nor the wait for its sender to come back after a drop,
-// which stderr says with how long it lasts (0133). With `prompt` it asks on the terminal
-// (check-prompt.ts) whether each connection's safety number matches (--check, 0126) and whether to
-// save each offered file (0132), and each question starts a full --wait window.
+// path as stdout's second line, only once its checksum matched. With `fields` (0134) it receives one
+// file per field, and prints a line for each: its label, a tab and its path. With `secret` (0143) it
+// asks for a secret text, saves it the same way or, without a folder, prints it on stdout in place
+// of the path, and never says its size or the name its sender gave it. Status and progress go
+// to stderr, every string from the sender, and every label, through printable(). --wait times only
+// the wait for a sender to be accepted, never a transfer under way, nor the wait for its sender to
+// come back after a drop, which stderr says with how long it lasts (0133). With `prompt` it asks on
+// the terminal (check-prompt.ts) whether each connection's safety number matches (--check, 0126) and
+// whether to save each offer's files (0132), and each question starts a full --wait window.
 //
 // With --group (0128) it collects files from many senders on the link (collector.ts): stdout gets
-// one path per saved file, and stderr numbers the submissions at their accept. --wait then times
-// the collecting, and a failed submission is reported but never decides the exit code.
+// one line per saved file, each submission's together, or each secret it shows, and stderr numbers the submissions at
+// their accept. --wait then times the collecting, and a failed submission is reported but never decides the exit code.
 
+import type { Field } from "@fidant/transfer/form";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { createRequest } from "@fidant/transfer/request";
+import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import { askKey, type CheckPromptOptions } from "./check-prompt.ts";
 import { collectRequest, type Report } from "./collector.ts";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { installKind, upgradeHow } from "./install.ts";
-import { printable } from "./printable.ts";
-import { GIVE_UP_MS, type ReceiverEnd, type ReceiverEvent, receiveRequest } from "./receiver.ts";
+import { printable, showable } from "./printable.ts";
+import {
+  GIVE_UP_MS,
+  REQUEST_FORM,
+  type ReceiverEnd,
+  type ReceiverEvent,
+  receiveRequest,
+  SECRET_FORM,
+} from "./receiver.ts";
 import type { SendIO } from "./send-command.ts";
 import { formatBytes } from "./send-words.ts";
 
@@ -39,12 +51,31 @@ export const OLD_SERVER = "The server can't hold requests yet.";
 const COMPARE = "Compare it with the one the sender's fidant submit or request page shows.";
 const fingerprintLine = (fingerprint: string) => `Sender's key fingerprint: ${fingerprint}`;
 
-/** Makes the request, saves one file, or a group's files, in `folder`; returns the exit code. */
+/** What the run asks for, and what it does with it, in the words its messages use. */
+type Words = {
+  thing: "file" | "files" | "secret";
+  verb: "save" | "show";
+  done: "saved" | "shown";
+  /** The thing in a question: "it" or "them". */
+  it: string;
+  /** What an end after the accept did to the thing, after "so": by name, and where it is already named. */
+  gone: string;
+  removed: string;
+};
+
+/** Makes the request, saves or shows one answer, or a group's answers; returns the exit code. */
 export async function runRequest(options: {
   origin: string;
   signalingUrl: string;
-  /** An existing, writable folder, as realpath gave it. */
-  folder: string;
+  /** An existing, writable folder, as realpath gave it, or undefined to show the secret on stdout. */
+  folder: string | undefined;
+  /** Ask for a secret instead of files (0143). main.ts never gives `fields` with it, and always gives files a folder. */
+  secret?: boolean;
+  /**
+   * The file fields the requester composed, all valid (0134). Given, with one field too, every saved
+   * file is shown with its label. Without them the form is REQUEST_FORM, and no label is shown.
+   */
+  fields?: readonly Field[];
   /** How long to wait for a sender to be accepted, or to collect from a group, validated by waitMilliseconds. */
   waitMs: number;
   /**
@@ -66,7 +97,7 @@ export async function runRequest(options: {
 }): Promise<number> {
   const { out, err } = options.io ?? processIO;
   const log = (line: string) => err.write(`${printable(line)}\n`);
-  const { prompt } = options;
+  const { prompt, secret = false } = options;
   const events = options.events ?? process;
   const { receive = receiveRequest } = options;
   const upgrade = options.upgrade ?? upgradeHow(installKind());
@@ -74,7 +105,24 @@ export async function runRequest(options: {
   // Holds only the request's public key, no secret (0071).
   out(request.url);
 
-  const common = { request, folder: options.folder, signalingUrl: options.signalingUrl };
+  const { fields = secret ? SECRET_FORM : REQUEST_FORM } = options;
+  const labels = options.fields?.map((field) => field.label);
+  const several = fields.length > 1;
+  const thing = secret ? "secret" : several ? "files" : "file";
+  const removed = several ? "they were removed" : "it was removed";
+  const words: Words = {
+    thing,
+    it: several ? "them" : "it",
+    ...(options.folder === undefined
+      ? { verb: "show", done: "shown", gone: "nothing was shown", removed: "nothing was shown" }
+      : {
+          verb: "save",
+          done: "saved",
+          gone: `the ${thing} ${several ? "were" : "was"} removed`,
+          removed,
+        }),
+  };
+  const common = { request, folder: options.folder, fields, signalingUrl: options.signalingUrl };
 
   let waited = false;
   let signalled: keyof typeof SIGNAL_EXIT | undefined;
@@ -102,7 +150,7 @@ export async function runRequest(options: {
       timedOut = true;
       timeUp();
     });
-    // A signal stops the run, which closes its sockets with 1000 and removes a partial file.
+    // A signal stops the run, which closes its sockets with 1000 and removes every unsaved file.
     // `on`, not `once`: a repeat while it winds down must not reach the default action, which would
     // kill the process and leave the partial file. The finally block removes the listeners.
     const onSignal = (signal: NodeJS.Signals) => {
@@ -121,11 +169,27 @@ export async function runRequest(options: {
       }
     }
   };
-  /** A checked file: the path is the requester's own, so stdout gets it as given, for a script to read. */
-  const printSaved = (say: (line: string) => void, path: string) => {
+  /**
+   * Delivers one checked answer. Each path and label is the requester's own, so stdout gets it as
+   * given, for a script to read. All in one go, so that no other submission's line comes between
+   * them. A secret to show goes to stdout alone, since stderr may be a log.
+   */
+  const deliver = (say: (line: string) => void, end: Extract<ReceiverEnd, { type: "saved" }>) => {
     say("Checksum matched.");
-    say(`Saved ${path}`);
-    out(path);
+    if ("paths" in end) {
+      for (const [i, path] of end.paths.entries()) {
+        say(`Saved ${path}`);
+        out(labels ? `${labels[i]}\t${path}` : path);
+      }
+      return;
+    }
+    const { text, exact } = showable(end.secret);
+    out(text);
+    if (!exact) {
+      say(
+        "Some characters of the secret can't be shown. To save it exactly, run fidant request again with a folder.",
+      );
+    }
   };
 
   if (options.group) {
@@ -135,7 +199,7 @@ export async function runRequest(options: {
       /** Set at the accept; before it, the sender has submitted nothing yet. */
       let submission = "";
       const say = (line: string) => log(submission + line);
-      const print = reporter(say);
+      const print = reporter(say, words, labels);
       return {
         onEvent(event) {
           if (event.type === "waiting") {
@@ -151,10 +215,10 @@ export async function runRequest(options: {
         onEnd(end) {
           switch (end.type) {
             case "saved":
-              printSaved(say, end.path);
+              deliver(say, end);
               break;
             case "failed":
-              say(failedMessage(end.reason, upgrade));
+              say(failedMessage(end.reason, upgrade, words));
               break;
             case "error":
               // Every submit page pairs once just to read the form and then lets go, which tells the
@@ -163,13 +227,15 @@ export async function runRequest(options: {
                 submission ||
                 (end.problem !== "lost" && !(end.problem === "server" && serverSaid))
               ) {
-                say(GROUP_ERROR_MESSAGES[end.problem]);
+                say(groupErrorMessages(words)[end.problem]);
               }
               serverSaid ||= end.problem === "server";
               break;
             case "stopped":
               if (submission) {
-                say("Stopped before the whole file arrived, so it was removed.");
+                say(
+                  `Stopped before ${several ? "all the files" : `the whole ${thing}`} arrived, so ${words.removed}.`,
+                );
               }
               break;
           }
@@ -179,7 +245,12 @@ export async function runRequest(options: {
     const collector = collectRequest({ ...common, report, receive });
     const { saved, problem } = await ended(collector, collector.close);
     if (saved > 0) {
-      log(`Saved ${saved} ${saved === 1 ? "file" : "files"}.`);
+      // The collector counts submissions, and each one saved holds a file per field.
+      const count = saved * fields.length;
+      const kind = secret ? "secret" : "file";
+      log(
+        `${words.verb === "show" ? "Showed" : "Saved"} ${count} ${count === 1 ? kind : `${kind}s`}.`,
+      );
     }
     if (signalled) {
       return SIGNAL_EXIT[signalled];
@@ -190,11 +261,13 @@ export async function runRequest(options: {
     }
     if (saved === 0) {
       // True with or without failed submissions before it.
-      log("No file was saved in time.");
+      log(`No ${secret ? "secret" : "file"} was ${words.done} in time.`);
       return EXIT.timeout;
     }
     if (!timedOut) {
-      log(`The link is full: it takes at most ${MAX_SUBMISSIONS} files, and 512 MiB in all.`);
+      const what = `${labels ? "submissions" : "files"}, and 512 MiB in all`;
+      // Secrets never come near the 512 MiB.
+      log(`The link is full: it takes at most ${MAX_SUBMISSIONS} ${secret ? "secrets" : what}.`);
     }
     return EXIT.delivered;
   }
@@ -226,7 +299,7 @@ export async function runRequest(options: {
     unanswered = !answer && signal.aborted;
     return answer;
   };
-  const print = reporter(log);
+  const print = reporter(log, words, labels);
   const receiver = receive({
     ...common,
     onEvent: (event: ReceiverEvent) => {
@@ -268,13 +341,14 @@ export async function runRequest(options: {
     ...(prompt?.file && {
       ask: ({ fingerprint, size, from }, signal) => {
         offered = true;
-        // "At most": the size is the bundle's, with its manifest (0132 point 3).
-        const offer = `Offered: at most ${formatBytes(size)}${from && ` from ${printable(from)} (not verified)`}`;
+        // "At most": the size is the bundle's, with its manifest (0132 point 3). It would tell a
+        // secret's length (0143 point 7).
+        const offer = `Offered: ${secret ? "an answer" : `at most ${formatBytes(size)}`}${from && ` from ${printable(from)} (not verified)`}`;
         return askOn(
           prompt.keys,
           `${fingerprintLine(fingerprint)}\n${COMPARE}\n${offer}`,
-          "Press y to save the file, n to decline it.",
-          "The terminal can't be read, so nobody can accept the file. Use -y to save it without asking.",
+          `Press y to ${words.verb} the ${thing}, n to decline ${words.it}.`,
+          `The terminal can't be read, so nobody can accept the ${thing}. Use -y to ${words.verb} ${words.it} without asking.`,
           signal,
         );
       },
@@ -283,23 +357,25 @@ export async function runRequest(options: {
   const end = await ended(receiver, () => void receiver.stop());
   switch (end.type) {
     case "saved":
-      printSaved(log, end.path);
+      deliver(log, end);
       return EXIT.delivered;
     case "failed":
-      log(failedMessage(end.reason, upgrade));
+      log(failedMessage(end.reason, upgrade, words));
       return EXIT.failed;
     case "declined":
-      log("You declined the file, so nothing was saved. Run fidant request again for a new link.");
+      log(
+        `You declined the ${thing}, so nothing was ${words.done}. Run fidant request again for a new link.`,
+      );
       return EXIT.declined;
     case "error":
-      log(ERROR_MESSAGES[end.problem]);
+      log(errorMessages(words)[end.problem]);
       return EXIT.error;
     case "stopped":
       if (signalled) {
         return SIGNAL_EXIT[signalled];
       }
       if (timedOut) {
-        log(timeoutMessage(confirmed, offered));
+        log(timeoutMessage(confirmed, offered, words));
         return EXIT.timeout;
       }
       return EXIT.error;
@@ -307,20 +383,32 @@ export async function runRequest(options: {
 }
 
 /** A question means that someone connected, and an unanswered one may have held an offer. */
-function timeoutMessage(confirmed: boolean | undefined, offered: boolean): string {
+function timeoutMessage(
+  confirmed: boolean | undefined,
+  offered: boolean,
+  { thing, done }: Words,
+): string {
+  const one = thing === "secret" ? "secret" : "file";
   if (offered) {
-    return "No file was accepted in time, so nothing was saved.";
+    return `No ${one} was accepted in time, so nothing was ${done}.`;
   }
   if (confirmed === undefined) {
-    return "Nobody submitted a file in time.";
+    return `Nobody submitted a ${one} in time.`;
   }
   return confirmed
-    ? "The sender didn't submit a file in time."
-    : "No safety number was confirmed in time, so nothing was saved.";
+    ? `The sender didn't submit a ${one} in time.`
+    : `No safety number was confirmed in time, so nothing was ${done}.`;
 }
 
-/** Prints one submission's events through `log`; the run itself says `waiting`. */
-function reporter(log: (line: string) => void): (event: ReceiverEvent) => void {
+/**
+ * Prints one submission's events through `log`, each file with its label if given; the run itself says
+ * `waiting`. Of a secret it says neither the size nor the sender's name for it (0143 point 6).
+ */
+function reporter(
+  log: (line: string) => void,
+  { thing }: Words,
+  labels?: readonly string[],
+): (event: ReceiverEvent) => void {
   let shown = -1;
   let size = 0;
   let dropped = false;
@@ -341,18 +429,26 @@ function reporter(log: (line: string) => void): (event: ReceiverEvent) => void {
         dropped = true;
         relaySaid = false;
         log(
-          `The connection to the sender dropped. Trying to continue the file for ${GIVE_UP_MS / 60_000} minutes…`,
+          `The connection to the sender dropped. Trying to continue the ${thing} for ${GIVE_UP_MS / 60_000} minutes…`,
         );
         break;
       case "resumed":
-        log("Connected to the sender again. The file continues.");
+        log(
+          `Connected to the sender again. The ${thing} ${thing === "files" ? "continue" : "continues"}.`,
+        );
         break;
       case "offer":
-        // After a drop the sender may offer another file, which starts over.
+        // After a drop the sender may offer other files, which starts over.
         shown = -1;
         size = event.size;
-        log(`File: ${event.name}`);
-        log(`Size: ${formatBytes(event.size)}`);
+        for (const [i, file] of thing === "secret" ? [] : event.files.entries()) {
+          if (labels) {
+            log(`${labels[i]}: ${file.name} (${formatBytes(file.size)})`);
+          } else {
+            log(`File: ${file.name}`);
+            log(`Size: ${formatBytes(file.size)}`);
+          }
+        }
         if (event.from) {
           log(`From ${event.from} (not verified)`);
         }
@@ -372,41 +468,58 @@ function reporter(log: (line: string) => void): (event: ReceiverEvent) => void {
 function failedMessage(
   reason: Extract<ReceiverEnd, { type: "failed" }>["reason"],
   upgrade: string,
+  { thing, gone }: Words,
 ): string {
   switch (reason) {
     case "checksum":
-      return "The checksum did not match, so the file was removed.";
+      return `The checksum did not match, so ${gone}.`;
     case "invalid":
-      return "The sender sent data that isn't valid, so the file was removed.";
+      return `The sender sent data that isn't valid, so ${gone}.`;
     case "mismatch":
-      return "The sender's reply doesn't match this request: it holds a shared secret, not a file.";
+      return `The sender's reply doesn't match this request: it ${
+        {
+          file: "holds a shared secret, not a file",
+          files: "doesn't hold a file for each field",
+          secret: "holds a file, not a secret",
+        }[thing]
+      }.`;
     case "outdated":
       return `This CLI is older than the sender's; ${upgrade}.`;
     case "peer-outdated":
       return "The sender's page or CLI is older than this CLI; they should reload or upgrade it.";
     case "too-big":
-      return "The sender offered more than 32 MiB, so the CLI declined it.";
+      return `The sender offered more than ${thing === "secret" ? "a secret can hold" : "32 MiB"}, so the CLI declined it.`;
     case "too-slow":
-      return "The sender took too long, so the CLI stopped waiting for its file.";
+      return `The sender took too long, so the CLI stopped waiting for its ${thing}.`;
   }
 }
 
-const ERROR_MESSAGES: Record<Extract<ReceiverEnd, { type: "error" }>["problem"], string> = {
+const errorMessages = ({
+  thing,
+  done,
+  removed,
+}: Words): Record<Extract<ReceiverEnd, { type: "error" }>["problem"], string> => ({
   "old-server": OLD_SERVER,
   server: "The server didn't pair a sender with this request.",
   "bad-key": "The sender's key didn't work.",
   taken: TAKEN,
-  differs:
-    "The safety numbers differ, so nothing was saved. Run fidant request again for a new link.",
+  differs: `The safety numbers differ, so nothing was ${done}. Run fidant request again for a new link.`,
   check: "The sender turned on their own safety number check, which a request doesn't use.",
-  lost: "The connection to the sender was lost, so no file was saved.",
-  save: "The file couldn't be saved, so it was removed.",
-  name: "The file couldn't be saved under its name: the folder doesn't take that name, or has 100 files with it.",
-};
+  lost: `The connection to the sender was lost, so no ${thing === "secret" ? "secret" : "file"} was ${done}.`,
+  save: `The ${thing} couldn't be saved, so ${removed}.`,
+  name: `${
+    {
+      file: "The file couldn't be saved under its name",
+      // They are saved only together (0134 point 4).
+      files: "A file couldn't be saved under its name, so none was",
+      secret: `The secret couldn't be saved as ${TEXT_NAME}`,
+    }[thing]
+  }: the folder doesn't take that name, or has 100 files with it.`,
+});
 
 /** The same for one submission of a group, whose link goes on, or stops for good with `save`. */
-const GROUP_ERROR_MESSAGES: typeof ERROR_MESSAGES = {
-  ...ERROR_MESSAGES,
-  taken: "Another sender's key arrived, so the file was removed.",
-  save: "The folder or disk can't take the file, so it was removed and the link takes no new submission.",
-};
+const groupErrorMessages = (words: Words): ReturnType<typeof errorMessages> => ({
+  ...errorMessages(words),
+  taken: `Another sender's key arrived, so ${words.gone}.`,
+  save: `The folder or disk can't take the ${words.thing}, so ${words.removed} and the link takes no new submission.`,
+});

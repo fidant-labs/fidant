@@ -562,6 +562,12 @@ export const recipientRow = (sender: Page, name: string) =>
 export const delivered = (sender: Page, name: string) =>
   recipientRow(sender, name).getByText(`Delivered through ${name}'s link`);
 
+/** The submit page's step 2, which comes with Submit (decision 0137). */
+export const submission = (sender: Page) => sender.getByRole("region", { name: "Your submission" });
+
+export const submitted = (sender: Page) =>
+  submission(sender).getByText("Delivered to the requester's page");
+
 /** From now on, keeps every progress total the page shows, in bytes; the returned function reads them (FID-781). */
 export async function recordTotals(page: Page): Promise<() => Promise<number[]>> {
   await page.evaluate(() => {
@@ -590,11 +596,22 @@ export async function openTraces(page: Page): Promise<Locator> {
   return traces;
 }
 
+/**
+ * Waits until the app has taken over the page. The send and request pages arrive prerendered, with
+ * their form `inert` until then (App.tsx). `goto` can return before that, and Playwright's focus,
+ * fill and setInputFiles ignore `inert`, so the page would never learn of the input (FID-628).
+ * Passes at once on a page with no inert form.
+ */
+export async function appReady(page: Page): Promise<void> {
+  await expect(page.locator("[inert]")).toHaveCount(0);
+}
+
 /** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to Continue a frame later, which would otherwise take the focus from a field being filled, and continues to step 2. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
+  await appReady(page);
   const input = page.getByLabel("Add file");
   await input.focus();
   await input.setInputFiles(file);
@@ -962,7 +979,7 @@ export function ownScripts(page: Page): string[] {
   page.on("request", (request) => {
     const name = /^\/assets\/(.+)-[\w-]{8}\.js$/.exec(new URL(request.url()).pathname)?.[1] ?? "";
     if (
-      /^(site-en|site-sv|site-transfer-en|site-transfer-sv|site-info-en|site-info-sv|en|sv|cli-en|cli-sv|traces-en|traces-sv|glossary-en|glossary-sv|protect-en|protect-sv|SendPage|ReceivePage|HowPage)$/.test(
+      /^(site-en|site-sv|site-transfer-en|site-transfer-sv|site-info-en|site-info-sv|en|sv|cli-en|cli-sv|traces-en|traces-sv|glossary-en|glossary-sv|protect-en|protect-sv|SendPage|SubmitPage|ReceivePage|HowPage)$/.test(
         name,
       )
     ) {

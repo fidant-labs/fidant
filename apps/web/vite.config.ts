@@ -205,7 +205,7 @@ export default defineConfig({
                 preload: preload("receive/ReceivePage.tsx"),
               }),
             );
-            // A request link's page, /s/<link ID>: the send page in request mode.
+            // A request link's page, /s/<link ID>: its own page (decision 0137).
             emit(
               `index.submit.${lang}.html`,
               pageHtml(shell, {
@@ -214,7 +214,7 @@ export default defineConfig({
                 description: t.preview.submitDescription,
                 ogTitle: t.preview.submitTitle,
                 image: "preview.png",
-                preload: preload("send/SendPage.tsx"),
+                preload: preload("submit/SubmitPage.tsx"),
               }),
             );
           }

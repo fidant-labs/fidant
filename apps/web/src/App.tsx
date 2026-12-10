@@ -1,5 +1,5 @@
 import { HANDOFF_PAGE } from "@fidant/protocol";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
 import { CliPage } from "./cli/CliPage.tsx";
 import type { HowPage } from "./how/HowPage.tsx";
@@ -28,6 +28,7 @@ import type { ChatPost } from "./send/RecipientList.tsx";
 import type { SendPage, SendPreview } from "./send/SendPage.tsx";
 import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
 import { SlackPage } from "./slack/SlackPage.tsx";
+import type { SubmitPage, SubmitPreview } from "./submit/SubmitPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
 import {
   Footer,
@@ -171,6 +172,7 @@ export function pageDescription(t: Messages, path: string, lang: Lang): string {
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
 const pages: {
   send?: typeof SendPage;
+  submit?: typeof SubmitPage;
   receive?: typeof ReceivePage;
   request?: typeof RequestPage;
   how?: typeof HowPage;
@@ -185,10 +187,12 @@ export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<vo
   ]);
 }
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. The send page and the submit page share it. */
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. */
 async function loadCode(route: Route, lang: Lang, path: string): Promise<void> {
-  if (route === "send" || route === "submit") {
+  if (route === "send") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
+  } else if (route === "submit") {
+    pages.submit ??= (await import("./submit/SubmitPage.tsx")).SubmitPage;
   } else if (route === "receive") {
     pages.receive ??= (await import("./receive/ReceivePage.tsx")).ReceivePage;
   } else if (route === "request") {
@@ -202,10 +206,6 @@ async function loadCode(route: Route, lang: Lang, path: string): Promise<void> {
 }
 
 type Place = { path: string; hash: string };
-
-/** The submit page never clears for a new send: its request link is used once. */
-const NO_NEW_SEND = { count: 0, opens: false };
-const noNewSend = () => {};
 
 /**
  * Navigation never reloads a page that holds a transfer (see `navigate`). The send, receive,
@@ -228,7 +228,7 @@ export function App({
     send?: SendPreview;
     receive?: ReceivePreview;
     request?: RequestPreview;
-    submit?: SendPreview;
+    submit?: SubmitPreview;
   };
 }) {
   const { t, lang } = useI18n();
@@ -307,7 +307,6 @@ export function App({
   const [requestStatus, setRequestStatus] = useState<TransferStatus>("idle");
   // The submit page (a request link's /s/ page): the request's form says what it takes (decision 0107).
   const [submitStatus, setSubmitStatus] = useState<TransferStatus>("idle");
-  const onSubmitStatus = useCallback((report: SendReport) => setSubmitStatus(report.status), []);
   // "Send a new file or secret": `count` is bumped each time, so the send page clears itself and a
   // report from before it reads as idle. `at` is the place it opens the page on; any later
   // navigation makes a new place, so the page no longer counts as opened by it.
@@ -454,7 +453,7 @@ export function App({
   if (route === "submit" && !submitUrl.current) {
     submitUrl.current = location.pathname + location.hash;
   }
-  const { send: Send, receive: Receive, request: Requester, how: How } = pages;
+  const { send: Send, submit: Submit, receive: Receive, request: Requester, how: How } = pages;
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
@@ -495,14 +494,11 @@ export function App({
               />
             </div>
           )}
-          {secure && kept.current.has("submit") && Send && (
+          {secure && kept.current.has("submit") && Submit && (
             <div hidden={route !== "submit"}>
-              <Send
+              <Submit
                 request={submitUrl.current}
-                chat=""
-                onStatus={onSubmitStatus}
-                newSend={NO_NEW_SEND}
-                onNewSend={noNewSend}
+                onStatus={setSubmitStatus}
                 preview={preview?.submit}
                 shown={route === "submit"}
               />
