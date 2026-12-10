@@ -34,7 +34,8 @@ The leak response makes these choices:
 1. **Suspend in the web settings, never through the API.** GitHub has an App unsuspended the same way it was suspended, so the leaked key can't undo a suspension made there.
 2. **Make the replacement key before deleting the leaked one, in every case.** 0088 deletes first when another key remains. GitHub won't delete an App's only key, so one order that always works is easier to follow in a hurry. Deleting it a little later is safe: the suspension already stops the leaked key.
 3. **Unsuspend no sooner than 65 minutes after the deletion.** That is the hour a token can last, and five minutes of margin.
-4. **Replace the credentials of the `promote` and `tap` environments when an unexplained commit reached `main`.** Both environments deploy from `main`, so a workflow in such a commit could have read them. Secrets that no environment holds are replaced after any unexplained workflow push or run, because a workflow on any branch can read those.
+4. **Turn GitHub Actions off right after suspending, until nothing unexplained is left.** A workflow run's token belongs to GitHub's Actions App, not to `fidant-agent`, so the suspension doesn't stop it, and a run can start the next one. Closing an attacker's pull request can start one too, under the maintainer's name. Cancelling runs one by one can't be shown to end that; the switch does, and neither the App nor a run's token has the permission to turn it back. What such a run did is recorded as `github-actions[bot]`, so the reads cover that actor too. Actions goes on again as soon as the leftovers are gone, before the slower checks, because a bad merge is live until its revert is released.
+5. **Replace the credentials of the `promote` and `tap` environments when an unexplained commit reached `main`, after its revert.** Both environments deploy from `main`, so a workflow in such a commit could have read them. Secrets that no environment holds are replaced after any unexplained workflow push or run, because a workflow on any branch can read those.
 
 ### Replacements
 
@@ -49,6 +50,8 @@ The leak response makes these choices:
 ## Consequences
 
 - A reader of 0088 alone sees the old steps. `git grep -l 0088 docs/decisions/`, which `AGENTS.md` asks for before relying on a record, finds this one. `CLAUDE.md` and the errors of `.claude/scripts/fidant-agent.ts` name the runbook.
-- Some of the leak response has not been tried: the suspension, resetting the OIDC template, the audit log searches, and minting a token after unsuspending. The runbook says so, and whoever runs them first corrects it.
+- Some of the leak response has not been tried: the suspension, turning Actions off and on, cancelling runs, resetting the OIDC template, the audit log searches, and minting a token after unsuspending. The runbook says so, and whoever runs them first corrects it.
+- While Actions is off, no merge is tested, released or deployed, a maintainer's own included, and an unexplained merge to `main` stays live until its revert ships. Nothing takes the pages down sooner, and a revert leaves the files that merge added (FID-872).
 - While the App is suspended, sessions on every laptop that holds a key lose their GitHub access, for at least 65 minutes after the leaked key is deleted.
+- The take-back is a new pull request and not a revert of #479, because #479 set 0088 Accepted and a newer record, this one, amends it (`docs/decisions/README.md`).
 - A change to the runbook still needs the other maintainer's approval, because `docs/runbooks/**` is a sensitive path (`AGENTS.md`, Merging).
