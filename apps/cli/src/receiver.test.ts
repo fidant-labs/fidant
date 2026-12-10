@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, type TestContext, test } from "node:test";
 import type { ClientMessage, IceServer } from "@fidant/protocol";
 import { bundleOf, maxGroupBundleBytes } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
+import { MAX_CHUNK_BYTES } from "@fidant/transfer/frames";
 import { GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import {
   createRequest,
@@ -228,16 +229,6 @@ test("a checksum that doesn't match ends as failed and removes the file", async 
   assert.deepEqual(await readdir(dir), []);
 });
 
-test("a connection lost once the file was offered ends the run and removes the file", async () => {
-  const h = await start();
-  const paired = await pair(h);
-  const { channels } = send(paired, [new File([new Uint8Array(1 << 20)], "big.bin")]);
-  await until(() => h.events.some((e) => e.type === "offer"), "the offer");
-  channels.sender.close();
-  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
-  assert.deepEqual(await readdir(dir), []);
-});
-
 test("a connection lost before RECEIPT goes out removes the complete file", async () => {
   const h = await start();
   const paired = await pair(h);
@@ -246,6 +237,7 @@ test("a connection lost before RECEIPT goes out removes the complete file", asyn
   // RECEIPT is the only frame sent once the file is complete: lose the channel just then.
   channels.recipient.send = (data: Uint8Array) => {
     if (existsSync(join(dir, "report.txt")) && statSync(join(dir, "report.txt")).size === 11) {
+      paired.peer?.onClose("connection-failed");
       channels.sender.close();
       throw new Error("channel closed");
     }
@@ -253,6 +245,9 @@ test("a connection lost before RECEIPT goes out removes the complete file", asyn
   };
   assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
   assert.deepEqual(await readdir(dir), []);
+  // Nothing is left to continue after END (0132 point 5).
+  assert.equal(said(h, "dropped"), false);
+  await joinsNoMore(h, 1);
 });
 
 test("a host-gone while the file's sink is made doesn't park the run again", async () => {
@@ -338,8 +333,8 @@ test("the file's bytes reach the disk before END", async () => {
     h.events.some((e) => e.type === "offer" && e.name === "big.bin" && e.size === size),
     "the offer names the manifest's item",
   );
+  await h.receiver.stop();
   channels.sender.close();
-  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
   assert.deepEqual(await readdir(dir), []);
 });
 
@@ -949,7 +944,7 @@ test("a group's offer over the cap is declined before the accept and makes no fi
     const { channels } = send(await pair(h), [item(size)]);
     await until(() => h.events.some((e) => e.type === "offer"), "the offer");
     channels.sender.close();
-    await h.receiver.done;
+    await h.receiver.stop();
   }
 });
 
@@ -980,3 +975,417 @@ for (const [folder, problem] of [
     assert.deepEqual(end, { type: "error", problem });
   });
 }
+
+// Continuing a dropped file (0132). The file is four chunks and a bit, and random, so that a chunk
+// sent twice or left out fails its checksum.
+const BIG = randomBytes(4 * MAX_CHUNK_BYTES + 1000);
+const big = () => new File([BIG], "big.bin");
+const bigPath = () => join(dir, "big.bin");
+/** How many CHUNKs BIG's bundle takes: none is padding only. */
+const BIG_CHUNKS = 5;
+
+type Paired = Awaited<ReturnType<typeof pair>>;
+
+/** Sends `items` but loses every frame after INIT, META and `chunks` CHUNKs, and returns once those are in. */
+async function sendPart(h: Harness, paired: Paired, chunks: number, items = [big()]) {
+  const size = () => (existsSync(bigPath()) ? statSync(bigPath()).size : 0);
+  const before = size();
+  const sent = send(paired, items);
+  const sendFrame = sent.channels.sender.send;
+  let frames = 0;
+  sent.channels.sender.send = (data: Uint8Array) => {
+    if (++frames <= 2 + chunks) {
+      sendFrame(data);
+    }
+  };
+  await until(() => frames > 2 + chunks, "the frames that get through");
+  await until(
+    () => chunks === 0 || size() > before + (chunks - 1) * MAX_CHUNK_BYTES,
+    "part of the file",
+  );
+  // The last write ends.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(said(h, "sender-key"), "accepted");
+  return sent;
+}
+
+/** Waits for the `join` after `before` of them, and checks that only one goes out. */
+async function rejoins(h: Harness, before: number) {
+  await until(() => {
+    h.open();
+    return joins(h).length > before;
+  }, "a new join");
+  await joinsNoMore(h, before + 1);
+}
+
+/** Sends `items` whole and returns how many frames it took. */
+function sendRest(paired: Paired, items = [big()]) {
+  const sent = send(paired, items);
+  const sendFrame = sent.channels.sender.send;
+  const count = { frames: 0 };
+  sent.channels.sender.send = (data: Uint8Array) => {
+    count.frames++;
+    sendFrame(data);
+  };
+  return { ...sent, count };
+}
+
+const times = (h: Harness, type: ReceiverEvent["type"]) =>
+  h.events.filter((e) => e.type === type).length;
+
+/** The run saved BIG, and only it, under its own name. */
+async function savedBig(h: Harness) {
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: bigPath() });
+  assert.deepEqual(await readdir(dir), ["big.bin"]);
+  assert.ok(BIG.equals(await readFile(bigPath())), "the same bytes");
+}
+
+/** Collects the timers of the 2 minute limit, which then run only by hand. */
+function limits(t: TestContext) {
+  const GIVE_UP = 123_456;
+  const made: { run: () => void; handle: ReturnType<typeof setTimeout>; cleared: boolean }[] = [];
+  const set = setTimeout;
+  const clear = clearTimeout;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
+    const handle = set(run, ms);
+    if (ms === GIVE_UP) {
+      made.push({ run, handle, cleared: false });
+    }
+    return handle;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", ((handle: ReturnType<typeof setTimeout>) => {
+    for (const limit of made) {
+      limit.cleared ||= limit.handle === handle;
+    }
+    clear(handle);
+  }) as typeof clearTimeout);
+  return { made, delays: { giveUp: GIVE_UP } };
+}
+
+type Sent = Awaited<ReturnType<typeof sendPart>>;
+
+const refusal = (h: Harness, reason: "turn" | "drop" | "busy" | "used" | "unknown") =>
+  h.receive({ t: "refused", reason });
+
+for (const [what, lose] of [
+  ["its channel closes", (_h: Harness, { channels }: Sent) => channels.sender.close()],
+  ["its peer closes", (h: Harness) => h.peers[0]?.onClose("connection-failed")],
+  ["the sender refuses with turn", (h: Harness) => refusal(h, "turn")],
+  [
+    "the sender refuses with turn and the connection closes",
+    (h: Harness, { channels }: Sent) => {
+      refusal(h, "turn");
+      h.peers[0]?.onClose("connection-failed");
+      channels.sender.close();
+    },
+  ],
+  [
+    "the connection closes and the sender leaves and refuses with turn",
+    (h: Harness, { channels }: Sent) => {
+      channels.sender.close();
+      h.peers[0]?.onClose("connection-failed");
+      hostGone(h);
+      refusal(h, "turn");
+    },
+  ],
+  ["the sender refuses with drop", (h: Harness) => refusal(h, "drop")],
+  [
+    "the connection closes after the socket dropped",
+    (h: Harness, { channels }: Sent) => {
+      h.drop();
+      channels.sender.close();
+    },
+  ],
+  [
+    "the socket drops after the connection closed",
+    (h: Harness, { channels }: Sent) => {
+      h.peers[0]?.onClose("connection-failed");
+      h.drop();
+      channels.sender.close();
+    },
+  ],
+] as const) {
+  test(`a file under way continues on a new attempt when ${what}`, async () => {
+    const h = await start();
+    const first = await pair(h);
+    const part = await sendPart(h, first, 2);
+    lose(h, part);
+    await rejoins(h, 1);
+    const [a, b] = joins(h);
+    assert.deepEqual(b, { ...a, attempt: b?.attempt }, "the same join, with wait");
+    assert.notEqual(b?.attempt, a?.attempt, "a new attempt");
+    assert.equal(h.peers[0]?.closed, true);
+
+    const second = await pair(h, { target: first.target });
+    const { sending, count, channels } = sendRest(second);
+    // The sender's socket may go while the connection is open.
+    hostGone(h);
+    // The old attempt's late events mean nothing to the new one.
+    h.peers[0]?.onClose("connection-failed");
+    part.channels.sender.close();
+    await savedBig(h);
+    assert.deepEqual(await sending, { type: "receipt", match: true });
+    channels.sender.close();
+    assert.equal(count.frames, 2 + (BIG_CHUNKS - 2) + 1, "INIT, META, the rest and END");
+    assert.deepEqual(
+      ["dropped", "resumed", "offer", "sender-key"].map((type) =>
+        times(h, type as ReceiverEvent["type"]),
+      ),
+      [1, 1, 1, 1],
+    );
+    const progress = h.events.flatMap((e) => (e.type === "progress" ? [e.bytes] : []));
+    assert.deepEqual(
+      progress,
+      progress.toSorted((x, y) => x - y),
+      "progress never goes back",
+    );
+    assert.equal(joins(h).length, 2);
+  });
+}
+
+test("a drop after the accept and before the manifest continues too", async () => {
+  const h = await start();
+  const first = await pair(h);
+  const { channels } = await sendPart(h, first, 0);
+  assert.equal(said(h, "offer"), false, "no manifest");
+  channels.sender.close();
+  await rejoins(h, 1);
+  const { count } = sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(count.frames, 2 + BIG_CHUNKS + 1);
+  assert.equal(times(h, "sender-key"), 1);
+  assert.equal(times(h, "offer"), 1);
+});
+
+test("a drop before END, with every byte in, continues, and END stops the limit", async (t) => {
+  const { made, delays } = limits(t);
+  let stopped: boolean | undefined;
+  const h = await start(
+    (event) => {
+      if (event.type === "resumed") {
+        stopped = made[0]?.cleared;
+      }
+    },
+    { delays },
+  );
+  const first = await pair(h);
+  const { channels } = await sendPart(h, first, BIG_CHUNKS);
+  channels.sender.close();
+  await rejoins(h, 1);
+  const { count } = sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(count.frames, 3, "INIT, META and END");
+  assert.equal(stopped, true);
+});
+
+test("a second drop after a file continued continues it again", async () => {
+  const h = await start();
+  const first = await pair(h);
+  (await sendPart(h, first, 2)).channels.sender.close();
+  await rejoins(h, 1);
+  const second = await pair(h, { target: first.target });
+  (await sendPart(h, second, 1)).channels.sender.close();
+  await rejoins(h, 2);
+  const { count } = sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(count.frames, 2 + (BIG_CHUNKS - 3) + 1);
+  assert.equal(times(h, "dropped"), 2);
+  assert.equal(times(h, "resumed"), 2);
+  assert.equal(times(h, "offer"), 1);
+});
+
+test("busy from a sender that still holds the old connection sends the same join again", async () => {
+  const h = await start();
+  const first = await pair(h);
+  (await sendPart(h, first, 2)).channels.sender.close();
+  await rejoins(h, 1);
+  const { linkId } = h.request;
+  const attempt = lastAttempt(h);
+  for (const before of [2, 3]) {
+    h.receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn: false });
+    refusal(h, "busy");
+    await rejoins(h, before);
+    assert.equal(lastAttempt(h), attempt, "the same attempt");
+  }
+  sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(h.closes(), 2, "one socket per attempt");
+});
+
+test("a new attempt that doesn't connect is followed by another", async () => {
+  // Also bounds the first pairing, whose key work is slow on a busy machine.
+  const h = await start(undefined, { delays: { connect: 500 } });
+  const first = await pair(h);
+  (await sendPart(h, first, 2)).channels.sender.close();
+  await rejoins(h, 1);
+  const failures: (() => void)[] = [
+    () => h.peers.at(-1)?.onClose("connection-failed"),
+    () => refusal(h, "drop"),
+    () => refusal(h, "turn"),
+    () => hostGone(h),
+    () => h.drop(),
+    // Nothing: the connect timeout.
+    () => {},
+  ];
+  for (const [i, fail] of failures.entries()) {
+    await pair(h, { target: first.target });
+    fail();
+    await until(() => {
+      h.open();
+      return joins(h).length === i + 3;
+    }, `the join after failure ${i}`);
+  }
+  assert.equal(new Set(joins(h).map((j) => j.attempt)).size, joins(h).length, "new attempts");
+  sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(times(h, "dropped"), 1, "one drop");
+  assert.equal(times(h, "resumed"), 1);
+});
+
+test("an attempt that never opened is followed after a pause, one that opened at once", async () => {
+  const h = await start(undefined, { delays: { busy: 200 } });
+  const first = await pair(h);
+  (await sendPart(h, first, 2)).channels.sender.close();
+  await until(() => {
+    h.open();
+    return joins(h).length === 2;
+  }, "a new join");
+  await pair(h, { target: first.target });
+  const failed = Date.now();
+  h.peers.at(-1)?.onClose("connection-failed");
+  await until(() => {
+    h.open();
+    return joins(h).length === 3;
+  }, "the next join");
+  assert.ok(Date.now() - failed >= 190, "after the pause");
+});
+
+test("a drop that nobody comes back from ends as lost after the limit and removes the file", async () => {
+  const h = await start(undefined, { delays: { giveUp: 100 } });
+  (await sendPart(h, await pair(h), 2)).channels.sender.close();
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+  assert.deepEqual(await readdir(dir), []);
+  assert.equal(times(h, "dropped"), 1);
+  await joinsNoMore(h, joins(h).length);
+});
+
+test("only new bytes stop the limit, and the next drop starts a full one", async (t) => {
+  const { made, delays } = limits(t);
+  const h = await start(undefined, { delays });
+  const first = await pair(h);
+  (await sendPart(h, first, 2)).channels.sender.close();
+  await rejoins(h, 1);
+  assert.equal(made.length, 1);
+
+  // Opened, offered and accepted again, but no CHUNK came.
+  (await sendPart(h, await pair(h, { target: first.target }), 0)).channels.sender.close();
+  await rejoins(h, 2);
+  assert.equal(made.length, 1, "no new limit");
+  assert.equal(made[0]?.cleared, false, "the first one goes on");
+  assert.equal(times(h, "dropped"), 1);
+  assert.equal(times(h, "resumed"), 0);
+
+  const third = await sendPart(h, await pair(h, { target: first.target }), 1);
+  assert.equal(made[0]?.cleared, true);
+  third.channels.sender.close();
+  await rejoins(h, 3);
+  assert.equal(made.length, 2);
+  made[1]?.run();
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+  assert.deepEqual(await readdir(dir), []);
+  assert.equal(made[1]?.cleared, true, "no timer is left");
+  await joinsNoMore(h, 4);
+});
+
+for (const [what, wait] of [
+  ["as the connection drops", async () => {}],
+  ["while the new join waits", (h: Harness) => rejoins(h, 1)],
+  [
+    "between two attempts",
+    async (h: Harness, paired: Paired) => {
+      await rejoins(h, 1);
+      await pair(h, { target: paired.target });
+      h.peers.at(-1)?.onClose("connection-failed");
+    },
+  ],
+] as const) {
+  test(`stop ${what} removes the file and joins no more`, async (t) => {
+    const { made, delays } = limits(t);
+    const h = await start(undefined, { delays: { ...delays, busy: 10 } });
+    const paired = await pair(h);
+    const { channels } = await sendPart(h, paired, 2);
+    h.peers[0]?.onClose("connection-failed");
+    await wait(h, paired);
+    const before = joins(h).length;
+    assert.deepEqual(await h.receiver.stop(), { type: "stopped" });
+    assert.deepEqual(await readdir(dir), []);
+    assert.ok(
+      made.every((limit) => limit.cleared),
+      "no timer is left",
+    );
+    channels.sender.close();
+    await joinsNoMore(h, before);
+  });
+}
+
+test("another sender's key after a drop ends as taken and removes the file", async () => {
+  const h = await start();
+  (await sendPart(h, await pair(h), 2)).channels.sender.close();
+  await rejoins(h, 1);
+  await pair(h, { expectPeer: false });
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "taken" });
+  assert.deepEqual(await readdir(dir), []);
+  await joinsNoMore(h, 2);
+});
+
+for (const reason of ["used", "unknown"] as const) {
+  test(`${reason} after a drop ends as lost and removes the file`, async () => {
+    const h = await start();
+    (await sendPart(h, await pair(h), 2)).channels.sender.close();
+    await rejoins(h, 1);
+    refusal(h, reason);
+    assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+    assert.deepEqual(await readdir(dir), []);
+    await joinsNoMore(h, 2);
+  });
+}
+
+test("with confirm, a file that continues asks about no number", async () => {
+  const { h, questions } = await startAsking();
+  const first = await pair(h);
+  const sending = sendPart(h, first, 2);
+  await until(() => questions.length === 1, "the question");
+  questions[0]?.answer(true);
+  (await sending).channels.sender.close();
+  await rejoins(h, 1);
+  sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(questions.length, 1);
+});
+
+test("another offer after a drop removes the part and leaves only the new file", async () => {
+  const h = await start();
+  const first = await pair(h);
+  (await sendPart(h, first, 2)).channels.sender.close();
+  await rejoins(h, 1);
+  const other = randomBytes(2 * MAX_CHUNK_BYTES);
+  const { count } = sendRest(await pair(h, { target: first.target }), [
+    new File([other], "big.bin"),
+  ]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: bigPath() });
+  assert.deepEqual(await readdir(dir), ["big.bin"]);
+  assert.ok(other.equals(await readFile(bigPath())), "the new file from the start");
+  assert.equal(count.frames, 2 + 3 + 1);
+  assert.equal(times(h, "offer"), 2);
+  assert.equal(times(h, "sender-key"), 1, "the same sender");
+  assert.equal(times(h, "resumed"), 0);
+});
+
+test("a group's file isn't continued: a drop ends the submission and removes the file", async () => {
+  const h = await start(undefined, { group: true });
+  (await sendPart(h, await pair(h), 2)).channels.sender.close();
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+  assert.deepEqual(await readdir(dir), []);
+  assert.equal(said(h, "dropped"), false);
+  await joinsNoMore(h, 1);
+});
