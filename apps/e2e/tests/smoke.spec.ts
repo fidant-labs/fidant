@@ -1,6 +1,6 @@
 import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
-import { canaryFile, canaryKey, expect, test } from "../src/fixtures.ts";
+import { canaryFile, canaryKey, expect, started, test } from "../src/fixtures.ts";
 
 // Off the stack: the route aborts it before DNS, and each engine's network block backs that up.
 const outside = "https://example.com/";
@@ -183,6 +183,7 @@ test("the language and theme menus are in the footer at every width, clear of th
   page,
 }) => {
   await page.goto("/send");
+  await started(page);
   const footer = page.locator("footer");
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 800 });

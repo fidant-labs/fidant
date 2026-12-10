@@ -3,7 +3,15 @@ import { readFile } from "node:fs/promises";
 import type { APIRequestContext, Page } from "@playwright/test";
 // ponytail: relative import of the server's signer, for targets the command can't make (old, wrong key).
 import { postTarget } from "../../server/src/slack.ts";
-import { type Actor, allowClipboard, expect, type Leaks, makeName, test } from "../src/fixtures.ts";
+import {
+  type Actor,
+  allowClipboard,
+  appReady,
+  expect,
+  type Leaks,
+  makeName,
+  test,
+} from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { testTargetKey } from "../src/stack/slack.ts";
 import { makeFile } from "../src/transfer.ts";
@@ -170,6 +178,7 @@ async function openSender(
   }
   const posts = await stubSlack(page, status);
   await page.goto(address);
+  await appReady(page);
   await allowClipboard(context, new URL(page.url()).origin);
   return { page, posts };
 }

@@ -7,6 +7,7 @@ import {
   expect,
   makeName,
   recipientRow,
+  started,
   test,
 } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
@@ -157,6 +158,7 @@ test("the menu's Send and the landing page's button open /send", async ({ page }
   await expect(page.getByLabel("Add file")).toBeAttached();
 
   await page.goto("/");
+  await started(page);
   // Prerendered pages already carry their title, so only a page that didn't reload tests the update.
   await page.evaluate(() => Object.assign(window, { notReloaded: true }));
   await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
@@ -427,6 +429,7 @@ test("the footer menus work from the keyboard, and a pointer open leaves the foc
   page,
 }) => {
   await page.goto("/privacy");
+  await started(page);
   const html = page.locator("html");
   const button = footer(page).getByRole("button", { name: "Theme" });
   const menu = page.getByRole("menu");
@@ -518,6 +521,7 @@ test("the footer menus work from the keyboard, and a pointer open leaves the foc
 
 test("the footer menus enter from the keyboard around a late toggle event", async ({ page }) => {
   await page.goto("/privacy");
+  await started(page);
   const button = footer(page).getByRole("button", { name: "Theme" });
   const checked = page.getByRole("menuitemradio", { name: "System" });
   // One task, so a pointer open's toggle event runs after the key.

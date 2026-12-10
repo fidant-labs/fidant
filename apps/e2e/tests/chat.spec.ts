@@ -7,6 +7,7 @@ import {
   expect,
   type Leaks,
   makeName,
+  started,
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
@@ -80,6 +81,7 @@ async function openSender(
     }
   }, lang === "sv");
   await page.goto(address);
+  await started(page);
   await allowClipboard(context, new URL(page.url()).origin);
   return page;
 }
@@ -253,6 +255,7 @@ test("the marker counts only when a send page loads with it, and holds after the
 
   const { page: back } = await actor("back");
   await back.goto("/send#secret.chat");
+  await started(back);
   await header(back, "How it works").click();
   await shown(back);
   await header(back, "Send").click();
