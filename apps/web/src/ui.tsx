@@ -478,8 +478,8 @@ export function Header({
   live,
 }: {
   current: Route;
-  /** A send is on its way: Send shows a live dot. */
-  live: boolean;
+  /** The menu items with something open, a send on its way or a waiting request: each shows a live dot. */
+  live: { send: boolean; request: boolean };
 }) {
   const { t } = useI18n();
   return (
@@ -518,10 +518,16 @@ export function Header({
                   <Link
                     href={href}
                     aria-current={here ? "page" : undefined}
-                    class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:h-11 max-sm:px-1.5 max-sm:text-[0.9375rem]`}
+                    class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} relative max-sm:h-11 max-sm:px-1.5 max-sm:text-[0.9375rem]`}
                   >
                     {t.menu[section]}
-                    {section === "send" && live && <LiveDot />}
+                    {(section === "send" || section === "request") && live[section] && (
+                      // On phones in the link's corner, taking no width: with both dots beside the text, the
+                      // Swedish row overflows at 320 px.
+                      <span class="max-sm:absolute max-sm:top-1 max-sm:right-0">
+                        <LiveDot />
+                      </span>
+                    )}
                   </Link>
                 </li>
               );
