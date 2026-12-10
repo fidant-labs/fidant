@@ -596,20 +596,21 @@ export const en = {
       /** /how: what Fidant is, for someone who has just heard of it. */
       intro: {
         title: "What Fidant is",
-        lede: "Fidant sends a file or a secret from your browser straight to the person you choose, encrypted the whole way. No account, and nothing is uploaded.",
+        lede: "Fidant sends a file or a secret straight to the person you choose, like handing over a locked box in person. No account, and nothing is uploaded.",
         sections: [
           {
             id: "direct",
             heading: "Straight from you to them",
             body: [
-              "The file goes from your browser to the recipient's browser. It isn't stored along the way, not by us and not by anyone else.",
+              "There is no post office in between that holds on to the box. The file goes from your browser to the recipient's browser and isn't stored along the way, not by us and not by anyone else.",
             ],
           },
           {
             id: "link",
             heading: "Only the link opens it",
             body: [
-              "Your browser encrypts the file before it leaves your computer. The key is in the link you share, after the # sign, and browsers never send that part to any server when they open the link.",
+              "Your browser locks the box before it leaves your computer. The key is in the link you share.",
+              "The lock is encryption. The key comes after the # sign in the link, and browsers never send that part to any server when they open the link.",
             ],
           },
           {
@@ -623,7 +624,7 @@ export const en = {
             id: "know",
             heading: "Good to know",
             body: [
-              "Since nothing is stored, keep your tab open until the file has arrived. Each recipient gets their own link, which works once.",
+              "You hand the box over yourself, so keep your tab open until the file has arrived. Each recipient gets their own link, which works once.",
               "Fidant is an open-source proof of concept, with no ads, no accounts and no tracking. Anyone can read the code.",
             ],
           },
@@ -778,7 +779,7 @@ export const en = {
             heading: "Share the link, and keep the tab open",
             body: [
               "Send each link yourself, for example by email or chat, and only to the person it is for: anyone with the link can open it.",
-              "When they open it, the file goes straight from your browser to theirs. It isn't stored along the way, so keep your tab open until it has arrived.",
+              "When they open it, the file goes straight from your browser to theirs. There is no post office to hold it on the way, so keep your tab open until it has arrived.",
             ],
           },
           {

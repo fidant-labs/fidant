@@ -591,20 +591,21 @@ export const sv: { technical: Technical } = {
       },
       intro: {
         title: "Vad Fidant är",
-        lede: "Fidant skickar en fil eller en hemlighet från din webbläsare direkt till den du väljer, krypterad hela vägen. Inget konto, och inget laddas upp.",
+        lede: "Fidant skickar en fil eller en hemlighet direkt till den du väljer, som när du lämnar över en låst låda personligen. Inget konto, och inget laddas upp.",
         sections: [
           {
             id: "direct",
             heading: "Direkt från dig till dem",
             body: [
-              "Filen går från din webbläsare till mottagarens webbläsare. Den sparas inte på vägen, varken hos oss eller hos någon annan.",
+              "Det finns inget postkontor emellan som behåller lådan. Filen går från din webbläsare till mottagarens webbläsare och sparas inte på vägen, varken hos oss eller hos någon annan.",
             ],
           },
           {
             id: "link",
             heading: "Bara länken öppnar den",
             body: [
-              "Din webbläsare krypterar filen innan den lämnar din dator. Nyckeln finns i länken du delar, efter tecknet #, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
+              "Din webbläsare låser lådan innan den lämnar din dator. Nyckeln finns i länken du delar.",
+              "Låset är kryptering. Nyckeln står efter tecknet # i länken, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
             ],
           },
           {
@@ -618,7 +619,7 @@ export const sv: { technical: Technical } = {
             id: "know",
             heading: "Bra att veta",
             body: [
-              "Eftersom inget sparas måste fliken vara öppen tills filen har kommit fram. Varje mottagare får en egen länk som fungerar en gång.",
+              "Du lämnar över lådan själv, så fliken måste vara öppen tills filen har kommit fram. Varje mottagare får en egen länk som fungerar en gång.",
               "Fidant är ett konceptbevis med öppen källkod, utan annonser, konton och spårning. Vem som helst kan läsa koden.",
             ],
           },
@@ -769,7 +770,7 @@ export const sv: { technical: Technical } = {
             heading: "Dela länken och låt fliken vara öppen",
             body: [
               "Skicka varje länk själv, till exempel via mejl eller chatt, och bara till den den är till: alla som har länken kan öppna den.",
-              "När de öppnar den går filen direkt från din webbläsare till deras. Den sparas inte på vägen, så låt fliken vara öppen tills den har kommit fram.",
+              "När de öppnar den går filen direkt från din webbläsare till deras. Det finns inget postkontor som förvarar den på vägen, så låt fliken vara öppen tills den har kommit fram.",
             ],
           },
           {
