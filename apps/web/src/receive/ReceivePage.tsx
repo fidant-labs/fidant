@@ -1,5 +1,6 @@
 // The recipient page: open a link, see what is offered, accept it, and save
-// the file, or show the text, once its checksum is verified.
+// the file, or show the text, once its checksum is verified. The page runs the
+// attempt; ConnectSteps.tsx, FileSteps.tsx and EndSteps.tsx draw its steps.
 //
 // One attempt (see @fidant/transfer/peer and @fidant/transfer/receive-file):
 // - A browser without WebRTC ends the attempt as "browser" before anything
