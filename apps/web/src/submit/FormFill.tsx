@@ -1,14 +1,20 @@
-// The submit page's form of several fields, or of a lone choice field: one input per field under
-// its label, or a choice's radios or checkboxes under its legend, every field required. Once every
-// field is filled and fits, it hands the page their items, which it bundles
+// What the submit page asks for. A lone file field is a drop box (FileBox), whose file the page
+// checks and keeps. FormFill is every other form, of several fields or of a lone text or choice: one
+// input per field under its label, or a choice's radios or checkboxes under its legend, every field
+// required. Once every field is filled and fits, it hands the page their items, which it bundles
 // (docs/decisions/0109-request-bundles.md, point 8).
 
 import type { Field } from "@fidant/transfer/form";
+import type { FileSource } from "@fidant/transfer/send-file";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { useState } from "preact/hooks";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FileDrop } from "../components/FileDrop.tsx";
+import { FileRow } from "../components/FileRow.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
+import type { Messages } from "../i18n/site-en.ts";
+import { formatBytes } from "../lib/format.ts";
 import { field, fieldError, hint, secretBox } from "../ui.tsx";
 import { type Filled, fieldProblem, fill } from "./form-fill.ts";
 
@@ -134,6 +140,56 @@ export function FormFill({
       {tooBig && (
         <p class={fieldError} role="alert">
           {tooBig === "tooBig" ? t.submit.tooBig : t.send.fileError.groupTooBig}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A lone file field: a drop box, and the file once one is chosen. */
+export function FileBox({
+  id,
+  label,
+  file,
+  locked,
+  error,
+  onChange,
+}: {
+  /** The page's element ID for `name`. */
+  id: (name: string) => string;
+  label: string;
+  file: FileSource | undefined;
+  locked: boolean;
+  error: keyof Messages["send"]["fileError"] | "";
+  onChange(event: Event): void;
+}) {
+  const { t, lang } = useI18n();
+  return (
+    <div class="my-8">
+      <Label htmlFor={id("file")}>{label}</Label>
+      <FileDrop
+        id={id("file")}
+        action={t.send.chooseFile}
+        input={locked ? undefined : { required: true, onChange }}
+        errorId={error ? id("file-error") : undefined}
+        chosen={
+          file && (
+            <div class="flex items-center gap-3 px-4 py-4">
+              <FileRow file={file} />
+              {!locked && (
+                <span class="font-medium underline underline-offset-4">{t.send.change}</span>
+              )}
+            </div>
+          )
+        }
+        class="mt-2"
+      />
+      <p class="sr-only" role="status">
+        {file && t.send.fileChosen(file.name, formatBytes(file.size, lang))}
+      </p>
+      {error && (
+        <p id={id("file-error")} class={`mt-2 ${fieldError}`}>
+          {t.send.fileError[error]}
         </p>
       )}
     </div>
