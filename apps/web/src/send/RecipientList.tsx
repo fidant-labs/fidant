@@ -25,7 +25,6 @@ import {
   type Recipient,
   type RecipientStatus,
   SENDER_OUTDATED,
-  TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
   unmarked,
 } from "@fidant/transfer/sender-state";
@@ -37,7 +36,7 @@ import { LinkSteps as Steps } from "../components/LinkSteps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { formatProgress } from "../lib/format.ts";
-import { CheckNumber, Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
+import { Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -73,6 +72,7 @@ export type CheckView = { number: string; said?: boolean; later?: boolean };
 
 type Props = {
   recipients: readonly Recipient[];
+  /** The files' bytes, without any text sent with them; 0 shows no progress (FID-781). */
   fileSize: number;
   statusText: StatusText;
   onRemove(linkId: string): void;
@@ -80,8 +80,6 @@ type Props = {
   onAllow(linkId: string): void;
   /** Open checks by link ID. */
   checks: Readonly<Record<string, CheckView>>;
-  /** Each answered request's key fingerprint, by link ID. */
-  fingerprints: Readonly<Record<string, string>>;
   /** The sender said the numbers match, or differ. */
   onCheck(linkId: string, matches: boolean): void;
   /** The sender put the check's dialog off, or asked for it again. */
@@ -104,7 +102,6 @@ export function RecipientList({
   onRemove,
   onAllow,
   checks,
-  fingerprints,
   onCheck,
   onLater,
   visible,
@@ -136,7 +133,6 @@ export function RecipientList({
             onRemove={onRemove}
             onAllow={onAllow}
             check={checks[recipient.linkId]}
-            fingerprint={fingerprints[recipient.linkId]}
             onCompare={
               unanswered(recipient) && checks[recipient.linkId]?.later
                 ? () => onLater(recipient.linkId, false)
@@ -176,8 +172,6 @@ type RowProps = {
   onRemove(linkId: string): void;
   onAllow(linkId: string): void;
   check: CheckView | undefined;
-  /** An answered request's key fingerprint. */
-  fingerprint: string | undefined;
   /** Opens the safety number's dialog again, while the sender has put it off. */
   onCompare: (() => void) | undefined;
   chat: boolean;
@@ -194,7 +188,6 @@ function RecipientRow({
   onRemove,
   onAllow,
   check,
-  fingerprint,
   onCompare,
   chat,
   post,
@@ -203,16 +196,14 @@ function RecipientRow({
 }: RowProps) {
   const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
     recipient;
-  // Bytes of the bundle the file goes in, its header included (0111): never shown past the file.
+  // Bytes of the bundle the files go in, its header and any text included (0111): never shown past the files.
   const bytesSent = Math.min(recipient.bytesSent, fileSize);
   const { t, lang } = useI18n();
   const { note, copy } = useCopyNote();
 
   const open = status === "waiting" || status === "declined" || status === "failed";
-  // A link the server may still email, or whose email binding died, is not to be shared, and an
-  // answered request's link is the requester's own: there is nothing to pass on.
-  const answers = recipient.jobKey !== undefined;
-  const shareable = open && !answers && !unmarked(recipient) && !unbound && !recipient.locked;
+  // A link the server may still email, or whose email binding died, is not to be shared.
+  const shareable = open && !unmarked(recipient) && !unbound && !recipient.locked;
   const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
   const asked = ask !== undefined;
   const blocked = asked || noRelay || noConnect;
@@ -311,48 +302,21 @@ function RecipientRow({
         >
           <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
-              passed on: one the server may still email, one whose email binding died, a locked one.
-              An answered request shows its key fingerprint there instead, and the connection's
-              safety number when the requester compares it (0120 point 4). */}
-          {answers ? (
+              passed on: one the server may still email, one whose email binding died, a locked one. */}
+          {!unmarked(recipient) && !unbound && !recipient.locked && (
             <>
-              <p class="mt-1 mb-0 text-[0.85rem] text-muted-foreground">
-                {t.send.submit.fingerprint}{" "}
-                <span class="font-mono text-foreground select-all wrap-anywhere">
-                  {fingerprint}
-                </span>
-                <br />
-                {t.send.submit.fingerprintHint}
-              </p>
-              {check && (
-                <p class="mt-2 mb-0 text-[0.85rem] text-muted-foreground">{t.send.submit.number}</p>
-              )}
-              {/* Always there, so the number is heard when it arrives. */}
-              <CheckNumber number={check?.number} />
-              {check && (
-                <p class="mt-0.5 mb-0 text-[0.85rem] text-muted-foreground">
-                  {t.send.submit.numberHint}
+              {chat && (
+                <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
+                  {t.send.chatLine}
                 </p>
               )}
+              <output
+                class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+                aria-label={t.send.linkFor(name)}
+              >
+                {url}
+              </output>
             </>
-          ) : (
-            !unmarked(recipient) &&
-            !unbound &&
-            !recipient.locked && (
-              <>
-                {chat && (
-                  <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
-                    {t.send.chatLine}
-                  </p>
-                )}
-                <output
-                  class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-                  aria-label={t.send.linkFor(name)}
-                >
-                  {url}
-                </output>
-              </>
-            )
           )}
           <Steps
             status={status}
@@ -361,7 +325,7 @@ function RecipientRow({
             stopped={
               status === "declined"
                 ? "opened"
-                : error === INTERRUPTED || error === CHECKSUM_MISMATCH || error === TOO_SLOW
+                : error === INTERRUPTED || error === CHECKSUM_MISMATCH
                   ? "receiving"
                   : undefined
             }
@@ -399,9 +363,7 @@ function RecipientRow({
                                   ? statusText.recipientOutdated(name, channel)
                                   : error === FILE_LOST
                                     ? t.send.lostLink
-                                    : error === TOO_SLOW
-                                      ? t.send.submit.tooSlow
-                                      : (chatStatus ?? statusText[status](name, channel))}
+                                    : (chatStatus ?? statusText[status](name, channel))}
             </span>
           </p>
           {email && mail && (
@@ -428,14 +390,14 @@ function RecipientRow({
               {check?.said && t.send.check.waiting}
             </p>
           )}
-          {status === "receiving" && (
+          {status === "receiving" && fileSize > 0 && (
             <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground tabular-nums">
               {/* The receiving step above draws this; screen readers get it here. */}
               <progress
                 class="sr-only"
                 aria-label={t.send.progressFor(name)}
-                max={Math.max(fileSize, 1)}
-                value={fileSize > 0 ? bytesSent : 0}
+                max={fileSize}
+                value={bytesSent}
               />
               {formatProgress(bytesSent, fileSize, lang)}
             </p>

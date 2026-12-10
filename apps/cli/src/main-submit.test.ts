@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -239,7 +240,6 @@ test("fidant request refuses the sender's options and a second folder, before th
   for (const [flag, name] of [
     ["--to=Anna", "--to"],
     ["--from=Anna", "--from"],
-    ["--secret", "--secret"],
     ["--pick=Soup", "--pick"],
     ["--relay", "--relay"],
     ["--print-links", "--print-links"],
@@ -274,6 +274,44 @@ test("fidant request refuses --check with --group, whose links have no safety nu
     result.stderr,
     "fidant: --check can't be used with --group: a group link has no safety number.\n",
   );
+  assert.equal(result.stdout, "");
+});
+
+test("fidant request refuses a bad --file label by its place, or too many, and never shows a label", async () => {
+  const bad = (place: number) =>
+    `fidant: --file ${place} isn't a label the form can show: use 1 to 60 ordinary characters.\n`;
+  for (const [labels, message] of [
+    [["  "], bad(1)],
+    [["Secret one", `Secret ${"x".repeat(54)}`], bad(2)],
+    [["Secret\ttwo"], bad(1)],
+    [["Secret \u202e two"], bad(1)],
+    [["Secret   two"], bad(1)],
+    [
+      Array<string>(11).fill("Secret"),
+      "fidant: a request takes at most 10 fields: give --file at most 10 times.\n",
+    ],
+  ] as const) {
+    const result = await run([
+      "request",
+      ...labels.map((label) => `--file=${label}`),
+      ...UNREACHABLE,
+    ]);
+    assert.equal(result.code, EXIT.usage, message);
+    assert.equal(result.stderr, message);
+    assert.equal(result.stdout, "");
+  }
+});
+
+test("fidant request takes 10 --file labels, trimmed, two alike included", async () => {
+  // The spaces around it don't count towards the 60 characters.
+  const longest = ` ${"å".repeat(60)} `;
+  const result = await run([
+    "request",
+    ...Array<string[]>(10).fill(["--file", longest]).flat(),
+    ...UNREACHABLE,
+  ]);
+  assert.equal(result.code, EXIT.error);
+  assert.match(result.stderr, /Can't reach/, "good labels go on to the floor check");
   assert.equal(result.stdout, "");
 });
 
@@ -313,11 +351,97 @@ test("--help lists fidant request, and its own --help its options", async () => 
   assert.match(overview.stdout, /\n {2}request \[<folder>\] +/);
   const { stdout } = await run(["request", "--help"]);
   assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
-  for (const option of ["--check", "--group", "--origin", "--signaling", "--wait", "--help"]) {
+  for (const option of [
+    "--file",
+    "--check",
+    "--group",
+    "--secret",
+    "--origin",
+    "--signaling",
+    "--wait",
+    "--help",
+  ]) {
     assert.match(stdout, new RegExp(`\n {2}(-h, )?${option} `), option);
   }
-  assert.match(stdout, /\n {2}-y, --no-interactive Save the file without asking/);
-  for (const option of ["--to", "--from", "--relay", "--secret", "--print-links"]) {
+  assert.match(stdout, /--file <label> [\s\S]*not a path/);
+  assert.match(stdout, /\n {2}-y, --no-interactive Save or show without asking/);
+  for (const option of ["--to", "--from", "--relay", "--print-links"]) {
     assert.doesNotMatch(stdout, new RegExp(`${option}\\b`), option);
+  }
+});
+
+test("fidant request --secret never shows what may be a secret in a usage error", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
+  try {
+    const file = join(dir, "hunter2");
+    await writeFile(file, "x");
+    const folder =
+      "a folder given with --secret can't be used; it isn't named in case it is the secret.\n";
+    for (const [args, stderr] of [
+      [["--secret=hunter2"], "--secret takes no value: it asks the sender for the secret.\n"],
+      [
+        ["--secret", "--hunter2"],
+        "an option or its value wasn't understood, and with --secret it isn't shown in case it is the secret. fidant request --help lists the options.\n",
+      ],
+      [["--secret", "hunter2"], folder],
+      [["hunter2", "--secret"], folder],
+      [["--secret", file], folder],
+      [
+        ["--secret", "--file", "hunter2"],
+        "--secret can't be used with --file: ask for a secret or for files.\n",
+      ],
+      [["--secret", "hunter2", "hunter2"], undefined],
+      [["--secret", "--wait", "hunter2"], undefined],
+      [["--secret", "--origin", "hunter2"], undefined],
+      [["--secret", "--signaling", "hunter2"], undefined],
+      [["--secret", "--to", "hunter2"], undefined],
+    ] as const) {
+      const label = args.join(" ");
+      const result = await run(["request", ...UNREACHABLE, ...args]);
+      assert.equal(result.code, EXIT.usage, label);
+      assert.doesNotMatch(result.stderr, /hunter2|pipe the secret/, label);
+      assert.equal(result.stdout, "", label);
+      if (stderr) {
+        assert.equal(result.stderr, `fidant: ${stderr}`, label);
+      }
+    }
+    const ok = await run(["request", "--secret", "--group", dir, ...UNREACHABLE]);
+    assert.equal(ok.code, EXIT.error);
+    assert.match(ok.stderr, /Can't reach/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Only a run that saves checks the folder, so a current folder that takes no file tells which of
+// the two a run does. root can write anywhere, so the mode alone proves nothing there.
+test("fidant request --secret saves unless stdout is a terminal and no folder is named", {
+  skip: process.getuid?.() === 0,
+}, async () => {
+  const locked = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
+  await chmod(locked, 0o500);
+  /** The CLI's output on a terminal, under script(1) as in apps/e2e/src/terminal.ts, or on pipes. */
+  const output = (terminal: boolean, ...args: string[]) =>
+    new Promise<string>((resolve) => {
+      const argv = [process.execPath, main, "request", ...UNREACHABLE, ...args];
+      const command = argv.map((word) => `'${word}'`).join(" ");
+      const script =
+        process.platform === "darwin"
+          ? `script -q /dev/null ${command}`
+          : `script -qe -c "${command}" /dev/null`;
+      execFile(
+        "sh",
+        ["-c", `${terminal ? script : command} 2>&1 < /dev/null`],
+        { cwd: locked, timeout: 10_000 },
+        (_error, stdout) => resolve(stdout),
+      );
+    });
+  try {
+    assert.match(await output(true, "--secret"), /Can't reach/);
+    assert.match(await output(true, "--secret", "."), /a folder given with --secret can't be used/);
+    assert.match(await output(true), /can't save in \.: permission denied/);
+    assert.match(await output(false, "--secret"), /can't save in \.: permission denied/);
+  } finally {
+    await rm(locked, { recursive: true, force: true });
   }
 });

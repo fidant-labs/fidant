@@ -21,6 +21,7 @@ export function LinkSteps({
   check,
   sent,
   stopped,
+  names,
 }: {
   status: RecipientStatus;
   check: boolean;
@@ -28,6 +29,8 @@ export function LinkSteps({
   stopped: LinkStep | undefined;
   /** How much of the file has gone, from 0 to 1. */
   sent: number;
+  /** The steps' names where the send page's don't fit, as on the submit page. */
+  names?: Partial<Record<LinkStep, string>>;
 }) {
   const { t } = useI18n();
   const steps = STEPS.filter((step) => check || step !== "checking");
@@ -60,7 +63,7 @@ export function LinkSteps({
           <span
             class={`mt-1 flex whitespace-nowrap ${i === 0 ? "" : i === steps.length - 1 ? "justify-end" : "justify-center"} ${i === at ? "font-medium" : "text-muted-foreground max-sm:invisible"}`}
           >
-            {t.send.steps[step]}
+            {names?.[step] ?? t.send.steps[step]}
           </span>
         </li>
       ))}
