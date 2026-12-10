@@ -1,10 +1,75 @@
-// The bar at the bottom of the receive page and the submit page: what the page is doing, its progress,
-// Notify me and the traces. The send page has its own, with what several links need.
+// The bar at the bottom of the send, receive and submit pages: what the page is doing, its progress,
+// Notify me and the traces. BarShell is what all three share. PageBar is the receive page's and the
+// submit page's; the send page fills the shell itself, with what several links need.
 
 import type { ComponentChildren } from "preact";
 import type { TraceLog } from "../lib/trace-log.ts";
 import { Icon, TraceDrawer } from "../ui.tsx";
 import { NotifyMe, type NotifyMeState } from "./NotifyMe.tsx";
+
+export function BarShell({
+  done,
+  progress,
+  traces,
+  facts,
+  visible,
+  children,
+}: {
+  /** Everything has arrived: the bar turns green. */
+  done: boolean;
+  /** How much has gone, from 0 to 1, or undefined for an empty track. */
+  progress: number | undefined;
+  traces: TraceLog;
+  /** The file's facts for the traces panel. The file's name never shows there. */
+  facts: ReadonlyArray<readonly [string, ComponentChildren]>;
+  visible: boolean;
+  /** The row's text and what stands beside it. */
+  children: ComponentChildren;
+}) {
+  return (
+    <div
+      data-bottom-bar
+      data-page-bar
+      // White on emerald-700 is 5.5:1.
+      class={`fixed inset-x-0 bottom-0 z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${done ? "text-white" : ""}`}
+    >
+      {/* The green that takes the bar once everything has arrived. It waits above the bar and
+          slides down from the progress line, its soft lower edge first; 60 % of its height is
+          solid, which covers the whole bar when it has landed. */}
+      <div
+        class={`absolute inset-x-0 top-0 h-[170%] bg-linear-to-b from-emerald-700 from-60% to-transparent transition-transform duration-700 ease-out motion-reduce:transition-none ${done ? "translate-y-0" : "-translate-y-full"}`}
+        aria-hidden="true"
+      />
+      {/* The bar's top edge: a track that fills with what has gone. It is always there, and stays
+          full in a lighter green once done, so the bar never changes height. */}
+      <div class="absolute inset-x-0 top-0 h-1 bg-border" aria-hidden="true">
+        {progress !== undefined && (
+          <div
+            class={`h-full transition-[width,background-color] motion-reduce:transition-none ${done ? "bg-emerald-400" : "bg-emerald-600"}`}
+            style={{ width: `${progress * 100}%` }}
+          />
+        )}
+      </div>
+      {/* The row with the text and Notify me is centred with the page's column, at most as wide;
+          the Traces button is at the bar's right edge. On a phone the row takes what the button
+          leaves. */}
+      <div class="relative grid grid-cols-[1fr_minmax(0,36rem)_1fr] items-center">
+        {/* As tall at every step: two lines of text with room around them, and three lines, which a
+            phone beside Notify me needs, in the same height with less room. */}
+        <div
+          data-bar-row
+          class="col-start-2 flex min-h-[3.95rem] min-w-0 items-center gap-2 sm:gap-3"
+        >
+          {children}
+        </div>
+        {/* At the bar's end on every step. */}
+        <div class="col-start-3 flex justify-end pl-2 sm:pl-3">
+          <TraceDrawer onGreen={done} visible={visible} traces={traces} facts={facts} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function PageBar({
   main,
@@ -32,66 +97,38 @@ export function PageBar({
   notifyMe: NotifyMeState;
 }) {
   return (
-    <div
-      data-bottom-bar
-      data-page-bar
-      // White on emerald-700 is 5.5:1.
-      class={`fixed inset-x-0 bottom-0 z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${done ? "text-white" : ""}`}
+    <BarShell
+      done={done}
+      progress={progress > 0 ? progress : undefined}
+      traces={traces}
+      facts={facts}
+      visible={visible}
     >
-      {/* The green that takes the bar once the file or secret has arrived, as on the send page. */}
-      <div
-        class={`absolute inset-x-0 top-0 h-[170%] bg-linear-to-b from-emerald-700 from-60% to-transparent transition-transform duration-700 ease-out motion-reduce:transition-none ${done ? "translate-y-0" : "-translate-y-full"}`}
-        aria-hidden="true"
-      />
-      {/* The bar's top edge: a track that fills while the file arrives and stays full once done. */}
-      <div class="absolute inset-x-0 top-0 h-1 bg-border" aria-hidden="true">
-        {progress > 0 && (
-          <div
-            class={`h-full transition-[width,background-color] motion-reduce:transition-none ${done ? "bg-emerald-400" : "bg-emerald-600"}`}
-            style={{ width: `${progress * 100}%` }}
-          />
+      {/* The step's heading says the same, so this is no live region. */}
+      <p class="m-0 flex min-w-0 flex-1 items-center gap-3 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere">
+        {done ? (
+          <Icon name="check" class="size-4 flex-none" />
+        ) : (
+          <span class="flex size-4 flex-none items-center justify-center" aria-hidden="true">
+            <span
+              class={
+                waiting
+                  ? "size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+                  : "size-2 rounded-full bg-muted-foreground"
+              }
+            />
+          </span>
         )}
-      </div>
-      {/* The row with the text and Notify me is centred with the page's column, at most as wide;
-          the Traces button is at the bar's right edge. On a phone the row takes what the button
-          leaves. */}
-      <div class="relative grid grid-cols-[1fr_minmax(0,36rem)_1fr] items-center">
-        <div
-          data-bar-row
-          class="col-start-2 flex min-h-[3.95rem] min-w-0 items-center gap-2 sm:gap-3"
-        >
-          {/* The step's heading says the same, so this is no live region. */}
-          <p class="m-0 flex min-w-0 flex-1 items-center gap-3 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere">
-            {done ? (
-              <Icon name="check" class="size-4 flex-none" />
-            ) : (
-              <span class="flex size-4 flex-none items-center justify-center" aria-hidden="true">
-                <span
-                  class={
-                    waiting
-                      ? "size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-                      : "size-2 rounded-full bg-muted-foreground"
-                  }
-                />
-              </span>
-            )}
-            <span>
-              <span class="block">{main}</span>
-              {sub && (
-                <span class={`block font-normal ${done ? "" : "text-muted-foreground"}`}>
-                  {sub}
-                </span>
-              )}
-            </span>
-          </p>
-          {(notifyMe.canAsk || notifyMe.answer) && (
-            <NotifyMe notifyMe={notifyMe} waiting={waiting} done={done} />
+        <span>
+          <span class="block">{main}</span>
+          {sub && (
+            <span class={`block font-normal ${done ? "" : "text-muted-foreground"}`}>{sub}</span>
           )}
-        </div>
-        <div class="col-start-3 flex justify-end pl-2 sm:pl-3">
-          <TraceDrawer onGreen={done} visible={visible} traces={traces} facts={facts} />
-        </div>
-      </div>
-    </div>
+        </span>
+      </p>
+      {(notifyMe.canAsk || notifyMe.answer) && (
+        <NotifyMe notifyMe={notifyMe} waiting={waiting} done={done} />
+      )}
+    </BarShell>
   );
 }
