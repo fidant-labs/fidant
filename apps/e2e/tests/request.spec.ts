@@ -1,4 +1,13 @@
-import { mkdtemp, readdir, readFile, realpath, rm, truncate, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -1126,6 +1135,89 @@ test.describe("submitting to a request with the CLI", () => {
         expect(sent.code, sent.stderr).toBe(0);
         await expectSaved(await cli.exited, folder, answer);
       });
+    });
+
+    test("fidant request continues a file whose connection drops halfway, sending only the rest", async ({
+      demo,
+      leaks,
+      canary,
+      observed,
+      recordingProxy,
+    }) => {
+      // Continuing after a drop came after 0.21.0 (decision 0133).
+      needsCliAfter("0.21.0");
+      const CHUNK = 2;
+      const CHUNK_BYTES = 48 * 1024;
+      // With the header of the bundle it goes in (0111) and its padding, 7 CHUNKs.
+      const file = makeFile(leaks, canary, 300_001);
+      const from = makeName(leaks, canary, "Anna");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [file.name, from]);
+      const sender = await openSubmit(demo, await cli.link, "sender", (p) =>
+        p.addInitScript(breakableSender),
+      );
+      await sender.evaluate(() => Object.assign(globalThis, { stallAt: 4 }));
+      await chooseFor(sender, "Choose a file", file);
+      await sender.getByLabel("Your name").fill(from);
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      // The fourth CHUNK is in the unfinished file, so the CLI has all that was sent.
+      await expect
+        .poll(async () => {
+          const [part] = await readdir(folder);
+          return part ? (await stat(join(folder, part))).size : 0;
+        })
+        .toBeGreaterThan(3 * CHUNK_BYTES);
+
+      // One call, so the next connection finds the sender no longer stalled.
+      await sender.evaluate(() => {
+        const g = globalThis as { cut?: () => void; stalled?: boolean };
+        g.cut?.();
+        g.stalled = false;
+      });
+      const ended = await cli.exited;
+      const shown = await submittedFingerprint(sender);
+      await expect(delivered(sender, "Request")).toBeVisible();
+      expect(await expectSaved(ended, folder, file), "the fingerprints match").toBe(shown);
+      // Sending the whole file again would make it 11.
+      expect(
+        await sender.evaluate(
+          (kind) => (globalThis as { sent?: Record<number, number> }).sent?.[kind],
+          CHUNK,
+        ),
+        "CHUNKs sent over both connections",
+      ).toBe(7);
+
+      const times = (line: string) => ended.stderr.split("\n").filter((l) => l === line).length;
+      for (const line of [
+        "The connection to the sender dropped. Trying to continue the file for 2 minutes…",
+        "Connected to the sender again. The file continues.",
+        `Sender's key fingerprint: ${shown}`,
+        `File: ${file.name}`,
+      ]) {
+        expect(times(line), `"${line}" is said once`).toBe(1);
+      }
+      const percents = [...ended.stderr.matchAll(/^Received .* \((\d+)%\)$/gm)].map(([, n]) =>
+        Number(n),
+      );
+      expect(percents.at(-1)).toBe(100);
+      expect(percents, "progress never goes back").toEqual(percents.toSorted((a, b) => a - b));
+
+      await expect
+        .poll(async () => closed(await observed("cli").records(), proxy.origin))
+        .toBe(true);
+      const records = await observed("cli").records();
+      expectRecorded(records, proxy.origin);
+      const joins = (framesOf(records, proxy.origin, "frame-sent") as Message[]).filter(
+        (message) => message.t === "join",
+      );
+      expect(
+        joins.filter((message) => message.wait !== true),
+        "every join waits for a sender",
+      ).toEqual([]);
+      // A `busy` from the page sends the new attempt's `join` again, so only attempts are counted.
+      const attempts = new Set(joins.map((message) => message.attempt));
+      expect(attempts.size, "one new attempt").toBe(2);
+      expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000]);
     });
 
     test("two senders submit to one fidant request --group link at once, and both files are saved", async ({

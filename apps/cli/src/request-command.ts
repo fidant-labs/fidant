@@ -3,7 +3,8 @@
 // path as stdout's second line, only once its checksum matched. With `fields` (0134) it receives one
 // file per field, and prints a line for each: its label, a tab and its path. Status and progress go
 // to stderr, every string from the sender, and every label, through printable(). --wait times only
-// the wait for a sender to be accepted, never a transfer under way. With `prompt` it asks on
+// the wait for a sender to be accepted, never a transfer under way, nor the wait for its sender to
+// come back after a drop, which stderr says with how long it lasts (0133). With `prompt` it asks on
 // the terminal (check-prompt.ts) whether each connection's safety number matches (--check, 0126) and
 // whether to save each offer's files (0132), and each question starts a full --wait window.
 //
@@ -20,7 +21,13 @@ import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { printable } from "./printable.ts";
-import { REQUEST_FORM, type ReceiverEnd, type ReceiverEvent, receiveRequest } from "./receiver.ts";
+import {
+  GIVE_UP_MS,
+  REQUEST_FORM,
+  type ReceiverEnd,
+  type ReceiverEvent,
+  receiveRequest,
+} from "./receiver.ts";
 import type { SendIO } from "./send-command.ts";
 import { formatBytes } from "./send-words.ts";
 
@@ -253,8 +260,8 @@ export async function runRequest(options: {
     onEvent: (event: ReceiverEvent) => {
       if (event.type === "waiting") {
         if (unanswered) {
-          // Said here, not when the question closes: only a sender who left brings the run back
-          // here, while Ctrl-C, a signal, --wait and a lost connection end it.
+          // Said here, not when the question closes: only a sender who left or whose connection
+          // dropped brings the run back here, while Ctrl-C, a signal and --wait end it.
           unanswered = false;
           waited = false;
           log("The sender disconnected before you answered.");
@@ -351,17 +358,36 @@ function reporter(
   log: (line: string) => void,
   labels?: readonly string[],
 ): (event: ReceiverEvent) => void {
+  const several = (labels?.length ?? 0) > 1;
   let shown = -1;
   let size = 0;
+  let dropped = false;
+  let relaySaid = false;
   return (event) => {
     switch (event.type) {
       case "sender-key":
         log(fingerprintLine(event.fingerprint));
         break;
       case "relay-wait":
-        log("Waiting for the sender to allow our relay…");
+        // After a drop the sender is the same one, and every new attempt may say it.
+        if (!relaySaid) {
+          log("Waiting for the sender to allow our relay…");
+        }
+        relaySaid = dropped;
+        break;
+      case "dropped":
+        dropped = true;
+        relaySaid = false;
+        log(
+          `The connection to the sender dropped. Trying to continue the ${several ? "files" : "file"} for ${GIVE_UP_MS / 60_000} minutes…`,
+        );
+        break;
+      case "resumed":
+        log(`Connected to the sender again. The ${several ? "files continue" : "file continues"}.`);
         break;
       case "offer":
+        // After a drop the sender may offer other files, which starts over.
+        shown = -1;
         size = event.size;
         for (const [i, file] of event.files.entries()) {
           if (labels) {

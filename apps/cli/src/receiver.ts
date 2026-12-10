@@ -8,22 +8,24 @@
 //   is built with TURN from the start, on every attempt. Without it, a stall with the relay up
 //   only tells the requester that the sender has to allow it; the sender's `refused` with `turn`
 //   then starts a new attempt, whose `joined` says `turn`.
-// - No recovery: a lost connection, a takeover or a `refused` with `turn` once the channel is open
-//   ends the run. The server's resume tokens are never kept, so a dropped socket after the channel
-//   opened leaves the transfer to go on without the server.
+// - Recovery (0133): once the offer is accepted, a lost connection starts a new attempt on a new
+//   socket, and receiveFile continues the file from the part the old one kept, for 2 minutes from
+//   the drop until new bytes arrive. Before the accept, a connection that had opened and was lost
+//   parks the run again, at most 4 times in a row as on the page (0131), and a first one that never
+//   opened ends it. It never sends the repeated `join` of 0031. The server's resume tokens are never kept,
+//   so a dropped socket after the channel opened leaves the transfer to go on without the server.
 // - The safety number (0126) is asked about only with `confirm`, which holds the answer to the
 //   offer until the requester says it matches; numbers that differ end the run, since there is no
 //   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
 // - With `ask` (0132) each offer waits, before ACCEPT, until the requester takes its files. A no sends
-//   DECLINE and ends the run.
+//   DECLINE and ends the run. An answer that continues after a drop is not asked about again (0133).
 // - No shared secret: a bundle with a text in place of a file, or with fewer items than the form has
 //   fields, fails as `mismatch` before any file is made (0134 point 3). Receiving a secret is FID-755.
 // - The form has file fields only, `fields`, or one labelled "File" (REQUEST_FORM) without them. It
 //   is sent on every attempt (0107).
 // - The pin (0107): the sender key of the attempt in which the file is accepted, or with `confirm`
 //   the one whose number matched, which can be before the offer, is the only one it pairs with from
-//   then on. Before that every pairing's key is taken. Since every end after the accept ends the
-//   run, a later pairing meets the pin only after a match; FID-753 adds recovery.
+//   then on, so only that sender can continue the files. Before that every pairing's key is taken.
 // - Every answer is a bundle of one file per field (0134 point 3), read as it streams with BundleSink:
 //   the CLI accepts the offer at once, or once `confirm` and `ask` said yes, and claims each file
 //   under its manifest item's name once the manifest arrives. They are saved only together: every one
@@ -31,7 +33,8 @@
 // - With `group` (0128) the run takes one submission of a group link, and whoever collects from the
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
-//   Only a `refused` with `turn` starts another attempt, for the sender the server keeps for it.
+//   Only a `refused` with `turn` before the channel opens starts another attempt, for the sender
+//   the server keeps for it, and a file that dropped isn't continued (0133 point 9).
 //   Its sender has 120 s from each key to make its offer, and receiveFile cuts one that stalls after
 //   the accept (0125). Once its files are saved, or its sender cut by receiveFile, it keeps its socket
 //   until the sender lets go of the link, for at most 5 s, so the server doesn't hand that sender the
@@ -52,6 +55,7 @@ import {
   type FileOffer,
   GROUP_OFFER_MS,
   ReceiveError,
+  type Resumable,
   receiveFile,
 } from "@fidant/transfer/receive-file";
 import {
@@ -92,7 +96,7 @@ export type ReceiverProblem =
   | "differs"
   /** The sender had its own safety number check on (0017), which a request never uses. */
   | "check"
-  /** The connection failed, dropped or was given up. */
+  /** The connection failed or dropped, and after the accept nothing new came in time (0133). */
   | "lost"
   /** A file couldn't be created, written or closed. */
   | "save"
@@ -129,7 +133,10 @@ export type ReceiverEvent =
   | { type: "waiting" }
   /** A sender's key arrived and works: a group's next `join` can park. Said again after a turn restart. */
   | { type: "paired" }
-  /** The accepted sender's key, said once at the accept; `fingerprint` is keyFingerprint's 22 characters. */
+  /**
+   * The accepted sender's key, said at the accept, and again when `ask` takes another offer after a
+   * drop, which stops --wait again. `fingerprint` is keyFingerprint's 22 characters.
+   */
   | { type: "sender-key"; fingerprint: string }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
@@ -140,11 +147,18 @@ export type ReceiverEvent =
   | { type: "offer"; files: { name: string; size: number }[]; size: number; from: string }
   /** The files' bytes so far, all together, the bundle's header left out. */
   | { type: "progress"; bytes: number }
+  /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0133). */
+  | { type: "dropped" }
+  /** New bytes of the same file, or its end, came after `dropped`. Another file gets an `offer` instead. */
+  | { type: "resumed" }
   /**
    * The checksum matched and the run will end as this. `done` still waits for the sender to close
    * the channel and, with `group`, for the socket's hold.
    */
   | Extract<ReceiverEnd, { type: "saved" }>;
+
+/** From a drop after the accept until new bytes of the file (0133 point 3). */
+export const GIVE_UP_MS = 120_000;
 
 /** Every wait, in milliseconds; tests shorten them. */
 const DELAYS = {
@@ -152,12 +166,15 @@ const DELAYS = {
   connect: 30_000,
   /** In a group, from the sender's key until its offer (0125 point 1). */
   offer: GROUP_OFFER_MS,
-  /** Before the same `join` after `busy` while parked (0074). */
+  /** Before the same `join` after `busy` (0074), and after an attempt that never opened (0133). */
   busy: 5000,
+  giveUp: GIVE_UP_MS,
   /** Before the same `join` after `starting` (0018). */
   starting: 1000,
-  /** After the peer drops before the file, for a `host-gone` that parks again instead. */
+  /** After the peer drops before the accept, for a `host-gone` that parks again, uncounted, or ends a group's run. */
   hostGoneGrace: 1000,
+  /** A channel open this long starts the count of MAX_REJOINS over (0131 point 2). */
+  steady: 10_000,
   /** After DECLINE or RECEIPT, for the sender to close the channel first, and in a group to let go of the link. */
   linger: 5000,
   /** For the signaling socket's close (CLOSE_WAIT_MS in sender.ts). */
@@ -178,8 +195,11 @@ function refusesName(cause: unknown): boolean {
   return code === undefined || NAME_CODES.has(code);
 }
 
-/** How many new attempts a `refused` with `turn` may start (the page's MAX_TURN_RESTARTS). */
+/** How many new attempts a `refused` with `turn` may start before the accept (the page's MAX_TURN_RESTARTS). */
 const MAX_TURN_RESTARTS = 4;
+
+/** How many connections in a row may be lost before the accept and park the run again (the page's MAX_REJOINS). */
+const MAX_REJOINS = 4;
 
 export type ReceiverOptions = {
   /** From createRequest: its link ID and key pair. */
@@ -260,6 +280,14 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   let paired = false;
   /** A group's run that paired: another run may be parked on the link by now, so this one never parks again. */
   const spent = () => group && paired;
+  /** An offer was accepted: from here on a lost connection doesn't end a one-person run (0133). */
+  let accepted = false;
+  /** Drops before the accept, up to MAX_REJOINS. A `host-gone` neither counts nor starts it over. */
+  let rejoins = 0;
+  /** What a dropped attempt kept, until the next one's receiveFile takes it over. */
+  let kept: Resumable | undefined;
+  /** Runs from a drop until new bytes arrive. */
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
   let ended = false;
   let current: Attempt | undefined;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -269,9 +297,14 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
    * Every file claimed, removed once the run ends unsaved: receiveFile drops a sink that comes
    * after its end without waiting for the file's removal, and closes the sink before RECEIPT,
    * so a run that loses the sender then still holds complete files. So does one whose next file
-   * can't be made or closed.
+   * can't be made or closed. It also removes the files that wait for a new attempt.
    */
   const discards: (() => Promise<void>)[] = [];
+  /** Where the claimed files are, one per field. */
+  let paths: string[] | undefined;
+  /** The bundle's bytes before the files: its header, known once the manifest is in. */
+  let header: number | undefined;
+  let saveProblem: "save" | "name" = "save";
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -323,6 +356,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     }
     ended = true;
     clearTimeout(startTimer);
+    clearTimeout(giveUp);
     // A delivered sender lets go of the link, and so does one cut after its accept (0125 point 4).
     const letsGoNext =
       result.type === "saved" ||
@@ -383,7 +417,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       clearTimeout(connectTimer);
       connectTimer = setTimeout(() => {
         if (live() && !a.channelOpen) {
-          error(a.peer || spent() ? "lost" : "server");
+          if (a.peer || spent() || accepted || rejoins > 0) {
+            dropped();
+          } else {
+            error("server");
+          }
         }
       }, delays.connect);
       a.timers.push(connectTimer);
@@ -392,17 +430,47 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       // The join after a turn refusal. If its sender left, the server parks it and says nothing.
       armConnect();
     }
-    // Before the file, the peer dropping may be the sender leaving: a `host-gone` within the grace parks again.
+    /**
+     * A lost connection: starts a new attempt, or ends the run in a group, or before the accept on
+     * a first connection that never opened or one drop too many. After a drop, a connection that
+     * doesn't open counts as another: the server can list a sender whose network is gone for a minute.
+     */
+    const dropped = () => {
+      if (group || (!accepted && (!(a.channelOpen || rejoins > 0) || rejoins >= MAX_REJOINS))) {
+        error("lost");
+        return;
+      }
+      if (!accepted) {
+        // Nothing has arrived, so the run just waits for a sender again, bounded by --wait.
+        rejoins++;
+        again(turnRestarts, 0);
+        return;
+      }
+      if (!kept) {
+        // receiveFile still holds the part: its rejection hands it back and comes here again, or
+        // ends the run when there is nothing to continue.
+        a.abort.abort(new Error("connection lost"));
+        return;
+      }
+      if (!giveUp) {
+        giveUp = setTimeout(() => error("lost"), delays.giveUp);
+        onEvent({ type: "dropped" });
+      }
+      again(0, 0, a.channelOpen ? 0 : delays.busy);
+    };
+    // Before the accept, the peer dropping may be the sender leaving: a `host-gone` within the grace
+    // then parks again, uncounted, or ends a group's run. A submit page closes its connection before
+    // it lets go of the link, so a socket closed at once has the server pair it with the next join.
     const lost = () => {
       if (!live()) {
         return;
       }
-      if (a.receiving || a.hostGone) {
-        error("lost");
+      if (accepted) {
+        dropped();
         return;
       }
       a.abort.abort(new Error("connection lost"));
-      later(delays.hostGoneGrace, () => error("lost"));
+      later(delays.hostGoneGrace, dropped);
     };
 
     /** Whether the requester said `number` matches, which pins this attempt's sender; false once the attempt ended. */
@@ -432,11 +500,13 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       checkNumber: Promise<string>,
     ) => {
       a.channelOpen = true;
+      a.receiving = accepted;
       clearTimeout(connectTimer);
+      later(delays.steady, () => {
+        rejoins = 0;
+      });
       // A set pin is this sender's key (takesSender), so its number already matched.
       const matched = confirm && !pinned ? matches(checkNumber, confirm) : undefined;
-      let paths: string[] | undefined;
-      let saveProblem: "save" | "name" = "save";
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
         new Promise<void>((resolve) => {
@@ -450,8 +520,6 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             resolve();
           });
         });
-      /** The bundle's bytes before the files: its header, known once the manifest is in. */
-      let header: number | undefined;
       /** Claims the files the manifest names, in the folder; a reply that isn't one per field fails before any is made. */
       const open = async (offer: FileOffer, entries: BundleEntry[]) => {
         // More items than fields never get here: BundleSink's `maxItems`.
@@ -481,13 +549,16 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       const claim = (offer: FileOffer) => {
         // The accept: this attempt's sender is pinned (0107), if a match didn't already.
         pinned = a.senderKey;
-        // Said once, for the sender whose files are saved, and for no one before.
-        if (a.fingerprint) {
+        header = undefined;
+        // Said for the sender whose files are saved, and for no one before. Another offer of the
+        // pinned sender after a drop comes here again, and says it again only if `ask` took it.
+        if (a.fingerprint && !accepted) {
           onEvent({ type: "sender-key", fingerprint: a.fingerprint });
         }
         // A host-gone from now on must not park the run again, which would lose the command's
         // --wait bound (the accept clears it) and strand the files.
         a.receiving = true;
+        accepted = true;
         return new BundleSink({
           size: offer.size,
           maxItems: fields.length,
@@ -498,6 +569,9 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           },
         });
       };
+      const resumable = kept;
+      kept = undefined;
+      let resumes = false;
       /** The requester said no to the files, which ends a one-person run. */
       let declined = false;
       const receiving = receiveFile({
@@ -516,6 +590,12 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             return undefined;
           }
           if (options.ask) {
+            // After a drop the pinned sender can offer another file. The part of the old one is gone,
+            // so until the answer the run waits as before its first accept (0133 point 4).
+            accepted = false;
+            a.receiving = false;
+            clearTimeout(giveUp);
+            giveUp = undefined;
             const { size, from } = offer;
             const save = await options.ask(
               { fingerprint: a.fingerprint ?? "", size, from },
@@ -532,7 +612,19 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           }
           return group && offer.size > maxGroupBundleBytes(fields) ? undefined : claim(offer);
         },
+        ...(resumable && { resumable }),
+        onResume: () => {
+          resumes = true;
+        },
+        // Called only after a CHUNK, at once for an attempt's first one, and after END.
         onProgress: (bytes) => {
+          if (giveUp) {
+            clearTimeout(giveUp);
+            giveUp = undefined;
+            if (resumes) {
+              onEvent({ type: "resumed" });
+            }
+          }
           if (header !== undefined) {
             onEvent({ type: "progress", bytes: Math.max(0, bytes - header) });
           }
@@ -564,7 +656,17 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           } else if (reason === "save") {
             error(saveProblem);
           } else if (reason === "connection") {
-            lost();
+            if (accepted && live()) {
+              kept = failure instanceof ReceiveError ? failure.resumable : undefined;
+              if (kept) {
+                dropped();
+              } else {
+                // Nothing to continue: END had arrived, or the last write failed.
+                error("lost");
+              }
+            } else {
+              lost();
+            }
           } else {
             // RECEIPT went out for a checksum mismatch: linger so it reaches the sender.
             end({ type: "failed", reason }, reason === "checksum" ? linger() : undefined);
@@ -673,8 +775,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         // The transfer goes on without the server.
         a.offline = true;
         void a.signaling.close();
-      } else if (action === "lost" || spent()) {
-        error("lost");
+      } else if (action === "lost" || spent() || accepted) {
+        dropped();
       } else {
         // Waiting has no limit but --wait, so this is no failed attempt; the backoff grows.
         again(turnRestarts, reparks + 1, delays.repark(reparks));
@@ -719,20 +821,28 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         }
         case "refused":
           if (message.reason === "turn") {
-            // Before the channel opens the sender allowed our relay; after, it asks for a recovery this can't do.
-            if (!a.channelOpen && turnRestarts < MAX_TURN_RESTARTS) {
+            // Before the channel opens the sender allowed our relay; after, its connection dropped.
+            if (!accepted && !a.channelOpen && turnRestarts < MAX_TURN_RESTARTS) {
               again(turnRestarts + 1, 0);
             } else {
-              error("lost");
+              dropped();
             }
           } else if (!takesRefusal(a, message.reason)) {
             // The answer to a `join` that crossed the transfer, which goes on.
-          } else if (a.heardSender || message.reason === "drop" || spent()) {
+          } else if (message.reason === "drop") {
+            dropped();
+          } else if (a.heardSender || spent()) {
             error("lost");
+          } else if ((accepted || rejoins > 0) && message.reason === "busy") {
+            // The server, or the sender while it still holds the old connection: the `join` parks again.
+            a.parked = true;
+            a.awaitingKey = undefined;
+            clearTimeout(connectTimer);
+            later(delays.busy, join);
           } else if (retriesRefusal(a, message.reason)) {
             later(message.reason === "busy" ? delays.busy : delays.starting, join);
           } else {
-            error("server");
+            error(accepted ? "lost" : "server");
           }
           break;
         case "host-gone":
@@ -747,10 +857,14 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
               a.hostGone = true;
               break;
             case "repark":
-              again(turnRestarts, 0);
+              if (accepted) {
+                dropped();
+              } else {
+                again(turnRestarts, 0);
+              }
               break;
             case "end":
-              error("lost");
+              dropped();
               break;
           }
           break;
