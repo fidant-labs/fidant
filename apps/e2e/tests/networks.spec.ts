@@ -1229,11 +1229,10 @@ test.describe("the CLI", () => {
       const { page } = await actor("sender");
       await recordPeerConnections(page.context());
       await page.goto(await cli.link);
-      await page.getByLabel("Choose a file").setInputFiles({
-        name: file.name,
-        mimeType: file.mime,
-        buffer: file.bytes,
-      });
+      // The form comes over the connection, which can take longer than an action's 5 s over `lossy`.
+      const input = page.getByLabel("Choose a file");
+      await expect(input).toBeVisible({ timeout: 45_000 });
+      await input.setInputFiles({ name: file.name, mimeType: file.mime, buffer: file.bytes });
       await page.getByLabel("Your name").fill(from);
       await page.getByRole("button", { name: "Submit", exact: true }).click();
       await said("Received ").toBe(true);
