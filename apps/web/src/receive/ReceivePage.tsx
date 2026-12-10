@@ -139,8 +139,8 @@
 // while parked, after a growing jittered wait (`retryDelay`), or `host-gone` before the file
 // arrives parks again, never counting as a rejoin. A one-to-one request whose connection ends
 // before the offer parks again too, and after BUSY_RETRY_MS when the sender itself says `busy`
-// (decision 0131). There each end within STEADY_MS of the channel opening counts as a rejoin, so a
-// sender that fails the same way each time ends on the failed view after MAX_REJOINS.
+// (decision 0131). Each such end counts as a rejoin, and a channel open for STEADY_MS starts that
+// count over, so a sender that fails the same way each time ends on the failed view.
 // A server from before 0074 answers `wait` with `bad-message`, which ends the page. On each
 // pairing the sender's first `relay` is its public key: the page derives the link secret from it
 // and only then makes its peer, so the signals after it wait. A key that isn't valid, is the
@@ -441,8 +441,6 @@ type Attempt = {
   text: boolean;
   /** Set while a sent bundle's item is unknown, so later problems use neutral wording (decision 0111). */
   bundle?: boolean | undefined;
-  /** When the data channel opened, from performance.now(). */
-  openedAt?: number;
   /** Set once the sender's offer arrived. */
   offered?: boolean;
   /** Set once the recipient accepted and the file started arriving. */
@@ -517,7 +515,7 @@ const MAX_TURN_RESTARTS = 4;
 const STARTING_RETRY_MS = 1000;
 /** How long a request page waits before parking again after `busy` (decision 0074). */
 const BUSY_RETRY_MS = 5000;
-/** A connection open this long before it drops isn't one that fails the same way each time (decision 0131). */
+/** A one-to-one request's connection open this long starts the count of rejoins over (decision 0131). */
 const STEADY_MS = 10_000;
 
 /**
@@ -835,14 +833,17 @@ export function ReceivePage({
         return;
       }
       // A one-to-one request whose connection ended before the sender's offer waits again, as after
-      // `host-gone` (decision 0131). One that stayed open a while starts the count of rejoins over.
-      if (oneToOne && "problem" in next && next.problem === "lost" && !attempt.offered) {
-        const steady = performance.now() - (attempt.openedAt ?? Infinity) >= STEADY_MS;
-        const count = steady ? 0 : rejoins;
-        if (count < MAX_REJOINS && turnRestarts < MAX_TURN_RESTARTS) {
-          start(count + 1, turnRestarts);
-          return;
-        }
+      // `host-gone`, within both limits (decision 0131).
+      if (
+        oneToOne &&
+        "problem" in next &&
+        next.problem === "lost" &&
+        !attempt.offered &&
+        rejoins < MAX_REJOINS &&
+        turnRestarts < MAX_TURN_RESTARTS
+      ) {
+        start(rejoins + 1, turnRestarts);
+        return;
       }
       // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
       // the cut ends as "declined". While `waiting`, no socket holds the pairing, so nothing to hold.
@@ -1475,7 +1476,13 @@ export function ReceivePage({
         attempt.resuming = true;
       }
       attempt.channelOpen = true;
-      attempt.openedAt = performance.now();
+      if (oneToOne) {
+        attempt.timers.push(
+          setTimeout(() => {
+            rejoins = 0;
+          }, STEADY_MS),
+        );
+      }
       attempt.check = info.check;
       // A Safety-number request's page compares this connection's number (decision 0120).
       const senderKey = attempt.senderKey;

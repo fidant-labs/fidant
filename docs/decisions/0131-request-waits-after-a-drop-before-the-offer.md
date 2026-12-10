@@ -24,7 +24,7 @@
 Option B.
 
 1. On a one-person request, when the data channel had opened and the connection ended before the sender's offer arrived, the page starts a new attempt that waits (`join` with `wait`), without a click. It keeps the request's link, keys and pin, and shows that it waits. The sender refusing the attempt with `drop` before its offer counts as such an end, whatever its reason.
-2. When the connection ends less than 10 s after its channel opened (`STEADY_MS`), that counts as one of the page's 4 rejoins (`MAX_REJOINS`). One that stayed open longer starts the count over. Past the 4, the page shows "The connection to the sender was lost" with Try again, so a sender that fails the same way each time, such as a submit page that needs a reload, isn't retried for ever and its own message stays up.
+2. Each such end counts as one of the page's 4 rejoins (`MAX_REJOINS`). Once a channel has stayed open for 10 s (`STEADY_MS`), the count goes back to zero, however that connection then ends. Past the 4, the page shows "The connection to the sender was lost" with Try again, so a sender that fails the same way each time, such as a submit page that needs a reload, isn't retried for ever and its own message stays up.
 3. The limit of 4 new attempts after `refused` with `turn` per click (0036, 0050) stays. Once it is used up, a connection that ends before the offer shows the same failure.
 4. A sender that hasn't noticed the drop yet refuses the new attempt with `busy`. The page then waits again after 5 s (`BUSY_RETRY_MS`), as it does when the server says `busy`, unless it keeps a part of a file.
 5. Everything else ends as before: a connection that never opened, a drop once the offer arrived, an attempt that holds a part of a file, and any other failure. So does `fidant request`, which ends its run (0106).
@@ -39,6 +39,6 @@ Option B.
 ## Consequences
 
 - A submitter whose connection drops while filling in the form is connected again by itself, with what they typed kept, and the requester does nothing.
-- A sender whose connection drops soon after it opens, five times in a row, gets the requester the failure and Try again, as before. One that drops now and then, after more than 10 s, is joined again each time.
+- A sender whose connection drops soon after it opens, five times in a row, gets the requester the failure and Try again, as before. One that drops now and then, after more than 10 s, is joined again each time, except from `fidant submit`, whose drops count toward the 4 of point 3.
 - No signaling message, frame or server change. `MINIMUM_CLI` stays.
 - `apps/e2e/tests/request.spec.ts` ("a request link's own page keeps what was typed when the connection drops before Submit") cuts the channel under a filled form and passes only if the reply arrives with no click on the requester's page. Two more tests there cover a connection that keeps dropping and a drop after the offer.

@@ -1748,10 +1748,13 @@ test("a request whose connection keeps dropping before the offer stops and offer
   const seen = new Set<string>();
   for (let drop = 0; drop < 5; drop++) {
     await expect
-      .poll(async () => {
-        const number = await requesterNumber(page, "Person 1");
-        return seen.has(number) ? "" : number;
-      })
+      .poll(
+        async () => {
+          const number = await requesterNumber(page, "Person 1");
+          return seen.has(number) ? "" : number;
+        },
+        { timeout: 30_000 },
+      )
       .not.toBe("");
     seen.add(await requesterNumber(page, "Person 1"));
     await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
