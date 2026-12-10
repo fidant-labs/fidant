@@ -684,7 +684,7 @@ type SaveQuestion = { offer: Offered; signal: AbortSignal; answer: (save: boolea
 
 /** A run with `ask`, whose questions the test answers. */
 async function startHolding(
-  options: Pick<ReceiverOptions, "confirm"> = {},
+  options: Pick<ReceiverOptions, "confirm" | "maxSize"> = {},
 ): Promise<{ h: Harness; questions: SaveQuestion[] }> {
   const questions: SaveQuestion[] = [];
   const h = await start(undefined, {
@@ -1259,6 +1259,26 @@ test("with confirm, the number is answered before an offer over maxSize is decli
   assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
   assert.deepEqual(await sending, { type: "declined" });
   assert.equal(said(h, "sender-key"), false);
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("with ask, an offer that is clearly over maxSize is declined without a question", async () => {
+  const { h, questions } = await startHolding({ maxSize: 10 });
+  const big = new File([new Uint8Array(20_000)], "big.bin");
+  const { sending } = send(await pair(h), [big]);
+  // A question would hold the run here until the test times out.
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(questions.length, 0);
+});
+
+test("with ask, a file that only the manifest shows to be over maxSize ends the run after a yes", async () => {
+  const { h, questions } = await startHolding({ maxSize: 10 });
+  const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  await asked(questions, 1);
+  questions[0]?.answer(true);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+  channels.sender.close();
   assert.deepEqual(await readdir(dir), []);
 });
 

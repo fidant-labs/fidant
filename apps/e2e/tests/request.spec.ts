@@ -887,8 +887,8 @@ test.describe("submitting to a request with the CLI", () => {
       canary,
       recordingProxy,
     }) => {
-      // --max-size came after 0.19.0 (decision 0133).
-      needsCliAfter("0.19.0");
+      // --max-size came after 0.20.0 (decision 0133).
+      needsCliAfter("0.20.0");
       // Over the limit by more than a bundle's header, so the offer alone shows it.
       const file = makeFile(leaks, canary, 350_000);
       const from = makeName(leaks, canary, "Build");
