@@ -344,10 +344,18 @@ function Choice<T extends string>({
   };
   // The page the server sent holds the menu, so it can open before this renders, with no handler run. Its button has a focus ring only after a key.
   useLayoutEffect(() => {
-    if (menu.current?.matches(":popover-open")) {
-      entering.current = trigger.current?.matches(":focus-visible") ?? false;
-      opened();
+    const box = menu.current;
+    if (!box || !("popover" in HTMLElement.prototype) || !box.matches(":popover-open")) {
+      return;
     }
+    // Focus that left both button and menu (a Tab) closes it, as the Tab and focusout handlers do. Safari leaves a clicked button unfocused.
+    const at = document.activeElement;
+    if (at !== document.body && at !== trigger.current && !box.contains(at)) {
+      box.hidePopover();
+      return;
+    }
+    entering.current = trigger.current?.matches(":focus-visible") ?? false;
+    opened();
   }, []);
   return (
     <>

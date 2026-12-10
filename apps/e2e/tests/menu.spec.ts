@@ -543,17 +543,20 @@ test("the footer menus enter from the keyboard around a late toggle event", asyn
   await expect(checked).toBeFocused();
 });
 
-test("a footer menu opened before the page's script runs takes the focus once it does", async ({
-  page,
-}) => {
-  let run = () => {};
-  const held = new Promise<void>((resolve) => {
-    run = resolve;
-  });
+// Holds the page's script until the returned function runs.
+async function holdScript(page: Page) {
+  const { promise: held, resolve: run } = Promise.withResolvers<void>();
   await page.route("**/assets/index-*.js", async (route) => {
     await held;
     await route.continue();
   });
+  return run;
+}
+
+test("a footer menu opened before the page's script runs takes the focus once it does", async ({
+  page,
+}) => {
+  const run = await holdScript(page);
   // The sent page holds the footer, whose buttons open their menus without any script.
   await page.goto("/privacy", { waitUntil: "commit" });
   const button = footer(page).getByRole("button", { name: "Theme" });
@@ -564,6 +567,23 @@ test("a footer menu opened before the page's script runs takes the focus once it
   run();
   await expect(page.getByRole("menuitemradio", { name: "System" })).toBeFocused();
   await expect(button).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a footer menu the focus left before the page's script runs closes once it does, and the focus stays", async ({
+  page,
+}) => {
+  const run = await holdScript(page);
+  await page.goto("/privacy", { waitUntil: "commit" });
+  await footer(page).getByRole("button", { name: "Language" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  // As Tab does, except in WebKit, whose Tab skips buttons.
+  const theme = footer(page).getByRole("button", { name: "Theme" });
+  await theme.focus();
+  await expect(page.getByRole("menu")).toBeVisible();
+  run();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(theme).toBeFocused();
 });
 
 test("Tab wraps inside the traces drawer, and moves on out of the panel beside the page", async ({
