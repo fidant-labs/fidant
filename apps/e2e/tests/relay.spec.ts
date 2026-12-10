@@ -18,7 +18,7 @@ import {
   test,
 } from "../src/fixtures.ts";
 import { holdSignal, type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
-import type { SeededRandom } from "../src/leaks/canary.ts";
+import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { coturnLog, serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 import {
   allocations,
@@ -732,4 +732,49 @@ test("a sender whose setup fails with the relay off shows a failed connection", 
   });
   await expect(card.getByText("couldn't connect directly")).toHaveCount(0);
   await expect(sender.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
+});
+
+test("the submit page asks for the relay before the requester's form can arrive", async ({
+  actor,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  const label = `Access code ${base32Token(canary.fork("label"), 8)}`;
+  leaks.watchText("label", label);
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+
+  const page = await relayOnly(actor, "recipient", "udp");
+  await page.goto("/request");
+  await page.getByRole("button", { name: "Add a text field" }).click();
+  await page.getByLabel("Label", { exact: true }).fill(label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: "Request link for Person 1" });
+  await expect(shown).toHaveText(/\/s\//);
+  const { pathname, hash } = new URL((await shown.textContent()) ?? "");
+
+  // Step 1 asks by itself: no form, no step 2 and nothing to submit yet (decision 0137).
+  const { page: sender } = await actor("sender");
+  await sender.goto(pathname + hash);
+  const allow = sender.getByRole("button", { name: "Allow our relay", exact: true });
+  await expect(allow).toBeVisible({ timeout: 15_000 });
+  await expect(
+    sender.getByText("Couldn't connect directly to the requester's page.", { exact: false }),
+  ).toBeVisible();
+  await expect(sender.getByRole("button", { name: "Submit", exact: true })).toHaveCount(0);
+  await expect(sender.getByText("Step 2 of 2", { exact: true })).toHaveCount(0);
+
+  // Allowed, the form arrives over the relay, and what is filled in goes the same way.
+  await allow.click();
+  await sender.getByLabel(label).fill(text, { timeout: 30_000 });
+  await expect(allow).toHaveCount(0);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const step2 = sender.getByRole("region", { name: "Your submission" });
+  await expect(step2.getByText("Delivered to the requester's page")).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(step2.getByText("Through our relay")).toBeVisible();
 });
