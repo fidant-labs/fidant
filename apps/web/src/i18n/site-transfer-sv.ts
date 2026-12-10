@@ -696,6 +696,9 @@ export const transfer: TransferText = {
       again: "Gör en ny förfrågan",
     },
     form: {
+      fromHint: "Visas för den som öppnar din förfrågningslänk, markerat som inte verifierat.",
+      fromTooLong:
+        "Ditt namn och formuläret är för långa tillsammans. Korta ditt namn, en etikett eller ett alternativ.",
       heading: "Vad du ber om",
       fromTemplate: "Fälten kommer från en mallänk. Kontrollera dem innan du skapar en länk.",
       badTemplate: "Mallänken går inte att läsa, så formuläret börjar tomt.",

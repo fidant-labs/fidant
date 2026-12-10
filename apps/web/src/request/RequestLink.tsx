@@ -94,6 +94,7 @@ export function RequestLink({
   check,
   numbers,
   fields,
+  from,
   shown,
   preview,
   tab,
@@ -118,6 +119,8 @@ export function RequestLink({
   numbers: NumberCheck | undefined;
   /** The form's fields, which travel only over the channel, never in the link. */
   fields: Field[];
+  /** The requester's name, "" without one, which travels with the fields (decision 0145). */
+  from: string;
   /** False while another page is showing and this one is kept hidden. */
   shown: boolean;
   /** The card's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
@@ -214,6 +217,7 @@ export function RequestLink({
       linkId: made.linkId,
       keys: made.keys,
       fields,
+      from,
       number: check,
       onNumber: (key, number) => onNumber(linkKey, key, number),
       accept: (key) => takesSender(pinned.current, key),
@@ -226,7 +230,7 @@ export function RequestLink({
         setSenderKey(undefined);
       },
     };
-  }, [made, group, check, fields, onNumber, linkKey]);
+  }, [made, group, check, fields, from, onNumber, linkKey]);
   const groupRequest = (key: number): ReceiveRequest | undefined => {
     if (!made) {
       return undefined;
@@ -237,6 +241,7 @@ export function RequestLink({
         linkId: made.linkId,
         keys: made.keys,
         fields,
+        from,
         // No pin across submissions: each sender's key holds only for its own pairing. One that
         // lands after Stop still counts; once the card is gone, it has nowhere to land.
         onSubmission: (submission) => setSubmissions((list) => [...list, submission]),

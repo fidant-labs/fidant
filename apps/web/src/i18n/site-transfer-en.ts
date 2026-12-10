@@ -767,6 +767,10 @@ export const transfer = {
     },
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
+      /** Under `send.fromLabel`, the requester's own name (decision 0145). */
+      fromHint: "Shown to whoever opens your request link, marked as not verified.",
+      fromTooLong:
+        "Your name and the form are too long together. Shorten your name, a label or an option.",
       heading: "What to ask for",
       /** Under the heading when the page opened from a template link, /request#t=… (decision 0119). */
       fromTemplate: "These fields come from a template link. Check them before you create a link.",

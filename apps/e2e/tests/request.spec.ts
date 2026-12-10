@@ -2067,7 +2067,7 @@ test("Remove drops a waiting request link, and the other one still receives", as
   // A done card has Remove too; with no card left, focus goes back to step 2's name.
   await page.getByRole("button", { name: "Remove Person 2" }).click();
   await expect(page.getByRole("heading", { name: "Your request links" })).toHaveCount(0);
-  await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
+  await expect(page.getByRole("textbox", { name: /^Name/ })).toBeFocused();
 });
 
 test("Add link is off while the server's most links wait, and on again after Remove", async ({
@@ -2091,12 +2091,12 @@ test("Add link is off while the server's most links wait, and on again after Rem
   );
   // The name turned off under focus, so focus moved on to step 2's Continue.
   await expect(page.getByRole("button", { name: "Continue" }).nth(1)).toBeFocused();
-  await expect(page.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: /^Name/ })).toBeDisabled();
   await expect(page.getByRole("radio", { name: "A group" })).toBeDisabled();
 
   await page.getByRole("button", { name: "Remove Person 1" }).click();
   await expect(add).toBeEnabled();
-  await expect(page.getByRole("textbox", { name: "Name" })).toBeEnabled();
+  await expect(page.getByRole("textbox", { name: /^Name/ })).toBeEnabled();
 });
 
 test("two links of each kind on one form wait and receive apart", async ({
@@ -2300,7 +2300,7 @@ test("a sender connecting to one request link leaves focus where the requester p
   await page.getByRole("button", { name: "Continue" }).nth(1).click();
   const shown = page.getByRole("status", { name: "Request link for Person 2" });
   await expect(shown).toHaveText(/\/s\//);
-  const name = page.getByRole("textbox", { name: "Name" });
+  const name = page.getByRole("textbox", { name: /^Name/ });
   await name.focus();
   // The card's status line is there, empty, before the reply: screen readers announce only a
   // change to a line they already know.
