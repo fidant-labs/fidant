@@ -629,7 +629,7 @@ type SaveQuestion = { offer: Offered; signal: AbortSignal; answer: (save: boolea
 
 /** A run with `ask`, whose questions the test answers. */
 async function startHolding(
-  options: Pick<ReceiverOptions, "confirm" | "group"> = {},
+  options: Pick<ReceiverOptions, "confirm"> = {},
 ): Promise<{ h: Harness; questions: SaveQuestion[] }> {
   const questions: SaveQuestion[] = [];
   const h = await start(undefined, {
@@ -752,15 +752,6 @@ for (const late of [true, false]) {
     }
   });
 }
-
-test("a group's run never ends as declined, not even with ask", async () => {
-  const { h, questions } = await startHolding({ group: true });
-  const { sending } = await offer(await pair(h), "report.txt", "");
-  await asked(questions, 1);
-  questions[0]?.answer(false);
-  assert.equal((await h.receiver.done).type, "failed");
-  await sending;
-});
 
 test("with confirm and ask, the file is asked about only after the number matched", async () => {
   for (const save of [true, false]) {

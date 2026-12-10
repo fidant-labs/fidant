@@ -520,7 +520,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
               return undefined;
             }
             if (!save) {
-              declined = !group;
+              declined = true;
               return undefined;
             }
           }

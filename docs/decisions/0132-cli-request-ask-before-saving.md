@@ -107,6 +107,7 @@ From FID-754's merge, read these points with these replacements. They are about 
 - The question can't name the file, and can't tell a file from a shared secret. A `y` to a reply that holds a text still ends with exit 21 before any file is made (0114 point 7, FID-755).
 - `n` ends the run, so a stranger with the link can cost the requester a new link, as by submitting first before.
 - Accepted limit: without `ps`, the CLI can't tell that it is in the foreground, and saves the file unasked, with no word about it. `--check` stops with exit 2 there instead.
+- Accepted limit: the foreground is checked only at the start, as with `--check` (0126). A run sent to the background while it waits is stopped by the shell at the next question, until it is brought back.
 - Accepted limit: the submit page says "The link still works" after a decline. That isn't true here, because the run has ended. The text is shared with recipient links, where it is true, and this record leaves it.
 - Accepted limit: `fidant submit` waits 2 minutes by default, counted again from its offer. It can give up while the requester still decides. The requester then sees that the sender disconnected, and the link waits again. A longer `--wait` on the submitter's side avoids it.
 - `--wait` no longer bounds the whole run without `--check` either, when it asks. Anyone with the link who offers and leaves starts a new window each time. The requester sees each offer and can press Ctrl-C.
