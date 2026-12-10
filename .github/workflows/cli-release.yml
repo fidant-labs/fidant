@@ -2,7 +2,8 @@ name: CLI release
 
 # Releases the CLI to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
 # released yet (docs/decisions/0075-release-the-command-from-ci.md, read with 0077, 0068 and 0056).
-# A pull request runs build, brew and x64 as a dry run: it attests and publishes nothing.
+# A pull request runs plan, build, brew and x64 as a dry run, which their names say there: it attests
+# and publishes nothing.
 on:
   push:
     branches: [main]
@@ -25,6 +26,7 @@ concurrency:
 jobs:
   # Reads the tap with the run's own token, which can read the public repository.
   plan:
+    name: ${{ github.event_name == 'pull_request' && 'plan (dry run)' || 'plan' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -99,6 +101,7 @@ jobs:
           echo "$plan" >>"$GITHUB_OUTPUT"
 
   build:
+    name: ${{ github.event_name == 'pull_request' && 'build (dry run)' || 'build' }}
     needs: plan
     if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
@@ -158,6 +161,7 @@ jobs:
   # bottle for Node or much of its build toolchain, so brew install there compiles for hours (0075); x64 below
   # checks Intel without it.
   brew:
+    name: ${{ github.event_name == 'pull_request' && 'brew (dry run)' || 'brew' }}
     needs: [plan, build]
     if: needs.plan.outputs.release == 'true'
     runs-on: macos-26
@@ -219,6 +223,7 @@ jobs:
   # Intel's gate (0075): the documented npm install of the file publish uploads, on x64 Node, and the
   # formula's audit, without the hours-long brew install.
   x64:
+    name: ${{ github.event_name == 'pull_request' && 'x64 (dry run)' || 'x64' }}
     needs: [plan, build]
     if: needs.plan.outputs.release == 'true'
     runs-on: macos-26-intel

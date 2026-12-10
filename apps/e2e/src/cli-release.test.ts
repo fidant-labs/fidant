@@ -34,6 +34,7 @@ type Step = {
   with?: Record<string, unknown>;
 };
 type Job = {
+  name?: string;
   needs?: string | string[];
   if?: string;
   environment?: unknown;
@@ -115,6 +116,15 @@ test("a pull request builds and installs, and only a push to main attests, publi
   assert.equal(jobs.x64?.if, released);
   for (const id of ["attest", "publish", "verify"]) {
     assert.equal(jobs[id]?.if, `${pushOnly}${released}`, id);
+  }
+});
+
+test("the jobs a pull request runs say there that they are a dry run", () => {
+  for (const [id, job] of Object.entries(jobs)) {
+    const name = job.if?.startsWith(pushOnly)
+      ? undefined
+      : `\${{ github.event_name == 'pull_request' && '${id} (dry run)' || '${id}' }}`;
+    assert.equal(job.name, name, id);
   }
 });
 
