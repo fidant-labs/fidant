@@ -10,6 +10,8 @@ buttons and fill its own inputs, so the page's rules for a form decide. `create_
 request link. It opens step 2, picks one person or a group, and moves focus to Add link, which the
 user presses.
 
+The answer and the measurements: [findings.md](findings.md).
+
 ## Run the check
 
 From the repository root, with Google Chrome installed. It needs no internet.
