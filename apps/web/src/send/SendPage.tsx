@@ -66,8 +66,10 @@ import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import {
   field,
+  fieldError,
   formRows,
   glideTo,
+  hint,
   Icon,
   Link,
   LostServer,
@@ -105,9 +107,6 @@ type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
-
-const fieldError = "m-0 text-destructive";
-const hint = "text-[0.9rem] text-muted-foreground";
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,

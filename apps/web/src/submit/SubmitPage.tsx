@@ -58,7 +58,9 @@ import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/t
 import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
 import {
   field,
+  fieldError,
   glideTo,
+  hint,
   Link,
   LostServer,
   lastStep,
@@ -91,8 +93,6 @@ const LOST_AFTER_MS = 10_000;
 /** The controller's name for its one link. Never shown or sent. */
 const LINK_NAME = "request";
 
-const hint = "text-[0.9rem] text-muted-foreground";
-const fieldError = "m-0 text-destructive";
 /** Beside a kept send page, whose elements have the same names. */
 const id = (name: string) => `submit-${name}`;
 
