@@ -70,7 +70,9 @@ async function until(check: () => boolean, what: string): Promise<void> {
 
 async function start(
   onEvent?: (event: ReceiverEvent) => void,
-  options: Pick<ReceiverOptions, "confirm" | "group" | "delays"> & { folder?: string } = {},
+  options: Pick<ReceiverOptions, "confirm" | "group" | "delays" | "mark"> & {
+    folder?: string;
+  } = {},
 ): Promise<Harness> {
   const f = fakes();
   const request = await createRequest("https://fidant.test");
@@ -85,6 +87,8 @@ async function start(
       onEvent?.(event);
     },
     ...(options.confirm && { confirm: options.confirm }),
+    // save-file.test.ts covers the real mark; here it would start a program for every file.
+    mark: options.mark ?? (async () => {}),
     delays: {
       busy: 1,
       starting: 1,
@@ -275,6 +279,50 @@ test("a host-gone while the file's sink is made doesn't park the run again", asy
   assert.ok(gone, "host-gone arrived before the offer");
   assert.equal(joins(h).length, before, "no new join");
 });
+
+test("a file whose mark fails is saved, and its offer says so", async () => {
+  const h = await start(undefined, {
+    mark: async () => {
+      throw new Error("no marks here");
+    },
+  });
+  const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
+  await sending;
+  assert.deepEqual(
+    h.events.filter((e) => e.type === "offer"),
+    [{ type: "offer", name: "report.txt", size: 11, from: "Anna", unmarked: true }],
+  );
+});
+
+for (const how of ["stop", "a lost connection"] as const) {
+  test(`${how} while the mark is being set removes the file`, async () => {
+    const marking = Promise.withResolvers<void>();
+    const h = await start(undefined, { mark: () => marking.promise });
+    const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+    await until(() => existsSync(join(dir, "report.txt")), "the file");
+    let over = false;
+    void h.receiver.done.then(() => {
+      over = true;
+    });
+    if (how === "stop") {
+      void h.receiver.stop();
+    }
+    channels.sender.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(over, false, "the run waits for the mark, so it can remove the file");
+    // Ctrl-C reaches xattr too, so the mark fails.
+    marking.reject(new Error("killed"));
+    assert.deepEqual(
+      await h.receiver.done,
+      how === "stop" ? { type: "stopped" } : { type: "error", problem: "lost" },
+    );
+    assert.deepEqual(await readdir(dir), []);
+    if (how === "stop") {
+      assert.ok(!h.events.some((e) => e.type === "offer"));
+    }
+  });
+}
 
 test("a reply that holds a shared secret fails as a mismatch and makes no file", async () => {
   const h = await start();

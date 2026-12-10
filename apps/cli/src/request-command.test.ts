@@ -129,6 +129,28 @@ test("prints the link, then the saved path only once the checksum matched", asyn
   assert.ok(!err.includes("\x1b") && !err.includes(BIDI), "no escape or bidi control");
 });
 
+test("a file that macOS's quarantine mark couldn't be set on is said once", async () => {
+  const offer = { type: "offer", name: "a.txt", size: 10, from: "" } as const;
+  const line =
+    "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.\n";
+  for (const unmarked of [false, true]) {
+    const h = harness();
+    await h.ready();
+    h.emit({ ...offer, ...(unmarked && { unmarked }) });
+    h.emit({ type: "progress", bytes: 10 });
+    h.finish({ type: "saved", path: "/tmp/in/a.txt" });
+    assert.equal(await h.code, EXIT.delivered);
+    assert.equal(h.err().split(line).length, unmarked ? 2 : 1);
+  }
+  const group = await groupHarness();
+  group.run(0).emit({ type: "paired" });
+  group.run(0).emit({ type: "sender-key", fingerprint: "F".repeat(22) });
+  group.run(0).emit({ ...offer, unmarked: true });
+  assert.ok(group.err().endsWith(`\nSubmission 1: ${line}`));
+  group.events.emit("SIGINT", "SIGINT");
+  await group.code;
+});
+
 test("--wait stops the receiver and exits 124 when no file started arriving", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness(5000);

@@ -4,9 +4,12 @@
 // a plain file name in the chosen folder. createFileSink claims that name with
 // O_CREAT | O_EXCL, so it never replaces a file and never follows a symlink,
 // and tries "name (1).ext" up to "name (99).ext" when the name is taken.
+// On macOS it then sets the quarantine mark, as a browser does on a download (0132).
 
+import { execFile } from "node:child_process";
 import { type FileHandle, open, unlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { fit, safeName } from "@fidant/transfer/file-name";
 import type { Sink } from "@fidant/transfer/receive-file";
 
@@ -14,15 +17,36 @@ import type { Sink } from "@fidant/transfer/receive-file";
 const MAX_SUFFIX = 99;
 
 /**
+ * Sets macOS's quarantine mark on an open file, so Gatekeeper checks it when it is first opened.
+ * Node can't set an extended attribute, so this runs xattr. Other users can read a program's
+ * arguments, so it gets the file's device and inode, never its path, which holds the sender's name.
+ * Rejects where /.vol doesn't reach the file, as on FAT32 and ExFAT.
+ */
+async function quarantine(handle: FileHandle): Promise<void> {
+  const { dev, ino } = await handle.stat({ bigint: true });
+  const time = Math.floor(Date.now() / 1000).toString(16);
+  await promisify(execFile)(
+    "/usr/bin/xattr",
+    ["-w", "com.apple.quarantine", `0081;${time};Fidant;`, `/.vol/${dev}/${ino}`],
+    { timeout: 5000 },
+  );
+}
+
+/**
  * Claims a new file for `name` (the sender's, made safe here) in `dir` and
  * returns the sink that writes it and its path. The file is 0600 and created
  * empty; abort() closes and removes it, close() keeps it. discard() removes it even
- * after close(), for a run that ends unsaved after the file was complete.
+ * after close(), for a run that ends unsaved after the file was complete. `mark` has run before
+ * the sink is returned, so before the first byte; `unmarked` says that it failed, which never
+ * fails the save.
  */
 export async function createFileSink(
   dir: string,
   name: string,
-): Promise<{ sink: Sink; path: string; discard: () => Promise<void> }> {
+  mark: (handle: FileHandle) => Promise<void> = process.platform === "darwin"
+    ? quarantine
+    : async () => {},
+): Promise<{ sink: Sink; path: string; discard: () => Promise<void>; unmarked: boolean }> {
   const folder = resolve(dir);
   const safe = safeName(name);
   for (let n = 0; n <= MAX_SUFFIX; n++) {
@@ -40,7 +64,11 @@ export async function createFileSink(
       }
       throw error;
     }
-    return { ...fileSink(handle, path), path };
+    const unmarked = await mark(handle).then(
+      () => false,
+      () => true,
+    );
+    return { ...fileSink(handle, path), path, unmarked };
   }
   throw new Error(`no free file name after (${MAX_SUFFIX})`);
 }

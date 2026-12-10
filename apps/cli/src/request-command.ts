@@ -290,6 +290,11 @@ function reporter(log: (line: string) => void): (event: ReceiverEvent) => void {
         if (event.from) {
           log(`From ${event.from} (not verified)`);
         }
+        if (event.unmarked) {
+          log(
+            "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.",
+          );
+        }
         break;
       case "progress": {
         const percent = size === 0 ? 100 : Math.floor((event.bytes / size) * 100);

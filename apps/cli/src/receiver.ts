@@ -128,8 +128,11 @@ export type ReceiverEvent =
   | { type: "sender-key"; fingerprint: string }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
-  /** The manifest named the file and its sink is claimed; the file starts arriving. Every field is the sender's. */
-  | { type: "offer"; name: string; size: number; from: string }
+  /**
+   * The manifest named the file and its sink is claimed; the file starts arriving. Name, size and
+   * from are the sender's. `unmarked`: macOS's quarantine mark couldn't be set on the file (0132).
+   */
+  | { type: "offer"; name: string; size: number; from: string; unmarked?: true }
   /** The file's bytes so far, the bundle's header left out. */
   | { type: "progress"; bytes: number }
   /**
@@ -198,6 +201,7 @@ export type ReceiverOptions = {
   connect?: (options: { url: string }) => SignalingClient;
   createPeer?: typeof createRecipientPeer;
   rtc?: typeof RTCPeerConnection;
+  mark?: Parameters<typeof createFileSink>[2];
   delays?: Partial<typeof DELAYS>;
 };
 
@@ -445,7 +449,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         }
         let made: Awaited<ReturnType<typeof createFileSink>>;
         try {
-          made = await createFileSink(folder, entry.name);
+          made = await createFileSink(folder, entry.name, options.mark);
         } catch (cause) {
           saveProblem = refusesName(cause) ? "name" : "save";
           throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
@@ -455,7 +459,16 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         discards.push(made.discard);
         path = made.path;
         header = offer.size - entry.size;
-        onEvent({ type: "offer", name: entry.name, size: entry.size, from: offer.from });
+        // The run can end while the mark is being set, and the file is then removed.
+        if (!ended) {
+          onEvent({
+            type: "offer",
+            name: entry.name,
+            size: entry.size,
+            from: offer.from,
+            ...(made.unmarked && { unmarked: true }),
+          });
+        }
         return [made.sink];
       };
       const claim = (offer: FileOffer) => {
