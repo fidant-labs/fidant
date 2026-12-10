@@ -16,7 +16,7 @@
 // `email` message carries its address, its secret and the sender's typed
 // name (decision 0012). Recipient names never leave this tab.
 
-import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
+import { isAddress, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
 import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
 import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { type FileSource, hashFile, watchReads } from "@fidant/transfer/send-file";
@@ -34,9 +34,7 @@ import {
 import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
-import { Alert, AlertDescription } from "#components/ui/alert";
-import { Button, buttonVariants } from "#components/ui/button";
-import { Input } from "#components/ui/input";
+import { Button } from "#components/ui/button";
 import { Label } from "#components/ui/label";
 import { FileDrop } from "../components/FileDrop.tsx";
 import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
@@ -59,13 +57,10 @@ import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import {
-  field,
   fieldError,
-  formRows,
   glideTo,
   hint,
   Icon,
-  Link,
   LostServer,
   lastStep,
   lede,
@@ -73,6 +68,7 @@ import {
   stepLabel,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
+import { type LinkKind, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { AddedFiles, HandedQuestion, NameField, SecretField } from "./what-to-send.tsx";
 
@@ -84,19 +80,6 @@ type Hash =
 
 /** What a send sends, ready, with its checksum on the way. */
 type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
-
-/** The kinds of link the sender can add, in the toggle's order. BankID joins as a third. */
-const LINK_KINDS = ["plain", "check"] as const;
-type LinkKind = (typeof LINK_KINDS)[number];
-
-/** What the recipient form holds between renders, apart from the typed name and address. */
-type RecipientFields = {
-  linkKind: LinkKind;
-  /** Emailing a link is opt-in: until the sender ticks it, there is no email field. */
-  useEmail: boolean;
-  nameError: ErrorOf<"nameError">;
-  emailError: boolean;
-};
 
 /** What the page's status region says, kept as data so its text follows a language switch. */
 type Cue =
@@ -1228,156 +1211,16 @@ export function SendPage({
             {forChat ? t.send.chat.lede(text ? "secret" : "file", forChat) : t.send.peopleLede}
           </p>
           {post && !forChat && <p class={lede}>{t.send.chat.closed}</p>}
-          <form
-            class={formRows}
+          <RecipientForm
+            fields={fields}
+            onChange={changeFields}
             onSubmit={onAdd}
-            // A held Enter that started on the last Remove button lands here and would submit an empty name.
-            onKeyDown={(event) => {
-              if (event.repeat && event.key === "Enter") {
-                event.preventDefault();
-              }
-            }}
-            noValidate
-          >
-            <fieldset
-              class="m-0 flex basis-full flex-col gap-2 border-0 p-0"
-              disabled={!file || full}
-            >
-              <legend class="mb-2 p-0 text-sm font-medium">{t.send.linkKind.label}</legend>
-              {/* Native radios, so arrows move the choice; each lies unseen over its label, which wears the look of a toggle. */}
-              <div class="flex w-fit max-w-full gap-0.5 rounded-xl border border-border p-0.5">
-                {LINK_KINDS.map((kind) => (
-                  <label
-                    key={kind}
-                    class={`${buttonVariants({ variant: fields.linkKind === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
-                  >
-                    <input
-                      type="radio"
-                      name="kind"
-                      value={kind}
-                      class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                      checked={fields.linkKind === kind}
-                      onChange={() => changeFields({ linkKind: kind })}
-                      aria-describedby={
-                        kind === "check" && fields.linkKind === "check" ? "check-hint" : undefined
-                      }
-                    />
-                    {t.send.linkKind[kind]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            {!forChat && (
-              <div class={`basis-full ${field}`}>
-                <Label htmlFor="recipient-name">{t.send.recipientLabel}</Label>
-                <Input
-                  id="recipient-name"
-                  name="name"
-                  type="text"
-                  placeholder={t.send.recipientPlaceholder}
-                  autoComplete="off"
-                  maxLength={100}
-                  disabled={!file || full}
-                  // Only while an error shows: a new object would draw every card again on each key.
-                  onInput={() => fields.nameError && changeFields({ nameError: "" })}
-                  aria-invalid={fields.nameError ? "true" : "false"}
-                  aria-describedby={
-                    [fields.nameError && "name-error", recipientHint && "recipient-hint"]
-                      .filter(Boolean)
-                      .join(" ") || undefined
-                  }
-                />
-                {fields.nameError && (
-                  <p id="name-error" class={fieldError}>
-                    {t.send.nameError[fields.nameError]}
-                  </p>
-                )}
-              </div>
-            )}
-            {mail && !forChat && (
-              <div class={`basis-full ${field}`}>
-                {/* Off by default: the safe way is to pass the link on yourself. */}
-                <Label className="items-start leading-snug font-normal">
-                  <input
-                    type="checkbox"
-                    class="mt-0.5 size-4 flex-none accent-primary"
-                    checked={fields.useEmail}
-                    disabled={!file || full}
-                    onChange={(event) => {
-                      const checked = event.currentTarget.checked;
-                      changeFields({
-                        useEmail: checked,
-                        emailError: false,
-                        // An emailed link passes our mail service, so it starts with the safety number.
-                        ...(checked && { linkKind: "check" }),
-                      });
-                    }}
-                  />
-                  {t.send.emailChoice}
-                </Label>
-                {fields.useEmail && (
-                  <>
-                    <Alert role="note" id="email-notice">
-                      <AlertDescription>
-                        {text ? t.secret.emailNotice : t.send.emailNotice}{" "}
-                        <Link href="/how/link" class="font-medium underline underline-offset-4">
-                          {t.send.emailMore}
-                        </Link>
-                      </AlertDescription>
-                    </Alert>
-                    <Label htmlFor="recipient-email">{t.send.emailLabel}</Label>
-                    <Input
-                      id="recipient-email"
-                      name="email"
-                      type="email"
-                      required
-                      autoComplete="off"
-                      maxLength={MAX_ADDRESS}
-                      disabled={!file || full}
-                      onInput={() => fields.emailError && changeFields({ emailError: false })}
-                      aria-invalid={fields.emailError ? "true" : "false"}
-                      aria-describedby={
-                        fields.emailError ? "email-error email-notice" : "email-notice"
-                      }
-                    />
-                    {fields.emailError && (
-                      <p id="email-error" class={fieldError}>
-                        {t.send.emailError}
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            <div class="flex basis-full flex-wrap gap-2">
-              <Button
-                type="submit"
-                id="add"
-                disabled={!file || full}
-                aria-describedby={forChat && recipientHint ? "recipient-hint" : undefined}
-              >
-                {forChat
-                  ? t.send.chat.create(forChat)
-                  : mail && fields.useEmail
-                    ? fields.linkKind === "check"
-                      ? t.send.addEmailCheck
-                      : t.send.addEmail
-                    : fields.linkKind === "check"
-                      ? t.send.addCheck
-                      : t.send.add}
-              </Button>
-            </div>
-          </form>
-          {file && !full && fields.linkKind === "check" && (
-            <p id="check-hint" class={`mb-0 ${hint}`}>
-              {t.send.check.hint(text ? "secret" : "file")}
-            </p>
-          )}
-          {recipientHint && (
-            <p id="recipient-hint" class={hint}>
-              {recipientHint}
-            </p>
-          )}
+            forChat={forChat}
+            mail={mail}
+            text={text}
+            off={!file || full}
+            problem={recipientHint}
+          />
           <details class="mt-6 text-[0.9rem]">
             <summary class="cursor-pointer text-muted-foreground">
               {t.send.connectionOptions}
