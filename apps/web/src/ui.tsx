@@ -322,6 +322,33 @@ function Choice<T extends string>({
   ];
   const enter = () =>
     (items().find((item) => item.getAttribute("aria-checked") === "true") ?? items()[0])?.focus();
+  const opened = () => {
+    const box = menu.current;
+    const button = trigger.current;
+    setOpen(true);
+    if (!box || !button) {
+      return;
+    }
+    // ponytail: placed once on open in browsers without anchor positioning; it doesn't follow a scroll.
+    if (!CSS.supports("position-area", "block-start")) {
+      const at = button.getBoundingClientRect();
+      box.style.left = `${Math.max(8, at.right - box.offsetWidth)}px`;
+      box.style.top = `${at.top - box.offsetHeight - 8}px`;
+    }
+    // A keyboard open enters the menu; a pointer open leaves focus on the button, without a ring, unless it is already in the menu.
+    if (entering.current) {
+      enter();
+    } else if (!box.contains(document.activeElement)) {
+      button.focus({ focusVisible: false });
+    }
+  };
+  // The page the server sent holds the menu, so it can open before this renders, with no handler run. Its button has a focus ring only after a key.
+  useLayoutEffect(() => {
+    if (menu.current?.matches(":popover-open")) {
+      entering.current = trigger.current?.matches(":focus-visible") ?? false;
+      opened();
+    }
+  }, []);
   return (
     <>
       <button
@@ -364,24 +391,10 @@ function Choice<T extends string>({
         aria-labelledby={`${id}-button`}
         class="inset-auto m-0 mb-2 min-w-40 rounded-xl border border-border bg-popover/90 p-1 text-popover-foreground shadow-xl backdrop-blur-xl [position-area:block-start_span-inline-start] [position-try-fallbacks:flip-block] animate-in fade-in zoom-in-95"
         onToggle={(event) => {
-          const opening = event.newState === "open";
-          setOpen(opening);
-          const box = menu.current;
-          const button = trigger.current;
-          if (!opening || !box || !button) {
-            return;
-          }
-          // ponytail: placed once on open in browsers without anchor positioning; it doesn't follow a scroll.
-          if (!CSS.supports("position-area", "block-start")) {
-            const at = button.getBoundingClientRect();
-            box.style.left = `${Math.max(8, at.right - box.offsetWidth)}px`;
-            box.style.top = `${at.top - box.offsetHeight - 8}px`;
-          }
-          // A keyboard open enters the menu; a pointer open leaves focus on the button, without a ring, unless it is already in the menu.
-          if (entering.current) {
-            enter();
-          } else if (!box.contains(document.activeElement)) {
-            button.focus({ focusVisible: false });
+          if (event.newState === "open") {
+            opened();
+          } else {
+            setOpen(false);
           }
         }}
         onKeyDown={(event) => {

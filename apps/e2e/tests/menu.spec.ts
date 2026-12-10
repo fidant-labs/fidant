@@ -543,6 +543,29 @@ test("the footer menus enter from the keyboard around a late toggle event", asyn
   await expect(checked).toBeFocused();
 });
 
+test("a footer menu opened before the page's script runs takes the focus once it does", async ({
+  page,
+}) => {
+  let run = () => {};
+  const held = new Promise<void>((resolve) => {
+    run = resolve;
+  });
+  await page.route("**/assets/index-*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  // The sent page holds the footer, whose buttons open their menus without any script.
+  await page.goto("/privacy", { waitUntil: "commit" });
+  const button = footer(page).getByRole("button", { name: "Theme" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(button).toBeFocused();
+  run();
+  await expect(page.getByRole("menuitemradio", { name: "System" })).toBeFocused();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+});
+
 test("Tab wraps inside the traces drawer, and moves on out of the panel beside the page", async ({
   page,
 }) => {
