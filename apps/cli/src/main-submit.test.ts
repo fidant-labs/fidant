@@ -277,6 +277,44 @@ test("fidant request refuses --check with --group, whose links have no safety nu
   assert.equal(result.stdout, "");
 });
 
+test("fidant request refuses a bad --file label by its place, or too many, and never shows a label", async () => {
+  const bad = (place: number) =>
+    `fidant: --file ${place} isn't a label the form can show: use 1 to 60 ordinary characters.\n`;
+  for (const [labels, message] of [
+    [["  "], bad(1)],
+    [["Secret one", `Secret ${"x".repeat(54)}`], bad(2)],
+    [["Secret\ttwo"], bad(1)],
+    [["Secret \u202e two"], bad(1)],
+    [["Secret   two"], bad(1)],
+    [
+      Array<string>(11).fill("Secret"),
+      "fidant: a request takes at most 10 fields: give --file at most 10 times.\n",
+    ],
+  ] as const) {
+    const result = await run([
+      "request",
+      ...labels.map((label) => `--file=${label}`),
+      ...UNREACHABLE,
+    ]);
+    assert.equal(result.code, EXIT.usage, message);
+    assert.equal(result.stderr, message);
+    assert.equal(result.stdout, "");
+  }
+});
+
+test("fidant request takes 10 --file labels, trimmed, two alike included", async () => {
+  // The spaces around it don't count towards the 60 characters.
+  const longest = ` ${"å".repeat(60)} `;
+  const result = await run([
+    "request",
+    ...Array<string[]>(10).fill(["--file", longest]).flat(),
+    ...UNREACHABLE,
+  ]);
+  assert.equal(result.code, EXIT.error);
+  assert.match(result.stderr, /Can't reach/, "good labels go on to the floor check");
+  assert.equal(result.stdout, "");
+});
+
 test("fidant request needs an existing folder it can write to, and never makes one", async () => {
   const dir = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
   try {
@@ -313,9 +351,18 @@ test("--help lists fidant request, and its own --help its options", async () => 
   assert.match(overview.stdout, /\n {2}request \[<folder>\] +/);
   const { stdout } = await run(["request", "--help"]);
   assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
-  for (const option of ["--check", "--group", "--origin", "--signaling", "--wait", "--help"]) {
+  for (const option of [
+    "--file",
+    "--check",
+    "--group",
+    "--origin",
+    "--signaling",
+    "--wait",
+    "--help",
+  ]) {
     assert.match(stdout, new RegExp(`\n {2}(-h, )?${option} `), option);
   }
+  assert.match(stdout, /--file <label> [\s\S]*not a path/);
   assert.match(stdout, /\n {2}-y, --no-interactive Save the file without asking/);
   for (const option of ["--to", "--from", "--relay", "--secret", "--print-links"]) {
     assert.doesNotMatch(stdout, new RegExp(`${option}\\b`), option);
