@@ -20,7 +20,8 @@
 //   given (0130). A pick is content, so beside --pick no error names a file or shows an option
 //   that wasn't understood, in case it is part of one.
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
-//   and saves it in the folder (request-command.ts, 0106).
+//   and saves it in the folder (request-command.ts, 0106). With --group it collects files from
+//   many senders on the one link (0128).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { access, constants, open, realpath, stat } from "node:fs/promises";
@@ -64,6 +65,7 @@ const OPTIONS = {
   "no-interactive": { type: "boolean", short: "y" },
   "print-links": { type: "boolean" },
   "no-open": { type: "boolean" },
+  group: { type: "boolean" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
 } as const;
@@ -203,11 +205,17 @@ saves the file in the folder (default .) under the sender's name, never
 replacing a file. Prints the saved file's path once its checksum matched.
 
 Options:
+  --check              Show a safety number that the sender sees too, and
+                       take the file only once you confirm they match. Needs
+                       a terminal. Each number starts --wait again. Not with
+                       --group
+  --group              Collect files from many senders on the one link, up to
+                       32 MiB each, until --wait runs out or you stop it
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The sender's page must use the same server
-  --wait <min>         Minutes to wait for a sender's offer (default
-                       ${WAIT_MINUTES}; at most 35791)
+  --wait <min>         Minutes to wait for a sender's offer, or with --group
+                       to collect files (default ${WAIT_MINUTES}; at most 35791)
 ${HELP_HELP}
 
 ${documentation}`,
@@ -265,8 +273,9 @@ function checkSignaling(): void {
 
 /**
  * fidant request (0106): every check before the request is made, then the run. Never returns.
- * The sender decides the relay and the name, a request names no one and has no safety number,
- * and nothing prompts (FID-754), so those options stop it.
+ * The sender decides the relay and the name, a request names no one, and nothing asks about the
+ * file (FID-754), so those options stop it. --check asks about the sender's safety number (0126),
+ * so it needs a person at the terminal.
  */
 async function requestCommand(): Promise<never> {
   const refused = [
@@ -275,7 +284,6 @@ async function requestCommand(): Promise<never> {
     values.secret && "--secret",
     values.pick && "--pick",
     values.relay && "--relay",
-    values.check && "--check",
     values["print-links"] && "--print-links",
     values["no-open"] && "--no-open",
     values["no-interactive"] && "-y",
@@ -284,6 +292,10 @@ async function requestCommand(): Promise<never> {
     usageError(
       `${refused.join(", ")} can't be used with fidant request.\n\n${shortUsage("request")}`,
     );
+  }
+  if (values.check && values.group) {
+    // 0120 point 2.
+    usageError("--check can't be used with --group: a group link has no safety number.");
   }
   if (positionals.length > 1) {
     usageError(`name one folder.\n\n${shortUsage("request")}`);
@@ -306,6 +318,14 @@ async function requestCommand(): Promise<never> {
   } catch (error) {
     return usageError(`can't save in ${printable(given)}: ${errorReason(error)}`);
   }
+  if (values.check) {
+    // As for + below: raw mode would stop a background job.
+    if (!process.stdin.isTTY || !process.stderr.isTTY || !isForeground(process.pid)) {
+      usageError(
+        "--check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.",
+      );
+    }
+  }
   showTitle();
   const floor = await readFloor(origin);
   if (floor.unreachable) {
@@ -320,7 +340,16 @@ async function requestCommand(): Promise<never> {
     fail(found.problem);
   }
   const { runRequest } = await import("./request-command.ts");
-  process.exit(await runRequest({ origin, signalingUrl: found.url, folder, waitMs }));
+  process.exit(
+    await runRequest({
+      origin,
+      signalingUrl: found.url,
+      folder,
+      waitMs,
+      ...(values.check && { keys: process.stdin }),
+      group: values.group ?? false,
+    }),
+  );
 }
 
 // The refusal names no part of the secret: a secret given as an argument is already in the
@@ -376,6 +405,10 @@ if (values.version) {
 }
 if (command === "request") {
   await requestCommand();
+}
+// Before anything else is checked, so that it is the answer whatever else is missing.
+if (values.group) {
+  usageError("--group is an option of fidant request.");
 }
 const sending = !browser;
 const secret = values.secret ?? false;

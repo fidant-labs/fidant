@@ -233,19 +233,19 @@ async function downloadItem(page: Page, file: { name: string }): Promise<Buffer>
 /** Resolves with the fingerprint the CLI prints on stderr, or rejects if it exits first. */
 const fingerprintOf = (cli: Cli) => printed(cli, /^Key fingerprint: ([A-Za-z0-9_-]{22})$/m);
 
-/** Resolves with the first group of `line` once the CLI prints it on stderr, or rejects if it exits first. */
-function printed(cli: Cli, line: RegExp): Promise<string> {
+/** Resolves with the first group of `line` once the CLI prints it from now on, on stderr or `stream`, or rejects if it exits first. */
+function printed(cli: Cli, line: RegExp, stream: "stderr" | "stdout" = "stderr"): Promise<string> {
   return new Promise((resolve, reject) => {
     let text = "";
     const read = (data: Buffer) => {
       text += data.toString();
       const found = line.exec(text)?.[1];
       if (found) {
-        cli.child.stderr?.off("data", read);
+        cli.child[stream]?.off("data", read);
         resolve(found);
       }
     };
-    cli.child.stderr?.on("data", read);
+    cli.child[stream]?.on("data", read);
     void cli.exited.then((ended) =>
       reject(new Error(`the CLI exited with ${ended.code}: ${ended.stderr}`)),
     );
@@ -257,19 +257,26 @@ test.describe("submitting to a request with the CLI", () => {
   // newest release that answers a one-field form plain (decision 0114).
   needsCliAfter("0.11.0");
 
-  /** The CLIs a test started and the names it passed, for the scan once each has exited. */
-  const started: { cli: Cli; names: string[] }[] = [];
+  /** How to end each CLI a test started and read its output, and the names it passed, for the scan. */
+  const started: { end: () => Promise<{ stdout: string; stderr: string }>; names: string[] }[] = [];
+  const track = (cli: Cli, names: string[]) =>
+    started.push({
+      end: () => {
+        cli.child.kill();
+        return cli.exited;
+      },
+      names,
+    });
   let dir = "";
   test.beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
   });
   test.afterEach(async ({ leaks }) => {
-    for (const { cli, names } of started.splice(0)) {
-      cli.child.kill();
+    for (const { end, names } of started.splice(0)) {
       // In memory only, never written to observations/. The CLI prints no link; the typed
       // name is the sender's own, allowed in its stdout and stderr (decision 0079). The label
       // is not: piped stderr never shows it (decision 0107).
-      leaks.capture(cliOutputCaptures("cli", await cli.exited, undefined, names));
+      leaks.capture(cliOutputCaptures("cli", await end(), undefined, names));
     }
     await rm(dir, { recursive: true, force: true });
   });
@@ -326,7 +333,7 @@ test.describe("submitting to a request with the CLI", () => {
       yes: false,
       args: ["submit", requestAt(proxy, link), "--from", from],
     });
-    started.push({ cli, names: [from] });
+    track(cli, [from]);
     const fingerprint = fingerprintOf(cli);
     // A run that ends early may never print it.
     fingerprint.catch(() => {});
@@ -555,7 +562,7 @@ test.describe("submitting to a request with the CLI", () => {
       args: ["submit", requestAt(proxy, link), "--secret", "--from", from, paths[0] ?? ""],
       stdin: text,
     });
-    started.push({ cli, names: [from] });
+    track(cli, [from]);
     await expectItems(page, [
       [codeLabel, text],
       [contractLabel, contract],
@@ -675,8 +682,8 @@ test.describe("submitting to a request with the CLI", () => {
     canary,
     recordingProxy,
   }) => {
-    // fidant submit answers a choice field after 0.17.0 (decision 0130).
-    needsCliAfter("0.17.0");
+    // fidant submit answers a choice field after 0.19.0 (decision 0130).
+    needsCliAfter("0.19.0");
     const file = makeFile(leaks, canary, 300_001);
     const text = `${base32Token(canary.fork("text"), 40)} åäö`;
     leaks.watchContent("text", text);
@@ -708,7 +715,7 @@ test.describe("submitting to a request with the CLI", () => {
         ],
         stdin: text,
       });
-      started.push({ cli, names: [] });
+      track(cli, []);
       return cli.exited;
     };
     const [first = "", , last = ""] = days.options;
@@ -740,8 +747,8 @@ test.describe("submitting to a request with the CLI", () => {
     observed,
     recordingProxy,
   }) => {
-    // fidant submit asks for a choice field's picks after 0.17.0 (decision 0130).
-    needsCliAfter("0.17.0");
+    // fidant submit asks for a choice field's picks after 0.19.0 (decision 0130).
+    needsCliAfter("0.19.0");
     const { lunch, days } = makeChoices(leaks, canary);
     const shown = [lunch.label, ...lunch.options, days.label, ...days.options];
     const page = await demo.open("recipient");
@@ -887,18 +894,36 @@ test.describe("submitting to a request with the CLI", () => {
 
   test.describe("requesting with the CLI", () => {
     /**
-     * Starts `fidant request --origin <proxy> <folder>` into a new folder, which the CLI names by
-     * its real path. Its output holds the file's name and the sender's `from`, as the page shows
-     * them (0106 point 9), so both are masked in the scan.
+     * Starts `fidant request <flags> --origin <proxy> <folder>` into a new folder, which the CLI
+     * names by its real path. Its output holds each file's name and each sender's `from`, as the
+     * page shows them (0106 point 9), so both are masked in the scan.
      */
     async function request(
       proxy: { origin: string; cert: string },
       names: string[],
+      ...flags: string[]
     ): Promise<{ cli: Cli; folder: string }> {
       const folder = await realpath(await mkdtemp(join(dir, "in-")));
-      const cli = startCli(proxy.origin, proxy.cert, folder, { yes: false, args: ["request"] });
-      started.push({ cli, names });
+      const cli = startCli(proxy.origin, proxy.cert, folder, {
+        yes: false,
+        args: ["request", ...flags],
+      });
+      track(cli, names);
       return { cli, folder };
+    }
+
+    /** Opens the request `link` on its own page, and submits `file` there as `from`. */
+    async function submitOnPage(
+      demo: Parameters<typeof openSubmit>[0],
+      link: string,
+      file: CanaryFile,
+      from: string,
+    ): Promise<Page> {
+      const sender = await openSubmit(demo, link, "sender");
+      await chooseFor(sender, "Choose a file", file);
+      await sender.getByLabel("Your name").fill(from);
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      return sender;
     }
 
     /** Checks a run that saved `file` in `folder`, and returns the fingerprint it printed. */
@@ -928,14 +953,7 @@ test.describe("submitting to a request with the CLI", () => {
       const from = makeName(leaks, canary, "Anna");
       const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
       const { cli, folder } = await request(proxy, [file.name, from]);
-      const sender = await openSubmit(demo, await cli.link, "sender");
-      await sender.getByLabel("Choose a file").setInputFiles({
-        name: file.name,
-        mimeType: file.mime,
-        buffer: file.bytes,
-      });
-      await sender.getByLabel("Your name").fill(from);
-      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      const sender = await submitOnPage(demo, await cli.link, file, from);
       const shown = await submittedFingerprint(sender);
       await expect(delivered(sender, "Request")).toBeVisible();
 
@@ -978,6 +996,202 @@ test.describe("submitting to a request with the CLI", () => {
       expect(await expectSaved(await cli.exited, folder, file), "the fingerprints match").toBe(
         shown,
       );
+    });
+
+    test("two senders submit to one fidant request --group link at once, and both files are saved", async ({
+      demo,
+      leaks,
+      canary,
+      observed,
+      recordingProxy,
+    }) => {
+      // --group came after 0.17.0 (decision 0128).
+      needsCliAfter("0.17.0");
+      const fileA = leaks.watch(canaryFile(canary.fork("file A"), { size: 300_001 }));
+      const fileB = leaks.watch(canaryFile(canary.fork("file B"), { size: 31_000 }));
+      const fromA = makeName(leaks, canary, "Anna");
+      const fromB = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(
+        proxy,
+        [fileA.name, fromA, fileB.name, fromB],
+        "--group",
+      );
+      const joins = async () =>
+        (framesOf(await observed("cli").records(), proxy.origin, "frame-sent") as Message[]).filter(
+          (message) => message.t === "join",
+        );
+      const parks = async () => (await joins()).length;
+      const nextPath = () => printed(cli, /^(\/.+)\n/m, "stdout");
+
+      // The submit page pairs once to read the form, and the CLI parks again for the next sender.
+      const a = await openSubmit(demo, await cli.link, "sender", (p) =>
+        p.addInitScript(breakableSender),
+      );
+      await chooseFor(a, "Choose a file", fileA);
+      await a.getByLabel("Your name").fill(fromA);
+      await expect.poll(parks).toBe(2);
+
+      // A's channel holds what it sends, so A stays paired while B submits. B starts once the CLI
+      // parked again for A's second pairing: a host that comes before A's key gets `already-hosted`.
+      await a.evaluate(() => {
+        (globalThis as { held?: boolean }).held = true;
+      });
+      await a.getByRole("button", { name: "Submit", exact: true }).click();
+      await expect.poll(parks).toBe(3);
+
+      const savedB = nextPath();
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, await cli.link, fileB, fromB);
+      const shownB = await job.fingerprint;
+      expect(await savedB).toBe(join(folder, fileB.name));
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+
+      const savedA = nextPath();
+      await a.evaluate(() => (globalThis as { release?: () => void }).release?.());
+      expect(await savedA).toBe(join(folder, fileA.name));
+      const shownA = await submittedFingerprint(a);
+      await expect(delivered(a, "Request")).toBeVisible();
+
+      // The link is still open, until a signal ends the run. What it saved stays.
+      cli.child.kill("SIGTERM");
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(143);
+      expect(ended.stdout.split("\n"), "stdout holds the link and one path per file").toEqual([
+        await cli.link,
+        join(folder, fileB.name),
+        join(folder, fileA.name),
+        "",
+      ]);
+      expect((await readdir(folder)).sort(), "no partial or other file").toEqual(
+        [fileA.name, fileB.name].sort(),
+      );
+      for (const file of [fileA, fileB]) {
+        expect(sha256Hex(await readFile(join(folder, file.name)))).toBe(sha256Hex(file.bytes));
+      }
+      // Each submission is told apart by its number, its sender's key and its sender's name.
+      for (const [i, [shown, from]] of [
+        [shownB, fromB],
+        [shownA, fromA],
+      ].entries()) {
+        expect(ended.stderr).toContain(`Submission ${i + 1}: Sender's key fingerprint: ${shown}`);
+        expect(ended.stderr).toContain(`Submission ${i + 1}: From ${from} (not verified)`);
+      }
+
+      await expect
+        .poll(async () => closed(await observed("cli").records(), proxy.origin))
+        .toBe(true);
+      const records = await observed("cli").records();
+      expectRecorded(records, proxy.origin);
+      // A's two pairings, B's one and the parked join, each on a socket of its own.
+      const sentJoins = await joins();
+      expect(sentJoins).toHaveLength(4);
+      for (const message of sentJoins) {
+        expect(message).toMatchObject({ wait: true, group: true });
+      }
+      expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000, 1000, 1000]);
+    });
+
+    test.describe("with --check", () => {
+      // fidant request takes --check after 0.18.0 (decision 0126).
+      needsCliAfter("0.18.0");
+
+      const QUESTION = /Press y if the sender sees the same number, n if it differs\./;
+
+      /**
+       * Starts `fidant request --check` as `request` does, but in a terminal, which the safety
+       * number needs, with only stdout in a file. Resolves once it waits for a sender.
+       */
+      async function requestChecked(
+        proxy: { origin: string; cert: string },
+        names: string[],
+      ): Promise<{ terminal: Terminal; folder: string; stdout: () => Promise<string> }> {
+        const folder = await realpath(await mkdtemp(join(dir, "in-")));
+        const out = `${folder}.out`;
+        const stdout = () => readFile(out, "utf8");
+        const terminal = startMenu(proxy.origin, proxy.cert, folder, {
+          args: ["request", "--check"],
+          wrap: `exec "$@" >${shellQuote(out)}`,
+        });
+        started.push({
+          end: async () => {
+            const { transcript } = await terminal.kill();
+            return {
+              stdout: await stdout().catch(() => ""),
+              stderr: stripVTControlCharacters(transcript),
+            };
+          },
+          names,
+        });
+        await terminal.waitFor(/Waiting for a sender…/);
+        return { terminal, folder, stdout };
+      }
+
+      test("fidant request --check holds the file until y, and a y typed too early answers nothing", async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const file = makeFile(leaks, canary, 300_001);
+        const from = makeName(leaks, canary, "Anna");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const { terminal, folder, stdout } = await requestChecked(proxy, [file.name, from]);
+        const link = await stdout();
+        // Not in raw mode yet, so the terminal echoes the key once it holds it for the CLI.
+        const mark = terminal.output().length;
+        await terminal.press("y");
+        await expect.poll(() => terminal.output().slice(mark)).toContain("y");
+
+        const sender = await submitOnPage(demo, link.trimEnd(), file, from);
+        const number = recipientRow(sender, "Request").getByText(NUMBER);
+        await expect(number).toBeVisible();
+        const [, ours] = await terminal.waitFor(/Safety number: (\d{3} \d{3})\s/);
+        expect(ours, "the terminal's number is the submit page's").toBe(await number.textContent());
+
+        // An answer would have come before the question, so the early y was dropped.
+        await terminal.waitFor(QUESTION);
+        expect(terminal.screen(), "nothing is accepted").not.toContain("Sender's key fingerprint");
+        expect(await readdir(folder), "nothing is saved").toEqual([]);
+        expect(await stdout(), "stdout holds the link only").toBe(link);
+        expect(link).toMatch(/^\S+\n$/);
+
+        await terminal.press("y");
+        await expect(delivered(sender, "Request")).toBeVisible();
+        const { code, transcript } = await terminal.exited;
+        const ended = {
+          code,
+          stdout: await stdout(),
+          stderr: stripVTControlCharacters(transcript),
+        };
+        await expectSaved(ended, folder, file);
+      });
+
+      test("fidant request --check saves nothing after n", async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const file = makeFile(leaks, canary, 30_001);
+        const from = makeName(leaks, canary, "Anna");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const { terminal, folder, stdout } = await requestChecked(proxy, [file.name, from]);
+        const link = await stdout();
+        await submitOnPage(demo, link.trimEnd(), file, from);
+        await terminal.waitFor(QUESTION);
+        await terminal.press("n");
+
+        const { code } = await terminal.exited;
+        expect(code, terminal.screen()).toBe(1);
+        expect(terminal.screen()).toContain(
+          "The safety numbers differ, so nothing was saved. Run fidant request again for a new link.",
+        );
+        expect(await readdir(folder), "nothing is saved").toEqual([]);
+        expect(await stdout(), "stdout holds the link only").toBe(link);
+        expect(link).toMatch(/^\S+\n$/);
+      });
     });
   });
 });
@@ -1650,12 +1864,9 @@ test("a request link's own page keeps what was typed when the connection drops b
   );
   const field = sender.getByLabel(label);
   await field.fill(text);
-  // The channel drops under the filled form. The requester tries again, and the same form comes back.
+  // The channel drops under the filled form. The requester's page waits again without a click, and
+  // the same form comes back (decision 0131).
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
-  await expect(
-    page.getByRole("heading", { name: "The connection to the sender was lost" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Try again" }).click();
   await expect
     .poll(
       async () =>
@@ -1670,6 +1881,64 @@ test("a request link's own page keeps what was typed when the connection drops b
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
+});
+
+test("a request whose connection keeps dropping before the offer stops and offers Try again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", makeLabel(leaks, canary, "Gate code"), "number");
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  // The dialog shows while the channel is open, with a new number on each connection.
+  const dialog = checkDialog(page, "Person 1");
+  const seen = new Set<string>();
+  for (let drop = 0; drop < 5; drop++) {
+    await expect
+      .poll(
+        async () => {
+          const number = await requesterNumber(page, "Person 1");
+          return seen.has(number) ? "" : number;
+        },
+        { timeout: 30_000 },
+      )
+      .not.toBe("");
+    seen.add(await requesterNumber(page, "Person 1"));
+    await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  }
+  await expect(
+    page.getByRole("heading", { name: "The connection to the sender was lost" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog).toBeVisible();
+});
+
+test("a connection that drops once the offer arrived still asks the requester to try again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Alarm code");
+  const page = await demo.open("recipient");
+  // The unanswered number holds the offer open (decision 0120).
+  const link = await ask(page, "text", label, "number");
+
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeAttached();
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(
+    page.getByRole("heading", { name: "The connection to the sender was lost" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("a submit page reloaded before the requester takes anything is served", async ({
@@ -2089,6 +2358,45 @@ test("the sender the requester took a file from is pinned until it waits for a n
 
   // Waiting for a new sender clears the pin, and B gets through.
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await chooseFor(b, label, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  const bytes = await downloadItem(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(delivered(b, "Request")).toBeVisible();
+});
+
+test("a sender that leaves mid-download leaves the requester a way to wait for a new one", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Rental agreement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label);
+
+  // A's file is on its way when A closes its page.
+  const a = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await a.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect
+    .poll(() => a.evaluate(() => (globalThis as { stalled?: boolean }).stalled))
+    .toBe(true);
+  await a.close();
+
+  // The requester made the link, so the page never says to ask for a new one.
+  await expect(
+    page.getByRole("heading", { name: "The sender is no longer connected" }),
+  ).toBeVisible();
+  await expect(page.getByText("send it again with the same request link")).toBeVisible();
+  await expect(page.getByText("Ask them for a new link")).toHaveCount(0);
+
+  // The same link takes the sender's new page, which has another key than the pinned one.
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  const b = await openSubmit(demo, link, "sender-b");
   await chooseFor(b, label, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   const bytes = await downloadItem(page, file);

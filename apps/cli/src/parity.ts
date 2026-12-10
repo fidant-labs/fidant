@@ -38,7 +38,7 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-753",
-    why: "fidant request ends the run on a lost connection; the request page continues the transfer by an ICE restart, which node-datachannel can't take.",
+    why: "fidant request ends the run on a lost connection, and with --group the submission; the request page continues the transfer by an ICE restart, which node-datachannel can't take.",
   },
   {
     issue: "FID-754",
@@ -46,18 +46,10 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-759",
-    why: 'fidant request sends a fixed form of one file field labelled "File"; the request page lets its user add up to 10 file, text and choice fields (0115), label them and receive them as one bundle (0107, 0109), and fidant request takes no template link (0119).',
+    why: 'fidant request, also with --group, sends a fixed form of one file field labelled "File"; the request page lets its user add up to 10 file, text and choice fields (0115), label them and receive them as one bundle (0107, 0109), and fidant request takes no template link (0119).',
   },
   {
     issue: "FID-755",
-    why: "fidant request fails a reply that holds a shared secret, with exit 21; the request page receives and shows it.",
-  },
-  {
-    issue: "FID-771",
-    why: "fidant request makes one-to-one requests only; the request page can also make a group request, which collects text, choice and file submissions from anyone with the link (0108, 0116).",
-  },
-  {
-    issue: "FID-805",
-    why: "fidant request can't make a link that asks for the safety number; the request page's \"Safety number\" link shows the sender's number in a dialog and holds the file until its user says it matches (0120).",
+    why: "fidant request fails a reply that holds a shared secret, with exit 21, or with --group fails that submission; the request page receives and shows it.",
   },
 ];
