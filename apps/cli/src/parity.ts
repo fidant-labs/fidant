@@ -42,7 +42,11 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-759",
-    why: 'fidant request, also with --group, sends a fixed form of one file field labelled "File"; the request page lets its user add up to 10 file, text and choice fields (0115), label them and receive them as one bundle (0107, 0109), and fidant request takes no template link (0119).',
+    why: 'fidant request, also with --group, sends a fixed form of one file field labelled "File"; the request page lets its user add up to 10 fields, label them and receive them as one bundle (0107, 0109), and fidant request takes no template link (0119).',
+  },
+  {
+    issue: "FID-834",
+    why: "fidant request can't ask for a text or a choice; the request page can (0107, 0115).",
   },
   {
     issue: "FID-755",
