@@ -249,6 +249,10 @@ export const transfer: TransferText = {
         "CLI:t avslutades, så filen det lämnade över kan inte skickas längre. Kör CLI:t igen, eller välj filen här.",
       localLostLinks:
         "CLI:t avslutades, så filen det lämnade över kan inte skickas längre, och länkar som inte har fått den fungerar inte längre. Kör CLI:t igen, eller ta bort alla mottagare och välj filen här.",
+      pickedLost:
+        "Sidan kan inte läsa en fil du valde, så den finns inte längre i listan. Den kan ha ändrats, flyttats eller raderats. Välj den igen.",
+      pickedLostLinks:
+        "Sidan kan inte läsa en fil du valde, så länkar som inte har fått den fungerar inte längre. Den kan ha ändrats, flyttats eller raderats. Ta bort alla mottagare och välj sedan på nytt vad du vill skicka.",
       localSafari:
         "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör fidant send <fil> för att skicka filen från terminalen.",
     },

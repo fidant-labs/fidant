@@ -157,6 +157,7 @@ const SEND_ERRORS = new Set([
   "Every link problem",
   "Server unreachable, emailed link lost",
   "Server unreachable",
+  "File could not be read after links",
   "File from the CLI lost after links",
 ]);
 const sendGroup = (step: SendStep, name: string) =>
@@ -322,11 +323,18 @@ export const STATES: readonly DevState[] = [
     hash: { status: "ready", hex: SHA256 },
     from: "Peter",
   })),
-  send(1, "File could not be read", () => ({ file: FILE, hash: { status: "failed" } })),
+  send(1, "File could not be read", () => ({ fileError: "pickedLost" })),
   send(1, "File name not allowed", () => ({ fileError: "unsafe" })),
   send(1, "File name too long", () => ({ fileError: "tooLong" })),
   send(1, "File too big", () => ({ fileError: "tooBig" })),
   send(1, "File from the CLI lost", () => ({ fileError: "localLost" })),
+  send(3, "File could not be read after links", () => ({
+    sender: build([
+      { name: "Anna", steps: DELIVERED },
+      { name: "Erik", steps: [fileLost] },
+    ]),
+    fileError: "pickedLostLinks",
+  })),
   send(3, "File from the CLI lost after links", () => ({
     sender: build([
       { name: "Anna", steps: DELIVERED },

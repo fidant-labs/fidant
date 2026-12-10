@@ -258,8 +258,8 @@
 //   ends with `unsendable`, which comes only after both confirmed. At CHECK_ATTEMPTS the recipient is
 //   "failed" with CHECK_LIMIT and `locked`, its attempt refused and closed,
 //   every later join refused with "used", and `hostedLinks` leaves it out.
-// - `file-lost` (the program that handed the page its file stopped, so the
-//   file can't be read any more) makes every recipient that is waiting,
+// - `file-lost` (a file of the send can't be read any more: a read of it
+//   failed, or the program that handed it over stopped) makes every recipient that is waiting,
 //   connecting, checking, declined or failed and not already locked "failed"
 //   with FILE_LOST and `locked`: every later join is refused with "used", and
 //   `hostedLinks` leaves it out. A connecting or checking attempt is only
@@ -341,7 +341,7 @@ export type Recipient = {
   readonly jobKey?: string;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
-  /** The check failed CHECK_ATTEMPTS times, a handed file was lost, or the requester's page stopped the submission: the link is no longer hosted. */
+  /** The check failed CHECK_ATTEMPTS times, the file was lost, or the requester's page stopped the submission: the link is no longer hosted. */
   readonly locked?: true;
 };
 
@@ -349,7 +349,7 @@ export type Recipient = {
 export type SenderState = {
   readonly recipients: readonly Recipient[];
   /**
-   * The handed file was lost (`file-lost`). While set, every update also locks a recipient that has
+   * A file of the send was lost (`file-lost`). While set, every update also locks a recipient that has
    * left offered and receiving without a delivery. `reset` clears it.
    */
   readonly fileLost?: true;
