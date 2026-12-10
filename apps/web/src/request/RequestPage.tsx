@@ -6,7 +6,7 @@
 //   who submits and a name that never leaves the page (Person n or Group n when left empty, the
 //   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
 //   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
-//   A group link picks how many submissions it stops after (decision 0137), which keeps its value
+//   A group link picks how many submissions it stops after (decision 0138), which keeps its value
 //   between adds too.
 //   A one-person link also picks its verification, Link or Safety number (decision 0120), which
 //   keeps its value between adds; each card keeps the kind it was added with. The page keeps each
@@ -126,7 +126,7 @@ export function RequestPage({
   const [pick, setPick] = useState(false);
   // A one-person link's verification, kept between adds; a group link has none (decision 0120).
   const [verify, setVerify] = useState<VerifyKind>("plain");
-  // A group link's limit as typed, kept between adds (decision 0137).
+  // A group link's limit as typed, kept between adds (decision 0138).
   const [max, setMax] = useState(String(MAX_SUBMISSIONS));
   const [maxError, setMaxError] = useState(false);
   // The next link's name, only ever on this page; left empty, it is the placeholder: the next

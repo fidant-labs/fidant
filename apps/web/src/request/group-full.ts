@@ -1,5 +1,5 @@
 // When a group link stops collecting, and when its card waits for one more sender (decisions 0108
-// point 3, 0116 point 4, 0118 points 4 and 5, 0122 and 0137), under the caps in group-caps.ts of
+// point 3, 0116 point 4, 0118 points 4 and 5, 0122 and 0138), under the caps in group-caps.ts of
 // @fidant/transfer. All group links in a tab share one memory ceiling, MAX_GROUP_TAB_BYTES. No
 // Preact here, so tests can run it in Node.
 

@@ -110,7 +110,7 @@ export function RequestLink({
   /** The link's name, only ever on this page. */
   name: string;
   group: boolean;
-  /** A group link stops collecting at this many submissions (decision 0137). */
+  /** A group link stops collecting at this many submissions (decision 0138). */
   max: number;
   /** A one-person link that asks for the safety number (decision 0120). */
   check: boolean;

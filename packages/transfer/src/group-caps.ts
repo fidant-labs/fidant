@@ -1,7 +1,7 @@
 // The caps a group link collects under, on the request page and in the CLI (decisions 0108 point 3,
-// 0118 point 4, 0122, 0128 point 12 and 0137).
+// 0118 point 4, 0122, 0128 point 12 and 0138).
 
-/** The most submissions a group link takes; the request page lets its user pick fewer (decision 0137). */
+/** The most submissions a group link takes; the request page lets its user pick fewer (decision 0138). */
 export const MAX_SUBMISSIONS = 100;
 /** A group link pairs with at most this many senders at once. */
 export const MAX_GROUP_PAIRINGS = 4;

@@ -26,7 +26,7 @@ test("a group link parks one more join only while there is room for it", () => {
   assert.equal(groupWaits(0, MAX_GROUP_PAIRINGS - 1, MAX_GROUP_TAB_BYTES, 0), true);
   assert.equal(groupWaits(0, MAX_GROUP_PAIRINGS, 0, 0), false);
   assert.equal(groupWaits(MAX_SUBMISSIONS - 1, 1, 0, 0), false);
-  // A link with its own limit: a pairing in flight holds one of its places (decision 0137).
+  // A link with its own limit: a pairing in flight holds one of its places (decision 0138).
   assert.equal(groupWaits(6, 1, 0, 0, 8), true);
   assert.equal(groupWaits(7, 1, 0, 0, 8), false);
   assert.equal(groupWaits(7, 0, 0, 0, 8), true);

@@ -747,7 +747,7 @@ export const transfer = {
         "Keep this tab open while you collect. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background. The submissions are kept only in this tab.",
       heading: "Submissions",
       count: (n: number, max: number) =>
-        `${n} of up to ${max} ${max === 1 ? "submission" : "submissions"}`,
+        `${n} of up to ${plural(max, "submission", "submissions")}`,
       latest: (name: string) => `New submission from ${name}.`,
       stop: "Stop collecting",
       confirm: "Stop collecting? The link stops working, and that can't be undone.",
@@ -756,7 +756,7 @@ export const transfer = {
       stopped:
         "You stopped collecting, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.",
       full: (max: number) =>
-        `This request has ${max} ${max === 1 ? "submission" : "submissions"}, the most it takes, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
+        `This request has ${plural(max, "submission", "submissions")}, the most it takes, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
       /** The tab's group links hold as much as they may in this tab's memory, this much (decision 0122). */
       fullTab: (size: string) =>
         `The group links on this page hold as many files as fit in the ${size} they share in this tab's memory, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
@@ -837,7 +837,7 @@ export const transfer = {
         "With a safety number, you compare 6 digits with the sender by phone or in person before you take what they send, so you know who it came from.",
       groupNote:
         "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request has no key fingerprint to check. It takes up to 32 MiB of files from each submission and keeps them only in this tab: nothing reaches your disk until you press Download, and removing the link frees them.",
-      /** A group link's limit, read with the unit after its box: "Stop after 8 submissions" (decision 0137). */
+      /** A group link's limit, read with the unit after its box: "Stop after 8 submissions" (decision 0138). */
       max: "Stop after",
       maxUnit: "submissions",
       maxHint:
