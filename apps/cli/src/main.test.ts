@@ -53,10 +53,15 @@ test("each command refuses the other commands' flags", async () => {
     [["--max-size=", "--print-links", main], /--max-size is an option of fidant request/],
     [["submit", "--max-size", "5MB", "link", main], /--max-size is an option of fidant request/],
     [["browser", "--max-size", "5MB", main], /--max-size is an option of fidant request/],
+    [["send", "--file", "Private label", main], /--file is an option of fidant request\.\n$/],
+    [["--file=Private label", main], /--file is an option of fidant request\.\n$/],
+    [["submit", "--file=Private label", "link"], /--file is an option of fidant request\.\n$/],
+    [["browser", "--file=Private label", main], /--file is an option of fidant request\.\n$/],
   ] as const) {
     const result = await run([...args]);
     assert.equal(result.code, 2, args.join(" "));
     assert.match(result.stderr, problem, args.join(" "));
+    assert.doesNotMatch(result.stderr, /Private label/, args.join(" "));
   }
 });
 

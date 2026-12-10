@@ -36,27 +36,34 @@ test("a pairing reserves 32 MiB on a form with a file field, and none without", 
   );
 });
 
-test("a group link stops at MAX_SUBMISSIONS submissions or once the tab's files pass TAB_FULL_BYTES", () => {
-  assert.equal(groupFull([], 0), "");
-  assert.equal(groupFull(texts(MAX_SUBMISSIONS - 1), TAB_FULL_BYTES), "");
-  assert.equal(groupFull(texts(MAX_SUBMISSIONS), 0), "count");
-  assert.equal(groupFull([], TAB_FULL_BYTES + 1), "tab");
+test("a group link stops at its own limit or once the tab's files pass TAB_FULL_BYTES", () => {
+  assert.equal(groupFull([], 0, MAX_SUBMISSIONS), "");
+  assert.equal(groupFull(texts(MAX_SUBMISSIONS - 1), TAB_FULL_BYTES, MAX_SUBMISSIONS), "");
+  assert.equal(groupFull(texts(MAX_SUBMISSIONS), 0, MAX_SUBMISSIONS), "count");
+  assert.equal(groupFull(texts(7), 0, 8), "");
+  assert.equal(groupFull(texts(8), 0, 8), "count");
+  assert.equal(groupFull([], TAB_FULL_BYTES + 1, 8), "tab");
   // The count wins.
-  assert.equal(groupFull(texts(MAX_SUBMISSIONS), TAB_FULL_BYTES + 1), "count");
+  assert.equal(groupFull(texts(8), TAB_FULL_BYTES + 1, 8), "count");
 });
 
 test("groupPages parks one page beside the paired ones while there is room, until a page failed", () => {
-  assert.deepEqual(groupPages([], [0, 1], 2, 0, unit), [0, 1, 2]);
+  const max = MAX_SUBMISSIONS;
+  assert.deepEqual(groupPages([], [0, 1], 2, 0, unit, max), [0, 1, 2]);
   // No room in the tab: nothing parks, the paired ones stay.
-  assert.deepEqual(groupPages([], [0, 1], 2, MAX_GROUP_TAB_BYTES - 2 * unit, unit), [0, 1]);
+  assert.deepEqual(groupPages([], [0, 1], 2, MAX_GROUP_TAB_BYTES - 2 * unit, unit, max), [0, 1]);
   // The card's own files count beside the other links'.
   const others = 100 * MiB;
   const room = MAX_GROUP_TAB_BYTES - others - 3 * unit;
-  assert.deepEqual(groupPages([file(room)], [0, 1], 2, others, unit), [0, 1, 2]);
-  assert.deepEqual(groupPages([file(room + 1)], [0, 1], 2, others, unit), [0, 1]);
+  assert.deepEqual(groupPages([file(room)], [0, 1], 2, others, unit, max), [0, 1, 2]);
+  assert.deepEqual(groupPages([file(room + 1)], [0, 1], 2, others, unit, max), [0, 1]);
   // Until the tab is full, it always has room for one pairing once none is in flight.
-  assert.deepEqual(groupPages([file(TAB_FULL_BYTES - others)], [], 0, others, unit), [0]);
+  assert.deepEqual(groupPages([file(TAB_FULL_BYTES - others)], [], 0, others, unit, max), [0]);
   // Page 1 paired, then failed: it stays to show its problem, and no page parks again.
-  assert.deepEqual(groupPages([], [0], 2, 0, unit, 1), [0, 1]);
-  assert.deepEqual(groupPages([], [], 2, 0, unit, 0), [0]);
+  assert.deepEqual(groupPages([], [0], 2, 0, unit, max, 1), [0, 1]);
+  assert.deepEqual(groupPages([], [], 2, 0, unit, max, 0), [0]);
+  // The last of the link's own places: held while its pairing runs, free again if that one fails.
+  assert.deepEqual(groupPages(texts(7), [0], 1, 0, 0, 8), [0]);
+  assert.deepEqual(groupPages(texts(7), [], 1, 0, 0, 8), [1]);
+  assert.deepEqual(groupPages(texts(8), [], 1, 0, 0, 8), []);
 });

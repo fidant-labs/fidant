@@ -104,6 +104,12 @@
 //   ends on the failed view, keeping its part for Try again. Reaching the code
 //   step doesn't reset that count, so a server that forges the message gets no
 //   more connections than that without a click.
+// - Chromium can leave an open channel's readyState at "connecting" for good
+//   (see @fidant/transfer/channel-open): messages arrive, but nothing can be
+//   sent. A message that arrives in that state makes the page join again in the
+//   same way, counted with the rejoins after a dropped socket (MAX_REJOINS).
+//   On a link the sender made with the safety number on, on a group's link or
+//   past that count, the attempt ends as a lost connection instead (decision 0141).
 // - When the data channel opens with the safety number on, the page shows the
 //   number before anything about the file, and receiveFile holds the offer
 //   until the recipient said it matches and the sender's page said so too.
@@ -130,7 +136,7 @@
 // After DECLINE or RECEIPT the peer stays up for a moment so that frame
 // reaches the sender, which closes the channel itself. "Try again" starts a
 // fresh attempt with a new socket and a new peer, and hands it the part a lost connection kept (see
-// @fidant/transfer/receive-file), as does a new join after `refused` with `turn`. Only an attempt that ends on the failed view keeps it,
+// @fidant/transfer/receive-file), as does a new join after `refused` with `turn` or on a stuck channel. Only an attempt that ends on the failed view keeps it,
 // and not one that ended as "differed" (keepsPart in lib/receive-problem.ts).
 //
 // With `request`, the page waits on a request link instead (decisions 0063 and 0074). Its `join`
@@ -234,6 +240,7 @@ import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { LinkSteps } from "../components/LinkSteps.tsx";
+import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
@@ -289,7 +296,6 @@ import {
   PathLine,
   Problem,
   SwapLabel,
-  TraceDrawer,
   useCopyNote,
 } from "../ui.tsx";
 
@@ -461,8 +467,9 @@ type Attempt = {
   /** Set once the data channel opened with the safety number on. */
   check?: boolean;
   /**
-   * The sender asked for a new join once the channel was open (`refused` with `turn`): the
-   * transfer is aborted, and receiveFile's rejection, which hands back the kept part, starts it.
+   * The page joins again once the channel was open: the sender asked for it (`refused` with
+   * `turn`), or the channel is stuck on "connecting". The transfer is aborted, and receiveFile's
+   * rejection, which hands back the kept part, starts the new attempt.
    */
   rejoining?: boolean;
   /** receiveFile rejected with a lost connection and the attempt waits for `host-gone` (lost()). */
@@ -505,7 +512,7 @@ const HOST_GONE_GRACE_MS = 1000;
 const LINGER_MS = 5000;
 /** How long to wait for the data channel before giving up on the sender. */
 const CONNECT_TIMEOUT_MS = 30_000;
-/** How many new attempts follow a socket that drops after opening before giving up. */
+/** How many new attempts follow a socket that drops after opening, or a channel stuck on "connecting", before giving up. */
 const MAX_REJOINS = 4;
 /**
  * How many new attempts `refused` with `turn` starts by itself before the recipient's next click.
@@ -1639,6 +1646,28 @@ export function ReceivePage({
           }
         });
       }
+      // Chromium has applied every open by the time a message arrives, so one that arrives while
+      // readyState reads "connecting" means it stays so and nothing can be sent: join again, as
+      // after `refused` with `turn` (decision 0141). Not with the sender's safety number, where a new
+      // connection is another guess, nor on a group's link, whose card already parked a join that
+      // takes this sender.
+      let stuck = false;
+      channel.addEventListener(
+        "message",
+        () => {
+          if (channel.readyState !== "connecting") {
+            return;
+          }
+          if (info.check || group || rejoins >= MAX_REJOINS) {
+            lost();
+            return;
+          }
+          stuck = true;
+          attempt.rejoining = true;
+          attempt.abort.abort(new Error("joining again"));
+        },
+        { signal: attempt.abort.signal },
+      );
       receiveFile({
         channel,
         maxMessageSize: info.maxMessageSize,
@@ -1802,8 +1831,13 @@ export function ReceivePage({
           } else if (reason === "outdated" || reason === "peer-outdated") {
             outdated(reason);
           } else if (attempt.rejoining && current()) {
-            // Only now, with the part kept above: start() hands it to the new attempt.
-            start(rejoins, turnRestarts + 1);
+            // Only now, with the part kept above: start() hands it to the new attempt. A stuck channel
+            // isn't counted in turnRestarts, which also makes the new attempt start with our relay.
+            if (stuck) {
+              start(rejoins + 1, turnRestarts);
+            } else {
+              start(rejoins, turnRestarts + 1);
+            }
           } else {
             attempt.receiveFailed = true;
             lost();
@@ -2620,95 +2654,21 @@ function ReceiveBar({
           : view.bytes / view.offer.size
         : 0;
   return (
-    <div
-      data-bottom-bar
-      data-page-bar
-      // White on emerald-700 is 5.5:1.
-      class={`fixed inset-x-0 bottom-0 z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${done ? "text-white" : ""}`}
-    >
-      {/* The green that takes the bar once the file or secret has arrived, as on the send page. */}
-      <div
-        class={`absolute inset-x-0 top-0 h-[170%] bg-linear-to-b from-emerald-700 from-60% to-transparent transition-transform duration-700 ease-out motion-reduce:transition-none ${done ? "translate-y-0" : "-translate-y-full"}`}
-        aria-hidden="true"
-      />
-      {/* The bar's top edge: a track that fills while the file arrives and stays full once done. */}
-      <div class="absolute inset-x-0 top-0 h-1 bg-border" aria-hidden="true">
-        {progress > 0 && (
-          <div
-            class={`h-full transition-[width,background-color] motion-reduce:transition-none ${done ? "bg-emerald-400" : "bg-emerald-600"}`}
-            style={{ width: `${progress * 100}%` }}
-          />
-        )}
-      </div>
-      {/* The row with the text and Notify me is centred with the page's column, at most as wide;
-          the Traces button is at the bar's right edge. On a phone the row takes what the button
-          leaves. */}
-      <div class="relative grid grid-cols-[1fr_minmax(0,36rem)_1fr] items-center">
-        <div
-          data-bar-row
-          class="col-start-2 flex min-h-[3.95rem] min-w-0 items-center gap-2 sm:gap-3"
-        >
-          {/* The step's heading says the same, so this is no live region. */}
-          <p class="m-0 flex min-w-0 flex-1 items-center gap-3 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere">
-            {done ? (
-              <Icon name="check" class="size-4 flex-none" />
-            ) : (
-              <span class="flex size-4 flex-none items-center justify-center" aria-hidden="true">
-                <span
-                  class={
-                    waiting
-                      ? "size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-                      : "size-2 rounded-full bg-muted-foreground"
-                  }
-                />
-              </span>
-            )}
-            <span>
-              <span class="block">{main}</span>
-              {sub && (
-                <span class={`block font-normal ${done ? "" : "text-muted-foreground"}`}>
-                  {sub}
-                </span>
-              )}
-            </span>
-          </p>
-          {/* Notify me and the browser's answer share one grid cell, the hidden one keeping its
-            space, so the bar's text doesn't move as they swap. */}
-          {(canAskToNotify || notifyAnswer) && (
-            <div class="grid flex-none items-center justify-items-end">
-              <Button
-                id={`${notifyId}-me`}
-                type="button"
-                variant="outline"
-                size="sm"
-                // A bell alone on a phone, the bell and the words from sm up, as on the send page.
-                className={`col-start-1 row-start-1 size-9 px-0 sm:h-7 sm:w-auto sm:px-2.5 ${waiting && canAskToNotify ? "" : "invisible"}`}
-                title={t.send.notifyMe}
-                onClick={onNotify}
-              >
-                <Icon name="bell" class="size-4" />
-                <span class="sr-only sm:not-sr-only">{t.send.notifyMe}</span>
-              </Button>
-              {notifyAnswer && (
-                // Takes the focus the button held, and tells the recipient what the browser answered.
-                <p
-                  id={`${notifyId}-answer`}
-                  tabIndex={-1}
-                  role="status"
-                  class={`col-start-1 row-start-1 m-0 w-max max-w-28 text-right text-[0.8rem] leading-tight ${canAskToNotify || done ? "invisible" : ""} text-muted-foreground`}
-                >
-                  {notifyAnswer === "on" ? t.send.notifyOn : t.send.notifyBlocked}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-        <div class="col-start-3 flex justify-end pl-2 sm:pl-3">
-          {/* The file's name never shows in the traces; its size and type are on the page already. */}
-          <TraceDrawer onGreen={done} visible={visible} traces={traces} facts={[]} />
-        </div>
-      </div>
-    </div>
+    <PageBar
+      main={main}
+      sub={sub}
+      done={done}
+      waiting={waiting}
+      progress={progress}
+      traces={traces}
+      // Its size and type are on the page already.
+      facts={[]}
+      visible={visible}
+      notifyId={notifyId}
+      canAskToNotify={canAskToNotify}
+      notifyAnswer={notifyAnswer}
+      onNotify={onNotify}
+    />
   );
 }
 

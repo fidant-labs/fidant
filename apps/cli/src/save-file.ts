@@ -1,6 +1,6 @@
-// Where `fidant request` saves a received file (0106, "Saving the file").
+// Where `fidant request` saves a received file (0106, "Saving the file"), or a secret (0143).
 //
-// The name comes from the sender's bundle manifest, so it is untrusted: safeName makes it
+// A file's name comes from the sender's bundle manifest, so it is untrusted: safeName makes it
 // a plain file name in the chosen folder. createFileSink claims that name with
 // O_CREAT | O_EXCL, so it never replaces a file and never follows a symlink,
 // and tries "name (1).ext" up to "name (99).ext" when the name is taken.
@@ -19,7 +19,7 @@ const MAX_SUFFIX = 99;
 /**
  * Sets macOS's quarantine mark on an open file, so Gatekeeper checks it when it is first opened.
  * Node can't set an extended attribute, so this runs xattr. Other users can read a program's
- * arguments, so it gets the file's device and inode, never its path, which holds the sender's name.
+ * arguments, so it gets the file's device and inode, never its path, which can hold the sender's name.
  * Rejects where /.vol doesn't reach the file, as on FAT32 and ExFAT.
  */
 async function quarantine(handle: FileHandle): Promise<void> {
@@ -33,7 +33,7 @@ async function quarantine(handle: FileHandle): Promise<void> {
 }
 
 /**
- * Claims a new file for `name` (the sender's, made safe here) in `dir` and
+ * Claims a new file for `name` (a file's is the sender's, made safe here) in `dir` and
  * returns the sink that writes it and its path. The file is 0600 and created
  * empty; abort() closes and removes it, close() keeps it. discard() removes it even
  * after close(), for a run that ends unsaved after the file was complete. `mark` has run before

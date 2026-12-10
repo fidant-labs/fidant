@@ -1,7 +1,9 @@
 // The CLI's recipient for a request link it made (fidant request, 0106): it parks a `join` with
 // `wait` on the request's link, pairs with a sender, sends it the request's form, receives one
-// file and saves it in the folder. The request page's attempt loop (apps/web/src/receive/ReceivePage.tsx)
-// is the model, with the same shared guards (receive-guards.ts, request-pin.ts), and these differences:
+// file per field or, with SECRET_FORM, one secret, and saves them in the folder or, without a
+// folder, hands the secret over from memory (0143). The request page's attempt loop
+// (apps/web/src/receive/ReceivePage.tsx) is the model, with the same shared guards
+// (receive-guards.ts, request-pin.ts), and these differences:
 //
 // - The relay: node-datachannel can't take a restart-offer, so when `joined` says `turn` the peer
 //   is built with TURN from the start, on every attempt. Without it, a stall with the relay up
@@ -17,33 +19,33 @@
 //   offer until the requester says it matches; numbers that differ end the run, since there is no
 //   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
 // - With `ask` (0132) each offer that `maxSize` doesn't decline waits, before ACCEPT, until the
-//   requester takes the file. A no sends DECLINE and ends the run. A file that continues after a
+//   requester takes its files. A no sends DECLINE and ends the run. An answer that continues after a
 //   drop is not asked about again (0133).
-// - No shared secret: a bundle whose item is a text fails as `mismatch` before any file is made
-//   (0114 point 7). Receiving a secret is FID-755.
-// - The form is fixed: one file field labelled "File" (FORM), sent on every attempt (0107).
-//   Composing it is FID-759.
+// - A bundle with a text in place of a file or the other way round, or with fewer items than the form
+//   has fields, fails as `mismatch` before any file is made (0134 point 3, 0143 point 8).
+// - The form, `fields`, has file fields only, or is SECRET_FORM. Without it it is one file labelled
+//   "File" (REQUEST_FORM). It is sent on every attempt (0107).
 // - The pin (0107): the sender key of the attempt in which the file is accepted, or with `confirm`
 //   the one whose number matched, which can be before the offer, is the only one it pairs with from
-//   then on, so only that sender can continue the file. Before that every pairing's key is taken.
-// - Every answer is a bundle of one file (0114 point 7), read as it streams with BundleSink: the CLI
-//   accepts the offer at once, or once `confirm` and `ask` said yes, and claims the file under the
-//   manifest's item name once the manifest arrives. The file is removed on every end but a
-//   checked one (receiveFile aborts the sink).
-// - With `maxSize` (0136) an offer that is clearly over it is declined, and a file that only the
-//   manifest shows to be over it fails before any file is made. Both end as `too-big`.
+//   then on, so only that sender can continue the files. Before that every pairing's key is taken.
+// - Every answer is a bundle of one file per field (0134 point 3), read as it streams with BundleSink:
+//   the CLI accepts the offer at once, or once `confirm` and `ask` said yes, and claims each file
+//   under its manifest item's name, or a secret under TEXT_NAME, once the manifest arrives. They are saved only together: every one
+//   is removed on every end but a checked one (`discards`).
+// - With `maxSize` (0136) an offer that is clearly over it is declined, and files that only the
+//   manifest shows to be over it together fail before any is made. Both end as `too-big`.
 // - With `group` (0128) the run takes one submission of a group link, and whoever collects from the
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
 //   Only a `refused` with `turn` before the channel opens starts another attempt, for the sender
 //   the server keeps for it, and a file that dropped isn't continued (0133 point 9).
 //   Its sender has 120 s from each key to make its offer, and receiveFile cuts one that stalls after
-//   the accept (0125). Once its file is saved, or its sender cut by receiveFile, it keeps its socket
+//   the accept (0125). Once its files are saved, or its sender cut by receiveFile, it keeps its socket
 //   until the sender lets go of the link, for at most 5 s, so the server doesn't hand that sender the
 //   parked run's join (0124 point 6, 0125 point 4).
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
-// the item's name and size and the offer's `from`, which the command prints through printable().
+// each item's name and size and the offer's `from`, which the command prints through printable().
 // The request's keys and the derived secret stay in this process's memory.
 
 import type { JoinedMessage } from "@fidant/protocol";
@@ -64,6 +66,7 @@ import {
   ReceiveError,
   type Resumable,
   receiveFile,
+  type Sink,
 } from "@fidant/transfer/receive-file";
 import {
   errorProblem,
@@ -85,7 +88,7 @@ import {
   retryDelay,
   type SignalingClient,
 } from "@fidant/transfer/signaling-client";
-import { isTextOffer } from "@fidant/transfer/text-secret";
+import { isTextOffer, TEXT_NAME } from "@fidant/transfer/text-secret";
 import { NodeRTC } from "./rtc.ts";
 import { createFileSink } from "./save-file.ts";
 
@@ -105,18 +108,24 @@ export type ReceiverProblem =
   | "check"
   /** The connection failed or dropped, and after the accept nothing new came in time (0133). */
   | "lost"
-  /** The file couldn't be created or written. */
+  /** A file couldn't be created, written or closed. */
   | "save"
-  /** The folder takes no file under the sender's name: every "(n)" is taken, or the file system refuses it. */
+  /**
+   * The folder takes no file under the sender's name: every "(n)" is taken, or the file system refuses
+   * it. A group's secret ends as `save` then: its name is ours, so every later one would fail too.
+   */
   | "name";
 
 export type ReceiverEnd =
-  /** The checksum matched and the file is at `path`: exit 0. */
-  | { type: "saved"; path: string }
+  /** The checksum matched and the files, or the secret, are at `paths`, one per field in the form's order: exit 0. */
+  | { type: "saved"; paths: string[] }
+  /** The checksum matched, and with no `folder` this is the secret: exit 0. */
+  | { type: "saved"; secret: Uint8Array }
   /**
-   * receiveFile failed on the sender's data, a reply that isn't a file, or a version, or the file
-   * was over `maxSize` or a group's offer over its cap (`too-big`, 0136), or a group's sender took
-   * too long (`too-slow`, 0125): exit 21, or with `group` only a failed submission.
+   * receiveFile failed on the sender's data, a reply that doesn't hold what each field asks for, or
+   * a version, or the files were over `maxSize` or a group's offer over its cap (`too-big`, 0136), or
+   * a group's sender took too long (`too-slow`, 0125): exit 21, or with `group` only a failed
+   * submission.
    */
   | {
       type: "failed";
@@ -130,7 +139,7 @@ export type ReceiverEnd =
         | "too-slow";
     }
   | { type: "error"; problem: ReceiverProblem }
-  /** The requester said no to the file (0132): exit 20. Only with `ask`, and never with `group`. */
+  /** The requester said no to the files (0132): exit 20. Only with `ask`, and never with `group`. */
   | { type: "declined" }
   /** stop() ended it. */
   | { type: "stopped" };
@@ -148,11 +157,19 @@ export type ReceiverEvent =
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
   /**
-   * The manifest named the file and its sink is claimed; the file starts arriving. Name, size and
-   * from are the sender's. `unmarked`: macOS's quarantine mark couldn't be set on the file (0136).
+   * The manifest named the files, one per field in the form's order, and their sinks are claimed;
+   * the first starts arriving. `size` is their total. Names, sizes and from are the sender's. A
+   * secret's name and size are never shown (0143 point 6). `unmarked`: macOS's quarantine mark
+   * couldn't be set on at least one of them (0136).
    */
-  | { type: "offer"; name: string; size: number; from: string; unmarked?: true }
-  /** The file's bytes so far, the bundle's header left out. */
+  | {
+      type: "offer";
+      files: { name: string; size: number }[];
+      size: number;
+      from: string;
+      unmarked?: true;
+    }
+  /** The files' bytes so far, all together, the bundle's header left out. Never said of a secret. */
   | { type: "progress"; bytes: number }
   /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0133). */
   | { type: "dropped" }
@@ -190,11 +207,28 @@ const DELAYS = {
   repark: retryDelay,
 };
 
-/**
- * The request's form, sent as FORM on every attempt (0107).
- * ponytail: one fixed file field; FID-759 lets the requester compose it.
- */
+/** The form of a request whose requester composed none (0107). */
 export const REQUEST_FORM: readonly Field[] = [{ kind: "file", label: "File" }];
+/** The form of a request for a secret (0143). */
+export const SECRET_FORM: readonly Field[] = [{ kind: "text", label: "Secret" }];
+
+/** Holds a secret in memory until its checksum matched; abort() and discard() drop it. */
+function memorySink() {
+  const held: Uint8Array[] = [];
+  const discard = async () => {
+    held.length = 0;
+  };
+  const sink: Sink = {
+    async write(chunk) {
+      held.push(chunk);
+    },
+    async close() {
+      return undefined;
+    },
+    abort: discard,
+  };
+  return { sink, discard, secret: () => Buffer.concat(held) };
+}
 
 /** What a file system answers to a name it can't take. */
 const NAME_CODES = new Set(["ENAMETOOLONG", "EILSEQ", "EINVAL"]);
@@ -214,13 +248,15 @@ const MAX_REJOINS = 4;
 export type ReceiverOptions = {
   /** From createRequest: its link ID and key pair. */
   request: Pick<Request, "linkId" | "keys">;
-  /** Where the file goes: an existing folder the caller checked. */
-  folder: string;
+  /** Where the answer goes: an existing folder the caller checked, or undefined to hold a secret in memory. */
+  folder: string | undefined;
+  /** The request's form: valid file fields only (0134), or SECRET_FORM (0143). By default REQUEST_FORM. */
+  fields?: readonly Field[];
   /** Like wss://fidant.se/signal. */
   signalingUrl: string;
-  /** Take one submission of a group link (0128): one pairing, one file up to the group's cap. */
+  /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
   group?: boolean;
-  /** The most bytes the file may have (0136). Never set with `group`, as `confirm` never is: main.ts refuses it. */
+  /** The most bytes the files may have together (0136). Never set with `group` or SECRET_FORM: main.ts refuses it. */
   maxSize?: number;
   onEvent(event: ReceiverEvent): void;
   /**
@@ -232,11 +268,11 @@ export type ReceiverOptions = {
    */
   confirm?(number: string, signal: AbortSignal): Promise<boolean>;
   /**
-   * Asks the requester whether to take the file (0132): no offer is accepted before this resolves
-   * true, and false declines it and ends the run. Called at each offer that `maxSize` doesn't
-   * decline, after `confirm`'s match. `size` is the whole bundle's, and `from` is the sender's own
-   * word. `signal` and the answer are as for `confirm`. Never set with `group`, whose files are
-   * saved unasked (0116 point 7).
+   * Asks the requester whether to take the offer's files (0132): no offer is accepted before this
+   * resolves true, and false declines it and ends the run. Called at each offer that `maxSize`
+   * doesn't decline, after `confirm`'s match. `size` is the whole bundle's, and `from` is the
+   * sender's own word. `signal` and the answer are as for `confirm`. Never set with `group`, whose
+   * files are saved unasked (0116 point 7).
    */
   ask?(
     offer: { fingerprint: string; size: number; from: string },
@@ -251,7 +287,7 @@ export type ReceiverOptions = {
 };
 
 export type Receiver = {
-  /** Resolves once the run ended, its socket closed (or CLOSE_WAIT passed) and a partial file is gone. */
+  /** Resolves once the run ended, its socket closed (or CLOSE_WAIT passed) and every file of an unsaved answer is gone. */
   done: Promise<ReceiverEnd>;
   /** Ends the run as `stopped`, unless it already ended; resolves with `done`. */
   stop(): Promise<ReceiverEnd>;
@@ -281,10 +317,19 @@ type Attempt = {
 };
 
 export function receiveRequest(options: ReceiverOptions): Receiver {
-  const { request, folder, onEvent, confirm, group = false, maxSize = Infinity } = options;
+  const {
+    request,
+    folder,
+    fields = REQUEST_FORM,
+    onEvent,
+    confirm,
+    group = false,
+    maxSize = Infinity,
+  } = options;
+  const asksText = fields[0]?.kind === "text";
   const { linkId } = request;
-  /** The largest bundle to accept: the file's own size comes only with the manifest. */
-  const maxOffer = group ? maxGroupBundleBytes(REQUEST_FORM) : maxSize + maxTextBundleBytes(0);
+  /** The largest bundle to accept: the files' own sizes come only with the manifest. */
+  const maxOffer = group ? maxGroupBundleBytes(fields) : maxSize + maxTextBundleBytes(0);
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createRecipientPeer;
   const rtc = options.rtc ?? NodeRTC;
@@ -310,13 +355,13 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   /**
    * Every file claimed, removed once the run ends unsaved: receiveFile drops a sink that comes
    * after its end without waiting for the file's removal, and closes the sink before RECEIPT,
-   * so a run that loses the sender then still holds a complete file. It also removes the part
-   * that waits for a new attempt.
+   * so a run that loses the sender then still holds complete files. So does one whose next file
+   * can't be made or closed. It also removes the files that wait for a new attempt.
    */
   const discards: (() => Promise<void>)[] = [];
-  /** Where the claimed file is. */
-  let path: string | undefined;
-  /** The bundle's bytes before the file: its header, known once the manifest is in. */
+  /** The end once the checksum matched; set when the sinks are made, which a new attempt goes on with. */
+  let saved: (() => Extract<ReceiverEnd, { type: "saved" }>) | undefined;
+  /** The bundle's bytes before the files: its header, known once the manifest is in. */
   let header: number | undefined;
   let saveProblem: "save" | "name" = "save";
   /** An offer or its manifest was over the limit, which ends the run. */
@@ -537,61 +582,75 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           });
         });
       /**
-       * Claims the file the manifest names, in the folder; a text or a file over maxSize fails the
-       * reply before anything is made.
+       * Claims the files the manifest names, or the memory for a secret with no folder; a reply that
+       * doesn't fit the form, or whose files are over maxSize, fails before any is made.
        */
-      const open = async (offer: FileOffer, [entry]: BundleEntry[]) => {
-        if (!entry || isTextOffer(entry)) {
-          // It doesn't answer the form's file field; receiving a secret is FID-755.
-          throw new ReceiveError(
-            "mismatch",
-            "the reply holds a text where the request asks for a file",
-          );
+      const open = async (offer: FileOffer, entries: BundleEntry[]) => {
+        // More items than fields never get here: BundleSink's `maxItems`.
+        if (entries.length < fields.length || entries.some((e) => isTextOffer(e) !== asksText)) {
+          throw new ReceiveError("mismatch", "the reply doesn't hold what each field asks for");
         }
-        if (entry.size > maxSize) {
+        const size = entries.reduce((sum, entry) => sum + entry.size, 0);
+        if (size > maxSize) {
           tooBig = true;
-          throw new ReceiveError("mismatch", "the file is over maxSize");
+          throw new ReceiveError("mismatch", "the files are over maxSize");
         }
-        let made: Awaited<ReturnType<typeof createFileSink>>;
-        try {
-          made = await createFileSink(folder, entry.name, options.mark);
-        } catch (cause) {
-          saveProblem = refusesName(cause) ? "name" : "save";
-          throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
-            cause,
-          });
+        const files = entries.map((entry) => ({ name: entry.name, size: entry.size }));
+        if (folder === undefined) {
+          const held = memorySink();
+          discards.push(held.discard);
+          saved = () => ({ type: "saved", secret: held.secret() });
+          onEvent({ type: "offer", files, size, from: offer.from });
+          return [held.sink];
         }
-        discards.push(made.discard);
-        path = made.path;
-        header = offer.size - entry.size;
-        // The run can end while the mark is being set, and the file is then removed.
+        const made: Awaited<ReturnType<typeof createFileSink>>[] = [];
+        for (const { name } of entries) {
+          try {
+            const file = await createFileSink(folder, asksText ? TEXT_NAME : name, options.mark);
+            discards.push(file.discard);
+            made.push(file);
+          } catch (cause) {
+            saveProblem = refusesName(cause) && !(group && asksText) ? "name" : "save";
+            throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
+              cause,
+            });
+          }
+        }
+        const paths = made.map((file) => file.path);
+        saved = () => ({ type: "saved", paths });
+        if (!asksText) {
+          // Progress, which starts with this, would tell a secret's length.
+          header = offer.size - size;
+        }
+        // The run can end while a mark is being set, and the files are then removed.
         if (!ended) {
+          const unmarked = made.some((file) => file.unmarked);
           onEvent({
             type: "offer",
-            name: entry.name,
-            size: entry.size,
+            files,
+            size,
             from: offer.from,
-            ...(made.unmarked && { unmarked: true }),
+            ...(unmarked && { unmarked }),
           });
         }
-        return [made.sink];
+        return made.map((file) => file.sink);
       };
       const claim = (offer: FileOffer) => {
         // The accept: this attempt's sender is pinned (0107), if a match didn't already.
         pinned = a.senderKey;
         header = undefined;
-        // Said for the sender whose file is saved, and for no one before. Another offer of the
+        // Said for the sender whose files are saved, and for no one before. Another offer of the
         // pinned sender after a drop comes here again, and says it again only if `ask` took it.
         if (a.fingerprint && !accepted) {
           onEvent({ type: "sender-key", fingerprint: a.fingerprint });
         }
         // A host-gone from now on must not park the run again, which would lose the command's
-        // --wait bound (the accept clears it) and strand the file.
+        // --wait bound (the accept clears it) and strand the files.
         a.receiving = true;
         accepted = true;
         return new BundleSink({
           size: offer.size,
-          maxItems: 1,
+          maxItems: fields.length,
           open: (entries) => {
             const opened = open(offer, entries);
             settling.push(opened.catch(() => {}));
@@ -602,7 +661,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       const resumable = kept;
       kept = undefined;
       let resumes = false;
-      /** The requester said no to the file, which ends a one-person run. */
+      /** The requester said no to the files, which ends a one-person run. */
       let declined = false;
       const receiving = receiveFile({
         channel,
@@ -610,7 +669,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         secret: a.secret ?? "",
         attempt: a.id,
         signal: a.abort.signal,
-        fields: REQUEST_FORM,
+        fields,
         number: !!confirm,
         group,
         onOffer: async (offer) => {
@@ -668,11 +727,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       settling.push(receiving.catch(() => {}));
       receiving.then(
         (result) => {
-          if (result.type === "received" && path) {
+          if (result.type === "received" && saved) {
             if (!ended) {
-              const saved = { type: "saved", path } as const;
-              end(saved, linger());
-              onEvent(saved);
+              const delivered = saved();
+              end(delivered, linger());
+              onEvent(delivered);
             }
           } else if (declined) {
             end({ type: "declined" }, linger());

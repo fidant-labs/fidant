@@ -1,12 +1,12 @@
 // Collects a group's submissions on one request link (fidant request --group, 0128): one receiver
-// (receiver.ts) per submission, each with its own pin, file and cleanup, so one that fails touches
+// (receiver.ts) per submission, each with its own pin, files and cleanup, so one that fails touches
 // no other. One receiver waits parked on the link, and the next one parks once it is paired, while
-// groupWaits allows: at most MAX_GROUP_PAIRINGS at once, MAX_SUBMISSIONS files, and the files plus
+// groupWaits allows: at most MAX_GROUP_PAIRINGS at once, MAX_SUBMISSIONS saved, and their files plus
 // what each receiver reserves within MAX_GROUP_TAB_BYTES. The request page's group card
 // (apps/web/src/request/RequestLink.tsx) does the same with its receive pages.
 //
-// A file counts as soon as it is saved. Its receiver then holds its socket for up to 5 s (0124 point 6),
-// which takes no place among the 4, and which the collector waits for only before it ends.
+// A submission counts as soon as its files are saved. Its receiver then holds its socket
+// for up to 5 s (0124 point 6), which takes no place among the 4, and which the collector waits for only before it ends.
 //
 // It ends when the link is full, when close() or stop() ended its last receiver, or after a
 // receiver ended in a way that every later one would. It logs nothing.
@@ -30,12 +30,12 @@ const DRAIN_MS = 300_000;
 export type Report = {
   /** Every event but `saved`, which is an end. */
   onEvent(event: ReceiverEvent): void;
-  /** Said once: when the file is saved, or when the receiver ended any other way. */
+  /** Said once: when its files are saved, or when the receiver ended any other way. */
   onEnd(end: ReceiverEnd): void;
 };
 
 export type CollectorEnd = {
-  /** How many files were saved. */
+  /** How many submissions were saved. */
   saved: number;
   /** Why it stopped early: the server can't hold a request, or the folder or disk takes no file. */
   problem?: "old-server" | "save";
@@ -59,9 +59,9 @@ export function collectRequest(
   },
 ): Collector {
   const { report, receive = receiveRequest, ...receiverOptions } = options;
-  /** The receivers that haven't saved a file or ended, at most one of them not paired. */
+  /** The receivers that haven't saved their files or ended, at most one of them not paired. */
   const runs = new Map<Receiver, { paired: boolean; accepted: boolean }>();
-  /** How many receivers aren't done: `runs`, and those that saved a file and hold their socket. */
+  /** How many receivers aren't done: `runs`, and those that saved their files and hold their socket. */
   let open = 0;
   let saved = 0;
   /** The bytes of the saved files. */
@@ -84,7 +84,7 @@ export function collectRequest(
       return;
     }
     const run = { paired: false, accepted: false };
-    /** The file's size, once the offer says it; until then what the receiver reserves. */
+    /** The files' total size, once the offer says it; until then what the receiver reserves. */
     let size = MAX_GROUP_FILES_BYTES;
     const { onEvent, onEnd } = report();
     const receiver = receive({
@@ -110,7 +110,7 @@ export function collectRequest(
     open++;
     const ended = (end: ReceiverEnd) => {
       if (!runs.delete(receiver)) {
-        // Counted when its file was saved.
+        // Counted when its files were saved.
         return;
       }
       onEnd(end);

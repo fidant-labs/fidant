@@ -6,6 +6,8 @@
 //   who submits and a name that never leaves the page (Person n or Group n when left empty, the
 //   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
 //   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
+//   A group link picks how many submissions it stops after (decision 0138), which keeps its value
+//   between adds too.
 //   A one-person link also picks its verification, Link or Safety number (decision 0120), which
 //   keeps its value between adds; each card keeps the kind it was added with. The page keeps each
 //   Safety-number card's check and asks in one dialog for all of them, in card order.
@@ -27,7 +29,7 @@
 //   the page when the clipboard refuses.
 
 import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
-import { MAX_GROUP_TAB_BYTES } from "@fidant/transfer/group-caps";
+import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
@@ -39,18 +41,24 @@ import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
-import { field, glideTo, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
+import {
+  field,
+  glideTo,
+  lastStep,
+  lede,
+  Page,
+  Problem,
+  SwapLabel,
+  stepLabel,
+  useCopyNote,
+} from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { checkId, RequestLink } from "./RequestLink.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
-// ponytail: copies of the send page's step classes (SendPage.tsx); share them in ui.tsx if a third page needs them.
-const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
 const stepSection = "mt-12 scroll-mt-16 border-t border-border pt-8";
 const stepHeading = "m-0 text-[1.75rem] font-bold";
-/** The last step's height on the send page, so the two pages end alike. */
-const lastStep = "min-h-[calc(100dvh-4rem)]";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -63,6 +71,8 @@ export type RequestPreview = ReceivePreview & {
   building?: BuilderPreview;
   fields?: Field[];
   group?: boolean;
+  /** A group link's limit; MAX_SUBMISSIONS when left out. */
+  max?: number;
   submissions?: Submission[];
   stopped?: boolean;
   confirming?: boolean;
@@ -87,8 +97,8 @@ export type TabBytes = { files: number; held: number };
 const VERIFY_KINDS = ["plain", "check"] as const;
 type VerifyKind = (typeof VERIFY_KINDS)[number];
 
-/** A request link on the page: its card's key, its name, who submits, and whether it asks for a safety number. */
-type Link = { key: number; name: string; group: boolean; check: boolean };
+/** A request link on the page: its card's key, its name, who submits, a group's limit, and whether it asks for a safety number. */
+type Link = { key: number; name: string; group: boolean; max: number; check: boolean };
 
 export function RequestPage({
   onStatus,
@@ -122,6 +132,9 @@ export function RequestPage({
   const [pick, setPick] = useState(false);
   // A one-person link's verification, kept between adds; a group link has none (decision 0120).
   const [verify, setVerify] = useState<VerifyKind>("plain");
+  // A group link's limit as typed, kept between adds (decision 0138).
+  const [max, setMax] = useState(String(MAX_SUBMISSIONS));
+  const [maxError, setMaxError] = useState(false);
   // The next link's name, only ever on this page; left empty, it is the placeholder: the next
   // Person n or Group n, counted per kind over this tab's links, skipping names in use.
   const [name, setName] = useState("");
@@ -227,6 +240,7 @@ export function RequestPage({
             key: i,
             name: a.form.defaultName(group, i + 1),
             group,
+            max: preview.max ?? MAX_SUBMISSIONS,
             check: false,
           })),
     );
@@ -249,6 +263,13 @@ export function RequestPage({
     if (addWhy) {
       return;
     }
+    // A number input's value is "" while what is typed is no number, and "" reads as 0.
+    const limit = Number(max);
+    if (pick && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SUBMISSIONS)) {
+      setMaxError(true);
+      document.getElementById(`${id}-max`)?.focus();
+      return;
+    }
     const input = document.getElementById(`${id}-name`) as HTMLInputElement | null;
     const n = nextNumber(pick);
     const named = name.trim() || a.form.defaultName(pick, n);
@@ -262,7 +283,13 @@ export function RequestPage({
     setForm(form ?? draft.fields);
     setLinks((list) => [
       ...list,
-      { key: nextKey.current++, name: named, group: pick, check: !pick && verify === "check" },
+      {
+        key: nextKey.current++,
+        name: named,
+        group: pick,
+        max: limit,
+        check: !pick && verify === "check",
+      },
     ]);
     setName("");
     // Focus stays for the next name, as on the send page, unless this link reaches the cap, which
@@ -320,6 +347,8 @@ export function RequestPage({
     setContinued(false);
     setPick(template !== "invalid" && !!template?.group);
     setVerify("plain");
+    setMax(String(MAX_SUBMISSIONS));
+    setMaxError(false);
     setName("");
     setNameError("");
     setLinks([]);
@@ -466,6 +495,42 @@ export function RequestPage({
               </div>
             </fieldset>
             {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
+            {pick && (
+              <div class={`mt-6 ${field}`}>
+                <Label id={`${id}-max-label`} htmlFor={`${id}-max`}>
+                  {a.form.max}
+                </Label>
+                <div class="flex items-center gap-2">
+                  <Input
+                    id={`${id}-max`}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={MAX_SUBMISSIONS}
+                    step={1}
+                    className="w-20"
+                    disabled={full}
+                    value={max}
+                    onInput={(event) => {
+                      setMax(event.currentTarget.value);
+                      setMaxError(false);
+                    }}
+                    aria-labelledby={`${id}-max-label ${id}-max-unit`}
+                    aria-invalid={maxError ? "true" : "false"}
+                    aria-describedby={`${maxError ? `${id}-max-error ` : ""}${id}-max-hint`}
+                  />
+                  <span id={`${id}-max-unit`}>{a.form.maxUnit}</span>
+                </div>
+                {maxError && (
+                  <p id={`${id}-max-error`} class="m-0 text-destructive">
+                    {a.form.maxError(MAX_SUBMISSIONS)}
+                  </p>
+                )}
+                <p id={`${id}-max-hint`} class={`m-0 ${caption}`}>
+                  {a.form.maxHint}
+                </p>
+              </div>
+            )}
             {/* The send page's toggle (decision 0034), for a one-person link only (decision 0120). */}
             {!pick && (
               <fieldset class="m-0 mt-6 flex flex-col gap-2 border-0 p-0" disabled={full}>
@@ -570,6 +635,7 @@ export function RequestPage({
                 linkKey={link.key}
                 name={link.name}
                 group={link.group}
+                max={link.max}
                 check={link.check}
                 numbers={checks[link.key]}
                 fields={form}
