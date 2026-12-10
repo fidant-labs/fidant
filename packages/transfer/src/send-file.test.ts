@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { HANDOFF_MAX_RANGE } from "@fidant/protocol";
+import { bundleSource } from "./bundle.ts";
 import { encodeFields, type Field, UnknownFieldKindError } from "./form.ts";
 import {
   decodeCheck,
@@ -37,6 +38,7 @@ import {
   HASH_SLICE_BYTES,
   hashFile,
   sendFile,
+  watchReads,
 } from "./send-file.ts";
 import {
   MAX_TEXT_BYTES,
@@ -659,6 +661,48 @@ test("hashFile reads a source that is not a Blob to the same hash as a Blob", as
     assert.deepEqual(digest, sha256(bytes), `size ${size}`);
     assert.equal(ranges.length, Math.ceil(size / HASH_SLICE_BYTES), `size ${size}`);
   }
+});
+
+test("watchReads passes the name, type, size and bytes through", async () => {
+  const bytes = new Uint8Array(randomBytes(10));
+  const watched = watchReads(plainSource(bytes).source, () => assert.fail("no read failed"));
+  assert.equal(watched.name, "report.bin");
+  assert.equal(watched.type, "application/octet-stream");
+  assert.equal(watched.size, 10);
+  assert.deepEqual(new Uint8Array(await watched.slice(2, 7).arrayBuffer()), bytes.slice(2, 7));
+});
+
+/** A source whose every read rejects with `error`. */
+function unreadable(error: Error): FileSource {
+  return {
+    ...plainSource(new Uint8Array(10)).source,
+    slice: () => ({ arrayBuffer: () => Promise.reject(error) }),
+  };
+}
+
+test("watchReads reports a failed read before its reader sees the same error", async () => {
+  const error = new Error("changed on disk");
+  const seen: unknown[] = [];
+  const watched = watchReads(unreadable(error), () => seen.push("lost"));
+  await watched
+    .slice(0, 10)
+    .arrayBuffer()
+    .catch((reason: unknown) => seen.push(reason));
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0], "lost");
+  assert.equal(seen[1], error);
+});
+
+test("a failed read of a bundle reports only the item that failed", async () => {
+  const error = new Error("changed on disk");
+  const lost: string[] = [];
+  const bundle = bundleSource([
+    watchReads(plainSource(new Uint8Array(10)).source, () => lost.push("first")),
+    watchReads(unreadable(error), () => lost.push("second")),
+    watchReads(plainSource(new Uint8Array(10)).source, () => lost.push("third")),
+  ]);
+  await assert.rejects(hashFile(bundle), error);
+  assert.deepEqual(lost, ["second"]);
 });
 
 test("sendFile sends a source that is not a Blob as it sends a Blob", async () => {
