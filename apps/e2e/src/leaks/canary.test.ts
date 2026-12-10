@@ -83,16 +83,19 @@ test("makes lowercase base32 tokens", () => {
   assert.match(base32Token(new SeededRandom(seed), 5), /^[a-z2-7]{5}$/);
 });
 
-test("picks sizes with six digits that are off every chunk boundary", () => {
+test("picks sizes with six digits, off every chunk boundary, whose hex has a letter", () => {
   const random = new SeededRandom(seed);
   for (let i = 0; i < 200; i++) {
     const size = pickCanarySize(random, { max: 300_000 });
     assert.ok(size >= 100_000 && size <= 300_000, String(size));
     assert.notEqual(size % defaultChunkSize, 0);
+    assert.match(size.toString(16), /[a-f]/);
   }
   // A range with a single boundary in it can still be satisfied.
-  const tight = pickCanarySize(random, { min: 3 * 49_152, max: 3 * 49_152 + 1 });
-  assert.equal(tight, 3 * 49_152 + 1);
+  const tight = pickCanarySize(random, { min: 5 * 49_152, max: 5 * 49_152 + 1 });
+  assert.equal(tight, 5 * 49_152 + 1);
+  // 350,000 is 0x55730, which a log can hold as a port. 350,001 to 350,009 are digits only too.
+  assert.equal(pickCanarySize(random, { min: 350_000, max: 350_010 }), 350_010);
   assert.throws(() => pickCanarySize(random, { min: 99_999 }));
 });
 
