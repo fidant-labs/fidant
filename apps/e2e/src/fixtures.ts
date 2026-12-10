@@ -562,6 +562,21 @@ export const recipientRow = (sender: Page, name: string) =>
 export const delivered = (sender: Page, name: string) =>
   recipientRow(sender, name).getByText(`Delivered through ${name}'s link`);
 
+/** From now on, keeps every progress total the page shows, in bytes; the returned function reads them (FID-781). */
+export async function recordTotals(page: Page): Promise<() => Promise<number[]>> {
+  await page.evaluate(() => {
+    const g = globalThis as { totals?: Set<number> };
+    const totals = new Set<number>();
+    g.totals = totals;
+    new MutationObserver(() => {
+      for (const bar of document.querySelectorAll("progress")) {
+        totals.add(bar.max);
+      }
+    }).observe(document.body, { attributes: true, childList: true, subtree: true });
+  });
+  return () => page.evaluate(() => [...((globalThis as { totals?: Set<number> }).totals ?? [])]);
+}
+
 /**
  * The page's Traces panel, opened with the bar's Traces button unless it is open already, since a
  * second press would close it. Closed until then; at the default 1280 px it opens beside the page,
