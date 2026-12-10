@@ -42,6 +42,7 @@ import { isForeground } from "./foreground.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
+import { parseSize } from "./send-words.ts";
 import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
@@ -70,6 +71,7 @@ const OPTIONS = {
   "print-links": { type: "boolean" },
   "no-open": { type: "boolean" },
   group: { type: "boolean" },
+  "max-size": { type: "string" },
   file: { type: "string", multiple: true },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
@@ -227,6 +229,9 @@ Options:
                        named, it shows the secret and saves nothing.
                        Otherwise it saves the secret as secret.txt.
                        Not with --file
+  --max-size <size>    Refuse more than this, all files together: a number
+                       and B, kB, MB, GB or TB, like 500MB (1 kB is
+                       1000 B). Not with --group or --secret
   -y, --no-interactive Save or show without asking
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
@@ -314,6 +319,16 @@ async function requestCommand(): Promise<never> {
     // 0120 point 2.
     usageError("--check can't be used with --group: a group link has no safety number.");
   }
+  if (values["max-size"] !== undefined && values.group) {
+    // 0136 point 6.
+    usageError(
+      "--max-size can't be used with --group, which takes at most 32 MiB for each submission.",
+    );
+  }
+  if (values["max-size"] !== undefined && values.secret) {
+    // 0136 point 6.
+    usageError("--max-size can't be used with --secret: a secret is at most 32 KiB.");
+  }
   if (values.secret && values.file) {
     // A form of files and texts is FID-834.
     usageError("--secret can't be used with --file: ask for a secret or for files.");
@@ -339,6 +354,10 @@ async function requestCommand(): Promise<never> {
   const waitMs = waitMilliseconds(values.wait ?? WAIT_MINUTES);
   if (waitMs === undefined) {
     usageError("--wait must be at least 1 second and at most 35791 minutes");
+  }
+  const maxSize = values["max-size"] === undefined ? undefined : parseSize(values["max-size"]);
+  if (values["max-size"] !== undefined && maxSize === undefined) {
+    usageError("--max-size must be a number and a unit (B, kB, MB, GB or TB), like 500MB");
   }
   // The folder must already be a directory the CLI can make files in; it is never created. A run
   // that shows a secret uses none (0143 point 2). What stands beside --secret can be a secret typed
@@ -397,6 +416,7 @@ async function requestCommand(): Promise<never> {
       waitMs,
       ...(terminal && { prompt: { keys: process.stdin, check, file } }),
       group: values.group ?? false,
+      ...(maxSize !== undefined && { maxSize }),
     }),
   );
 }
@@ -465,6 +485,9 @@ if (command === "request") {
 // Before anything else is checked, so that it is the answer whatever else is missing.
 if (values.group) {
   usageError("--group is an option of fidant request.");
+}
+if (values["max-size"] !== undefined) {
+  usageError("--max-size is an option of fidant request.");
 }
 if (values.file) {
   usageError("--file is an option of fidant request.");
