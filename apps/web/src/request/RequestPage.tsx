@@ -30,7 +30,7 @@
 //   the form's fields and step 2's current pick as such a link to the clipboard, and shows it on
 //   the page when the clipboard refuses.
 
-import { type Field, formFits, parseTemplate, templateFragment } from "@fidant/transfer/form";
+import { type Field, formFits, parseTemplate } from "@fidant/transfer/form";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
@@ -53,10 +53,9 @@ import {
   lede,
   Page,
   Problem,
-  SwapLabel,
   stepLabel,
-  useCopyNote,
 } from "../ui.tsx";
+import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
@@ -197,14 +196,6 @@ export function RequestPage({
   const linksHeading = useRef<HTMLHeadingElement>(null);
   const createHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
-  const { note, copy } = useCopyNote();
-  // The note clears after 4 s; the fallback link stays until a copy works.
-  const [copyFailed, setCopyFailed] = useState(false);
-  useEffect(() => {
-    if (note) {
-      setCopyFailed(note === "failed");
-    }
-  }, [note]);
 
   const names = links.map((link) => link.name);
   const nextNumber = (group: boolean) => {
@@ -325,12 +316,6 @@ export function RequestPage({
       setCue(true);
     }
   };
-
-  const templateFields = form ?? (draft.why === "" ? draft.fields : undefined);
-  // A function, since the prerender has no location. Always /request, also on /sv/be-om:
-  // prepaint.js sends a Swedish browser on with the fragment.
-  const templateUrl = (fields: Field[]) =>
-    `${location.origin}/request${templateFragment({ fields, group: linkFields.group })}`;
 
   const allDone = links.length > 0 && open.length === 0;
   useEffect(
@@ -459,64 +444,18 @@ export function RequestPage({
           onChange={setDraft}
           preview={preview ? preview.building : template === "invalid" ? undefined : template}
         />
-        <div class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Button
-            type="button"
-            size="lg"
-            disabled={draft.why !== "" || form !== undefined}
-            aria-describedby={draft.why && !form ? `${id}-why` : undefined}
-            onClick={() => {
-              setContinued(true);
-              // The frame comes after the render that adds step 2.
-              requestAnimationFrame(() => goTo(createHeading.current));
-            }}
-          >
-            {t.send.continue}
-          </Button>
-          <Button
-            type="button"
-            size="lg"
-            variant="outline"
-            disabled={!templateFields}
-            aria-describedby={templateFields ? undefined : `${id}-why`}
-            onClick={() => templateFields && copy(templateUrl(templateFields))}
-          >
-            <SwapLabel
-              idle={a.form.copyTemplate}
-              active={a.form.templateNote.copied}
-              on={note === "copied"}
-            />
-          </Button>
-          <span
-            class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-            role="status"
-          >
-            {note && a.form.templateNote[note]}
-          </span>
-        </div>
-        {/* Once a copy has failed, so the requester can copy it by hand. Text, not a link. */}
-        {copyFailed && templateFields && (
-          <output class="mt-2 block font-mono text-[0.7rem] wrap-anywhere text-muted-foreground select-all">
-            {templateUrl(templateFields)}
-          </output>
-        )}
-        {/* Always there, so a screen reader announces why Continue is off. */}
-        <p id={`${id}-why`} class={`mt-2 empty:sr-only ${hint}`} role="status">
-          {!form && draft.why && a.form[draft.why]}
-        </p>
-        {/* Not Link, which shows the not-found page for a file. A new tab keeps the form. */}
-        <p class={`mt-4 mb-0 ${hint}`}>
-          {a.form.templateFormat}{" "}
-          <a
-            href="/request-template.txt"
-            target="_blank"
-            rel="noopener"
-            class="rounded-sm underline underline-offset-4"
-          >
-            /request-template.txt
-          </a>
-          .
-        </p>
+        <FormActions
+          id={id}
+          // A locked form can always go as a template link.
+          draft={form ? { fields: form, why: "" } : draft}
+          locked={form !== undefined}
+          group={linkFields.group}
+          onContinue={() => {
+            setContinued(true);
+            // The frame comes after the render that adds step 2.
+            requestAnimationFrame(() => goTo(createHeading.current));
+          }}
+        />
       </section>
       {continued && (
         <section
