@@ -1135,10 +1135,10 @@ const BIG_CHUNKS = 5;
 type Paired = Awaited<ReturnType<typeof pair>>;
 
 /** Sends `items` but loses every frame after INIT, META and `chunks` CHUNKs, and returns once those are in. */
-async function sendPart(h: Harness, paired: Paired, chunks: number, items = [big()]) {
+async function sendPart(h: Harness, paired: Paired, chunks: number) {
   const size = () => (existsSync(bigPath()) ? statSync(bigPath()).size : 0);
   const before = size();
-  const sent = send(paired, items);
+  const sent = send(paired, [big()]);
   const sendFrame = sent.channels.sender.send;
   let frames = 0;
   sent.channels.sender.send = (data: Uint8Array) => {
