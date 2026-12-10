@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, type TestContext, test } from "node:test";
 import type { ClientMessage, IceServer } from "@fidant/protocol";
-import { bundleOf, maxGroupBundleBytes } from "@fidant/transfer/bundle";
+import { bundleOf, maxGroupBundleBytes, maxTextBundleBytes } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { MAX_CHUNK_BYTES } from "@fidant/transfer/frames";
 import { GROUP_STALL_MS } from "@fidant/transfer/receive-file";
@@ -72,7 +72,10 @@ async function until(check: () => boolean, what: string): Promise<void> {
 
 async function start(
   onEvent?: (event: ReceiverEvent) => void,
-  options: Pick<ReceiverOptions, "confirm" | "ask" | "group" | "delays" | "fields"> & {
+  options: Pick<
+    ReceiverOptions,
+    "confirm" | "ask" | "group" | "maxSize" | "delays" | "fields" | "mark"
+  > & {
     /** The test's folder by default; null holds the answer in memory. */
     folder?: string | null;
   } = {},
@@ -92,6 +95,8 @@ async function start(
     ...(options.fields && { fields: options.fields }),
     ...(options.confirm && { confirm: options.confirm }),
     ...(options.ask && { ask: options.ask }),
+    // save-file.test.ts covers the real mark; here it would start a program for every file.
+    mark: options.mark ?? (async () => {}),
     delays: {
       busy: 1,
       starting: 1,
@@ -102,6 +107,7 @@ async function start(
       ...options.delays,
     },
     ...(options.group && { group: true }),
+    ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   });
   harness = { ...f, receiver, request, events };
   f.open();
@@ -281,6 +287,72 @@ test("a host-gone while the file's sink is made doesn't park the run again", asy
   assert.equal(joins(h).length, before, "no new join");
 });
 
+test("a file whose mark fails is saved, and its offer says so", async () => {
+  const h = await start(undefined, {
+    mark: async () => {
+      throw new Error("no marks here");
+    },
+  });
+  const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
+  await sending;
+  assert.deepEqual(
+    h.events.filter((e) => e.type === "offer"),
+    [
+      {
+        type: "offer",
+        files: [{ name: "report.txt", size: 11 }],
+        size: 11,
+        from: "Anna",
+        unmarked: true,
+      },
+    ],
+  );
+});
+
+for (const how of ["stop", "a connection lost in a group"] as const) {
+  test(`${how} while the mark is being set removes the file`, async () => {
+    const marking = Promise.withResolvers<void>();
+    const h = await start(undefined, { mark: () => marking.promise, group: how !== "stop" });
+    const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+    await until(() => existsSync(join(dir, "report.txt")), "the file");
+    let over = false;
+    void h.receiver.done.then(() => {
+      over = true;
+    });
+    if (how === "stop") {
+      void h.receiver.stop();
+    }
+    channels.sender.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(over, false, "the run waits for the mark, so it can remove the file");
+    // Ctrl-C reaches xattr too, so the mark fails.
+    marking.reject(new Error("killed"));
+    assert.deepEqual(
+      await h.receiver.done,
+      how === "stop" ? { type: "stopped" } : { type: "error", problem: "lost" },
+    );
+    assert.deepEqual(await readdir(dir), []);
+    if (how === "stop") {
+      assert.ok(!h.events.some((e) => e.type === "offer"));
+    }
+  });
+}
+
+test("a connection lost while the mark is being set continues the file once it is", async () => {
+  const marking = Promise.withResolvers<void>();
+  const h = await start(undefined, { mark: () => marking.promise });
+  const first = await pair(h);
+  const { channels } = send(first, [big()]);
+  await until(() => existsSync(bigPath()), "the file");
+  channels.sender.close();
+  marking.resolve();
+  await rejoins(h, 1);
+  sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(times(h, "offer"), 1);
+});
+
 test("a reply that holds a shared secret fails as a mismatch and makes no file", async () => {
   const h = await start();
   const paired = await pair(h);
@@ -458,20 +530,26 @@ const peerCloses = (h: Harness) => h.peers.at(-1)?.onClose("connection-failed");
 type Question = { number: string; signal: AbortSignal; answer: (matches: boolean) => void };
 
 /** A run with `confirm`, whose questions the test answers. */
-async function startAsking(): Promise<{ h: Harness; questions: Question[] }> {
+async function startAsking(maxSize?: number): Promise<{ h: Harness; questions: Question[] }> {
   const questions: Question[] = [];
   const h = await start(undefined, {
     confirm: (number, signal) =>
       new Promise((answer) => {
         questions.push({ number, signal, answer });
       }),
+    ...(maxSize !== undefined && { maxSize }),
   });
   return { h, questions };
 }
 
 /** Sends `name` on the pairing and resolves once its offer went out and had time to be answered. */
-async function offer(paired: Awaited<ReturnType<typeof pair>>, name: string, number: string) {
-  const sent = send(paired, [new File(["hello there"], name)], undefined, number);
+async function offer(
+  paired: Awaited<ReturnType<typeof pair>>,
+  name: string,
+  number: string,
+  content: BlobPart = "hello there",
+) {
+  const sent = send(paired, [new File([content], name)], undefined, number);
   const { sender, recipient } = sent.channels;
   const frames = { sender: 0, recipient: 0 };
   for (const [side, end] of Object.entries({ sender, recipient })) {
@@ -634,7 +712,7 @@ type SaveQuestion = { offer: Offered; signal: AbortSignal; answer: (save: boolea
 
 /** A run with `ask`, whose questions the test answers. */
 async function startHolding(
-  options: Pick<ReceiverOptions, "confirm" | "delays"> = {},
+  options: Pick<ReceiverOptions, "confirm" | "delays" | "maxSize"> = {},
 ): Promise<{ h: Harness; questions: SaveQuestion[] }> {
   const questions: SaveQuestion[] = [];
   const h = await start(undefined, {
@@ -1142,11 +1220,7 @@ test("a group's offer over the cap is declined before the accept and makes no fi
   const { sending } = send(await pair(over), [item(cap + 1)]);
   assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
   assert.deepEqual(await sending, { type: "declined" });
-  assert.equal(
-    over.events.some((e) => e.type === "sender-key" || e.type === "offer"),
-    false,
-    "no accept",
-  );
+  assert.equal(said(over, "sender-key") || said(over, "offer"), false, "no accept");
   assert.deepEqual(await readdir(dir), []);
 
   // At the cap, and over it without a group, the offer is taken.
@@ -1160,6 +1234,107 @@ test("a group's offer over the cap is declined before the accept and makes no fi
     channels.sender.close();
     await h.receiver.stop();
   }
+});
+
+test("a run saves a file of exactly maxSize", async () => {
+  const h = await start(undefined, { maxSize: 11 });
+  const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+});
+
+test("a run never makes a file one byte over maxSize", async () => {
+  let made = 0;
+  const h = await start(undefined, {
+    maxSize: 10,
+    mark: async () => {
+      made++;
+    },
+  });
+  const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+  // The sender sees the connection end.
+  channels.sender.close();
+  assert.equal(made, 0, "no file, not one that was removed");
+  assert.equal(said(h, "offer"), false);
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a run declines an offer over maxSize and the largest header", async () => {
+  const cap = 1000 + maxTextBundleBytes(0);
+  const header = bundleOf([new File([new Uint8Array(cap - 100)], "big.bin")]).size - (cap - 100);
+  const item = (size: number) => new File([new Uint8Array(size - header)], "big.bin");
+
+  const over = await start(undefined, { maxSize: 1000 });
+  const { sending } = send(await pair(over), [item(cap + 1)]);
+  assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(said(over, "sender-key") || said(over, "offer"), false, "no accept");
+
+  // Up to there, only the manifest tells the file's size.
+  const at = await start(undefined, { maxSize: 1000 });
+  const { channels } = send(await pair(at), [item(cap)]);
+  assert.deepEqual(await at.receiver.done, { type: "failed", reason: "too-big" });
+  channels.sender.close();
+  assert.equal(said(at, "sender-key"), true, "accepted");
+  assert.deepEqual(await readdir(dir), []);
+});
+
+for (const group of [false, true]) {
+  test(`an offer over the limit ends the run as too-big when the connection is lost before DECLINE${group ? ", in a group" : ""}`, async () => {
+    const h = await start(undefined, group ? { group } : { maxSize: 10 });
+    const size = group ? maxGroupBundleBytes(REQUEST_FORM) : 20_000;
+    const { channels } = send(await pair(h), [new File([new Uint8Array(size)], "big.bin")]);
+    const sendFrame = channels.recipient.send;
+    let frames = 0;
+    channels.recipient.send = (data: Uint8Array) => {
+      // FORM, then DECLINE.
+      if (++frames === 2) {
+        channels.sender.close();
+        throw new Error("closed");
+      }
+      sendFrame(data);
+    };
+    assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+    assert.equal(frames, 2);
+  });
+}
+
+test("with confirm, the number is answered before an offer over maxSize is declined", async () => {
+  const { h, questions } = await startAsking(10);
+  const { sending, frames } = await offer(
+    await pair(h),
+    "report.txt",
+    "482 913",
+    new Uint8Array(20_000),
+  );
+  assert.equal(questions.length, 1);
+  assert.equal(frames.recipient, 1, "FORM only, no DECLINE yet");
+  questions[0]?.answer(true);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(said(h, "sender-key"), false);
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("with ask, an offer that is clearly over maxSize is declined without a question", async () => {
+  const { h, questions } = await startHolding({ maxSize: 10 });
+  const big = new File([new Uint8Array(20_000)], "big.bin");
+  const { sending } = send(await pair(h), [big]);
+  // A question would hold the run here until the test times out.
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(questions.length, 0);
+});
+
+test("with ask, a file that only the manifest shows to be over maxSize ends the run after a yes", async () => {
+  const { h, questions } = await startHolding({ maxSize: 10 });
+  const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  await asked(questions, 1);
+  questions[0]?.answer(true);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+  channels.sender.close();
+  assert.deepEqual(await readdir(dir), []);
 });
 
 for (const group of [false, true]) {
@@ -1230,7 +1405,75 @@ test("a form of two fields saves both files, in the form's order, also with the 
   });
 });
 
+test("maxSize holds for an answer's files together, and no file is made over it", async () => {
+  const items = () => [new File(["the contract"], "a.pdf"), new File(["the ID"], "id.pdf")];
+  const over = await start(undefined, { fields: TWO_FILES, maxSize: 17 });
+  const { channels } = send(await pair(over), items());
+  assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
+  channels.sender.close();
+  assert.equal(said(over, "offer"), false);
+  assert.deepEqual(await readdir(dir), []);
+
+  const at = await start(undefined, { fields: TWO_FILES, maxSize: 18 });
+  const { sending } = send(await pair(at), items());
+  const paths = [join(dir, "a.pdf"), join(dir, "id.pdf")];
+  assert.deepEqual(await at.receiver.done, { type: "saved", paths });
+  await sending;
+});
+
+test("one failed mark among several files is said in the offer, and all are saved", async () => {
+  let marks = 0;
+  const h = await start(undefined, {
+    fields: TWO_FILES,
+    mark: async () => {
+      if (++marks === 2) {
+        throw new Error("no marks here");
+      }
+    },
+  });
+  const { sending } = send(await pair(h), [new File(["a"], "a.pdf"), new File(["b"], "b.pdf")]);
+  const paths = [join(dir, "a.pdf"), join(dir, "b.pdf")];
+  assert.deepEqual(await h.receiver.done, { type: "saved", paths });
+  await sending;
+  assert.equal(marks, 2);
+  assert.ok(h.events.some((e) => e.type === "offer" && e.unmarked));
+});
+
+test("a stop while the first of several files is being marked makes no other", async () => {
+  const marking = Promise.withResolvers<void>();
+  let marks = 0;
+  const h = await start(undefined, {
+    fields: TWO_FILES,
+    mark: () => {
+      marks++;
+      return marking.promise;
+    },
+  });
+  const { channels } = send(await pair(h), [new File(["a"], "a.pdf"), new File(["b"], "b.pdf")]);
+  await until(() => marks === 1, "the first mark");
+  const stopped = h.receiver.stop();
+  channels.sender.close();
+  marking.resolve();
+  assert.deepEqual(await stopped, { type: "stopped" });
+  assert.equal(marks, 1);
+  assert.deepEqual(await readdir(dir), []);
+});
+
 const secretItem = textFile("the code is 1234") as File;
+
+test("a saved secret is marked too", async () => {
+  const h = await start(undefined, {
+    fields: SECRET_FORM,
+    mark: async () => {
+      throw new Error("no marks here");
+    },
+  });
+  const { sending } = send(await pair(h), [secretItem]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "secret.txt")] });
+  await sending;
+  assert.ok(h.events.some((e) => e.type === "offer" && e.unmarked));
+});
+
 for (const [what, reason, items] of [
   ["one file", "mismatch", [new File(["a"], "a.txt")]],
   ["one text", "mismatch", [secretItem]],
@@ -1935,6 +2178,52 @@ test("another offer after a drop removes the part and leaves only the new file",
   assert.equal(times(h, "offer"), 2);
   assert.equal(times(h, "sender-key"), 1, "the same sender");
   assert.equal(times(h, "resumed"), 0);
+});
+
+for (const asks of [false, true]) {
+  test(`an offer over maxSize after a drop ends the run as too-big and removes the part${asks ? ", with no second question" : ""}`, async () => {
+    const maxSize = BIG.length;
+    const { h, questions } = asks
+      ? await startHolding({ maxSize })
+      : { h: await start(undefined, { maxSize }), questions: [] };
+    const first = await pair(h);
+    const sending = sendPart(h, first, 2);
+    if (asks) {
+      await asked(questions, 1);
+      questions[0]?.answer(true);
+    }
+    (await sending).channels.sender.close();
+    await rejoins(h, 1);
+    const over = new File([new Uint8Array(maxSize + maxTextBundleBytes(0))], "over.bin");
+    const { sending: second } = sendRest(await pair(h, { target: first.target }), [over]);
+    assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+    assert.deepEqual(await second, { type: "declined" });
+    assert.equal(questions.length, asks ? 1 : 0);
+    assert.equal(times(h, "sender-key"), 1);
+    assert.deepEqual(await readdir(dir), []);
+  });
+}
+
+test("a file that the manifest shows to be over maxSize only after a drop ends as too-big", async () => {
+  const h = await start(undefined, { maxSize: BIG.length - 1 });
+  const first = await pair(h);
+  (await sendPart(h, first, 0)).channels.sender.close();
+  await rejoins(h, 1);
+  const { channels } = sendRest(await pair(h, { target: first.target }));
+  const end = await h.receiver.done;
+  channels.sender.close();
+  assert.deepEqual(end, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a file within maxSize continues after a drop", async () => {
+  const h = await start(undefined, { maxSize: BIG.length });
+  const first = await pair(h);
+  (await sendPart(h, first, 2)).channels.sender.close();
+  await rejoins(h, 1);
+  sendRest(await pair(h, { target: first.target }));
+  await savedBig(h);
+  assert.equal(times(h, "resumed"), 1);
 });
 
 /** An answer to TWO_FILES whose second file is BIG: its first CHUNK ends inside that one. */

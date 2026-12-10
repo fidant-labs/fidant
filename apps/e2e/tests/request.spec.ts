@@ -1063,6 +1063,34 @@ test.describe("submitting to a request with the CLI", () => {
       );
     });
 
+    test("fidant request --max-size declines a larger file and saves nothing", async ({
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // --max-size came after 0.24.0 (decision 0136).
+      needsCliAfter("0.24.0");
+      // Over the limit by more than a bundle's header, so the offer alone shows it. Its hex, 57e41,
+      // has a letter: the leak check looks for hex too, and 350,000 is 55730, which a port can be.
+      const file = makeFile(leaks, canary, 360_001);
+      const from = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [], "--max-size", "300kB");
+      const link = await cli.link;
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, link, file, from);
+
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(20);
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(21);
+      expect(ended.stderr).toContain(
+        "The sender offered more than --max-size, so the CLI declined it.",
+      );
+      expect(ended.stdout, "stdout holds the link only").toBe(`${link}\n`);
+      expect(await readdir(folder)).toEqual([]);
+    });
+
     test.describe("with --file", () => {
       // fidant request takes --file after 0.22.0 (decision 0134).
       needsCliAfter("0.22.0");
