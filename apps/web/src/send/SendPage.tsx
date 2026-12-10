@@ -37,6 +37,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { FileDrop } from "../components/FileDrop.tsx";
+import type { LinkKind } from "../components/LinkKindToggle.tsx";
 import { LostServer } from "../components/LostServer.tsx";
 import { NameField } from "../components/NameField.tsx";
 import { useNotifyMe } from "../components/NotifyMe.tsx";
@@ -60,12 +61,7 @@ import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import { fieldError, glideTo, hint, lastStep, lede, Page, stepLabel } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
-import {
-  ConnectionOptions,
-  type LinkKind,
-  type RecipientFields,
-  RecipientForm,
-} from "./RecipientForm.tsx";
+import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";
 import { AddedFiles, HandedQuestion, SecretField } from "./what-to-send.tsx";

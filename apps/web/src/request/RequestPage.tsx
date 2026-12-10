@@ -36,10 +36,11 @@ import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-cap
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, buttonVariants } from "#components/ui/button";
+import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../components/CheckDialog.tsx";
+import { type LinkKind, LinkKindToggle } from "../components/LinkKindToggle.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
@@ -103,10 +104,6 @@ export type TabBytes = { files: number; held: number };
 /** Why the requester's name can't go, or "" (decision 0145). */
 type FromError = "" | "unsafe" | "tooLong";
 
-/** A one-person link's verification (decision 0120): the link alone, or a safety number too. */
-const VERIFY_KINDS = ["plain", "check"] as const;
-type VerifyKind = (typeof VERIFY_KINDS)[number];
-
 /** A request link on the page: its card's key, its name, who submits, a group's limit, and whether it asks for a safety number. */
 type Link = { key: number; name: string; group: boolean; max: number; check: boolean };
 
@@ -144,7 +141,7 @@ export function RequestPage({
   const [continued, setContinued] = useState(false);
   const [pick, setPick] = useState(false);
   // A one-person link's verification, kept between adds; a group link has none (decision 0120).
-  const [verify, setVerify] = useState<VerifyKind>("plain");
+  const [verify, setVerify] = useState<LinkKind>("plain");
   // A group link's limit as typed, kept between adds (decision 0138).
   const [max, setMax] = useState(String(MAX_SUBMISSIONS));
   const [maxError, setMaxError] = useState(false);
@@ -591,31 +588,14 @@ export function RequestPage({
             )}
             {/* The send page's toggle (decision 0034), for a one-person link only (decision 0120). */}
             {!pick && (
-              <fieldset class="m-0 mt-6 flex flex-col gap-2 border-0 p-0" disabled={full}>
-                <legend class="mb-2 p-0 text-sm font-medium">{t.send.linkKind.label}</legend>
-                {/* Native radios, so arrows move the choice; each lies unseen over its label, which wears the look of a toggle. */}
-                <div class="flex w-fit max-w-full gap-0.5 rounded-xl border border-border p-0.5">
-                  {VERIFY_KINDS.map((kind) => (
-                    <label
-                      key={kind}
-                      class={`${buttonVariants({ variant: verify === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
-                    >
-                      <input
-                        type="radio"
-                        name={`${id}-verify`}
-                        value={kind}
-                        class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                        checked={verify === kind}
-                        onChange={() => setVerify(kind)}
-                        aria-describedby={
-                          kind === "check" && verify === "check" ? `${id}-number-hint` : undefined
-                        }
-                      />
-                      {t.send.linkKind[kind]}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <LinkKindToggle
+                name={`${id}-verify`}
+                value={verify}
+                hintId={`${id}-number-hint`}
+                disabled={full}
+                class="mt-6"
+                onChange={setVerify}
+              />
             )}
             {!pick && verify === "check" && (
               <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${hint}`}>
