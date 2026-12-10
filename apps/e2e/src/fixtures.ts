@@ -606,7 +606,7 @@ export async function appReady(page: Page): Promise<void> {
   await expect(page.locator("[inert]")).toHaveCount(0);
 }
 
-/** Waits until the app has rendered, on any page opened on localhost: only the app adds the localhost bar. Before that a link loads the whole page, which moves no focus, and a menu button does nothing. */
+/** Waits until the app has rendered, on any page opened on localhost: only the app adds the localhost bar. Before that a link loads the whole page, which moves no focus, and a footer menu opens but its options and arrow keys do nothing. */
 export const started = (page: Page) =>
   expect(page.locator('[data-banner="localhost"]')).toBeVisible();
 
