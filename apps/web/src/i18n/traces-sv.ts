@@ -47,7 +47,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck på kortet och, när förfrågan ber om det, varje anslutnings kontrollnummer, och det förfrågan ber om, med sina etiketter och alternativ, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
+            "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck, under Skicka in och på kortet för det du skickar in efter det, och, när förfrågan ber om det, varje anslutnings kontrollnummer, och det förfrågan ber om, med sina etiketter och alternativ, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
             "",
@@ -80,7 +80,7 @@ export const traces: TracesText = {
           ["", "Ditt val av tema och språk, i webbläsarens lokala lagring, tills du rensar den."],
           [
             "",
-            "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara om en fil eller en hemlighet skickades och hur många länkar som har levererat, aldrig ett filnamn, en persons namn, en länk eller en nyckel. Medan en länk väntar på att du tillåter vårt relä, upp till tre till, med en fast text som inte nämner någon länk, person eller fil.",
+            "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara om en fil eller en hemlighet skickades och hur många länkar som har levererat (på en förfrågningslänks sida bara att det inskickade levererades till sidan hos den som bad om det), aldrig ett filnamn, en persons namn, en länk eller en nyckel. Medan en länk väntar på att du tillåter vårt relä, upp till tre till, med en fast text som inte nämner någon länk, person eller fil.",
           ],
           [
             "direct,relay",

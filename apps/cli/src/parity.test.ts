@@ -48,9 +48,9 @@ const sends = (source: string) =>
 const actionCapability = ACTION_CAPABILITY as Readonly<Record<string, Capability | null>>;
 const messageCapability = MESSAGE_CAPABILITY as Readonly<Record<string, Capability | null>>;
 
-// The send page sends through the controller with every capability (checked below), so it needs
-// them all: ALL_CAPABILITIES is what it does.
-const pageSource = read("apps/web/src/send/SendPage.tsx");
+// The send page and the submit page send through the controller with every capability (checked
+// below), so they need them all: ALL_CAPABILITIES is what they do.
+const PAGES = ["apps/web/src/send/SendPage.tsx", "apps/web/src/submit/SubmitPage.tsx"];
 
 // What the controller dispatches and sends for every sender, with the peer it starts, which sends `relay`.
 const controllerSource = read("packages/transfer/src/sender-controller.ts");
@@ -70,21 +70,24 @@ test("the reading finds what the controller does", () => {
   }
 });
 
-test("the send page sends through the controller with ALL_CAPABILITIES", () => {
-  // The page needing every capability holds only while SendPage.tsx makes the controller with
-  // every capability and does nothing beside it.
-  assert.ok(
-    between(pageSource, "createSenderController({", "});").includes(
-      "capabilities: ALL_CAPABILITIES,",
-    ),
-    "apps/web/src/send/SendPage.tsx makes its controller with capabilities: ALL_CAPABILITIES.",
-  );
-  assert.doesNotMatch(
-    pageSource,
-    /\bupdate\(|\.send\(|\.subscribe\(|createSenderPeer|\bsendFile\(|deriveSignalKey/,
-    "apps/web/src/send/SendPage.tsx runs no reducer action, peer or transfer and sends no message itself: the controller does.",
-  );
-});
+for (const page of PAGES) {
+  test(`${page} sends through the controller with ALL_CAPABILITIES`, () => {
+    // The page needing every capability holds only while it makes the controller with every
+    // capability and does nothing beside it.
+    const source = read(page);
+    assert.ok(
+      between(source, "createSenderController({", "});").includes(
+        "capabilities: ALL_CAPABILITIES,",
+      ),
+      `${page} makes its controller with capabilities: ALL_CAPABILITIES.`,
+    );
+    assert.doesNotMatch(
+      source,
+      /\bupdate\(|\.send\(|\.subscribe\(|createSenderPeer|\bsendFile\(|deriveSignalKey/,
+      `${page} runs no reducer action, peer or transfer and sends no message itself: the controller does.`,
+    );
+  });
+}
 
 test("the CLI sends through the controller with CLI_CAPABILITIES", () => {
   // The checks below take the CLI's behaviour from the controller and CLI_CAPABILITIES,

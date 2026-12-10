@@ -3,6 +3,7 @@
 // sequences that the terminal would act on. Everything the CLI writes to the
 // terminal passes such text through here first.
 
+import { isUtf8 } from "node:buffer";
 import { getSystemErrorMessage, getSystemErrorName } from "node:util";
 
 // The one rule for characters the CLI won't write as given: control and format
@@ -19,6 +20,19 @@ export function hasUnprintable(text: string): boolean {
 /** The text with every control, format, line and paragraph separator replaced by "?". */
 export function printable(text: string): string {
   return text.replace(EVERY_UNPRINTABLE, "?");
+}
+
+/**
+ * A received secret as the terminal shows it (0143 point 5): decoded as the page's decodeText does,
+ * with line breaks and tabs kept and every other unprintable character replaced by "?". `exact` is
+ * false when a character was replaced, invalid UTF-8 included.
+ */
+export function showable(secret: Uint8Array): { text: string; exact: boolean } {
+  const decoded = new TextDecoder("utf-8", { ignoreBOM: true })
+    .decode(secret)
+    .replaceAll("\r\n", "\n");
+  const text = decoded.replace(EVERY_UNPRINTABLE, (c) => (c === "\n" || c === "\t" ? c : "?"));
+  return { text, exact: text === decoded && isUtf8(secret) };
 }
 
 /**

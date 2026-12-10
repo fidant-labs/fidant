@@ -25,7 +25,7 @@ import {
   fakes,
   openInfo,
 } from "@fidant/transfer/sender-fakes";
-import { textFile } from "@fidant/transfer/text-secret";
+import { TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import {
   REQUEST_FORM,
   type Receiver,
@@ -33,6 +33,7 @@ import {
   type ReceiverEvent,
   type ReceiverOptions,
   receiveRequest,
+  SECRET_FORM,
 } from "./receiver.ts";
 
 const SERVERS: IceServer[] = [
@@ -71,8 +72,9 @@ async function until(check: () => boolean, what: string): Promise<void> {
 
 async function start(
   onEvent?: (event: ReceiverEvent) => void,
-  options: Pick<ReceiverOptions, "fields" | "confirm" | "ask" | "group" | "delays"> & {
-    folder?: string;
+  options: Pick<ReceiverOptions, "confirm" | "ask" | "group" | "delays" | "fields"> & {
+    /** The test's folder by default; null holds the answer in memory. */
+    folder?: string | null;
   } = {},
 ): Promise<Harness> {
   const f = fakes();
@@ -81,7 +83,7 @@ async function start(
   const receiver = receiveRequest({
     ...f.seams,
     request,
-    folder: options.folder ?? dir,
+    folder: options.folder === null ? undefined : (options.folder ?? dir),
     signalingUrl: "wss://fidant.test/signal",
     onEvent: (event) => {
       events.push(event);
@@ -2031,3 +2033,134 @@ test("a group's file isn't continued: a drop ends the submission and removes the
   assert.equal(said(h, "dropped"), false);
   await joinsNoMore(h, 1);
 });
+
+/** A text item as a sender may write it, under any name. */
+const text = (content: string | Uint8Array<ArrayBuffer>, name = "secret.txt") =>
+  new File([content], name, { type: TEXT_TYPE });
+
+test("a secret is asked for in a text field and saved as it came, 0600 under our own name", async () => {
+  const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x0d, 0x0a, 0x1b, 0xff]);
+  for (const [name, saved] of [
+    ["../.ssh/authorized_keys", "secret.txt"],
+    ["other.txt", "secret (1).txt"],
+  ] as const) {
+    const h = await start(undefined, { fields: SECRET_FORM });
+    const { sending, forms } = send(await pair(h), [text(bytes, name)]);
+    const path = join(dir, saved);
+    assert.deepEqual(await h.receiver.done, { type: "saved", paths: [path] });
+    assert.deepEqual(await sending, { type: "receipt", match: true });
+    assert.deepEqual(forms, [[{ kind: "text", label: "Secret" }]]);
+    assert.deepEqual(new Uint8Array(await readFile(path)), bytes);
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    assert.equal(
+      h.events.some((e) => e.type === "progress"),
+      false,
+      "its progress would tell its length",
+    );
+  }
+  assert.deepEqual((await readdir(dir)).sort(), ["secret (1).txt", "secret.txt"]);
+});
+
+test("without a folder a secret stays in memory until its checksum matched, and no file is made", async (t) => {
+  t.mock.method(process, "cwd", () => dir);
+  for (const content of ["hunter2\n", ""]) {
+    const h = await start(undefined, { fields: SECRET_FORM, folder: null });
+    const { sending } = send(await pair(h), [text(content)]);
+    const end = await h.receiver.done;
+    assert.ok(end.type === "saved" && "secret" in end);
+    assert.equal(new TextDecoder().decode(end.secret), content);
+    assert.deepEqual(await sending, { type: "receipt", match: true });
+  }
+  const h = await start(undefined, { fields: SECRET_FORM, folder: null });
+  const { sending } = send(await pair(h), [text("hunter2")], new Uint8Array(32));
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "checksum" });
+  assert.deepEqual(await sending, { type: "receipt", match: false });
+  assert.equal(
+    h.events.some((e) => e.type === "saved"),
+    false,
+  );
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a saved secret whose checksum doesn't match is removed", async () => {
+  const h = await start(undefined, { fields: SECRET_FORM });
+  send(await pair(h), [text("hunter2")], new Uint8Array(32));
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "checksum" });
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a file sent to a form that asks for a secret fails as a mismatch and makes no file", async () => {
+  for (const folder of [dir, null]) {
+    const h = await start(undefined, { fields: SECRET_FORM, folder });
+    const { channels } = send(await pair(h), [new File(["hello"], "secret.txt")]);
+    assert.deepEqual(await h.receiver.done, { type: "failed", reason: "mismatch" });
+    channels.sender.close();
+    assert.equal(
+      h.events.some((e) => e.type === "offer"),
+      false,
+    );
+    assert.deepEqual(await readdir(dir), []);
+  }
+});
+
+test("a group's offer over the text form's cap is declined", async () => {
+  const cap = 49_156;
+  assert.equal(maxGroupBundleBytes(SECRET_FORM), cap);
+  for (const [size, reason] of [
+    [cap + 1, "too-big"],
+    // Taken, and then refused for its manifest, which holds a file where the text goes.
+    [cap, "mismatch"],
+  ] as const) {
+    const h = await start(undefined, { group: true, fields: SECRET_FORM });
+    const header = bundleOf([new File([new Uint8Array(size - 100)], "a")]).size - (size - 100);
+    const { channels } = send(await pair(h), [new File([new Uint8Array(size - header)], "a")]);
+    assert.deepEqual(await h.receiver.done, { type: "failed", reason });
+    channels.sender.close();
+  }
+});
+
+for (const group of [false, true]) {
+  const problem = group ? "save" : "name";
+  test(`no free secret.txt ends as ${problem}${group ? " in a group, where every later one would fail too" : ""}`, async () => {
+    for (let n = 0; n < 100; n++) {
+      await writeFile(join(dir, n === 0 ? "secret.txt" : `secret (${n}).txt`), "taken");
+    }
+    const h = await start(undefined, { group, fields: SECRET_FORM });
+    const { channels } = send(await pair(h), [text("hunter2")]);
+    assert.deepEqual(await h.receiver.done, { type: "error", problem });
+    channels.sender.close();
+    assert.equal((await readdir(dir)).length, 100);
+  });
+}
+
+for (const got of ["nothing", "every byte"] as const) {
+  test(`a secret continues after a drop with ${got} of it in, from memory and in its file`, async () => {
+    for (const folder of [null, dir]) {
+      const h = await start(undefined, { fields: SECRET_FORM, folder });
+      const first = await pair(h);
+      const { channels } = send(first, [text("hunter2\n")]);
+      const sendFrame = channels.sender.send;
+      const through = got === "nothing" ? 2 : 3;
+      let frames = 0;
+      channels.sender.send = (data: Uint8Array) => {
+        if (++frames <= through) {
+          sendFrame(data);
+        }
+      };
+      await until(() => frames > through, "the frames that get through");
+      await until(() => said(h, got === "nothing" ? "sender-key" : "offer"), "what they bring");
+      // The last write ends.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      channels.sender.close();
+      await rejoins(h, 1);
+      const { count } = sendRest(await pair(h, { target: first.target }), [text("hunter2\n")]);
+      const end = await h.receiver.done;
+      assert.equal(count.frames, got === "nothing" ? 4 : 3, "INIT, META, what is left and END");
+      assert.ok(end.type === "saved");
+      const bytes = "secret" in end ? end.secret : await readFile(end.paths[0] ?? "");
+      assert.equal(new TextDecoder().decode(bytes), "hunter2\n");
+      assert.deepEqual(await readdir(dir), folder === null ? [] : ["secret.txt"]);
+      assert.equal(said(h, "progress"), false, "its progress would tell its length");
+    }
+  });
+}
