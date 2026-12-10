@@ -104,6 +104,32 @@ export type TabBytes = { files: number; held: number };
 /** Why the requester's name can't go, or "" (decision 0145). */
 type FromError = "" | "unsafe" | "tooLong";
 
+/** What step 2's form holds. Every field but the name keeps its value between adds. */
+type LinkFields = {
+  /** Who submits: a group, or one person. */
+  group: boolean;
+  /** A one-person link's verification; a group link has none (decision 0120). */
+  verify: LinkKind;
+  /** A group link's limit as typed (decision 0138). */
+  max: string;
+  maxError: boolean;
+  /**
+   * The next link's name, only ever on this page; left empty, it is the placeholder: the next
+   * Person n or Group n, counted per kind over this tab's links, skipping names in use.
+   */
+  name: string;
+  nameError: "" | "taken";
+};
+
+const START_LINK: LinkFields = {
+  group: false,
+  verify: "plain",
+  max: String(MAX_SUBMISSIONS),
+  maxError: false,
+  name: "",
+  nameError: "",
+};
+
 /** A request link on the page: its card's key, its name, who submits, a group's limit, and whether it asks for a safety number. */
 type Link = { key: number; name: string; group: boolean; max: number; check: boolean };
 
@@ -139,16 +165,8 @@ export function RequestPage({
   // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
   const [continued, setContinued] = useState(false);
-  const [pick, setPick] = useState(false);
-  // A one-person link's verification, kept between adds; a group link has none (decision 0120).
-  const [verify, setVerify] = useState<LinkKind>("plain");
-  // A group link's limit as typed, kept between adds (decision 0138).
-  const [max, setMax] = useState(String(MAX_SUBMISSIONS));
-  const [maxError, setMaxError] = useState(false);
-  // The next link's name, only ever on this page; left empty, it is the placeholder: the next
-  // Person n or Group n, counted per kind over this tab's links, skipping names in use.
-  const [name, setName] = useState("");
-  const [nameError, setNameError] = useState<"" | "taken">("");
+  const [linkFields, setLinkFields] = useState(START_LINK);
+  const changeLink = (patch: Partial<LinkFields>) => setLinkFields((all) => ({ ...all, ...patch }));
   const madeCount = useRef({ person: 0, group: 0 });
   const [links, setLinks] = useState<Link[]>([]);
   const nextKey = useRef(0);
@@ -223,7 +241,7 @@ export function RequestPage({
     if (!preview) {
       const read = parseTemplate(location.hash);
       setTemplate(read);
-      setPick(read !== "invalid" && !!read?.group);
+      changeLink({ group: read !== "invalid" && !!read?.group });
     }
     // A template link opened in a tab already on this page changes only the fragment, so load it
     // afresh; the beforeunload prompt still guards live links.
@@ -244,7 +262,7 @@ export function RequestPage({
     setFrom(preview.requester ?? "");
     setFromError(preview.fromError ?? "");
     setContinued(preview.building?.continued ?? !preview.building);
-    setPick(preview.building?.group ?? group);
+    changeLink({ group: preview.building?.group ?? group });
     setLinks(
       preview.building
         ? []
@@ -264,7 +282,7 @@ export function RequestPage({
   // reason until the form is locked.
   const addWhy = full
     ? "linksFull"
-    : pick && tabFiles > TAB_FULL_BYTES
+    : linkFields.group && tabFiles > TAB_FULL_BYTES
       ? "tabFull"
       : form
         ? ""
@@ -288,35 +306,35 @@ export function RequestPage({
         return;
       }
     }
+    const { group, verify, max, name } = linkFields;
     // A number input's value is "" while what is typed is no number, and "" reads as 0.
     const limit = Number(max);
-    if (pick && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SUBMISSIONS)) {
-      setMaxError(true);
+    if (group && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SUBMISSIONS)) {
+      changeLink({ maxError: true });
       document.getElementById(`${id}-max`)?.focus();
       return;
     }
     const input = document.getElementById(`${id}-name`) as HTMLInputElement | null;
-    const n = nextNumber(pick);
-    const named = name.trim() || a.form.defaultName(pick, n);
+    const n = nextNumber(group);
+    const named = name.trim() || a.form.defaultName(group, n);
     if (names.includes(named)) {
-      setNameError("taken");
+      changeLink({ nameError: "taken" });
       input?.focus();
       return;
     }
-    madeCount.current[pick ? "group" : "person"] = n;
-    setNameError("");
+    madeCount.current[group ? "group" : "person"] = n;
     setForm(form ?? draft.fields);
     setLinks((list) => [
       ...list,
       {
         key: nextKey.current++,
         name: named,
-        group: pick,
+        group,
         max: limit,
-        check: !pick && verify === "check",
+        check: !group && verify === "check",
       },
     ]);
-    setName("");
+    changeLink({ name: "", nameError: "" });
     // Focus stays for the next name, as on the send page, unless this link reaches the cap, which
     // turns the name off: then it moves to step 2's Continue, on since a link exists.
     (open.length + 1 >= MAX_REQUEST_LINKS ? document.getElementById(`${id}-next`) : input)?.focus();
@@ -329,7 +347,7 @@ export function RequestPage({
   // A function, since the prerender has no location. Always /request, also on /sv/be-om:
   // prepaint.js sends a Swedish browser on with the fragment.
   const templateUrl = (fields: Field[]) =>
-    `${location.origin}/request${templateFragment({ fields, group: pick })}`;
+    `${location.origin}/request${templateFragment({ fields, group: linkFields.group })}`;
 
   const allDone = links.length > 0 && open.length === 0;
   useEffect(
@@ -370,12 +388,7 @@ export function RequestPage({
   const askAgain = () => {
     setForm(undefined);
     setContinued(false);
-    setPick(template !== "invalid" && !!template?.group);
-    setVerify("plain");
-    setMax(String(MAX_SUBMISSIONS));
-    setMaxError(false);
-    setName("");
-    setNameError("");
+    setLinkFields({ ...START_LINK, group: template !== "invalid" && !!template?.group });
     setLinks([]);
     setStatuses({});
     setChecks({});
@@ -459,7 +472,7 @@ export function RequestPage({
         )}
         <FormBuilder
           key={count}
-          locked={form && { fields: form, group: pick }}
+          locked={form && { fields: form, group: linkFields.group }}
           onChange={setDraft}
           preview={preview ? preview.building : template === "invalid" ? undefined : template}
         />
@@ -541,16 +554,16 @@ export function RequestPage({
                       type="radio"
                       name={`${id}-who`}
                       class="size-4 accent-primary"
-                      checked={pick === value}
-                      onChange={() => setPick(value)}
+                      checked={linkFields.group === value}
+                      onChange={() => changeLink({ group: value })}
                     />
                     {value ? a.form.whoGroup : a.form.whoOne}
                   </label>
                 ))}
               </div>
             </fieldset>
-            {pick && <p class={`mt-2 mb-0 ${hint}`}>{a.form.groupNote}</p>}
-            {pick && (
+            {linkFields.group && <p class={`mt-2 mb-0 ${hint}`}>{a.form.groupNote}</p>}
+            {linkFields.group && (
               <div class={`mt-6 ${field}`}>
                 <Label id={`${id}-max-label`} htmlFor={`${id}-max`}>
                   {a.form.max}
@@ -565,18 +578,17 @@ export function RequestPage({
                     step={1}
                     className="w-20"
                     disabled={full}
-                    value={max}
-                    onInput={(event) => {
-                      setMax(event.currentTarget.value);
-                      setMaxError(false);
-                    }}
+                    value={linkFields.max}
+                    onInput={(event) =>
+                      changeLink({ max: event.currentTarget.value, maxError: false })
+                    }
                     aria-labelledby={`${id}-max-label ${id}-max-unit`}
-                    aria-invalid={maxError ? "true" : "false"}
-                    aria-describedby={`${maxError ? `${id}-max-error ` : ""}${id}-max-hint`}
+                    aria-invalid={linkFields.maxError ? "true" : "false"}
+                    aria-describedby={`${linkFields.maxError ? `${id}-max-error ` : ""}${id}-max-hint`}
                   />
                   <span id={`${id}-max-unit`}>{a.form.maxUnit}</span>
                 </div>
-                {maxError && (
+                {linkFields.maxError && (
                   <p id={`${id}-max-error`} class={fieldError}>
                     {a.form.maxError(MAX_SUBMISSIONS)}
                   </p>
@@ -587,17 +599,17 @@ export function RequestPage({
               </div>
             )}
             {/* The send page's toggle (decision 0034), for a one-person link only (decision 0120). */}
-            {!pick && (
+            {!linkFields.group && (
               <LinkKindToggle
                 name={`${id}-verify`}
-                value={verify}
+                value={linkFields.verify}
                 hintId={`${id}-number-hint`}
                 disabled={full}
                 class="mt-6"
-                onChange={setVerify}
+                onChange={(verify) => changeLink({ verify })}
               />
             )}
-            {!pick && verify === "check" && (
+            {!linkFields.group && linkFields.verify === "check" && (
               <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${hint}`}>
                 {a.form.numberHint}
               </p>
@@ -613,18 +625,15 @@ export function RequestPage({
                 autoComplete="off"
                 disabled={full}
                 maxLength={100}
-                placeholder={a.form.defaultName(pick, nextNumber(pick))}
-                value={name}
-                onInput={(event) => {
-                  setName(event.currentTarget.value);
-                  setNameError("");
-                }}
-                aria-invalid={nameError ? "true" : "false"}
-                aria-describedby={`${nameError ? `${id}-name-error ` : ""}${id}-name-hint`}
+                placeholder={a.form.defaultName(linkFields.group, nextNumber(linkFields.group))}
+                value={linkFields.name}
+                onInput={(event) => changeLink({ name: event.currentTarget.value, nameError: "" })}
+                aria-invalid={linkFields.nameError ? "true" : "false"}
+                aria-describedby={`${linkFields.nameError ? `${id}-name-error ` : ""}${id}-name-hint`}
               />
-              {nameError && (
+              {linkFields.nameError && (
                 <p id={`${id}-name-error`} class={fieldError}>
-                  {t.send.nameError[nameError]}
+                  {t.send.nameError[linkFields.nameError]}
                 </p>
               )}
               <p id={`${id}-name-hint`} class={`m-0 ${hint}`}>
