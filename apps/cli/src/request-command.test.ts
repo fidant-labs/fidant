@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { type TestContext, test } from "node:test";
-import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { EXIT } from "./exit-codes.ts";
 import type { ReceiverEnd, ReceiverEvent, ReceiverOptions } from "./receiver.ts";
 import { OLD_SERVER, runRequest, TAKEN } from "./request-command.ts";
@@ -413,7 +412,7 @@ test("--max-size reaches the receiver, and a larger file exits 21 with no second
 });
 
 /** runRequest with --group on the real collector, with receivers that the test drives. */
-async function groupHarness(waitMs = 60_000, maxSize?: number) {
+async function groupHarness(waitMs = 60_000) {
   const out: string[] = [];
   let err = "";
   const events = new EventEmitter();
@@ -431,7 +430,6 @@ async function groupHarness(waitMs = 60_000, maxSize?: number) {
     folder: "/tmp/in",
     waitMs,
     group: true,
-    ...(maxSize !== undefined && { maxSize }),
     upgrade: "upgrade it",
     io: {
       out: (line) => out.push(line),
@@ -444,9 +442,9 @@ async function groupHarness(waitMs = 60_000, maxSize?: number) {
     events: events as unknown as Pick<NodeJS.Process, "on" | "off">,
     create: async () =>
       ({ linkId: "abc", keys: {} as CryptoKeyPair, publicKey: "key", url: URL_LINE }) as never,
-    receive({ onEvent, group, maxSize: given }) {
+    receive({ onEvent, group, maxSize }) {
       assert.equal(group, true);
-      assert.equal(given, maxSize);
+      assert.equal(maxSize, undefined, "a group has no --max-size");
       const { promise: done, resolve } = Promise.withResolvers<ReceiverEnd>();
       runs.push({
         emit: onEvent,
@@ -558,23 +556,6 @@ test("--group says when an accepted transfer is cut off after --wait and the ext
     h.err(),
     /Submission 1: Stopped before the whole file arrived.*\nNo file was saved in time\./,
   );
-});
-
-test("--group with --max-size says which cap was the lower one, and the link goes on", async () => {
-  for (const [maxSize, cap] of [
-    [MAX_GROUP_FILES_BYTES - 1, "--max-size"],
-    [MAX_GROUP_FILES_BYTES, "32 MiB"],
-    [1_000_000_000, "32 MiB"],
-  ] as const) {
-    const h = await groupHarness(60_000, maxSize);
-    h.run(0).emit({ type: "paired" });
-    await h.run(0).finish({ type: "failed", reason: "too-big" });
-    const line = `\nThe sender offered more than ${cap}, so the CLI declined it.\n`;
-    assert.ok(h.err().endsWith(line), h.err());
-    assert.equal(h.runs.length, 2, "another receiver is parked, with the same limit");
-    h.events.emit("SIGINT", "SIGINT");
-    await h.code;
-  }
 });
 
 test("--group before an accept prints only the failures that tell something, with no number", async () => {

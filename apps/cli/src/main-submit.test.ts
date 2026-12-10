@@ -156,6 +156,16 @@ test("fidant request refuses --check with --group, whose links have no safety nu
   assert.equal(result.stdout, "");
 });
 
+test("fidant request refuses --max-size with --group, which takes at most 32 MiB for each file", async () => {
+  const result = await run(["request", "--group", "--max-size", "5MB", ...UNREACHABLE]);
+  assert.equal(result.code, EXIT.usage);
+  assert.equal(
+    result.stderr,
+    "fidant: --max-size can't be used with --group, which takes at most 32 MiB for each file.\n",
+  );
+  assert.equal(result.stdout, "");
+});
+
 test("fidant request refuses a --max-size it can't read, before the server is checked", async () => {
   for (const size of ["500", "0B", "-1MB", "5MiB", "1e3MB", "1,5GB", ""]) {
     const result = await run(["request", `--max-size=${size}`, ...UNREACHABLE]);
@@ -196,12 +206,7 @@ test("fidant request needs an existing folder it can write to, and never makes o
       assert.equal(result.stdout, "", folder);
     }
     await assert.rejects(stat(join(dir, "missing")), "the folder is never made");
-    for (const flags of [
-      [],
-      ["--group"],
-      ["--max-size", "500mb"],
-      ["--group", "--max-size", "1.5 GB"],
-    ]) {
+    for (const flags of [[], ["--group"], ["--max-size", "500mb"]]) {
       const ok = await run(["request", ...flags, dir, ...UNREACHABLE]);
       assert.equal(ok.code, EXIT.error);
       assert.match(ok.stderr, /Can't reach/, "a good folder goes on to the floor check");

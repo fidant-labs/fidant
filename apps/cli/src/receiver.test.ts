@@ -984,15 +984,12 @@ test("a group's offer over the cap is declined before the accept and makes no fi
   const header = bundleOf([new File([new Uint8Array(cap - 100)], "big.bin")]).size - (cap - 100);
   const item = (size: number) => new File([new Uint8Array(size - header)], "big.bin");
 
-  // A higher maxSize doesn't raise the cap (0132 point 6).
-  for (const options of [{}, { maxSize: 1e9 }]) {
-    const over = await start(undefined, { group: true, ...options });
-    const { sending } = send(await pair(over), [item(cap + 1)]);
-    assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
-    assert.deepEqual(await sending, { type: "declined" });
-    assert.equal(said(over, "sender-key") || said(over, "offer"), false, "no accept");
-    assert.deepEqual(await readdir(dir), []);
-  }
+  const over = await start(undefined, { group: true });
+  const { sending } = send(await pair(over), [item(cap + 1)]);
+  assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(said(over, "sender-key") || said(over, "offer"), false, "no accept");
+  assert.deepEqual(await readdir(dir), []);
 
   // At the cap, and over it without a group, the offer is taken.
   for (const [group, size] of [
@@ -1007,54 +1004,49 @@ test("a group's offer over the cap is declined before the accept and makes no fi
   }
 });
 
-for (const group of [false, true]) {
-  const run = group ? "a group's run" : "a run";
+test("a run saves a file of exactly maxSize", async () => {
+  const h = await start(undefined, { maxSize: 11 });
+  const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+});
 
-  test(`${run} saves a file of exactly maxSize`, async () => {
-    const h = await start(undefined, { group, maxSize: 11 });
-    const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
-    assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
-    assert.deepEqual(await sending, { type: "receipt", match: true });
+test("a run never makes a file one byte over maxSize", async () => {
+  let made = 0;
+  const h = await start(undefined, {
+    maxSize: 10,
+    mark: async () => {
+      made++;
+    },
   });
+  const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+  // The sender sees the connection end.
+  channels.sender.close();
+  assert.equal(made, 0, "no file, not one that was removed");
+  assert.equal(said(h, "offer"), false);
+  assert.deepEqual(await readdir(dir), []);
+});
 
-  test(`${run} never makes a file one byte over maxSize`, async () => {
-    let made = 0;
-    const h = await start(undefined, {
-      group,
-      maxSize: 10,
-      mark: async () => {
-        made++;
-      },
-    });
-    const { channels } = send(await pair(h), [new File(["hello there"], "report.txt")]);
-    assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
-    // The sender sees the connection end.
-    channels.sender.close();
-    assert.equal(made, 0, "no file, not one that was removed");
-    assert.equal(said(h, "offer"), false);
-    assert.deepEqual(await readdir(dir), []);
-  });
+test("a run declines an offer over maxSize and the largest header", async () => {
+  const cap = 1000 + maxTextBundleBytes(0);
+  const header = bundleOf([new File([new Uint8Array(cap - 100)], "big.bin")]).size - (cap - 100);
+  const item = (size: number) => new File([new Uint8Array(size - header)], "big.bin");
 
-  test(`${run} declines an offer over maxSize and the largest header`, async () => {
-    const cap = 1000 + maxTextBundleBytes(0);
-    const header = bundleOf([new File([new Uint8Array(cap - 100)], "big.bin")]).size - (cap - 100);
-    const item = (size: number) => new File([new Uint8Array(size - header)], "big.bin");
+  const over = await start(undefined, { maxSize: 1000 });
+  const { sending } = send(await pair(over), [item(cap + 1)]);
+  assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(said(over, "sender-key") || said(over, "offer"), false, "no accept");
 
-    const over = await start(undefined, { group, maxSize: 1000 });
-    const { sending } = send(await pair(over), [item(cap + 1)]);
-    assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
-    assert.deepEqual(await sending, { type: "declined" });
-    assert.equal(said(over, "sender-key") || said(over, "offer"), false, "no accept");
-
-    // Up to there, only the manifest tells the file's size.
-    const at = await start(undefined, { group, maxSize: 1000 });
-    const { channels } = send(await pair(at), [item(cap)]);
-    assert.deepEqual(await at.receiver.done, { type: "failed", reason: "too-big" });
-    channels.sender.close();
-    assert.equal(said(at, "sender-key"), true, "accepted");
-    assert.deepEqual(await readdir(dir), []);
-  });
-}
+  // Up to there, only the manifest tells the file's size.
+  const at = await start(undefined, { maxSize: 1000 });
+  const { channels } = send(await pair(at), [item(cap)]);
+  assert.deepEqual(await at.receiver.done, { type: "failed", reason: "too-big" });
+  channels.sender.close();
+  assert.equal(said(at, "sender-key"), true, "accepted");
+  assert.deepEqual(await readdir(dir), []);
+});
 
 test("with confirm, the number is answered before an offer over maxSize is declined", async () => {
   const { h, questions } = await startAsking(10);

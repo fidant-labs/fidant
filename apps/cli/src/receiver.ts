@@ -195,7 +195,7 @@ export type ReceiverOptions = {
   signalingUrl: string;
   /** Take one submission of a group link (0128): one pairing, one file up to the group's cap. */
   group?: boolean;
-  /** The most bytes the file may have (0132). With `group`, the lower of it and the group's cap holds. */
+  /** The most bytes the file may have (0132). Never set with `group`, as `confirm` never is: main.ts refuses it. */
   maxSize?: number;
   onEvent(event: ReceiverEvent): void;
   /**
@@ -248,10 +248,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   const { request, folder, onEvent, confirm, group = false, maxSize = Infinity } = options;
   const { linkId } = request;
   /** The largest bundle to accept: the file's own size comes only with the manifest. */
-  const maxOffer = Math.min(
-    maxSize + maxTextBundleBytes(0),
-    group ? maxGroupBundleBytes(REQUEST_FORM) : Infinity,
-  );
+  const maxOffer = group ? maxGroupBundleBytes(REQUEST_FORM) : maxSize + maxTextBundleBytes(0);
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createRecipientPeer;
   const rtc = options.rtc ?? NodeRTC;

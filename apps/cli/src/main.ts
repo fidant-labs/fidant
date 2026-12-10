@@ -198,8 +198,8 @@ Options:
   --group              Collect files from many senders on the one link, up to
                        32 MiB each, until --wait runs out or you stop it
   --max-size <size>    Refuse a larger file: a number and B, kB, MB, GB or
-                       TB, like 500MB (1 kB is 1000 B). With --group it
-                       holds for each submission, and 32 MiB stays the most
+                       TB, like 500MB (1 kB is 1000 B). Can't be used
+                       with --group
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The sender's page must use the same server
@@ -284,6 +284,10 @@ async function requestCommand(): Promise<never> {
   if (values.check && values.group) {
     // 0120 point 2.
     usageError("--check can't be used with --group: a group link has no safety number.");
+  }
+  if (values["max-size"] !== undefined && values.group) {
+    // 0132 point 6.
+    usageError("--max-size can't be used with --group, which takes at most 32 MiB for each file.");
   }
   if (positionals.length > 1) {
     usageError(`name one folder.\n\n${shortUsage("request")}`);

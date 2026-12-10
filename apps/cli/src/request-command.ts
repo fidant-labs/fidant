@@ -10,7 +10,6 @@
 // one path per saved file, and stderr numbers the submissions at their accept. --wait then times
 // the collecting, and a failed submission is reported but never decides the exit code.
 
-import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { createRequest } from "@fidant/transfer/request";
 import { askMatch, type CheckPromptOptions } from "./check-prompt.ts";
@@ -51,7 +50,7 @@ export async function runRequest(options: {
   keys?: CheckPromptOptions["stdin"];
   /** Collect files from many senders (0128). */
   group?: boolean;
-  /** --max-size: the most bytes the file, or with `group` each submission, may have (0132). */
+  /** --max-size: the most bytes the file may have (0132). Never set with `group`, as main.ts refuses it. */
   maxSize?: number;
   /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
   upgrade?: string;
@@ -72,15 +71,14 @@ export async function runRequest(options: {
   // Holds only the request's public key, no secret (0071).
   out(request.url);
 
-  const { maxSize = Infinity } = options;
   const common = {
     request,
     folder: options.folder,
     signalingUrl: options.signalingUrl,
-    ...(options.maxSize !== undefined && { maxSize }),
+    ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   };
-  /** What a `too-big` file was over: the lower of the two caps (0132 point 6). */
-  const cap = options.group && maxSize >= MAX_GROUP_FILES_BYTES ? "32 MiB" : "--max-size";
+  /** What a `too-big` file was over: a group's cap, or --max-size, which a group never has (0132 point 6). */
+  const cap = options.group ? "32 MiB" : "--max-size";
 
   let waited = false;
   let signalled: keyof typeof SIGNAL_EXIT | undefined;
