@@ -61,12 +61,8 @@ import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
-import {
-  ReceivePage,
-  type ReceiveRequest,
-  SaveLink,
-  type Submission,
-} from "../receive/ReceivePage.tsx";
+import { SaveLink } from "../receive/ReceivedItem.tsx";
+import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";

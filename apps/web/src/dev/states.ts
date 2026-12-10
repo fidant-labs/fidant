@@ -16,7 +16,8 @@ import {
 } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
-import type { ReceivePreview, Submission, View } from "../receive/ReceivePage.tsx";
+import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
+import type { View } from "../receive/view.ts";
 import { MAX_REQUEST_LINKS, type RequestPreview } from "../request/RequestPage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
 import type { SubmitPreview } from "../submit/SubmitPage.tsx";

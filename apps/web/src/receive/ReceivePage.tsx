@@ -1,5 +1,6 @@
 // The recipient page: open a link, see what is offered, accept it, and save
-// the file, or show the text, once its checksum is verified.
+// the file, or show the text, once its checksum is verified. The page runs the
+// attempt; ConnectSteps.tsx, FileSteps.tsx and EndSteps.tsx draw its steps.
 //
 // One attempt (see @fidant/transfer/peer and @fidant/transfer/receive-file):
 // - A browser without WebRTC ends the attempt as "browser" before anything
@@ -187,7 +188,7 @@
 // this demo). The file name and size, or the text, are shown, never logged or
 // sent anywhere.
 
-import { type CodeResult, isLinkId, type JoinedMessage } from "@fidant/protocol";
+import { isLinkId, type JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
 import {
   type BundleEntry,
@@ -233,26 +234,14 @@ import {
   type SignalingClient,
 } from "@fidant/transfer/signaling-client";
 import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
-import { cn } from "cn";
-import { type ComponentChildren, Fragment, type VNode } from "preact";
+import { Fragment, type VNode } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { Button, buttonVariants } from "#components/ui/button";
-import { Input } from "#components/ui/input";
-import { Label } from "#components/ui/label";
 import { LinkSteps } from "../components/LinkSteps.tsx";
 import { type NotifyMeState, useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
-import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
-import {
-  displayName,
-  etaTracker,
-  formatBytes,
-  formatProgress,
-  formatTimeLeft,
-  toHex,
-} from "../lib/format.ts";
+import { displayName, etaTracker, toHex } from "../lib/format.ts";
 import { notify } from "../lib/notify.ts";
 import {
   answersChoices,
@@ -269,7 +258,6 @@ import {
 } from "../lib/receive-problem.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import {
-  BLOB_WARN_BYTES,
   BlobSink,
   canPickFolder,
   canPickSaveFile,
@@ -285,153 +273,11 @@ import {
   recordAt,
   type TraceEvent,
 } from "../lib/trace-log.ts";
-import {
-  CheckNumber,
-  Direct,
-  type DirectState,
-  field,
-  formRows,
-  Icon,
-  lede,
-  Page,
-  PathLine,
-  Problem,
-  SwapLabel,
-  useCopyNote,
-} from "../ui.tsx";
-
-const caption = "text-[0.9rem] text-muted-foreground";
-/** The emerald the bottom bar turns once the file has arrived, at 4.5:1 or more on the page in both themes. */
-const doneColor = "text-emerald-700 dark:text-emerald-400";
-/** The sender's name above the heading, styled as the send page's step label. */
-const fromLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere";
-/** The box the file sits in, as on the send page. */
-const fileBox = "my-6 rounded-2xl border-2 border-border bg-card p-4";
-/**
- * The part of the file's box that changes from step to step: the buttons, the progress, the check.
- * Tall enough for each of them, so the box keeps its height and nothing below it moves.
- */
-const stage = "flex min-h-24 flex-col justify-center sm:min-h-20";
-
-/**
- * The offered file, the same box on every step from the offer to done, as the send page keeps its
- * file box: its name and type on top, and under them whatever belongs to it right now.
- */
-function FileBox({
-  offer,
-  head,
-  bare = false,
-  children,
-}: {
-  offer: Offer;
-  /** In a request's card, which is the box already. */
-  bare?: boolean;
-  /** In place of the file's name and type: a bundle's labels, or nothing once its items show. */
-  head?: ComponentChildren;
-  children: ComponentChildren;
-}) {
-  const { t, lang } = useI18n();
-  return (
-    <div class={`${bare ? "mt-3" : fileBox} flex flex-col gap-4`}>
-      {head !== undefined
-        ? head
-        : !offer.text && (
-            <div class="flex min-w-0 items-center gap-3">
-              <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-              <div class="min-w-0">
-                <h2 class="m-0 text-base font-semibold wrap-anywhere">
-                  {offer.bundle ? t.receive.sent.what : offer.name}
-                </h2>
-                <p class="m-0 flex flex-wrap gap-x-1.5 text-muted-foreground">
-                  <span>{formatBytes(offer.size, lang)}</span>
-                  {!offer.bundle && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span class="wrap-anywhere">{offer.type || t.common.typeMissing}</span>
-                    </>
-                  )}
-                </p>
-              </div>
-            </div>
-          )}
-      <div class={`${stage} ${offer.text || head === false ? "" : "border-t border-border pt-4"}`}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/**
- * How the file travels: the drawing, the sentence that says the same, and the connection line.
- * Set apart from the step's action so it reads as reassurance, not as more to do.
- */
-function Trust({ children }: { children: ComponentChildren }) {
-  return <div class="mt-8 rounded-2xl bg-muted/50 p-4">{children}</div>;
-}
-
-/** How the file is encrypted, on the trust card above the connection line, and once it has arrived its checked SHA-256. */
-function Encryption({ emailed, sha256 }: { emailed: boolean; sha256?: string | undefined }) {
-  const { t } = useI18n();
-  return (
-    <div class="mt-3 text-[0.9rem]">
-      <p class="m-0 font-medium">{t.receive.encryptionLabel}</p>
-      <p class="mt-1 mb-0 text-muted-foreground">
-        {emailed ? t.receive.encryptionEmailed : t.receive.encryption}
-      </p>
-      {sha256 && (
-        <>
-          <p class="mt-3 mb-0 font-medium">{t.receive.sha256Checked}</p>
-          <code class="mt-1 block text-[0.8rem] break-all text-muted-foreground">{sha256}</code>
-        </>
-      )}
-    </div>
-  );
-}
-
-/** The native progress bar, kept for its role and value, drawn as a rounded emerald track. */
-const progressBar =
-  "h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-emerald-600 [&::-webkit-progress-value]:transition-[width] motion-reduce:[&::-webkit-progress-value]:transition-none";
-
-/** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
-type ProblemKey = keyof Messages["receive"]["problems"];
-
-type ProblemText = { title: string; body: string; detail?: string };
-
-/** `bundle`: a file or a secret sent as a bundle, offered before its list of items arrives (decision 0111). */
-type Offer = FileOffer & { text: boolean; bundle?: true };
-
-export type View =
-  | { s: "connecting"; asking?: true; waiting?: true }
-  | { s: "verify"; to: string; asked: boolean; sending: boolean; result: CodeResult | undefined }
-  | { s: "check"; number: string | undefined; said?: boolean }
-  | { s: "refused"; problem: ProblemKey; text?: boolean; bundle?: true }
-  | { s: "offer"; offer: Offer }
-  | { s: "receiving"; offer: Offer; bytes: number; left?: number | undefined }
-  /**
-   * After Receive, a sent bundle's file waits for the save dialog, or its files for the folder
-   * picker (`folder`): its activation lapsed, or the recipient closed it. `file`: the one file's
-   * name, when it came with a secret and the offer is still the bundle's.
-   */
-  | { s: "save"; offer: Offer; folder?: true; file?: string }
-  | {
-      s: "done";
-      offer: Offer;
-      blob: Blob | undefined;
-      sha256: string;
-      /** A bundle's items, each under its field's label (decision 0109), or a sent bundle's, unlabelled. */
-      items?: DoneItem[];
-      /** A sent bundle's files without a blob went into the folder the recipient picked. */
-      folder?: true;
-    }
-  /** `bundle`: a sent bundle declined before its list of items said whether it was a file or a secret. */
-  | { s: "declined"; bundle?: true }
-  | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
-
-/**
- * A received bundle's item; a sent bundle's file saved by the browser has no blob. `saved`: its
- * Download was pressed.
- */
-type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob; saved?: true };
+import { Page, Problem } from "../ui.tsx";
+import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
+import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
+import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
+import type { DoneItem, HeadingTag, Offer, View } from "./view.ts";
 
 type Attempt = {
   abort: AbortController;
@@ -627,11 +473,10 @@ export function ReceivePage({
    */
   holdFile?: boolean;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
-  const Heading = request ? "h2" : "h1";
-  // On a request, the page sits in the request's card (FID-775), so its headings are the card's lines.
-  const headingClass = request ? "mt-3 mb-0 text-[1.05rem] font-semibold wrap-anywhere" : "";
+  // It sits in the request's card (FID-775), so headingClass makes it one of the card's lines.
+  const Heading: HeadingTag = request ? "h2" : "h1";
   const group = request?.onSubmission !== undefined;
   // Every request answer is a bundle (decision 0114). A form of several fields, or a group's, is
   // held in memory and checked by readBundle before RECEIPT (decision 0109); a one-to-one request
@@ -639,18 +484,6 @@ export function ReceivePage({
   // bundle does (decision 0114 point 4).
   const memory = request !== undefined && (request.fields.length > 1 || group);
   const oneToOne = request?.onSubmission ? undefined : request;
-  const problemFor = (view: {
-    problem: ProblemKey;
-    text?: boolean;
-    bundle?: true;
-  }): ProblemText => {
-    const problems: Record<ProblemKey, ProblemText> = view.text
-      ? { ...t.receive.problems, ...t.secret.problems }
-      : view.bundle
-        ? { ...t.receive.problems, ...t.receive.sent.problems }
-        : t.receive.problems;
-    return problems[view.problem];
-  };
   const link = useMemo(
     () =>
       preview
@@ -2052,473 +1885,63 @@ export function ReceivePage({
 
   const emailed = link?.mark !== undefined;
 
-  const waitAgain = (
-    <Button
-      type="button"
-      size="lg"
-      onClick={() => {
-        // A new sender never continues another sender's file.
-        oneToOne?.unpin();
-        discardKept();
-        startAgain();
-      }}
-    >
-      {t.receive.waitAgain}
-    </Button>
-  );
+  const onWaitAgain = () => {
+    // A new sender never continues another sender's file.
+    oneToOne?.unpin();
+    discardKept();
+    startAgain();
+  };
 
+  // What the four steps around the file share.
+  const file = { heading: Heading, fields: request?.fields, memory, emailed, path };
   let body: VNode;
   switch (view.s) {
     case "connecting":
-      body = request ? (
-        // In the request's card: what it waits for, field by field.
-        <>
-          <Heading class={headingClass}>
-            {view.waiting ? t.receive.waiting.title : t.receive.connecting}
-          </Heading>
-          <p class="mt-1 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
-            {view.asking && t.receive.askingRelay}
-          </p>
-          <ul class="m-0 mt-3 flex list-none flex-col gap-2 p-0">
-            {request.fields.map((f, i) => (
-              <li key={i} class="flex items-center gap-2 wrap-anywhere">
-                <Icon
-                  name={f.kind === "file" ? "file" : f.kind === "choice" ? "check" : "tag"}
-                  class="size-4 text-muted-foreground"
-                />
-                {f.label}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <>
-          {/* The offer's line with the sender's name, hidden, keeping its place. */}
-          <p class={`${fromLabel} invisible`}>
-            {t.receive.from(t.common.sender)} · {t.receive.notVerified}
-          </p>
-          <div class="mb-2">
-            <Heading class={`${headingClass} m-0`}>
-              {view.waiting ? t.receive.waiting.title : t.receive.connecting}
-            </Heading>
-            {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
-            <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
-              {view.asking ? t.receive.askingRelay : view.waiting && t.receive.waiting.body}
-            </p>
-          </div>
-          {/* Where the offer will be, the same shape, so it arrives without the page jumping. Nothing to read. */}
-          <div class={`${fileBox} flex flex-col gap-4`} aria-hidden="true">
-            <span class="flex items-center gap-3">
-              <span class="size-8 flex-none animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
-              {/* Two lines of text high, like the file's name and type. */}
-              <span class="flex flex-1 flex-col">
-                <span class="flex h-6 items-center">
-                  <span class="h-4 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-                </span>
-                <span class="flex h-6 items-center">
-                  <span class="h-4 w-1/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-                </span>
-              </span>
-            </span>
-            <span class={`${stage} border-t border-border pt-4`}>
-              <span class="h-10 w-40 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
-            </span>
-          </div>
-        </>
-      );
+      body = <ConnectingStep view={view} heading={Heading} fields={request?.fields} />;
       break;
-    case "verify": {
-      const { verify } = t.receive;
-      const isError = !view.sending && view.result !== undefined && view.result !== "sent";
-      body = (
-        <>
-          <Heading class={headingClass}>{verify.title}</Heading>
-          <p class={lede}>{verify.body(view.to)}</p>
-          <Button
-            type="button"
-            size="lg"
-            variant={view.asked ? "outline" : "default"}
-            onClick={onSendCode}
-          >
-            {verify.send}
-          </Button>
-          {view.asked && (
-            <form class={`mt-6 ${formRows}`} onSubmit={onCode} noValidate>
-              <div class={field}>
-                <Label htmlFor="code">{verify.codeLabel}</Label>
-                <Input
-                  id="code"
-                  name="code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  required
-                  className="w-36"
-                  aria-invalid={view.result === "wrong" ? "true" : "false"}
-                  aria-describedby="code-note"
-                />
-              </div>
-              <Button type="submit" size="lg">
-                {verify.submit}
-              </Button>
-            </form>
-          )}
-          <p
-            id="code-note"
-            class={isError ? "mt-3 text-destructive" : `mt-3 ${caption}`}
-            aria-live="polite"
-          >
-            {view.sending ? verify.sending : view.result && verify.results[view.result]}
-          </p>
-        </>
-      );
+    case "verify":
+      body = <VerifyStep view={view} heading={Heading} onSendCode={onSendCode} onCode={onCode} />;
       break;
-    }
-    case "check": {
-      const { check } = t.receive;
-      body = (
-        <>
-          <Heading class={headingClass}>{check.heading}</Heading>
-          <div class={`${fileBox} flex min-h-24 flex-col justify-center gap-4`}>
-            <CheckNumber number={view.number} />
-            {view.number && view.said === undefined && (
-              <>
-                <p class="m-0">{check.read}</p>
-                <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                  <Button type="button" size="lg" onClick={() => onCheck(true)}>
-                    {check.matches}
-                  </Button>
-                  <Button type="button" size="lg" variant="outline" onClick={() => onCheck(false)}>
-                    {check.differs}
-                  </Button>
-                </div>
-              </>
-            )}
-            <p class={`m-0 empty:sr-only ${caption}`} role="status">
-              {view.said && check.waiting}
-            </p>
-          </div>
-          <p class={caption}>{check.why}</p>
-          <p class={caption}>{check.expires}</p>
-        </>
-      );
+    case "check":
+      body = <CheckStep view={view} heading={Heading} onCheck={onCheck} />;
       break;
-    }
     case "refused":
-      body = (
-        <>
-          <Problem {...problemFor(view)} heading={Heading} />
-          {view.problem === "senderLeft" && waitAgain}
-        </>
-      );
+      body = <RefusedStep view={view} heading={Heading} onWaitAgain={onWaitAgain} />;
       break;
     case "offer":
+      body = (
+        <OfferStep
+          {...file}
+          view={view}
+          holdFile={holdFile}
+          picking={picking}
+          onReceive={onReceive}
+          onDecline={onDecline}
+        />
+      );
+      break;
     case "save":
+      body = <SaveStep {...file} view={view} picking={picking} onSave={onSave} onStop={onStop} />;
+      break;
     case "receiving":
-    case "done": {
-      const { offer } = view;
-      const textBlob = view.s === "done" && offer.text ? view.blob : undefined;
-      const state: DirectState =
-        view.s === "offer" || view.s === "save"
-          ? "ready"
-          : view.s === "receiving"
-            ? "active"
-            : "done";
-      const words = offer.text ? t.secret : t.receive;
-      // The heading stays the same from the offer to done: the file's box and the bottom bar show
-      // the status. Focus still moves to it on each step, so a screen reader hears the status too.
-      const status =
-        view.s === "receiving" ? words.receivingTitle : view.s === "done" ? words.doneTitle : "";
-      // "Works once, while the sender stays connected" holds until the file is in; then it keeps its place, hidden.
-      const untilDone = view.s === "done" ? "invisible" : "";
-      // Every request's offer shows the total size and lists its form (decision 0114 point 4); a
-      // one-field form's label is the heading already, so only a longer form lists them. Once done,
-      // a streamed answer names its file as a send does (undefined), and a bundle in memory or a
-      // sent bundle of several items lists its items (false).
-      let requestHead: ComponentChildren;
-      if (request && view.s !== "done") {
-        requestHead = (
-          <>
-            {request.fields.length > 1 && (
-              <ul class="m-0 flex list-none flex-col gap-2 p-0">
-                {request.fields.map((f, i) => (
-                  <li key={i} class="wrap-anywhere">
-                    <span class="text-muted-foreground">{t.request.form.kinds[f.kind]}:</span>{" "}
-                    {f.label}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p class="m-0 text-muted-foreground">{formatBytes(offer.size, lang)}</p>
-          </>
-        );
-      } else if ((request && memory) || (view.s === "done" && view.items)) {
-        requestHead = false;
-      }
-      body = (
-        <>
-          {/* The sender's typed name stays at the top on every step, as the send page's step label
-              does, and says on every step that nobody checked it: anyone with the link's page can
-              type any name. Kept, hidden, without a name, so the page is the same shape for every
-              sender. */}
-          <p class={`${fromLabel} ${offer.from ? "" : "invisible"}`}>
-            <span>{t.receive.from(offer.from || t.common.sender)}</span>
-            <span aria-hidden="true"> · </span>
-            <span>{t.receive.notVerified}</span>
-          </p>
-          {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
-          <Heading class={headingClass}>
-            {(request && singleField(request.fields)?.label) ??
-              (memory ? t.receive.bundle.title : t.receive.sent.title)}
-            {status && <span class="sr-only">: {status}</span>}
-          </Heading>
-          {textBlob ? (
-            holdFile ? (
-              <p class="m-0 text-muted-foreground">{t.receive.held}</p>
-            ) : (
-              <>
-                <ShownText
-                  blob={textBlob}
-                  // RECEIPT already went out, so the link is spent: no Try again.
-                  onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
-                />
-                <p class={caption}>{t.secret.notSaved}</p>
-              </>
-            )
-          ) : (
-            <>
-              <FileBox offer={offer} bare={request !== undefined} head={requestHead}>
-                {view.s === "offer" && (
-                  <div class="flex flex-col gap-3">
-                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                      <Button
-                        type="button"
-                        size="lg"
-                        className="w-full sm:w-auto"
-                        onClick={onReceive}
-                        disabled={holdFile}
-                      >
-                        <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="lg"
-                        className="w-full sm:w-auto"
-                        onClick={onDecline}
-                        disabled={picking}
-                      >
-                        {t.receive.decline}
-                      </Button>
-                    </div>
-                    {offer.size > BLOB_WARN_BYTES && (memory || !canPickSaveFile()) && (
-                      <p class="m-0 text-muted-foreground">
-                        {memory ? t.receive.bundle.memoryWarning : t.receive.memoryWarning}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {view.s === "save" && (
-                  <div class="flex flex-col gap-3">
-                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                      <Button
-                        type="button"
-                        size="lg"
-                        className="h-auto min-h-9 w-full py-1.5 whitespace-normal wrap-anywhere sm:w-auto"
-                        onClick={onSave}
-                        disabled={picking}
-                      >
-                        <Icon name="download" class="size-4" />{" "}
-                        {view.folder
-                          ? t.receive.sent.chooseFolder
-                          : t.receive.sent.save(view.file ?? offer.name)}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="lg"
-                        className="w-full sm:w-auto"
-                        onClick={onStop}
-                        disabled={picking}
-                      >
-                        {t.receive.sent.stop}
-                      </Button>
-                    </div>
-                    <p class="m-0 text-muted-foreground">
-                      {view.folder ? t.receive.sent.folderBody : t.receive.sent.saveBody}
-                    </p>
-                  </div>
-                )}
-                {view.s === "receiving" && offer.text && (
-                  <p class="m-0 text-muted-foreground">{t.secret.receivingTitle}</p>
-                )}
-                {view.s === "receiving" && !offer.text && (
-                  <div class="flex flex-col gap-1.5">
-                    <progress
-                      class={progressBar}
-                      aria-label={t.receive.progressLabel}
-                      max={Math.max(offer.size, 1)}
-                      value={offer.size === 0 ? 0 : view.bytes}
-                    />
-                    <div class="flex flex-wrap justify-between gap-x-4 text-[0.85rem] text-muted-foreground tabular-nums">
-                      <span>{formatProgress(view.bytes, offer.size, lang)}</span>
-                      {view.left !== undefined && <span>{formatTimeLeft(view.left, lang)}</span>}
-                    </div>
-                  </div>
-                )}
-                {view.s === "done" && view.items && (
-                  <div class="flex flex-col gap-4">
-                    <p class="m-0 flex items-start gap-2 font-medium">
-                      <Icon name="check" class={`mt-0.5 size-5 flex-none ${doneColor}`} />
-                      {offer.bundle ? t.receive.sent.verified : t.receive.bundle.verified}
-                    </p>
-                    {view.items.map((item, i) => (
-                      <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">
-                        {item.label && (
-                          <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
-                        )}
-                        {item.kind !== "file" && item.blob && holdFile ? (
-                          <p class="m-0 text-muted-foreground">{t.receive.held}</p>
-                        ) : item.kind !== "file" && item.blob ? (
-                          <ShownText
-                            blob={item.blob}
-                            {...(item.label && { label: item.label })}
-                            onUnreadable={() => setView({ s: "refused", problem: "save" })}
-                          />
-                        ) : (
-                          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                            <p class="m-0 flex min-w-0 flex-wrap gap-x-1.5">
-                              <span class="wrap-anywhere">{item.name}</span>
-                              <span aria-hidden="true">·</span>
-                              <span class="text-muted-foreground">
-                                {formatBytes(item.size, lang)}
-                              </span>
-                            </p>
-                            {item.blob && holdFile ? (
-                              <Button type="button" variant="outline" disabled>
-                                {t.receive.download}
-                              </Button>
-                            ) : item.blob ? (
-                              <SaveLink
-                                blob={item.blob}
-                                name={item.name}
-                                label={t.receive.download}
-                                auto={false}
-                                onSave={() =>
-                                  setView((v) =>
-                                    v.s === "done" && v.items
-                                      ? {
-                                          ...v,
-                                          items: v.items.map((it, j) =>
-                                            j === i ? { ...it, saved: true } : it,
-                                          ),
-                                        }
-                                      : v,
-                                  )
-                                }
-                              />
-                            ) : (
-                              <p class="m-0 text-muted-foreground">
-                                {view.folder
-                                  ? t.receive.sent.savedInFolder
-                                  : t.receive.savedWhereChosen}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </section>
-                    ))}
-                  </div>
-                )}
-                {view.s === "done" && !view.items && (
-                  <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p class="m-0 flex items-start gap-2 font-medium">
-                        <Icon name="check" class={`mt-0.5 size-5 flex-none ${doneColor}`} />
-                        {t.receive.verified}
-                      </p>
-                      <p class="mt-1 mb-0 pl-7 text-muted-foreground">
-                        {view.blob ? t.receive.autoDownload : t.receive.savedWhereChosen}
-                      </p>
-                    </div>
-                    {view.blob &&
-                      (holdFile ? (
-                        <Button type="button" variant="outline" disabled>
-                          {t.receive.saveFile}
-                        </Button>
-                      ) : (
-                        <SaveLink blob={view.blob} name={offer.name} label={t.receive.saveFile} />
-                      ))}
-                  </div>
-                )}
-              </FileBox>
-              {!request && <p class={`-mt-2 ${caption} ${untilDone}`}>{t.receive.onceNotice}</p>}
-            </>
-          )}
-          {request ? (
-            path && <PathLine path={path} />
-          ) : (
-            <Trust>
-              <Direct
-                from={offer.from || t.common.sender}
-                to={t.common.you}
-                state={state}
-                via={path === "relay" ? t.connection.relay.place : undefined}
-              />
-              <p class={caption}>
-                {view.s === "offer" || view.s === "save"
-                  ? t.receive.offerCaption(offer.from)
-                  : view.s === "receiving"
-                    ? t.receive.receivingCaption
-                    : t.receive.doneCaption}
-              </p>
-              <Encryption
-                emailed={emailed}
-                sha256={view.s === "done" && !offer.text ? view.sha256 : undefined}
-              />
-              {path && <PathLine path={path} />}
-            </Trust>
-          )}
-        </>
-      );
+      body = <ReceivingStep {...file} view={view} />;
       break;
-    }
+    case "done":
+      body = <DoneStep {...file} view={view} holdFile={holdFile} setView={setView} />;
+      break;
     case "declined":
+      body = <DeclinedStep view={view} heading={Heading} onShowAgain={startAgain} />;
+      break;
+    case "failed":
       body = (
-        <>
-          <Heading class={headingClass}>
-            {view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle}
-          </Heading>
-          <p class={lede}>{t.receive.declinedBody}</p>
-          <Button type="button" size="lg" variant="outline" onClick={startAgain}>
-            {view.bundle ? t.receive.sent.showAgain : t.receive.showAgain}
-          </Button>
-        </>
+        <FailedStep
+          view={view}
+          heading={Heading}
+          onTryAgain={startAgain}
+          onWaitAgain={onWaitAgain}
+        />
       );
       break;
-    case "failed": {
-      const problem = problemFor(view);
-      body = (
-        <>
-          <Problem {...problem} heading={Heading} />
-          {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
-          {view.problem === "taken"
-            ? waitAgain
-            : view.problem !== "browser" && (
-                <Button type="button" size="lg" onClick={startAgain}>
-                  {t.receive.tryAgain}
-                </Button>
-              )}
-          {problem.detail && (
-            <p class={`mt-8 ${caption}`}>
-              {t.receive.whatHappened}: {problem.detail}
-            </p>
-          )}
-        </>
-      );
-      break;
-    }
   }
   // On a request's card, the send card's step bar (FID-775): where this request is on its way to done.
   const linkStatus: RecipientStatus =
@@ -2639,7 +2062,7 @@ function ReceiveBar({
 }
 
 /** Moves focus to the step's heading, an h1 or on a request an h2, under `root` so a screen reader announces it. */
-function focusHeading(root: HTMLElement | null, level: "h1" | "h2", userStep = false): void {
+function focusHeading(root: HTMLElement | null, level: HeadingTag, userStep = false): void {
   const heading = root?.querySelector<HTMLElement>(level);
   if (!heading) {
     return;
@@ -2691,108 +2114,4 @@ function storeToken(linkId: string, token: string | undefined): void {
   } catch {
     // Not kept: this attempt still joins, and a reload asks for a new code.
   }
-}
-
-/** A received text, as plain text outside any form field so session restore has none of it to save, with a button that copies it. */
-function ShownText({
-  blob,
-  label,
-  onUnreadable,
-}: {
-  blob: Blob;
-  /** The box's name, the secret's by default. */
-  label?: string;
-  onUnreadable(): void;
-}) {
-  const { t } = useI18n();
-  const [text, setText] = useState<string | undefined>(undefined);
-  const { note, copy } = useCopyNote();
-
-  useEffect(() => {
-    void decodeText(blob).then(setText, onUnreadable);
-  }, [blob]);
-
-  return (
-    <div class="my-4 flex flex-col gap-3">
-      <section
-        class="max-h-[66dvh] overflow-y-auto rounded-lg border border-input px-2.5 py-2 text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
-        aria-label={label ?? t.secret.textLabel}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, so keyboard users must reach it.
-        tabIndex={0}
-        translate={false}
-        // Select-all would take the whole page, which is not a form field: keep it to the text.
-        // The phone menu's Select All still takes the page: only user-select: all would stop
-        // it, and that removes partial selection, while the Copy button already copies it all.
-        onKeyDown={(e) => {
-          // Shift or Alt with A is another shortcut, such as tab search; toLowerCase keeps Caps Lock working.
-          const ctrlOrCmdOnly = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
-          // A Cyrillic or Greek layout gives another key for the A key, which browsers still take
-          // as select-all. A Latin letter there is its own shortcut, such as Ctrl+Q on AZERTY.
-          const isA = e.key.toLowerCase() === "a" || (e.code === "KeyA" && !/^[a-z]$/i.test(e.key));
-          if (ctrlOrCmdOnly && isA) {
-            e.preventDefault();
-            getSelection()?.selectAllChildren(e.currentTarget);
-          }
-        }}
-      >
-        <pre class="whitespace-pre-wrap wrap-anywhere">{text}</pre>
-      </section>
-      <div class="flex flex-wrap items-center gap-3">
-        <Button
-          type="button"
-          onClick={() => text !== undefined && copy(text)}
-          disabled={text === undefined}
-        >
-          <SwapLabel
-            idle={t.secret.copy}
-            active={t.secret.copyNote.copied}
-            on={note === "copied"}
-          />
-        </Button>
-        <span
-          class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-          role="status"
-        >
-          {note && t.secret.copyNote[note]}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/** Starts the download once by itself unless `auto` is false, and stays as a button in case the browser blocked that. */
-export function SaveLink({
-  blob,
-  name,
-  label,
-  auto = true,
-  onSave,
-}: {
-  blob: Blob;
-  name: string;
-  label: string;
-  auto?: boolean;
-  /** The button was pressed. */
-  onSave?: () => void;
-}) {
-  const url = useMemo(() => URL.createObjectURL(blob), [blob]);
-  const anchor = useRef<HTMLAnchorElement>(null);
-  useEffect(() => {
-    if (auto) {
-      anchor.current?.click();
-    }
-  }, [url]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  return (
-    // cn drops the base `border-transparent`, which would otherwise hide the outline's border.
-    <a
-      ref={anchor}
-      class={cn(buttonVariants({ variant: "outline" }))}
-      href={url}
-      download={name}
-      onClick={onSave}
-    >
-      {label}
-    </a>
-  );
 }
