@@ -269,7 +269,7 @@ test("each watch's pattern matches its sample events and misses its others", () 
   }
 });
 
-test("the new stack watches know each account's own stacks: those addStacks makes there, and in the member accounts CDK's two bootstrap stacks", () => {
+test("the new stack watches know each account's own stacks by Region: those addStacks makes there", () => {
   const made = (account: string, more: Record<string, string> = {}) => {
     const app = new App();
     addStacks(app, {
@@ -278,15 +278,17 @@ test("the new stack watches know each account's own stacks: those addStacks make
       FIDANT_POC_ACCOUNT: members[1],
       ...more,
     });
-    return app.node.children.filter(Stack.isStack).map((stack) => stack.stackName);
+    const byRegion: Record<string, string[]> = {};
+    for (const stack of app.node.children.filter(Stack.isStack)) {
+      byRegion[stack.region] = [...(byRegion[stack.region] ?? []), stack.stackName];
+    }
+    return byRegion;
   };
-  const bootstrap = ["CDKToolkit", "CDKToolkitFidantCi"];
-  const sorted = (names: string[]) => [...names].sort();
-  assert.deepEqual(sorted(ownStacks.dns), sorted([...made(members[0] ?? ""), ...bootstrap]));
-  assert.deepEqual(sorted(ownStacks.poc), sorted([...made(members[1] ?? ""), ...bootstrap]));
+  assert.deepEqual(ownStacks.dns, made(members[0] ?? ""));
+  assert.deepEqual(ownStacks.poc, made(members[1] ?? ""));
   assert.deepEqual(
-    sorted(ownStacks.mgmt),
-    sorted(made(mgmtAccount, { FIDANT_MGMT_ACCOUNT: mgmtAccount, FIDANT_ORG_ID: orgId })),
+    ownStacks.mgmt,
+    made(mgmtAccount, { FIDANT_MGMT_ACCOUNT: mgmtAccount, FIDANT_ORG_ID: orgId }),
   );
 });
 

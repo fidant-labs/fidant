@@ -43,21 +43,21 @@ export const usedServices = [
   "wafv2",
 ];
 
-const bootstrapStacks = ["CDKToolkit", "CDKToolkitFidantCi"];
+export const bootstrapStacks = ["CDKToolkit", "CDKToolkitFidantCi"];
 
-export const ownStacks = {
-  dns: ["FidantDns", "FidantCi", "FidantDnssec", ...bootstrapStacks],
-  poc: [
-    "FidantCi",
-    "FidantApp",
-    "FidantPagesCerts",
-    "FidantSignalCerts",
-    "FidantPages",
-    "FidantPagesBucket",
-    "FidantSignal",
-    ...bootstrapStacks,
-  ],
-  mgmt: ["FidantOrg", "FidantWatch"],
+export const ownStacks: Record<"dns" | "poc" | "mgmt", Record<string, string[]>> = {
+  dns: { "eu-north-1": ["FidantDns", "FidantCi"], "us-east-1": ["FidantDnssec"] },
+  poc: {
+    "eu-north-1": [
+      "FidantCi",
+      "FidantApp",
+      "FidantSignalCerts",
+      "FidantPagesBucket",
+      "FidantSignal",
+    ],
+    "us-east-1": ["FidantPagesCerts", "FidantPages"],
+  },
+  mgmt: { "eu-north-1": ["FidantOrg", "FidantWatch"] },
 };
 
 const anyOf = (values: string[], field = "eventName") =>
@@ -65,6 +65,17 @@ const anyOf = (values: string[], field = "eventName") =>
 
 const noneOf = (stacks: string[]) =>
   stacks.map((stack) => `($.requestParameters.stackName != "${stack}")`).join(" && ");
+
+const notOwn = (stacks: Record<string, string[]>, anyRegion: string[] = []) =>
+  [
+    ...Object.entries(stacks).map(
+      ([region, names]) => `(($.awsRegion != "${region}") || (${noneOf(names)}))`,
+    ),
+    ...(anyRegion.length > 0 ? [noneOf(anyRegion)] : []),
+  ].join(" && ");
+
+const newStackIn = (account: string, stacks: Record<string, string[]>) =>
+  `{ ($.eventSource = "cloudformation.amazonaws.com") && ($.eventName = "CreateChangeSet") && ($.recipientAccountId = "${account}") && ${notOwn(stacks, bootstrapStacks)} }`;
 
 const issuer = "$.userIdentity.sessionContext.sessionIssuer.userName";
 
@@ -82,12 +93,17 @@ export function watches(members: string[]): Watch[] {
         "CreateStackInstances",
         "ImportStacksToStackSet",
         "DeleteStack",
-      ])} || (($.eventName = "CreateChangeSet") && (($.requestParameters.stackName NOT EXISTS) || (($.recipientAccountId = "${dns}") && ${noneOf(ownStacks.dns)}) || ((($.recipientAccountId NOT EXISTS) || (($.recipientAccountId != "${dns}") && ($.recipientAccountId != "${poc}"))) && ${noneOf(ownStacks.mgmt)})))) }`,
+      ])} || (($.eventName = "CreateChangeSet") && (($.requestParameters.stackName NOT EXISTS) || ((($.recipientAccountId NOT EXISTS) || (($.recipientAccountId != "${dns}") && ($.recipientAccountId != "${poc}"))) && ${notOwn(ownStacks.mgmt)})))) }`,
+    },
+    {
+      name: "Fidant AWS new stack in fidant-dns",
+      metric: "NewStackInDns",
+      pattern: newStackIn(dns, ownStacks.dns),
     },
     {
       name: "Fidant AWS new stack in fidant-poc",
       metric: "NewStackInPoc",
-      pattern: `{ ($.eventSource = "cloudformation.amazonaws.com") && ($.eventName = "CreateChangeSet") && ($.recipientAccountId = "${poc}") && ${noneOf(ownStacks.poc)} }`,
+      pattern: newStackIn(poc, ownStacks.poc),
     },
     {
       name: "Fidant AWS code or box created",
