@@ -2,10 +2,11 @@
 // it builds one form, makes request links for it, and shows each link's card (RequestLink), which
 // waits on it for a sender.
 //
-// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Step 2 picks
-//   who submits and a name that never leaves the page (Person n or Group n when left empty, the
-//   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
-//   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
+// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Step 2
+//   (LinkForm) picks who submits and a name that never leaves the page (Person n or Group n when
+//   left empty, the next one free), and Add link adds a card in step 3, which makes that link's own
+//   request (keys, link and pin: RequestLink). The first Add link locks the form. Names are unique on
+//   the page.
 //   Step 1 also takes the requester's own name (decision 0145), which locks with the form and goes
 //   to every link's sender in FORM, never in a link.
 //   A group link picks how many submissions it stops after (decision 0138), which keeps its value
@@ -26,9 +27,9 @@
 //   the template's fields and pick again.
 // - Opened from a template link, /request#t=… (decision 0119), step 1 starts with the template's
 //   fields and step 2 on its pick, One person or A group (decision 0123), read once at load. The
-//   fragment stays in the address, so a reload reads it again. Copy template link in step 1 copies
-//   the form's fields and step 2's current pick as such a link to the clipboard, and shows it on
-//   the page when the clipboard refuses.
+//   fragment stays in the address, so a reload reads it again. Copy template link in step 1
+//   (FormActions) copies the form's fields and step 2's current pick as such a link to the
+//   clipboard, and shows it on the page when the clipboard refuses.
 
 import { type Field, formFits, parseTemplate } from "@fidant/transfer/form";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
