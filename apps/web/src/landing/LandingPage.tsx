@@ -1,4 +1,4 @@
-// The front page: what Fidant does, in plain words, and the way in to sending.
+// The front page: what Fidant does, in plain words through the post first, and the way in to sending.
 // Every claim here must stay true of what the code does today (see PrivacyPage).
 
 import { cn } from "cn";
@@ -100,6 +100,17 @@ export function LandingPage() {
           {l.requestLink}
         </Link>
       </p>
+
+      <section class="mt-24" aria-labelledby="post-heading">
+        <h2 id="post-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
+          {l.postHeading}
+        </h2>
+        {l.post.map((paragraph) => (
+          <p key={paragraph} class="max-w-2xl text-[1.05rem]">
+            {paragraph}
+          </p>
+        ))}
+      </section>
 
       <section class="mt-24" aria-labelledby="link-heading">
         <h2 id="link-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
