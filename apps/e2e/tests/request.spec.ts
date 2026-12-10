@@ -914,7 +914,7 @@ test.describe("submitting to a request with the CLI", () => {
       const downloading = page.waitForEvent("download");
       await listed.getByRole("link", { name: "Download" }).click();
       const saved = await downloading;
-      expect(saved.suggestedFilename()).toBe(file.name);
+      expect(saved.suggestedFilename().normalize()).toBe(file.name);
       expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
     }
   });
