@@ -17,7 +17,7 @@ Status: **shipped** (on fidant.se), **partial** (shipped in part, or on one send
 | Relay (TURN) as a fallback, asked for per link | partial | `relay` | Relay off by default, Relay limits | `apps/server/src/turn.ts`, `apps/server/src/relays.ts`, `apps/infra/relay/install.sh` | `relay`, `cli-relay`, `networks` |
 | Email a link | off | `email` | Verified transfers | `apps/server/src/mail.ts` | `sent-by-email` |
 | Verified transfers: BankID, signed receipt, audit log | planned | `verified` | Verified transfers | none yet | none yet |
-| The CLI: send from a terminal, a script or CI, and receive into a folder on a request link, one file or a group's files | shipped | `cli` | CLI | `apps/cli/src/`, `apps/cli/src/parity.ts` for gaps | `cli-send`, `cli-menu`, `request` |
+| The CLI: send from a terminal, a script or CI, submit files, texts and picks to a request link, and receive into a folder on a request link, one file or a group's files | shipped | `cli` | CLI | `apps/cli/src/`, `apps/cli/src/parity.ts` for gaps | `cli-send`, `cli-menu`, `request` |
 | The CLI hands a file to the send page (`fidant browser`) | shipped | `handoff` | CLI | `apps/cli/src/handoff.ts`, `packages/protocol/src/handoff.ts`, `apps/web/src/send/`, `apps/web/src/lib/local-file.ts` | `cli-handoff`, `send-speed` (opt-in) |
 | CLI install, release and version floor | shipped | `cli-release` | CLI | `apps/cli/src/floor.ts`, `packages/transfer/src/cli-floor.ts`, `.github/workflows/cli-release.yml` | `cli-floor`, `version` |
 | Slack and Mattermost commands | partial | `chat` | Secrets from Slack | `apps/server/src/slack.ts`, `apps/web/src/slack/`, `packages/protocol/src/slack.ts` | `slack`, `slack-install`, `slack-post`, `chat` |

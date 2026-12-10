@@ -10,15 +10,19 @@
 // fill the request's form when it can't (sender.ts, 0107, 0129). A label is class M (0001): stderr
 // that isn't a terminal is most likely a CI job's log (0063), so there it prints nothing about the
 // labels. With `typed`, a person then types each of the form's texts at a hidden prompt under its
-// label (secret-input.ts), and status lines go above the open one.
+// label (secret-input.ts), and with `pickOn` the numbers of the options to pick, at a prompt under
+// the field's numbered options that echoes them (pick.ts, 0130). Status lines go above the open
+// one. Progress and sizes are hidden once a pick or a typed text is in the answer.
 
 import type { RequestTarget } from "@fidant/transfer/request";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem } from "./link-output.ts";
+import { ERASE_LINE } from "./name-line.ts";
+import { type ChoiceField, pickList, pickPrompt, typedAnswer } from "./pick.ts";
 import { errorReason, printable } from "./printable.ts";
-import { fieldPrompt, promptSecret, type SecretPromptIo } from "./secret-input.ts";
+import { eraseDrawn, fieldPrompt, promptSecret, type SecretPromptIo } from "./secret-input.ts";
 import { type AddRecipient, type SendOutcome, send } from "./send.ts";
 import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
@@ -26,7 +30,12 @@ import type { SenderInput, SenderSeams } from "./sender.ts";
 /** Where the CLI writes: the link to `out`, everything else to `err`. */
 export type SendIO = {
   out(line: string): void;
-  err: { write(text: string): void; isTTY?: boolean };
+  err: {
+    write(text: string): void;
+    isTTY?: boolean;
+    /** A terminal's width, read while a question is open. */
+    readonly columns?: number | undefined;
+  };
 };
 
 const processIO: SendIO = {
@@ -34,9 +43,9 @@ const processIO: SendIO = {
   err: process.stderr,
 };
 
-/** What the CLI prints when the connection can't carry the secret text in one chunk. */
+/** What the CLI prints when the connection can't carry the secret text, or a lone pick, in one chunk. */
 export const UNSENDABLE =
-  "The secret wasn't sent, because its length would have shown on this connection.";
+  "Nothing was sent, because the text's length would have shown on this connection.";
 
 /** The end line when a request's form asks for something this run doesn't send; the reason is logged before it. */
 export const UNFILLABLE = "Nothing was sent.";
@@ -55,7 +64,8 @@ export const TAKEN =
 
 /**
  * Sends the files at `paths`, then the secret `text` (checked by secretProblem), on one link, or
- * one per name (checked by namesProblem), and returns the exit code.
+ * one per name (checked by namesProblem), or with `target` also the `picks` (sender.ts checks them
+ * against the form), and returns the exit code.
  */
 export async function runSend(
   options: SenderInput & {
@@ -86,6 +96,12 @@ export async function runSend(
      * and only when stderr is a terminal too: it shows the prompts.
      */
     typed?: SecretPromptIo["stdin"];
+    /**
+     * The terminal to answer the choice fields of a request's form on, with `target` only and no
+     * `picks`. main.ts passes it only when the CLI may ask (0130 point 4). A run that has it may
+     * still send files only, if that is what the form asks for.
+     */
+    pickOn?: SecretPromptIo["stdin"];
     /** For tests: where SIGHUP, SIGINT and SIGTERM arrive, and crashes while keys or a text are read; `process` by default. */
     events?: Pick<NodeJS.Process, "on" | "once" | "off">;
     /** For tests: how a crash while keys or a text are read exits; `process.exit` by default. */
@@ -93,33 +109,50 @@ export async function runSend(
   },
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
-  const { typed } = options;
+  const { typed, pickOn } = options;
   const secret = options.text !== undefined || typed !== undefined;
   const paths = options.paths ?? [];
-  // A send of several items is a transfer, as the menu says it, and so are typed texts, whose
-  // number only the form tells.
-  const what =
-    typed || paths.length + (secret ? 1 : 0) > 1 ? "transfer" : secret ? "secret" : "file";
-  const input: SenderInput = { paths, ...(options.text !== undefined && { text: options.text }) };
+  const picks = options.picks ?? [];
+  // Whether the answer holds a pick. One that could be asked for doesn't count until it is.
+  let picked = picks.length > 0;
+  // A send of several items is a transfer, as the menu says it, and so are picks, and typed texts,
+  // whose number only the form tells. So is a run that was given nothing.
+  const what = () =>
+    typed || picked || paths.length + (secret ? 1 : 0) !== 1
+      ? "transfer"
+      : secret
+        ? "secret"
+        : "file";
+  const input: SenderInput = {
+    paths,
+    ...(options.text !== undefined && { text: options.text }),
+    picks,
+  };
   const names = options.names ?? [];
   const named = names.length > 0;
   // Set while + is read: status lines then go above the Name: line.
   let reader: KeyReader | undefined;
-  // The text prompt while one is open, else "": status lines then go above it.
+  // The prompt while one is open, with the digits typed at a question's, else "": status lines then
+  // go above it.
   let prompt = "";
+  // Whether the prompt is a question's, which is ASCII, so the rows it takes can be counted.
+  let question = false;
+  const erasePrompt = () => prompt && eraseDrawn(prompt, question ? err.columns : undefined);
   const log = (line: string) =>
-    reader ? reader.log(line) : err.write(`${prompt && "\r\x1b[K"}${printable(line)}\n${prompt}`);
+    reader ? reader.log(line) : err.write(`${erasePrompt()}${printable(line)}\n${prompt}`);
   const reads = named && options.keys !== undefined;
   const upgrade = () => options.upgrade ?? upgradeHow(installKind());
   // The last 10 % step each link's progress line showed.
   const shown = new Map<string, number>();
+  // Whether the one rewritten progress line was drawn, which the end line must not follow on.
+  let progressDrawn = false;
   let linked = 0;
   // A signal ends the run through send()'s abort, so the sender closes its socket with 1000
   // (capped at CLOSE_WAIT_MS) rather than leaving the server a 1006 (0033), and the CLI
   // exits 128 plus the signal's number, as the menu does, with no end line.
   const events = options.events ?? process;
   const abort = new AbortController();
-  // The exit code once a signal, or a cancelled text prompt, ended the run.
+  // The exit code once a signal, or a cancelled prompt, ended the run.
   let stopped: number | undefined;
   const stop = (code: number) => {
     stopped ??= code;
@@ -129,18 +162,38 @@ export async function runSend(
   const onSignal = (signal: NodeJS.Signals) =>
     stop(SIGNAL_EXIT[signal as keyof typeof SIGNAL_EXIT]);
   const exit = options.exit ?? ((code: number) => process.exit(code));
-  // Settles once the last text prompt has given the terminal back.
+  // Settles once the last prompt has given the terminal back.
   let released: Promise<unknown> | undefined;
-  const askText = async (label: string, signal: AbortSignal): Promise<string> => {
-    const wanted = fieldPrompt(label);
+  /** Asks at the prompt `wanted` on `stdin`: for a hidden text, or with `pick` for echoed numbers. */
+  const ask = async (
+    stdin: SecretPromptIo["stdin"] | undefined,
+    wanted: string,
+    signal: AbortSignal,
+    pick?: { list: string; check: SecretPromptIo["check"] },
+  ): Promise<string> => {
+    question = pick !== undefined;
+    let list = pick?.list ?? "";
     const asked = promptSecret({
-      ...(typed && { stdin: typed }),
+      ...(stdin && { stdin }),
+      ...(pick && {
+        check: pick.check,
+        echo(digits) {
+          prompt = wanted + digits;
+        },
+      }),
       stderr: {
+        get columns() {
+          return err.columns;
+        },
         write(text) {
           if (text.endsWith(wanted)) {
             // Drawn only now, after what was typed ahead is dropped: a status line before it has
-            // no prompt to draw again.
+            // no prompt to draw again. The list goes with the first one, so nothing parts them.
             prompt = wanted;
+            if (list) {
+              err.write(list);
+              list = "";
+            }
           } else if (text === "\r\n") {
             // Answered or cancelled: a line before the prompt settles doesn't draw it again.
             prompt = "";
@@ -170,7 +223,20 @@ export async function runSend(
       log("The terminal can't be read, so nothing was sent.");
       stop(EXIT.error);
     }
-    throw new Error("no text was typed");
+    throw new Error("nothing was typed");
+  };
+  const askText = (label: string, signal: AbortSignal) => ask(typed, fieldPrompt(label), signal);
+  const askPick = async (field: ChoiceField, signal: AbortSignal): Promise<string> => {
+    picked = true;
+    const numbers = await ask(pickOn, pickPrompt(field), signal, {
+      list: pickList(field),
+      check(numbers) {
+        const answer = typedAnswer(field, numbers);
+        return "problem" in answer ? answer.problem : undefined;
+      },
+    });
+    // The prompt took them, so they are an answer.
+    return (typedAnswer(field, numbers) as { text: string }).text;
   };
   // Every name this run has had, ended recipients' included: a typed one may not repeat any.
   const had = [...names];
@@ -247,7 +313,9 @@ export async function runSend(
       // compare (0120 point 4). Not secret: it comes from this connection's certificates.
       ...(target && {
         onCheckNumber: (number: string) =>
-          err.write(`${err.isTTY ? "\r\x1b[K" : ""}Safety number: ${number}\n${prompt}`),
+          err.write(
+            `${err.isTTY ? erasePrompt() || ERASE_LINE : ""}Safety number: ${number}\n${prompt}`,
+          ),
       }),
       ...(err.isTTY && {
         // Over the rewritten progress line, if one is shown; the next progress draws it again.
@@ -255,6 +323,7 @@ export async function runSend(
           err.write(`\r\x1b[KThe request asks for: ${printable(label)}\n`),
       }),
       ...(typed && { askText }),
+      ...(pickOn && picks.length === 0 && { askPick }),
       onLink(name, url) {
         // The link carries the recipient's key: it goes to stdout only, once, and only with
         // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
@@ -290,6 +359,7 @@ export async function runSend(
         if (err.isTTY && !named) {
           // \x1b[K clears what a longer line before it left at the end.
           err.write(`\r${line}\x1b[K`);
+          progressDrawn = true;
           return;
         }
         // Several links' progress can't share one rewritten line, so named links always get
@@ -303,7 +373,7 @@ export async function runSend(
       onEnd(name, outcome) {
         // A signal's abort ends every recipient as failed; that is no recipient's end to report.
         if (named && stopped === undefined) {
-          log(`${name}: ${namedMessageFor(outcome, what, upgrade())}`);
+          log(`${name}: ${namedMessageFor(outcome, what(), upgrade())}`);
         }
         ended += 1;
         // The run ends once every recipient has, even with a Name: line open (0070, 0080).
@@ -328,7 +398,7 @@ export async function runSend(
     }
   }
   if (stopped !== undefined) {
-    if (err.isTTY && !secret && !named) {
+    if (progressDrawn) {
       err.write("\n");
     }
     return stopped;
@@ -336,12 +406,12 @@ export async function runSend(
   if (named) {
     return combinedExitCode(results.map((result) => result.outcome));
   }
-  if (err.isTTY && !secret) {
+  if (progressDrawn) {
     err.write("\n");
   }
   // One unnamed link gives exactly one result.
   const outcome = results[0]?.outcome ?? "failed";
-  log(messageFor(outcome, what, upgrade()));
+  log(messageFor(outcome, what(), upgrade()));
   return exitCodeFor(outcome);
 }
 
