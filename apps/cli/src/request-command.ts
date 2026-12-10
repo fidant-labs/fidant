@@ -344,6 +344,8 @@ export function deliver(
       say(`Saved ${path}`);
       out(labels ? `${labels[i]}\t${path}` : path);
     }
+  }
+  if (!("secret" in end)) {
     return;
   }
   const { text, exact } = showable(end.secret);
@@ -493,6 +495,13 @@ const errorMessages = ({
       secret: `The secret couldn't be saved as ${TEXT_NAME}`,
     }[thing]
   }: the folder doesn't take that name, or has 100 files with it.`,
+  // The rest end only a run on a send link (0146).
+  unknown:
+    "This link isn't active: it works only while the sender stays connected. Ask them for a new link.",
+  used: "This link has already been used. Ask the sender for a new link.",
+  busy: "This link is busy: it is open somewhere else, or was opened too often in a short time.",
+  connect: "Couldn't connect to the sender.",
+  left: "The sender is no longer connected. Ask them for a new link.",
 });
 
 /** The same for one submission of a group, whose link goes on, or stops for good with `save`. */

@@ -5,10 +5,11 @@ import { mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, type TestContext, test } from "node:test";
-import type { ClientMessage, IceServer } from "@fidant/protocol";
+import type { ClientMessage, IceServer, RefusedReason } from "@fidant/protocol";
 import { bundleOf, maxGroupBundleBytes, maxTextBundleBytes } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { MAX_CHUNK_BYTES } from "@fidant/transfer/frames";
+import { createLink, type Link } from "@fidant/transfer/link";
 import { GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import {
   createRequest,
@@ -27,11 +28,13 @@ import {
 } from "@fidant/transfer/sender-fakes";
 import { TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import {
+  type LinkOptions,
   REQUEST_FORM,
   type Receiver,
   type ReceiverEnd,
   type ReceiverEvent,
   type ReceiverOptions,
+  receiveLink,
   receiveRequest,
   SECRET_FORM,
 } from "./receiver.ts";
@@ -41,14 +44,22 @@ const SERVERS: IceServer[] = [
   { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
 ];
 
-type Harness = Fakes & {
-  receiver: Receiver;
-  request: Request;
-  events: ReceiverEvent[];
+type Run = Fakes & { receiver: Receiver; events: ReceiverEvent[] };
+type Harness = Run & { request: Request };
+
+/** Every wait shortened. save-file.test.ts covers the real mark; here it would start a program for every file. */
+const DELAYS = {
+  busy: 1,
+  starting: 1,
+  hostGoneGrace: 1,
+  linger: 1,
+  closeWait: 1,
+  repark: () => 1,
 };
+const mark = async () => {};
 
 let dir = "";
-let harness: Harness | undefined;
+let harness: Run | undefined;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "fidant-receiver-"));
@@ -95,30 +106,22 @@ async function start(
     ...(options.fields && { fields: options.fields }),
     ...(options.confirm && { confirm: options.confirm }),
     ...(options.ask && { ask: options.ask }),
-    // save-file.test.ts covers the real mark; here it would start a program for every file.
-    mark: options.mark ?? (async () => {}),
-    delays: {
-      busy: 1,
-      starting: 1,
-      hostGoneGrace: 1,
-      linger: 1,
-      closeWait: 1,
-      repark: () => 1,
-      ...options.delays,
-    },
+    mark: options.mark ?? mark,
+    delays: { ...DELAYS, ...options.delays },
     ...(options.group && { group: true }),
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   });
-  harness = { ...f, receiver, request, events };
+  const h = { ...f, receiver, request, events };
+  harness = h;
   f.open();
-  return harness;
+  return h;
 }
 
-function joins(h: Harness): Extract<ClientMessage, { t: "join" }>[] {
+function joins(h: Run): Extract<ClientMessage, { t: "join" }>[] {
   return h.sent.filter((m): m is Extract<ClientMessage, { t: "join" }> => m.t === "join");
 }
 
-function lastAttempt(h: Harness): string {
+function lastAttempt(h: Run): string {
   const last = joins(h).at(-1);
   assert.ok(last, "a join went out");
   return last.attempt;
@@ -152,16 +155,14 @@ async function pair(
   return { peer: h.peers.at(-1), secret: target.link.secret, attempt, target };
 }
 
+/** What a sender needs of a pairing. On a send link it waits for no form. */
+type Pairing = { peer: FakePeer | undefined; secret: string; attempt: string; onLink?: true };
+
 /**
  * Opens the peer's channel and answers the request's form with `items` as a bundle, or with one
- * plain `File` as an older sender does, with the real sendFile.
+ * plain `File` as an older sender does, with the real sendFile. On a send link it offers them at once.
  */
-function send(
-  paired: { peer: FakePeer | undefined; secret: string; attempt: string },
-  items: File | File[],
-  sha256?: Uint8Array,
-  number = "",
-) {
+function send(paired: Pairing, items: File | File[], sha256?: Uint8Array, number = "") {
   const file = Array.isArray(items) ? bundleOf(items) : items;
   const channels = channelPair();
   const forms: Field[][] = [];
@@ -172,29 +173,32 @@ function send(
     checkNumber: Promise.resolve(number),
   });
   const groups: boolean[] = [];
-  const sending = file.arrayBuffer().then((bytes) =>
-    sendFile({
+  const sending = file.arrayBuffer().then((bytes) => {
+    const payload = {
+      file,
+      from: "Anna",
+      sha256: Promise.resolve(sha256 ?? createHash("sha256").update(Buffer.from(bytes)).digest()),
+    };
+    return sendFile({
       channel: channels.sender as unknown as FrameChannel,
       maxMessageSize: 65536,
-      form: async (fields, _signal, group, asked) => {
-        forms.push(fields);
-        groups.push(group);
-        asks.push(asked);
-        return {
-          file,
-          from: "Anna",
-          sha256: Promise.resolve(
-            sha256 ?? createHash("sha256").update(Buffer.from(bytes)).digest(),
-          ),
-        };
-      },
+      ...(paired.onLink
+        ? payload
+        : {
+            form: async (fields: Field[], _signal: AbortSignal, group: boolean, asked: boolean) => {
+              forms.push(fields);
+              groups.push(group);
+              asks.push(asked);
+              return payload;
+            },
+          }),
       secret: paired.secret,
       attempt: paired.attempt,
       signal: new AbortController().signal,
       onAccepted: () => {},
       onProgress: () => {},
-    }),
-  );
+    });
+  });
   // The sender closes the channel after DECLINE or RECEIPT.
   void sending.then(
     () => channels.sender.close(),
@@ -524,8 +528,8 @@ test("stop ends the run as stopped and joins no more", async () => {
   assert.equal(joins(h).length, 1);
 });
 
-const hostGone = (h: Harness) => h.receive({ t: "host-gone" });
-const peerCloses = (h: Harness) => h.peers.at(-1)?.onClose("connection-failed");
+const hostGone = (h: Run) => h.receive({ t: "host-gone" });
+const peerCloses = (h: Run) => h.peers.at(-1)?.onClose("connection-failed");
 
 type Question = { number: string; signal: AbortSignal; answer: (matches: boolean) => void };
 
@@ -565,7 +569,7 @@ async function offer(
 }
 
 /** The sender leaves, or with `how` its connection ends another way, and the request parks again. */
-async function leave(h: Harness, how: (h: Harness) => void = hostGone) {
+async function leave<H extends Run>(h: H, how: (h: H) => void = hostGone) {
   const before = joins(h).length;
   how(h);
   await until(() => {
@@ -574,7 +578,7 @@ async function leave(h: Harness, how: (h: Harness) => void = hostGone) {
   }, "a new join");
 }
 
-const said = (h: Harness, type: ReceiverEvent["type"]) => h.events.some((e) => e.type === type);
+const said = (h: Run, type: ReceiverEvent["type"]) => h.events.some((e) => e.type === type);
 
 test("with confirm, an offer gets no ACCEPT and makes no file until the number matches", async () => {
   const { h, questions } = await startAsking();
@@ -916,7 +920,7 @@ async function refuseWithTurn(h: Harness): Promise<void> {
 }
 
 /** Waits past every shortened delay, with the socket open, and checks that no further `join` went out. */
-async function joinsNoMore(h: Harness, count: number): Promise<void> {
+async function joinsNoMore(h: Run, count: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 20));
   h.open();
   assert.equal(joins(h).length, count, "no new join");
@@ -1085,7 +1089,7 @@ test("a group's run lets a held socket go after the linger", async () => {
 
 for (const [what, group, leave] of [
   ["a group's run whose sender's host-gone came first", true, hostGone],
-  ["a group's run whose socket dropped during the transfer", true, (h: Harness) => h.drop()],
+  ["a group's run whose socket dropped during the transfer", true, (h: Run) => h.drop()],
   ["a one-person run", false, () => {}],
 ] as const) {
   test(`${what} holds no socket after its file`, async () => {
@@ -1620,13 +1624,13 @@ function openOnly({ peer }: Pick<Paired, "peer">) {
 type Opened = ReturnType<typeof openOnly>;
 
 const DROPS = [
-  ["its channel closes", (_h: Harness, { channels }: Opened) => channels.sender.close()],
+  ["its channel closes", (_h: Run, { channels }: Opened) => channels.sender.close()],
   ["its peer closes", peerCloses],
-  ["the sender refuses with turn", (h: Harness) => refusal(h, "turn")],
-  ["the sender refuses with drop", (h: Harness) => refusal(h, "drop")],
+  ["the sender refuses with turn", (h: Run) => refusal(h, "turn")],
+  ["the sender refuses with drop", (h: Run) => refusal(h, "drop")],
   [
     "its peer closes and the sender leaves",
-    (h: Harness, { channels }: Opened) => {
+    (h: Run, { channels }: Opened) => {
       peerCloses(h);
       hostGone(h);
       channels.sender.close();
@@ -1634,7 +1638,7 @@ const DROPS = [
   ],
   [
     "its peer closes after the socket dropped",
-    (h: Harness) => {
+    (h: Run) => {
       h.drop();
       peerCloses(h);
     },
@@ -1786,7 +1790,7 @@ const BIG_CHUNKS = 5;
 type Paired = Awaited<ReturnType<typeof pair>>;
 
 /** Sends `items`, BIG last, but loses every frame after INIT, META and `chunks` CHUNKs, and returns once those are in. */
-async function sendPart(h: Harness, paired: Paired, chunks: number, items = [big()]) {
+async function sendPart(h: Run, paired: Pairing, chunks: number, items = [big()]) {
   const size = () => (existsSync(bigPath()) ? statSync(bigPath()).size : 0);
   const before = size();
   const sent = send(paired, items);
@@ -1804,12 +1808,12 @@ async function sendPart(h: Harness, paired: Paired, chunks: number, items = [big
   );
   // The last write ends.
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.ok(said(h, "sender-key"), "accepted");
+  assert.ok(said(h, paired.onLink ? "accepted" : "sender-key"), "accepted");
   return sent;
 }
 
 /** Waits for the `join` after `before` of them, and checks that only one goes out. */
-async function rejoins(h: Harness, before: number) {
+async function rejoins(h: Run, before: number) {
   await until(() => {
     h.open();
     return joins(h).length > before;
@@ -1818,7 +1822,7 @@ async function rejoins(h: Harness, before: number) {
 }
 
 /** Sends `items` whole and returns how many frames it took. */
-function sendRest(paired: Paired, items = [big()]) {
+function sendRest(paired: Pairing, items = [big()]) {
   const sent = send(paired, items);
   const sendFrame = sent.channels.sender.send;
   const count = { frames: 0 };
@@ -1829,11 +1833,11 @@ function sendRest(paired: Paired, items = [big()]) {
   return { ...sent, count };
 }
 
-const times = (h: Harness, type: ReceiverEvent["type"]) =>
+const times = (h: Run, type: ReceiverEvent["type"]) =>
   h.events.filter((e) => e.type === type).length;
 
 /** The run saved BIG, and only it, under its own name. */
-async function savedBig(h: Harness) {
+async function savedBig(h: Run) {
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [bigPath()] });
   assert.deepEqual(await readdir(dir), ["big.bin"]);
   assert.ok(BIG.equals(await readFile(bigPath())), "the same bytes");
@@ -1863,8 +1867,7 @@ function limits(t: TestContext) {
 
 type Sent = Awaited<ReturnType<typeof sendPart>>;
 
-const refusal = (h: Harness, reason: "turn" | "drop" | "busy" | "used" | "unknown") =>
-  h.receive({ t: "refused", reason });
+const refusal = (h: Run, reason: RefusedReason) => h.receive({ t: "refused", reason });
 
 for (const [what, lose] of [
   ["its channel closes", (_h: Harness, { channels }: Sent) => channels.sender.close()],
@@ -2451,5 +2454,398 @@ for (const got of ["nothing", "every byte"] as const) {
       assert.deepEqual(await readdir(dir), folder === null ? [] : ["secret.txt"]);
       assert.equal(said(h, "progress"), false, "its progress would tell its length");
     }
+  });
+}
+
+// A send link (0146).
+
+type LinkHarness = Run & {
+  link: Link;
+  /** What the peer got of the sender's signals, all attempts together. */
+  relays: string[];
+};
+
+async function startLink(
+  options: Partial<Pick<LinkOptions, "ask" | "delays" | "showSecret">> = {},
+): Promise<LinkHarness> {
+  const f = fakes();
+  const link = createLink("https://fidant.test");
+  const events: ReceiverEvent[] = [];
+  const relays: string[] = [];
+  const receiver = receiveLink({
+    ...f.seams,
+    createPeer: (given) =>
+      Object.assign(f.seams.createPeer(given), {
+        handleRelay: async (data: string) => void relays.push(data),
+      }),
+    link,
+    folder: dir,
+    signalingUrl: "wss://fidant.test/signal",
+    onEvent: (event) => events.push(event),
+    mark,
+    ...options,
+    delays: { ...DELAYS, ...options.delays },
+  });
+  const h = { ...f, receiver, link, events, relays };
+  harness = h;
+  f.open();
+  return h;
+}
+
+/** The server pairs the last join with the link's sender. */
+function joinedLink(h: LinkHarness, turn = false) {
+  const { linkId } = h.link;
+  h.receive({ t: "joined", link: linkId, attempt: lastAttempt(h), iceServers: SERVERS, turn });
+}
+
+async function pairLink(h: LinkHarness, turn = false): Promise<Pairing> {
+  const before = h.peers.length;
+  joinedLink(h, turn);
+  await until(() => h.peers.length > before, "a peer");
+  const { secret } = h.link;
+  return { peer: h.peers.at(-1), secret, attempt: lastAttempt(h), onLink: true };
+}
+
+/** Checks that each join so far is a plain one, or one with `wait`, as `waits` says. */
+function joinsAre(h: LinkHarness, waits: boolean[]) {
+  assert.deepEqual(
+    joins(h),
+    waits.map((wait, i) => ({
+      t: "join",
+      link: h.link.linkId,
+      attempt: joins(h)[i]?.attempt,
+      ...(wait && { wait }),
+    })),
+  );
+}
+
+const report = () => new File(["hello there"], "report.txt");
+const savedReport = () => ({ type: "saved", paths: [join(dir, "report.txt")] });
+
+test("a send link's file is saved after a plain join, with no sender's key", async () => {
+  const h = await startLink();
+  joinsAre(h, [false]);
+  joinedLink(h);
+  // The sender's first signal can come before the link's key is derived.
+  h.receive({ t: "relay", link: h.link.linkId, data: "first" });
+  assert.equal(h.peers.length, 0);
+  await until(() => h.relays.length > 0, "the signal");
+  h.receive({ t: "relay", link: h.link.linkId, data: "second" });
+  await until(() => h.relays.length > 1, "the next one");
+  assert.deepEqual(h.relays, ["first", "second"]);
+  const { peers, link } = h;
+  // A form would fail the sender, which waits for none.
+  const { sending } = send(
+    { peer: peers[0], secret: link.secret, attempt: lastAttempt(h), onLink: true },
+    [report()],
+  );
+  assert.deepEqual(await h.receiver.done, savedReport());
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.equal(await readFile(join(dir, "report.txt"), "utf8"), "hello there");
+  assert.deepEqual(h.events, [
+    { type: "waiting" },
+    { type: "paired" },
+    { type: "accepted" },
+    { type: "offer", files: [{ name: "report.txt", size: 11 }], size: 11, from: "Anna" },
+    { type: "progress", bytes: 11 },
+    { type: "progress", bytes: 11 },
+    savedReport(),
+  ]);
+  assert.equal(peers[0]?.closed, true);
+  assert.ok(h.closes() > 0);
+  assert.doesNotMatch(JSON.stringify(h.sent), new RegExp(link.secret));
+});
+
+test("a send link's 10 files are saved in the sender's order", async () => {
+  const h = await startLink();
+  const items = Array.from({ length: 10 }, (_, i) => new File([`file ${i}`], "a.txt"));
+  send(await pairLink(h), items);
+  const paths = items.map((_, i) => join(dir, i === 0 ? "a.txt" : `a (${i}).txt`));
+  assert.deepEqual(await h.receiver.done, { type: "saved", paths });
+  for (const [i, path] of paths.entries()) {
+    assert.equal(await readFile(path, "utf8"), `file ${i}`);
+  }
+});
+
+for (const showSecret of [true, false]) {
+  test(`a send link's secret among files is ${showSecret ? "handed over" : "saved"}, and no event tells its name or size`, async () => {
+    const h = await startLink({ showSecret });
+    const items = [
+      new File(["first"], "a.txt"),
+      text("hunter2", "sender's name.txt"),
+      new File(["the second"], "b.txt"),
+    ];
+    send(await pairLink(h), items);
+    const [a, b] = [join(dir, "a.txt"), join(dir, "b.txt")];
+    const end = await h.receiver.done;
+    if (showSecret) {
+      assert.deepEqual(end, { type: "saved", paths: [a, b], secret: Buffer.from("hunter2") });
+      assert.deepEqual((await readdir(dir)).sort(), ["a.txt", "b.txt"]);
+    } else {
+      const secret = join(dir, "secret.txt");
+      assert.deepEqual(end, { type: "saved", paths: [a, secret, b] });
+      assert.equal(await readFile(secret, "utf8"), "hunter2");
+      assert.equal(statSync(secret).mode & 0o777, 0o600);
+    }
+    assert.equal(await readFile(b, "utf8"), "the second");
+    assert.deepEqual(
+      h.events.filter((e) => e.type === "offer"),
+      [
+        {
+          type: "offer",
+          files: [
+            { name: "a.txt", size: 5 },
+            { name: "b.txt", size: 10 },
+          ],
+          size: 15,
+          from: "Anna",
+        },
+      ],
+    );
+    assert.deepEqual(
+      h.events.flatMap((e) => (e.type === "progress" ? [e.bytes] : [])),
+      [15, 15],
+    );
+  });
+
+  test(`a send link's lone secret is ${showSecret ? "handed over" : "saved"} with no file, size or progress told`, async () => {
+    const h = await startLink({ showSecret });
+    send(await pairLink(h), [text("hunter2", "sender's name.txt")]);
+    assert.deepEqual(
+      await h.receiver.done,
+      showSecret
+        ? { type: "saved", secret: Buffer.from("hunter2") }
+        : { type: "saved", paths: [join(dir, "secret.txt")] },
+    );
+    assert.deepEqual(await readdir(dir), showSecret ? [] : ["secret.txt"]);
+    assert.deepEqual(
+      h.events.filter((e) => e.type === "offer" || e.type === "progress"),
+      [{ type: "offer", files: [], size: 0, from: "Anna" }],
+    );
+  });
+}
+
+test("progress while a file arrives leaves out the secret before it", async () => {
+  const h = await startLink();
+  const { channels } = await sendPart(h, await pairLink(h), 1, [text("x".repeat(5000)), big()]);
+  const progress = h.events.flatMap((e) => (e.type === "progress" ? [e.bytes] : []));
+  assert.deepEqual(progress, [statSync(bigPath()).size]);
+  await h.receiver.stop();
+  channels.sender.close();
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a send link's checksum that doesn't match removes the files and hands over no secret", async () => {
+  const h = await startLink({ showSecret: true });
+  send(await pairLink(h), [report(), text("hunter2")], new Uint8Array(32));
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "checksum" });
+  assert.equal(said(h, "saved"), false);
+  assert.deepEqual(await readdir(dir), []);
+});
+
+for (const problem of ["unknown", "used", "busy"] as const) {
+  test(`${problem} for a send link ends the run at once, from the server or the sender`, async () => {
+    for (const joined of [false, true]) {
+      const h = await startLink();
+      if (joined) {
+        await pairLink(h);
+        // As a sender whose signals came first.
+        h.receive({ t: "relay", link: h.link.linkId, data: "signal" });
+      }
+      refusal(h, problem);
+      assert.deepEqual(await h.receiver.done, { type: "error", problem });
+      await joinsNoMore(h, 1);
+    }
+  });
+}
+
+test("starting sends a send link's same plain join again", async () => {
+  const h = await startLink();
+  refusal(h, "starting");
+  await rejoins(h, 1);
+  joinsAre(h, [false, false]);
+  assert.equal(joins(h)[1]?.attempt, joins(h)[0]?.attempt);
+});
+
+test("a socket that drops before a send link's join is answered joins again", async () => {
+  const h = await startLink();
+  await leave(h, () => h.drop());
+  joinsAre(h, [false, false]);
+  send(await pairLink(h), [report()]);
+  assert.deepEqual(await h.receiver.done, savedReport());
+});
+
+test("a server's error to a send link's join ends as server, not as a server too old for requests", async () => {
+  const h = await startLink();
+  h.receive({ t: "error", code: "bad-message" });
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "server" });
+});
+
+for (const [what, leaves] of [
+  ["before the connection opened", hostGone],
+  [
+    "once it had opened",
+    (h: LinkHarness) => {
+      openOnly({ peer: h.peers.at(-1) });
+      hostGone(h);
+    },
+  ],
+  [
+    "and its connection closed first",
+    (h: LinkHarness) => {
+      openOnly({ peer: h.peers.at(-1) });
+      peerCloses(h);
+      hostGone(h);
+    },
+  ],
+] as const) {
+  test(`a send link's sender that left before the accept ends the run as left, ${what}`, async () => {
+    const h = await startLink();
+    await pairLink(h);
+    leaves(h);
+    assert.deepEqual(await h.receiver.done, { type: "error", problem: "left" });
+    await joinsNoMore(h, 1);
+  });
+}
+
+for (const [what, fail] of [
+  ["its peer closed", peerCloses],
+  ["the sender refused with drop", (h: Run) => refusal(h, "drop")],
+  ["nothing came in time", () => {}],
+] as const) {
+  test(`a send link's connection that never opened ends as connect when ${what}`, async () => {
+    const h = await startLink({ delays: { connect: 200 } });
+    await pairLink(h);
+    fail(h);
+    assert.deepEqual(await h.receiver.done, { type: "error", problem: "connect" });
+    await joinsNoMore(h, 1);
+  });
+}
+
+for (const [what, lose] of DROPS.filter(([name]) => !name.includes("leaves"))) {
+  test(`a send link's connection that opened is tried again with a plain join before the accept when ${what}`, async () => {
+    const h = await startLink();
+    const first = await pairLink(h);
+    lose(h, openOnly(first));
+    await rejoins(h, 1);
+    assert.equal(first.peer?.closed, true);
+    // The server still holds the old connection, and then the sender does.
+    refusal(h, "busy");
+    await rejoins(h, 2);
+    joinedLink(h);
+    refusal(h, "busy");
+    await rejoins(h, 3);
+    await pairLink(h);
+    refusal(h, "busy");
+    await rejoins(h, 4);
+    joinsAre(h, [false, false, false, false, false]);
+    send(await pairLink(h), [report()]);
+    assert.deepEqual(await h.receiver.done, savedReport());
+    assert.equal(said(h, "dropped"), false, "no file was under way");
+  });
+}
+
+test("a send link's connection is tried again at most 4 times in a row before the accept", async () => {
+  const h = await startLink();
+  for (let drop = 0; drop < 4; drop++) {
+    openOnly(await pairLink(h));
+    await leave(h, peerCloses);
+  }
+  openOnly(await pairLink(h));
+  peerCloses(h);
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+  await joinsNoMore(h, 5);
+});
+
+test("unknown after a send link's connection dropped ends as unknown before the accept and as lost after it", async () => {
+  const before = await startLink();
+  openOnly(await pairLink(before));
+  await leave(before, peerCloses);
+  refusal(before, "unknown");
+  assert.deepEqual(await before.receiver.done, { type: "error", problem: "unknown" });
+
+  const after = await startLink();
+  (await sendPart(after, await pairLink(after), 2)).channels.sender.close();
+  await rejoins(after, 1);
+  refusal(after, "unknown");
+  assert.deepEqual(await after.receiver.done, { type: "error", problem: "lost" });
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a send link's files under way continue after a drop, with a join that waits for the sender", async () => {
+  const h = await startLink({ showSecret: true });
+  const items = () => [text("hunter2"), big()];
+  const { channels } = await sendPart(h, await pairLink(h), 2, items());
+  channels.sender.close();
+  await rejoins(h, 1);
+  // The sender still holds the old connection, then leaves the next one before it opens.
+  joinedLink(h);
+  refusal(h, "busy");
+  await rejoins(h, 2);
+  await pairLink(h);
+  await leave(h);
+  joinsAre(h, [false, true, true, true]);
+  const { count } = sendRest(await pairLink(h), items());
+  assert.deepEqual(await h.receiver.done, {
+    type: "saved",
+    paths: [bigPath()],
+    secret: Buffer.from("hunter2"),
+  });
+  assert.ok(BIG.equals(await readFile(bigPath())), "the same bytes");
+  assert.equal(count.frames, 2 + (BIG_CHUNKS - 2) + 1, "INIT, META, the rest and END");
+  assert.deepEqual(
+    [times(h, "accepted"), times(h, "dropped"), times(h, "resumed"), times(h, "offer")],
+    [1, 1, 1, 1],
+  );
+});
+
+test("a send link's sender that allows our relay is joined again at once, at most 4 times", async () => {
+  const h = await startLink();
+  const { peer, attempt } = await pairLink(h);
+  assert.equal(peer?.relayFromStart, false);
+  h.receive({ t: "turn-up", link: h.link.linkId, attempt });
+  peer?.onSetupStalled?.();
+  assert.ok(said(h, "relay-wait"));
+  for (let grant = 0; grant < 4; grant++) {
+    await leave(h, () => refusal(h, "turn"));
+    assert.equal((await pairLink(h, true)).peer?.relayFromStart, true);
+  }
+  joinsAre(h, [false, false, false, false, false]);
+  refusal(h, "turn");
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "connect" });
+  await joinsNoMore(h, 5);
+});
+
+test("a send link with the safety number on ends as check, and nothing is accepted", async () => {
+  const h = await startLink();
+  const { peer } = await pairLink(h);
+  peer?.onOpen(
+    channelPair().recipient as unknown as RTCDataChannel,
+    openInfo("direct", 65536, "123 456"),
+  );
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "check" });
+  assert.equal(said(h, "accepted"), false);
+  await joinsNoMore(h, 1);
+});
+
+for (const save of [true, false]) {
+  test(`a send link's offer waits for the answer, and a ${save ? "yes saves" : "no declines"} it`, async () => {
+    const questions: SaveQuestion[] = [];
+    const h = await startLink({
+      ask: (offer, signal) =>
+        new Promise((answer) => {
+          questions.push({ offer, signal, answer });
+        }),
+    });
+    const { sending } = send(await pairLink(h), [report()]);
+    await asked(questions, 1);
+    const size = bundleOf([report()]).size;
+    assert.deepEqual(questions[0]?.offer, { fingerprint: "", size, from: "Anna" });
+    assert.equal(said(h, "accepted"), false);
+    assert.deepEqual(await readdir(dir), []);
+    questions[0]?.answer(save);
+    assert.deepEqual(await h.receiver.done, save ? savedReport() : { type: "declined" });
+    assert.deepEqual(await sending, save ? { type: "receipt", match: true } : { type: "declined" });
+    assert.equal(said(h, "accepted"), save);
   });
 }

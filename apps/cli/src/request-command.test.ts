@@ -9,7 +9,7 @@ import {
   type ReceiverOptions,
   SECRET_FORM,
 } from "./receiver.ts";
-import { OLD_SERVER, runRequest, TAKEN } from "./request-command.ts";
+import { deliver, OLD_SERVER, runRequest, TAKEN } from "./request-command.ts";
 
 /** A right-to-left override, which printable() replaces. */
 const BIDI = String.fromCharCode(0x202e);
@@ -1512,4 +1512,15 @@ test("--group with several fields says that a submission's files were removed", 
     h.err(),
     /\nSubmission 3: Stopped before all the files arrived, so they were removed\.\n$/,
   );
+});
+
+test("files that come with a secret to show print their paths, then the secret", () => {
+  const out: string[] = [];
+  const said: string[] = [];
+  deliver(
+    { type: "saved", paths: ["/tmp/in/a.txt"], secret: new TextEncoder().encode("hunter2") },
+    { out: (line) => out.push(line), say: (line) => said.push(line), again: "try again" },
+  );
+  assert.deepEqual(out, ["/tmp/in/a.txt", "hunter2"]);
+  assert.deepEqual(said, ["Checksum matched.", "Saved /tmp/in/a.txt"]);
 });
