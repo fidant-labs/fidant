@@ -12,7 +12,7 @@
 
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { createRequest } from "@fidant/transfer/request";
-import { askMatch, type CheckPromptOptions } from "./check-prompt.ts";
+import { askKey, type CheckPromptOptions } from "./check-prompt.ts";
 import { collectRequest, type Report } from "./collector.ts";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
@@ -218,21 +218,26 @@ export async function runRequest(options: {
       confirm: async (number: string, signal: AbortSignal) => {
         timer?.update(true);
         confirmed = false;
-        confirmed = await askMatch(number, signal, {
-          stdin: keys,
-          stderr: err,
-          events,
-          exit: (code) => process.exit(code),
-          // Both stop the receiver at once, which aborts `signal`, so neither reads as "it differs".
-          onQuit() {
-            signalled ??= "SIGINT";
-            void receiver.stop();
+        confirmed = await askKey(
+          `Safety number: ${printable(number)}`,
+          "Press y if the sender sees the same number, n if it differs.",
+          signal,
+          {
+            stdin: keys,
+            stderr: err,
+            events,
+            exit: (code) => process.exit(code),
+            // Both stop the receiver at once, which aborts `signal`, so neither reads as "it differs".
+            onQuit() {
+              signalled ??= "SIGINT";
+              void receiver.stop();
+            },
+            onUnreadable() {
+              log("The terminal can't be read, so the safety number can't be confirmed.");
+              void receiver.stop();
+            },
           },
-          onUnreadable() {
-            log("The terminal can't be read, so the safety number can't be confirmed.");
-            void receiver.stop();
-          },
-        });
+        );
         unanswered = !confirmed && signal.aborted;
         return confirmed;
       },
