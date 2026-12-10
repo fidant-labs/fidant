@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { MAX_LINKS } from "@fidant/protocol";
+import { encodeFields, type Field } from "@fidant/transfer/form";
+import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
 import {
   acceptingChannel,
   type Fakes,
@@ -624,4 +626,104 @@ test("onReady is not called when the run is aborted before the links go out", as
     sender: f.seams,
   });
   assert.equal(ready, 0);
+});
+
+const CHOICE: Field = { kind: "choice", label: "Lunch", multi: false, options: ["Soup", "Salad"] };
+const FILE: Field = { kind: "file", label: "Contract" };
+
+/** Runs send() to a request whose page asks for `fields`, and opens its connection. */
+async function submit(fields: Field[], options: Partial<SendOptions>) {
+  const f = fakes();
+  const abort = new AbortController();
+  const request = parseRequestLink((await createRequest("https://fidant.test")).url);
+  assert.ok(request);
+  const target = await joinRequest(request);
+  const progress: [number, number][] = [];
+  const hosting = Promise.withResolvers<void>();
+  const results = send({
+    paths: [join(dir, "file.txt")],
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    names: [],
+    target,
+    log() {},
+    onReady: () => hosting.resolve(),
+    onProgress: (_name, sent, size) => progress.push([sent, size]),
+    sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
+    signal: abort.signal,
+    ...options,
+  });
+  await hosting.promise;
+  f.open();
+  const peer = await f.join(hosted(f)[0] ?? "", ATTEMPT);
+  const channel = acceptingChannel(
+    target.link.secret,
+    ATTEMPT,
+    128,
+    0,
+    "accept",
+    undefined,
+    encodeFields(fields),
+  );
+  const sentAll = Promise.withResolvers<void>();
+  const sendFrame = channel.send.bind(channel) as (data: Uint8Array) => void;
+  let frames = 0;
+  Object.assign(channel, {
+    send(data: Uint8Array) {
+      sendFrame(data);
+      frames += 1;
+      // INIT, META, the one CHUNK and END.
+      if (frames === 4) {
+        sentAll.resolve();
+      }
+    },
+  });
+  peer.onOpen?.(channel, openInfo("direct", 65536));
+  return { abort, peer, progress, results, sentAll };
+}
+
+test("progress shows for a form of files only although a pick could be asked for, and never with a pick", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const askPick = async () => "Soup";
+  for (const [fields, options, shown] of [
+    [[FILE], { askPick }, true],
+    [[FILE, CHOICE], { askPick }, false],
+    [[CHOICE], { askPick, paths: [] }, false],
+    [[FILE, CHOICE], { picks: ["Soup"] }, false],
+  ] satisfies [Field[], Partial<SendOptions>, boolean][]) {
+    const { abort, progress, results, sentAll } = await submit(fields, options);
+    await sentAll.promise;
+    // sendFile reports what has gone out at an interval.
+    t.mock.timers.tick(1000);
+    abort.abort();
+    await results;
+    assert.deepEqual(progress, shown ? [[5, 5]] : []);
+  }
+});
+
+test("the wait stops while a pick is asked for and starts over once it is answered", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const asked = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<string>();
+  const { peer, results } = await submit([CHOICE], {
+    paths: [],
+    askPick: () => {
+      asked.resolve();
+      return answer.promise;
+    },
+  });
+  await asked.promise;
+  t.mock.timers.tick(WAIT_MS * 2);
+  assert.equal(await settledYet(results), "pending");
+  // The page goes away, which alone would start a window.
+  peer.onClose?.("channel-closed");
+  t.mock.timers.tick(WAIT_MS * 2);
+  assert.equal(await settledYet(results), "pending");
+  answer.resolve("Soup");
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(WAIT_MS - 1);
+  assert.equal(await settledYet(results), "pending");
+  t.mock.timers.tick(1);
+  assert.deepEqual(await settledYet(results), [{ name: "", outcome: "timeout" }]);
 });

@@ -3,8 +3,10 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { parseArgs } from "node:util";
 import { createRequest } from "@fidant/transfer/request";
 import { EXIT } from "./exit-codes.ts";
+import { REFUSALS } from "./file-problem.ts";
 import { main, NEEDS_FLAG, run, UNREACHABLE } from "./run-main.ts";
 
 test("fidant browser goes on when the floor check can't reach the origin", async () => {
@@ -61,12 +63,14 @@ test("fidant submit takes files, a piped secret or both, opens no menu, and goes
     [["submit", url, main, main, ...UNREACHABLE], undefined],
     [["submit", url, "--secret", ...UNREACHABLE], "hunter2\n"],
     [["submit", url, main, "--secret", main, ...UNREACHABLE], "hunter2\n"],
+    [["submit", url, "--pick", "Salad", ...UNREACHABLE], undefined],
+    [["submit", url, "--pick=Salad", "--secret", "--pick", "Soup", main, ...UNREACHABLE], "pw\n"],
   ] as const) {
     const result = await run([...args], stdin);
     assert.equal(result.code, 1, args.join(" "));
     assert.match(result.stderr, /Can't reach/, args.join(" "));
     // The fingerprint comes only after the floor check.
-    assert.doesNotMatch(result.stderr, /Key fingerprint|hunter2/, args.join(" "));
+    assert.doesNotMatch(result.stderr, /Key fingerprint|hunter2|Salad|Soup/, args.join(" "));
     assert.equal(result.stdout, "", args.join(" "));
   }
 });
@@ -79,6 +83,121 @@ test("fidant submit --help documents its link and its 2-minute wait", async () =
     /\n {7}fidant submit \[options\] <request link> \[<file>\.\.\.\] --secret\n/,
   );
   assert.match(result.stdout, /\(default\n\s+2;/);
+});
+
+test("fidant submit --help says how to answer a list, where --pick leaves the pick and what -y does", async () => {
+  const { stdout } = await run(["submit", "--help"]);
+  assert.match(stdout, /\n {7}fidant submit .* --pick <answer>\.\.\.\n/);
+  const text = stdout.replace(/\s+/g, " ");
+  for (const said of [
+    "the exact text of an option; one --pick per list, in the order the request asks",
+    "put them in one --pick, one per line",
+    "stays in the shell's history",
+    "process list",
+    "On a terminal, leave --pick out",
+    "-y, --no-interactive Don't ask for a pick",
+  ]) {
+    assert.ok(text.includes(said), said);
+  }
+  assert.doesNotMatch(text, /in a browser/);
+});
+
+test("--pick with any other command is refused before anything is read or sent, and not repeated", async () => {
+  for (const args of [
+    ["send", "--pick", "Soup", main],
+    ["--pick=Soup", main],
+    ["--pick", "Soup"],
+    ["browser", "--no-open", "--pick", "Soup", main],
+  ]) {
+    const result = await run([...args, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.usage, args.join(" "));
+    assert.equal(result.stderr, "fidant: --pick is an option of fidant submit.\n", args.join(" "));
+    assert.equal(result.stdout, "", args.join(" "));
+  }
+});
+
+test("a --pick value may hold a line break, a comma or a =, or start with a dash after a =", async () => {
+  const values = ["Wed\nMon", "a,b", "a=b", "-x", "--secret=x", ""];
+  const given = values.map((value) => `--pick=${value}`);
+  // As main.ts's OPTIONS has it: the values arrive whole.
+  const options = { pick: { type: "string", multiple: true } } as const;
+  assert.deepEqual(parseArgs({ args: given, options }).values.pick, values);
+  const spaced = values.slice(0, 3).flatMap((value) => ["--pick", value]);
+  assert.deepEqual(parseArgs({ args: spaced, options }).values.pick, values.slice(0, 3));
+  const { url } = await createRequest("https://127.0.0.1:9");
+  for (const args of [given, spaced]) {
+    const result = await run(["submit", url, ...args, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.error);
+    assert.match(result.stderr, /Can't reach/);
+  }
+});
+
+test("beside --pick no error names a file, or shows an option or a value it doesn't understand", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-pick-"));
+  try {
+    const refused = join(dir, "salad   pie.txt");
+    await writeFile(refused, "x");
+    const unnamed = "it isn't named in case it is part of a pick that needs quotes";
+    const unshown =
+      /^fidant: an option or its value wasn't understood, and with --pick it isn't shown .* fidant submit --help lists the options\.\n$/;
+    for (const [args, code, stderr] of [
+      [
+        ["--pick", "Soup", "and", "salad"],
+        1,
+        `a file given with --pick can't be read; ${unnamed}.`,
+      ],
+      [
+        ["--pick=Soup", join(dir, "salad")],
+        1,
+        `a file given with --pick can't be read; ${unnamed}.`,
+      ],
+      [["--pick", "Soup", dir], 1, `something given with --pick is not a file; ${unnamed}.`],
+      [["--pick", "Soup", main, refused], 1, REFUSALS.unsafe],
+      [["--pick", "Soup", "--hotsauce"], 2, unshown],
+      [["--hotsauce=salad", "--pick=Soup"], 2, unshown],
+      [["--pick", "-salad"], 2, unshown],
+      [["--pick=Soup", "-salad"], 2, unshown],
+      [["--pick=Soup", "--from"], 2, unshown],
+      [["--pick=Soup", ...Array<string>(10).fill("salad")], 2, /^fidant: send at most 10 items at/],
+      [[..."abcdefghijk"].map(() => "--pick=Soup"), 2, /^fidant: send at most 10 items at/],
+    ] as const) {
+      const label = args.join(" ");
+      const result = await run(["submit", url, ...args, ...UNREACHABLE]);
+      assert.equal(result.code, code, label);
+      if (typeof stderr === "string") {
+        assert.equal(result.stderr, `fidant: ${stderr}\n`, label);
+      } else {
+        assert.match(result.stderr, stderr, label);
+      }
+      assert.doesNotMatch(result.stderr, /soup|salad|hotsauce/i, label);
+      assert.equal(result.stdout, "", label);
+    }
+    // The first word of an unquoted pick can also stand where the request link goes.
+    const misplaced = await run(["submit", "--pick", "Soup", "and", "salad", ...UNREACHABLE]);
+    assert.equal(misplaced.code, EXIT.usage);
+    assert.doesNotMatch(misplaced.stderr, /soup|salad/i);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("--from is checked beside only a pick, before the server is checked", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  const from = "x".repeat(101);
+  const result = await run(["submit", url, "--pick", "Soup", "--from", from, ...UNREACHABLE]);
+  assert.equal(result.code, EXIT.usage);
+  assert.match(result.stderr, /Your name is too long/);
+});
+
+test("fidant submit with nothing to send and nobody to ask is a usage error before any request", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  for (const args of [[], ["-y"]]) {
+    const result = await run(["submit", url, ...args, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.usage);
+    assert.match(result.stderr, /^fidant: name the file to send\.\n\nUsage: fidant submit /);
+    assert.doesNotMatch(result.stderr, /Can't reach/);
+  }
 });
 
 test("--check without the menu is refused before anything is read or sent", async () => {
@@ -121,6 +240,7 @@ test("fidant request refuses the sender's options and a second folder, before th
     ["--to=Anna", "--to"],
     ["--from=Anna", "--from"],
     ["--secret", "--secret"],
+    ["--pick=Soup", "--pick"],
     ["--relay", "--relay"],
     ["--print-links", "--print-links"],
     ["--no-open", "--no-open"],
