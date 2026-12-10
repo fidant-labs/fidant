@@ -396,10 +396,7 @@ for (const step of [1, 2]) {
     leaks,
     canary,
   }) => {
-    const a = {
-      ...leaks.watch(canaryFile(canary.fork("lost file"), { size: 100_001, ext: "fidant" })),
-      mime: "",
-    };
+    const a = leaks.watch(canaryFile(canary.fork("lost file"), { size: 100_001 }));
     const dir = await mkdtemp(join(tmpdir(), "fidant-picked-"));
     try {
       const path = join(dir, a.name);

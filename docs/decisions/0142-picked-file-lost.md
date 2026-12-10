@@ -37,7 +37,7 @@ This record amends 0094 (`0094-stop-hosting-a-lost-handed-files-links.md`), whic
 3. **Without a link,** the page takes only the lost file off its list. The other files and the secret stay and are hashed again. The page says why (`pickedLost`) and goes back to step 1, so nobody goes on to make links for fewer files than they think they send.
 4. **A handed file does the same without a link.** The page also goes back to step 1 when the CLI stops.
 5. **A handed file's reads aren't watched.** When a read of the file fails in the CLI, the CLI stops and the hold ends, so the handed file's `onLost` already tells the page (0085, 0094). It keeps its own texts, `localLost` and `localLostLinks`, which name the CLI.
-6. **The submit page stays as it was.** On a request link (`/s/`) the page shows `readFailed` when the checksum's read fails, and goes on hosting the link. Its form, its one recipient and its retries need their own answer, which is left to an issue of its own.
+6. **The submit page stays as it was.** On a request link (`/s/`) the page shows `readFailed` when the checksum's read fails, and the failure doesn't change whether it hosts the link. Its form, its one recipient and its retries need their own answer, which is left to an issue of its own.
 
 ### What it amends
 
