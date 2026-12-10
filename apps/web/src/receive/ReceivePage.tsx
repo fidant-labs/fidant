@@ -295,6 +295,7 @@ import {
   PathLine,
   Problem,
 } from "../ui.tsx";
+import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import {
   caption,
@@ -304,7 +305,6 @@ import {
   type HeadingTag,
   headingClass,
   type Offer,
-  type ProblemKey,
   stage,
   type View,
 } from "./view.ts";
@@ -390,8 +390,6 @@ function Encryption({ emailed, sha256 }: { emailed: boolean; sha256?: string | u
 /** The native progress bar, kept for its role and value, drawn as a rounded emerald track. */
 const progressBar =
   "h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-emerald-600 [&::-webkit-progress-value]:transition-[width] motion-reduce:[&::-webkit-progress-value]:transition-none";
-
-type ProblemText = { title: string; body: string; detail?: string };
 
 type Attempt = {
   abort: AbortController;
@@ -596,18 +594,6 @@ export function ReceivePage({
   // bundle does (decision 0114 point 4).
   const memory = request !== undefined && (request.fields.length > 1 || group);
   const oneToOne = request?.onSubmission ? undefined : request;
-  const problemFor = (view: {
-    problem: ProblemKey;
-    text?: boolean;
-    bundle?: true;
-  }): ProblemText => {
-    const problems: Record<ProblemKey, ProblemText> = view.text
-      ? { ...t.receive.problems, ...t.secret.problems }
-      : view.bundle
-        ? { ...t.receive.problems, ...t.receive.sent.problems }
-        : t.receive.problems;
-    return problems[view.problem];
-  };
   const link = useMemo(
     () =>
       preview
@@ -2009,20 +1995,12 @@ export function ReceivePage({
 
   const emailed = link?.mark !== undefined;
 
-  const waitAgain = (
-    <Button
-      type="button"
-      size="lg"
-      onClick={() => {
-        // A new sender never continues another sender's file.
-        oneToOne?.unpin();
-        discardKept();
-        startAgain();
-      }}
-    >
-      {t.receive.waitAgain}
-    </Button>
-  );
+  const onWaitAgain = () => {
+    // A new sender never continues another sender's file.
+    oneToOne?.unpin();
+    discardKept();
+    startAgain();
+  };
 
   let body: VNode;
   switch (view.s) {
@@ -2163,12 +2141,7 @@ export function ReceivePage({
       break;
     }
     case "refused":
-      body = (
-        <>
-          <Problem {...problemFor(view)} heading={Heading} />
-          {view.problem === "senderLeft" && waitAgain}
-        </>
-      );
+      body = <RefusedStep view={view} heading={Heading} onWaitAgain={onWaitAgain} />;
       break;
     case "offer":
     case "save":
@@ -2442,40 +2415,18 @@ export function ReceivePage({
       break;
     }
     case "declined":
+      body = <DeclinedStep view={view} heading={Heading} onShowAgain={startAgain} />;
+      break;
+    case "failed":
       body = (
-        <>
-          <Heading class={headingClass[Heading]}>
-            {view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle}
-          </Heading>
-          <p class={lede}>{t.receive.declinedBody}</p>
-          <Button type="button" size="lg" variant="outline" onClick={startAgain}>
-            {view.bundle ? t.receive.sent.showAgain : t.receive.showAgain}
-          </Button>
-        </>
+        <FailedStep
+          view={view}
+          heading={Heading}
+          onTryAgain={startAgain}
+          onWaitAgain={onWaitAgain}
+        />
       );
       break;
-    case "failed": {
-      const problem = problemFor(view);
-      body = (
-        <>
-          <Problem {...problem} heading={Heading} />
-          {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
-          {view.problem === "taken"
-            ? waitAgain
-            : view.problem !== "browser" && (
-                <Button type="button" size="lg" onClick={startAgain}>
-                  {t.receive.tryAgain}
-                </Button>
-              )}
-          {problem.detail && (
-            <p class={`mt-8 ${caption}`}>
-              {t.receive.whatHappened}: {problem.detail}
-            </p>
-          )}
-        </>
-      );
-      break;
-    }
   }
   // On a request's card, the send card's step bar (FID-775): where this request is on its way to done.
   const linkStatus: RecipientStatus =
