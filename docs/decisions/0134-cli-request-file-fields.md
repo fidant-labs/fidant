@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-10
 - Linear: FID-759
-- Features: request, cli
+- Features: request, recovery, cli
 
 This record amends 0001 (`0001-e2e-tests-and-leak-model.md`), 0106 (`0106-cli-request.md`), 0107 (`0107-request-forms.md`), 0108 (`0108-group-requests.md`), 0109 (`0109-request-bundles.md`), 0114 (`0114-every-transfer-a-bundle.md`), 0116 (`0116-group-links-collect-files.md`), 0119 (`0119-request-form-templates.md`), 0123 (`0123-template-link-group-mode.md`), 0128 (`0128-cli-group-request.md`), 0130 (`0130-cli-answer-choice-fields.md`), 0132 (`0132-cli-request-ask-before-saving.md`) and 0133 (`0133-cli-request-continues-a-dropped-file.md`): read the points of theirs that "Replacements" below lists with those replacements, from FID-759's merge.
 
@@ -111,6 +111,7 @@ From FID-759's merge, read these points with these replacements. They are about 
 - A requester who wants no label in a CI log or in another user's process list keeps private details out of the labels, or makes the request on the page.
 - A file grows in the folder before it is checked, as before. Only its line on stdout and exit 0 say that all the files are.
 - Accepted limit: a CLI killed with SIGKILL, or a machine that loses power, can leave the files of an unfinished answer, as with one file.
+- Accepted limit: after a lost connection, the CLI can't tell an answer with the same files swapped between fields from the one that dropped, because both have the same META. It continues it, and the run ends with exit 21 on the checksum, with nothing saved. FID-848 tracks it.
 - Accepted limit: a name is free up to `(99)` (0106), so a folder takes 100 files with the same name. With several fields, fewer submissions use them up, whether phones that name every photo `image.jpg` or one hostile sender. Each later submission with that name fails alone (0128 points 5 and 6).
 - A `fidant submit` from 0.14.0 to 0.16.x refuses a form of several fields, as it does from the page (0129).
 - FID-759's pull request removes its gap from `apps/cli/src/parity.ts` and adds the gap of FID-835. The gap of FID-834 is already there (0130 point 12). It updates `docs/features.md`, `docs/how-fidant-works.md` and the `/how/cli` text. `apps/e2e/tests/request.spec.ts` watches the labels with `leaks.watchText` everywhere but in this CLI's own output.
