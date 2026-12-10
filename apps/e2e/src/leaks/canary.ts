@@ -119,7 +119,11 @@ export interface SizeOptions {
   chunkSize?: number;
 }
 
-/** A random canary size in `[min, max]` that size check (i) can search for. */
+/**
+ * A random canary size in `[min, max]` that size check (i) can search for. It skips a size whose
+ * hex form is only digits, because a log can hold that number by chance: 350,000 is `55730`, which
+ * is also a port. The range must hold a size that is left.
+ */
 export function pickCanarySize(random: SeededRandom, options: SizeOptions = {}): number {
   const { min = minCheckableSize, max = 1024 * 1024, chunkSize = defaultChunkSize } = options;
   if (min < minCheckableSize || max < min) {
@@ -127,7 +131,7 @@ export function pickCanarySize(random: SeededRandom, options: SizeOptions = {}):
   }
   for (;;) {
     const size = min + random.int(max - min + 1);
-    if (sizeIsCheckable(size, chunkSize)) {
+    if (sizeIsCheckable(size, chunkSize) && /[a-f]/.test(size.toString(16))) {
       return size;
     }
   }

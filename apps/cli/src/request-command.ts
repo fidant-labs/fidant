@@ -54,6 +54,8 @@ const fingerprintLine = (fingerprint: string) => `Sender's key fingerprint: ${fi
 /** What the run asks for, and what it does with it, in the words its messages use. */
 type Words = {
   thing: "file" | "files" | "secret";
+  /** What a `too-big` offer was over. */
+  cap: string;
   verb: "save" | "show";
   done: "saved" | "shown";
   /** The thing in a question: "it" or "them". */
@@ -86,6 +88,8 @@ export async function runRequest(options: {
   prompt?: { keys: CheckPromptOptions["stdin"]; check: boolean; file: boolean };
   /** Collect files from many senders (0128). */
   group?: boolean;
+  /** --max-size: the most bytes the files may have together (0136). Never with `group` or `secret`, as main.ts refuses it. */
+  maxSize?: number;
   /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
   upgrade?: string;
   /** For tests: stdout and stderr, the request and the receiver. */
@@ -112,6 +116,8 @@ export async function runRequest(options: {
   const removed = several ? "they were removed" : "it was removed";
   const words: Words = {
     thing,
+    // Only a group and --max-size have a cap, and never both (0136 point 6).
+    cap: secret ? "a secret can hold" : options.group ? "32 MiB" : "--max-size",
     it: several ? "them" : "it",
     ...(options.folder === undefined
       ? { verb: "show", done: "shown", gone: "nothing was shown", removed: "nothing was shown" }
@@ -122,7 +128,13 @@ export async function runRequest(options: {
           removed,
         }),
   };
-  const common = { request, folder: options.folder, fields, signalingUrl: options.signalingUrl };
+  const common = {
+    request,
+    folder: options.folder,
+    fields,
+    signalingUrl: options.signalingUrl,
+    ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
+  };
 
   let waited = false;
   let signalled: keyof typeof SIGNAL_EXIT | undefined;
@@ -452,6 +464,13 @@ function reporter(
         if (event.from) {
           log(`From ${event.from} (not verified)`);
         }
+        if (event.unmarked) {
+          log(
+            thing === "files"
+              ? "macOS's quarantine mark couldn't be set on every file, so macOS won't check them all when you first open them."
+              : "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.",
+          );
+        }
         break;
       case "progress": {
         const percent = size === 0 ? 100 : Math.floor((event.bytes / size) * 100);
@@ -468,7 +487,7 @@ function reporter(
 function failedMessage(
   reason: Extract<ReceiverEnd, { type: "failed" }>["reason"],
   upgrade: string,
-  { thing, gone }: Words,
+  { thing, gone, cap }: Words,
 ): string {
   switch (reason) {
     case "checksum":
@@ -488,7 +507,7 @@ function failedMessage(
     case "peer-outdated":
       return "The sender's page or CLI is older than this CLI; they should reload or upgrade it.";
     case "too-big":
-      return `The sender offered more than ${thing === "secret" ? "a secret can hold" : "32 MiB"}, so the CLI declined it.`;
+      return `The sender offered more than ${cap}, so the CLI declined it.`;
     case "too-slow":
       return `The sender took too long, so the CLI stopped waiting for its ${thing}.`;
   }

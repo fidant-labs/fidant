@@ -1063,6 +1063,34 @@ test.describe("submitting to a request with the CLI", () => {
       );
     });
 
+    test("fidant request --max-size declines a larger file and saves nothing", async ({
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // --max-size came after 0.24.0 (decision 0136).
+      needsCliAfter("0.24.0");
+      // Over the limit by more than a bundle's header, so the offer alone shows it. Its hex, 57e41,
+      // has a letter: the leak check looks for hex too, and 350,000 is 55730, which a port can be.
+      const file = makeFile(leaks, canary, 360_001);
+      const from = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [], "--max-size", "300kB");
+      const link = await cli.link;
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, link, file, from);
+
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(20);
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(21);
+      expect(ended.stderr).toContain(
+        "The sender offered more than --max-size, so the CLI declined it.",
+      );
+      expect(ended.stdout, "stdout holds the link only").toBe(`${link}\n`);
+      expect(await readdir(folder)).toEqual([]);
+    });
+
     test.describe("with --file", () => {
       // fidant request takes --file after 0.22.0 (decision 0134).
       needsCliAfter("0.22.0");
@@ -2623,7 +2651,13 @@ test("a request of several fields is filled, submitted and received under each l
   await expect(submitted(sender)).toBeVisible();
   // The files alone: a total with the text in it would show its length (FID-781).
   expect(await totals()).toEqual([contract.bytes.length + plan.bytes.length]);
-  await expect(await openTraces(sender)).not.toContainText("bytes");
+  // A late setup message is listed in bytes, which says nothing about the text (FID-866).
+  const traces = (await (await openTraces(sender)).textContent())?.replace(
+    /(setup messages? |their sizes )\([\d,]+ bytes( in all)?\)/g,
+    "$1",
+  );
+  expect(traces).toContain("setup message");
+  expect(traces).not.toContain("bytes");
 });
 
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({
