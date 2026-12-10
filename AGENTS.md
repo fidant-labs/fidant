@@ -64,7 +64,7 @@ Planning lives in Linear: workspace `fidant`, team `FID`, issue keys like `FID-2
 - Branches: `fid-<number>-<short-slug>` after the Linear issue. One pull request per issue. `main` is protected: changes land only through pull requests with green CI.
 - Pull request titles start with the Linear issue key (`FID-21: ...`) so Linear links them.
 - Keep the Linear issue's status current while working: assign it and set "In Progress" when work starts, link the pull request when it opens, and set "Done" when it merges.
-- A new or replaced relay box serves with no hand step, on any provider. No change adds one; `docs/decisions/0139-relay-proves-its-name.md` lists those left.
+- No change adds a hand step to starting a new or replaced relay box, on any provider; `docs/decisions/0139-relay-proves-its-name.md` lists those left.
 
 ## Agent workflow
 
