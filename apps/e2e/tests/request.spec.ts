@@ -848,6 +848,33 @@ test.describe("submitting to a request with the CLI", () => {
       );
     });
 
+    test("fidant request --max-size declines a larger file and saves nothing", async ({
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // --max-size came after 0.19.0 (decision 0132).
+      needsCliAfter("0.19.0");
+      // Over the limit by more than a bundle's header, so the offer alone shows it.
+      const file = makeFile(leaks, canary, 350_000);
+      const from = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [], "--max-size", "300kB");
+      const link = await cli.link;
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, link, file, from);
+
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(20);
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(21);
+      expect(ended.stderr).toContain(
+        "The sender offered more than --max-size, so the CLI declined it.",
+      );
+      expect(ended.stdout, "stdout holds the link only").toBe(`${link}\n`);
+      expect(await readdir(folder)).toEqual([]);
+    });
+
     test("two senders submit to one fidant request --group link at once, and both files are saved", async ({
       demo,
       leaks,
