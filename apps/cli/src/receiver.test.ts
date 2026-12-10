@@ -1439,7 +1439,41 @@ test("one failed mark among several files is said in the offer, and all are save
   assert.ok(h.events.some((e) => e.type === "offer" && e.unmarked));
 });
 
+test("a stop while the first of several files is being marked makes no other", async () => {
+  const marking = Promise.withResolvers<void>();
+  let marks = 0;
+  const h = await start(undefined, {
+    fields: TWO_FILES,
+    mark: () => {
+      marks++;
+      return marking.promise;
+    },
+  });
+  const { channels } = send(await pair(h), [new File(["a"], "a.pdf"), new File(["b"], "b.pdf")]);
+  await until(() => marks === 1, "the first mark");
+  const stopped = h.receiver.stop();
+  channels.sender.close();
+  marking.resolve();
+  assert.deepEqual(await stopped, { type: "stopped" });
+  assert.equal(marks, 1);
+  assert.deepEqual(await readdir(dir), []);
+});
+
 const secretItem = textFile("the code is 1234") as File;
+
+test("a saved secret is marked too", async () => {
+  const h = await start(undefined, {
+    fields: SECRET_FORM,
+    mark: async () => {
+      throw new Error("no marks here");
+    },
+  });
+  const { sending } = send(await pair(h), [secretItem]);
+  assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "secret.txt")] });
+  await sending;
+  assert.ok(h.events.some((e) => e.type === "offer" && e.unmarked));
+});
+
 for (const [what, reason, items] of [
   ["one file", "mismatch", [new File(["a"], "a.txt")]],
   ["one text", "mismatch", [secretItem]],

@@ -605,6 +605,10 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         }
         const made: Awaited<ReturnType<typeof createFileSink>>[] = [];
         for (const { name } of entries) {
+          if (ended) {
+            // Each mark takes a moment, and the files made so far are removed anyway.
+            throw new ReceiveError("connection", "the run ended");
+          }
           try {
             const file = await createFileSink(folder, asksText ? TEXT_NAME : name, options.mark);
             discards.push(file.discard);

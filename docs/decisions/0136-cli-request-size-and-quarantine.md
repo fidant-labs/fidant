@@ -98,6 +98,7 @@ Options A, E, G, J and L. `fidant request --max-size <size>` refuses more than t
 | 0134   | Point 6: the lines stderr shows with `--file`                                                                                                                                             | Also one line when the quarantine mark can't be set on every file (0136 point 8).                                                                              |
 | 0143   | Point 1: `--group`, `--check`, `--wait` and `-y` work with `--secret`, and `--file` doesn't                                                                                               | `--max-size` doesn't either (0136 point 6).                                                                                                                    |
 | 0143   | Point 3: the saved file holds the secret's bytes, with mode `0600`                                                                                                                        | The same, and on macOS it carries the quarantine mark (0136 point 7).                                                                                          |
+| 0143   | Point 6: "It prints the rest as for a file", and the list after it                                                                                                                        | Also, with a folder to save in, one line when the quarantine mark can't be set (0136 point 8).                                                                 |
 
 ## Consequences
 

@@ -18,7 +18,7 @@ const URL_LINE = "https://fidant.test/s/abc#key";
 const FINGERPRINT = "F".repeat(22);
 
 /** What a run asks for and where it goes: files or a secret it saves, or a secret it shows. */
-type Answer = Pick<RequestOptions, "secret" | "fields" | "folder">;
+type Answer = Pick<RequestOptions, "secret" | "fields" | "folder" | "maxSize">;
 const FILE: Answer = { folder: "/tmp/in" };
 const SAVE_SECRET: Answer = { secret: true, folder: "/tmp/in" };
 const SHOW_SECRET: Answer = { secret: true, folder: undefined };
@@ -50,7 +50,6 @@ function harness(
   keys?: ReturnType<typeof fakeKeys>,
   questions = { check: true, file: false },
   answer = FILE,
-  maxSize?: number,
 ) {
   const out: string[] = [];
   let err = "";
@@ -75,7 +74,6 @@ function harness(
       },
     },
     events: events as unknown as Pick<NodeJS.Process, "on" | "off">,
-    ...(maxSize !== undefined && { maxSize }),
     ...(keys && {
       prompt: {
         keys: keys as unknown as NonNullable<RequestOptions["prompt"]>["keys"],
@@ -130,7 +128,6 @@ function harness(
     emit: (event: ReceiverEvent) => options?.onEvent(event),
     finish: (end: ReceiverEnd) => finish(end),
     confirms: () => options?.confirm !== undefined,
-    maxSize: () => options?.maxSize,
     asks: () => options?.ask !== undefined,
     options: () => options,
     /** A connection asks about `number`. */
@@ -838,9 +835,9 @@ for (const [end, exit, words] of [
 }
 
 test("--max-size reaches the receiver, and a larger file exits 21 with no second stdout line", async () => {
-  const h = harness(60_000, true, undefined, undefined, FILE, 500);
+  const h = harness(60_000, true, undefined, undefined, { ...FILE, maxSize: 500 });
   await h.ready();
-  assert.equal(h.maxSize(), 500);
+  assert.equal(h.options()?.maxSize, 500);
   h.finish({ type: "failed", reason: "too-big" });
   assert.equal(await h.code, EXIT.failed);
   assert.equal(h.err(), "The sender offered more than --max-size, so the CLI declined it.\n");
