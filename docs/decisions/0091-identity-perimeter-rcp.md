@@ -1,7 +1,7 @@
 # 0091: A resource control policy keeps outside principals and other web identities out of the member accounts
 
-- Status: Proposed
-- Date: 2026-12-04
+- Status: Accepted
+- Date: 2026-12-10
 - Linear: FID-578
 - Features: hosting
 

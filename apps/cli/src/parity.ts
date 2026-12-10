@@ -41,10 +41,6 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     why: "With --group, a lost connection ends the submission in fidant request; the request page can recover it inside the same pairing by an ICE restart, which node-datachannel can't take.",
   },
   {
-    issue: "FID-754",
-    why: "fidant request saves the file without asking; the request page shows the offer and waits for the requester's Receive click.",
-  },
-  {
     issue: "FID-759",
     why: 'fidant request, also with --group, sends a fixed form of one file field labelled "File"; the request page lets its user add up to 10 file and text fields, label them and receive them as one bundle (0107, 0109), and fidant request takes no template link (0119).',
   },

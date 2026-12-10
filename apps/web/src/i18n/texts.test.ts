@@ -117,6 +117,44 @@ test("a language switched away from is not fetched when /how opens", async () =>
   }
 });
 
+test("loads that overlap import each text file once", async () => {
+  const requested: string[] = [];
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      requested.push(specifier);
+      return next(specifier, context);
+    },
+  });
+  const imports = (file: string) =>
+    requested.filter((specifier) => specifier.endsWith(`/${file}`)).length;
+  try {
+    let texts = await fresh();
+    await texts.loadLanguage("en");
+    await texts.loadTechnical("en", []);
+    requested.length = 0;
+    await Promise.all([texts.loadSiteParts("en", []), texts.loadTechnical("en", ["traces"])]);
+    assert.equal(imports("traces-en.ts"), 1, "a move from one /how page to /how/traces");
+
+    texts = await fresh();
+    requested.length = 0;
+    await Promise.all([
+      texts.loadLanguage("en"),
+      texts.loadSiteParts("en", []),
+      texts.loadTechnical("en", ["traces"]),
+    ]);
+    assert.equal(imports("en.ts"), 1, "a first load onto /how/traces");
+    assert.equal(imports("traces-en.ts"), 1, "a first load onto /how/traces");
+
+    texts = await fresh();
+    await texts.loadLanguage("en");
+    requested.length = 0;
+    await Promise.all([texts.loadLanguage("sv"), texts.loadLanguage("sv")]);
+    assert.equal(imports("site-sv.ts"), 1, "two switches to Swedish");
+  } finally {
+    hooks.deregister();
+  }
+});
+
 test("loading with no part loads no part's text", async () => {
   const texts = await fresh();
   await texts.loadTechnical("en", []);

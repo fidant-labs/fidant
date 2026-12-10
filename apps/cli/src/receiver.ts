@@ -7,7 +7,7 @@
 //   is built with TURN from the start, on every attempt. Without it, a stall with the relay up
 //   only tells the requester that the sender has to allow it; the sender's `refused` with `turn`
 //   then starts a new attempt, whose `joined` says `turn`.
-// - Recovery (0132): once the offer is accepted, a lost connection starts a new attempt on a new
+// - Recovery (0133): once the offer is accepted, a lost connection starts a new attempt on a new
 //   socket, and receiveFile continues the file from the part the old one kept, for 2 minutes from
 //   the drop until new bytes arrive. Before the accept, a connection that had opened and was lost
 //   parks the run again, at most 4 times in a row as on the page (0131), and a first one that never
@@ -16,6 +16,8 @@
 // - The safety number (0126) is asked about only with `confirm`, which holds the answer to the
 //   offer until the requester says it matches; numbers that differ end the run, since there is no
 //   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
+// - With `ask` (0132) each offer waits, before ACCEPT, until the requester takes the file. A no sends
+//   DECLINE and ends the run. A file that continues after a drop is not asked about again (0133).
 // - No shared secret: a bundle whose item is a text fails as `mismatch` before any file is made
 //   (0114 point 7). Receiving a secret is FID-755.
 // - The form is fixed: one file field labelled "File" (FORM), sent on every attempt (0107).
@@ -24,14 +26,14 @@
 //   the one whose number matched, which can be before the offer, is the only one it pairs with from
 //   then on, so only that sender can continue the file. Before that every pairing's key is taken.
 // - Every answer is a bundle of one file (0114 point 7), read as it streams with BundleSink: the CLI
-//   accepts the offer at once, or with `confirm` once the number matched, and claims the file under
-//   the manifest's item name once the manifest arrives. The file is removed on every end but a
+//   accepts the offer at once, or once `confirm` and `ask` said yes, and claims the file under the
+//   manifest's item name once the manifest arrives. The file is removed on every end but a
 //   checked one (receiveFile aborts the sink).
 // - With `group` (0128) the run takes one submission of a group link, and whoever collects from the
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
 //   Only a `refused` with `turn` before the channel opens starts another attempt, for the sender
-//   the server keeps for it, and a file that dropped isn't continued (0132 point 9).
+//   the server keeps for it, and a file that dropped isn't continued (0133 point 9).
 //   Its sender has 120 s from each key to make its offer, and receiveFile cuts one that stalls after
 //   the accept (0125). Once its file is saved, or its sender cut by receiveFile, it keeps its socket
 //   until the sender lets go of the link, for at most 5 s, so the server doesn't hand that sender the
@@ -93,7 +95,7 @@ export type ReceiverProblem =
   | "differs"
   /** The sender had its own safety number check on (0017), which a request never uses. */
   | "check"
-  /** The connection failed or dropped, and after the accept nothing new came in time (0132). */
+  /** The connection failed or dropped, and after the accept nothing new came in time (0133). */
   | "lost"
   /** The file couldn't be created or written. */
   | "save"
@@ -120,6 +122,8 @@ export type ReceiverEnd =
         | "too-slow";
     }
   | { type: "error"; problem: ReceiverProblem }
+  /** The requester said no to the file (0132): exit 20. Only with `ask`, and never with `group`. */
+  | { type: "declined" }
   /** stop() ended it. */
   | { type: "stopped" };
 
@@ -136,7 +140,7 @@ export type ReceiverEvent =
   | { type: "offer"; name: string; size: number; from: string }
   /** The file's bytes so far, the bundle's header left out. */
   | { type: "progress"; bytes: number }
-  /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0132). */
+  /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0133). */
   | { type: "dropped" }
   /** New bytes of the same file, or its end, came after `dropped`. Another file gets an `offer` instead. */
   | { type: "resumed" }
@@ -146,7 +150,7 @@ export type ReceiverEvent =
    */
   | Extract<ReceiverEnd, { type: "saved" }>;
 
-/** From a drop after the accept until new bytes of the file (0132 point 3). */
+/** From a drop after the accept until new bytes of the file (0133 point 3). */
 export const GIVE_UP_MS = 120_000;
 
 /** Every wait, in milliseconds; tests shorten them. */
@@ -155,7 +159,7 @@ const DELAYS = {
   connect: 30_000,
   /** In a group, from the sender's key until its offer (0125 point 1). */
   offer: GROUP_OFFER_MS,
-  /** Before the same `join` after `busy` (0074), and after an attempt that never opened (0132). */
+  /** Before the same `join` after `busy` (0074), and after an attempt that never opened (0133). */
   busy: 5000,
   giveUp: GIVE_UP_MS,
   /** Before the same `join` after `starting` (0018). */
@@ -211,6 +215,16 @@ export type ReceiverOptions = {
    * have no safety number (0120).
    */
   confirm?(number: string, signal: AbortSignal): Promise<boolean>;
+  /**
+   * Asks the requester whether to take the file (0132): no offer is accepted before this resolves
+   * true, and false declines it and ends the run. Called at each offer, after `confirm`'s match.
+   * `size` is the whole bundle's, and `from` is the sender's own word. `signal` and the answer are
+   * as for `confirm`. Never set with `group`, whose files are saved unasked (0116 point 7).
+   */
+  ask?(
+    offer: { fingerprint: string; size: number; from: string },
+    signal: AbortSignal,
+  ): Promise<boolean>;
   /** For tests. */
   connect?: (options: { url: string }) => SignalingClient;
   createPeer?: typeof createRecipientPeer;
@@ -260,7 +274,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   let paired = false;
   /** A group's run that paired: another run may be parked on the link by now, so this one never parks again. */
   const spent = () => group && paired;
-  /** An offer was accepted: from here on a lost connection doesn't end a one-person run (0132). */
+  /** An offer was accepted: from here on a lost connection doesn't end a one-person run (0133). */
   let accepted = false;
   /** Drops before the accept, up to MAX_REJOINS. A `host-gone` neither counts nor starts it over. */
   let rejoins = 0;
@@ -550,6 +564,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       const resumable = kept;
       kept = undefined;
       let resumes = false;
+      /** The requester said no to the file, which ends a one-person run. */
+      let declined = false;
       const receiving = receiveFile({
         channel,
         maxMessageSize,
@@ -560,9 +576,31 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         number: !!confirm,
         group,
         onOffer: async (offer) => {
-          if (matched && (!(await matched) || a.abort.signal.aborted)) {
+          const { signal } = a.abort;
+          if (matched && (!(await matched) || signal.aborted)) {
             // The attempt ended, so receiveFile sends nothing, and `claim` must not run.
             return undefined;
+          }
+          if (options.ask) {
+            // After a drop the pinned sender can offer another file. The part of the old one is gone,
+            // so until the answer the run waits as before its first accept (0133 point 4).
+            accepted = false;
+            a.receiving = false;
+            clearTimeout(giveUp);
+            giveUp = undefined;
+            const { size, from } = offer;
+            const save = await options.ask(
+              { fingerprint: a.fingerprint ?? "", size, from },
+              signal,
+            );
+            if (signal.aborted) {
+              // As above: a late answer neither accepts nor declines.
+              return undefined;
+            }
+            if (!save) {
+              declined = true;
+              return undefined;
+            }
           }
           return group && offer.size > maxGroupBundleBytes(REQUEST_FORM) ? undefined : claim(offer);
         },
@@ -593,6 +631,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
               end(saved, linger());
               onEvent(saved);
             }
+          } else if (declined) {
+            end({ type: "declined" }, linger());
           } else if (result.type === "declined") {
             // After the accept, only a sender that stalled is declined (0125).
             end({ type: "failed", reason: a.receiving ? "too-slow" : "too-big" }, linger());
@@ -602,7 +642,10 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         },
         (failure: unknown) => {
           const reason = failure instanceof ReceiveError ? failure.reason : "connection";
-          if (reason === "save") {
+          if (declined) {
+            // The sender left before DECLINE was out. The no still ends the run.
+            end({ type: "declined" });
+          } else if (reason === "save") {
             error(saveProblem);
           } else if (reason === "connection") {
             if (accepted && live()) {

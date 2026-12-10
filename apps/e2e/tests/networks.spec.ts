@@ -1203,7 +1203,7 @@ test.describe("the CLI", () => {
     }
   });
 
-  // The CLI as the requester (decision 0132): a drop ends its attempt too, and it joins again as a
+  // The CLI as the requester (decision 0133): a drop ends its attempt too, and it joins again as a
   // new one once its own connection closed or the submitter's page refused the old attempt.
   // Chromium gives a dead route up after about 15 s, and the page's refusal came first in every
   // measured run, so no `busy` is expected here. Untagged like the test above.
