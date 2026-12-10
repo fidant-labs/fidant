@@ -1,12 +1,13 @@
-// Asks on the terminal whether the sender sees the same safety number, for `fidant request --check`
-// (0126 points 4 and 5). Raw mode is on only while it asks. Keys typed before the number showed wait
-// in the terminal and arrive here, so every key but Ctrl-C is dropped for ARM_MS, and the question
-// shows only then. A signal is the caller's to handle: it ends the run, which aborts `signal`.
+// Asks a y or n question on the terminal about the text it shows, such as the safety number of
+// `fidant request --check` (0126 points 4 and 5). Raw mode is on only while it asks. Keys typed
+// before the text showed wait in the terminal and arrive here, so every key but Ctrl-C is dropped
+// for ARM_MS, and the question shows only then. A signal is the caller's to handle: it ends the run,
+// which aborts `signal`.
 
-import { errorReason, printable } from "./printable.ts";
+import { errorReason } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
 
-/** How long a new number shows before a key counts, as the page's buttons wait (CheckDialog.tsx). */
+/** How long the text shows before a key counts, as the page's buttons wait (CheckDialog.tsx). */
 const ARM_MS = 500;
 
 export type CheckPromptOptions = {
@@ -22,13 +23,15 @@ export type CheckPromptOptions = {
 };
 
 /**
- * Shows `number` and resolves with the answer: true for `y`, false for `n`. Never rejects. Also
- * resolves false once `signal` aborts, and after onQuit or onUnreadable, which must therefore abort
- * `signal` before they return, or that false reads as "it differs". The terminal is given back
- * before any of these.
+ * Shows `shown`, then `question`, and resolves with the answer: true for `y`, false for `n`. Both
+ * are written as given, so the caller passes anything from the sender through printable(). Never
+ * rejects. Also resolves false once `signal` aborts, and after onQuit or onUnreadable, which must
+ * therefore abort `signal` before they return, or that false reads as `n`. The terminal is given
+ * back before any of these.
  */
-export function askMatch(
-  number: string,
+export function askKey(
+  shown: string,
+  question: string,
   signal: AbortSignal,
   options: CheckPromptOptions,
 ): Promise<boolean> {
@@ -79,13 +82,13 @@ export function askMatch(
       return;
     }
     signal.addEventListener("abort", onAbort);
-    stderr.write(`Safety number: ${printable(number)}\n`);
+    stderr.write(`${shown}\n`);
     timer = setTimeout(() => {
       // After a stall Node runs this timer before it reads stdin; setImmediate comes after that
       // read, so a key that was already waiting is still dropped.
       immediate = setImmediate(() => {
         armed = true;
-        stderr.write("Press y if the sender sees the same number, n if it differs.\n");
+        stderr.write(`${question}\n`);
       });
     }, ARM_MS);
   });

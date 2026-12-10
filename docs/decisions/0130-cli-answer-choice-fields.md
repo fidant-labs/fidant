@@ -49,7 +49,7 @@ Options A and D.
 8. **`--secret` doesn't change.** Text fields still need it, with `--pick` or a question beside it. A pipe still fills one text. It holds stdin, so the picks then need `--pick`. `-y` turns off the questions about picks only.
 9. **Nothing on the command line is repeated beside `--pick`.** `--pick Soup and salad`, without quotes, makes files of `and` and `salad`. So, as with `--secret`, no error names a file given beside `--pick`, and none shows a flag or a flag's value that the CLI doesn't understand there.
 10. **Progress.** The CLI shows no progress and no size when the answer holds a text or a pick, since the size would narrow the pick down. A form of files only keeps its progress.
-11. **The version.** `apps/cli` goes to 0.20.0, since 0.19.0 is released. No frame, signaling message or link format changes, so `FRAME_VERSION` stays 6 and `MINIMUM_CLI` doesn't move.
+11. **The version.** `apps/cli` goes to 0.21.0, since FID-754 took 0.20.0 (0132). No frame, signaling message or link format changes, so `FRAME_VERSION` stays 6 and `MINIMUM_CLI` doesn't move.
 12. **The gap.** FID-782 leaves `OTHER_GAPS` in `apps/cli/src/parity.ts`. That `fidant request` can't ask for a choice moves to FID-759's entry.
 
 ### Where a pick may appear

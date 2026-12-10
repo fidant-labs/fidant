@@ -9,8 +9,9 @@ import { OLD_SERVER, runRequest, TAKEN } from "./request-command.ts";
 const BIDI = String.fromCharCode(0x202e);
 type RequestOptions = Parameters<typeof runRequest>[0];
 const URL_LINE = "https://fidant.test/s/abc#key";
+const FINGERPRINT = "F".repeat(22);
 
-/** A terminal for --check to read keys from; `raw` says whether it is in raw mode. */
+/** A terminal to read keys from; `raw` says whether it is in raw mode. */
 function fakeKeys(setRawMode?: (raw: boolean) => void) {
   const stdin = Object.assign(new EventEmitter(), {
     raw: false,
@@ -27,8 +28,16 @@ function fakeKeys(setRawMode?: (raw: boolean) => void) {
 /** One real turn of the event loop: the prompt's setImmediate and a settled answer. */
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** runRequest with a fake request and receiver that the test drives; with `keys`, as --check. */
-function harness(waitMs = 60_000, stopEnds = true, keys?: ReturnType<typeof fakeKeys>) {
+/**
+ * runRequest with a fake request and receiver that the test drives. With `keys` it asks on that
+ * terminal as `questions` says, by default as `--check -y` does.
+ */
+function harness(
+  waitMs = 60_000,
+  stopEnds = true,
+  keys?: ReturnType<typeof fakeKeys>,
+  questions = { check: true, file: false },
+) {
   const out: string[] = [];
   let err = "";
   const events = new EventEmitter();
@@ -52,7 +61,12 @@ function harness(waitMs = 60_000, stopEnds = true, keys?: ReturnType<typeof fake
       },
     },
     events: events as unknown as Pick<NodeJS.Process, "on" | "off">,
-    ...(keys && { keys: keys as unknown as NonNullable<RequestOptions["keys"]> }),
+    ...(keys && {
+      prompt: {
+        keys: keys as unknown as NonNullable<RequestOptions["prompt"]>["keys"],
+        ...questions,
+      },
+    }),
     create: async () =>
       ({ linkId: "abc", keys: {} as CryptoKeyPair, publicKey: "key", url: URL_LINE }) as never,
     receive(given) {
@@ -78,6 +92,19 @@ function harness(waitMs = 60_000, stopEnds = true, keys?: ReturnType<typeof fake
       await new Promise((resolve) => setImmediate(resolve));
     }
   };
+  /** Puts a question to the run on the open connection, or on a new one, until it is on the screen. */
+  const question = async (
+    t: TestContext,
+    put: (signal: AbortSignal) => Promise<boolean> | undefined,
+  ) => {
+    if (attempt.signal.aborted) {
+      attempt = new AbortController();
+    }
+    const answer = put(attempt.signal);
+    t.mock.timers.tick(500);
+    await turn();
+    return { answer };
+  };
   return {
     code,
     out,
@@ -88,14 +115,15 @@ function harness(waitMs = 60_000, stopEnds = true, keys?: ReturnType<typeof fake
     emit: (event: ReceiverEvent) => options?.onEvent(event),
     finish: (end: ReceiverEnd) => finish(end),
     confirms: () => options?.confirm !== undefined,
-    /** A new connection asks about `number`, and the question is on the screen. */
-    async ask(t: TestContext, number: string) {
-      attempt = new AbortController();
-      const answer = options?.confirm?.(number, attempt.signal);
-      t.mock.timers.tick(500);
-      await turn();
-      return { answer };
-    },
+    asks: () => options?.ask !== undefined,
+    /** A connection asks about `number`. */
+    ask: (t: TestContext, number: string) =>
+      question(t, (signal) => options?.confirm?.(number, signal)),
+    /** The sender offers a file. */
+    offer: (t: TestContext, from = "Anna") =>
+      question(t, (signal) =>
+        options?.ask?.({ fingerprint: FINGERPRINT, size: 300_000, from }, signal),
+      ),
     /** The connection ends, as when the server says that the sender left. */
     async leave() {
       attempt.abort();
@@ -156,13 +184,24 @@ test("--wait stops at the accept and never cuts off a transfer under way", async
 const NUMBER = "482 913";
 const ASKED = `Safety number: ${NUMBER}\nPress y if the sender sees the same number, n if it differs.\n`;
 const WAITING = "Send this link to the sender. Waiting for a sender…\n";
+const KEY_LINES = `Sender's key fingerprint: ${FINGERPRINT}\nCompare it with the one the sender's fidant submit or request page shows.\n`;
+const SAVE = "Press y to save the file, n to decline it.\n";
+const OFFERED = `${KEY_LINES}Offered: at most 300 kB from Anna (not verified)\n${SAVE}`;
+const LEFT = "The sender disconnected before you answered.\n";
 
-test("without --check the receiver gets nothing to ask with", async () => {
-  const h = harness();
-  await h.ready();
-  assert.equal(h.confirms(), false);
-  h.finish({ type: "stopped" });
-  await h.code;
+test("the receiver gets only the questions the run asks", async () => {
+  for (const [questions, asked] of [
+    [undefined, [false, false]],
+    [{ check: true, file: false }, [true, false]],
+    [{ check: false, file: true }, [false, true]],
+    [{ check: true, file: true }, [true, true]],
+  ] as const) {
+    const h = harness(60_000, true, questions && fakeKeys(), questions);
+    await h.ready();
+    assert.deepEqual([h.confirms(), h.asks()], asked);
+    h.finish({ type: "stopped" });
+    await h.code;
+  }
 });
 
 for (const [key, same] of [
@@ -212,7 +251,7 @@ test("a signal at the question gives the terminal back and says nothing about th
   assert.equal(h.err(), ASKED);
 });
 
-test("a terminal that won't go into raw mode ends the run with exit 1", async (t) => {
+test("a terminal that can't be read at the number ends the run with exit 1", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const keys = fakeKeys(() => {
     throw new Error("EIO");
@@ -237,15 +276,15 @@ test("a sender who leaves before an answer is said, and the next one is asked ab
   assert.equal(keys.raw, false);
   h.emit({ type: "waiting" });
   h.emit({ type: "waiting" });
-  const LEFT = `${WAITING}${ASKED}The sender disconnected before you answered.\n${WAITING}`;
-  assert.equal(h.err(), LEFT);
+  const before = WAITING + ASKED + LEFT + WAITING;
+  assert.equal(h.err(), before);
   const next = await h.ask(t, NUMBER);
   keys.emit("data", Buffer.from("y"));
   assert.equal(await next.answer, true);
   // After an answer, a sender who leaves and comes back is no news.
   await h.leave();
   h.emit({ type: "waiting" });
-  assert.equal(h.err(), `${LEFT}${ASKED}`);
+  assert.equal(h.err(), before + ASKED);
   h.finish({ type: "stopped" });
   await h.code;
 });
@@ -305,6 +344,224 @@ test("--wait runs on after a match until the accept", async (t) => {
   }
 });
 
+/** A run that asks about the file, and with `check` about the number first. */
+async function askingHarness(t: TestContext, { waitMs = 60_000, check = false } = {}) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const keys = fakeKeys();
+  const h = harness(waitMs, true, keys, { check, file: true });
+  await h.ready();
+  return { h, keys };
+}
+
+/** The receiver takes the file, from its name on. SAVED is what the run says about it. */
+function save(h: ReturnType<typeof harness>) {
+  h.emit({ type: "offer", name: "a.txt", size: 10, from: "Anna" });
+  h.emit({ type: "progress", bytes: 10 });
+  h.finish({ type: "saved", path: "/tmp/in/a.txt" });
+}
+const SAVED =
+  "File: a.txt\nSize: 10 B\nFrom Anna (not verified)\nReceived 10 B of 10 B (100%)\nChecksum matched.\nSaved /tmp/in/a.txt\n";
+
+test("a run that doesn't ask prints what it did before and never touches stdin", async (t) => {
+  const stdin = t.mock.getter(process, "stdin", () => assert.fail("stdin was touched"));
+  const h = harness();
+  await h.ready();
+  h.emit({ type: "waiting" });
+  h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+  save(h);
+  assert.equal(await h.code, EXIT.delivered);
+  assert.equal(h.err(), WAITING + KEY_LINES + SAVED);
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/a.txt"]);
+  assert.equal(stdin.mock.callCount(), 0);
+});
+
+test("y to the offer saves the file, without the fingerprint again, and stops --wait", async (t) => {
+  const { h, keys } = await askingHarness(t, { waitMs: 5000 });
+  h.emit({ type: "waiting" });
+  const { answer } = await h.offer(t);
+  assert.equal(h.err(), WAITING + OFFERED);
+  assert.equal(keys.raw, true);
+  assert.deepEqual(h.out, [URL_LINE]);
+  for (const other of ["x", "\r", "Y", "yy"]) {
+    keys.emit("data", Buffer.from(other));
+  }
+  assert.equal(keys.raw, true, "no other key answers");
+  keys.emit("data", Buffer.from("y"));
+  assert.equal(await answer, true);
+  assert.equal(keys.raw, false);
+  h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+  t.mock.timers.tick(10_000);
+  assert.equal(h.stops(), 0);
+  save(h);
+  assert.equal(await h.code, EXIT.delivered);
+  assert.equal(h.err(), WAITING + OFFERED + SAVED);
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/a.txt"]);
+});
+
+test("the offer's from is made printable, and left out when the sender gave none", async (t) => {
+  for (const [from, line] of [
+    [`Eve\x1b[2J\n${BIDI}`, "Offered: at most 300 kB from Eve?[2J?? (not verified)\n"],
+    ["", "Offered: at most 300 kB\n"],
+  ] as const) {
+    const { h } = await askingHarness(t);
+    await h.offer(t, from);
+    assert.equal(h.err(), KEY_LINES + line + SAVE);
+    h.finish({ type: "stopped" });
+    await h.code;
+    t.mock.timers.reset();
+  }
+});
+
+test("n to the offer answers false and leaves the end to the receiver, which exits 20", async (t) => {
+  const { h, keys } = await askingHarness(t);
+  const { answer } = await h.offer(t);
+  keys.emit("data", Buffer.from("n"));
+  assert.equal(await answer, false);
+  assert.equal(keys.raw, false);
+  assert.equal(h.stops(), 0, "DECLINE must go out");
+  h.finish({ type: "declined" });
+  assert.equal(await h.code, EXIT.declined);
+  assert.equal(
+    h.err(),
+    `${OFFERED}You declined the file, so nothing was saved. Run fidant request again for a new link.\n`,
+  );
+  assert.deepEqual(h.out, [URL_LINE]);
+});
+
+test("Ctrl-C at the offer stops the receiver before the answer, so it isn't a decline", async (t) => {
+  const { h, keys } = await askingHarness(t);
+  const { answer } = await h.offer(t);
+  keys.emit("data", Buffer.from("\x03"));
+  assert.equal(h.stops(), 1);
+  assert.equal(await answer, false);
+  assert.equal(await h.code, 130);
+  assert.equal(keys.raw, false);
+  assert.equal(h.err(), OFFERED);
+});
+
+for (const [signal, exit] of [
+  ["SIGHUP", 129],
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const) {
+  test(`${signal} at the offer gives the terminal back and exits ${exit}`, async (t) => {
+    const { h, keys } = await askingHarness(t);
+    await h.offer(t);
+    h.events.emit(signal, signal);
+    assert.equal(keys.raw, false);
+    assert.equal(await h.code, exit);
+    assert.equal(h.err(), OFFERED);
+  });
+}
+
+test("a terminal that can't be read at the offer stops the receiver and names -y", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const keys = fakeKeys(() => {
+    throw new Error("EIO");
+  });
+  const h = harness(60_000, true, keys, { check: false, file: true });
+  await h.ready();
+  const { answer } = await h.offer(t);
+  assert.equal(h.stops(), 1, "before the answer resolves, so it isn't a decline");
+  assert.equal(await answer, false);
+  assert.equal(await h.code, EXIT.error);
+  assert.equal(
+    h.err(),
+    "The terminal can't be read, so nobody can accept the file. Use -y to save it without asking.\n",
+  );
+});
+
+test("a sender who leaves before the offer is answered is said, and the next offer is asked about", async (t) => {
+  const { h, keys } = await askingHarness(t);
+  h.emit({ type: "waiting" });
+  const { answer } = await h.offer(t);
+  await h.leave();
+  assert.equal(await answer, false);
+  assert.equal(keys.raw, false);
+  h.emit({ type: "waiting" });
+  const next = await h.offer(t);
+  assert.equal(h.err(), WAITING + OFFERED + LEFT + WAITING + OFFERED);
+  keys.emit("data", Buffer.from("y"));
+  assert.equal(await next.answer, true);
+  h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+  save(h);
+  assert.equal(await h.code, EXIT.delivered);
+});
+
+test("--wait starts a full window at each offer, and its end says that no file was accepted", async (t) => {
+  for (const leaves of [false, true]) {
+    const { h, keys } = await askingHarness(t, { waitMs: 5000 });
+    t.mock.timers.tick(4000);
+    await h.offer(t);
+    t.mock.timers.tick(4400);
+    assert.equal(h.stops(), 0, "4.9 s into the question's own window");
+    if (leaves) {
+      await h.leave();
+    }
+    t.mock.timers.tick(100);
+    assert.equal(h.stops(), 1);
+    assert.equal(keys.raw, false);
+    assert.equal(await h.code, EXIT.timeout);
+    assert.equal(h.err(), `${OFFERED}No file was accepted in time, so nothing was saved.\n`);
+    t.mock.timers.reset();
+  }
+});
+
+test("--wait that runs out before any offer says that nobody submitted", async (t) => {
+  const { h } = await askingHarness(t, { waitMs: 5000 });
+  t.mock.timers.tick(5000);
+  assert.equal(await h.code, EXIT.timeout);
+  assert.equal(h.err(), "Nobody submitted a file in time.\n");
+});
+
+test("--check asks about the number and then about the file, each with its own window", async (t) => {
+  const { h, keys } = await askingHarness(t, { waitMs: 5000, check: true });
+  const number = await h.ask(t, NUMBER);
+  keys.emit("data", Buffer.from("y"));
+  assert.equal(await number.answer, true);
+  assert.equal(keys.raw, false, "given back between the two");
+  t.mock.timers.tick(4000);
+  const first = await h.offer(t);
+  t.mock.timers.tick(4400);
+  assert.equal(h.stops(), 0);
+  await h.leave();
+  assert.equal(await first.answer, false);
+  h.emit({ type: "waiting" });
+  // The pinned sender is back: the receiver asks only about its offer.
+  const second = await h.offer(t);
+  keys.emit("data", Buffer.from("y"));
+  assert.equal(await second.answer, true);
+  h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+  save(h);
+  assert.equal(await h.code, EXIT.delivered);
+  assert.equal(h.err(), ASKED + OFFERED + LEFT + WAITING + OFFERED + SAVED);
+});
+
+test("--check whose file question runs out of --wait says that no file was accepted", async (t) => {
+  const { h, keys } = await askingHarness(t, { waitMs: 5000, check: true });
+  await h.ask(t, NUMBER);
+  keys.emit("data", Buffer.from("y"));
+  await turn();
+  await h.offer(t);
+  t.mock.timers.tick(4500);
+  assert.equal(await h.code, EXIT.timeout);
+  assert.equal(h.err(), `${ASKED}${OFFERED}No file was accepted in time, so nothing was saved.\n`);
+});
+
+test("--check -y prints the fingerprint at the accept, since it asked only about the number", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const keys = fakeKeys();
+  const h = harness(60_000, true, keys);
+  await h.ready();
+  await h.ask(t, NUMBER);
+  keys.emit("data", Buffer.from("y"));
+  await turn();
+  h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+  save(h);
+  assert.equal(await h.code, EXIT.delivered);
+  assert.equal(h.err(), ASKED + KEY_LINES + SAVED);
+});
+
 for (const [signal, exit] of [
   ["SIGHUP", 129],
   ["SIGINT", 130],
@@ -344,6 +601,11 @@ for (const [end, exit, words] of [
   [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /reload or upgrade/],
   [{ type: "failed", reason: "too-big" }, EXIT.failed, /more than 32 MiB/],
   [{ type: "failed", reason: "too-slow" }, EXIT.failed, /took too long/],
+  [
+    { type: "declined" },
+    EXIT.declined,
+    "You declined the file, so nothing was saved. Run fidant request again for a new link.\n",
+  ],
   [{ type: "error", problem: "old-server" }, EXIT.error, OLD_SERVER],
   [{ type: "error", problem: "taken" }, EXIT.error, TAKEN],
   [{ type: "error", problem: "bad-key" }, EXIT.error, /The sender's key didn't work\./],

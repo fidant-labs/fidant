@@ -244,7 +244,6 @@ test("fidant request refuses the sender's options and a second folder, before th
     ["--relay", "--relay"],
     ["--print-links", "--print-links"],
     ["--no-open", "--no-open"],
-    ["-y", "-y"],
   ] as const) {
     const result = await run(["request", flag, ...UNREACHABLE]);
     assert.equal(result.code, EXIT.usage, flag);
@@ -257,13 +256,15 @@ test("fidant request refuses the sender's options and a second folder, before th
 });
 
 test("fidant request --check needs a terminal, before the server is checked or a link is made", async () => {
-  const result = await run(["request", "--check", ...UNREACHABLE]);
-  assert.equal(result.code, EXIT.usage);
-  assert.equal(
-    result.stderr,
-    "fidant: --check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.\n",
-  );
-  assert.equal(result.stdout, "");
+  for (const flags of [["--check"], ["--check", "-y"]]) {
+    const result = await run(["request", ...flags, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.usage);
+    assert.equal(
+      result.stderr,
+      "fidant: --check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.\n",
+    );
+    assert.equal(result.stdout, "");
+  }
 });
 
 test("fidant request refuses --check with --group, whose links have no safety number", async () => {
@@ -296,7 +297,7 @@ test("fidant request needs an existing folder it can write to, and never makes o
       assert.equal(result.stdout, "", folder);
     }
     await assert.rejects(stat(join(dir, "missing")), "the folder is never made");
-    for (const flags of [[], ["--group"]]) {
+    for (const flags of [[], ["-y"], ["--no-interactive"], ["--group"], ["--group", "-y"]]) {
       const ok = await run(["request", ...flags, dir, ...UNREACHABLE]);
       assert.equal(ok.code, EXIT.error);
       assert.match(ok.stderr, /Can't reach/, "a good folder goes on to the floor check");
@@ -315,6 +316,7 @@ test("--help lists fidant request, and its own --help its options", async () => 
   for (const option of ["--check", "--group", "--origin", "--signaling", "--wait", "--help"]) {
     assert.match(stdout, new RegExp(`\n {2}(-h, )?${option} `), option);
   }
+  assert.match(stdout, /\n {2}-y, --no-interactive Save the file without asking/);
   for (const option of ["--to", "--from", "--relay", "--secret", "--print-links"]) {
     assert.doesNotMatch(stdout, new RegExp(`${option}\\b`), option);
   }

@@ -20,12 +20,13 @@
 //   given (0130). A pick is content, so beside --pick no error names a file or shows an option
 //   that wasn't understood, in case it is part of one.
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
-//   and saves it in the folder (request-command.ts, 0106). With --group it collects files from
-//   many senders on the one link (0128).
+//   and saves it in the folder (request-command.ts, 0106). On a terminal it asks first, unless -y
+//   is given (0132). With --group it collects files from many senders on the one link (0128).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { access, constants, open, realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
+import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
 import { MAX_ITEMS } from "@fidant/transfer/bundle";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
@@ -202,20 +203,24 @@ ${documentation}`,
 
 Prints a request link, waits for one sender to submit a file to it, and
 saves the file in the folder (default .) under the sender's name, never
-replacing a file. Prints the saved file's path once its checksum matched.
+replacing a file. In a terminal it shows the sender's key fingerprint and
+asks before it saves. Prints the saved file's path once its checksum
+matched.
 
 Options:
   --check              Show a safety number that the sender sees too, and
-                       take the file only once you confirm they match. Needs
-                       a terminal. Each number starts --wait again. Not with
-                       --group
+                       go on only once you confirm they match. Needs a
+                       terminal. Not with --group
   --group              Collect files from many senders on the one link, up to
-                       32 MiB each, until --wait runs out or you stop it
+                       32 MiB each, until --wait runs out or you stop it.
+                       Never asks before it saves
+  -y, --no-interactive Save the file without asking
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The sender's page must use the same server
   --wait <min>         Minutes to wait for a sender's offer, or with --group
-                       to collect files (default ${WAIT_MINUTES}; at most 35791)
+                       to collect files (default ${WAIT_MINUTES}; at most 35791).
+                       Each question it asks starts the wait again
 ${HELP_HELP}
 
 ${documentation}`,
@@ -273,9 +278,9 @@ function checkSignaling(): void {
 
 /**
  * fidant request (0106): every check before the request is made, then the run. Never returns.
- * The sender decides the relay and the name, a request names no one, and nothing asks about the
- * file (FID-754), so those options stop it. --check asks about the sender's safety number (0126),
- * so it needs a person at the terminal.
+ * The sender decides the relay and the name, and a request names no one, so those options stop it.
+ * --check asks about the sender's safety number (0126), so it needs a person at the terminal. The
+ * question about the file (0132) needs one too, but without it the file is saved unasked.
  */
 async function requestCommand(): Promise<never> {
   const refused = [
@@ -286,7 +291,6 @@ async function requestCommand(): Promise<never> {
     values.relay && "--relay",
     values["print-links"] && "--print-links",
     values["no-open"] && "--no-open",
-    values["no-interactive"] && "-y",
   ].filter(Boolean);
   if (refused.length > 0) {
     usageError(
@@ -318,13 +322,18 @@ async function requestCommand(): Promise<never> {
   } catch (error) {
     return usageError(`can't save in ${printable(given)}: ${errorReason(error)}`);
   }
-  if (values.check) {
+  const check = values.check ?? false;
+  const file = !values["no-interactive"] && !values.group;
+  let terminal = false;
+  // isatty, because reading process.stdin opens it, and a run that doesn't ask never touches it.
+  if ((check || file) && isatty(0) && isatty(2)) {
     // As for + below: raw mode would stop a background job.
-    if (!process.stdin.isTTY || !process.stderr.isTTY || !isForeground(process.pid)) {
-      usageError(
-        "--check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.",
-      );
-    }
+    terminal = isForeground(process.pid);
+  }
+  if (check && !terminal) {
+    usageError(
+      "--check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.",
+    );
   }
   showTitle();
   const floor = await readFloor(origin);
@@ -346,7 +355,7 @@ async function requestCommand(): Promise<never> {
       signalingUrl: found.url,
       folder,
       waitMs,
-      ...(values.check && { keys: process.stdin }),
+      ...(terminal && { prompt: { keys: process.stdin, check, file } }),
       group: values.group ?? false,
     }),
   );
