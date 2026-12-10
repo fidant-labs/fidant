@@ -1853,8 +1853,8 @@ test("a choice of several arrives with a text in one bundle, one pick per line i
   const picks = sender.getByRole("group", { name: label });
   await expect(picks.getByRole("checkbox")).toHaveCount(3);
   await expect(picks).toHaveAccessibleDescription("Pick one or more.");
-  // fidant submit can't pick from a list, so the page doesn't point to it (0129).
-  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveCount(0);
+  // A script can give the picks and one text, so the page points to fidant submit (0130).
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toBeVisible();
   await sender.getByLabel(codeLabel).fill(text);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await expect(submit).toBeDisabled();
