@@ -67,19 +67,23 @@
 // again (0094). The aborts of close() are not a lost file.
 //
 // Submitting to a request (fidant submit), the requester's page sends its form (FORM, 0107) on
-// every attempt. This file answers a form with as many file and text fields as the run has files
-// and texts (0129): the files fill the file fields in order. With `askText` a person types the
-// texts instead, however many: each is asked for once the form has come, and the attempt sends
-// nothing until the last is typed. Later attempts get the same answer, so a drop asks for nothing
-// twice. A group's link is let go meanwhile and hosted again after, as on the submit page (0108).
-// Each field's label and kind go to `onLabel` once, and a text's label to `askText`, never to
-// `log`: a label is the requester's own text, class M (0001). A group request takes at most
-// MAX_GROUP_FILES_BYTES of files (0116 point 5). Any other form, one of more than MAX_FIELDS
+// every attempt. This file answers a form with as many file, text and choice fields as the run has
+// files, texts and `picks` (0129, 0130): the files fill the file fields in order, and the picks the
+// choice fields. With `askText` a person types the texts instead, however many, and with `askPick`
+// and no `picks` a person answers the choices: each is asked for once the form has come, and the
+// attempt sends nothing until the last is answered. Later attempts get the same answer, so a drop
+// asks for nothing twice. A group's link is let go while anything is asked for and hosted again
+// after, as on the submit page (0108). A choice's answer goes as a text does, so a lone one keeps
+// to one padded CHUNK, whose size says nothing of the pick (0115 point 5).
+// Each field's label and kind go to `onLabel` once, a text's label to `askText` and a choice to
+// `askPick`, never to `log`: labels and options are the requester's own text, held to class M's
+// rule (0107 point 13, 0115 point 10). Nor does a pick, which is content. A group request takes at
+// most MAX_GROUP_FILES_BYTES of files (0116 point 5). Any other form, one of more than MAX_FIELDS
 // fields, whose labels go nowhere, or one that changed since the first attempt in its fields or its
 // group, is logged as a problem and handed to `onFormProblem`, and the attempt sends nothing until
-// it ends. Filling a choice is FID-782.
+// it ends.
 //
-// Nothing here prints the file's content, the secret text or a key. The links
+// Nothing here prints the file's content, the secret text, a pick or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
 import { BUNDLE_NAME, bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
@@ -97,14 +101,21 @@ import { connectSignaling, type SignalingClient } from "@fidant/transfer/signali
 import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { hashSource } from "./hash.ts";
 import { openPathSource, type PathSource } from "./path-source.ts";
+import { type ChoiceField, givenAnswer } from "./pick.ts";
 import { NodeRTC } from "./rtc.ts";
 
 /**
  * What to send: the files at `paths`, in order, then a secret `text` (at most MAX_TEXT_LENGTH
- * UTF-16 units, not empty), at least one item, unless texts are typed (`askText`), and at most
- * MAX_ITEMS (main.ts checks).
+ * UTF-16 units, not empty), at least one item, unless a request's texts or picks are given or
+ * asked for (`picks`, `askText`, `askPick`), and at most MAX_ITEMS (main.ts checks).
+ * `picks`, only for a request: the --pick values as given, one per choice field in the form's
+ * order, unchecked until the form has come. None, or an empty list, means none were given.
  */
-export type SenderInput = { paths?: readonly string[]; text?: string };
+export type SenderInput = {
+  paths?: readonly string[];
+  text?: string;
+  picks?: readonly string[];
+};
 
 export type SenderOptions = SenderInput & {
   /** Like https://fidant.se. Links are built on it. */
@@ -147,6 +158,12 @@ export type SenderOptions = SenderInput & {
    * run. Without it, a text field takes `text`.
    */
   askText?(label: string, signal: AbortSignal): Promise<string>;
+  /**
+   * Asks a person for the answer to one choice field, under `askText`'s rules, and resolves with a
+   * text that isChoiceAnswer takes. Never called when there are `picks`. The field's label and
+   * options are never for a log.
+   */
+  askPick?(field: ChoiceField, signal: AbortSignal): Promise<string>;
   /** Called after every change to the recipients. */
   onChange?(state: SenderState): void;
   /**
@@ -190,7 +207,7 @@ export const CLOSE_WAIT_MS = 1000;
 export const CLI_CAPABILITIES: readonly Capability[] = ["check", "outdated-refusal"];
 
 export type Sender = {
-  /** The one item, or else the bundle of them. Never counts a text that `askText` asks for. */
+  /** The one item, or else the bundle of them. Never counts `picks`, or a text or a pick that is asked for. */
   readonly file: { name: string; size: number };
   state(): SenderState;
   /**
@@ -250,11 +267,19 @@ export const FORM_CHANGED =
 const counted = (n: number, one: string, more: string): string[] =>
   n === 0 ? [] : [n === 1 ? `a ${one}` : `${n} ${more}`];
 
+/** "a, b and c". */
+const listed = (parts: readonly string[]) => parts.join(", ").replace(/, ([^,]*)$/, " and $1");
+
+/** Which --pick a problem is about. A form has at most MAX_FIELDS choices. */
+const ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth".split(" ");
+
 /**
  * Why a request's form can't be answered with what this run sends, or undefined when it can
- * (0129): `files` file fields and `texts` text fields, or at least one text field when `texts` is
- * Infinity, and for a group request files of at most MAX_GROUP_FILES_BYTES (`size`: their bytes in
- * all, 0116 point 5). It gives kinds and counts, never a label: it may go to a CI job's log.
+ * (0129, 0130): `files` file fields and `texts` text fields, or at least one text field when
+ * `texts` is Infinity, one fitting value in `picks` per choice field, or any number of them when
+ * the CLI can ask ("asked"), and for a group request files of at most MAX_GROUP_FILES_BYTES
+ * (`size`: their bytes in all, 0116 point 5). It gives kinds, counts and which --pick is wrong,
+ * never a label, an option or a pick: it may go to a CI job's log.
  */
 export function formProblem(
   fields: readonly Field[],
@@ -262,6 +287,7 @@ export function formProblem(
   texts: number,
   group = false,
   size = 0,
+  picks: readonly string[] | "asked" = [],
 ): string | undefined {
   // A newer page may ask for more than MAX_FIELDS (decodeFields), and this CLI doesn't know how many
   // a newer CLI takes: the count and the limit are all it says.
@@ -271,29 +297,41 @@ export function formProblem(
   const count = (kind: Field["kind"]) => fields.filter((f) => f.kind === kind).length;
   const fileFields = count("file");
   const textFields = count("text");
-  const asks = [
-    ...counted(fileFields, "file", "files"),
-    ...counted(textFields, "text", "texts"),
-    ...counted(count("choice"), "pick from a list", "picks from a list"),
-  ]
-    .join(", ")
-    .replace(/, ([^,]*)$/, " and $1");
-  if (count("choice") > 0) {
-    return `This request asks for ${asks}, which the CLI can't make yet, so open the request link in a browser.`;
+  const choices = fields.filter((f) => f.kind === "choice");
+  // First, since no command sends these files. Another number of files may fit the cap.
+  if (group && size > MAX_GROUP_FILES_BYTES && fileFields === files) {
+    return "This group request takes up to 32 MiB of files, and this is more. To send it, ask the requester for a request link for one person.";
   }
   const textsFit = texts === Number.POSITIVE_INFINITY ? textFields > 0 : textFields === texts;
-  if (fileFields !== files || !textsFit) {
-    const how = [
+  const picksFit = picks === "asked" || picks.length === choices.length;
+  if (fileFields !== files || !textsFit || !picksFit) {
+    const asks = listed([
+      ...counted(fileFields, "file", "files"),
+      ...counted(textFields, "text", "texts"),
+      ...counted(choices.length, "pick from a list", "picks from a list"),
+    ]);
+    // A run that can ask for the picks isn't told of --pick, which would leave them in the shell's
+    // history (0130). That takes a terminal.
+    const asksPicks = choices.length > 0 && picks === "asked";
+    const how = listed([
       ...(fileFields === 1 ? ["the file"] : []),
       ...(fileFields > 1 ? [`the ${fileFields} files in the order it asks for them`] : []),
       ...(textFields > 0 ? ["--secret"] : []),
-    ].join(" and ");
+      ...(choices.length === 1 && !asksPicks ? ['--pick "<option>"'] : []),
+      ...(choices.length > 1 && !asksPicks
+        ? ['one --pick "<option>" for each list in the order it asks for them']
+        : []),
+    ]);
     // A pipe fills one text only (0129 point 3).
-    const where = textFields > 1 ? "on a terminal " : "";
-    return `This request asks for ${asks}. Run fidant submit ${where}with ${how}, or open the request link in a browser.`;
+    const where = textFields > 1 || asksPicks ? "on a terminal " : "";
+    return `This request asks for ${asks}. Run fidant submit ${where}with ${how || "only the request link"}, or open the request link in a browser.`;
   }
-  if (group && size > MAX_GROUP_FILES_BYTES) {
-    return "This group request takes up to 32 MiB of files, and this is more. To send it, ask the requester for a request link for one person.";
+  const wrong = (picks === "asked" ? [] : picks).flatMap((value, i) => {
+    const picked = givenAnswer(choices[i] as ChoiceField, value);
+    return "problem" in picked ? [`The ${ORDINALS[i]} --pick ${picked.problem}. `] : [];
+  });
+  if (wrong.length > 0) {
+    return `${wrong.join("")}Correct that and run fidant submit again, or open the request link in a browser.`;
   }
   return undefined;
 }
@@ -325,6 +363,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   }
   const secret = options.text === undefined ? undefined : secretFile(options.text);
   const items: FileSource[] = [...opened, ...(secret ? [secret] : [])];
+  const given = options.picks ?? [];
   let closing: Promise<void> | undefined;
   let fileGone = false;
   const lose = () => {
@@ -394,20 +433,36 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   let formGroup = false;
   let answer: Promise<SendPayload> | undefined;
   let rehost = () => {};
+  /** Asks a person for a field's answer, or undefined when the run was given it. */
+  const asker = (field: Field): (() => Promise<string>) | undefined => {
+    const { askText, askPick } = options;
+    if (field.kind === "text" && askText) {
+      return () => askText(field.label, hashing.signal);
+    }
+    if (field.kind === "choice" && given.length === 0 && askPick) {
+      return () => askPick(field, hashing.signal);
+    }
+    return undefined;
+  };
   /**
-   * The payload of the run's items in the form's order (0109 point 2), its texts asked for one at
-   * a time with `askText`. formProblem has checked the counts.
+   * The payload of the run's items in the form's order (0109 point 2), its texts and picks asked
+   * for one at a time where they aren't given. formProblem has checked the counts and the picks.
    */
   const fill = async (fields: readonly Field[]): Promise<SendPayload> => {
     const files = [...opened];
+    const picks = [...given];
     const answers: FileSource[] = [];
-    for (const { kind, label } of fields) {
-      if (kind === "text" && options.askText) {
-        answers.push(secretFile(await options.askText(label, hashing.signal)));
+    for (const field of fields) {
+      const ask = asker(field);
+      if (ask) {
+        answers.push(secretFile(await ask()));
         // The sender may have closed since: then nothing more is asked for, read or hosted.
         hashing.signal.throwIfAborted();
+      } else if (field.kind === "choice") {
+        const picked = givenAnswer(field, picks.shift() as string) as { text: string };
+        answers.push(secretFile(picked.text));
       } else {
-        answers.push((kind === "file" ? files.shift() : secret) as FileSource);
+        answers.push((field.kind === "file" ? files.shift() : secret) as FileSource);
       }
     }
     return sending(answers)();
@@ -439,6 +494,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
             options.askText ? Number.POSITIVE_INFINITY : secret ? 1 : 0,
             group,
             opened.reduce((n, f) => n + f.size, 0),
+            given.length === 0 && options.askPick ? "asked" : given,
           );
     if (problem) {
       log(problem);
@@ -453,8 +509,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     }
     if (!answer) {
       answer = fill(fields);
-      if (group && options.askText) {
-        // Others can submit while the texts are typed (0108 point 5). This attempt ends here.
+      if (group && fields.some(asker)) {
+        // Others can submit while someone answers (0108 point 5). This attempt ends here.
         controller.remove(linkId);
         answer.then(
           () => rehost(),

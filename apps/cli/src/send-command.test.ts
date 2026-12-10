@@ -7,7 +7,14 @@ import { afterEach, beforeEach, test } from "node:test";
 import { MAX_LINKS } from "@fidant/protocol";
 import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { encodeFields, type Field } from "@fidant/transfer/form";
-import { FORM_PADDED_BYTES, padJson } from "@fidant/transfer/frames";
+import {
+  decodeInit,
+  FORM_PADDED_BYTES,
+  FrameReader,
+  padJson,
+  SenderKind,
+} from "@fidant/transfer/frames";
+import { deriveFileKey } from "@fidant/transfer/keys";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
 import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
@@ -15,7 +22,8 @@ import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
 import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
 import { drawLine, ERASE_LINE } from "./name-line.ts";
-import { fieldPrompt, QUIET_MS } from "./secret-input.ts";
+import { type ChoiceField, pickList, pickPrompt } from "./pick.ts";
+import { eraseDrawn, fieldPrompt, QUIET_MS } from "./secret-input.ts";
 import type { SendOutcome } from "./send.ts";
 import { combinedExitCode, exitCodeFor, runSend, TAKEN, UNSENDABLE } from "./send-command.ts";
 import { FORM_CHANGED, type SenderInput } from "./sender.ts";
@@ -139,7 +147,7 @@ for (const isTTY of [false, true]) {
     assert.equal(await run.code, EXIT.failed);
     assert.equal(
       UNSENDABLE,
-      "The secret wasn't sent, because its length would have shown on this connection.",
+      "Nothing was sent, because the text's length would have shown on this connection.",
     );
     assert.ok(run.err.text.endsWith(`${UNSENDABLE}\n`));
     assert.equal(run.out.length, 1);
@@ -894,6 +902,7 @@ async function submitting(
   input?: SenderInput,
   isTTY = false,
   more: Partial<Parameters<typeof runSend>[0]> = {},
+  columns?: number,
 ) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const f = fakes();
@@ -925,6 +934,7 @@ async function submitting(
       out: (line) => out.push(line),
       err: {
         isTTY,
+        columns,
         write(text) {
           err.text += text;
         },
@@ -1230,19 +1240,35 @@ for (const isTTY of [false, true]) {
   });
 }
 
-/** Runs fidant submit --secret on a terminal, with the files at `paths`, up to its first prompt. */
+/**
+ * Runs fidant submit on a terminal where it may ask for picks, with --secret when `fields` has a
+ * text, and as many files as it asks for, until the request's link is hosted.
+ */
 async function typing(
   t: import("node:test").TestContext,
-  { fields = [{ kind: "text", label: "Code" }] as Field[], group = false, rawFails = false } = {},
+  {
+    fields = [{ kind: "text", label: "Code" }] as Field[],
+    group = false,
+    rawFails = false,
+    columns = 80,
+  } = {},
 ) {
   const keys = fakeKeys(rawFails);
   const s = signals();
   const files = fields.filter((f) => f.kind === "file");
-  const run = await submitting(t, { paths: files.map(() => join(dir, "file.txt")) }, true, {
-    typed: keys.stdin as unknown as NodeJS.ReadStream,
-    events: s.events,
-    exit: () => assert.fail("no crash"),
-  });
+  const stdin = keys.stdin as unknown as NodeJS.ReadStream;
+  const run = await submitting(
+    t,
+    { paths: files.map(() => join(dir, "file.txt")) },
+    true,
+    {
+      ...(fields.some((f) => f.kind === "text") && { typed: stdin }),
+      pickOn: stdin,
+      events: s.events,
+      exit: () => assert.fail("no crash"),
+    },
+    columns,
+  );
   /** Opens attempt `attempt`, whose page sends the form, then declines the offer. */
   const open = async (attempt = ATTEMPT, form = fields, number?: string) => {
     const peer = await run.f.join(run.linkId, attempt);
@@ -1253,11 +1279,12 @@ async function typing(
     );
     return peer;
   };
-  /** Waits until the prompt is raw, lets its early input's quiet period pass, then until stderr ends with `label`'s prompt. */
-  const prompted = async (label = "Code") => {
+  /** Waits until the prompt is raw, lets its early input's quiet period pass, then until stderr ends with the prompt of `label` or of a choice. */
+  const prompted = async (field: string | ChoiceField = "Code") => {
     await until(() => keys.stdin.raw);
     t.mock.timers.tick(QUIET_MS);
-    await until(() => run.err.text.endsWith(fieldPrompt(label)));
+    const prompt = typeof field === "string" ? fieldPrompt(field) : pickPrompt(field);
+    await until(() => run.err.text.endsWith(prompt));
   };
   /** Types `text`, then lets the prompt's quiet period pass. */
   const type = async (text: string) => {
@@ -1500,4 +1527,243 @@ test("a signal while early keys are dropped ends the run with its code and no pr
   assert.equal(await run.code, 143);
   assert.ok(run.restored());
   assert.ok(!run.err.text.includes(fieldPrompt("Code")));
+});
+
+const LUNCH: ChoiceField = {
+  kind: "choice",
+  label: "Lunch",
+  multi: false,
+  options: ["Soup", "Salad"],
+};
+const DAYS: ChoiceField = {
+  kind: "choice",
+  label: "Days",
+  multi: true,
+  options: ["Mon", "Tue", "Wed"],
+};
+const PASTE_ON = "\x1b[?2004h";
+const CLOSED = "The recipient: the connection closed (channel-closed).";
+
+/** Opens an attempt whose page takes what is offered, and gives the text of its one CHUNK. */
+async function taking(run: Awaited<ReturnType<typeof submitting>>, fields: Field[]) {
+  const peer = await run.f.join(run.linkId, ATTEMPT);
+  const { secret } = run.answer.link;
+  const channel = acceptingChannel(
+    secret,
+    ATTEMPT,
+    128,
+    0,
+    "accept",
+    undefined,
+    encodeFields(fields),
+  );
+  const frames: Uint8Array[] = [];
+  const send = channel.send.bind(channel) as (data: Uint8Array) => void;
+  Object.assign(channel, {
+    send(data: Uint8Array) {
+      frames.push(data.slice());
+      send(data);
+    },
+  });
+  peer.onOpen?.(channel, openInfo("direct", 65536));
+  const content = async () => {
+    // INIT, META, the one CHUNK and END.
+    await until(() => frames.length === 4);
+    const [init, ...rest] = frames as [Uint8Array, ...Uint8Array[]];
+    const reader = new FrameReader(await deriveFileKey(secret, decodeInit(init), ATTEMPT), "s");
+    for (const frame of rest) {
+      const { kind, body } = await reader.decrypt(frame);
+      if (kind === SenderKind.CHUNK) {
+        return new TextDecoder().decode(body);
+      }
+    }
+    return assert.fail("no CHUNK");
+  };
+  return { peer, frames, content };
+}
+
+test("fidant submit asks for texts and picks in the form's order, explains a bad entry, and sends the answers", async (t) => {
+  const fields: Field[] = [
+    LUNCH,
+    { kind: "text", label: "Code" },
+    { kind: "file", label: "Contract" },
+    DAYS,
+  ];
+  const run = await typing(t, { fields });
+  const { frames, content } = await taking(run, fields);
+  await run.prompted(LUNCH);
+  assert.ok(
+    run.err.text.endsWith(
+      `The request asks for: Days (choice)\n${pickList(LUNCH)}${PASTE_ON}${pickPrompt(LUNCH)}`,
+    ),
+    "the list goes right above its prompt, with its line breaks",
+  );
+  await run.type("x9\r");
+  assert.ok(
+    run.err.text.endsWith(
+      `${pickPrompt(LUNCH)}9\r\nThat isn't on the list. Type a number from 1 to 2.\r\n${pickPrompt(LUNCH)}`,
+    ),
+  );
+  await run.type("2\r");
+  await run.prompted("Code");
+  await run.type("hunter2\r");
+  await run.prompted(DAYS);
+  assert.equal(frames.length, 1, "only INIT before the last answer");
+  await run.type("3 1\r");
+  assert.match(await content(), /Saladhunter2helloMon\nWed/);
+  assert.equal(run.err.text.split(pickList(LUNCH)).length, 2, "the list is drawn once");
+  assertNoSecret(run.err.text);
+  run.signals.emitter.emit("SIGTERM", "SIGTERM");
+  assert.equal(await run.code, 143);
+  assertNoSecret(run.err.text);
+  assert.ok(run.restored());
+  assert.deepEqual(run.out, []);
+});
+
+test("a status line while a pick is typed goes above the question's prompt and the digits typed, over every row they take", async (t) => {
+  const columns = 20;
+  const run = await typing(t, { fields: [DAYS], columns });
+  const first = await run.open();
+  await run.prompted(DAYS);
+  run.keys.type("1 23");
+  run.keys.type("\x7f");
+  const open = `${pickPrompt(DAYS)}1 2`;
+  assert.ok(open.length > columns);
+  const redrawn = (line: string) => `${eraseDrawn(open, columns)}${line}\n${open}`;
+  first.onClose?.("channel-closed");
+  assert.ok(run.err.text.endsWith(redrawn(CLOSED)));
+  await run.open(ATTEMPT_2, undefined, "482 913");
+  await until(() => run.err.text.includes("482 913"));
+  assert.ok(run.err.text.endsWith(redrawn("Safety number: 482 913")));
+  await run.type("\r");
+  assert.equal(await run.code, EXIT.declined);
+  assert.equal(run.err.text.split(pickList(DAYS)).length, 2, "asked once");
+  assert.ok(
+    run.err.text.endsWith(`\r\n${PASTE_OFF}The recipient declined the transfer.\n`),
+    "no blank line",
+  );
+  assert.ok(run.restored());
+});
+
+test("a status line before a question's prompt parts it from nothing, and keys typed early are no pick", async (t) => {
+  const run = await typing(t, { fields: [LUNCH] });
+  const peer = await run.open();
+  await until(() => run.keys.stdin.raw);
+  run.keys.type("1\r");
+  peer.onClose?.("channel-closed");
+  assert.ok(run.err.text.endsWith(`Lunch (choice)\n${CLOSED}\n`));
+  t.mock.timers.tick(QUIET_MS);
+  await until(() =>
+    run.err.text.endsWith(`${CLOSED}\n${pickList(LUNCH)}${PASTE_ON}${pickPrompt(LUNCH)}`),
+  );
+  await run.type("\x03");
+  assert.equal(await run.code, 130);
+});
+
+for (const [how, exit] of [
+  ["\x03", 130],
+  ["\x04", EXIT.error],
+  ["SIGTERM", 143],
+] as const) {
+  test(`${JSON.stringify(how)} at a question gives the terminal back, sends nothing and exits ${exit}`, async (t) => {
+    const run = await typing(t, { fields: [LUNCH, DAYS], group: true });
+    await run.open();
+    await run.prompted(LUNCH);
+    if (how === "SIGTERM") {
+      run.keys.type("1");
+      run.signals.emitter.emit(how, how);
+      await run.type("\r");
+    } else {
+      await run.type(how);
+    }
+    assert.equal(await run.code, exit);
+    assert.ok(run.restored());
+    assert.equal(run.f.closes(), 1);
+    assert.deepEqual(run.hosted(), [], "a group's link is not hosted again");
+    assert.ok(run.err.text.endsWith(`\r\n${PASTE_OFF}`), "no outcome line");
+    assert.ok(!run.err.text.includes(pickList(DAYS)));
+  });
+}
+
+test("a terminal that won't go into raw mode at a question ends the run with exit 1", async (t) => {
+  const run = await typing(t, { fields: [LUNCH], rawFails: true });
+  await run.open();
+  assert.equal(await run.code, EXIT.error);
+  assert.ok(run.err.text.endsWith("The terminal can't be read, so nothing was sent.\n"));
+  assert.ok(!run.err.text.includes("Soup"));
+  assert.ok(run.restored());
+});
+
+test("a run that could ask for picks is still about the file, with its progress, when the form has none", async (t) => {
+  const fields: Field[] = [{ kind: "file", label: "Contract" }];
+  const run = await typing(t, { fields });
+  const { peer } = await taking(run, fields);
+  await until(() => run.err.text.includes("\rSent 5 B of 5 B (100%)\x1b[K"));
+  peer.onClose?.("channel-closed");
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.match(run.err.text, /\n\nNobody took the file in time\.\n$/);
+  assert.ok(run.restored(), "stdin is never touched");
+});
+
+test("a run with picks says transfer, shows no progress and ends on no blank line", async (t) => {
+  const fields: Field[] = [LUNCH, { kind: "file", label: "Contract" }];
+  const run = await submitting(
+    t,
+    { paths: [join(dir, "file.txt")], picks: ["Salad"] },
+    true,
+    // Given picks are never asked for, whatever the caller says.
+    { pickOn: fakeKeys().stdin as unknown as NodeJS.ReadStream },
+  );
+  const { peer, content } = await taking(run, fields);
+  assert.match(await content(), /Saladhello/);
+  // Time for the progress the CHUNK would make.
+  const settled = performance.now() + 200;
+  await until(() => performance.now() > settled);
+  peer.onClose?.("channel-closed");
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.doesNotMatch(run.err.text, /Sent \d|\d+%|Salad|Soup/);
+  assert.match(run.err.text, /[^\n]\nNobody took the transfer in time\.\n$/);
+});
+
+test("picks that don't fit exit 21, with no label, option or pick on a stderr that isn't a terminal", async (t) => {
+  for (const [input, said] of [
+    [{}, /a pick from a list\. Run fidant submit with --pick "<option>"/],
+    [{ picks: ["Salad", "Soup"] }, /a pick from a list\. Run fidant submit with/],
+    [{ picks: ["Pizza"] }, /The first --pick isn't the exact text of an option there\./],
+    [{ picks: ["Soup\nSalad"] }, /The first --pick has several lines/],
+    [{ picks: ["Salad"], paths: [join(dir, "file.txt")] }, /a pick from a list\. Run/],
+  ] satisfies [SenderInput, RegExp][]) {
+    const run = await submitting(t, input);
+    await offerForm(run, encodeFields([LUNCH]));
+    assert.equal(await run.code, EXIT.failed);
+    assert.match(run.err.text, said);
+    assert.match(run.err.text, /[^\n]\nNothing was sent\.\n$/);
+    assert.doesNotMatch(run.err.text, /Lunch|Soup|Salad|Pizza|file\.txt/);
+    assert.deepEqual(run.out, []);
+    t.mock.timers.reset();
+  }
+});
+
+test("a file given beside a pick that went away since it was checked isn't named", async () => {
+  let err = "";
+  const code = await runSend({
+    paths: [join(dir, "and")],
+    picks: ["Soup"],
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    sender: fakes().seams,
+    io: {
+      out() {},
+      err: {
+        write(text) {
+          err += text;
+        },
+      },
+    },
+  });
+  assert.equal(code, EXIT.error);
+  assert.equal(err, "Could not start sending: no such file or directory (ENOENT)\n");
 });

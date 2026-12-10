@@ -145,6 +145,23 @@ async function addChoice(
   }
 }
 
+/**
+ * Two choices and what a test picks from each: one of two, and several of three. The labels and
+ * options are watched as text, and the picks, which are some of those options, as content too.
+ */
+function makeChoices(leaks: Leaks, canary: SeededRandom) {
+  const choice = (label: string, options: string[], picked: number[]) => {
+    const made = options.map((words) => makeLabel(leaks, canary, words));
+    const pick = picked.map((i) => made[i]).join("\n");
+    leaks.watchContent(`picks ${label}`, pick);
+    return { label: makeLabel(leaks, canary, label), options: made, pick };
+  };
+  return {
+    lunch: choice("Lunch order", ["Soup", "Salad"], [1]),
+    days: choice("Days free", ["Monday", "Tuesday", "Friday"], [0, 2]),
+  };
+}
+
 /** A request link's kind: one person's with the link alone, one person's with a safety number too (decision 0120), or a group's. */
 type LinkKind = "person" | "number" | "group";
 
@@ -280,6 +297,30 @@ test.describe("submitting to a request with the CLI", () => {
         return path;
       }),
     );
+
+  /**
+   * Ends the `terminals` that started, by name, and scans what each showed, with `shown` masked:
+   * the transcript is the CLI's stderr, which shows the requester's own texts on a terminal only.
+   * `out` is the file that took their stdout. In memory only.
+   */
+  const captureTerminals = async (
+    leaks: Leaks,
+    terminals: Record<string, Terminal | undefined>,
+    out: string,
+    shown: string[],
+  ) => {
+    for (const [point, terminal] of Object.entries(terminals)) {
+      if (terminal) {
+        const ended = await terminal.kill();
+        const stdout = await readFile(out, "utf8").catch(() => "");
+        const stderr = stripVTControlCharacters(ended.transcript);
+        leaks.capture([
+          ...cliOutputCaptures(point, { stdout, stderr: ended.stderr }),
+          ...cliOutputCaptures(`${point} terminal`, { stdout: "", stderr }, undefined, shown),
+        ]);
+      }
+    }
+  };
 
   /** Starts `fidant submit <link at origin> --from <from> <file>` through the proxy at `origin`. */
   async function submit(
@@ -490,35 +531,6 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
   });
 
-  test("fidant submit sends nothing to a request for a choice", async ({
-    demo,
-    leaks,
-    canary,
-    recordingProxy,
-  }) => {
-    // fidant submit says a choice needs a browser after 0.12.0, the newest release that calls the
-    // form outdated (decision 0115).
-    needsCliAfter("0.12.0");
-    const file = makeFile(leaks, canary, 28);
-    const from = makeName(leaks, canary, "Build");
-    const label = makeLabel(leaks, canary, "Shirt size");
-    const page = await demo.open("recipient");
-    await page.goto("/request");
-    await addChoice(page, label, [
-      makeLabel(leaks, canary, "Small"),
-      makeLabel(leaks, canary, "Large"),
-    ]);
-    const link = await createLink(page);
-
-    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
-    const job = await submit(proxy, link, file, from);
-    const ended = await job.cli.exited;
-    expect(ended.code, ended.stderr).toBe(21);
-    expect(ended.stderr).toContain("open the request link in a browser");
-    expect(ended.stdout, "nothing on stdout").toBe("");
-    await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
-  });
-
   test("fidant submit fills a request's files in order and its text from a pipe", async ({
     demo,
     leaks,
@@ -593,7 +605,10 @@ test.describe("submitting to a request with the CLI", () => {
       ["file", planLabel],
     ]);
     const link = await createLink(page);
-    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    // After the cut the CLI may reconnect before the end, and then sends `resume` (decision 0033).
+    const proxy = await recordingProxy("cli", {
+      sends: ["host", "relay", "refuse", "path", "resume"],
+    });
     const paths = await written([contract, plan]);
     const out = join(dir, "out");
     /** Runs the CLI on a terminal: `wrap` as startMenu takes it. */
@@ -658,19 +673,154 @@ test.describe("submitting to a request with the CLI", () => {
       maskError(error, "", [from, contract.name, plan.name, ...labels]);
       throw error;
     } finally {
-      for (const [point, terminal] of Object.entries({ blind, typed })) {
-        if (terminal) {
-          // In memory only. The transcript is the CLI's stderr, which shows the labels on a
-          // terminal only; a typed text is never masked.
-          const ended = await terminal.kill();
-          const stdout = await readFile(out, "utf8").catch(() => "");
-          const stderr = stripVTControlCharacters(ended.transcript);
-          leaks.capture([
-            ...cliOutputCaptures(point, { stdout, stderr: ended.stderr }),
-            ...cliOutputCaptures(`${point} terminal`, { stdout: "", stderr }, undefined, labels),
-          ]);
-        }
-      }
+      await captureTerminals(leaks, { blind, typed }, out, labels);
+    }
+  });
+
+  test("fidant submit answers a request's choices from --pick, and sends nothing when one doesn't fit", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // fidant submit answers a choice field after 0.20.0 (decision 0130).
+    needsCliAfter("0.20.0");
+    const file = makeFile(leaks, canary, 300_001);
+    const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+    leaks.watchContent("text", text);
+    const { lunch, days } = makeChoices(leaks, canary);
+    const fileLabel = makeLabel(leaks, canary, "Signed contract");
+    const codeLabel = makeLabel(leaks, canary, "Door code");
+    const page = await demo.open("recipient");
+    await page.goto("/request");
+    await addField(page, "file", fileLabel);
+    await addChoice(page, lunch.label, lunch.options, { index: 1 });
+    await addField(page, "text", codeLabel, 2);
+    await addChoice(page, days.label, days.options, { index: 3, several: true });
+    const link = await createLink(page);
+
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const [path = ""] = await written([file]);
+    /**
+     * Runs the CLI with the file, the piped text and `picks`. Its stderr is no terminal, so the
+     * scan after the test finds any label, option or pick there.
+     */
+    const run = async (picks: string[]) => {
+      const cli = startCli(proxy.origin, proxy.cert, path, {
+        yes: false,
+        args: [
+          "submit",
+          requestAt(proxy, link),
+          "--secret",
+          ...picks.flatMap((pick) => ["--pick", pick]),
+        ],
+        stdin: text,
+      });
+      track(cli, []);
+      return cli.exited;
+    };
+    const [first = "", , last = ""] = days.options;
+    const refused = await run([lunch.pick, `${first}\n${notOffered(leaks, last)}`]);
+    expect(refused.code, refused.stderr).toBe(21);
+    expect(refused.stderr).toContain("The second --pick isn't the exact text of an option there.");
+    expect(refused.stderr).toContain("Nothing was sent.");
+    expect(refused.stdout, "nothing on stdout").toBe("");
+    // The page took no offer: one would have pinned that run's key, and the next run has another.
+    await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
+
+    // Picked out of order: they go in the form's.
+    const ended = await run([lunch.pick, `${last}\n${first}`]);
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Delivered");
+    expect(ended.stdout, "nothing on stdout").toBe("");
+    await expectItems(page, [
+      [fileLabel, file],
+      [lunch.label, lunch.pick],
+      [codeLabel, text],
+      [days.label, days.pick],
+    ]);
+  });
+
+  test("fidant submit asks for each choice on a terminal, by the numbers of its options", async ({
+    demo,
+    leaks,
+    canary,
+    observed,
+    recordingProxy,
+  }) => {
+    // fidant submit asks for a choice field's picks after 0.20.0 (decision 0130).
+    needsCliAfter("0.20.0");
+    const { lunch, days } = makeChoices(leaks, canary);
+    const shown = [lunch.label, ...lunch.options, days.label, ...days.options];
+    const page = await demo.open("recipient");
+    await page.goto("/request");
+    await addChoice(page, lunch.label, lunch.options);
+    await addChoice(page, days.label, days.options, { index: 1, several: true });
+    const link = await createLink(page);
+    // After the cut the CLI may reconnect before the end, and then sends `resume` (decision 0033).
+    const proxy = await recordingProxy("cli", {
+      sends: ["host", "relay", "refuse", "path", "resume"],
+    });
+    const out = join(dir, "out");
+    /** Runs the CLI with only the link and `flags`, its stdout in a file and the rest on a terminal. */
+    const start = (...flags: string[]) =>
+      startMenu(proxy.origin, proxy.cert, requestAt(proxy, link), {
+        args: ["submit", ...flags],
+        wrap: `exec "$@" >${shellQuote(out)}`,
+      });
+    let unasked: Terminal | undefined;
+    let asked: Terminal | undefined;
+    try {
+      // -y says that nobody answers, so there is nothing to send: exit 2, before any request.
+      unasked = start("-y");
+      expect((await unasked.exited).code).toBe(2);
+      expect(unasked.screen()).toContain("name the file to send");
+      expect(await observed("cli").records(), "nothing was requested").toEqual([]);
+
+      const terminal = start();
+      asked = terminal;
+      /** The screen, whose line ends the terminal gives another return. */
+      const screen = () => terminal.screen().replace(/\r+\n/g, "\n");
+      /** The question as the screen shows it, its options numbered under its label. */
+      const question = ({ label, options }: { label: string; options: string[] }, prompt: string) =>
+        [label, ...options.map((option, i) => `  ${i + 1}. ${option}`), prompt].join("\n");
+      // The prompt comes with raw mode on, so what is typed now arrives as keys.
+      const one = "Number (1-2): ";
+      await expect.poll(screen, { timeout: 30_000 }).toContain(question(lunch, one));
+      expect(screen(), "one question at a time").not.toContain("Numbers (");
+      await terminal.press("3\r");
+      await expect
+        .poll(screen)
+        .toContain(`${one}3\nThat isn't on the list. Type a number from 1 to 2.\n${one}`);
+      await terminal.press("2\r");
+      const several = "Numbers (1-3), like 1 3: ";
+      await expect.poll(screen).toContain(question(days, several));
+      await terminal.press("3 ");
+      await expect.poll(screen).toContain(`${several}3 `);
+      // A status line goes above the open question, which comes back with what is typed so far.
+      // The cut takes the CLI's socket only, so the requester's connection stays.
+      await proxy.cut();
+      await expect
+        .poll(terminal.output)
+        .toContain(`\r\x1b[KLost the server. Reconnecting…\r\n${several}3 `);
+      await terminal.press("1\r");
+
+      await expectItems(page, [
+        [lunch.label, lunch.pick],
+        [days.label, days.pick],
+      ]);
+      const ended = await terminal.exited;
+      expect(ended.code).toBe(0);
+      expect(ended.transcript).toContain("Delivered");
+      // The terminal adds the return to a bare line feed in raw mode too.
+      expect(ended.transcript, "every line starts at the left edge").not.toMatch(/[^\r]\n/);
+      expect(await readFile(out, "utf8"), "nothing on stdout").toBe("");
+    } catch (error) {
+      maskError(error, "", shown);
+      throw error;
+    } finally {
+      // The terminal shows the options by design, and a pick only as one of them (decision 0130).
+      await captureTerminals(leaks, { unasked, asked }, out, shown);
     }
   });
 
@@ -2327,8 +2477,8 @@ test("a choice of several arrives with a text in one bundle, one pick per line i
   const picks = sender.getByRole("group", { name: label });
   await expect(picks.getByRole("checkbox")).toHaveCount(3);
   await expect(picks).toHaveAccessibleDescription("Pick one or more.");
-  // fidant submit can't pick from a list, so the page doesn't point to it (0129).
-  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveCount(0);
+  // A script can give the picks and one text, so the page points to fidant submit (0130).
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toBeVisible();
   await sender.getByLabel(codeLabel).fill(text);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await expect(submit).toBeDisabled();

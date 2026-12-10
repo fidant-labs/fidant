@@ -52,8 +52,4 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     issue: "FID-755",
     why: "fidant request fails a reply that holds a shared secret, with exit 21, or with --group fails that submission; the request page receives and shows it.",
   },
-  {
-    issue: "FID-782",
-    why: "fidant submit can't answer a request form with a choice field; the submit page picks one option or several (0115).",
-  },
 ];
