@@ -2,11 +2,12 @@
 // stdout's first line, receives one file on it (receiver.ts) and prints the saved file's absolute
 // path as stdout's second line, only once its checksum matched. Status and progress go to stderr,
 // every string from the sender through printable(). --wait times only the wait for a sender to
-// be accepted, never a transfer under way. With --secret (0134) it asks for a secret text, saves it
-// the same way or, without a folder, prints it on stdout in place of the path, and never says its
-// size or the name its sender gave it. With `prompt` it asks on the terminal (check-prompt.ts)
-// whether each connection's safety number matches (--check, 0126) and whether to save each offered
-// file (0132), and each question starts a full --wait window.
+// be accepted, never a transfer under way, nor the wait for its sender to come back after a drop,
+// which stderr says with how long it lasts (0133). With --secret (0134) it asks for a secret text,
+// saves it the same way or, without a folder, prints it on stdout in place of the path, and never
+// says its size or the name its sender gave it. With `prompt` it asks on the terminal
+// (check-prompt.ts) whether each connection's safety number matches (--check, 0126) and whether to
+// save each offered file (0132), and each question starts a full --wait window.
 //
 // With --group (0128) it collects files from many senders on the link (collector.ts): stdout gets
 // one path per saved file, and stderr numbers the submissions at their accept. --wait then times
@@ -22,6 +23,7 @@ import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { printable, showable } from "./printable.ts";
 import {
+  GIVE_UP_MS,
   REQUEST_FORM,
   type ReceiverEnd,
   type ReceiverEvent,
@@ -281,8 +283,8 @@ export async function runRequest(options: {
     onEvent: (event: ReceiverEvent) => {
       if (event.type === "waiting") {
         if (unanswered) {
-          // Said here, not when the question closes: only a sender who left brings the run back
-          // here, while Ctrl-C, a signal, --wait and a lost connection end it.
+          // Said here, not when the question closes: only a sender who left or whose connection
+          // dropped brings the run back here, while Ctrl-C, a signal and --wait end it.
           unanswered = false;
           waited = false;
           log("The sender disconnected before you answered.");
@@ -380,17 +382,36 @@ function timeoutMessage(
  * neither the size nor the sender's name for it (0134 point 6).
  */
 function reporter(log: (line: string) => void, secret: boolean): (event: ReceiverEvent) => void {
+  const thing = secret ? "secret" : "file";
   let shown = -1;
   let size = 0;
+  let dropped = false;
+  let relaySaid = false;
   return (event) => {
     switch (event.type) {
       case "sender-key":
         log(fingerprintLine(event.fingerprint));
         break;
       case "relay-wait":
-        log("Waiting for the sender to allow our relay…");
+        // After a drop the sender is the same one, and every new attempt may say it.
+        if (!relaySaid) {
+          log("Waiting for the sender to allow our relay…");
+        }
+        relaySaid = dropped;
+        break;
+      case "dropped":
+        dropped = true;
+        relaySaid = false;
+        log(
+          `The connection to the sender dropped. Trying to continue the ${thing} for ${GIVE_UP_MS / 60_000} minutes…`,
+        );
+        break;
+      case "resumed":
+        log(`Connected to the sender again. The ${thing} continues.`);
         break;
       case "offer":
+        // After a drop the sender may offer another file, which starts over.
+        shown = -1;
         size = event.size;
         if (!secret) {
           log(`File: ${event.name}`);
