@@ -42,6 +42,7 @@ import {
   type Observed,
   openTraces,
   recipientRow,
+  recordTotals,
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
@@ -2401,6 +2402,7 @@ test("a request of several fields is filled, submitted and received under each l
   await expect(submit).toBeDisabled();
   await chooseFor(sender, planLabel, plan);
   await sender.getByLabel("Your name").fill(from);
+  const totals = await recordTotals(sender);
   await submit.click();
   const shown = await submittedFingerprint(sender);
 
@@ -2431,6 +2433,9 @@ test("a request of several fields is filled, submitted and received under each l
     [planLabel, plan],
   ]);
   await expect(delivered(sender, "Request")).toBeVisible();
+  // The files alone: a total with the text in it would show its length (FID-781).
+  expect(await totals()).toEqual([contract.bytes.length + plan.bytes.length]);
+  await expect(await openTraces(sender)).not.toContainText("bytes");
 });
 
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({

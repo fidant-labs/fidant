@@ -562,6 +562,21 @@ export const recipientRow = (sender: Page, name: string) =>
 export const delivered = (sender: Page, name: string) =>
   recipientRow(sender, name).getByText(`Delivered through ${name}'s link`);
 
+/** From now on, keeps every progress total the page shows, in bytes; the returned function reads them (FID-781). */
+export async function recordTotals(page: Page): Promise<() => Promise<number[]>> {
+  await page.evaluate(() => {
+    const g = globalThis as { totals?: Set<number> };
+    const totals = new Set<number>();
+    g.totals = totals;
+    new MutationObserver(() => {
+      for (const bar of document.querySelectorAll("progress")) {
+        totals.add(bar.max);
+      }
+    }).observe(document.body, { attributes: true, childList: true, subtree: true });
+  });
+  return () => page.evaluate(() => [...((globalThis as { totals?: Set<number> }).totals ?? [])]);
+}
+
 /**
  * The page's Traces panel, opened with the bar's Traces button unless it is open already, since a
  * second press would close it. Closed until then; at the default 1280 px it opens beside the page,
@@ -575,11 +590,22 @@ export async function openTraces(page: Page): Promise<Locator> {
   return traces;
 }
 
+/**
+ * Waits until the app has taken over the page. The send and request pages arrive prerendered, with
+ * their form `inert` until then (App.tsx). `goto` can return before that, and Playwright's focus,
+ * fill and setInputFiles ignore `inert`, so the page would never learn of the input (FID-628).
+ * Passes at once on a page with no inert form.
+ */
+export async function appReady(page: Page): Promise<void> {
+  await expect(page.locator("[inert]")).toHaveCount(0);
+}
+
 /** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to Continue a frame later, which would otherwise take the focus from a field being filled, and continues to step 2. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
+  await appReady(page);
   const input = page.getByLabel("Add file");
   await input.focus();
   await input.setInputFiles(file);
