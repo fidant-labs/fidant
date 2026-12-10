@@ -34,6 +34,8 @@ type Step = {
   with?: Record<string, unknown>;
 };
 type Job = {
+  name?: string;
+  strategy?: unknown;
   needs?: string | string[];
   if?: string;
   environment?: unknown;
@@ -115,6 +117,17 @@ test("a pull request builds and installs, and only a push to main attests, publi
   assert.equal(jobs.x64?.if, released);
   for (const id of ["attest", "publish", "verify"]) {
     assert.equal(jobs[id]?.if, `${pushOnly}${released}`, id);
+  }
+});
+
+test("the jobs a pull request runs say there that they are a dry run", () => {
+  // GitHub shows a skipped job's name expression as raw text, so only plan, which always runs, has one.
+  const mode = `\${{ github.event_name == 'pull_request' && 'dry run' || '' }}`;
+  for (const [id, job] of Object.entries(jobs)) {
+    const name = `\${{ github.event_name == 'pull_request' && 'plan (dry run)' || 'plan' }}`;
+    assert.equal(job.name, id === "plan" ? name : undefined, id);
+    const labelled = id !== "plan" && !job.if?.startsWith(pushOnly);
+    assert.deepEqual(job.strategy, labelled ? { matrix: { mode: [mode] } } : undefined, id);
   }
 });
 
