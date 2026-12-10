@@ -6,7 +6,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import { askToNotify, notifyPermission } from "../lib/notify.ts";
-import { Icon } from "../ui.tsx";
+import { Icon } from "./icons.tsx";
 
 export type NotifyMeState = {
   id: string;

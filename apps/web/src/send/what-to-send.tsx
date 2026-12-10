@@ -4,6 +4,7 @@
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import type { FileSource } from "@fidant/transfer/send-file";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
@@ -12,7 +13,7 @@ import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { formatBytes } from "../lib/format.ts";
 import type { HandedFile } from "../lib/local-file.ts";
-import { field, fieldError, hint, Icon, secretBox } from "../ui.tsx";
+import { field, fieldError, hint, secretBox } from "../ui.tsx";
 
 /** The sender's name. It locks with the item once a link exists, so it belongs to this step. */
 export function NameField({

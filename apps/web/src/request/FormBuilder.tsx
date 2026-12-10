@@ -18,11 +18,12 @@ import {
   MAX_OPTIONS,
 } from "@fidant/transfer/form";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
-import { field, Icon } from "../ui.tsx";
+import { field } from "../ui.tsx";
 import { formWhy, type Why } from "./form-why.ts";
 
 const caption = "m-0 text-[0.9rem] text-muted-foreground";

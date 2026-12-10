@@ -34,6 +34,7 @@ import {
 import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { FileDrop } from "../components/FileDrop.tsx";
 import { useNotifyMe } from "../components/NotifyMe.tsx";
@@ -55,17 +56,7 @@ import { armSound, beep, notify } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
-import {
-  fieldError,
-  glideTo,
-  hint,
-  Icon,
-  LostServer,
-  lastStep,
-  lede,
-  Page,
-  stepLabel,
-} from "../ui.tsx";
+import { fieldError, glideTo, hint, LostServer, lastStep, lede, Page, stepLabel } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import {
   ConnectionOptions,

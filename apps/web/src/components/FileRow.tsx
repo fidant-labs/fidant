@@ -2,7 +2,7 @@
 
 import { useI18n } from "../i18n/I18n.tsx";
 import { formatBytes } from "../lib/format.ts";
-import { Icon } from "../ui.tsx";
+import { Icon } from "./icons.tsx";
 
 /** A file's icon, name and size, for a flex row that may end with a control. */
 export function FileRow({ file }: { file: { name: string; size: number } }) {
