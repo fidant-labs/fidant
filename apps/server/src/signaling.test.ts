@@ -168,6 +168,8 @@ test("refuses a join for a link nobody hosts", async () => {
 });
 
 test("refuses a link nobody hosts as starting while the server warms up, then as unknown", async (t) => {
+  // The tick below ends the warm-up, however long a busy machine takes to get there.
+  t.mock.timers.enable({ apis: ["Date"] });
   const warming = createServer();
   const warmingSignaling = attachSignaling(warming, { log: () => {}, startingMs: 300 });
   t.after(() => {
@@ -194,7 +196,7 @@ test("refuses a link nobody hosts as starting while the server warms up, then as
   second.send({ t: "join", link, attempt: linkId() });
   assert.deepEqual(await second.next(), { t: "refused", reason: "busy" });
 
-  await new Promise((done) => setTimeout(done, 300));
+  t.mock.timers.tick(300);
   second.send({ t: "join", link: linkId(), attempt: linkId() });
   assert.deepEqual(await second.next(), { t: "refused", reason: "unknown" });
 });
@@ -2921,8 +2923,7 @@ test("restarts nothing at a sender's takeover once the sender answered the recip
 });
 
 test("refuses a resume that may not take a side and changes nothing (0033)", async (t) => {
-  const takeoverMs = 150;
-  const { url, lines } = await holdServer(t, { takeoverMs });
+  const { url, lines } = await holdServer(t);
   const pair = await pairAndReport(t, url);
   const elsewhere = await pairAndReport(t, url);
   const { link, attempt } = pair;
@@ -2967,13 +2968,15 @@ test("refuses a resume that may not take a side and changes nothing (0033)", asy
   assert.deepEqual(await back.next(), { t: "refused", reason: "used" });
   await refusedWith(await wsClient(t, url), link, attempt, pair.hostToken);
 
-  // A hold that ran out.
-  const expired = await pairAndReport(t, url);
-  await holdSide(expired, "host", lines);
+  // A hold that ran out, on its own server: the hold above must outlast a busy machine.
+  const short = await holdServer(t, { takeoverMs: 1 });
+  const expired = await pairAndReport(t, short.url);
+  expired.host.socket.terminate();
   assert.deepEqual(await expired.guest.next(), { t: "host-gone" });
-  await refusedWith(await wsClient(t, url), expired.link, expired.attempt, expired.hostToken);
+  const late = await wsClient(t, short.url);
+  await refusedWith(late, expired.link, expired.attempt, expired.hostToken);
 
-  const refusals = lines.filter((line) => line.includes("resume-refused"));
+  const refusals = [...lines, ...short.lines].filter((line) => line.includes("resume-refused"));
   assert.equal(refusals.length, 15);
   for (const line of refusals) {
     assert.match(line, /^\{"event":"resume-refused","link":"[A-Za-z0-9_-]{6}"\}$/);
