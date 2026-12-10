@@ -168,6 +168,8 @@ test("refuses a join for a link nobody hosts", async () => {
 });
 
 test("refuses a link nobody hosts as starting while the server warms up, then as unknown", async (t) => {
+  // The tick below ends the warm-up, however long a busy machine takes to get there.
+  t.mock.timers.enable({ apis: ["Date"] });
   const warming = createServer();
   const warmingSignaling = attachSignaling(warming, { log: () => {}, startingMs: 300 });
   t.after(() => {
@@ -194,7 +196,7 @@ test("refuses a link nobody hosts as starting while the server warms up, then as
   second.send({ t: "join", link, attempt: linkId() });
   assert.deepEqual(await second.next(), { t: "refused", reason: "busy" });
 
-  await new Promise((done) => setTimeout(done, 300));
+  t.mock.timers.tick(300);
   second.send({ t: "join", link: linkId(), attempt: linkId() });
   assert.deepEqual(await second.next(), { t: "refused", reason: "unknown" });
 });
@@ -2781,9 +2783,29 @@ async function holdSide(
   await silent(other);
 }
 
+/**
+ * A hold that outlasts any test, so a busy machine can't end it before the new socket resumes. No
+ * other timer has this delay, which is how holdTimers finds the holds.
+ */
+const LONG_HOLD_MS = 3_600_000;
+
+/** Watches the holds of LONG_HOLD_MS: how many started, and how many still run. */
+function holdTimers(t: TestContext): () => { started: number; running: number } {
+  const set = t.mock.method(globalThis, "setTimeout").mock;
+  const clear = t.mock.method(globalThis, "clearTimeout").mock;
+  return () => {
+    const holds = set.calls.filter((call) => call.arguments[1] === LONG_HOLD_MS);
+    const cleared = new Set<unknown>(clear.calls.map((call) => call.arguments[0]));
+    return {
+      started: holds.length,
+      running: holds.filter((call) => !cleared.has(call.result)).length,
+    };
+  };
+}
+
 test("lets a new socket take the recipient's side back, once per token (0033)", async (t) => {
-  const takeoverMs = 200;
-  const { url, lines, has } = await holdServer(t, { takeoverMs });
+  const holds = holdTimers(t);
+  const { url, lines, has } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const pair = await pairAndReport(t, url);
   await holdSide(pair, "guest", lines);
   const back = await wsClient(t, url);
@@ -2798,11 +2820,12 @@ test("lets a new socket take the recipient's side back, once per token (0033)", 
   // The used token is spent; the new one takes the side again.
   const third = await wsClient(t, url);
   await refusedWith(third, pair.link, pair.attempt, pair.guestToken);
+  const closed = new Promise<number>((done) => back.socket.once("close", done));
   await resumeWith(third, pair.link, pair.attempt, token);
   // The still-open socket that had the side is ended, and gets no left or host-gone.
-  assert.equal(await new Promise((done) => back.socket.once("close", done)), 1006);
-  // The hold's time passes with no left.
-  await new Promise((done) => setTimeout(done, 2 * takeoverMs));
+  assert.equal(await closed, 1006);
+  // The takeover stopped the hold, so no left can follow.
+  assert.deepEqual(holds(), { started: 1, running: 0 });
   await silent(pair.host);
   assert.ok(!has("left") && !has("host-gone"), lines.join("\n"));
   assert.equal(lines.filter((line) => line.includes('"resumed"')).length, 2);
@@ -2812,8 +2835,8 @@ test("lets a new socket take the recipient's side back, once per token (0033)", 
 });
 
 test("lets a new socket take the sender's side back and restarts only when the recipient asked (0033)", async (t) => {
-  const takeoverMs = 200;
-  const { url, lines, has } = await holdServer(t, { takeoverMs });
+  const holds = holdTimers(t);
+  const { url, lines, has } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const { link, attempt, guest, ...pair } = await pairAndReport(t, url, "direct", { turn: true });
   await holdSide({ link, attempt, guest, ...pair }, "host", lines);
   const back = await wsClient(t, url);
@@ -2842,7 +2865,8 @@ test("lets a new socket take the sender's side back and restarts only when the r
   await resumeWith(again, link, attempt, token);
   assert.deepEqual(await guest.next(), joined(false));
   assert.deepEqual(await again.next(), joined(false));
-  await new Promise((done) => setTimeout(done, 2 * takeoverMs));
+  // Each takeover stopped its hold, so no host-gone can follow.
+  assert.deepEqual(holds(), { started: 2, running: 0 });
   await silent(guest);
   assert.ok(!has("host-gone") && !has("left"), lines.join("\n"));
 });
@@ -2921,8 +2945,7 @@ test("restarts nothing at a sender's takeover once the sender answered the recip
 });
 
 test("refuses a resume that may not take a side and changes nothing (0033)", async (t) => {
-  const takeoverMs = 150;
-  const { url, lines } = await holdServer(t, { takeoverMs });
+  const { url, lines } = await holdServer(t);
   const pair = await pairAndReport(t, url);
   const elsewhere = await pairAndReport(t, url);
   const { link, attempt } = pair;
@@ -2967,13 +2990,15 @@ test("refuses a resume that may not take a side and changes nothing (0033)", asy
   assert.deepEqual(await back.next(), { t: "refused", reason: "used" });
   await refusedWith(await wsClient(t, url), link, attempt, pair.hostToken);
 
-  // A hold that ran out.
-  const expired = await pairAndReport(t, url);
-  await holdSide(expired, "host", lines);
+  // A hold that ran out, on its own server: the hold above must outlast a busy machine.
+  const short = await holdServer(t, { takeoverMs: 1 });
+  const expired = await pairAndReport(t, short.url);
+  expired.host.socket.terminate();
   assert.deepEqual(await expired.guest.next(), { t: "host-gone" });
-  await refusedWith(await wsClient(t, url), expired.link, expired.attempt, expired.hostToken);
+  const late = await wsClient(t, short.url);
+  await refusedWith(late, expired.link, expired.attempt, expired.hostToken);
 
-  const refusals = lines.filter((line) => line.includes("resume-refused"));
+  const refusals = [...lines, ...short.lines].filter((line) => line.includes("resume-refused"));
   assert.equal(refusals.length, 15);
   for (const line of refusals) {
     assert.match(line, /^\{"event":"resume-refused","link":"[A-Za-z0-9_-]{6}"\}$/);
