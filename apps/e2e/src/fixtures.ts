@@ -23,6 +23,7 @@ import {
 } from "./observations.ts";
 import { observationsDir } from "./paths.ts";
 import { Recorder, RecordLog } from "./recorder.ts";
+import { assertUnlocked } from "./screen.ts";
 import { type RecordingProxy, startRecordingProxy } from "./stack/recording-proxy.ts";
 
 export { expect } from "@playwright/test";
@@ -89,6 +90,7 @@ interface Fixtures {
    * (printed at the start of the run) makes the same canaries. Fork it per canary.
    */
   canary: SeededRandom;
+  _unlocked: undefined;
   _leakWatch: LeakWatch;
   _recorders: Map<string, RecordLog>;
   _loopback: string[];
@@ -99,6 +101,15 @@ interface Fixtures {
 export const test = base.extend<Fixtures>({
   allowBlocked: [false, { option: true }],
   remoteBrowsers: [{}, { option: true }],
+
+  // The screen can lock during a run, so every test checks, not only global setup.
+  _unlocked: [
+    async ({ browserName }, use) => {
+      assertUnlocked(browserName);
+      await use(undefined);
+    },
+    { auto: true },
+  ],
 
   // `_recorders` depends on this, so this is set up first and torn down last: the scan runs once
   // every context has closed and `_recorders` has completed and written the records.
