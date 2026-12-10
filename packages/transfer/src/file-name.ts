@@ -6,7 +6,8 @@
 export const MAX_NAME_BYTES = 255;
 
 const FALLBACK = "file";
-const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+/** A Windows device name, which Windows opens as the device whatever extension, spaces or dots follow it. */
+const DEVICE = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)/i;
 const encoder = new TextEncoder();
 
 /** The sender's name made into a plain file name: no folders, no hidden file, no device name, at most 255 bytes. */
@@ -14,11 +15,11 @@ export function safeName(name: string): string {
   // BundleSink's fileProblem (hasForbiddenCharacters) already refuses control characters; replacing them again costs nothing.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it replaces
   let safe = name.replace(/[/\\<>:"|?*\u0000-\u001f\u007f]/g, "_").replace(/^\./, "_");
-  safe = stripTrailing(safe);
-  if (DEVICE.test(safe.split(".")[0] ?? "")) {
-    safe = `_${safe}`;
+  safe = stripTrailing(fit(stripTrailing(safe), ""));
+  // After the trim, which can cut "CON", 300 spaces and "x.txt" down to a device name.
+  if (DEVICE.test(safe)) {
+    safe = stripTrailing(fit(`_${safe}`, ""));
   }
-  safe = stripTrailing(fit(safe, ""));
   return /^_*$/.test(safe) ? FALLBACK : safe;
 }
 

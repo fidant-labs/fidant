@@ -18,7 +18,16 @@ test("safeName makes paths and odd names plain", () => {
     ["CON.txt", "_CON.txt"],
     ["com1", "_com1"],
     ["nul.tar.gz", "_nul.tar.gz"],
+    ["con .txt", "_con .txt"],
+    ["LPT1 . x", "_LPT1 . x"],
+    ["CONIN$", "_CONIN$"],
+    ["conout$.txt", "_conout$.txt"],
+    ["COM¹", "_COM¹"],
+    ["LPT².txt", "_LPT².txt"],
+    ["com³ .txt", "_com³ .txt"],
     ["console.txt", "console.txt"],
+    ["con x.txt", "con x.txt"],
+    ["COM⁴", "COM⁴"],
     ["name.", "name"],
     ["name . .", "name"],
     [".", "file"],
@@ -40,4 +49,13 @@ test("safeName trims a long name to 255 bytes, keeping its extension and whole c
   const kept = safe.slice(0, -".txt".length);
   assert.ok(stem.startsWith(kept));
   assert.equal(kept.length, Math.floor((MAX_NAME_BYTES - 4) / 3));
+});
+
+test("safeName catches a device name that only trimming to 255 bytes leaves", () => {
+  for (const ext of [".txt", ""]) {
+    const safe = safeName(`CON${" ".repeat(300)}x${ext}`);
+    assert.ok(safe.startsWith("_CON"), JSON.stringify(safe));
+    assert.ok(new TextEncoder().encode(safe).length <= MAX_NAME_BYTES);
+    assert.doesNotMatch(safe, /[. ]$/);
+  }
 });
