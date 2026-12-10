@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-// A spec waits for a page timer through `page.clock`. A real wait is only for a timer on the
-// server or in the network, or to show that a message doesn't arrive, and the line before it
-// names that timer or message (README, "Writing a test"). This sees `waitForTimeout` only: a
-// long `expect` timeout used as a wait is for the review to catch.
+// A spec waits for a page timer through `page.clock`. A real wait is only for a timer outside
+// the page, or to show that a message doesn't arrive, and the line before it names that timer or
+// message (README, "Writing a test"). This sees `waitForTimeout` only: a long `expect` timeout
+// used as a wait is for the review to catch.
 
 const tests = new URL("../tests/", import.meta.url);
 
