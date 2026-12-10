@@ -1,5 +1,5 @@
-// The form of the send page's step 2, which adds a recipient. The page (SendPage.tsx) keeps its
-// state, checks what is typed and adds the link.
+// The form of the send page's step 2, which adds a recipient, and the connection options under it.
+// The page (SendPage.tsx) keeps their state, checks what is typed, adds the link and sets the relay.
 
 import { MAX_ADDRESS } from "@fidant/protocol";
 import { Alert, AlertDescription } from "#components/ui/alert";
@@ -197,5 +197,42 @@ export function RecipientForm({
         </p>
       )}
     </>
+  );
+}
+
+/** Whether the send may go through our relay, under a line that opens it. */
+export function ConnectionOptions({
+  allowRelay,
+  onChange,
+  text,
+}: {
+  allowRelay: boolean;
+  onChange(allow: boolean): void;
+  /** A secret goes alone, so the wording is a secret's. */
+  text: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <details class="mt-6 text-[0.9rem]">
+      <summary class="cursor-pointer text-muted-foreground">{t.send.connectionOptions}</summary>
+      <div class="mt-4 flex items-start gap-2.5">
+        <input
+          type="checkbox"
+          id="allow-relay"
+          class="mt-0.5 size-4 flex-none accent-primary"
+          checked={allowRelay}
+          aria-describedby="allow-relay-description"
+          onChange={(event) => onChange(event.currentTarget.checked)}
+        />
+        <div class="flex flex-col gap-1">
+          <Label htmlFor="allow-relay" className="leading-snug">
+            {t.send.allowRelay}
+          </Label>
+          <p id="allow-relay-description" class={`m-0 leading-snug ${hint}`}>
+            {t.send.allowRelayHint(text ? "secret" : "file")}
+          </p>
+        </div>
+      </div>
+    </details>
   );
 }

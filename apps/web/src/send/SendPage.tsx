@@ -35,7 +35,6 @@ import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
-import { Label } from "#components/ui/label";
 import { FileDrop } from "../components/FileDrop.tsx";
 import { NotifyMe, useNotifyMe } from "../components/NotifyMe.tsx";
 import { BarShell } from "../components/PageBar.tsx";
@@ -68,7 +67,12 @@ import {
   stepLabel,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
-import { type LinkKind, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
+import {
+  ConnectionOptions,
+  type LinkKind,
+  type RecipientFields,
+  RecipientForm,
+} from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { AddedFiles, HandedQuestion, NameField, SecretField } from "./what-to-send.tsx";
 
@@ -1221,34 +1225,15 @@ export function SendPage({
             off={!file || full}
             problem={recipientHint}
           />
-          <details class="mt-6 text-[0.9rem]">
-            <summary class="cursor-pointer text-muted-foreground">
-              {t.send.connectionOptions}
-            </summary>
-            <div class="mt-4 flex items-start gap-2.5">
-              <input
-                type="checkbox"
-                id="allow-relay"
-                class="mt-0.5 size-4 flex-none accent-primary"
-                checked={allowRelay}
-                aria-describedby="allow-relay-description"
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  setAllowRelay(checked);
-                  // Ticking it answers every open ask, so no recipient is left waiting.
-                  controllerRef.current?.setRelay(checked);
-                }}
-              />
-              <div class="flex flex-col gap-1">
-                <Label htmlFor="allow-relay" className="leading-snug">
-                  {t.send.allowRelay}
-                </Label>
-                <p id="allow-relay-description" class={`m-0 leading-snug ${hint}`}>
-                  {t.send.allowRelayHint(text ? "secret" : "file")}
-                </p>
-              </div>
-            </div>
-          </details>
+          <ConnectionOptions
+            allowRelay={allowRelay}
+            onChange={(allow) => {
+              setAllowRelay(allow);
+              // Ticking it answers every open ask, so no recipient is left waiting.
+              controllerRef.current?.setRelay(allow);
+            }}
+            text={text}
+          />
           {/* Leads to the links until the sender has reached them and the first one moves: from then on step 3 has their attention. */}
           <Button
             type="button"
