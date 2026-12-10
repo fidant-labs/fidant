@@ -528,7 +528,8 @@ export function Header({
                   >
                     {t.menu[section]}
                     {(section === "send" || section === "request") && live[section] && (
-                      // On phones in the link's corner, taking no width: beside the text, the row overflows at 320 px.
+                      // On phones in the link's corner, taking no width: with both dots beside the text, the
+                      // Swedish row overflows at 320 px.
                       <span class="max-sm:absolute max-sm:top-1 max-sm:right-0">
                         <LiveDot />
                       </span>

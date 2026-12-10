@@ -181,6 +181,89 @@ test("--wait stops at the accept and never cuts off a transfer under way", async
   assert.equal(await h.code, EXIT.delivered);
 });
 
+const DROPPED =
+  "The connection to the sender dropped. Trying to continue the file for 2 minutes…\n";
+const RELAY = "Waiting for the sender to allow our relay…\n";
+
+/** The accept and a file of 1000 bytes, as the receiver reports them; then stderr starts over. */
+function accepted(h: ReturnType<typeof harness>) {
+  h.emit({ type: "waiting" });
+  h.emit({ type: "sender-key", fingerprint: "F".repeat(22) });
+  h.emit({ type: "offer", name: "a.txt", size: 1000, from: "" });
+  h.emit({ type: "progress", bytes: 500 });
+  const before = h.err().length;
+  return () => h.err().slice(before);
+}
+
+test("each drop and each continued file is said once, and stdout is the same as without a drop", async () => {
+  const h = harness();
+  await h.ready();
+  const err = accepted(h);
+  for (const bytes of [500, 600]) {
+    h.emit({ type: "dropped" });
+    h.emit({ type: "waiting" });
+    h.emit({ type: "waiting" });
+    h.emit({ type: "resumed" });
+    h.emit({ type: "progress", bytes });
+  }
+  h.emit({ type: "progress", bytes: 1000 });
+  h.finish({ type: "saved", path: "/tmp/in/a.txt" });
+  assert.equal(await h.code, EXIT.delivered);
+  const CONTINUES = "Connected to the sender again. The file continues.\n";
+  assert.equal(
+    err(),
+    `${DROPPED}${CONTINUES}${DROPPED}${CONTINUES}Received 600 B of 1.0 kB (60%)\n` +
+      "Received 1.0 kB of 1.0 kB (100%)\nChecksum matched.\nSaved /tmp/in/a.txt\n",
+  );
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/a.txt"]);
+});
+
+test("another file after a drop shows its own name, size and progress", async () => {
+  const h = harness();
+  await h.ready();
+  const err = accepted(h);
+  h.emit({ type: "dropped" });
+  h.emit({ type: "offer", name: "b.txt", size: 100, from: "" });
+  h.emit({ type: "progress", bytes: 10 });
+  assert.equal(err(), `${DROPPED}File: b.txt\nSize: 100 B\nReceived 10 B of 100 B (10%)\n`);
+  h.finish({ type: "stopped" });
+  await h.code;
+});
+
+test("after a drop, the wait for the sender to allow our relay is said once, and again after the next", async () => {
+  const h = harness();
+  await h.ready();
+  // Before the accept each connection may be another sender's.
+  h.emit({ type: "relay-wait" });
+  h.emit({ type: "relay-wait" });
+  assert.equal(h.err(), RELAY + RELAY);
+  const err = accepted(h);
+  for (let drop = 0; drop < 2; drop++) {
+    h.emit({ type: "dropped" });
+    h.emit({ type: "relay-wait" });
+    h.emit({ type: "relay-wait" });
+  }
+  assert.equal(err(), (DROPPED + RELAY).repeat(2));
+  h.finish({ type: "stopped" });
+  await h.code;
+});
+
+test("--wait stays off while the run waits for a sender that dropped", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness(5000);
+  await h.ready();
+  const err = accepted(h);
+  h.emit({ type: "dropped" });
+  h.emit({ type: "waiting" });
+  h.emit({ type: "paired" });
+  t.mock.timers.tick(10_000);
+  assert.equal(h.stops(), 0);
+  h.finish({ type: "error", problem: "lost" });
+  assert.equal(await h.code, EXIT.error);
+  assert.equal(err(), `${DROPPED}The connection to the sender was lost, so no file was saved.\n`);
+  assert.deepEqual(h.out, [URL_LINE]);
+});
+
 const NUMBER = "482 913";
 const ASKED = `Safety number: ${NUMBER}\nPress y if the sender sees the same number, n if it differs.\n`;
 const WAITING = "Send this link to the sender. Waiting for a sender…\n";
@@ -308,6 +391,31 @@ test("--wait starts a full window at each question", async (t) => {
   assert.equal(await h.code, EXIT.timeout);
   assert.match(h.err(), /\nNo safety number was confirmed in time, so nothing was saved\.\n$/);
   assert.doesNotMatch(h.err(), /disconnected|Nobody/);
+});
+
+test("--wait runs on when the run waits for a sender again, with or without a question before", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const keys of [undefined, fakeKeys()]) {
+    const h = harness(5000, true, keys);
+    await h.ready();
+    h.emit({ type: "waiting" });
+    h.emit({ type: "paired" });
+    if (keys) {
+      t.mock.timers.tick(4000);
+      // 500 ms into the question's own window.
+      await h.ask(t, NUMBER);
+      await h.leave();
+    } else {
+      t.mock.timers.tick(500);
+    }
+    h.emit({ type: "waiting" });
+    h.emit({ type: "paired" });
+    t.mock.timers.tick(4400);
+    assert.equal(h.stops(), 0);
+    t.mock.timers.tick(100);
+    assert.equal(h.stops(), 1);
+    assert.equal(await h.code, EXIT.timeout);
+  }
 });
 
 test("--wait that runs out at the first question doesn't say that nobody came", async (t) => {
@@ -567,15 +675,24 @@ for (const [signal, exit] of [
   ["SIGINT", 130],
   ["SIGTERM", 143],
 ] as const) {
-  test(`${signal} stops the receiver and exits ${exit}`, async () => {
-    const h = harness();
-    await h.ready();
-    h.events.emit(signal, signal);
-    assert.equal(await h.code, exit);
-    assert.equal(h.stops(), 1);
-    assert.equal(h.events.listenerCount(signal), 0);
-    assert.deepEqual(h.out, [URL_LINE]);
-  });
+  for (const dropped of [false, true]) {
+    const when = dropped ? " while the run waits for a sender that dropped" : "";
+    test(`${signal} stops the receiver and exits ${exit}${when}`, async () => {
+      const h = harness();
+      await h.ready();
+      if (dropped) {
+        accepted(h);
+        h.emit({ type: "dropped" });
+        h.emit({ type: "waiting" });
+      }
+      h.events.emit(signal, signal);
+      assert.equal(await h.code, exit);
+      // Which removes the part (receiver.test.ts).
+      assert.equal(h.stops(), 1);
+      assert.equal(h.events.listenerCount(signal), 0);
+      assert.deepEqual(h.out, [URL_LINE]);
+    });
+  }
 }
 
 test("a second signal while the receiver winds down is ignored, and the first one's code wins", async () => {

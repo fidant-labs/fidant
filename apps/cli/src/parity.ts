@@ -37,8 +37,8 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
   },
   {
-    issue: "FID-753",
-    why: "fidant request ends the run on a lost connection, and with --group the submission; the request page continues the transfer by an ICE restart, which node-datachannel can't take.",
+    issue: "FID-718",
+    why: "With --group, a lost connection ends the submission in fidant request; the request page can recover it inside the same pairing by an ICE restart, which node-datachannel can't take.",
   },
   {
     issue: "FID-759",
