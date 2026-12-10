@@ -254,6 +254,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
    * so a run that loses the sender then still holds a complete file.
    */
   const discards: (() => Promise<void>)[] = [];
+  /** Where the claimed file is. */
+  let path: string | undefined;
+  /** The bundle's bytes before the file: its header, known once the manifest is in. */
+  let header: number | undefined;
+  let saveProblem: "save" | "name" = "save";
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -417,8 +422,6 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       clearTimeout(connectTimer);
       // A set pin is this sender's key (takesSender), so its number already matched.
       const matched = confirm && !pinned ? matches(checkNumber, confirm) : undefined;
-      let path: string | undefined;
-      let saveProblem: "save" | "name" = "save";
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
         new Promise<void>((resolve) => {
@@ -432,8 +435,6 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             resolve();
           });
         });
-      /** The bundle's bytes before the file: its header, known once the manifest is in. */
-      let header: number | undefined;
       /** Claims the file the manifest names, in the folder; a text fails the reply before anything is made. */
       const open = async (offer: FileOffer, [entry]: BundleEntry[]) => {
         if (!entry || isTextOffer(entry)) {
