@@ -50,8 +50,12 @@ const CODE_PATTERN = /^[0-9]{6}$/;
 
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
-/** Why a sender's page may turn a recipient away. `drop`: the sender gave up on the attempt; the link still works. */
-export const REFUSE_REASONS = ["used", "busy", "unknown", "drop"] as const;
+/**
+ * Why a sender's page may turn a recipient away. `drop`: the sender gave up on the attempt; the
+ * link still works. `turn`: the sender allowed our relay for the link, so join again (decision
+ * 0036). The server never logs `turn`.
+ */
+export const REFUSE_REASONS = ["used", "busy", "unknown", "drop", "turn"] as const;
 export type RefuseReason = (typeof REFUSE_REASONS)[number];
 
 /**
@@ -98,59 +102,33 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-/** Why the server rejects a WebSocket upgrade. */
-export const UPGRADE_REJECT_REASONS = ["path", "origin", "full", "address"] as const;
-export type UpgradeRejectReason = (typeof UPGRADE_REJECT_REASONS)[number];
-
-/** Every value the server may write in a log line's `reason` field. */
-export type LogReason = RefusedReason | UpgradeRejectReason | CodeResult | "unverified";
-
-/** The only events a log line may name. */
-export const LOG_EVENTS = [
-  "listening",
-  "upgrade-rejected",
-  "bad-message",
-  "error",
-  "host",
-  "host-gone",
-  "refused",
-  "joined",
-  "relay-dropped",
-  "rate-limited",
-  "relay",
-  "path",
-  "host-closed",
-  "left",
-  "email",
-  "code",
-  "verified",
-] as const;
-export type LogEvent = (typeof LOG_EVENTS)[number];
-
-/** The only fields a log line may carry, besides `event`. `link` is cut to its first 6 characters. */
-export type LogFields = {
-  link?: string;
-  links?: number;
-  bytes?: number;
-  reason?: LogReason;
-  code?: ErrorCode;
-  port?: number;
-  path?: ConnectionPath;
-};
-
 /**
  * The sender announces its full list of link IDs, and in `turn` whether recipients who join from
- * now on may use our TURN relay. Re-sent whenever either changes.
+ * now on may use our TURN relay. `turnLinks` lists the links whose recipients may use it even when
+ * `turn` is false (decision 0036); each is also in `links`. Re-sent whenever any of them changes.
+ * The server never logs `turn` or `turnLinks`.
  */
-export type HostMessage = { t: "host"; links: string[]; turn: boolean };
+export type HostMessage = { t: "host"; links: string[]; turn: boolean; turnLinks?: string[] };
 /**
  * A recipient asks to be connected to the sender hosting a link. `attempt` is a fresh random ID
  * (same shape as a link ID) for this attempt, so a refusal can name the attempt it refuses. It is
  * not secret, but the server never logs it. `token`, the answer to a right code, is never logged.
  * A bound recipient sends the same message again, on the same socket, to get fresh ICE servers
- * when its open connection dropped (decision 0031).
+ * when its open connection dropped (decision 0031). `wait`, sent only by a request page or
+ * `fidant request` and never with `token`, asks the server to hold the join until a sender hosts
+ * the link, instead of answering `unknown` or `starting` (decision 0074). It is not secret.
+ * `group`, sent only with `wait` and only by a group link's card or `fidant request --group`, lets
+ * the link pair several senders at once, each on its own socket (decisions 0118 and 0128). It is
+ * not secret.
  */
-export type JoinMessage = { t: "join"; link: string; attempt: string; token?: string };
+export type JoinMessage = {
+  t: "join";
+  link: string;
+  attempt: string;
+  token?: string;
+  wait?: true;
+  group?: true;
+};
 /** An encrypted payload for the other end of a link. */
 export type RelayMessage = { t: "relay"; link: string; data: string };
 /** The sender turns away the recipient on a link, if it is still the one from `attempt`. */
@@ -181,6 +159,13 @@ export type SendCodeMessage = { t: "send-code"; link: string; mark?: string };
 /** A recipient enters the code it got by email. */
 export type CodeMessage = { t: "code"; link: string; code: string; mark?: string };
 
+/**
+ * A page on a new socket takes its side of an attempt back after its old socket dropped
+ * (decision 0033). `token` is the one the server last gave this page for that attempt and side;
+ * it is never logged.
+ */
+export type ResumeMessage = { t: "resume"; link: string; attempt: string; token: string };
+
 export type ClientMessage =
   | HostMessage
   | JoinMessage
@@ -190,7 +175,8 @@ export type ClientMessage =
   | EmailMessage
   | GateMessage
   | SendCodeMessage
-  | CodeMessage;
+  | CodeMessage
+  | ResumeMessage;
 
 /**
  * A STUN or TURN server for RTCPeerConnection. For TURN, `username` and `credential` are
@@ -214,6 +200,11 @@ export type JoinedMessage = {
   iceServers: IceServer[];
   turn: boolean;
 };
+/**
+ * Tells both pages, after a `joined` whose `turn` is false, that a relay is up, so asking the
+ * sender to allow it is worth it (decision 0036). Never logged.
+ */
+export type TurnUpMessage = { t: "turn-up"; link: string; attempt: string };
 /** Tells the sender that the recipient on a link went away. */
 export type LeftMessage = { t: "left"; link: string };
 /**
@@ -244,8 +235,17 @@ export type CodeResultMessage = { t: "code"; link: string; result: CodeResult };
 /** Gives a recipient that entered the right code its token for `join`. */
 export type TokenMessage = { t: "token"; link: string; token: string };
 
+/**
+ * Gives a page the token that lets a new socket take its side of an attempt back, once the
+ * attempt's connection opened and again after each takeover, which uses up the old one. Without
+ * `token`, it refuses the page's `resume`, and the page carries on as if it had none (decision
+ * 0033). The token is never logged.
+ */
+export type ResumeAnswerMessage = { t: "resume"; link: string; attempt: string; token?: string };
+
 export type ServerMessage =
   | JoinedMessage
+  | TurnUpMessage
   | LeftMessage
   | RelayMessage
   | RefusedMessage
@@ -255,7 +255,8 @@ export type ServerMessage =
   | EmailStatusMessage
   | GateAnswerMessage
   | CodeResultMessage
-  | TokenMessage;
+  | TokenMessage
+  | ResumeAnswerMessage;
 
 type Fields = Record<string, unknown>;
 
@@ -336,7 +337,7 @@ function isMaskedAddress(value: unknown): value is string {
  * U+200B, U+2060, U+00AD, U+FEFF) between them. A run of invisible characters with no
  * spaces is allowed: it takes no width, so it hides nothing.
  */
-const FORBIDDEN_CHARACTERS =
+export const FORBIDDEN_CHARACTERS =
   /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\u115F\u1160\u2800\u3164\uFFA0\u{13441}\u{13442}\u{16FE4}\u{1D159}]|(?:\p{Zs}\p{Default_Ignorable_Code_Point}*){3,}/u;
 
 /**
@@ -451,10 +452,12 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
   }
   switch (value.t) {
     case "host": {
-      if (!hasKeys(value, ["t", "links", "turn"]) || typeof value.turn !== "boolean") {
+      const { links, turn, turnLinks } = value;
+      const keys =
+        turnLinks === undefined ? ["t", "links", "turn"] : ["t", "links", "turn", "turnLinks"];
+      if (!hasKeys(value, keys) || typeof turn !== "boolean") {
         return undefined;
       }
-      const links = value.links;
       if (!Array.isArray(links) || links.length > MAX_LINKS) {
         return undefined;
       }
@@ -464,10 +467,37 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       if (new Set(links).size !== links.length) {
         return undefined;
       }
-      return { t: "host", links: [...links], turn: value.turn };
+      if (turnLinks === undefined) {
+        return { t: "host", links: [...links], turn };
+      }
+      if (!Array.isArray(turnLinks) || new Set(turnLinks).size !== turnLinks.length) {
+        return undefined;
+      }
+      // Each is one of `links`, so the list is link IDs and at most MAX_LINKS long.
+      if (!turnLinks.every((id) => links.includes(id))) {
+        return undefined;
+      }
+      return { t: "host", links: [...links], turn, turnLinks: [...turnLinks] };
     }
     case "join": {
-      const { link, attempt, token } = value;
+      const { link, attempt, token, wait, group } = value;
+      // `wait` is only ever `true`, and never comes with `token` (decision 0074). `group` is only
+      // ever `true`, and comes only with `wait` (decision 0118).
+      if (wait !== undefined) {
+        const keys =
+          group === undefined
+            ? ["t", "link", "attempt", "wait"]
+            : ["t", "link", "attempt", "wait", "group"];
+        if (wait !== true || (group !== undefined && group !== true) || !hasKeys(value, keys)) {
+          return undefined;
+        }
+        if (!isLinkId(link) || !isLinkId(attempt)) {
+          return undefined;
+        }
+        return group
+          ? { t: "join", link, attempt, wait, group }
+          : { t: "join", link, attempt, wait };
+      }
       const keys =
         token === undefined ? ["t", "link", "attempt"] : ["t", "link", "attempt", "token"];
       if (!hasKeys(value, keys) || !isLinkId(link) || !isLinkId(attempt)) {
@@ -520,6 +550,14 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       }
       return { t: value.t, link: value.link, ...mark };
     }
+    case "resume":
+      if (!hasKeys(value, ["t", "link", "attempt", "token"])) {
+        return undefined;
+      }
+      if (!isLinkId(value.link) || !isLinkId(value.attempt) || !isLinkId(value.token)) {
+        return undefined;
+      }
+      return { t: "resume", link: value.link, attempt: value.attempt, token: value.token };
     case "code": {
       const mark = markOf(value, ["t", "link", "code"]);
       if (!mark || !isLinkId(value.link)) {
@@ -561,6 +599,14 @@ export function parseServerMessage(raw: string): ServerMessage | undefined {
         turn: value.turn,
       };
     }
+    case "turn-up":
+      if (!hasKeys(value, ["t", "link", "attempt"])) {
+        return undefined;
+      }
+      if (!isLinkId(value.link) || !isLinkId(value.attempt)) {
+        return undefined;
+      }
+      return { t: "turn-up", link: value.link, attempt: value.attempt };
     case "left":
       if (!hasKeys(value, ["t", "link"]) || !isLinkId(value.link)) {
         return undefined;
@@ -619,6 +665,18 @@ export function parseServerMessage(raw: string): ServerMessage | undefined {
         return undefined;
       }
       return { t: "token", link: value.link, token: value.token };
+    case "resume": {
+      const { link, attempt, token } = value;
+      const keys =
+        token === undefined ? ["t", "link", "attempt"] : ["t", "link", "attempt", "token"];
+      if (!hasKeys(value, keys) || !isLinkId(link) || !isLinkId(attempt)) {
+        return undefined;
+      }
+      if (token === undefined) {
+        return { t: "resume", link, attempt };
+      }
+      return isLinkId(token) ? { t: "resume", link, attempt, token } : undefined;
+    }
     default:
       return undefined;
   }

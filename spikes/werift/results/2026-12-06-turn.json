@@ -1,0 +1,736 @@
+{
+  "versions": {
+    "node": "v26.10.0",
+    "werift": "0.29.3",
+    "chromium": "159.0.8154.6",
+    "coturn": "4.19.2"
+  },
+  "machine": {
+    "os": "Darwin 25.6.0 arm64",
+    "cpu": "Apple M2 Pro",
+    "cores": 12
+  },
+  "tlsPort": "a free port: this user may not bind 443",
+  "cases": [
+    {
+      "case": "relay",
+      "transport": "udp",
+      "peer": "werift",
+      "run": 1,
+      "sizeMiB": 100,
+      "loadBefore": [12.9, 25.9, 26.3],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 4.01,
+      "mbPerSecond": 24.96,
+      "senderCpuSeconds": 4.28,
+      "receiverCpuSeconds": 3.82,
+      "chunkBytes": 49152,
+      "loadAfter": [12.9, 25.9, 26.3]
+    },
+    {
+      "case": "relay",
+      "transport": "udp",
+      "peer": "werift",
+      "run": 2,
+      "sizeMiB": 100,
+      "loadBefore": [12.9, 25.9, 26.3],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 4.63,
+      "mbPerSecond": 21.59,
+      "senderCpuSeconds": 3.99,
+      "receiverCpuSeconds": 3.69,
+      "chunkBytes": 49152,
+      "loadAfter": [12.4, 25.6, 26.2]
+    },
+    {
+      "case": "relay",
+      "transport": "udp",
+      "peer": "werift",
+      "run": 3,
+      "sizeMiB": 100,
+      "loadBefore": [12.4, 25.6, 26.2],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 4.45,
+      "mbPerSecond": 22.48,
+      "senderCpuSeconds": 3.91,
+      "receiverCpuSeconds": 3.83,
+      "chunkBytes": 49152,
+      "loadAfter": [12.3, 25.4, 26.1]
+    },
+    {
+      "case": "relay",
+      "transport": "udp",
+      "peer": "chromium",
+      "run": 1,
+      "sizeMiB": 100,
+      "loadBefore": [12.3, 25.4, 26.1],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "udp"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 3.45,
+      "mbPerSecond": 28.96,
+      "senderCpuSeconds": 3.3,
+      "receiverCpuSeconds": 5.69,
+      "chunkBytes": 49152,
+      "loadAfter": [13.6, 25.4, 26.1]
+    },
+    {
+      "case": "relay",
+      "transport": "udp",
+      "peer": "chromium",
+      "run": 2,
+      "sizeMiB": 100,
+      "loadBefore": [13.6, 25.4, 26.1],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "udp"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 7.91,
+      "mbPerSecond": 12.64,
+      "senderCpuSeconds": 6.13,
+      "receiverCpuSeconds": 6.77,
+      "chunkBytes": 49152,
+      "loadAfter": [14.5, 25.2, 26]
+    },
+    {
+      "case": "relay",
+      "transport": "udp",
+      "peer": "chromium",
+      "run": 3,
+      "sizeMiB": 100,
+      "loadBefore": [14.5, 25.2, 26],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "udp"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 4.31,
+      "mbPerSecond": 23.23,
+      "senderCpuSeconds": 3.73,
+      "receiverCpuSeconds": 6.54,
+      "chunkBytes": 49152,
+      "loadAfter": [15, 25.1, 26]
+    },
+    {
+      "case": "relay",
+      "transport": "tcp",
+      "peer": "werift",
+      "run": 1,
+      "sizeMiB": 100,
+      "loadBefore": [15, 25.1, 26],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 8.1,
+      "mbPerSecond": 12.35,
+      "senderCpuSeconds": 3.56,
+      "receiverCpuSeconds": 3.43,
+      "chunkBytes": 49152,
+      "loadAfter": [17.5, 25.4, 26.1]
+    },
+    {
+      "case": "relay",
+      "transport": "tcp",
+      "peer": "werift",
+      "run": 2,
+      "sizeMiB": 100,
+      "loadBefore": [17.5, 25.4, 26.1],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 14.81,
+      "mbPerSecond": 6.75,
+      "senderCpuSeconds": 3.64,
+      "receiverCpuSeconds": 3.56,
+      "chunkBytes": 49152,
+      "loadAfter": [24.5, 26.6, 26.5]
+    },
+    {
+      "case": "relay",
+      "transport": "tcp",
+      "peer": "werift",
+      "run": 3,
+      "sizeMiB": 100,
+      "loadBefore": [24.5, 26.6, 26.5],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 9.51,
+      "mbPerSecond": 10.52,
+      "senderCpuSeconds": 3.9,
+      "receiverCpuSeconds": 3.84,
+      "chunkBytes": 49152,
+      "loadAfter": [24.1, 26.4, 26.4]
+    },
+    {
+      "case": "relay",
+      "transport": "tcp",
+      "peer": "chromium",
+      "run": 1,
+      "sizeMiB": 100,
+      "loadBefore": [24.1, 26.4, 26.4],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "tcp"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 5.55,
+      "mbPerSecond": 18.03,
+      "senderCpuSeconds": 3.36,
+      "receiverCpuSeconds": 6.44,
+      "chunkBytes": 49152,
+      "loadAfter": [23.8, 26.3, 26.4]
+    },
+    {
+      "case": "relay",
+      "transport": "tcp",
+      "peer": "chromium",
+      "run": 2,
+      "sizeMiB": 100,
+      "loadBefore": [23.8, 26.3, 26.4],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "tcp"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 6.62,
+      "mbPerSecond": 15.11,
+      "senderCpuSeconds": 3.09,
+      "receiverCpuSeconds": 6.09,
+      "chunkBytes": 49152,
+      "loadAfter": [24, 26.3, 26.4]
+    },
+    {
+      "case": "relay",
+      "transport": "tcp",
+      "peer": "chromium",
+      "run": 3,
+      "sizeMiB": 100,
+      "loadBefore": [24, 26.3, 26.4],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "tcp"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 2.03,
+      "mbPerSecond": 49.3,
+      "senderCpuSeconds": 1.87,
+      "receiverCpuSeconds": 3.9,
+      "chunkBytes": 49152,
+      "loadAfter": [23.9, 26.2, 26.4]
+    },
+    {
+      "case": "relay",
+      "transport": "tls",
+      "peer": "werift",
+      "run": 1,
+      "sizeMiB": 100,
+      "loadBefore": [23.9, 26.2, 26.4],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 3.93,
+      "mbPerSecond": 25.42,
+      "senderCpuSeconds": 3.42,
+      "receiverCpuSeconds": 3.21,
+      "chunkBytes": 49152,
+      "loadAfter": [23.9, 26.2, 26.4]
+    },
+    {
+      "case": "relay",
+      "transport": "tls",
+      "peer": "werift",
+      "run": 2,
+      "sizeMiB": 100,
+      "loadBefore": [23.9, 26.2, 26.4],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 3.72,
+      "mbPerSecond": 26.9,
+      "senderCpuSeconds": 3.31,
+      "receiverCpuSeconds": 3.16,
+      "chunkBytes": 49152,
+      "loadAfter": [23.9, 26.2, 26.4]
+    },
+    {
+      "case": "relay",
+      "transport": "tls",
+      "peer": "werift",
+      "run": 3,
+      "sizeMiB": 100,
+      "loadBefore": [23.9, 26.2, 26.4],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 3.66,
+      "mbPerSecond": 27.29,
+      "senderCpuSeconds": 3.14,
+      "receiverCpuSeconds": 3.1,
+      "chunkBytes": 49152,
+      "loadAfter": [23, 26, 26.3]
+    },
+    {
+      "case": "relay",
+      "transport": "tls",
+      "peer": "chromium",
+      "run": 1,
+      "sizeMiB": 100,
+      "loadBefore": [23, 26, 26.3],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "tls"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 4.28,
+      "mbPerSecond": 23.38,
+      "senderCpuSeconds": 3.43,
+      "receiverCpuSeconds": 6.97,
+      "chunkBytes": 49152,
+      "loadAfter": [21.7, 25.7, 26.2]
+    },
+    {
+      "case": "relay",
+      "transport": "tls",
+      "peer": "chromium",
+      "run": 2,
+      "sizeMiB": 100,
+      "loadBefore": [21.7, 25.7, 26.2],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "tls"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 4.91,
+      "mbPerSecond": 20.36,
+      "senderCpuSeconds": 3.76,
+      "receiverCpuSeconds": 7.37,
+      "chunkBytes": 49152,
+      "loadAfter": [21.2, 25.5, 26.1]
+    },
+    {
+      "case": "relay",
+      "transport": "tls",
+      "peer": "chromium",
+      "run": 3,
+      "sizeMiB": 100,
+      "loadBefore": [21.2, 25.5, 26.1],
+      "senderPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "receiverPair": {
+        "local": {
+          "type": "relay",
+          "family": "IPv4",
+          "relayProtocol": "tls"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "seconds": 5.35,
+      "mbPerSecond": 18.68,
+      "senderCpuSeconds": 3.94,
+      "receiverCpuSeconds": 8.08,
+      "chunkBytes": 49152,
+      "loadAfter": [21.2, 25.4, 26.1]
+    },
+    {
+      "case": "certificate",
+      "transport": "tls",
+      "peer": "chromium",
+      "werift": "no turnTlsOptions",
+      "loadBefore": [21.2, 25.4, 26.1],
+      "failed": "Error: no channel in 30 s",
+      "loadAfter": [19.4, 24.6, 25.7]
+    },
+    {
+      "case": "fallback",
+      "transport": "udp",
+      "peer": "chromium",
+      "run": 1,
+      "sizeMiB": 100,
+      "loadBefore": [19.4, 24.6, 25.7],
+      "fallback": {
+        "policyAfterSetConfiguration": "relay",
+        "pairBefore": {
+          "local": {
+            "type": "host",
+            "family": "IPv6"
+          },
+          "remote": {
+            "type": "host",
+            "family": "IPv6"
+          }
+        },
+        "pairAfter": {
+          "local": {
+            "type": "relay",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "srflx",
+            "family": "IPv4"
+          }
+        },
+        "receiverPairAfter": {
+          "local": {
+            "type": "prflx",
+            "family": "IPv6"
+          },
+          "remote": {
+            "type": "host",
+            "family": "IPv6"
+          }
+        },
+        "answerAppliedMs": 9.3,
+        "relaySelectedMs": 279.5,
+        "connectedMs": 293.3
+      },
+      "seconds": 17.28,
+      "mbPerSecond": 5.79,
+      "senderCpuSeconds": 5.33,
+      "receiverCpuSeconds": 7.12,
+      "chunkBytes": 49152,
+      "receiverPairAtEnd": {
+        "local": {
+          "type": "srflx",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "loadAfter": [25.7, 25.6, 26.1]
+    },
+    {
+      "case": "fallback",
+      "transport": "udp",
+      "peer": "chromium",
+      "run": 2,
+      "sizeMiB": 100,
+      "loadBefore": [25.7, 25.6, 26.1],
+      "fallback": {
+        "policyAfterSetConfiguration": "relay",
+        "pairBefore": {
+          "local": {
+            "type": "host",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "host",
+            "family": "IPv4"
+          }
+        },
+        "pairAfter": {
+          "local": {
+            "type": "relay",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "srflx",
+            "family": "IPv4"
+          }
+        },
+        "receiverPairAfter": {
+          "local": {
+            "type": "prflx",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "host",
+            "family": "IPv4"
+          }
+        },
+        "answerAppliedMs": 7.2,
+        "relaySelectedMs": 284.3,
+        "connectedMs": 294.7
+      },
+      "seconds": 12.03,
+      "mbPerSecond": 8.31,
+      "senderCpuSeconds": 5.7,
+      "receiverCpuSeconds": 6.8,
+      "chunkBytes": 49152,
+      "receiverPairAtEnd": {
+        "local": {
+          "type": "srflx",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "loadAfter": [25.1, 25.5, 26]
+    },
+    {
+      "case": "fallback",
+      "transport": "udp",
+      "peer": "chromium",
+      "run": 3,
+      "sizeMiB": 100,
+      "loadBefore": [25.1, 25.5, 26],
+      "fallback": {
+        "policyAfterSetConfiguration": "relay",
+        "pairBefore": {
+          "local": {
+            "type": "host",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "host",
+            "family": "IPv4"
+          }
+        },
+        "pairAfter": {
+          "local": {
+            "type": "relay",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "srflx",
+            "family": "IPv4"
+          }
+        },
+        "receiverPairAfter": {
+          "local": {
+            "type": "prflx",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "host",
+            "family": "IPv4"
+          }
+        },
+        "answerAppliedMs": 8.4,
+        "relaySelectedMs": 65.2,
+        "connectedMs": 79.3
+      },
+      "seconds": 11.47,
+      "mbPerSecond": 8.72,
+      "senderCpuSeconds": 5.51,
+      "receiverCpuSeconds": 6.92,
+      "chunkBytes": 49152,
+      "receiverPairAtEnd": {
+        "local": {
+          "type": "srflx",
+          "family": "IPv4"
+        },
+        "remote": {
+          "type": "relay",
+          "family": "IPv4"
+        }
+      },
+      "loadAfter": [24.7, 25.4, 26]
+    }
+  ]
+}

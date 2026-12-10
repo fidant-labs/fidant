@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { paddedLength as webPaddedLength } from "../../../apps/web/src/lib/frames.ts";
+import { paddedLength as webPaddedLength } from "@fidant/transfer/frames";
 import { chunkCount, MAX_PADDABLE_SIZE, overhead, paddedLength } from "./padding.ts";
 
 const KiB = 1024;

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
 import { load } from "js-yaml";
+import { groups } from "./groups.ts";
 
 const dir = new URL("../../../.github/workflows/", import.meta.url);
 const parse = (name: string): Record<string, unknown> => {
@@ -12,7 +13,8 @@ const parse = (name: string): Record<string, unknown> => {
 const safeEvents = ["push", "pull_request", "schedule", "workflow_dispatch"];
 const reviewCondition = [
   "github.event.pull_request.head.repo.full_name == github.repository &&",
-  `contains(fromJSON('[633855,12341157]'), github.event.pull_request.user.id) &&`,
+  "github.event.pull_request.base.ref == 'main' &&",
+  `contains(fromJSON('[633855,12341157,366906199]'), github.event.pull_request.user.id) &&`,
   "github.event.pull_request.draft == false",
 ].join(" ");
 
@@ -38,7 +40,7 @@ test("every workflow runs only on push, pull_request, schedule or workflow_dispa
   }
 });
 
-test("the Claude review runs only for maintainers' pull requests from this repository", () => {
+test("the Claude review runs only for maintainers' and the agent App's pull requests from this repository into main", () => {
   const jobs = Object.entries(
     (parse("claude-review.yml").jobs ?? {}) as Record<string, { if?: unknown }>,
   );
@@ -46,5 +48,251 @@ test("the Claude review runs only for maintainers' pull requests from this repos
   for (const [id, job] of jobs) {
     const condition = typeof job.if === "string" ? job.if.replace(/\s+/g, " ").trim() : job.if;
     assert.equal(condition, reviewCondition, `job ${id}`);
+  }
+});
+
+test("the Claude review run fails after posting a review that is not an approval", () => {
+  const jobs = parse("claude-review.yml").jobs as Record<
+    string,
+    { steps?: { name?: string; id?: string; if?: unknown; run?: string }[] }
+  >;
+  const steps = jobs.review?.steps ?? [];
+  const submit = steps.findIndex((s) => s.name === "Submit review");
+  assert.ok(submit >= 0, "no Submit review step");
+  assert.equal(steps[submit]?.id, "submit");
+  assert.match(steps[submit]?.run ?? "", /echo "event=\$event" >> "\$GITHUB_OUTPUT"\n$/);
+  const last = steps.at(-1);
+  assert.equal(steps.length, submit + 2, "the failing step comes right after Submit review");
+  assert.equal(last?.if, "steps.submit.outputs.event != 'APPROVE'");
+  assert.match(last?.run ?? "", /\bexit 1\b/);
+});
+
+test("every nightly leg runs the suite with FIDANT_E2E_LEAK_FULL=1 passed through env -i, and ci.yml never sets it", () => {
+  const jobs = Object.entries(
+    parse("nightly.yml").jobs as Record<
+      string,
+      { env?: Record<string, unknown>; steps?: { name?: string; run?: string }[] }
+    >,
+  );
+  const suites = jobs.filter(([, job]) =>
+    (job.steps ?? []).some((s) => /playwright" test\b/.test(s.run ?? "")),
+  );
+  assert.ok(suites.length > 0, "no nightly job runs the suite");
+  for (const [id, job] of suites) {
+    assert.equal(job.env?.FIDANT_E2E_LEAK_FULL, "1", `job ${id}`);
+    const runs = (job.steps ?? []).filter((s) => /playwright" test\b/.test(s.run ?? ""));
+    for (const step of runs) {
+      const run = step.run ?? "";
+      assert.match(run, /\benv -i\b/, `job ${id}: ${step.name}`);
+      assert.match(
+        run,
+        / FIDANT_E2E_LEAK_FULL="\$FIDANT_E2E_LEAK_FULL" /,
+        `job ${id}: ${step.name} drops FIDANT_E2E_LEAK_FULL at env -i`,
+      );
+    }
+  }
+  assert.doesNotMatch(
+    readFileSync(new URL("ci.yml", dir), "utf8"),
+    /FIDANT_E2E_LEAK_FULL/,
+    "pull request runs stay on the capped base64 needles",
+  );
+});
+
+test("nightly's report job needs every other nightly job and reports any that failed or was cancelled", () => {
+  const jobs = parse("nightly.yml").jobs as Record<
+    string,
+    { needs?: string | string[]; if?: string }
+  >;
+  const report = jobs.report;
+  assert.ok(report, "no report job");
+  const needs = typeof report.needs === "string" ? [report.needs] : (report.needs ?? []);
+  const others = Object.keys(jobs).filter((id) => id !== "report");
+  assert.deepEqual(
+    [...needs].sort(),
+    others.sort(),
+    "a nightly job that fails would open no issue",
+  );
+  assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'failure'\)/);
+  assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'cancelled'\)/);
+});
+
+test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
+  assert.deepEqual(parse("deploy-infra.yml").on, {
+    push: {
+      branches: ["main"],
+      paths: [
+        "apps/infra/**",
+        "!apps/infra/**/*.md",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        ".node-version",
+        ".github/workflows/deploy-infra.yml",
+      ],
+    },
+  });
+  const infra = new URL("../../infra/", import.meta.url);
+  const files = readdirSync(infra, { recursive: true, encoding: "utf8" }).filter(
+    (path) =>
+      !/(^|\/)(node_modules|cdk\.out)(\/|$)/.test(path) &&
+      !path.endsWith(".md") &&
+      statSync(new URL(path, infra)).isFile(),
+  );
+  assert.ok(files.includes("src/app.ts"), "the walk found no infra code");
+  for (const path of files) {
+    assert.doesNotMatch(readFileSync(new URL(path, infra), "utf8"), /\.md["'`]/i, path);
+  }
+});
+
+test("no workflow deploys FidantCi, FidantOrg or FidantWatch: only deploy-infra.yml runs cdk, through one deploy line over literal stack names", () => {
+  const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
+  assert.ok(names.includes("deploy-infra.yml"));
+  for (const name of names) {
+    const text = readFileSync(new URL(name, dir), "utf8");
+    assert.doesNotMatch(
+      text,
+      /fidantci|fidantorg|fidantwatch|FIDANT_MGMT_ACCOUNT|FIDANT_ORG_ID/i,
+      name,
+    );
+    if (name !== "deploy-infra.yml") {
+      assert.doesNotMatch(text, /\bcdk\b/, name);
+    }
+  }
+  const strings = (v: unknown): string[] =>
+    typeof v === "string"
+      ? [v]
+      : v && typeof v === "object"
+        ? Object.values(v).flatMap(strings)
+        : [];
+  const cdk = (v: unknown) => strings(v).filter((s) => /\bcdk\b/.test(s));
+  const workflow = parse("deploy-infra.yml");
+  assert.deepEqual(cdk(workflow), [
+    `pnpm --filter ./apps/infra cdk deploy \${{ matrix.stack }} --require-approval never`,
+  ]);
+  const jobs = Object.values(
+    (workflow.jobs ?? {}) as Record<string, { strategy?: { matrix?: { include?: unknown } } }>,
+  ).filter((job) => cdk(job).length > 0);
+  assert.equal(jobs.length, 1);
+  const matrix = jobs[0]?.strategy?.matrix ?? {};
+  assert.deepEqual(Object.keys(matrix), ["include"]);
+  assert.ok(Array.isArray(matrix.include) && matrix.include.length > 0, "matrix.include");
+  for (const entry of matrix.include as { stack?: unknown }[]) {
+    assert.match(String(entry.stack), /^Fidant[A-Za-z]+$/);
+  }
+});
+
+test("every upload of the e2e observations leaves out saved mail, whose links carry key fragments", () => {
+  const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
+  let uploads = 0;
+  for (const name of names) {
+    const jobs = (parse(name).jobs ?? {}) as Record<
+      string,
+      { steps?: { uses?: unknown; with?: { path?: unknown } }[] }
+    >;
+    for (const [id, job] of Object.entries(jobs)) {
+      for (const step of job.steps ?? []) {
+        const path = step.with?.path;
+        if (typeof path !== "string" || !path.includes("observations")) {
+          continue;
+        }
+        assert.match(String(step.uses), /^actions\/upload-artifact@/, `${name} ${id}`);
+        assert.deepEqual(
+          path.trim().split("\n"),
+          ["apps/e2e/observations", "!apps/e2e/observations/**/mail/**"],
+          `${name} ${id}`,
+        );
+        uploads++;
+      }
+    }
+  }
+  assert.equal(
+    uploads,
+    4,
+    "ci.yml's e2e-group and e2e-networks matrix jobs, its cli-compat job and nightly.yml's legs, one step each",
+  );
+});
+
+type Job = {
+  name?: string;
+  needs?: string | string[];
+  if?: unknown;
+  strategy?: { "fail-fast"?: unknown; matrix?: Record<string, unknown> };
+  steps?: { run?: string; env?: Record<string, unknown> }[];
+};
+const ciJobs = (): Record<string, Job> => parse("ci.yml").jobs as Record<string, Job>;
+
+test("ci.yml's e2e job needs every job but check and fails unless each one succeeded", () => {
+  const jobs = ciJobs();
+  const e2e = jobs.e2e;
+  assert.ok(e2e, "no e2e job");
+  const needs = typeof e2e.needs === "string" ? [e2e.needs] : (e2e.needs ?? []);
+  const others = Object.keys(jobs).filter((id) => id !== "e2e" && id !== "check");
+  assert.deepEqual(
+    [...needs].sort(),
+    others.sort(),
+    "a job the e2e check doesn't need could fail without turning it red",
+  );
+  assert.equal(e2e.if, "always()", "without always(), a failed job skips the check");
+  const steps = e2e.steps ?? [];
+  assert.equal(steps.length, 1);
+  assert.match(String(steps[0]?.env?.RESULTS), /^\$\{\{ join\(needs\.\*\.result, ' '\) \}\}$/);
+  assert.match(steps[0]?.run ?? "", /for result in \$RESULTS\b/);
+  assert.match(steps[0]?.run ?? "", /"\$result" != success\b/);
+  assert.doesNotMatch(steps[0]?.run ?? "", /\$\{\{/, "no expression inside the shell");
+});
+
+test("ci.yml's e2e-group job runs each group in src/groups.ts once", () => {
+  const job = ciJobs()["e2e-group"];
+  assert.ok(job, "no e2e-group job");
+  assert.equal(job.strategy?.["fail-fast"], false);
+  assert.deepEqual(job.strategy?.matrix, { group: Object.keys(groups) });
+  const runs = (job.steps ?? []).filter((s) => /^pnpm e2e\b/.test(s.run ?? ""));
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0]?.run, "pnpm e2e");
+  assert.match(String(runs[0]?.env?.FIDANT_E2E_GROUP), /^\$\{\{ matrix\.group \}\}$/);
+});
+
+test("ci.yml's e2e-networks job runs the @recovery tests in one leg and every other scenario in the other", () => {
+  const job = ciJobs()["e2e-networks"];
+  assert.ok(job, "no e2e-networks job");
+  assert.equal(job.strategy?.["fail-fast"], false);
+  assert.deepEqual(job.strategy?.matrix, {
+    include: [
+      { part: "recovery", filter: "--grep" },
+      { part: "paths", filter: "--grep-invert" },
+    ],
+  });
+  const runs = (job.steps ?? []).filter((s) => /\bpnpm e2e:networks\b/.test(s.run ?? ""));
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0]?.run, 'pnpm e2e:networks "$FILTER" @recovery');
+  assert.match(String(runs[0]?.env?.FILTER), /^\$\{\{ matrix\.filter \}\}$/);
+});
+
+test("nightly.yml runs the whole suite in each leg, never one group", () => {
+  assert.doesNotMatch(readFileSync(new URL("nightly.yml", dir), "utf8"), /FIDANT_E2E_GROUP/);
+});
+
+test("only cli-release.yml names the tap, its environment or its App, or may write attestations", () => {
+  const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
+  assert.ok(names.includes("cli-release.yml"));
+  type Job = { environment?: unknown; permissions?: unknown };
+  const writesAttestations = (p: unknown) =>
+    p === "write-all" ||
+    (!!p && typeof p === "object" && (p as Record<string, unknown>).attestations === "write");
+  for (const name of names.filter((n) => n !== "cli-release.yml")) {
+    const text = readFileSync(new URL(name, dir), "utf8");
+    assert.doesNotMatch(text, /homebrew-tap|TAP_APP_|create-github-app-token/i, name);
+    assert.doesNotMatch(text, /attestations\s*:\s*['"]?write/i, name);
+    const workflow = parse(name);
+    assert.ok(!writesAttestations(workflow.permissions), `${name}: permissions`);
+    for (const [id, job] of Object.entries((workflow.jobs ?? {}) as Record<string, Job>)) {
+      assert.ok(!writesAttestations(job.permissions), `${name} ${id}: permissions`);
+      const env = job.environment;
+      const named = env && typeof env === "object" ? (env as { name?: unknown }).name : env;
+      const environment = String(named ?? "")
+        .trim()
+        .toLowerCase();
+      assert.notEqual(environment, "tap", `${name} ${id}`);
+    }
   }
 });

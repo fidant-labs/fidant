@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { signalName, signals, siteNames } from "./config.ts";
+import { compactEdge, edgeFunctionCode } from "./edge-code.ts";
 
-const code = readFileSync(new URL("../edge/site.js", import.meta.url), "utf8");
+// The tests run the code CloudFront gets, not the file as written.
+const code = edgeFunctionCode;
 // CloudFront runs functions in strict mode; every regex method calls exec, so any regex the function runs throws.
 const site = runInNewContext(
   `"use strict";\nRegExp.prototype.exec = () => { throw new Error("site.js ran a regular expression"); };\n${code}\n;({ handler, PAGES, MOVED })`,
@@ -65,21 +66,12 @@ function onResponse(request: unknown, statusCode = 200, headers: Fields = {}): R
 const values = (headers: Fields) =>
   Object.fromEntries(Object.entries(headers).map(([name, field]) => [name, field.value]));
 
-const caddyHsts =
-  /\(hsts\) \{\n\theader Strict-Transport-Security "([^"]+)"\n\}/.exec(
-    readFileSync(new URL("../box/user-data.sh", import.meta.url), "utf8"),
-  )?.[1] ?? "";
-
 const securityHeaders = {
   "content-security-policy": `default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://${signalName(signals[0]?.id ?? "")}`,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
-  "strict-transport-security": caddyHsts,
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
 };
-
-test("the box's Caddyfile still names the HSTS the function sends", () => {
-  assert.equal(caddyHsts, "max-age=31536000; includeSubDomains");
-});
 
 test("every other host goes to https://fidant.se with the same path and query, and HSTS", () => {
   for (const host of [...siteNames.filter((name) => name !== "fidant.se"), "d1.cloudfront.net"]) {
@@ -110,8 +102,10 @@ test("a page's path gets its file under pages/, and the Swedish ones are under p
     ["/send", "/pages/send/index.html"],
     ["/how/traces?x=1", "/pages/how/traces/index.html"],
     ["/sv", "/pages/sv/index.html"],
-    ["/sv/sa-fungerar-det/lamnas-kvar", "/pages/sv/sa-fungerar-det/lamnas-kvar/index.html"],
+    ["/sv/hur/spar", "/pages/sv/hur/spar/index.html"],
     ["/se%6Ed", "/pages/send/index.html"],
+    ["/request", "/pages/request/index.html"],
+    ["/sv/be-om", "/pages/sv/be-om/index.html"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.uri, uri, target);
@@ -127,10 +121,21 @@ test("a moved path or a page's path with a slash is redirected, with its query",
     ["/send/?", "/send"],
     ["/sv/", "/sv"],
     ["/send/.", "/send"],
-    ["/secret", "/send/secret"],
-    ["/secret/?a=1", "/send/secret?a=1"],
-    ["/sv/hemlighet", "/sv/skicka/hemlighet"],
-    ["/sv/hemlighet/", "/sv/skicka/hemlighet"],
+    ["/cli", "/apps/cli"],
+    ["/cli/?a=1", "/apps/cli?a=1"],
+    ["/sv/cli", "/sv/appar/cli"],
+    ["/sv/cli/", "/sv/appar/cli"],
+    ["/apps/cli/", "/apps/cli"],
+    ["/slack", "/apps/slack"],
+    ["/slack/?a=1", "/apps/slack?a=1"],
+    ["/slack/installed", "/apps/slack/installed"],
+    ["/slack/not-installed/", "/apps/slack/not-installed"],
+    ["/sv/slack", "/sv/appar/slack"],
+    ["/sv/slack/installerad", "/sv/appar/slack/installerad"],
+    ["/sv/slack/inte-installerad?a=1", "/sv/appar/slack/inte-installerad?a=1"],
+    ["/apps/slack/", "/apps/slack"],
+    ["/request/", "/request"],
+    ["/sv/be-om/?a=1", "/sv/be-om?a=1"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.statusCode, 301, target);
@@ -151,6 +156,26 @@ test("a path under /r/ gets the receive copy in the browser's language", () => {
     assert.equal(answer.uri, uri, `${target} ${lang}`);
     assert.equal(answer.headers["x-fidant-page"]?.value, "receive", target);
   }
+});
+
+test("a path under /s/ gets the submit copy in the browser's language", () => {
+  for (const [target, lang, uri] of [
+    ["/s/abc", "sv-SE,sv;q=0.9", "/index.submit.sv.html"],
+    ["/s/abc", "en-US,sv;q=0.9", "/index.submit.en.html"],
+    ["/s/a.b", "", "/index.submit.en.html"],
+    ["/s/", undefined, "/index.submit.en.html"],
+  ] as const) {
+    const answer = onRequest(target, lang === undefined ? {} : { "accept-language": lang });
+    assert.equal(answer.uri, uri, `${target} ${lang}`);
+    assert.equal(answer.headers["x-fidant-page"]?.value, "submit", target);
+  }
+  const answer = onResponse(onRequest("/s/x"), 200, fields({ vary: "accept-encoding" }));
+  assert.equal(answer.headers["x-robots-tag"]?.value, "noindex");
+  assert.equal(answer.headers.vary?.value, "accept-encoding, accept-language");
+  assert.equal(
+    answer.headers["content-security-policy"]?.value,
+    securityHeaders["content-security-policy"],
+  );
 });
 
 test("a file with an extension other than .html passes by its resolved path", () => {
@@ -186,8 +211,17 @@ test("every other path gets the 404 page, the Swedish one under /sv", () => {
     ["/assets/..%2findex.html", "/pages/404.html"],
     ["/.env", "/pages/404.html"],
     ["/sv/nope", "/pages/sv/404.html"],
+    ["/secret", "/pages/404.html"],
+    ["/send/secret", "/pages/404.html"],
+    ["/sv/hemlighet", "/pages/sv/404.html"],
+    ["/sv/skicka/hemlighet", "/pages/sv/404.html"],
     ["/sv//om/", "/pages/sv/404.html"],
     ["/svx", "/pages/404.html"],
+    ["/A", "/pages/404.html"],
+    ["/a", "/pages/404.html"],
+    ["/sv/a", "/pages/sv/404.html"],
+    ["/a/abc", "/pages/404.html"],
+    ["/sv/a/abc", "/pages/sv/404.html"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.uri, uri, target);
@@ -305,8 +339,69 @@ test("the answer gets the headers, a 404 status and a type, whichever request th
   }
 });
 
+test("only the send page's addresses may also connect to https://hooks.slack.com, whichever request the event carries", () => {
+  const csp = `${securityHeaders["content-security-policy"]} https://hooks.slack.com`;
+  for (const target of ["/send", "/send/file", "/sv/skicka", "/sv/skicka/fil", "/se%6Ed"]) {
+    for (const request of [onRequest(target), viewer(target)]) {
+      const answer = onResponse(request, 200, {});
+      const handoff = target === "/send/file" || target === "/sv/skicka/fil";
+      const expected = handoff ? `${csp} http://127.0.0.1:*` : csp;
+      assert.equal(answer.headers["content-security-policy"]?.value, expected, target);
+    }
+  }
+  for (const target of ["/", "/how", "/sv/om", "/r/abc", "/nope", "/assets/app.js", "/send.js"]) {
+    for (const request of [onRequest(target), viewer(target)]) {
+      const answer = onResponse(request, 200, {});
+      assert.equal(
+        answer.headers["content-security-policy"]?.value,
+        securityHeaders["content-security-policy"],
+        target,
+      );
+    }
+  }
+  for (const target of ["/send/"]) {
+    assert.equal(
+      onRequest(target).headers["content-security-policy"]?.value,
+      securityHeaders["content-security-policy"],
+      target,
+    );
+  }
+});
+
+const loopback = `${securityHeaders["content-security-policy"]} https://hooks.slack.com http://127.0.0.1:*`;
+
+test("a visitor's x-fidant-page cannot give another page the send page's connect-src", () => {
+  const slack = `${securityHeaders["content-security-policy"]} https://hooks.slack.com`;
+  for (const sent of ["page", "receive", "file", "404", "send"]) {
+    for (const target of [
+      "/how",
+      "/nope",
+      "/r/abc",
+      "/pages/how/index.html",
+      "/relay-secret/sto",
+      "/pages/send/index.html",
+    ]) {
+      const answer = onResponse(viewer(target, { "x-fidant-page": sent }), 200, {});
+      // Only a visitor who sends the header itself, for the send page's own file path, widens its own 404.
+      const own = target === "/pages/send/index.html" && (sent === "page" || sent === "send");
+      assert.equal(
+        answer.headers["content-security-policy"]?.value,
+        own ? slack : securityHeaders["content-security-policy"],
+        `${sent} ${target}`,
+      );
+    }
+  }
+  // Only the two handoff pages' own files can widen their own 404 to 127.0.0.1.
+  for (const target of ["/pages/send/file/index.html", "/pages/sv/skicka/fil/index.html"]) {
+    const page = onResponse(viewer(target, { "x-fidant-page": "page" }), 200, {});
+    assert.equal(page.headers["content-security-policy"]?.value, slack, target);
+    const send = onResponse(viewer(target, { "x-fidant-page": "send" }), 200, {});
+    assert.equal(send.headers["content-security-policy"]?.value, loopback, target);
+  }
+});
+
 test("a visitor's x-fidant-page cannot change what a file is served as", () => {
-  for (const sent of ["404", "receive", "page"]) {
+  for (const sent of ["404", "receive", "page", "send"]) {
     const answer = onResponse(
       viewer("/assets/app-abc.js", { "x-fidant-page": sent }),
       200,
@@ -333,9 +428,9 @@ test("a visitor's x-fidant-page cannot turn a path that decides 404 into a file"
 });
 
 test("a visitor's x-fidant-page cannot change the answer for a page or a receive path", () => {
-  for (const target of ["/send", "/r/x"]) {
+  for (const target of ["/send", "/r/x", "/send/file"]) {
     const plain = onResponse(viewer(target), 200, fields({ vary: "accept-encoding" }));
-    for (const sent of ["file", "404", "receive", "page"]) {
+    for (const sent of ["file", "404", "receive", "page", "send"]) {
       const answer = onResponse(
         viewer(target, { "x-fidant-page": sent }),
         200,
@@ -395,6 +490,96 @@ test("/relay-secret/ passes only a relay id, unchanged, and anything else is a 4
   assert.equal(www.headers.location?.value, "https://fidant.se/relay-secret/sto");
 });
 
+test("a cache-control with s-maxage leaves as exactly no-cache, and any other as it came", () => {
+  const edge = "max-age=0, s-maxage=86400";
+  const asset = "public, max-age=31536000, immutable";
+  const long = `/${"a".repeat(200)}`;
+  const requests = [
+    ...["/", "/send", "/sv/om", "/nope", "/sv/nope", "/r/abc", "/favicon.svg"].flatMap((target) => [
+      onRequest(target),
+      viewer(target),
+    ]),
+    viewer(long),
+  ];
+  for (const request of requests) {
+    for (const [status, sent, left] of [
+      [200, edge, "no-cache"],
+      [304, edge, "no-cache"],
+      [200, asset, asset],
+      [200, "no-cache", "no-cache"],
+    ] as const) {
+      const what = `${request.uri} ${status} ${sent}`;
+      const answer = onResponse(request, status, fields({ "cache-control": sent }));
+      if (status === 304) {
+        assert.equal(answer.statusCode, 304, what);
+      }
+      assert.deepEqual(answer.headers["cache-control"], { value: left }, what);
+    }
+    const multi = { "cache-control": { value: edge, multiValue: [{ value: edge }] } };
+    assert.deepEqual(onResponse(request, 200, multi).headers["cache-control"], {
+      value: "no-cache",
+    });
+    assert.ok(!("cache-control" in onResponse(request, 200, {}).headers), request.uri);
+  }
+});
+
+test("only the two handoff pages' answers may reach 127.0.0.1, whichever request the event carries", () => {
+  for (const target of [
+    "/send/file",
+    "/send/fil%65",
+    "/se%6Ed/file",
+    "/send/./file",
+    "/sv/skicka/fil",
+  ]) {
+    const forwarded = onRequest(target);
+    const page = target === "/sv/skicka/fil" ? target : "/send/file";
+    assert.equal(forwarded.uri, `/pages${page}/index.html`, target);
+    assert.equal(forwarded.headers["x-fidant-page"]?.value, "send", target);
+    for (const request of [forwarded, viewer(target)]) {
+      const answer = onResponse(request, 200, fields({ "cache-control": "no-cache" }));
+      assert.equal(answer.statusCode, 200, target);
+      assert.deepEqual(
+        values(answer.headers),
+        {
+          "cache-control": "no-cache",
+          ...securityHeaders,
+          "content-security-policy": loopback,
+          "content-type": "text/html; charset=utf-8",
+        },
+        target,
+      );
+    }
+  }
+  for (const target of [
+    "/send",
+    "/sv/skicka/hemlighet",
+    "/send/secret",
+    "/r/x",
+    "/assets/app.js",
+    "/nope",
+    "/send/file/x",
+  ]) {
+    for (const request of [onRequest(target), viewer(target)]) {
+      const answer = onResponse(request, 200, {});
+      assert.ok(!answer.headers["content-security-policy"]?.value.includes("127.0.0.1"), target);
+    }
+  }
+  for (const [target, host, status] of [
+    ["/send/file/", "fidant.se", 301],
+    ["/send/fil%E0", "fidant.se", 400],
+    ["/send/file", "www.fidant.se", 301],
+    [`/send/file${"x".repeat(128)}`, "fidant.se", 414],
+  ] as const) {
+    const answer = onRequest(target, { host });
+    assert.equal(answer.statusCode, status, target);
+    assert.equal(
+      answer.headers["content-security-policy"]?.value,
+      securityHeaders["content-security-policy"],
+      target,
+    );
+  }
+});
+
 test("a 304 stays 304, and a receive copy keeps the origin's own vary", () => {
   assert.equal(onResponse(onRequest("/nope"), 304).statusCode, 304);
   const answer = onResponse(onRequest("/r/x"), 200, fields({ vary: "accept-encoding" }));
@@ -410,8 +595,8 @@ test("the shorthand pattern catches object shorthand and lets a regex quantifier
   assert.doesNotMatch("/^[a-z]{1,15}$/.test(x) && /a{2}/", shorthand);
 });
 
-test("the file fits CloudFront's 10 KB and keeps to what cloudfront-js-2.0 runs", () => {
-  assert.ok(Buffer.byteLength(code) < 10 * 1024);
+test("the code CloudFront gets fits its 10 KB and keeps to what cloudfront-js-2.0 runs", () => {
+  assert.ok(Buffer.byteLength(code) < 10 * 1024, `${Buffer.byteLength(code)} bytes`);
   const source = code.replace(/\/\/.*$/gm, "");
   for (const [what, pattern] of [
     ["??", /\?\?/],
@@ -429,4 +614,17 @@ test("the file fits CloudFront's 10 KB and keeps to what cloudfront-js-2.0 runs"
   ] as const) {
     assert.doesNotMatch(source, pattern, what);
   }
+});
+
+test("compacting drops indentation, blank lines and whole-line comments and keeps the rest", () => {
+  assert.equal(
+    compactEdge('// note\nconst a = "x // y";\n\n  if (a) {\n    // why\n    f(`a`);\n  }\n'),
+    'const a = "x // y";\nif (a) {\nf(`a`);\n}',
+  );
+});
+
+test("compacting refuses a string or template literal that runs onto the next line", () => {
+  assert.throws(() => compactEdge("const a = `x\n  y`;"), /line 1/);
+  assert.throws(() => compactEdge('const a = "x\\\n  y";'), /line 1/);
+  assert.throws(() => compactEdge('const a = "x\\\r\n  y";'), /carriage return/);
 });

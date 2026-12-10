@@ -5,15 +5,25 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
-// ponytail: relative import, not a workspace dependency on the server, for two functions.
-import { serveRelays, serveStatic } from "../../server/src/server.ts";
-import { type EdgeAnswer, edgeAnswer, edgePages, viewerRequest } from "./edge.ts";
+import { HANDOFF_PAGES } from "@fidant/protocol";
+// ponytail: relative import, not a workspace dependency on the server, for two functions and its redirects.
+import { moved, serveRelays, serveStatic } from "../../server/src/server.ts";
+import {
+  type EdgeAnswer,
+  edgeAnswer,
+  edgeHandoffPages,
+  edgeMoved,
+  edgePages,
+  viewerRequest,
+} from "./edge.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fidant-edge-"));
 const files: Record<string, string> = {
   "index.html": "shell",
   "index.receive.en.html": "receive en",
   "index.receive.sv.html": "receive sv",
+  "index.submit.en.html": "submit en",
+  "index.submit.sv.html": "submit sv",
   "pages/404.html": "404 en",
   "pages/sv/404.html": "404 sv",
   "assets/app.js": "console.log(1)",
@@ -21,7 +31,9 @@ const files: Record<string, string> = {
   "robots.txt": "User-agent: *",
   "assets/app.css": "a{}",
   "data.json": "{}",
+  "cli.json": '{"minimum":"0.1.0","current":"0.1.0"}\n',
   "preview.png": "png",
+  "og/apps-slack-en.png": "png",
   "favicon.ico": "ico",
   "assets/font.woff2": "woff2",
   "sitemap.xml": "<urlset/>",
@@ -81,19 +93,22 @@ const cases: [string, Record<string, string>?][] = [
   ["/index.html"],
   ["/index.HTML"],
   ["/index.receive.en.html"],
+  ["/index.submit.en.html"],
   ["/pages/about/index.html"],
   ["/pages/404.HTML"],
   ["/technical"],
   ["/technical/?a=1&b=x%2Fy"],
-  ["/secret"],
   ["/secret/?a=1"],
-  ["/sv/hemlighet"],
   ["/send/file"],
-  ["/send/secret"],
+  ["/send/fil%65"],
+  ["/se%6Ed/file"],
+  ["/send/./file"],
+  ["/send/file/"],
+  ["/send/file/x"],
+  ["/send/file.html"],
+  ["/send/file?x=1"],
   ["/send/secret/"],
-  ["/send?mode=secret"],
   ["/sv/skicka/fil"],
-  ["/sv/skicka/hemlighet"],
   ["/send?"],
   ["/sv"],
   ["/sv/"],
@@ -108,6 +123,11 @@ const cases: [string, Record<string, string>?][] = [
   ["/r/abc"],
   ["/r/"],
   ["/r/a.b"],
+  ["/s/abc", { "accept-language": "en-US" }],
+  ["/s/abc", { "accept-language": "sv-SE,sv;q=0.9" }],
+  ["/s/abc"],
+  ["/s/"],
+  ["/s/a.b"],
   ["/assets/app.js"],
   ["/assets//app.js"],
   ["/assets/missing.js"],
@@ -121,7 +141,10 @@ const cases: [string, Record<string, string>?][] = [
   ["/robots.txt"],
   ["/assets/app.css"],
   ["/data.json"],
+  ["/cli.json"],
+  ["/cli.json?x=1"],
   ["/preview.png"],
+  ["/og/apps-slack-en.png"],
   ["/favicon.ico"],
   ["/assets/font.woff2"],
   ["/sitemap.xml"],
@@ -154,12 +177,43 @@ const cases: [string, Record<string, string>?][] = [
   ["/..%2ffavicon.svg"],
   ["/a\\..\\favicon.svg"],
   ["/.env"],
+  ["/a"],
+  ["/a/"],
+  ["/a/?x=1"],
+  ["/A"],
+  ["/a/abc"],
+  ["/sv/a"],
+  ["/sv/a/"],
+  ["/sv/a/abc"],
+  ["/request/"],
+  ["/sv/be-om/"],
   ...edgePages.map((page): [string] => [page]),
+  ...Object.keys(edgeMoved).flatMap((path): [string][] => [[path], [`${path}/?a=1`]]),
 ];
+
+// The handoff page that `fidant browser` opens, in both languages, alone may reach the CLI on 127.0.0.1 (decision 0040).
+const loopback = " http://127.0.0.1:*";
+const handoffPage = new Set([
+  "/send/file",
+  "/send/fil%65",
+  "/se%6Ed/file",
+  "/send/./file",
+  "/send/file?x=1",
+  "/sv/skicka/fil",
+]);
+
+test("the function's handoff pages are the pages the CLI's address can reach", () => {
+  assert.deepEqual(edgeHandoffPages, HANDOFF_PAGES);
+});
 
 test("the edge function answers every case as serveStatic does, but for its one CSP source", async () => {
   for (const [target, headers = {}] of cases) {
     const expected = await fromServer(target, headers);
+    assert.equal(
+      expected.headers["content-security-policy"]?.endsWith(loopback),
+      handoffPage.has(target),
+      `${target} serveStatic`,
+    );
     for (const sees of ["rewritten", "viewer"] as const) {
       const what = `${target} ${JSON.stringify(headers)} (${sees})`;
       const got = await edgeAnswer(
@@ -183,11 +237,19 @@ test("the edge function answers every case as serveStatic does, but for its one 
       );
       assert.equal(
         shared["content-security-policy"],
-        `${expected.headers["content-security-policy"]}; connect-src 'self' ${signalOrigin}`,
+        expected.headers["content-security-policy"]?.replace(
+          "connect-src 'self'",
+          `connect-src 'self' ${signalOrigin}`,
+        ),
         what,
       );
       assert.equal(got.status, expected.status, what);
       assert.equal(got.body.toString(), expected.body.toString(), what);
+      assert.equal(
+        shared["content-security-policy"]?.endsWith(loopback),
+        handoffPage.has(target),
+        what,
+      );
     }
   }
 });
@@ -258,5 +320,15 @@ test("the function passes /relay-secret/ exactly when the server hands out a sec
     }
   } finally {
     server.close();
+  }
+});
+
+// The cases above compare each moved path's answer on both sides; this keeps the two lists equal,
+// and every target a page, which both sides need before they redirect.
+test("the function and the server redirect the same paths, each to a page", () => {
+  assert.ok(Object.keys(edgeMoved).length > 0);
+  assert.deepEqual(moved, edgeMoved);
+  for (const target of Object.values(edgeMoved)) {
+    assert.ok(edgePages.includes(target), target);
   }
 });

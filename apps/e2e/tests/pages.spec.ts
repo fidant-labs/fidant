@@ -1,4 +1,16 @@
-import { choose, expect, makeName, test } from "../src/fixtures.ts";
+import {
+  appReady,
+  barText,
+  choose,
+  chooseFile,
+  continueToLinks,
+  expect,
+  makeName,
+  ownScripts,
+  started,
+  test,
+} from "../src/fixtures.ts";
+import { showButton } from "../src/transfer.ts";
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
@@ -24,8 +36,55 @@ test.describe("without JavaScript", () => {
     }
   });
 
+  test("/apps and /sv/appar list Slack and the CLI", async ({ page }) => {
+    for (const [path, h1, title, links] of [
+      [
+        "/apps",
+        "Apps",
+        "Apps – Fidant",
+        [
+          ["Fidant in Slack", "/apps/slack", "Stop leaving passwords in Slack."],
+          ["The CLI", "/apps/cli", "The CLI"],
+        ],
+      ],
+      [
+        "/sv/appar",
+        "Appar",
+        "Appar – Fidant",
+        [
+          ["Fidant i Slack", "/sv/appar/slack", "Sluta lämna lösenord i Slack."],
+          ["CLI:t", "/sv/appar/cli", "CLI:t"],
+        ],
+      ],
+    ] as const) {
+      await page.goto(path);
+      await expect(page.locator("main h1"), path).toHaveText(h1);
+      await expect(page, path).toHaveTitle(title);
+      await expect(
+        page.locator("footer").getByRole("link", { name: h1, exact: true }),
+        path,
+      ).toHaveAttribute("href", path);
+      // The footer's one Apps link replaced the separate Slack and CLI links.
+      await expect(
+        page.locator("footer").getByRole("link", { name: /Slack|CLI/ }),
+        path,
+      ).toHaveCount(0);
+      for (const [name, href] of links) {
+        await expect(
+          page.locator("main").getByRole("link", { name, exact: true }),
+          path,
+        ).toHaveAttribute("href", href);
+      }
+      // Each link opens its moved page, which shows its own heading.
+      for (const [, href, heading] of links) {
+        await page.goto(href);
+        await expect(page.locator("main h1"), href).toHaveText(heading);
+      }
+    }
+  });
+
   test("an English page links to the other English pages", async ({ page }) => {
-    await page.goto("/how");
+    await page.goto("/how/overview");
     await expect(page.locator("main h1")).toHaveText("How it works");
     await page
       .locator("main")
@@ -37,15 +96,72 @@ test.describe("without JavaScript", () => {
   });
 });
 
+test("the send page fetches the same fonts whatever the file is called", async ({ page }) => {
+  const fonts: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (/^\/assets\/geist-.*\.woff2$/.test(pathname)) {
+      fonts.push(pathname.slice("/assets/".length));
+    }
+  });
+  await page.goto("/send");
+  await appReady(page);
+  await page.evaluate(() => document.fonts.ready);
+  expect(fonts.map((name) => name.split("-").slice(0, 2).join("-"))).toEqual(["geist-latin"]);
+  const before = [...fonts];
+  const name = "Łódź Müller Жук.pdf";
+  await page
+    .getByLabel("Add file")
+    .setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
+  await expect(page.getByText(name).first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(fonts).toEqual(before);
+});
+
+test("the send page's form is inert until the app takes over, and chooseFile waits for that", async ({
+  page,
+}) => {
+  // A script the app waits for, held back so the page stays the prerendered one.
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route("**/assets/site-transfer-en-*.js", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  // WebKit fires `load` only once the held script has arrived.
+  await page.goto("/send", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("[inert] #file")).toBeAttached();
+  const chosen = chooseFile(page, {
+    name: "a.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("x"),
+  });
+  // Too short a wait can't fail the test.
+  // real wait: a chooseFile that doesn't wait for the app, to lose the file
+  await page.waitForTimeout(300);
+  release();
+  await chosen;
+});
+
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? "");
-  expect(urls).toHaveLength(40);
+  expect(urls).toHaveLength(74);
+  const requestPages = urls.filter((url) => /\/(request|be-om)$/.test(url));
+  expect(requestPages).toHaveLength(4);
   for (const url of urls) {
     const res = await request.get(url.replace("https://fidant.se", ""), { maxRedirects: 0 });
     expect(res.status(), url).toBe(200);
-    expect(await res.text(), url).toContain(`<link rel="canonical" href="${url}" />`);
+    const html = await res.text();
+    expect(html, url).toContain(`<link rel="canonical" href="${url}" />`);
+    expect(html, url).toContain(`<link rel="alternate" type="text/plain" href="/llms.txt"`);
+    expect(html, url).toContain(`<a href="/llms.txt"`);
+    if (requestPages.includes(url)) {
+      expect(html, url).toContain(`<a href="/request-template.txt"`);
+    }
   }
+  const format = await request.get("/request-template.txt");
+  expect(format.status()).toBe(200);
+  expect(format.headers()["content-type"]).toContain("text/plain");
   const llms = await (await request.get("/llms.txt")).text();
   for (const url of urls) {
     expect(llms, url).toContain(`](${url}): `);
@@ -66,62 +182,153 @@ test("the not-found page says so and links home", async ({ page }) => {
   await page.goto("/no-such-page");
   await expect(page.locator("main h1")).toHaveText("Page not found");
   await expect(page).toHaveTitle("Page not found – Fidant");
+  // The localhost bar's text is shared, not the send page's, so every page can show it.
+  await expect(
+    page.getByRole("note").filter({ hasText: "This page is open on localhost" }),
+  ).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "Go to the front page" }).click();
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("the send page's toggle switches between a file and a secret, and the address names the mode", async ({
+test("the send page holds files and a secret together, with Add file and Add secret below them", async ({
   actor,
 }) => {
   const { page } = await actor("sender");
-  await page.goto("/send/secret");
-  await expect(page.getByLabel("Your secret")).toBeVisible();
-  const toggle = page.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
-  await toggle.getByRole("link", { name: "File" }).click();
-  await expect(page).toHaveURL(/\/send\/file$/);
-  await expect(page.getByLabel("Your secret")).toBeHidden();
-  await expect(page).toHaveTitle("Send a file – Fidant");
-  await toggle.getByRole("link", { name: "Secret" }).click();
-  await expect(page).toHaveURL(/\/send\/secret$/);
-  await expect(page.getByLabel("Your secret")).toBeVisible();
+  // Taller than step 1, so the footer would show on the first screen without the page's height.
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  // #secret, as a Slack reply's link has, opens the page with the secret box focused (0110).
+  await page.goto("/send#secret");
+  await expect(page.getByLabel("Your secret")).toBeFocused();
+  await expect(page.locator("footer")).not.toBeInViewport();
+  // The bottom bar shows from the first step, before there is a link.
+  await expect(barText(page, "Step 1 of 3: Send a file or secret")).toBeInViewport();
+  // The traces open from an icon button at the bar's end, inside it at a phone's width too.
+  const bar = page.locator("[data-page-bar]").filter({ visible: true });
+  const details = bar.getByRole("button", { name: /^Traces/ });
+  await expect(details).toBeVisible();
+  await expect(details).toHaveAttribute("title", /^Traces/);
+  // The bar is one height at every width, so the button never makes it taller.
+  let barHeight: number | undefined;
+  const insideBar = async () => {
+    const [outer, inner] = await Promise.all([bar.boundingBox(), details.boundingBox()]);
+    expect(outer && inner).toBeTruthy();
+    if (outer && inner) {
+      expect(inner.width).toBeGreaterThanOrEqual(40);
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+      expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+      expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+      barHeight ??= outer.height;
+      expect(outer.height).toBe(barHeight);
+    }
+  };
+  await insideBar();
+  // Focus scrolls a control to above the bar, not under it.
+  const scrollPadding = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom);
+  expect(await scrollPadding()).toBe("96px");
+  const secret = page.getByLabel("Your secret");
+  const addFile = page.getByLabel("Add file");
+  const addSecret = page.getByRole("button", { name: "Add secret" });
+  const box = async (locator: typeof secret) => {
+    const found = await locator.boundingBox();
+    if (!found) {
+      throw new Error("not laid out");
+    }
+    return found;
+  };
+  // "Your name" first, then the item, then the two buttons side by side.
+  const name = await box(page.getByLabel("Your name"));
+  expect((await box(secret)).y).toBeGreaterThan(name.y);
+  const [fileButton, secretButton] = [await box(addFile), await box(addSecret)];
+  expect(fileButton.y).toBeGreaterThan((await box(secret)).y);
+  // The file input lies inside its box's 2 px border, the button is the box itself.
+  expect(Math.abs(secretButton.y - fileButton.y)).toBeLessThanOrEqual(2);
+  expect(secretButton.x).toBeGreaterThan(fileButton.x + fileButton.width);
+  // A file joins the secret, and shows above the buttons; the address stays.
+  const file = "joins-the-secret.txt";
+  await secret.fill("a secret that stays");
+  await addFile.setInputFiles({ name: file, mimeType: "text/plain", buffer: Buffer.from("x") });
+  await expect(secret).toHaveValue("a secret that stays");
+  await expect(page).toHaveURL(/\/send#secret$/);
+  const fileRow = page.getByText(file, { exact: true });
+  await expect(fileRow).toBeVisible();
+  expect((await box(fileRow)).y).toBeLessThan((await box(addFile)).y);
+  // A refused file changes nothing: the file and the secret stay, and so does Continue.
+  await addFile.setInputFiles({
+    name: `${"a".repeat(5000)}.txt`,
+    mimeType: "text/plain",
+    buffer: Buffer.from("x"),
+  });
+  await expect(page.locator("[id$='file-error']")).toBeVisible();
+  await expect(secret).toHaveValue("a secret that stays");
+  await expect(fileRow).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  // The secret's Remove takes the box and leaves the file; Add secret brings back an empty box.
+  await page.getByRole("button", { name: "Remove secret" }).click();
+  await expect(secret).toHaveCount(0);
+  await expect(addSecret).toBeFocused();
+  await expect(fileRow).toBeVisible();
+  await addSecret.click();
+  await expect(secret).toBeFocused();
+  await expect(secret).toHaveValue("");
+  // Back or Forward to an address with #secret never opens the box over a picked file: only a
+  // followed link or a load does.
+  await page.getByRole("button", { name: "Remove secret" }).click();
+  await page.getByRole("button", { name: `Remove ${file}` }).click();
+  await expect(fileRow).toHaveCount(0);
+  await expect(addFile).toBeFocused();
+  await page.getByRole("banner").getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/\/send$/);
+  await addFile.setInputFiles({ name: file, mimeType: "text/plain", buffer: Buffer.from("x") });
+  await expect(fileRow).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/send#secret$/);
+  await expect(secret).toHaveCount(0);
+  await expect(fileRow).toBeVisible();
+  await page.locator("footer").getByRole("link", { name: "How it works" }).first().click();
+  await expect(page).toHaveURL(/\/how/);
+  await page.goBack();
+  await expect(secret).toHaveCount(0);
+  await expect(fileRow).toBeVisible();
+  // The footer's Share a secret link opens the box again, replacing the file (each click is a new place).
+  await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
+  await expect(secret).toBeFocused();
+  await addSecret.click();
+  await expect(page).toHaveTitle("Send a file or secret – Fidant");
+  await expect(barText(page, "Step 1 of 3: Send a file or secret")).toBeInViewport();
+  await page.setViewportSize({ width: 360, height: 1600 });
+  await insideBar();
+  expect(await scrollPadding()).toBe("96px");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  // On a phone the buttons stack.
+  expect((await box(addSecret)).y).toBeGreaterThanOrEqual(
+    (await box(addFile)).y + (await box(addFile)).height,
+  );
+  await page.setViewportSize({ width: 1280, height: 1600 });
   await page.goto("/send");
   await expect(page).toHaveURL(/\/send$/);
-  await expect(page.getByLabel("Your secret")).toBeHidden();
-  // The old addresses still open their mode, under its new address.
-  for (const [old, now] of [
-    ["/secret", /\/send\/secret$/],
-    ["/sv/hemlighet", /\/sv\/skicka\/hemlighet$/],
-    ["/send?mode=secret", /\/send\/secret$/],
-    ["/send?mode=file", /\/send\/file$/],
-    ["/sv/skicka?mode=secret", /\/sv\/skicka\/hemlighet$/],
-  ] as const) {
-    await page.goto(old);
-    await expect(page, old).toHaveURL(now);
+  await expect(page.getByLabel("Your secret")).toHaveCount(0);
+  // The secret's old addresses are gone (0110); #secret opens the box in Swedish too.
+  for (const old of ["/secret", "/sv/hemlighet", "/send/secret", "/sv/skicka/hemlighet"]) {
+    expect((await page.goto(old))?.status(), old).toBe(404);
   }
-  await expect(page.getByLabel("Din hemlighet")).toBeVisible();
+  await page.goto("/sv/skicka#secret");
+  await expect(page.getByLabel("Din hemlighet")).toBeFocused();
 });
 
-test("each send mode is its own page, and /send names file mode as its canonical", async ({
+test("the send page and the CLI's handoff page name /send as their canonical", async ({
   request,
 }) => {
   for (const [path, title, canonical] of [
-    ["/send", "Send a file – Fidant", "https://fidant.se/send/file"],
-    ["/send/file", "Send a file – Fidant", "https://fidant.se/send/file"],
-    ["/send/secret", "Share a secret – Fidant", "https://fidant.se/send/secret"],
-    ["/sv/skicka", "Skicka en fil – Fidant", "https://fidant.se/sv/skicka/fil"],
-    ["/sv/skicka/hemlighet", "Dela en hemlighet – Fidant", "https://fidant.se/sv/skicka/hemlighet"],
+    ["/send", "Send a file or secret – Fidant", "https://fidant.se/send"],
+    ["/send/file", "Send a file or secret – Fidant", "https://fidant.se/send"],
+    ["/sv/skicka", "Skicka en fil eller hemlighet – Fidant", "https://fidant.se/sv/skicka"],
+    ["/sv/skicka/fil", "Skicka en fil eller hemlighet – Fidant", "https://fidant.se/sv/skicka"],
   ] as const) {
     const html = await (await request.get(path, { maxRedirects: 0 })).text();
     expect(html, path).toContain(`<title>${title}</title>`);
     expect(html, path).toContain(`<link rel="canonical" href="${canonical}" />`);
-  }
-  for (const [old, now] of [
-    ["/secret", "/send/secret"],
-    ["/sv/hemlighet", "/sv/skicka/hemlighet"],
-  ] as const) {
-    const res = await request.get(old, { maxRedirects: 0 });
-    expect(res.status(), old).toBe(301);
-    expect(res.headers().location, old).toBe(now);
   }
 });
 
@@ -148,12 +355,36 @@ test.describe("in a Swedish browser", () => {
     expect(seen.filter(([path, hidden]) => path === "/" && !hidden)).toEqual([]);
   });
 
+  test("/ and /how/encryption download only the Swedish text", async ({ page }) => {
+    const scripts = ownScripts(page);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/sv$/);
+    await page.goto("/how/encryption");
+    await expect(page).toHaveURL(/\/sv\/hur\/kryptering$/);
+    await expect(page.locator("main h1")).toBeVisible();
+    expect(scripts).toContain("site-sv");
+    expect(scripts).toContain("sv");
+    expect(scripts).not.toContain("site-en");
+    expect(scripts).not.toContain("en");
+  });
+
   test("a stored choice of English keeps the English page", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("lang", "en"));
     await page.goto("/about");
     await expect(page).toHaveURL(/\/about$/);
     await expect(page.locator("main h1")).toHaveText("About Fidant");
   });
+});
+
+test("an English visitor preloads and loads the English text once", async ({ page }) => {
+  const scripts = ownScripts(page);
+  await page.goto("/how/encryption");
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.locator('link[rel="modulepreload"][href*="/site-en-"]')).toHaveCount(1);
+  expect(scripts.filter((s) => s === "site-en")).toHaveLength(1);
+  expect(scripts.filter((s) => s === "en")).toHaveLength(1);
+  expect(scripts).not.toContain("site-sv");
+  expect(scripts).not.toContain("sv");
 });
 
 test("switching language while sharing keeps the share, and the recipient still gets it", async ({
@@ -165,23 +396,27 @@ test("switching language while sharing keeps the share, and the recipient still 
   const text = `language-switch-${makeName(leaks, canary, "text")}`;
   leaks.watchContent("text", text);
   const { page: sender } = await actor("sender");
-  await sender.goto("/send/secret");
+  const scripts = ownScripts(sender);
+  await sender.goto("/send#secret");
   await sender.getByLabel("Your secret").fill(text);
-  await sender.locator("#secret-recipient-name").fill(name);
-  await sender.getByRole("button", { name: "Create link", exact: true }).click();
+  await continueToLinks(sender);
+  await sender.locator("#recipient-name").fill(name);
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
   leaks.watchKey("link secret", new URL(link).hash.slice(1));
 
   await sender.evaluate(() => Object.assign(window, { notReloaded: true }));
+  expect(scripts).not.toContain("site-sv");
   await choose(sender, "Language", "Svenska");
-  await expect(sender).toHaveURL(/\/sv\/skicka\/hemlighet$/);
+  await expect(sender).toHaveURL(/\/sv\/skicka#secret$/);
+  expect(scripts).toContain("site-sv");
   await expect(sender.locator("html")).toHaveAttribute("lang", "sv");
   expect(await sender.evaluate(() => "notReloaded" in window)).toBe(true);
   await expect(sender.getByLabel(`Länk till ${name}`, { exact: true })).toHaveText(link);
 
   const { page: recipient } = await actor("recipient");
   await recipient.goto(link);
-  await recipient.getByRole("button", { name: "Show", exact: true }).click();
+  await showButton(recipient).click();
   await expect(recipient.getByRole("region", { name: "The secret", exact: true })).toHaveText(text);
 });
 
@@ -189,10 +424,11 @@ test("back after a language switch shows the earlier page in the new language", 
   page,
 }) => {
   await page.goto("/privacy");
+  await started(page);
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
   await expect(page).toHaveURL(/\/how$/);
   await choose(page, "Language", "Svenska");
-  await expect(page).toHaveURL(/\/sv\/sa-fungerar-det$/);
+  await expect(page).toHaveURL(/\/sv\/hur$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/sv\/integritet$/);
   await expect(page.locator("main h1")).toHaveText("Integritet");
@@ -200,20 +436,35 @@ test("back after a language switch shows the earlier page in the new language", 
   await expect(page).toHaveURL(/\/sv\/skicka$/);
 });
 
+test("back pressed at once after a language switch shows the earlier page in the new language", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  await started(page);
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await expect(page).toHaveURL(/\/how$/);
+  await page.getByRole("button", { name: /^Language/ }).click();
+  await page.getByRole("menuitemradio", { name: "Svenska" }).evaluate((item: HTMLElement) => {
+    item.click();
+    history.back();
+  });
+  await expect(page).toHaveURL(/\/sv\/integritet$/);
+  await expect(page.locator("main h1")).toHaveText("Integritet");
+});
+
 test("every internal link on a Swedish page leads to a Swedish page", async ({ page, request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const swedish = [...sitemap.matchAll(/<loc>https:\/\/fidant\.se(\/sv[^<]*)<\/loc>/g)].map(
     (m) => m[1] ?? "",
   );
-  expect(swedish).toHaveLength(20);
-  // The menu's /sv/skicka is left out of the sitemap, which lists its canonical /sv/skicka/fil.
-  const linkable = [...swedish, "/sv/skicka"];
+  expect(swedish).toHaveLength(37);
+  const linkable = swedish;
   for (const path of swedish) {
     await page.goto(path);
     await expect(page.locator("html")).toHaveAttribute("lang", "sv");
     await expect(page.locator("main h1")).not.toBeEmpty();
     const hrefs = await page
-      .locator('a[href^="/"]')
+      .locator('a[href^="/"]:not([href$=".txt"])')
       .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
     expect(hrefs.length, path).toBeGreaterThan(0);
     for (const href of hrefs) {
@@ -223,11 +474,11 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
 });
 
 test("switching language on a step page opens its twin and keeps the anchor", async ({ page }) => {
-  await page.goto("/sv/sa-fungerar-det/kryptering#keys");
+  await page.goto("/sv/hur/kryptering#keys");
   await expect(page.locator("main h1")).not.toBeEmpty();
   await choose(page, "Språk", "English");
   await expect(page).toHaveURL(/\/how\/encryption#keys$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await choose(page, "Language", "Svenska");
-  await expect(page).toHaveURL(/\/sv\/sa-fungerar-det\/kryptering#keys$/);
+  await expect(page).toHaveURL(/\/sv\/hur\/kryptering#keys$/);
 });

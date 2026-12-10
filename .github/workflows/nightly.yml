@@ -35,6 +35,8 @@ jobs:
     env:
       FIDANT_E2E_BROWSER: ${{ matrix.browser }}
       FIDANT_E2E_LARGE: ${{ matrix.large }}
+      # Every content secret but the large-file samples gets base64 needles over its whole length (0037).
+      FIDANT_E2E_LEAK_FULL: "1"
       # Outside /home/runner, so the test user needs no access to the runner's home for the browsers.
       PLAYWRIGHT_BROWSERS_PATH: /opt/ms-playwright
     defaults:
@@ -45,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -62,6 +64,8 @@ jobs:
           echo "84d7fe375ebef25df26758984dc0d5d5e17d8c0734cb2e77be7873b14ab51716  $RUNNER_TEMP/mailpit.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/mailpit.tar.gz" -C /usr/local/bin mailpit
       - run: pnpm run build
+        env:
+          FIDANT_E2E_SLACK_KEY: "1"
       - name: Show disk and memory
         run: |
           df -h
@@ -150,6 +154,7 @@ jobs:
           sudo -u fidant-e2e env -i PATH="$PATH" HOME=/home/fidant-e2e LANG="$LANG" CI=true \
             PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
             FIDANT_E2E_BROWSER="$FIDANT_E2E_BROWSER" FIDANT_E2E_LARGE="$FIDANT_E2E_LARGE" \
+            FIDANT_E2E_LEAK_FULL="$FIDANT_E2E_LEAK_FULL" \
             "$PWD/node_modules/.bin/playwright" test --project="$FIDANT_E2E_BROWSER"
       # A process the suite left running keeps the test user's uid, and could send or plant a symlink after the count and the check.
       - name: Stop every process of the test user
@@ -182,7 +187,7 @@ jobs:
       # The test user opens what it wrote to the upload, which runs as runner; root would follow a symlink it planted.
       - if: failure() || cancelled()
         run: "[ ! -d apps/e2e/observations ] || sudo -u fidant-e2e chmod -R a+rX apps/e2e/observations"
-      # Same rule as ci.yml's e2e job: only the observations are uploaded, never traces or reports.
+      # Same rule as ci.yml's e2e-group job: only the observations are uploaded, never traces, reports or saved mail.
       - id: links
         if: failure() || cancelled()
         run: '[ ! -e apps/e2e/observations ] || { [ ! -L apps/e2e/observations ] && [ -z "$(find apps/e2e/observations -type l)" ]; } || { echo "::error::apps/e2e/observations holds a symlink, so it is not uploaded"; exit 1; }'
@@ -190,13 +195,41 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-observations-${{ matrix.browser }}
-          path: apps/e2e/observations
+          path: |
+            apps/e2e/observations
+            !apps/e2e/observations/**/mail/**
           retention-days: 7
+
+  # The CLI's tarball, installed the documented way, must hold exactly what its npm-shrinkwrap.json
+  # pins, and npm must still refuse a wrong hash (FID-595). npm ci needs the registry, so not pnpm check.
+  install:
+    name: install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @fidant/cli tarball
+      - run: node apps/cli/scripts/install-check.ts "apps/cli/dist/fidant-$(node -p 'require("./apps/cli/package.json").version').tgz"
 
   # One open issue collects every failed night; a leg past its timeout can end cancelled, not failed.
   report:
-    needs: e2e
-    if: always() && github.event_name != 'pull_request' && (needs.e2e.result == 'failure' || needs.e2e.result == 'cancelled')
+    needs: [e2e, install]
+    if: always() && github.event_name != 'pull_request' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

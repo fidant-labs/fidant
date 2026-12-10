@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
@@ -8,9 +7,10 @@ import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as s3 from "aws-cdk-lib/aws-s3";
 import * as ses from "aws-cdk-lib/aws-ses";
+import * as sesActions from "aws-cdk-lib/aws-ses-actions";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
 import * as cr from "aws-cdk-lib/custom-resources";
@@ -20,53 +20,21 @@ import {
   imageRepository,
   mailDomain,
   overageUsdPerGb,
-  primaryDomain,
+  relayCapRoleName,
   relayOverageBudgetUsd,
   relays,
+  requestAddress,
+  requestDomain,
+  signalName,
+  signals,
 } from "./config.ts";
 import { RelayBox, ports as relayBoxPorts } from "./relay.ts";
-import { renderUserData } from "./user-data.ts";
-
-const anywhere = { cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] };
-
-const otherPorts: lightsail.CfnInstance.PortProperty[] = [
-  { protocol: "tcp", fromPort: 80, toPort: 80, ...anywhere },
-  { protocol: "tcp", fromPort: 443, toPort: 443, ...anywhere },
-  { protocol: "tcp", fromPort: 22, toPort: 22, cidrListAliases: ["lightsail-connect"] },
-];
-
-const relayPorts: lightsail.CfnInstance.PortProperty[] = [
-  { protocol: "tcp", fromPort: 3478, toPort: 3478, ...anywhere },
-  { protocol: "udp", fromPort: 3478, toPort: 3478, ...anywhere },
-  { protocol: "udp", fromPort: 49152, toPort: 65535, ...anywhere },
-];
 
 export type BoxStackProps = StackProps & { alertEmail: string };
 
 export class BoxStack extends Stack {
   constructor(scope: Construct, id: string, props: BoxStackProps) {
     super(scope, id, props);
-
-    const userData = renderUserData();
-    const box = new lightsail.CfnInstance(this, "Box", {
-      // Lightsail updates user data in place without re-running it; a new name forces a fresh box.
-      instanceName: `fidant-app-${createHash("sha256").update(userData).digest("hex").slice(0, 8)}`,
-      availabilityZone: `${this.region}a`,
-      blueprintId: "ubuntu_24_04",
-      bundleId: "micro_3_0",
-      userData,
-      networking: {
-        ports: [...otherPorts, ...relayPorts],
-      },
-    });
-
-    const address = new lightsail.CfnStaticIp(this, "Address", {
-      staticIpName: "fidant-app-ip",
-      attachedTo: box.ref,
-    });
-    address.applyRemovalPolicy(RemovalPolicy.RETAIN);
-
-    new CfnOutput(this, "PublicIp", { value: address.attrIpAddress });
 
     new ecr.Repository(this, "SignalImages", {
       repositoryName: imageRepository,
@@ -80,14 +48,11 @@ export class BoxStack extends Stack {
       (relay) => new RelayBox(this, `Relay-${relay.id}`, { relayId: relay.id }),
     );
 
-    const capBoxes = [
-      { instance: box, openPorts: [...otherPorts, ...relayPorts], cappedPorts: otherPorts },
-      ...relayBoxes.map((relay) => ({
-        instance: relay.instance,
-        openPorts: relayBoxPorts,
-        cappedPorts: relayBoxPorts.filter((port) => port.fromPort === 22 || port.fromPort === 80),
-      })),
-    ];
+    const capBoxes = relayBoxes.map((relay) => ({
+      instance: relay.instance,
+      openPorts: relayBoxPorts,
+      cappedPorts: relayBoxPorts.filter((port) => port.fromPort === 22 || port.fromPort === 80),
+    }));
     const poolBytes = boxAllowanceBytes * capBoxes.length;
 
     const fn = new lambda.Function(this, "RelayCap", {
@@ -114,9 +79,10 @@ export class BoxStack extends Stack {
         BUDGET_USD: String(relayOverageBudgetUsd),
         USD_PER_GB: String(overageUsdPerGb),
         RELAYS: JSON.stringify(relays.map((relay) => relay.id)),
-        STATUS_URL: `https://${primaryDomain}/relay-status`,
+        STATUS_URL: `https://${signalName(signals[0]?.id ?? "")}/relay-status`,
       },
     });
+    (fn.role?.node.defaultChild as iam.CfnRole).roleName = relayCapRoleName;
     fn.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["lightsail:GetInstanceMetricData"],
@@ -258,8 +224,85 @@ export class BoxStack extends Stack {
         resources: [configurationSetArn],
       }),
     );
-    for (const [index, record] of identity.dkimRecords.entries()) {
-      new CfnOutput(this, `Dkim${index + 1}`, { value: `${record.name} CNAME ${record.value}` });
+    const requestIdentity = new ses.EmailIdentity(this, "RequestIdentity", {
+      identity: ses.Identity.domain(requestDomain),
+    });
+    const requestBucketName = `fidant-relay-requests-${this.account}`;
+    const requests = new s3.Bucket(this, "Requests", {
+      bucketName: requestBucketName,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      lifecycleRules: [
+        { expiration: Duration.days(30), abortIncompleteMultipartUploadAfter: Duration.days(1) },
+      ],
+      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+    });
+    new CfnOutput(this, "RequestBucket", { value: requests.bucketName });
+    const requestAlerts = new sns.Topic(this, "RequestAlerts", {
+      displayName: "Fidant relay requests",
+    });
+    requestAlerts.addSubscription(new EmailSubscription(props.alertEmail));
+    const { policyDependable: requestAlertsPolicy } = requestAlerts.addToResourcePolicy(
+      new iam.PolicyStatement({
+        actions: ["sns:Publish"],
+        resources: [requestAlerts.topicArn],
+        principals: [new iam.ServicePrincipal("s3.amazonaws.com")],
+        conditions: {
+          StringEquals: {
+            "AWS:SourceAccount": this.account,
+            "AWS:SourceArn": `arn:aws:s3:::${requestBucketName}`,
+          },
+        },
+      }),
+    );
+    (requests.node.defaultChild as s3.CfnBucket).notificationConfiguration = {
+      topicConfigurations: [
+        {
+          event: "s3:ObjectCreated:*",
+          filter: { s3Key: { rules: [{ name: "prefix", value: "mail/" }] } },
+          topic: requestAlerts.topicArn,
+        },
+      ],
+    };
+    requests.node.addDependency(...(requestAlertsPolicy ? [requestAlertsPolicy] : []));
+    const requestRules = new ses.ReceiptRuleSet(this, "RequestRules", {
+      receiptRuleSetName: "fidant-relay-requests",
+      rules: [
+        {
+          recipients: [requestAddress],
+          scanEnabled: true,
+          actions: [new sesActions.S3({ bucket: requests, objectKeyPrefix: "mail/" })],
+        },
+      ],
+    });
+    const setActive = { service: "SES", action: "SetActiveReceiptRuleSet" };
+    const activate = {
+      ...setActive,
+      parameters: { RuleSetName: requestRules.receiptRuleSetName },
+      physicalResourceId: cr.PhysicalResourceId.of("RequestRulesActive"),
+    };
+    new cr.AwsCustomResource(this, "RequestRulesActive", {
+      onCreate: activate,
+      onUpdate: activate,
+      onDelete: setActive,
+      // SetActiveReceiptRuleSet takes no resource ARN in IAM, so only "*" matches it.
+      policy: cr.AwsCustomResourcePolicy.fromStatements([
+        new iam.PolicyStatement({ actions: ["ses:SetActiveReceiptRuleSet"], resources: ["*"] }),
+      ]),
+      installLatestAwsSdk: false,
+      logGroup: settingsLogs,
+    });
+
+    for (const [prefix, dkimIdentity] of [
+      ["Dkim", identity],
+      ["RequestDkim", requestIdentity],
+    ] as const) {
+      for (const [index, record] of dkimIdentity.dkimRecords.entries()) {
+        new CfnOutput(this, `${prefix}${index + 1}`, {
+          value: `${record.name} CNAME ${record.value}`,
+        });
+      }
     }
 
     const topic = new sns.Topic(this, "Alerts", { displayName: "Fidant relay" });

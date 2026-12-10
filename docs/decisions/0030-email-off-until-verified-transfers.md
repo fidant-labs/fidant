@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Linear: FID-376
+- Features: email
 
 This record amends 0012 and 0014, and through 0012 the leak model in 0001. Read them with the decision below: everything they describe about emailed links and the send page's email choice holds only while `MAIL_ENABLED=1`, which no deployment sets.
 

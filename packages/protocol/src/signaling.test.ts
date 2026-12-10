@@ -72,7 +72,7 @@ test("parses valid client messages", () => {
     parseClientMessage(JSON.stringify({ t: "refuse", link, attempt, reason: "starting" })),
     undefined,
   );
-  for (const reason of ["used", "busy", "unknown", "drop"] as const) {
+  for (const reason of ["used", "busy", "unknown", "drop", "turn"] as const) {
     assert.deepEqual(parseClientMessage(JSON.stringify({ t: "refuse", link, attempt, reason })), {
       t: "refuse",
       link,
@@ -115,13 +115,14 @@ test("parses valid server messages", () => {
     ),
     { t: "joined", link, attempt, iceServers: [turn], turn: true },
   );
+  assert.deepEqual(server({ t: "turn-up", link, attempt }), { t: "turn-up", link, attempt });
   assert.deepEqual(parseServerMessage(JSON.stringify({ t: "left", link })), { t: "left", link });
   assert.deepEqual(parseServerMessage(JSON.stringify({ t: "relay", link, data: "xyz" })), {
     t: "relay",
     link,
     data: "xyz",
   });
-  for (const reason of ["used", "busy", "unknown", "drop", "starting"] as const) {
+  for (const reason of ["used", "busy", "unknown", "drop", "turn", "starting"] as const) {
     assert.deepEqual(parseServerMessage(JSON.stringify({ t: "refused", reason })), {
       t: "refused",
       reason,
@@ -222,6 +223,49 @@ test("rejects too many, duplicate or non-array links", () => {
   }
 });
 
+test("accepts in turnLinks only distinct link IDs that are also in links", () => {
+  for (const turnLinks of [[], [other], [other, link]]) {
+    const message = { t: "host", links: [link, other], turn: false, turnLinks };
+    assert.deepEqual(client(message), message);
+  }
+  const all = linkIds(MAX_LINKS);
+  assert.deepEqual(client({ t: "host", links: all, turn: true, turnLinks: all })?.t, "host");
+  for (const turnLinks of [
+    [attempt],
+    [link, attempt],
+    [link, link],
+    ["nope"],
+    [1],
+    [null],
+    [[link]],
+    link,
+    { 0: link },
+    null,
+    true,
+  ]) {
+    assert.equal(
+      client({ t: "host", links: [link, other], turn: false, turnLinks }),
+      undefined,
+      JSON.stringify(turnLinks),
+    );
+  }
+  assert.equal(client({ t: "host", links: [], turn: true, turnLinks: [link] }), undefined);
+});
+
+test("rejects turn-up from a browser, with bad IDs or with other keys", () => {
+  assert.equal(client({ t: "turn-up", link, attempt }), undefined);
+  for (const message of [
+    { t: "turn-up", link },
+    { t: "turn-up", attempt },
+    { t: "turn-up", link, attempt: "nope" },
+    { t: "turn-up", link: "nope", attempt },
+    { t: "turn-up", link, attempt, turn: true },
+    { t: "turn-up", link, attempt, iceServers: [] },
+  ]) {
+    assert.equal(server(message), undefined, JSON.stringify(message));
+  }
+});
+
 test("carries the relay choice in host and joined only as a boolean", () => {
   for (const value of ["false", "true", 0, 1, null, {}]) {
     assert.equal(
@@ -257,11 +301,14 @@ test("rejects extra fields", () => {
   const extra = { name: "report.pdf" };
   const client = [
     { t: "host", links: [link], turn: true, ...extra },
+    { t: "host", links: [link], turn: true, turnLinks: [link], ...extra },
     { t: "join", link, attempt, ...extra },
     { t: "relay", link, data: "x", ...extra },
     { t: "refuse", link, attempt, reason: "used", ...extra },
     { t: "path", link, path: "relay", ...extra },
     { t: "join", link, attempt, token, ...extra },
+    { t: "join", link, attempt, wait: true, ...extra },
+    { t: "join", link, attempt, wait: true, group: true, ...extra },
     { ...email, ...extra },
     { t: "gate", link, ...extra },
     { t: "send-code", link, ...extra },
@@ -620,6 +667,54 @@ test("treats a present but invalid join token as invalid, not as absent", () => 
   }
 });
 
+test("parses a join that asks to wait until its link is hosted", () => {
+  assert.deepEqual(client({ t: "join", link, attempt, wait: true }), {
+    t: "join",
+    link,
+    attempt,
+    wait: true,
+  });
+});
+
+test("takes wait only as true, and never with a token or another field", () => {
+  for (const value of [false, "true", 1, 0, null, [], {}, [true]]) {
+    assert.equal(client({ t: "join", link, attempt, wait: value }), undefined, String(value));
+  }
+  assert.equal(client({ t: "join", link, attempt, token, wait: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt, wait: true, mark }), undefined);
+  assert.equal(client({ t: "join", link, wait: true }), undefined);
+  assert.equal(client({ t: "join", attempt, wait: true }), undefined);
+  assert.equal(client({ t: "join", link: "short", attempt, wait: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt: "short", wait: true }), undefined);
+  // A server message never carries it.
+  assert.equal(server({ t: "join", link, attempt, wait: true }), undefined);
+});
+
+test("parses a waiting join that says it is for a group link", () => {
+  assert.deepEqual(client({ t: "join", link, attempt, wait: true, group: true }), {
+    t: "join",
+    link,
+    attempt,
+    wait: true,
+    group: true,
+  });
+});
+
+test("takes group only as true, and only with wait", () => {
+  for (const value of [false, "true", 1, 0, null, [], {}, [true]]) {
+    assert.equal(
+      client({ t: "join", link, attempt, wait: true, group: value }),
+      undefined,
+      String(value),
+    );
+  }
+  assert.equal(client({ t: "join", link, attempt, group: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt, token, group: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt, token, wait: true, group: true }), undefined);
+  assert.equal(client({ t: "join", link: "short", attempt, wait: true, group: true }), undefined);
+  assert.equal(server({ t: "join", link, attempt, wait: true, group: true }), undefined);
+});
+
 test("treats a present but invalid mark as invalid, not as absent", () => {
   for (const value of [
     "",
@@ -684,6 +779,77 @@ test("rejects each emailed-link message in the wrong direction", () => {
   assert.equal(client({ t: "token", link, token }), undefined);
 });
 
+test("parses a page's resume and the server's answer, with and without a token", () => {
+  assert.deepEqual(client({ t: "resume", link, attempt, token }), {
+    t: "resume",
+    link,
+    attempt,
+    token,
+  });
+  assert.deepEqual(server({ t: "resume", link, attempt, token }), {
+    t: "resume",
+    link,
+    attempt,
+    token,
+  });
+  // Without a token, the server refuses the page's resume.
+  assert.deepEqual(server({ t: "resume", link, attempt }), { t: "resume", link, attempt });
+  // A page has nothing to resume with unless it holds a token.
+  assert.equal(client({ t: "resume", link, attempt }), undefined);
+});
+
+test("rejects a resume with extra, missing or malformed fields", () => {
+  for (const extra of [{ x: 1 }, { mark }, { turn: true }, { data: "abc" }]) {
+    assert.equal(client({ t: "resume", link, attempt, token, ...extra }), undefined);
+    assert.equal(server({ t: "resume", link, attempt, token, ...extra }), undefined);
+    assert.equal(server({ t: "resume", link, attempt, ...extra }), undefined);
+  }
+  for (const message of [
+    { t: "resume" },
+    { t: "resume", link },
+    { t: "resume", link, token },
+    { t: "resume", attempt, token },
+  ]) {
+    assert.equal(client(message), undefined, JSON.stringify(message));
+    assert.equal(server(message), undefined, JSON.stringify(message));
+  }
+  for (const value of [
+    "",
+    "short",
+    `${link}A`,
+    link.slice(1),
+    "AAAAAAAAAAAAAAAAAAAAA=",
+    42,
+    null,
+  ]) {
+    for (const message of [
+      { t: "resume", link: value, attempt, token },
+      { t: "resume", link, attempt: value, token },
+    ]) {
+      assert.equal(client(message), undefined, `${JSON.stringify(message)}`);
+      assert.equal(server(message), undefined, `${JSON.stringify(message)}`);
+    }
+  }
+});
+
+test("treats a present but invalid resume token as invalid, not as absent", () => {
+  for (const value of [
+    "",
+    "short",
+    `${token}T`,
+    token.slice(1),
+    "TTTTTTTTTTTTTTTTTTTTT=",
+    "TTTTTTTTTTTTTTTTTTTTT+",
+    42,
+    null,
+    true,
+    [token],
+  ]) {
+    assert.equal(client({ t: "resume", link, attempt, token: value }), undefined, String(value));
+    assert.equal(server({ t: "resume", link, attempt, token: value }), undefined, String(value));
+  }
+});
+
 // From the security audit of 2026-11-25, which ran this over 1.2 million mutations.
 test("one mutation of a valid message never throws, and what is accepted parses to itself", () => {
   // A fixed xorshift seed, so a failure repeats.
@@ -702,8 +868,11 @@ test("one mutation of a valid message never throws, and what is accepted parses 
   ];
   const valid: Fields[] = [
     { t: "host", links: [link, other], turn: true },
+    { t: "host", links: [link, other], turn: false, turnLinks: [other] },
     { t: "join", link, attempt },
     { t: "join", link, attempt, token },
+    { t: "join", link, attempt, wait: true },
+    { t: "join", link, attempt, wait: true, group: true },
     { t: "relay", link, data: "abc" },
     { t: "refuse", link, attempt, reason: "used" },
     { t: "path", link, path: "stun" },
@@ -714,6 +883,7 @@ test("one mutation of a valid message never throws, and what is accepted parses 
     { t: "code", link, code: "123456" },
     { t: "code", link, code: "123456", mark },
     { t: "joined", link, attempt, turn: true, iceServers },
+    { t: "turn-up", link, attempt },
     { t: "left", link },
     { t: "refused", reason: "busy" },
     { t: "host-gone" },
@@ -725,6 +895,8 @@ test("one mutation of a valid message never throws, and what is accepted parses 
     { t: "gate", link, to: "" },
     { t: "code", link, result: "wrong" },
     { t: "token", link, token },
+    { t: "resume", link, attempt, token },
+    { t: "resume", link, attempt },
   ];
   for (const message of valid) {
     const raw = JSON.stringify(message);

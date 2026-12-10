@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { on, once } from "node:events";
 import { createServer, request, type Server } from "node:http";
 import { type AddressInfo, BlockList, type Socket, connect as tcpConnect } from "node:net";
 import { networkInterfaces } from "node:os";
-import { after, before, test } from "node:test";
+import { after, before, type TestContext, test } from "node:test";
 import {
   CODE_RESULTS,
   CONNECTION_PATHS,
@@ -16,9 +17,9 @@ import {
   type ServerMessage,
   UPGRADE_REJECT_REASONS,
 } from "@fidant/protocol";
-import { WebSocket as WsClient } from "ws";
+import { type ClientOptions, WebSocket as WsClient } from "ws";
 import type { Mail, Mailer } from "./mail.ts";
-import { attachSignaling, clientAddress, HEARTBEAT_MS, LIMITS } from "./signaling.ts";
+import { attachSignaling, clientAddress, HEARTBEAT_MS, LIMITS, TAKEOVER_MS } from "./signaling.ts";
 
 const logLines: { event: string; fields: LogFields | undefined }[] = [];
 const RELAY = { urls: ["turn:relay.example:3478"], username: "1700000000", credential: "hmac" };
@@ -167,6 +168,8 @@ test("refuses a join for a link nobody hosts", async () => {
 });
 
 test("refuses a link nobody hosts as starting while the server warms up, then as unknown", async (t) => {
+  // The tick below ends the warm-up, however long a busy machine takes to get there.
+  t.mock.timers.enable({ apis: ["Date"] });
   const warming = createServer();
   const warmingSignaling = attachSignaling(warming, { log: () => {}, startingMs: 300 });
   t.after(() => {
@@ -193,7 +196,7 @@ test("refuses a link nobody hosts as starting while the server warms up, then as
   second.send({ t: "join", link, attempt: linkId() });
   assert.deepEqual(await second.next(), { t: "refused", reason: "busy" });
 
-  await new Promise((done) => setTimeout(done, 300));
+  t.mock.timers.tick(300);
   second.send({ t: "join", link: linkId(), attempt: linkId() });
   assert.deepEqual(await second.next(), { t: "refused", reason: "unknown" });
 });
@@ -362,11 +365,12 @@ test("echoes the host's relay choice at each join and keeps the guest bound when
   assert.deepEqual(await host.next(), { t: "relay", link: bound, data: "Ym91bmQ" });
 });
 
-test("logs host only when the link list changes, so a relay toggle leaves no log line", async () => {
+test("logs host only when the link list changes, so a relay toggle or grant leaves no log line", async () => {
   const link = linkId();
   const before = logLines.length;
   const host = await hostFor(link);
   host.send({ t: "host", links: [link], turn: false });
+  host.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
   host.send({ t: "host", links: [link], turn: true });
   host.send({ t: "host", links: [link, linkId()], turn: true });
   host.send({ t: "relay", link: linkId(), data: "sync" });
@@ -378,6 +382,177 @@ test("logs host only when the link list changes, so a relay toggle leaves no log
       .map((line) => line.fields),
     [{ links: 1 }, { links: 2 }],
   );
+});
+
+test("hands TURN to a link in turnLinks and to no other link, until a host leaves it out", async () => {
+  const granted = linkId();
+  const other = linkId();
+  const host = await connect();
+  host.send({ t: "host", links: [granted, other], turn: false, turnLinks: [granted] });
+  const guest = await joinAs(granted, host, true);
+  await joinAs(other, host, false);
+  guest.socket.close();
+  assert.deepEqual(await host.next(), { t: "left", link: granted });
+  host.send({ t: "host", links: [granted, other], turn: false });
+  await joinAs(granted, host, false);
+});
+
+test("forwards a refusal with turn, unbinds the guest and logs nothing of it", async () => {
+  const link = linkId();
+  const host = await hostFor(link);
+  const guest = await joinAs(link, host);
+  const before = logLines.length;
+  host.send({ t: "refuse", link, attempt: guest.attempt, reason: "turn" });
+  assert.deepEqual(await guest.next(), { t: "refused", reason: "turn" });
+  guest.send({ t: "relay", link, data: "bGF0ZQ" });
+  assert.deepEqual(await guest.next(), { t: "error", code: "not-on-link" });
+  assert.deepEqual(logLines.slice(before), [{ event: "error", fields: { code: "not-on-link" } }]);
+  // The link is free again for the recipient's next attempt.
+  await joinAs(link, host);
+});
+
+test("sends turn-up to both pages only when the sender hasn't allowed the relay and one is up, minting and logging nothing", async (t) => {
+  let up = true;
+  const minted: boolean[] = [];
+  const lines: unknown[] = [];
+  const second = createServer();
+  const secondSignaling = attachSignaling(second, {
+    log: (event, fields) => lines.push({ event, fields }),
+    iceServers: (turn) => {
+      minted.push(turn);
+      return turn ? [RELAY] : [];
+    },
+    relayUp: () => up,
+  });
+  t.after(() => {
+    secondSignaling.close();
+    second.close();
+  });
+  await new Promise<void>((done) => second.listen(0, done));
+  const url = `ws://localhost:${(second.address() as AddressInfo).port}/signal`;
+  const [asked, granted, down] = [linkId(), linkId(), linkId()];
+  const host = await connect(url);
+  host.send({ t: "host", links: [asked, granted, down], turn: false, turnLinks: [granted] });
+  /** Joins a guest and checks both pages hear `joined` and then `turn-up`, or no `turn-up`. */
+  const pair = async (link: string, turn: boolean, turnUp: boolean) => {
+    const guest = await connect(url);
+    const attempt = randomBytes(16).toString("base64url");
+    guest.send({ t: "join", link, attempt });
+    // Had a turn-up been sent, it would arrive before the answer to this relay.
+    guest.send({ t: "relay", link: linkId(), data: "sync" });
+    const joined = { t: "joined", link, attempt, iceServers: turn ? [RELAY] : [], turn };
+    for (const page of [guest, host]) {
+      assert.deepEqual(await page.next(), joined);
+      if (turnUp) {
+        assert.deepEqual(await page.next(), { t: "turn-up", link, attempt });
+      }
+    }
+    assert.deepEqual(await guest.next(), { t: "error", code: "not-on-link" });
+    host.send({ t: "relay", link: linkId(), data: "sync" });
+    assert.deepEqual(await host.next(), { t: "error", code: "not-on-link" });
+    return attempt;
+  };
+  const attempts = [await pair(asked, false, true), await pair(granted, true, false)];
+  up = false;
+  attempts.push(await pair(down, false, false));
+  // One call per pairing, with the sender's own choice: finding out that a relay is up mints nothing.
+  assert.deepEqual(minted, [false, true, false]);
+  const log = JSON.stringify(lines);
+  assert.ok(lines.length > 3 && !log.includes("turn"), log);
+  for (const attempt of attempts) {
+    assert.ok(!log.includes(attempt.slice(0, 6)), log);
+  }
+});
+
+/** Starts a server on which a relay is up, so a pairing without TURN gets `turn-up` (0036). */
+async function relayUpServer(t: TestContext): Promise<{ url: string; lines: string[] }> {
+  const lines: string[] = [];
+  const relayed = createServer();
+  const relayedSignaling = attachSignaling(relayed, {
+    log: (event, fields) => lines.push(JSON.stringify({ event, ...fields })),
+    iceServers: (turn) => (turn ? [RELAY] : []),
+    relayUp: () => true,
+    startingMs: 0,
+  });
+  t.after(() => {
+    relayedSignaling.close();
+    relayed.close();
+  });
+  await new Promise<void>((done) => relayed.listen(0, done));
+  return { url: `ws://localhost:${(relayed.address() as AddressInfo).port}/signal`, lines };
+}
+
+/**
+ * Checks that each page heard `joined` with the sender's relay choice, then `turn-up` or nothing:
+ * had a `turn-up` been sent, it would arrive before the answer to the page's next relay.
+ */
+async function heardJoined(
+  pages: Pick<Client, "send" | "next">[],
+  link: string,
+  attempt: string,
+  turn: boolean,
+  turnUp: boolean,
+): Promise<void> {
+  const joined = { t: "joined", link, attempt, iceServers: turn ? [RELAY] : [], turn };
+  for (const page of pages) {
+    assert.deepEqual(await page.next(), joined);
+    if (turnUp) {
+      assert.deepEqual(await page.next(), { t: "turn-up", link, attempt });
+    }
+    page.send({ t: "relay", link: linkId(), data: "sync" });
+    assert.deepEqual(await page.next(), { t: "error", code: "not-on-link" });
+  }
+}
+
+test("sends no turn-up at a bound guest's repeated join, with a relay up and none allowed (0031, 0036)", async (t) => {
+  const { url } = await relayUpServer(t);
+  const link = linkId();
+  const host = await connect(url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await connect(url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, false, true);
+  // The repeat comes after the channel opened, when there is nothing to ask.
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, false, false);
+});
+
+test("hands TURN at a repeated join to an attempt armed on a link in turnLinks (0033, 0036)", async (t) => {
+  const { url } = await relayUpServer(t);
+  const [link, other] = [linkId(), linkId()];
+  const host = await connect(url);
+  host.send({ t: "host", links: [link, other], turn: false, turnLinks: [link] });
+  const guest = await connect(url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, true, false);
+  host.send({ t: "path", link, path: "relay" });
+  assert.equal((await host.next()).t, "resume");
+  assert.equal((await guest.next()).t, "resume");
+  // The armed attempt keeps the grant its sender made for this link, not the send's `turn`.
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, true, false);
+});
+
+test("pairs with the relay after the whole ask: turn-up, a grant, refused with turn and a new join (0036)", async (t) => {
+  const { url, lines } = await relayUpServer(t);
+  const link = linkId();
+  const host = await connect(url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await connect(url);
+  const first = linkId();
+  guest.send({ t: "join", link, attempt: first });
+  await heardJoined([guest, host], link, first, false, true);
+  // The sender allows the relay for this link and tells the recipient to join again.
+  host.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  host.send({ t: "refuse", link, attempt: first, reason: "turn" });
+  assert.deepEqual(await guest.next(), { t: "refused", reason: "turn" });
+  const second = linkId();
+  guest.send({ t: "join", link, attempt: second });
+  await heardJoined([guest, host], link, second, true, false);
+  // Neither the grant nor the refusal leaves a trace in the log.
+  assert.ok(!lines.join("\n").includes("turn"), lines.join("\n"));
 });
 
 test("leaves TURN out of joined when the host refuses it", async () => {
@@ -500,7 +675,7 @@ test("closes the socket with 1008 on an invalid message", async () => {
 
 function upgradeStatus(
   path: string,
-  headers: Record<string, string> = {},
+  headers: Record<string, string | string[]> = {},
   to: { host: string; port: number } = { host: "localhost", port },
 ): Promise<number> {
   return new Promise((done, fail) => {
@@ -546,6 +721,10 @@ test("logs only allowlisted fields and never relay payloads", async () => {
   guest.send({ t: "relay", link, data: marker });
   assert.deepEqual(await host.next(), { t: "relay", link, data: marker });
   host.send({ t: "path", link, path: "stun" });
+  // The path report arms the attempt (0033), whose tokens must stay out of the log too.
+  const tokens = [await host.next(), await guest.next()].map((answer) =>
+    answer.t === "resume" ? answer.token : undefined,
+  );
   host.send({ t: "refuse", link, attempt: guest.attempt, reason: "busy" });
   assert.deepEqual(await guest.next(), { t: "refused", reason: "busy" });
   const bad = await connect();
@@ -554,7 +733,8 @@ test("logs only allowlisted fields and never relay payloads", async () => {
 
   const allowed = new Set(["link", "links", "bytes", "reason", "code", "port", "path"]);
   const logReasons: readonly unknown[] = [
-    ...REFUSED_REASONS,
+    // The server never logs a refusal with `turn` (decision 0036).
+    ...REFUSED_REASONS.filter((reason) => reason !== "turn"),
     ...UPGRADE_REJECT_REASONS,
     ...CODE_RESULTS,
     "unverified",
@@ -568,6 +748,9 @@ test("logs only allowlisted fields and never relay payloads", async () => {
     assert.ok(!text.includes(marker), `payload leaked into the log: ${text}`);
     assert.ok(!text.includes(link), `full link ID leaked into the log: ${text}`);
     assert.ok(!text.includes(guest.attempt.slice(0, 6)), `attempt ID leaked into the log: ${text}`);
+    for (const token of tokens) {
+      assert.ok(token && !text.includes(token.slice(0, 6)), `resume token leaked: ${text}`);
+    }
     for (const [key, value] of Object.entries(line.fields ?? {})) {
       assert.ok(allowed.has(key), `field ${key} is not allowlisted`);
       if (key === "link") {
@@ -586,16 +769,20 @@ test("logs only allowlisted fields and never relay payloads", async () => {
   }
 });
 
-test("heartbeat lets the panel promise a dropped connection is noticed within a minute", () => {
+test("heartbeat lets the trace log promise a dropped connection is noticed within a minute", () => {
   assert.ok(
     2 * HEARTBEAT_MS <= 60_000,
-    "server-facts.ts promises a dropped connection is noticed within a minute",
+    "the trace log's `dropped` text (traces.stated in apps/web/src/i18n) promises a dropped connection is let go within a minute",
   );
 });
 
 test("terminates a guest that never answers pings and tells the host it left", async (t) => {
   const quickServer = createServer();
-  const quickSignaling = attachSignaling(quickServer, { log: () => {}, heartbeatMs: 20 });
+  // The test, not the clock, decides when a heartbeat runs, so a busy machine can't make the host
+  // miss a pong too.
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const heartbeatMs = 1000;
+  const quickSignaling = attachSignaling(quickServer, { log: () => {}, heartbeatMs });
   t.after(() => {
     quickSignaling.close();
     quickServer.close();
@@ -606,16 +793,27 @@ test("terminates a guest that never answers pings and tells the host it left", a
   const link = linkId();
   const host = await connect(url);
   host.send({ t: "host", links: [link], turn: true });
-  host.send({ t: "relay", link: linkId(), data: "sync" });
-  assert.deepEqual(await host.next(), { t: "error", code: "not-on-link" });
+  /** A round trip: whatever the host sent before it, a pong included, has reached the server. */
+  const sync = async () => {
+    host.send({ t: "relay", link: linkId(), data: "sync" });
+    assert.deepEqual(await host.next(), { t: "error", code: "not-on-link" });
+  };
+  await sync();
 
   const guest = new WsClient(url, { autoPong: false });
   const attempt = linkId();
   guest.on("open", () => guest.send(JSON.stringify({ t: "join", link, attempt })));
   assert.deepEqual(await host.next(), { t: "joined", link, attempt, iceServers: [], turn: true });
-  const joinedAt = performance.now();
+
+  // The first heartbeat pings both. The host's first reply after it comes after the ping, so its
+  // pong is written by then, and the second round trip makes sure the server has read it.
+  t.mock.timers.tick(heartbeatMs);
+  await sync();
+  await sync();
+  // The second heartbeat ends the guest, which never answered, and keeps the host.
+  t.mock.timers.tick(heartbeatMs);
   assert.deepEqual(await host.next(), { t: "left", link });
-  assert.ok(performance.now() - joinedAt < 200, "the silent guest outlived two heartbeats");
+  await sync();
 });
 
 test("close() closes every socket with 4012, so clients know the server is restarting", async (t) => {
@@ -724,11 +922,40 @@ test("counts a socket behind a configured proxy against the forwarded address", 
   const trusting = await limitedServer(t, { socketsPerAddress: 1 }, { host: lan, proxies });
   const plain = await limitedServer(t, { socketsPerAddress: 1 }, { host: lan });
   const forwarded = { "x-forwarded-for": "198.51.100.1" };
+  const twoLines = { "x-forwarded-for": ["203.0.113.9", "198.51.100.2"] };
   await connect(`ws://${lan}:${trusting.port}/signal`);
   assert.equal(await upgradeStatus("/signal", {}, trusting), 429);
   assert.equal(await upgradeStatus("/signal", forwarded, trusting), 101);
+  assert.equal(await upgradeStatus("/signal", twoLines, trusting), 400);
   await connect(`ws://${lan}:${plain.port}/signal`);
   assert.equal(await upgradeStatus("/signal", forwarded, plain), 429);
+  assert.equal(await upgradeStatus("/signal", twoLines, plain), 429);
+});
+
+test("refuses more than one X-Forwarded-For line from a trusted proxy before counting it", async (t) => {
+  assert.equal(
+    await upgradeStatus("/signal", { "X-Forwarded-For": ["198.51.100.3", "198.51.100.4"] }),
+    400,
+  );
+  assert.ok(
+    logLines.some(
+      (line) => line.event === "upgrade-rejected" && line.fields?.reason === "forwarded",
+    ),
+  );
+  const limited = await limitedServer(t, { socketsPerAddress: 1 });
+  const url = `ws://127.0.0.1:${limited.port}/signal`;
+  await connect(url);
+  const held = new WsClient(url, { headers: { "x-forwarded-for": "198.51.100.1" } });
+  t.after(() => held.terminate());
+  await new Promise((done) => held.once("open", done));
+  assert.equal(await upgradeStatus("/signal", {}, limited), 429);
+  const twoLines = (last: string) => ({ "x-forwarded-for": ["203.0.113.9", last] });
+  assert.equal(await upgradeStatus("/signal", twoLines("198.51.100.1"), limited), 400);
+  assert.equal(await upgradeStatus("/signal", twoLines("198.51.100.2"), limited), 400);
+  assert.equal(await upgradeStatus("/signal", { "x-forwarded-for": "198.51.100.2" }, limited), 101);
+  const oneLine = (entries: string) => ({ "x-forwarded-for": entries });
+  assert.equal(await upgradeStatus("/signal", oneLine("203.0.113.9, 198.51.100.1"), limited), 429);
+  assert.equal(await upgradeStatus("/signal", oneLine("198.51.100.1, 198.51.100.3"), limited), 101);
 });
 
 /** Retries an upgrade until the server has noticed a close and freed the slot. */
@@ -771,13 +998,20 @@ test("rejects upgrades with 429 once one address holds its share of sockets", as
   assert.equal(await upgradeAfterClose(limited), 101);
 });
 
-/** A signaling server with a low message limit and a short window, and the events it logs. */
-async function rateLimitedServer(t: { after(fn: () => void): void }) {
+/** Heartbeat of `rateLimitedServer`; each tick of it ends a message window. */
+const RATE_WINDOW_MS = 1000;
+
+/**
+ * A signaling server with a low message limit, and the events it logs. Its heartbeat is mocked, so
+ * a window ends, and a socket that missed a ping is dropped, only when the test ticks it.
+ */
+async function rateLimitedServer(t: TestContext) {
   const events: string[] = [];
   const limited = createServer();
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const limitedSignaling = attachSignaling(limited, {
     log: (event) => events.push(event),
-    heartbeatMs: 20,
+    heartbeatMs: RATE_WINDOW_MS,
     limits: { messagesPerWindow: 5 },
   });
   t.after(() => {
@@ -801,17 +1035,34 @@ test("closes a socket with 1008 once it sends too many messages and logs it once
 
 test("keeps a socket under the message limit open across window resets", async (t) => {
   const { events, url } = await rateLimitedServer(t);
-  const client = await connect(url);
+  // A ws client, not connect()'s WebSocket, because only ws tells the test when a ping came.
+  const socket = new WsClient(url);
+  t.after(() => socket.terminate());
+  // A close ends the iterator, so a server that drops the socket fails the test instead of hanging it.
+  const incoming = on(socket, "message", { close: ["close"] });
+  const next = async () => {
+    const { done, value } = await incoming.next();
+    assert.ok(!done, "socket closed while waiting for a message");
+    return JSON.parse(String(value[0]));
+  };
+  const closed = once(socket, "close");
+  await once(socket, "open");
+  assert.deepEqual(await next(), { t: "hello", mail: false });
   for (let round = 0; round < 3; round += 1) {
     for (let i = 0; i < 4; i += 1) {
-      client.send({ t: "relay", link: linkId(), data: "sync" });
+      socket.send(JSON.stringify({ t: "relay", link: linkId(), data: "sync" }));
     }
     for (let i = 0; i < 4; i += 1) {
-      assert.deepEqual(await client.next(), { t: "error", code: "not-on-link" });
+      assert.deepEqual(await next(), { t: "error", code: "not-on-link" });
     }
-    await new Promise((done) => setTimeout(done, 50));
+    // ws sends its pong before it emits "ping", so the pong goes out ahead of the next round's
+    // messages, and the server has it once it has answered them, before the next tick checks it.
+    const pinged = once(socket, "ping");
+    t.mock.timers.tick(RATE_WINDOW_MS);
+    const first = await Promise.race([pinged.then(() => "ping"), closed.then(() => "close")]);
+    assert.equal(first, "ping", "socket closed before the ping");
   }
-  assert.equal(client.socket.readyState, WebSocket.OPEN);
+  assert.equal(socket.readyState, WsClient.OPEN);
   assert.ok(!events.includes("rate-limited"));
 });
 
@@ -1145,7 +1396,11 @@ function noticeMark(mail: Mail | undefined): string {
 }
 
 /** Emails a hosted link's notice, checks it went out and returns the mark in its link. */
-async function emailLink(host: Client, link: string, fields: EmailFields = {}): Promise<string> {
+async function emailLink(
+  host: Pick<Client, "send" | "next">,
+  link: string,
+  fields: EmailFields = {},
+): Promise<string> {
   host.send(emailMessage(link, fields));
   return markIn(await host.next(), link);
 }
@@ -1159,7 +1414,12 @@ async function gateOf(guest: Client, link: string, mark?: string): Promise<strin
 }
 
 /** Joins a guest to a link on a mail server, with a token if given, and returns its attempt ID. */
-async function mailJoin(guest: Client, host: Client, link: string, token?: string) {
+async function mailJoin(
+  guest: Client,
+  host: Pick<Client, "send" | "next">,
+  link: string,
+  token?: string,
+) {
   const attempt = randomBytes(16).toString("base64url");
   guest.send({ t: "join", link, attempt, token });
   const joined = { t: "joined", link, attempt, iceServers: [], turn: true };
@@ -1177,7 +1437,7 @@ async function heardNothing(host: Client): Promise<void> {
 /** Asks for a code, checks the host hears `verifying`, and returns the code that was mailed. */
 async function codeFor(
   guest: Pick<Client, "send" | "next">,
-  host: Client,
+  host: Pick<Client, "send" | "next">,
   link: string,
   mails: Mail[],
   mark: string,
@@ -1192,7 +1452,13 @@ async function codeFor(
 }
 
 /** Enters a fresh right code, checks the host hears `verified`, and returns the token. */
-async function tokenFor(guest: Client, host: Client, link: string, mails: Mail[], mark: string) {
+async function tokenFor(
+  guest: Client,
+  host: Pick<Client, "send" | "next">,
+  link: string,
+  mails: Mail[],
+  mark: string,
+) {
   guest.send({ t: "code", link, mark, code: await codeFor(guest, host, link, mails, mark) });
   const answer = await guest.next();
   assert.ok(answer.t === "token" && answer.link === link, `not a token: ${answer.t}`);
@@ -1438,8 +1704,11 @@ test("caps one client address at 50 notices an hour", async (t) => {
 });
 
 test("caps one destination address at 5 notices an hour, in any case, across heartbeats", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"] });
-  const { url } = await mailServer(t, async () => {}, { heartbeatMs: 20 });
+  // The test, not the clock, decides when a heartbeat runs, so a busy machine can't make the host
+  // miss a pong and be ended.
+  t.mock.timers.enable({ apis: ["Date", "setInterval"] });
+  const heartbeatMs = HOUR_MS / 2;
+  const { url } = await mailServer(t, async () => {}, { heartbeatMs });
   const addresses = [
     "anna@example.se",
     "ANNA@example.se",
@@ -1453,13 +1722,14 @@ test("caps one destination address at 5 notices an hour, in any case, across hea
   for (const [i, link] of links.entries()) {
     await emailLink(host, link, { to: addresses[i] ?? "" });
   }
-  const sleep = () => new Promise((done) => setTimeout(done, 50));
-  await sleep();
+  // A heartbeat half an hour after the five keeps them, and pings the host.
+  t.mock.timers.tick(heartbeatMs);
   host.send(emailMessage(last, { to: "ANNA@EXAMPLE.SE" }));
   assert.deepEqual(await host.next(), { t: "email", link: last, status: "limit" });
+  // The ping came before that reply, so the host's pong reaches the server before this message.
   await emailLink(host, other, { to: "bertil@example.se" });
-  t.mock.timers.tick(HOUR_MS);
-  await sleep();
+  // An hour after the five, a heartbeat drops them, and keeps the host, which answered its ping.
+  t.mock.timers.tick(heartbeatMs);
   const again = linkId();
   host.send({ t: "host", links: [...links, last, other, again], turn: true });
   await emailLink(host, again, { to: "ANNA@EXAMPLE.SE" });
@@ -1877,6 +2147,14 @@ test("closes a socket that never reads once the replies queued for it pass the l
   relay.guest.pause();
   await relay.flood(500);
   assert.ok(relay.events.includes("relay-dropped"), "the guest's queue never reached the limit");
+  await starve(relay);
+});
+
+/**
+ * Makes a paused guest whose queue is at the relay limit send until the server ends it, and
+ * checks that the queue limit ended it, which tells the host it left.
+ */
+async function starve(relay: Awaited<ReturnType<typeof bufferedRelay>>): Promise<void> {
   // The queue is at the limit. Each message below earns the guest an `error` reply it never
   // reads, and unlike a relay those replies are queued whatever is already waiting.
   const count = (event: string) => relay.events.filter((e) => e === event).length;
@@ -1899,7 +2177,7 @@ test("closes a socket that never reads once the replies queued for it pass the l
     1,
     `the server queued ${count("error") - before} of ${asked} replies`,
   );
-});
+}
 
 // Guards the ws library's own limit (maxPendingAutoPongs), so a ws upgrade that drops it fails here.
 test("closes a client that floods pings and never reads the pongs", async (t) => {
@@ -1935,9 +2213,14 @@ test("closes a client that floods pings and never reads the pongs", async (t) =>
   assert.ok(accepted[0]?.destroyed, "the server kept queueing pongs");
 });
 
-/** Opens a socket to a mail server as a client at `address`, the way Caddy reports one. */
-async function connectFrom(t: { after(fn: () => void): void }, url: string, address: string) {
-  const socket = new WsClient(url, { headers: { "x-forwarded-for": address } });
+/** Opens a ws socket, with its options, checks its hello and queues the messages after it. */
+async function wsClient(
+  t: { after(fn: () => void): void },
+  url: string,
+  options: ClientOptions & { mail?: boolean } = {},
+) {
+  const { mail = false, ...clientOptions } = options;
+  const socket = new WsClient(url, clientOptions);
   t.after(() => socket.terminate());
   const queue: ServerMessage[] = [];
   const waiting: ((message: ServerMessage) => void)[] = [];
@@ -1971,12 +2254,18 @@ async function connectFrom(t: { after(fn: () => void): void }, url: string, addr
       });
     });
   };
-  assert.deepEqual(await next(), { t: "hello", mail: true });
+  assert.deepEqual(await next(), { t: "hello", mail });
   return {
+    socket,
     send: (message: unknown) => socket.send(JSON.stringify(message)),
     next,
     close: () => socket.close(),
   };
+}
+
+/** Opens a socket to a mail server as a client at `address`, the way a trusted proxy reports one. */
+function connectFrom(t: { after(fn: () => void): void }, url: string, address: string) {
+  return wsClient(t, url, { headers: { "x-forwarded-for": address }, mail: true });
 }
 
 test("bounds the notices one IPv6 /48 can send by moving between its /64s (FID-221)", {}, async (t) => {
@@ -2074,4 +2363,1286 @@ test("counts an IPv6 client's notices by its /48", async (t) => {
   other.send({ t: "host", links: [link], turn: false });
   other.send(emailMessage(link, { to: "r9@example.se" }));
   assert.equal(markIn(await other.next(), link).length, 22);
+});
+
+// The tests below hold an armed attempt when its socket drops (decision 0033).
+
+/**
+ * A signaling server for the hold and park tests, with its log lines, on 127.0.0.1 so every
+ * socket shares one address.
+ */
+async function holdServer(
+  t: { after(fn: () => void): void },
+  options: {
+    takeoverMs?: number;
+    heartbeatMs?: number;
+    startingMs?: number;
+    relayUp?: () => boolean;
+    limits?: Partial<typeof LIMITS>;
+  } = {},
+) {
+  const lines: string[] = [];
+  const holding = createServer();
+  const holdingSignaling = attachSignaling(holding, {
+    log: (event, fields) => lines.push(JSON.stringify({ event, ...fields })),
+    startingMs: 0,
+    ...options,
+  });
+  t.after(() => {
+    holdingSignaling.close();
+    holding.close();
+  });
+  await new Promise<void>((done) => holding.listen(0, "127.0.0.1", done));
+  const url = `ws://127.0.0.1:${(holding.address() as AddressInfo).port}/signal`;
+  const has = (event: string) => lines.some((line) => JSON.parse(line).event === event);
+  return { url, lines, has };
+}
+
+type WsSide = Awaited<ReturnType<typeof wsClient>>;
+
+/** Checks the side was sent nothing more: its next message answers this round trip. */
+async function silent(side: WsSide): Promise<void> {
+  side.send({ t: "relay", link: linkId(), data: "sync" });
+  assert.deepEqual(await side.next(), { t: "error", code: "not-on-link" });
+}
+
+/**
+ * Waits until the server has read the side's answer to a ping it sent: the side answers on
+ * receipt, so its pong goes out before the second round trip's message.
+ */
+async function ponged(side: WsSide): Promise<void> {
+  await silent(side);
+  await silent(side);
+}
+
+/** Waits until `ready` holds, for the server's handling of a close that sends nothing. */
+async function until(ready: () => boolean, what: string): Promise<void> {
+  const deadline = Date.now() + NEXT_TIMEOUT_MS;
+  while (!ready()) {
+    assert.ok(Date.now() < deadline, `${what} never happened`);
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+
+/**
+ * Pairs a host and a guest on a fresh link, has the host report `path`, and returns both with
+ * the attempt and, when it armed, each side's resume token.
+ */
+async function pairAndReport(
+  t: { after(fn: () => void): void },
+  url: string,
+  path: "direct" | "stun" | "relay" | "failed" = "direct",
+  options: { hostPong?: boolean; turn?: boolean } = {},
+) {
+  const link = linkId();
+  const turn = options.turn ?? false;
+  const host = await wsClient(t, url, { autoPong: options.hostPong ?? true });
+  host.send({ t: "host", links: [link], turn });
+  const guest = await wsClient(t, url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  const joined = { t: "joined", link, attempt, iceServers: [], turn };
+  assert.deepEqual(await guest.next(), joined);
+  assert.deepEqual(await host.next(), joined);
+  // Nothing is armed at joined.
+  await silent(guest);
+  host.send({ t: "path", link, path });
+  let hostToken: string | undefined;
+  let guestToken: string | undefined;
+  if (path !== "failed") {
+    const [toHost, toGuest] = [await host.next(), await guest.next()];
+    assert.ok(toHost.t === "resume" && toGuest.t === "resume", "the attempt was not armed");
+    for (const answer of [toHost, toGuest]) {
+      assert.equal(answer.link, link);
+      assert.equal(answer.attempt, attempt);
+    }
+    hostToken = toHost.token;
+    guestToken = toGuest.token;
+  }
+  return { link, attempt, host, guest, hostToken, guestToken };
+}
+
+test("arms an attempt at the sender's open path and gives each side its own token (0033)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  for (const path of ["direct", "stun", "relay"] as const) {
+    const { host, guest, link, hostToken, guestToken } = await pairAndReport(t, url, path);
+    assert.match(hostToken ?? "", /^[A-Za-z0-9_-]{22}$/);
+    assert.match(guestToken ?? "", /^[A-Za-z0-9_-]{22}$/);
+    assert.notEqual(hostToken, guestToken);
+    // A second report for the same attempt makes no new tokens.
+    host.send({ t: "path", link, path });
+    await silent(host);
+    await silent(guest);
+    for (const line of lines) {
+      assert.ok(!line.includes(hostToken ?? "") && !line.includes(guestToken ?? ""), line);
+    }
+  }
+});
+
+test("arms nothing on a failed path or without a bound guest (0033)", async (t) => {
+  const { url } = await holdServer(t);
+  // A failed path: a guest that drops is gone at once, as before 0033.
+  const failed = await pairAndReport(t, url, "failed");
+  await silent(failed.host);
+  await silent(failed.guest);
+  failed.guest.socket.terminate();
+  assert.deepEqual(await failed.host.next(), { t: "left", link: failed.link });
+
+  // No guest: the report comes after a short transfer's guest already left.
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  host.send({ t: "path", link, path: "direct" });
+  await silent(host);
+  const guest = await wsClient(t, url);
+  guest.send({ t: "join", link, attempt: linkId() });
+  assert.equal((await guest.next()).t, "joined");
+  assert.equal((await host.next()).t, "joined");
+  guest.socket.terminate();
+  assert.deepEqual(await host.next(), { t: "left", link });
+});
+
+test("holds a side only after a close with no frame, 1006, and not after 1000, 1001, 4000 or a policy close (0033)", async (t) => {
+  const takeoverMs = 300;
+  const { url } = await holdServer(t, { takeoverMs });
+  const closes: [string, (side: WsSide) => void, boolean][] = [
+    ["1000", (side) => side.socket.close(1000), false],
+    // A page whose tab closes sends 1001.
+    ["1001", (side) => side.socket.close(1001), false],
+    ["4000", (side) => side.socket.close(4000), false],
+    ["1006", (side) => side.socket.terminate(), true],
+    // A message the server can't parse ends the socket with 1008.
+    ["1008", (side) => side.socket.send("not json"), false],
+  ];
+  for (const [code, close, held] of closes) {
+    for (const side of ["guest", "host"] as const) {
+      const pair = await pairAndReport(t, url);
+      const other = side === "guest" ? pair.host : pair.guest;
+      const gone = side === "guest" ? { t: "left", link: pair.link } : { t: "host-gone" };
+      const start = performance.now();
+      close(pair[side]);
+      assert.deepEqual(await other.next(), gone);
+      const elapsed = performance.now() - start;
+      if (held) {
+        assert.ok(elapsed >= takeoverMs - 10, `${side} ${code} was not held: ${elapsed} ms`);
+      } else {
+        assert.ok(elapsed < takeoverMs - 50, `${side} ${code} was held: ${elapsed} ms`);
+      }
+    }
+  }
+});
+
+test("frees an armed attempt at once when the server ends a socket for a missed ping (0033)", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const heartbeatMs = 1000;
+  const { url } = await holdServer(t, { heartbeatMs });
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await wsClient(t, url, { autoPong: false });
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  assert.equal((await host.next()).t, "joined");
+  host.send({ t: "path", link, path: "direct" });
+  assert.equal((await host.next()).t, "resume");
+  t.mock.timers.tick(heartbeatMs);
+  // The host answers its ping; the guest sends none.
+  await ponged(host);
+  t.mock.timers.tick(heartbeatMs);
+  // No later heartbeat and no takeover time: the server ended it, so nothing is held.
+  assert.deepEqual(await host.next(), { t: "left", link });
+});
+
+test("frees an armed attempt at once when the server ends a socket that stopped reading (0033)", {}, async (t) => {
+  const relay = await bufferedRelay(t);
+  relay.host.send({ t: "path", link: relay.link, path: "direct" });
+  assert.equal((await relay.host.next()).t, "resume");
+  relay.guest.pause();
+  await relay.flood(500);
+  assert.ok(relay.events.includes("relay-dropped"), "the guest's queue never reached the limit");
+  // The default hold is 30 s, so a `left` within starve()'s 10 s comes from no hold.
+  await starve(relay);
+});
+
+test("keeps a held sender's link from everyone else and its guest bound (0033)", async (t) => {
+  const { url, lines, has } = await holdServer(t);
+  const { link, attempt, host, guest } = await pairAndReport(t, url);
+  host.socket.terminate();
+  await until(() => has("host-closed"), "the host's close");
+
+  // Another socket can't host the link, and no one else can join it.
+  const other = await wsClient(t, url);
+  other.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await other.next(), { t: "error", code: "already-hosted" });
+  const stranger = await wsClient(t, url);
+  stranger.send({ t: "join", link, attempt: linkId() });
+  assert.deepEqual(await stranger.next(), { t: "refused", reason: "busy" });
+  stranger.send({ t: "join", link, attempt });
+  assert.deepEqual(await stranger.next(), { t: "refused", reason: "busy" });
+
+  // The guest's repeated join is refused as busy and it stays bound.
+  guest.send({ t: "join", link, attempt });
+  assert.deepEqual(await guest.next(), { t: "refused", reason: "busy" });
+  guest.send({ t: "join", link: linkId(), attempt });
+  assert.deepEqual(await guest.next(), { t: "error", code: "already-joined" });
+
+  // Its relays to the held sender are dropped.
+  guest.send({ t: "relay", link, data: "eA" });
+  await until(() => has("relay-dropped"), "a dropped relay");
+  await silent(guest);
+  assert.ok(!has("host-gone"), "the held sender's guest was told host-gone");
+  assert.deepEqual(
+    lines.filter((line) => line.includes("host-closed")),
+    [JSON.stringify({ event: "host-closed", links: 1 })],
+  );
+});
+
+test("keeps a held guest's link from everyone else and tells the sender nothing (0033)", async (t) => {
+  const { url, has } = await holdServer(t);
+  const { link, attempt, host, guest } = await pairAndReport(t, url);
+  guest.socket.terminate();
+  // The server took the close once the sender's relays to the guest are dropped.
+  const dropped = () => {
+    host.send({ t: "relay", link, data: "eA" });
+    return has("relay-dropped");
+  };
+  await until(dropped, "a dropped relay");
+
+  const stranger = await wsClient(t, url);
+  stranger.send({ t: "join", link, attempt });
+  assert.deepEqual(await stranger.next(), { t: "refused", reason: "busy" });
+  // The relays sent while waiting never reached anyone, and no left came.
+  await silent(host);
+  assert.ok(!has("left"), "the held guest's sender was told left");
+});
+
+test("ends a hold that runs out with the messages and lines of the close before 0033", async (t) => {
+  const takeoverMs = 100;
+  const { url, lines } = await holdServer(t, { takeoverMs });
+  const sender = await pairAndReport(t, url);
+  const before = lines.length;
+  sender.host.socket.terminate();
+  assert.deepEqual(await sender.guest.next(), { t: "host-gone" });
+  const short6 = sender.link.slice(0, 6);
+  assert.deepEqual(lines.slice(before), [
+    JSON.stringify({ event: "host-closed", links: 1 }),
+    JSON.stringify({ event: "host-gone", link: short6 }),
+  ]);
+  // The link is free: another socket hosts it, and the old guest joins it again as a first join.
+  const next = await wsClient(t, url);
+  next.send({ t: "host", links: [sender.link], turn: false });
+  await silent(next);
+  sender.guest.send({ t: "join", link: sender.link, attempt: sender.attempt });
+  assert.equal((await sender.guest.next()).t, "joined");
+  assert.equal((await next.next()).t, "joined");
+
+  const recipient = await pairAndReport(t, url);
+  const mark = lines.length;
+  recipient.guest.socket.terminate();
+  assert.deepEqual(await recipient.host.next(), { t: "left", link: recipient.link });
+  assert.deepEqual(lines.slice(mark), [
+    JSON.stringify({ event: "left", link: recipient.link.slice(0, 6) }),
+  ]);
+  const newcomer = await wsClient(t, url);
+  newcomer.send({ t: "join", link: recipient.link, attempt: linkId() });
+  assert.equal((await newcomer.next()).t, "joined");
+});
+
+test("ends a hold early when the attempt ends on the other side (0033)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const count = (event: string) => lines.filter((line) => JSON.parse(line).event === event).length;
+  /** Pairs, drops the guest with no close frame and waits until the server holds it. */
+  const heldGuest = async () => {
+    const pair = await pairAndReport(t, url);
+    const dropped = count("relay-dropped");
+    pair.guest.socket.terminate();
+    const held = () => {
+      pair.host.send({ t: "relay", link: pair.link, data: "eA" });
+      return count("relay-dropped") > dropped;
+    };
+    await until(held, "the guest's hold");
+    await silent(pair.host);
+    return pair;
+  };
+  /** Checks that another socket can host the link at once. */
+  const hostable = async (link: string) => {
+    const next = await wsClient(t, url);
+    next.send({ t: "host", links: [link], turn: false });
+    await silent(next);
+  };
+
+  // The sender refuses the held guest's attempt: the guest leaves as at its close.
+  const refused = await heldGuest();
+  refused.host.send({ t: "refuse", link: refused.link, attempt: refused.attempt, reason: "used" });
+  assert.deepEqual(await refused.host.next(), { t: "left", link: refused.link });
+  const after = await wsClient(t, url);
+  after.send({ t: "join", link: refused.link, attempt: linkId() });
+  assert.equal((await after.next()).t, "joined");
+
+  // The sender stops hosting the link.
+  const unhosted = await heldGuest();
+  unhosted.host.send({ t: "host", links: [], turn: false });
+  assert.deepEqual(await unhosted.host.next(), { t: "left", link: unhosted.link });
+  await hostable(unhosted.link);
+
+  // The sender's page leaves with 1000.
+  const closed = await heldGuest();
+  const left = count("left");
+  closed.host.socket.close(1000);
+  await until(() => count("left") > left, "the held guest's release");
+  await hostable(closed.link);
+
+  // The guest's page leaves with 1000 while the sender's side is held.
+  const sender = await pairAndReport(t, url);
+  const hostClosed = count("host-closed");
+  sender.host.socket.terminate();
+  await until(() => count("host-closed") > hostClosed, "the sender's close");
+  const guestLeft = count("left");
+  sender.guest.socket.close(1000);
+  await until(() => count("left") > guestLeft, "the guest's close");
+  await hostable(sender.link);
+});
+
+test("never holds a side past the heartbeat that would have ended its socket (0033)", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const heartbeatMs = 1000;
+  // The hold itself would last far longer than the heartbeats below.
+  const { url, lines } = await holdServer(t, { heartbeatMs, takeoverMs: 60 * heartbeatMs });
+  const count = (event: string) => lines.filter((line) => JSON.parse(line).event === event).length;
+
+  // A page that answered its last ping is ended at the second heartbeat, as an open socket is.
+  const answered = await pairAndReport(t, url);
+  answered.host.socket.terminate();
+  await until(() => count("host-closed") === 1, "the host's close");
+  t.mock.timers.tick(heartbeatMs);
+  await ponged(answered.guest);
+  t.mock.timers.tick(heartbeatMs);
+  assert.deepEqual(await answered.guest.next(), { t: "host-gone" });
+
+  // A page that left the last ping unanswered is ended at the next heartbeat.
+  const quiet = await pairAndReport(t, url, "direct", { hostPong: false });
+  t.mock.timers.tick(heartbeatMs);
+  // The guest answers its ping, so only the host is behind.
+  await ponged(quiet.guest);
+  quiet.host.socket.terminate();
+  await until(() => count("host-closed") === 2, "the host's close");
+  t.mock.timers.tick(heartbeatMs);
+  assert.deepEqual(await quiet.guest.next(), { t: "host-gone" });
+
+  // So a held side is forgotten within two heartbeats of its page's last sign of life.
+  assert.ok(2 * HEARTBEAT_MS <= 60_000 && TAKEOVER_MS <= 2 * HEARTBEAT_MS);
+});
+
+// The tests below take an armed attempt over with its resume token (decision 0033).
+
+/** Sends `resume` and returns the new token, or fails if the server refused it. */
+async function resumeWith(
+  side: Pick<WsSide, "send" | "next">,
+  link: string,
+  attempt: string,
+  token: string | undefined,
+): Promise<string> {
+  side.send({ t: "resume", link, attempt, token });
+  const answer = await side.next();
+  assert.ok(answer.t === "resume" && answer.link === link && answer.attempt === attempt);
+  assert.ok(answer.token, "the resume was refused");
+  assert.match(answer.token, /^[A-Za-z0-9_-]{22}$/);
+  assert.notEqual(answer.token, token);
+  return answer.token;
+}
+
+/** Sends `resume` and checks the server refused it with nothing but the link and attempt. */
+async function refusedWith(
+  side: Pick<WsSide, "send" | "next">,
+  link: string,
+  attempt: string,
+  token: string | undefined,
+): Promise<void> {
+  side.send({ t: "resume", link, attempt, token });
+  assert.deepEqual(await side.next(), { t: "resume", link, attempt });
+}
+
+/** Drops a pair's side with no close frame (1006) and waits until the server holds it. */
+async function holdSide(
+  pair: Awaited<ReturnType<typeof pairAndReport>>,
+  side: "host" | "guest",
+  lines: string[],
+): Promise<void> {
+  const count = (event: string) => lines.filter((line) => JSON.parse(line).event === event).length;
+  const [event, other] =
+    side === "host" ? ["host-closed", pair.guest] : ["relay-dropped", pair.host];
+  const before = count(event);
+  pair[side].socket.terminate();
+  // A host's close is logged; a guest's shows once relays to it are dropped.
+  await until(() => {
+    if (side === "guest") {
+      other.send({ t: "relay", link: pair.link, data: "eA" });
+    }
+    return count(event) > before;
+  }, `the ${side}'s hold`);
+  await silent(other);
+}
+
+/**
+ * A hold that outlasts any test, so a busy machine can't end it before the new socket resumes. No
+ * other timer has this delay, which is how holdTimers finds the holds.
+ */
+const LONG_HOLD_MS = 3_600_000;
+
+/** Watches the holds of LONG_HOLD_MS: how many started, and how many still run. */
+function holdTimers(t: TestContext): () => { started: number; running: number } {
+  const set = t.mock.method(globalThis, "setTimeout").mock;
+  const clear = t.mock.method(globalThis, "clearTimeout").mock;
+  return () => {
+    const holds = set.calls.filter((call) => call.arguments[1] === LONG_HOLD_MS);
+    const cleared = new Set<unknown>(clear.calls.map((call) => call.arguments[0]));
+    return {
+      started: holds.length,
+      running: holds.filter((call) => !cleared.has(call.result)).length,
+    };
+  };
+}
+
+test("lets a new socket take the recipient's side back, once per token (0033)", async (t) => {
+  const holds = holdTimers(t);
+  const { url, lines, has } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  const pair = await pairAndReport(t, url);
+  await holdSide(pair, "guest", lines);
+  const back = await wsClient(t, url);
+  const token = await resumeWith(back, pair.link, pair.attempt, pair.guestToken);
+  // No joined on a recipient's takeover, and the binding works both ways.
+  await silent(back);
+  await silent(pair.host);
+  pair.host.send({ t: "relay", link: pair.link, data: "b2ZmZXI" });
+  assert.deepEqual(await back.next(), { t: "relay", link: pair.link, data: "b2ZmZXI" });
+  back.send({ t: "relay", link: pair.link, data: "YW5zd2Vy" });
+  assert.deepEqual(await pair.host.next(), { t: "relay", link: pair.link, data: "YW5zd2Vy" });
+  // The used token is spent; the new one takes the side again.
+  const third = await wsClient(t, url);
+  await refusedWith(third, pair.link, pair.attempt, pair.guestToken);
+  const closed = new Promise<number>((done) => back.socket.once("close", done));
+  await resumeWith(third, pair.link, pair.attempt, token);
+  // The still-open socket that had the side is ended, and gets no left or host-gone.
+  assert.equal(await closed, 1006);
+  // The takeover stopped the hold, so no left can follow.
+  assert.deepEqual(holds(), { started: 1, running: 0 });
+  await silent(pair.host);
+  assert.ok(!has("left") && !has("host-gone"), lines.join("\n"));
+  assert.equal(lines.filter((line) => line.includes('"resumed"')).length, 2);
+  for (const line of lines) {
+    assert.ok(!line.includes(pair.attempt) && !line.includes(token), line);
+  }
+});
+
+test("lets a new socket take the sender's side back and restarts only when the recipient asked (0033)", async (t) => {
+  const holds = holdTimers(t);
+  const { url, lines, has } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  const { link, attempt, guest, ...pair } = await pairAndReport(t, url, "direct", { turn: true });
+  await holdSide({ link, attempt, guest, ...pair }, "host", lines);
+  const back = await wsClient(t, url);
+  const token = await resumeWith(back, link, attempt, pair.hostToken);
+  // The recipient didn't ask, so nobody hears anything more.
+  await silent(back);
+  await silent(guest);
+  guest.send({ t: "relay", link, data: "eA" });
+  assert.deepEqual(await back.next(), { t: "relay", link, data: "eA" });
+  // Until the new socket sends host, the attempt keeps the old socket's relay choice.
+  const joined = (turn: boolean) => ({ t: "joined", link, attempt, iceServers: [], turn });
+  guest.send({ t: "join", link, attempt });
+  assert.deepEqual(await guest.next(), joined(true));
+  assert.deepEqual(await back.next(), joined(true));
+  back.send({ t: "host", links: [link], turn: false });
+  guest.send({ t: "join", link, attempt });
+  assert.deepEqual(await guest.next(), joined(false));
+  assert.deepEqual(await back.next(), joined(false));
+
+  // Held again, the recipient asks; the takeover then restarts with joined to both.
+  back.socket.terminate();
+  await until(() => lines.filter((line) => line.includes("host-closed")).length === 2, "close");
+  guest.send({ t: "join", link, attempt });
+  assert.deepEqual(await guest.next(), { t: "refused", reason: "busy" });
+  const again = await wsClient(t, url);
+  await resumeWith(again, link, attempt, token);
+  assert.deepEqual(await guest.next(), joined(false));
+  assert.deepEqual(await again.next(), joined(false));
+  // Each takeover stopped its hold, so no host-gone can follow.
+  assert.deepEqual(holds(), { started: 2, running: 0 });
+  await silent(guest);
+  assert.ok(!has("host-gone") && !has("left"), lines.join("\n"));
+});
+
+test("takes over a still-open sender socket at once, freeing its idle links and holding its others (0033)", async (t) => {
+  // The heartbeat would take a minute; the takeover must not wait for it.
+  const { url, lines } = await holdServer(t, { heartbeatMs: HEARTBEAT_MS });
+  const [link, idle, other] = [linkId(), linkId(), linkId()];
+  // A sender whose network went: its socket stays open on the server and answers nothing.
+  const old = await wsClient(t, url, { autoPong: false });
+  old.send({ t: "host", links: [link, idle, other], turn: false });
+  const tokens = new Map<string, string>();
+  const guests = new Map<string, WsSide>();
+  for (const each of [link, other]) {
+    const guest = await wsClient(t, url);
+    guest.send({ t: "join", link: each, attempt: each });
+    assert.equal((await guest.next()).t, "joined");
+    assert.equal((await old.next()).t, "joined");
+    old.send({ t: "path", link: each, path: "direct" });
+    const answer = await old.next();
+    assert.ok(answer.t === "resume" && answer.token);
+    tokens.set(each, answer.token);
+    assert.equal((await guest.next()).t, "resume");
+    guests.set(each, guest);
+  }
+  const closed = new Promise<number>((done) => old.socket.once("close", done));
+  const started = performance.now();
+  const back = await wsClient(t, url);
+  await resumeWith(back, link, link, tokens.get(link));
+  assert.equal(await closed, 1006);
+  assert.ok(performance.now() - started < 1000, "the takeover waited");
+  // The old socket's idle link is free at once; its other armed attempt is held.
+  const third = await wsClient(t, url);
+  third.send({ t: "host", links: [idle], turn: false });
+  await silent(third);
+  third.send({ t: "host", links: [idle, other], turn: false });
+  assert.deepEqual(await third.next(), { t: "error", code: "already-hosted" });
+  await silent(guests.get(other) as WsSide);
+  await silent(guests.get(link) as WsSide);
+  assert.ok(!lines.some((line) => line.includes("host-gone")), lines.join("\n"));
+  // And that held attempt can be taken over too, by a socket that already hosts other links.
+  await resumeWith(back, other, other, tokens.get(other));
+});
+
+test("restarts at a sender's takeover when the recipient asked while the old socket still looked open (0033)", async (t) => {
+  const { url } = await holdServer(t);
+  const { link, attempt, host, guest, hostToken } = await pairAndReport(t, url);
+  const joined = { t: "joined", link, attempt, iceServers: [], turn: false };
+  // The sender's network went, but its socket still looks open: the joined goes to it, unanswered.
+  guest.send({ t: "join", link, attempt });
+  assert.deepEqual(await guest.next(), joined);
+  assert.deepEqual(await host.next(), joined);
+  const closed = new Promise<number>((done) => host.socket.once("close", done));
+  const back = await wsClient(t, url);
+  await resumeWith(back, link, attempt, hostToken);
+  assert.equal(await closed, 1006);
+  // The takeover restarts, as the recipient asked and nobody answered.
+  assert.deepEqual(await guest.next(), joined);
+  assert.deepEqual(await back.next(), joined);
+});
+
+test("restarts nothing at a sender's takeover once the sender answered the recipient's join (0033)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const { link, attempt, host, guest, hostToken } = await pairAndReport(t, url);
+  guest.send({ t: "join", link, attempt });
+  assert.equal((await guest.next()).t, "joined");
+  assert.equal((await host.next()).t, "joined");
+  // The sender answers with its restart offer.
+  host.send({ t: "relay", link, data: "b2ZmZXI" });
+  assert.deepEqual(await guest.next(), { t: "relay", link, data: "b2ZmZXI" });
+  await holdSide({ link, attempt, host, guest, hostToken, guestToken: undefined }, "host", lines);
+  const back = await wsClient(t, url);
+  await resumeWith(back, link, attempt, hostToken);
+  await silent(back);
+  await silent(guest);
+});
+
+test("refuses a resume that may not take a side and changes nothing (0033)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const pair = await pairAndReport(t, url);
+  const elsewhere = await pairAndReport(t, url);
+  const { link, attempt } = pair;
+  const stranger = await wsClient(t, url);
+  // A wrong token, another link's token, the right token for another link or another attempt.
+  await refusedWith(stranger, link, attempt, linkId());
+  await refusedWith(stranger, link, attempt, elsewhere.guestToken);
+  await refusedWith(stranger, elsewhere.link, elsewhere.attempt, pair.guestToken);
+  await refusedWith(stranger, link, linkId(), pair.guestToken);
+  // The side's own socket, a hosting socket on the recipient's side, a recipient on the sender's.
+  await refusedWith(pair.guest, link, attempt, pair.guestToken);
+  await refusedWith(pair.host, link, attempt, pair.hostToken);
+  await refusedWith(pair.host, link, attempt, pair.guestToken);
+  await refusedWith(pair.guest, link, attempt, pair.hostToken);
+  await refusedWith(elsewhere.host, link, attempt, pair.guestToken);
+  // A socket bound as a recipient to another link, on either side.
+  await refusedWith(elsewhere.guest, link, attempt, pair.guestToken);
+  await refusedWith(elsewhere.guest, link, attempt, pair.hostToken);
+  // A socket that hosts only other links can't take the recipient's side.
+  const hosting = await wsClient(t, url);
+  hosting.send({ t: "host", links: [linkId()], turn: false });
+  await refusedWith(hosting, link, attempt, pair.guestToken);
+
+  // An attempt never armed.
+  const plain = linkId();
+  const plainHost = await wsClient(t, url);
+  plainHost.send({ t: "host", links: [plain], turn: false });
+  const plainGuest = await wsClient(t, url);
+  plainGuest.send({ t: "join", link: plain, attempt: plain });
+  assert.equal((await plainGuest.next()).t, "joined");
+  await refusedWith(stranger, plain, plain, pair.guestToken);
+
+  // Nothing changed: both sides still talk, and the genuine tokens still work.
+  pair.host.send({ t: "relay", link, data: "eA" });
+  assert.deepEqual(await pair.guest.next(), { t: "relay", link, data: "eA" });
+  await holdSide(pair, "guest", lines);
+  const back = await wsClient(t, url);
+  await resumeWith(back, link, attempt, pair.guestToken);
+
+  // An attempt that ended: the sender refused it.
+  pair.host.send({ t: "refuse", link, attempt, reason: "used" });
+  assert.deepEqual(await back.next(), { t: "refused", reason: "used" });
+  await refusedWith(await wsClient(t, url), link, attempt, pair.hostToken);
+
+  // A hold that ran out, on its own server: the hold above must outlast a busy machine.
+  const short = await holdServer(t, { takeoverMs: 1 });
+  const expired = await pairAndReport(t, short.url);
+  expired.host.socket.terminate();
+  assert.deepEqual(await expired.guest.next(), { t: "host-gone" });
+  const late = await wsClient(t, short.url);
+  await refusedWith(late, expired.link, expired.attempt, expired.hostToken);
+
+  const refusals = [...lines, ...short.lines].filter((line) => line.includes("resume-refused"));
+  assert.equal(refusals.length, 15);
+  for (const line of refusals) {
+    assert.match(line, /^\{"event":"resume-refused","link":"[A-Za-z0-9_-]{6}"\}$/);
+  }
+});
+
+test("charges the restart after a takeover to the link's pairings (0033)", async (t) => {
+  const { url, lines } = await holdServer(t, { limits: { pairingsPerLink: 2 } });
+  const pair = await pairAndReport(t, url);
+  const { link, attempt, guest } = pair;
+  const joined = { t: "joined", link, attempt, iceServers: [], turn: false };
+  /** Holds the sender's side, has the recipient ask, and takes the side over with `token`. */
+  const takeOver = async (side: WsSide, token: string | undefined) => {
+    await holdSide({ ...pair, host: side }, "host", lines);
+    guest.send({ t: "join", link, attempt });
+    assert.deepEqual(await guest.next(), { t: "refused", reason: "busy" });
+    const back = await wsClient(t, url);
+    return { back, token: await resumeWith(back, link, attempt, token) };
+  };
+  // The first join and this restart use the window's two pairings.
+  const first = await takeOver(pair.host, pair.hostToken);
+  assert.deepEqual(await guest.next(), joined);
+  assert.deepEqual(await first.back.next(), joined);
+  // The next restart is over the cap: the recipient hears busy and stays bound.
+  const second = await takeOver(first.back, first.token);
+  assert.deepEqual(await guest.next(), { t: "refused", reason: "busy" });
+  await silent(second.back);
+  guest.send({ t: "relay", link, data: "eA" });
+  assert.deepEqual(await second.back.next(), { t: "relay", link, data: "eA" });
+});
+
+test("keeps an emailed link's binding through the sender's takeover (0033)", async (t) => {
+  const { url, mails, lines } = await mailServer(t);
+  const link = linkId();
+  // A ws client, so its socket can drop with no close frame.
+  const host = await wsClient(t, url, { mail: true });
+  host.send({ t: "host", links: [link], turn: true });
+  const mark = await emailLink(host, link);
+  const guest = await connect(url, true);
+  const token = await tokenFor(guest, host, link, mails, mark);
+  const attempt = await mailJoin(guest, host, link, token);
+  host.send({ t: "path", link, path: "direct" });
+  const armed = await host.next();
+  assert.ok(armed.t === "resume" && armed.token);
+  assert.equal((await guest.next()).t, "resume");
+  host.socket.terminate();
+  await until(() => lines.some((line) => line.includes("host-closed")), "the host's close");
+  const back = await connectFrom(t, url, "192.0.2.9");
+  await resumeWith(back, link, attempt, armed.token);
+  back.send({ t: "host", links: [link], turn: true });
+  // The recipient's repeated join still needs, and takes, its email token.
+  guest.send({ t: "join", link, attempt });
+  assert.deepEqual(await guest.next(), { t: "gate", link, to: "" });
+  guest.send({ t: "join", link, attempt, token });
+  const joined = { t: "joined", link, attempt, iceServers: [], turn: true };
+  assert.deepEqual(await guest.next(), joined);
+  assert.deepEqual(await back.next(), joined);
+  assert.notEqual(await gateOf(await connect(url, true), link, mark), "");
+  assert.ok(!lines.some((line) => line.includes("host-gone")));
+});
+
+test("hands TURN to a taken-over attempt once the new socket grants it in turnLinks (0033, 0036)", async (t) => {
+  const { url } = await relayUpServer(t);
+  const link = linkId();
+  const host = await connect(url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await connect(url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, false, true);
+  host.send({ t: "path", link, path: "direct" });
+  const armed = await host.next();
+  assert.ok(armed.t === "resume" && armed.token);
+  assert.equal((await guest.next()).t, "resume");
+  // A new socket takes the sender's side, then allows the relay for this link alone.
+  const back = await connect(url);
+  await resumeWith(back, link, attempt, armed.token);
+  assert.equal(await host.closed, 1006);
+  back.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, back], link, attempt, true, false);
+});
+
+// The tests below park a request page's join until a sender hosts its link (decision 0074).
+
+/** Sends a join that waits and checks it was parked: the server answers nothing (0074). */
+async function park(side: WsSide, link: string, attempt: string): Promise<void> {
+  side.send({ t: "join", link, attempt, wait: true });
+  await silent(side);
+}
+
+/**
+ * Sends a join that waits until it parks, for a close the server handles with no message or log
+ * line: until then each try is refused as busy.
+ */
+async function parkOnceFree(side: WsSide, link: string, attempt: string): Promise<void> {
+  for (let tries = 0; ; tries += 1) {
+    side.send({ t: "join", link, attempt, wait: true });
+    side.send({ t: "relay", link: linkId(), data: "sync" });
+    const answer = await side.next();
+    if (answer.t === "error") {
+      assert.deepEqual(answer, { t: "error", code: "not-on-link" });
+      return;
+    }
+    assert.deepEqual(answer, { t: "refused", reason: "busy" });
+    assert.deepEqual(await side.next(), { t: "error", code: "not-on-link" });
+    assert.ok(tries < 400, "the park never freed");
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+
+test("parks a waiting join for a link nobody hosts and pairs it when a sender hosts the link (0074)", async (t) => {
+  const { url, lines } = await holdServer(t, { limits: { pairingsPerLink: 1 } });
+  const link = linkId();
+  const guest = await wsClient(t, url);
+  const attempt = linkId();
+  await park(guest, link, attempt);
+  assert.deepEqual(lines, [
+    JSON.stringify({ event: "parked", link: link.slice(0, 6) }),
+    JSON.stringify({ event: "error", code: "not-on-link" }),
+  ]);
+
+  const host = await wsClient(t, url);
+  const before = lines.length;
+  host.send({ t: "host", links: [link], turn: false });
+  const joined = { t: "joined", link, attempt, iceServers: [], turn: false };
+  assert.deepEqual(await guest.next(), joined);
+  assert.deepEqual(await host.next(), joined);
+  assert.deepEqual(
+    lines.slice(before).map((line) => JSON.parse(line).event),
+    ["host", "joined"],
+  );
+  // The parked guest is now bound: it relays to the sender.
+  guest.send({ t: "relay", link, data: "aGk" });
+  assert.deepEqual(await host.next(), { t: "relay", link, data: "aGk" });
+  // The pairing counted toward pairingsPerLink (1 here), so the next guest is busy.
+  guest.close();
+  assert.deepEqual(await host.next(), { t: "left", link });
+  const next = await wsClient(t, url);
+  next.send({ t: "join", link, attempt: linkId() });
+  assert.deepEqual(await next.next(), { t: "refused", reason: "busy" });
+});
+
+test("parks a waiting join during warm-up, while a plain join still gets starting and then unknown (0018, 0074)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const { url } = await holdServer(t, { startingMs: 1000 });
+  const link = linkId();
+  const guest = await wsClient(t, url);
+  const attempt = linkId();
+  await park(guest, link, attempt);
+  const plain = await wsClient(t, url);
+  plain.send({ t: "join", link, attempt: linkId() });
+  assert.deepEqual(await plain.next(), { t: "refused", reason: "starting" });
+  t.mock.timers.tick(1000);
+  plain.send({ t: "join", link, attempt: linkId() });
+  assert.deepEqual(await plain.next(), { t: "refused", reason: "unknown" });
+  // The park outlives the window.
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await guest.next(), { t: "joined", link, attempt, iceServers: [], turn: false });
+});
+
+test("keeps one parked join per link and refuses a second as busy until the first closes (0074)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  await park(first, link, linkId());
+  const second = await wsClient(t, url);
+  const attempt = linkId();
+  second.send({ t: "join", link, attempt, wait: true });
+  assert.deepEqual(await second.next(), { t: "refused", reason: "busy" });
+  assert.equal(
+    lines.at(-1),
+    JSON.stringify({ event: "refused", link: link.slice(0, 6), reason: "busy" }),
+  );
+  first.close();
+  await parkOnceFree(second, link, attempt);
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await second.next(), {
+    t: "joined",
+    link,
+    attempt,
+    iceServers: [],
+    turn: false,
+  });
+});
+
+test("frees a parked join's link and park slot when its socket closes, with nothing logged (0074)", async (t) => {
+  const { url, lines } = await holdServer(t, { limits: { parkedPerAddress: 1 } });
+  for (const how of ["close", "terminate"] as const) {
+    // Random, so its logged prefix differs from that of every linkId().
+    const link = randomBytes(16).toString("base64url");
+    const parked = await wsClient(t, url);
+    await park(parked, link, linkId());
+    // The address's one park slot is taken.
+    const probe = await wsClient(t, url);
+    const other = linkId();
+    probe.send({ t: "join", link: other, attempt: linkId(), wait: true });
+    assert.deepEqual(await probe.next(), { t: "refused", reason: "busy" });
+    const before = lines.length;
+    // close() sends 1000; terminate() leaves the server a close with no frame (1006).
+    parked.socket[how]();
+    await parkOnceFree(probe, other, linkId());
+    assert.ok(
+      lines.slice(before).every((line) => !line.includes(link.slice(0, 6))),
+      lines.slice(before).join("\n"),
+    );
+    const host = await wsClient(t, url);
+    host.send({ t: "host", links: [link], turn: false });
+    await silent(host);
+    // The probe pairs, which frees the slot before the next round's park.
+    host.send({ t: "host", links: [link, other], turn: false });
+    assert.equal((await host.next()).t, "joined");
+  }
+});
+
+test("caps parked joins per address and frees a slot when a parked join pairs (0074)", async (t) => {
+  const { url, lines } = await holdServer(t, { limits: { parkedPerAddress: 1 } });
+  const [link, other] = [linkId(), linkId()];
+  const first = await wsClient(t, url);
+  const attempt = linkId();
+  await park(first, link, attempt);
+  const second = await wsClient(t, url);
+  second.send({ t: "join", link: other, attempt: linkId(), wait: true });
+  assert.deepEqual(await second.next(), { t: "refused", reason: "busy" });
+  assert.equal(
+    lines.at(-1),
+    JSON.stringify({ event: "refused", link: other.slice(0, 6), reason: "busy" }),
+  );
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await host.next(), { t: "joined", link, attempt, iceServers: [], turn: false });
+  await park(second, other, linkId());
+});
+
+test("gives a parked socket wrong-role on host, already-joined on join, not-on-link on relay and a refused resume (0074)", async (t) => {
+  const { url } = await holdServer(t);
+  // An armed attempt whose recipient token the parked socket holds.
+  const armed = await pairAndReport(t, url, "direct");
+  const link = linkId();
+  const attempt = linkId();
+  const parked = await wsClient(t, url);
+  await park(parked, link, attempt);
+  parked.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await parked.next(), { t: "error", code: "wrong-role" });
+  for (const join of [
+    { t: "join", link, attempt, wait: true },
+    { t: "join", link, attempt },
+    { t: "join", link: armed.link, attempt: linkId() },
+  ]) {
+    parked.send(join);
+    assert.deepEqual(await parked.next(), { t: "error", code: "already-joined" });
+  }
+  parked.send({ t: "relay", link, data: "aGk" });
+  assert.deepEqual(await parked.next(), { t: "error", code: "not-on-link" });
+  await refusedWith(parked, armed.link, armed.attempt, armed.guestToken);
+  // Still parked: a sender hosting the link pairs it.
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await parked.next(), {
+    t: "joined",
+    link,
+    attempt,
+    iceServers: [],
+    turn: false,
+  });
+});
+
+test("pairs a waiting join for a hosted link at once and refuses one for a bound link as busy (0074)", async (t) => {
+  const { url, has } = await holdServer(t);
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await wsClient(t, url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt, wait: true });
+  const joined = { t: "joined", link, attempt, iceServers: [], turn: false };
+  assert.deepEqual(await guest.next(), joined);
+  assert.deepEqual(await host.next(), joined);
+  const late = await wsClient(t, url);
+  late.send({ t: "join", link, attempt: linkId(), wait: true });
+  assert.deepEqual(await late.next(), { t: "refused", reason: "busy" });
+  assert.ok(!has("parked"));
+});
+
+test("sends turn-up to both when a parked join pairs with a sender that allows no relay while one is up (0036, 0074)", async (t) => {
+  const { url } = await holdServer(t, { relayUp: () => true });
+  const link = linkId();
+  const guest = await wsClient(t, url);
+  const attempt = linkId();
+  await park(guest, link, attempt);
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  await heardJoined([guest, host], link, attempt, false, true);
+});
+
+test("refuses a parked join as busy when its link is past pairingsPerLink as it is hosted (0074)", async (t) => {
+  const { url, lines } = await holdServer(t, { limits: { pairingsPerLink: 1 } });
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await wsClient(t, url);
+  guest.send({ t: "join", link, attempt: linkId() });
+  assert.equal((await guest.next()).t, "joined");
+  host.close();
+  assert.deepEqual(await guest.next(), { t: "host-gone" });
+  const parked = await wsClient(t, url);
+  await park(parked, link, linkId());
+  const again = await wsClient(t, url);
+  again.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await parked.next(), { t: "refused", reason: "busy" });
+  assert.equal(
+    lines.at(-1),
+    JSON.stringify({ event: "refused", link: link.slice(0, 6), reason: "busy" }),
+  );
+  await silent(again);
+  // The park ended: the socket may park again on another link.
+  await park(parked, linkId(), linkId());
+});
+
+test("does not park a paired guest again after its sender leaves (0074)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const guest = await wsClient(t, url);
+  const attempt = linkId();
+  await park(guest, link, attempt);
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  assert.equal((await guest.next()).t, "joined");
+  assert.equal((await host.next()).t, "joined");
+  host.close();
+  assert.deepEqual(await guest.next(), { t: "host-gone" });
+  const back = await wsClient(t, url);
+  back.send({ t: "host", links: [link], turn: false });
+  await silent(back);
+  await silent(guest);
+});
+
+test("refuses a waiting join as busy on a link whose sender's side is held (0033, 0074)", async (t) => {
+  const { url, lines, has } = await holdServer(t);
+  const pair = await pairAndReport(t, url);
+  await holdSide(pair, "host", lines);
+  const late = await wsClient(t, url);
+  late.send({ t: "join", link: pair.link, attempt: linkId(), wait: true });
+  assert.deepEqual(await late.next(), { t: "refused", reason: "busy" });
+  assert.ok(!has("parked"));
+});
+
+test("pairs a parked join with a sender that allows the relay for its link, with no turn-up (0036, 0074)", async (t) => {
+  const { url } = await holdServer(t, { relayUp: () => true });
+  const link = linkId();
+  const guest = await wsClient(t, url);
+  const attempt = linkId();
+  await park(guest, link, attempt);
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: true });
+  const joined = { t: "joined", link, attempt, iceServers: [], turn: true };
+  for (const side of [guest, host]) {
+    assert.deepEqual(await side.next(), joined);
+    // A turn-up would arrive before the answer to this round trip.
+    await silent(side);
+  }
+});
+
+test("leaves a parked socket the server is closing parked and pairs nothing with it (0074)", async (t) => {
+  const { url, has } = await holdServer(t);
+  const link = linkId();
+  const guest = await wsClient(t, url);
+  await park(guest, link, linkId());
+  // The guest stops reading, so it never answers the server's close frame and its socket stays
+  // in the close handshake, not yet closed, while the sender hosts.
+  guest.socket.pause();
+  guest.socket.send("not json");
+  await until(() => has("bad-message"), "the server's policy close");
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  await silent(host);
+  assert.ok(!has("joined"));
+});
+
+// The tests below pair several senders with a group link's card at once (decision 0118).
+
+/** Sends a group link's waiting join and checks it was parked: the server answers nothing. */
+async function groupPark(side: WsSide, link: string, attempt: string): Promise<void> {
+  side.send({ t: "join", link, attempt, wait: true, group: true });
+  await silent(side);
+}
+
+/** Sends a group link's waiting join and checks it paired with `host` at once. */
+async function groupJoin(side: WsSide, host: WsSide, link: string, attempt: string): Promise<void> {
+  side.send({ t: "join", link, attempt, wait: true, group: true });
+  await heardJoined([side, host], link, attempt, false, false);
+}
+
+/** Hosts `link` on a new socket, which must pair with the parked `card` at once. */
+async function extraHost(
+  t: { after(fn: () => void): void },
+  url: string,
+  card: WsSide,
+  link: string,
+  attempt: string,
+): Promise<WsSide> {
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  await heardJoined([card, host], link, attempt, false, false);
+  return host;
+}
+
+/** Checks every log line names a link only by its first 6 characters, never an internal key. */
+function prefixesOnly(lines: string[]): void {
+  assert.ok(lines.length > 0);
+  for (const line of lines) {
+    assert.ok(!line.includes("/"), line);
+    const { link } = JSON.parse(line);
+    assert.ok(link === undefined || /^[A-Za-z0-9_-]{6}$/.test(link), line);
+  }
+}
+
+test("pairs a second sender with a group join parked on a hosted link, each pair on its own (0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupJoin(one, first, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+  const second = await extraHost(t, url, two, link, twoAttempt);
+
+  // Relays stay within each pair, both ways, and carry the link ID.
+  second.send({ t: "relay", link, data: "dHdv" });
+  assert.deepEqual(await two.next(), { t: "relay", link, data: "dHdv" });
+  first.send({ t: "relay", link, data: "b25l" });
+  assert.deepEqual(await one.next(), { t: "relay", link, data: "b25l" });
+  two.send({ t: "relay", link, data: "YmFjaw" });
+  assert.deepEqual(await second.next(), { t: "relay", link, data: "YmFjaw" });
+  one.send({ t: "relay", link, data: "aGk" });
+  assert.deepEqual(await first.next(), { t: "relay", link, data: "aGk" });
+  await silent(first);
+  await silent(one);
+
+  // A path report arms only the reporting sender's pair.
+  second.send({ t: "path", link, path: "direct" });
+  for (const side of [second, two]) {
+    const armed = await side.next();
+    assert.ok(armed.t === "resume" && armed.link === link && armed.attempt === twoAttempt);
+  }
+  await silent(first);
+  await silent(one);
+
+  // A refusal reaches only the refusing sender's guest, and a repeated host keeps the pairing.
+  second.send({ t: "host", links: [link], turn: false });
+  await silent(second);
+  second.send({ t: "refuse", link, attempt: oneAttempt, reason: "used" });
+  await silent(one);
+  second.send({ t: "refuse", link, attempt: twoAttempt, reason: "used" });
+  assert.deepEqual(await two.next(), { t: "refused", reason: "used" });
+  await silent(one);
+
+  // A guest that leaves is told only to its own sender.
+  one.close();
+  assert.deepEqual(await first.next(), { t: "left", link });
+  await silent(second);
+  prefixesOnly(lines);
+});
+
+test("parks a group join on a bound link while a join without group still gets busy (0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  await groupJoin(one, host, link, linkId());
+  const plain = await wsClient(t, url);
+  plain.send({ t: "join", link, attempt: linkId(), wait: true });
+  assert.deepEqual(await plain.next(), { t: "refused", reason: "busy" });
+  const before = lines.length;
+  await groupPark(await wsClient(t, url), link, linkId());
+  assert.deepEqual(lines.slice(before, before + 1), [
+    JSON.stringify({ event: "parked", link: link.slice(0, 6) }),
+  ]);
+  // A link still holds one parked join.
+  const third = await wsClient(t, url);
+  third.send({ t: "join", link, attempt: linkId(), wait: true, group: true });
+  assert.deepEqual(await third.next(), { t: "refused", reason: "busy" });
+});
+
+test("answers already-hosted to a second host of a link with no parked group join (0118)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  await groupJoin(await wsClient(t, url), host, link, linkId());
+  const late = await wsClient(t, url);
+  late.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await late.next(), { t: "error", code: "already-hosted" });
+  await silent(late);
+});
+
+test("answers already-hosted to a host of a group link that has hostsPerLink hosts (0118)", async (t) => {
+  const { url } = await holdServer(t, { limits: { hostsPerLink: 2 } });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  await groupJoin(await wsClient(t, url), first, link, linkId());
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+  await extraHost(t, url, two, link, twoAttempt);
+  const three = await wsClient(t, url);
+  await groupPark(three, link, linkId());
+  const late = await wsClient(t, url);
+  late.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await late.next(), { t: "error", code: "already-hosted" });
+  await silent(late);
+  await silent(three);
+});
+
+test("pairs a parked group join with a sender whose guest left or was refused (0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupJoin(one, first, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+  const second = await extraHost(t, url, two, link, twoAttempt);
+
+  // The first sender refuses its guest: the parked join pairs with it.
+  const three = await wsClient(t, url);
+  const threeAttempt = linkId();
+  await groupPark(three, link, threeAttempt);
+  first.send({ t: "refuse", link, attempt: oneAttempt, reason: "used" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "used" });
+  await heardJoined([three, first], link, threeAttempt, false, false);
+
+  // The extra sender's guest leaves: the next parked join pairs with it.
+  const four = await wsClient(t, url);
+  const fourAttempt = linkId();
+  await groupPark(four, link, fourAttempt);
+  two.close();
+  assert.deepEqual(await second.next(), { t: "left", link });
+  await heardJoined([four, second], link, fourAttempt, false, false);
+
+  // With no parked join, a sender left with no guest pairs with the next group join at once.
+  four.close();
+  assert.deepEqual(await second.next(), { t: "left", link });
+  await groupJoin(await wsClient(t, url), second, link, linkId());
+  prefixesOnly(lines);
+});
+
+test("lets an extra pair's sender and recipient each resume on a new socket (0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  await groupJoin(one, first, link, linkId());
+  const two = await wsClient(t, url);
+  const attempt = linkId();
+  await groupPark(two, link, attempt);
+  const second = await extraHost(t, url, two, link, attempt);
+  second.send({ t: "path", link, path: "direct" });
+  const [toHost, toGuest] = [await second.next(), await two.next()];
+  assert.ok(toHost.t === "resume" && toGuest.t === "resume");
+
+  const backHost = await wsClient(t, url);
+  await resumeWith(backHost, link, attempt, toHost.token);
+  two.send({ t: "relay", link, data: "aGk" });
+  assert.deepEqual(await backHost.next(), { t: "relay", link, data: "aGk" });
+  const backGuest = await wsClient(t, url);
+  await resumeWith(backGuest, link, attempt, toGuest.token);
+  backHost.send({ t: "relay", link, data: "YmFjaw" });
+  assert.deepEqual(await backGuest.next(), { t: "relay", link, data: "YmFjaw" });
+  // The first pair is untouched.
+  first.send({ t: "relay", link, data: "b25l" });
+  assert.deepEqual(await one.next(), { t: "relay", link, data: "b25l" });
+  prefixesOnly(lines);
+});
+
+test("keeps a group join parked when a sender lets go of the link while its guest is held (0033, 0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  await groupJoin(one, host, link, linkId());
+  host.send({ t: "path", link, path: "direct" });
+  assert.equal((await host.next()).t, "resume");
+  assert.equal((await one.next()).t, "resume");
+  one.socket.terminate();
+  await until(() => {
+    host.send({ t: "relay", link, data: "eA" });
+    return lines.some((line) => line.includes("relay-dropped"));
+  }, "the guest's hold");
+  await silent(host);
+  // A held guest counts as a guest, so the next group join parks.
+  const two = await wsClient(t, url);
+  const attempt = linkId();
+  await groupPark(two, link, attempt);
+  host.send({ t: "host", links: [], turn: false });
+  assert.deepEqual(await host.next(), { t: "left", link });
+  await silent(two);
+  await extraHost(t, url, two, link, attempt);
+});
+
+test("leaves a sender whose guest was refused with turn for that guest's new join, then frees it (0036, 0118)", async (t) => {
+  const { url } = await holdServer(t, { takeoverMs: 600 });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupJoin(one, first, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+
+  // The sender grants the relay and refuses with turn: the parked join stays parked, and the
+  // refused page's new join pairs with the same sender.
+  first.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  first.send({ t: "refuse", link, attempt: oneAttempt, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  await silent(two);
+  const again = linkId();
+  one.send({ t: "join", link, attempt: again, wait: true, group: true });
+  for (const side of [one, first]) {
+    const joined = await side.next();
+    assert.ok(joined.t === "joined" && joined.attempt === again && joined.turn === true);
+  }
+  await silent(two);
+
+  // A refused page that never comes back leaves the sender to the parked join once takeoverMs ends.
+  first.send({ t: "refuse", link, attempt: again, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  await silent(two);
+  for (const side of [two, first]) {
+    const joined = await side.next();
+    assert.ok(joined.t === "joined" && joined.attempt === twoAttempt);
+  }
 });

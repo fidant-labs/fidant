@@ -3,8 +3,10 @@ name: Deploy infra
 on:
   push:
     branches: [main]
+    # Patterns apply in order: the "!" line drops Markdown, which no stack reads, unless a later line matches it.
     paths:
       - apps/infra/**
+      - "!apps/infra/**/*.md"
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
@@ -46,6 +48,8 @@ jobs:
             account: FIDANT_POC_ACCOUNT
           - stack: FidantPages
             account: FIDANT_POC_ACCOUNT
+          - stack: FidantPagesBucket
+            account: FIDANT_POC_ACCOUNT
     steps:
       # Only the protected files below are on disk, so nothing else in the repo can run here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,12 +63,12 @@ jobs:
             /.node-version
           sparse-checkout-cone-mode: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile --filter ./apps/infra --ignore-scripts
       - run: pnpm --filter ./apps/infra test
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           # Names each secret directly: an index like secrets[matrix.account] makes GitHub send every secret to the runner.
           role-to-assume: arn:aws:iam::${{ matrix.account == 'FIDANT_DNS_ACCOUNT' && secrets.FIDANT_DNS_ACCOUNT || secrets.FIDANT_POC_ACCOUNT }}:role/fidant-ci-deploy

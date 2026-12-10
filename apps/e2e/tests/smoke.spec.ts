@@ -1,6 +1,6 @@
 import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
-import { canaryFile, canaryKey, expect, test } from "../src/fixtures.ts";
+import { canaryFile, canaryKey, expect, started, test } from "../src/fixtures.ts";
 
 // Off the stack: the route aborts it before DNS, and each engine's network block backs that up.
 const outside = "https://example.com/";
@@ -167,11 +167,11 @@ test("a context without a recorder fails the test", async ({ browser }) => {
 test("each page has its own tab title", async ({ page }) => {
   for (const [path, title] of [
     ["/", "Fidant: private file transfer"],
-    ["/send", "Send a file – Fidant"],
-    ["/send/file", "Send a file – Fidant"],
-    ["/send/secret", "Share a secret – Fidant"],
+    ["/send", "Send a file or secret – Fidant"],
+    ["/send/file", "Send a file or secret – Fidant"],
     ["/privacy", "Privacy – Fidant"],
-    ["/how", "How it works – Fidant"],
+    ["/how", "What Fidant is – Fidant"],
+    ["/how/overview", "How it works – Fidant"],
     ["/r/unknown", "Receive – Fidant"],
   ] as const) {
     await page.goto(path);
@@ -183,6 +183,7 @@ test("the language and theme menus are in the footer at every width, clear of th
   page,
 }) => {
   await page.goto("/send");
+  await started(page);
   const footer = page.locator("footer");
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 800 });

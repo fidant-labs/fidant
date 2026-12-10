@@ -1,11 +1,15 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ClientMessage } from "@fidant/protocol";
 import {
   type Browser,
   type BrowserContext,
   type BrowserContextOptions,
   test as base,
   expect,
+  type Locator,
   type Page,
+  type WebSocketRoute,
 } from "@playwright/test";
 import { parseStackOrigins } from "./hosts.ts";
 import { failOnLeaks, type Leaks, LeakWatch } from "./leak-watch.ts";
@@ -18,7 +22,8 @@ import {
   testDirName,
 } from "./observations.ts";
 import { observationsDir } from "./paths.ts";
-import { Recorder } from "./recorder.ts";
+import { Recorder, RecordLog } from "./recorder.ts";
+import { type RecordingProxy, startRecordingProxy } from "./stack/recording-proxy.ts";
 
 export { expect } from "@playwright/test";
 export type { Leaks } from "./leak-watch.ts";
@@ -42,6 +47,26 @@ interface Fixtures {
   /** Looks up an actor's observations. The built-in `context` fixture is the actor "default". */
   observed: (name: string) => Observed;
   /**
+   * Starts a recording proxy in front of the stack server for a client outside the browser, such
+   * as the CLI, whose records are the actor `name`: saved as `<name>.jsonl`, scanned
+   * by the leak check, and with every signaling frame checked against the protocol, the sent ones
+   * only of the types in `sends`. The client opens `origin` and adds the PEM file `cert` to the
+   * certificates it trusts. The proxy answers the paths in `answers` itself, with that body as
+   * JSON, such as a `/cli.json` the stack doesn't serve. `cut()` cuts the client's open
+   * sockets as a lost network does: the client sees 1006, the server's sides stay open and
+   * nothing more passes. `serverClosedAt()` says when the server had ended them, in
+   * `Date.now()` milliseconds. Sockets opened after a cut pass as before.
+   */
+  recordingProxy: (
+    name: string,
+    options: { sends: readonly ClientMessage["t"][]; answers?: Readonly<Record<string, string>> },
+  ) => Promise<{
+    origin: string;
+    cert: string;
+    cut(): Promise<void>;
+    serverClosedAt(): number | undefined;
+  }>;
+  /**
    * Set with `test.use({ allowBlocked: true })` to keep requests outside the stack from failing
    * the test, for a test that checks the blocker itself. They are still aborted and recorded.
    */
@@ -51,8 +76,12 @@ interface Fixtures {
    * browser served by `playwright run-server` at that endpoint, with the project's launch options.
    */
   remoteBrowsers: Record<string, string>;
-  /** Put first in this test's remote browsers' `--host-resolver-rules`, where the first match wins. */
-  hostRules: string;
+  /**
+   * Lets every actor of this test reach `origin`, a server the test runs on this machine for the
+   * sender's own browser, such as the CLI's file handoff, and marks its responses
+   * `local`, whose headers the leak scan skips (decision 0040). Requests to it are still scanned.
+   */
+  loopback: (origin: string) => void;
   /** Registers this test's secrets. Its teardown fails the test if any of them leaked. */
   leaks: Leaks;
   /**
@@ -61,7 +90,8 @@ interface Fixtures {
    */
   canary: SeededRandom;
   _leakWatch: LeakWatch;
-  _recorders: Map<string, Recorder>;
+  _recorders: Map<string, RecordLog>;
+  _loopback: string[];
   _actorContextOptions: BrowserContextOptions;
   _noUnrecordedContexts: undefined;
 }
@@ -69,7 +99,6 @@ interface Fixtures {
 export const test = base.extend<Fixtures>({
   allowBlocked: [false, { option: true }],
   remoteBrowsers: [{}, { option: true }],
-  hostRules: ["", { option: true }],
 
   // `_recorders` depends on this, so this is set up first and torn down last: the scan runs once
   // every context has closed and `_recorders` has completed and written the records.
@@ -89,6 +118,21 @@ export const test = base.extend<Fixtures>({
   },
 
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads dependencies from the pattern.
+  _loopback: async ({}, use) => {
+    await use([]);
+  },
+
+  loopback: async ({ _loopback }, use) => {
+    await use((origin) => {
+      const { protocol, hostname, port } = new URL(origin);
+      if (protocol !== "http:" || hostname !== "127.0.0.1" || !port) {
+        throw new Error(`loopback takes an http://127.0.0.1:<port> origin, not ${origin}`);
+      }
+      _loopback.push(new URL(origin).origin);
+    });
+  },
+
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads dependencies from the pattern.
   canary: async ({}, use, testInfo) => {
     const seed = process.env.FIDANT_E2E_SEED;
     if (!seed) {
@@ -103,7 +147,7 @@ export const test = base.extend<Fixtures>({
   // requestfailed, late blocks) still reach the file.
   _recorders: [
     async ({ allowBlocked, _leakWatch }, use, testInfo) => {
-      const recorders = new Map<string, Recorder>();
+      const recorders = new Map<string, RecordLog>();
       _leakWatch.recorders = recorders;
       await use(recorders);
       const dir = join(observationsDir, testDirName(testInfo));
@@ -146,8 +190,8 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
 
-  context: async ({ context, _recorders }, use) => {
-    await record(_recorders, "default", context);
+  context: async ({ context, _recorders, _loopback }, use) => {
+    await record(_recorders, "default", context, _loopback);
     await use(context);
   },
 
@@ -224,21 +268,12 @@ export const test = base.extend<Fixtures>({
       playwright,
       launchOptions,
       remoteBrowsers,
-      hostRules,
       _actorContextOptions,
       _recorders,
+      _loopback,
     },
     use,
   ) => {
-    const rules = "--host-resolver-rules=";
-    const options = hostRules
-      ? {
-          ...launchOptions,
-          args: launchOptions.args?.map((arg) =>
-            arg.startsWith(rules) ? `${rules}${hostRules}, ${arg.slice(rules.length)}` : arg,
-          ),
-        }
-      : launchOptions;
     const opened: BrowserContext[] = [];
     const remotes: Browser[] = [];
     await use(async (name) => {
@@ -254,13 +289,13 @@ export const test = base.extend<Fixtures>({
       if (ws) {
         // run-server drops launch args unless started with --unsafe.
         target = await playwright.chromium.connect(ws, {
-          headers: { "x-playwright-launch-options": JSON.stringify(options) },
+          headers: { "x-playwright-launch-options": JSON.stringify(launchOptions) },
         });
         remotes.push(target);
       }
       const context = await target.newContext(_actorContextOptions);
       opened.push(context);
-      await record(_recorders, name, context);
+      await record(_recorders, name, context, _loopback);
       return { context, page: await context.newPage() };
     });
     // `_recorders` writes the records once these have closed.
@@ -269,6 +304,46 @@ export const test = base.extend<Fixtures>({
     }
     for (const remote of remotes) {
       await remote.close();
+    }
+  },
+
+  // Depends on `_recorders`, so it is torn down first: the proxies close, and so add their last
+  // records, before `_recorders` writes the records and the leak check scans them.
+  recordingProxy: async ({ _recorders, baseURL }, use) => {
+    const proxies: RecordingProxy[] = [];
+    await use(async (name, { sends, answers }) => {
+      assertActorName(name);
+      if (name === "default") {
+        throw new Error('The actor name "default" is the built-in context.');
+      }
+      if (_recorders.has(name)) {
+        throw new Error(`The actor "${name}" already exists.`);
+      }
+      const cert = process.env.FIDANT_E2E_SERVER_CERT;
+      if (!cert) {
+        throw new Error("The stack names no server certificate (FIDANT_E2E_SERVER_CERT).");
+      }
+      if (!baseURL) {
+        throw new Error("The recording proxy needs the stack's baseURL.");
+      }
+      const log = new RecordLog(name, { sends });
+      _recorders.set(name, log);
+      const proxy = await startRecordingProxy({
+        upstream: new URL(baseURL).origin,
+        ca: await readFile(cert),
+        log,
+        ...(answers && { answers }),
+      });
+      proxies.push(proxy);
+      return {
+        origin: proxy.origin,
+        cert: proxy.cert,
+        cut: () => proxy.cut(),
+        serverClosedAt: () => proxy.serverClosedAt(),
+      };
+    });
+    for (const proxy of proxies) {
+      await proxy.close();
     }
   },
 
@@ -284,11 +359,16 @@ export const test = base.extend<Fixtures>({
 });
 
 async function record(
-  recorders: Map<string, Recorder>,
+  recorders: Map<string, RecordLog>,
   name: string,
   context: BrowserContext,
+  loopback: readonly string[],
 ): Promise<void> {
-  const recorder = new Recorder(name, parseStackOrigins(process.env.FIDANT_E2E_STACK_ORIGINS));
+  const recorder = new Recorder(
+    name,
+    parseStackOrigins(process.env.FIDANT_E2E_STACK_ORIGINS),
+    loopback,
+  );
   recorders.set(name, recorder);
   await recorder.attach(context);
   await context.addInitScript(logPeerFailures);
@@ -441,7 +521,7 @@ function logPeerFailures() {
     try {
       Reflect.apply(send, this, [data]);
     } catch (error) {
-      log(`channel send() threw in ${this.readyState}: ${describe(error)}`);
+      log(`channel ${channelTag(this)} send() threw in ${this.readyState}: ${describe(error)}`);
       throw error;
     }
     note(this, "out", data);
@@ -482,15 +562,119 @@ export const recipientRow = (sender: Page, name: string) =>
 export const delivered = (sender: Page, name: string) =>
   recipientRow(sender, name).getByText(`Delivered through ${name}'s link`);
 
-/** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to "Your name" a frame later, which would otherwise take the text of a field being filled. */
+/** The submit page's step 2, which comes with Submit (decision 0137). */
+export const submission = (sender: Page) => sender.getByRole("region", { name: "Your submission" });
+
+export const submitted = (sender: Page) =>
+  submission(sender).getByText("Delivered to the requester's page");
+
+/** From now on, keeps every progress total the page shows, in bytes; the returned function reads them (FID-781). */
+export async function recordTotals(page: Page): Promise<() => Promise<number[]>> {
+  await page.evaluate(() => {
+    const g = globalThis as { totals?: Set<number> };
+    const totals = new Set<number>();
+    g.totals = totals;
+    new MutationObserver(() => {
+      for (const bar of document.querySelectorAll("progress")) {
+        totals.add(bar.max);
+      }
+    }).observe(document.body, { attributes: true, childList: true, subtree: true });
+  });
+  return () => page.evaluate(() => [...((globalThis as { totals?: Set<number> }).totals ?? [])]);
+}
+
+/**
+ * The page's Traces panel, opened with the bar's Traces button unless it is open already, since a
+ * second press would close it. Closed until then; at the default 1280 px it opens beside the page,
+ * not modal, so the page stays usable.
+ */
+export async function openTraces(page: Page): Promise<Locator> {
+  const traces = page.getByRole("dialog", { name: "Traces" });
+  if ((await traces.count()) === 0) {
+    await page.getByRole("button", { name: /^Traces/ }).click();
+  }
+  return traces;
+}
+
+/**
+ * Waits until the app has taken over the page. The send and request pages arrive prerendered, with
+ * their form `inert` until then (App.tsx). `goto` can return before that, and Playwright's focus,
+ * fill and setInputFiles ignore `inert`, so the page would never learn of the input (FID-628).
+ * Passes at once on a page with no inert form.
+ */
+export async function appReady(page: Page): Promise<void> {
+  await expect(page.locator("[inert]")).toHaveCount(0);
+}
+
+/** Waits until the app has rendered, on any page opened on localhost: only the app adds the localhost bar. Before that a link loads the whole page, which moves no focus, and a footer menu opens but its options and arrow keys do nothing. */
+export const started = (page: Page) =>
+  expect(page.locator('[data-banner="localhost"]')).toBeVisible();
+
+/** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to Continue a frame later, which would otherwise take the focus from a field being filled, and continues to step 2. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
-  const input = page.getByLabel("Choose a file");
+  await appReady(page);
+  const input = page.getByLabel("Add file");
   await input.focus();
   await input.setInputFiles(file);
-  await expect(page.getByLabel("Your name")).toBeFocused();
+  await expect(page.locator("#continue")).toBeFocused();
+  await continueToLinks(page);
+}
+
+/** The text the send page's bottom bar shows, which screen readers don't get from the bar itself. Its other texts are in the page but hidden, keeping their space. */
+export const barText = (page: Page, text: string) =>
+  page.locator("[data-page-bar]").getByText(text, { exact: true }).filter({ visible: true });
+
+/** Clicks Continue in step 1, which reveals step 2, and waits for the frame that focuses its name field. Step 2 is absent until then, and the bottom bar names step 1 until it opens. */
+export async function continueToLinks(page: Page): Promise<void> {
+  const heading = page.getByRole("heading", { name: "Add recipients" });
+  await expect(heading).toHaveCount(0);
+  await expect(barText(page, "Step 2 of 3: Add recipients")).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(barText(page, "Step 2 of 3: Add recipients")).toBeInViewport();
+  await expect(page.getByRole("textbox", { name: "Who is it for?" })).toBeFocused();
+  await expectStepAtTop(heading);
+  // The whole heading, not just a pixel of it, is on screen.
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
+}
+
+/** Expects the glide to the step that `heading` heads to have ended with the step's top at its scroll margin, and the heading just under the header. */
+export async function expectStepAtTop(heading: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      heading.evaluate((element) => {
+        const step = element.closest("section");
+        const header = document.querySelector("header");
+        if (!step || !header) {
+          return "no step or no header";
+        }
+        const off =
+          step.getBoundingClientRect().top - parseFloat(getComputedStyle(step).scrollMarginTop);
+        const below = element.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+        return Math.abs(off) <= 2 && below >= 0 && below <= 120
+          ? "at the top"
+          : `step ${off}px from its scroll margin, heading ${below}px below the header`;
+      }),
+    )
+    .toBe("at the top");
+}
+
+/** Ticks "Use our relay if needed" on the send page, after a file is chosen or a secret typed; a no-op when it is already ticked. A test that needs a relayed path calls it. */
+export async function allowRelay(page: Page): Promise<void> {
+  const box = page.getByLabel("Use our relay if needed");
+  if (await box.isVisible()) {
+    await box.check();
+    return;
+  }
+  // Enter, not a click: the page glides after a file is chosen, so a pointer click can miss.
+  const options = page.getByText("Connection options", { exact: true });
+  await options.press("Enter");
+  await box.check();
+  // Folded again: left open, "Show details" takes over its open state once every link has delivered.
+  await options.press("Enter");
 }
 
 /** Runs in the page through addInitScript, so it may use nothing from this module: `cut()` closes its peers, `stalled` (set after `stallAt` CHUNKs) drops what its channels send, `held` queues it for `release()`, and `sent` counts frames by kind. */
@@ -549,17 +733,162 @@ export function breakableSender() {
 }
 
 /**
+ * Runs in the page through addInitScript, so it may use nothing from this module. Simulates a route
+ * that drops under an open peer connection (decision 0031) without touching the network:
+ * `dropRoute()` makes every peer report "disconnected" and queues what its channels send, until
+ * that peer's local ICE password changed in a stable signaling state, the end of an ICE restart.
+ * Then it lets the queue go and reports the browser's own state again. `holdAt` queues the
+ * channels' frames from that CHUNK on, so a transfer is still in flight, and sets `held`.
+ */
+export function breakableRoute() {
+  const g = globalThis as { dropRoute?: () => void; holdAt?: number; held?: boolean };
+  const CHUNK = 2;
+  let chunks = 0;
+  const queue: Array<() => void> = [];
+  const release = () => {
+    g.held = false;
+    for (const flush of queue.splice(0)) {
+      flush();
+    }
+  };
+  const peers: RTCPeerConnection[] = [];
+  const Native = globalThis.RTCPeerConnection;
+  globalThis.RTCPeerConnection = class extends Native {
+    constructor(config?: RTCConfiguration) {
+      super(config);
+      peers.push(this);
+    }
+  };
+  // Firefox's dispatchEvent reaches listeners but not the onconnectionstatechange handler, so the
+  // handler is called directly, once, in every engine.
+  const announce = (pc: RTCPeerConnection) => {
+    const event = new Event("connectionstatechange");
+    const handler = pc.onconnectionstatechange;
+    pc.onconnectionstatechange = null;
+    pc.dispatchEvent(event);
+    pc.onconnectionstatechange = handler;
+    handler?.call(pc, event);
+  };
+  const pwdOf = (pc: RTCPeerConnection) =>
+    /^a=ice-pwd:(\S+)/m.exec(pc.currentLocalDescription?.sdp ?? "")?.[1];
+  g.dropRoute = () => {
+    g.held = true;
+    for (const pc of peers) {
+      const before = pwdOf(pc);
+      Object.defineProperty(pc, "connectionState", {
+        configurable: true,
+        get: () => "disconnected",
+      });
+      const lift = () => {
+        if (pc.signalingState !== "stable" || pwdOf(pc) === before) {
+          return;
+        }
+        pc.removeEventListener("signalingstatechange", lift);
+        Reflect.deleteProperty(pc, "connectionState");
+        release();
+        announce(pc);
+      };
+      pc.addEventListener("signalingstatechange", lift);
+      announce(pc);
+    }
+  };
+  const send = RTCDataChannel.prototype.send;
+  RTCDataChannel.prototype.send = function (this: RTCDataChannel, ...args: unknown[]) {
+    const out = () => Reflect.apply(send, this, args);
+    if (g.held) {
+      queue.push(out);
+      return;
+    }
+    out();
+    const [frame] = args;
+    if (frame instanceof Uint8Array && frame[1] === CHUNK && ++chunks === g.holdAt) {
+      g.held = true;
+    }
+  } as RTCDataChannel["send"];
+}
+
+/** A page's /signal sockets, passed through to the server until one is cut. */
+export interface CuttableSignal {
+  /**
+   * Cuts the page's first socket the way a lost network does: the page side closes, while the
+   * server side stays open and hears nothing more. Resolves once the page side is closed.
+   */
+  cut(): Promise<void>;
+  /** Stops forwarding in both directions without closing the page side: the socket is dead but looks open. */
+  silence(): void;
+  /** The `t` of each message the page sent into a cut or silenced socket, which the server never saw. */
+  swallowed(): string[];
+  /** When the server closed the cut socket's server side, or undefined while it is open. */
+  serverClosedAt(): number | undefined;
+}
+
+/** Routes `page`'s /signal sockets through Playwright so that `cut()` can drop the first one. */
+export async function cuttableSignal(page: Page): Promise<CuttableSignal> {
+  const sockets: { page: WebSocketRoute; server: WebSocketRoute; cut: boolean }[] = [];
+  let closedAt: number | undefined;
+  const swallowed: string[] = [];
+  await page.routeWebSocket("/signal", (ws) => {
+    const server = ws.connectToServer();
+    const socket = { page: ws, server, cut: false };
+    sockets.push(socket);
+    ws.onMessage((message) => {
+      if (!socket.cut) {
+        server.send(message);
+      } else if (typeof message === "string") {
+        try {
+          swallowed.push(String((JSON.parse(message) as { t?: unknown }).t));
+        } catch {
+          swallowed.push("?");
+        }
+      }
+    });
+    server.onMessage((message) => {
+      if (!socket.cut) {
+        ws.send(message);
+      }
+    });
+  });
+  return {
+    silence() {
+      const [first] = sockets;
+      if (!first) {
+        throw new Error("The page opened no /signal socket to silence.");
+      }
+      first.cut = true;
+    },
+    async cut() {
+      const [first] = sockets;
+      if (!first) {
+        throw new Error("The page opened no /signal socket to cut.");
+      }
+      first.cut = true;
+      // A handler of its own stops Playwright from passing a close on to the other side.
+      first.page.onClose(() => {});
+      first.server.onClose(() => {
+        closedAt = Date.now();
+      });
+      await first.page.close({ code: 1006 });
+    },
+    swallowed: () => [...swallowed],
+    serverClosedAt: () => closedAt,
+  };
+}
+
+/**
  * Runs in the recipient page through addInitScript, so it may use nothing from this module. A
- * save dialog that does what `globalThis.pick` says: `cancel` closes it, `refuse` is denied, `fail`
- * picks a file whose second write runs out of space, and anything else picks a file that takes
- * every write. Each write it takes adds its bytes to `globalThis.written`, and each call is logged
- * to `globalThis.saved`, starting with the dialog itself (`pick`).
+ * save dialog that does what `globalThis.pick` says: `cancel` closes it, `refuse` is denied, `lapse`
+ * is refused once as a dialog whose click came too long ago (SecurityError) and works after,
+ * `fail` picks a file whose second write runs out of space, and anything else picks a file that
+ * takes every write. Each write it takes adds its bytes to `globalThis.written`, and to
+ * `globalThis.chunks` when a test set that to an array, and each call is logged to
+ * `globalThis.saved`, starting with the dialog itself (`pick`).
  */
 export function fakeSavePicker() {
   const g = globalThis as {
     pick?: string;
     saved?: string[];
     written?: number;
+    chunks?: Uint8Array[];
     showSaveFilePicker?: unknown;
   };
   const log = (call: string) => g.saved?.push(call);
@@ -572,6 +901,10 @@ export function fakeSavePicker() {
     if (mode === "refuse") {
       throw new DOMException("Not allowed.", "NotAllowedError");
     }
+    if (mode === "lapse") {
+      g.pick = "ok";
+      throw new DOMException("Must be handling a user gesture.", "SecurityError");
+    }
     let writes = 0;
     return {
       createWritable: async () => ({
@@ -581,6 +914,7 @@ export function fakeSavePicker() {
             throw new DOMException("No space left.", "QuotaExceededError");
           }
           g.written = (g.written ?? 0) + data.byteLength;
+          g.chunks?.push(data.slice());
         },
         close: async () => log("close"),
         abort: async () => log("abort"),
@@ -588,6 +922,42 @@ export function fakeSavePicker() {
       remove: async () => log("remove"),
     };
   };
+}
+
+/**
+ * Runs in the recipient page through addInitScript, so it may use nothing from this module. A
+ * folder picker that picks `globalThis.folder`, an object of file name to the bytes written to it,
+ * which a test may fill before the pick so that a name is taken. Its files take every write.
+ */
+export function fakeFolderPicker() {
+  const g = globalThis as { folder?: Record<string, number[]>; showDirectoryPicker?: unknown };
+  g.folder = {};
+  g.showDirectoryPicker = async () => ({
+    getFileHandle: async (name: string, options?: { create?: boolean }) => {
+      const folder = g.folder ?? {};
+      if (!(name in folder)) {
+        if (!options?.create) {
+          throw new DOMException("No such file.", "NotFoundError");
+        }
+        folder[name] = [];
+      }
+      return {
+        createWritable: async () => ({
+          write: async (data: Uint8Array) => {
+            const bytes = folder[name] ?? [];
+            for (const byte of data) {
+              bytes.push(byte);
+            }
+          },
+          close: async () => {},
+          abort: async () => {},
+        }),
+        remove: async () => {
+          delete folder[name];
+        },
+      };
+    },
+  });
 }
 
 /** Lets `context`'s pages at `origin` read and write the clipboard, with the permissions each engine has. Playwright's Firefox needs none. */
@@ -602,7 +972,24 @@ export async function allowClipboard(context: BrowserContext, origin: string): P
 
 /** Opens a footer menu by its button name, picks one of its radio options and waits for the menu to close. */
 export async function choose(page: Page, menu: string, option: string): Promise<void> {
+  await started(page);
   await page.locator("footer").getByRole("button", { name: menu }).click();
   await page.getByRole("menuitemradio", { name: option }).click();
   await expect(page.getByRole("menu")).toBeHidden();
+}
+
+/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text every page loads, "site-transfer-en" and "site-info-en" for the transfer and info pages' part of it, "en" for /how's, "traces-en", "cli-en", "glossary-en" and "protect-en" for the text of one /how page, "SendPage", "ReceivePage", "HowPage". */
+export function ownScripts(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("request", (request) => {
+    const name = /^\/assets\/(.+)-[\w-]{8}\.js$/.exec(new URL(request.url()).pathname)?.[1] ?? "";
+    if (
+      /^(site-en|site-sv|site-transfer-en|site-transfer-sv|site-info-en|site-info-sv|en|sv|cli-en|cli-sv|traces-en|traces-sv|glossary-en|glossary-sv|protect-en|protect-sv|SendPage|SubmitPage|ReceivePage|HowPage)$/.test(
+        name,
+      )
+    ) {
+      seen.push(name);
+    }
+  });
+  return seen;
 }

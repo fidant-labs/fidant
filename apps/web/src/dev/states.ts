@@ -2,25 +2,30 @@
 // the real page draws it (see `preview` on SendPage and ReceivePage).
 //
 // Sender states are built by running actions through the real reducer
-// (lib/sender-state.ts), so a state the reducer cannot reach cannot be shown.
+// (@fidant/transfer/sender-state), so a state the reducer cannot reach cannot be shown.
 // A name keeps its link from state to state, so its card changes in place.
 
 import { CODE_RESULTS, MAX_LINKS } from "@fidant/protocol";
-import { en } from "../i18n/en.ts";
-import { createLink, type Link } from "../lib/link.ts";
+import { type Field, MAX_FIELDS } from "@fidant/transfer/form";
+import { createLink, type Link } from "@fidant/transfer/link";
 import {
   initialSenderState,
   type SenderAction,
   type SenderState,
   update,
-} from "../lib/sender-state.ts";
-import { MAX_TEXT_LENGTH, textFile } from "../lib/text-secret.ts";
-import type { ReceivePreview, View } from "../receive/ReceivePage.tsx";
+} from "@fidant/transfer/sender-state";
+import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
+import { transfer as en } from "../i18n/site-transfer-en.ts";
+import type { ReceivePreview, Submission, View } from "../receive/ReceivePage.tsx";
+import { MAX_REQUEST_LINKS, type RequestPreview } from "../request/RequestPage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
+import type { SubmitPreview } from "../submit/SubmitPage.tsx";
 
 export type DevState = { group: string; name: string } & (
-  | { page: "send" | "secret"; preview(): SendPreview }
+  | { page: "send"; preview(): SendPreview }
+  | { page: "submit"; preview(): SubmitPreview }
   | { page: "receive"; preview(): ReceivePreview }
+  | { page: "request"; preview(): RequestPreview }
 );
 
 const MB = 1_000_000;
@@ -34,7 +39,7 @@ const FILE = new File([], "Annual report 2026.pdf", { type: "application/pdf" })
 Object.defineProperty(FILE, "size", { value: SIZE });
 
 type Step = (linkId: string) => SenderAction;
-type Person = { name: string; email?: string; check?: boolean; steps?: Step[] };
+type Person = { name: string; email?: string; check?: boolean; request?: boolean; steps?: Step[] };
 
 const joined =
   (turn = true): Step =>
@@ -55,6 +60,7 @@ const on =
       | "accepted"
       | "dropped"
       | "timeout"
+      | "stalled"
       | "declined"
       | "unsendable",
   ): Step =>
@@ -80,6 +86,8 @@ const mail =
     ...(marked ? { mark: "preview" } : { fresh: createLink(location.origin) }),
   });
 const serverLost: Step = () => ({ type: "server-lost" });
+const fileLost: Step = () => ({ type: "file-lost" });
+const turnUp: Step = (linkId) => ({ type: "turn-up", linkId, attempt: ATTEMPT });
 
 const OPEN = [joined(), on("channel-open"), path("direct")];
 const SENDING = [...OPEN, on("accepted"), progress(SIZE * 0.4)];
@@ -90,7 +98,7 @@ const links = new Map<string, Link>();
 
 function build(people: Person[]): SenderState {
   let state = initialSenderState;
-  for (const { name, email, check, steps = [] } of people) {
+  for (const { name, email, check, request, steps = [] } of people) {
     const link = links.get(name) ?? createLink(location.origin);
     links.set(name, link);
     state = update(state, {
@@ -99,6 +107,7 @@ function build(people: Person[]): SenderState {
       name,
       ...(email && { email }),
       ...(check && { check }),
+      ...(request && { jobKey: "preview" }),
     }).state;
     for (const step of steps) {
       state = update(state, step(link.linkId)).state;
@@ -125,18 +134,55 @@ function sending(people: Person[], more: SendPreview = {}, later = true): SendPr
   return { file: FILE, hash: { status: "ready", hex: SHA256 }, sender, checks, ...more };
 }
 
-const send = (name: string, preview: () => SendPreview): DevState => ({
-  group: "Send a file",
+/** The send page's steps, which head its states in the panel; a secret's states sit in the same steps. */
+const SEND_STEPS = {
+  1: "Step 1 · What to send",
+  2: "Step 2 · Who to send to",
+  3: "Step 3 · Links",
+} as const;
+type SendStep = keyof typeof SEND_STEPS;
+/** A step's problems, which the panel lists under the step's own states. */
+const errors = (step: number) => `Step ${step} · Errors`;
+/** The send page's states that show a problem, by name, file and secret alike. */
+const SEND_ERRORS = new Set([
+  "File could not be read",
+  "File name not allowed",
+  "File name too long",
+  "File too big",
+  "File from the CLI lost",
+  "Server unreachable before Continue",
+  "Too long",
+  "Too long after Continue",
+  "Form errors",
+  "Name already on the list",
+  "List full",
+  "Every link problem",
+  "Server unreachable, emailed link lost",
+  "Server unreachable",
+  "File could not be read after links",
+  "File from the CLI lost after links",
+]);
+const sendGroup = (step: SendStep, name: string) =>
+  SEND_ERRORS.has(name) ? errors(step) : SEND_STEPS[step];
+const send = (step: SendStep, name: string, preview: () => SendPreview): DevState => ({
+  group: sendGroup(step, name),
   name,
   page: "send",
   preview,
 });
 
 const SECRET = "correct horse battery staple";
-const secret = (name: string, preview: () => SendPreview): DevState => ({
-  group: "Send a secret",
-  name,
-  page: "secret",
+// A secret at the length limit, in lines like a pasted key, so the boxes reach their cap.
+const LONG_SECRET = Array.from(
+  { length: 200 },
+  (_, i) => `${String(i + 1).padStart(3, "0")} ${"0Ol1Il".repeat(8)}`,
+)
+  .join("\n")
+  .slice(0, MAX_TEXT_LENGTH);
+const secret = (step: SendStep, name: string, preview: () => SendPreview): DevState => ({
+  group: sendGroup(step, name),
+  name: `Secret: ${name}`,
+  page: "send",
   preview: () => ({ file: textFile(SECRET), text: SECRET, ...preview() }),
 });
 
@@ -144,7 +190,31 @@ const receive = (group: string, name: string, preview: ReceivePreview): DevState
   group,
   name,
   page: "receive",
-  preview: () => ({ tie: "paired", ...preview }),
+  preview: () => preview,
+});
+
+/** The Request a file page's steps, which head its states in the panel. */
+const STEPS = {
+  1: "Step 1 · What to ask for",
+  2: "Step 2 · Create the links",
+  3: "Step 3 · Waiting",
+  4: "Step 3 · Received",
+} as const;
+/** The request page's states that show a problem. */
+const REQUEST_ERRORS = new Set([
+  "Label missing",
+  "Label not allowed",
+  "Form full",
+  "Group with a file field",
+  "Link cap reached",
+  "Another sender connected",
+  "Fingerprint doesn't match",
+]);
+const ask = (step: keyof typeof STEPS, name: string, preview: RequestPreview): DevState => ({
+  group: REQUEST_ERRORS.has(name) ? errors(step === 4 ? 3 : step) : STEPS[step],
+  name,
+  page: "request",
+  preview: () => preview,
 });
 
 const FILE_OFFER = {
@@ -153,6 +223,15 @@ const FILE_OFFER = {
   type: "application/pdf",
   from: "Anna Lind",
   text: false,
+};
+/** A file or a secret sent as a bundle, before Receive (decision 0111). */
+const SENT_OFFER = {
+  name: "bundle",
+  size: SIZE + 60,
+  type: "application/x-fidant-bundle",
+  from: "Anna Lind",
+  text: false,
+  bundle: true as const,
 };
 const TEXT_OFFER = { name: "", size: SECRET.length, type: "", from: "Anna Lind", text: true };
 const verify = (more: Partial<Extract<View, { s: "verify" }>>): ReceivePreview => ({
@@ -165,11 +244,68 @@ const verify = (more: Partial<Extract<View, { s: "verify" }>>): ReceivePreview =
     ...more,
   },
   emailed: true,
-  tie: "unpaired",
 });
 
+const WAITING = { s: "connecting", waiting: true } as const;
+const submit = (name: string, preview: () => SubmitPreview): DevState => ({
+  group: "Submit to a request",
+  name,
+  page: "submit",
+  preview,
+});
+/** The submit page's one link after these steps. */
+const submission = (steps: Step[]) => build([{ name: "request", request: true, steps }]);
+/** A file submitted to a one-file request, its link after these steps. */
+const submittedFile = (steps: Step[]): SubmitPreview => ({
+  form: [{ kind: "file", label: "Signed contract" }],
+  file: FILE,
+  hash: { status: "ready", hex: SHA256 },
+  sender: submission(steps),
+  submitted: true,
+});
+const FINGERPRINT = "q3J9xT2mVb7LkP0sWd4HfA";
+const SEVERAL: Field[] = [
+  { kind: "file", label: "Signed contract" },
+  { kind: "text", label: "API key" },
+  { kind: "choice", label: "Plan", multi: false, options: ["Small", "Medium", "Large"] },
+];
+const BUNDLE_OFFER = { ...FILE_OFFER, name: "", size: SIZE + 64 };
+const LUNCH: Field[] = [
+  { kind: "text", label: "Main course" },
+  { kind: "text", label: "Allergies" },
+  { kind: "file", label: "Receipt" },
+];
+/** A group's file, held in memory until Download (decision 0116). */
+const groupFile = (name: string, size: number) => ({ label: "Receipt", name, size, blob: FILE });
+const SUBMISSIONS: Submission[] = [
+  {
+    from: "Anna Lind",
+    items: [
+      { label: "Main course", text: "Fish" },
+      { label: "Allergies", text: "None" },
+      groupFile("Receipt Anna.pdf", 180 * 1024),
+    ],
+  },
+  {
+    from: "",
+    items: [
+      { label: "Main course", text: "Vegetarian" },
+      { label: "Allergies", text: "Nuts" },
+      groupFile("IMG_2041.jpg", 3 * MB),
+    ],
+  },
+  {
+    from: "Erik",
+    items: [
+      { label: "Main course", text: "Meat" },
+      { label: "Allergies", text: "" },
+      groupFile("kvitto.png", 640 * 1024),
+    ],
+  },
+];
+
 type ProblemKey = keyof typeof en.receive.problems;
-/** Problems that end the link for this page; the rest offer Try again. */
+/** Problems shown as refused, with no Try again; the rest offer it. */
 const REFUSED: ReadonlySet<ProblemKey> = new Set([
   "unknown",
   "unbound",
@@ -179,24 +315,45 @@ const REFUSED: ReadonlySet<ProblemKey> = new Set([
   "offlineReceiving",
   "outdated",
   "senderOutdated",
+  "senderLeft",
 ]);
 const PROBLEMS = (Object.keys(en.receive.problems) as ProblemKey[]).filter((k) => k !== "badLink");
 const problem = (key: ProblemKey, text: boolean): ReceivePreview => ({
   view: { s: REFUSED.has(key) ? "refused" : "failed", problem: key, text },
-  tie: "closed",
 });
 
 export const STATES: readonly DevState[] = [
-  send("Empty", () => ({})),
-  send("File chosen, checksum pending", () => ({
+  send(1, "Empty", () => ({})),
+  send(1, "File chosen, checksum pending", () => ({
     file: FILE,
     hash: { status: "preparing" },
   })),
-  send("File chosen", () => ({ file: FILE, hash: { status: "ready", hex: SHA256 } })),
-  send("File could not be read", () => ({ file: FILE, hash: { status: "failed" } })),
-  send("File name not allowed", () => ({ fileError: "unsafe" })),
-  send("File name too long", () => ({ fileError: "tooLong" })),
-  send("Form errors", () => ({
+  send(1, "File chosen", () => ({ file: FILE, hash: { status: "ready", hex: SHA256 } })),
+  send(1, "Your name given", () => ({
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+    from: "Peter",
+  })),
+  send(1, "File could not be read", () => ({ fileError: "pickedLost" })),
+  send(1, "File name not allowed", () => ({ fileError: "unsafe" })),
+  send(1, "File name too long", () => ({ fileError: "tooLong" })),
+  send(1, "File too big", () => ({ fileError: "tooBig" })),
+  send(1, "File from the CLI lost", () => ({ fileError: "localLost" })),
+  send(3, "File could not be read after links", () => ({
+    sender: build([
+      { name: "Anna", steps: DELIVERED },
+      { name: "Erik", steps: [fileLost] },
+    ]),
+    fileError: "pickedLostLinks",
+  })),
+  send(3, "File from the CLI lost after links", () => ({
+    sender: build([
+      { name: "Anna", steps: DELIVERED },
+      { name: "Erik", steps: [fileLost] },
+    ]),
+    fileError: "localLostLinks",
+  })),
+  send(2, "Form errors", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
     mail: true,
@@ -204,22 +361,40 @@ export const STATES: readonly DevState[] = [
     nameError: "missing",
     fromError: "unsafe",
     emailError: true,
+    continued: true,
   })),
-  send("Name already on the list", () => sending([{ name: "Anna" }], { nameError: "taken" })),
-  send("Email offered", () => ({
+  send(2, "Name already on the list", () => sending([{ name: "Anna" }], { nameError: "taken" })),
+  send(2, "Empty", () => ({
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+    continued: true,
+  })),
+  send(2, "Safety number chosen", () => ({
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+    continued: true,
+    linkKind: "check",
+  })),
+  send(2, "One added", () => sending([{ name: "Anna" }], { atLinks: false })),
+  send(2, "Several added", () =>
+    sending([{ name: "Anna" }, { name: "Bo" }, { name: "Carl" }], { atLinks: false }),
+  ),
+  send(2, "Email offered", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
     mail: true,
+    continued: true,
   })),
-  send("Email chosen", () => ({
+  send(2, "Email chosen", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
     mail: true,
     useEmail: true,
+    continued: true,
   })),
-  send("Waiting for the recipient", () => sending([{ name: "Anna" }])),
-  send("Connecting", () => sending([{ name: "Anna", steps: [joined()] }])),
-  send("Safety number", () =>
+  send(3, "Waiting for the recipient", () => sending([{ name: "Anna" }])),
+  send(3, "Connecting", () => sending([{ name: "Anna", steps: [joined()] }])),
+  send(3, "Safety number", () =>
     sending(
       [
         { name: "Anna", check: true, steps: [joined(), on("channel-open")] },
@@ -229,34 +404,30 @@ export const STATES: readonly DevState[] = [
       false,
     ),
   ),
-  send("Offered", () => sending([{ name: "Anna", steps: OPEN }])),
-  send("Sending", () => sending([{ name: "Anna", steps: SENDING }], { from: "Anna Lind" })),
-  send("Sending through the relay", () =>
-    sending(
-      [
-        {
-          name: "Anna",
-          steps: [
-            joined(),
-            on("channel-open"),
-            path("relay"),
-            on("accepted"),
-            progress(SIZE * 0.4),
-          ],
-        },
-      ],
-      { viaRelay: true },
-    ),
+  send(3, "Asked to allow the relay", () =>
+    sending([{ name: "Anna", steps: [joined(false), turnUp, on("stalled")] }]),
   ),
-  send("Delivered to one", () => sending([{ name: "Anna", steps: DELIVERED }], { from: "Peter" })),
-  send("Delivered to all", () =>
+  send(3, "Offered", () => sending([{ name: "Anna", steps: OPEN }])),
+  send(3, "Sending", () => sending([{ name: "Anna", steps: SENDING }], { from: "Anna Lind" })),
+  send(3, "Sending through the relay", () =>
+    sending([
+      {
+        name: "Anna",
+        steps: [joined(), on("channel-open"), path("relay"), on("accepted"), progress(SIZE * 0.4)],
+      },
+    ]),
+  ),
+  send(3, "Delivered to one", () =>
+    sending([{ name: "Anna", steps: DELIVERED }], { from: "Peter" }),
+  ),
+  send(3, "Delivered to all", () =>
     sending([
       { name: "Anna", steps: DELIVERED },
       { name: "Björn", steps: DELIVERED },
       { name: "Cecilia", steps: DELIVERED },
     ]),
   ),
-  send("Every link status", () =>
+  send(3, "Every link status", () =>
     sending([
       { name: "Waiting" },
       { name: "Connecting", steps: [joined()] },
@@ -267,12 +438,15 @@ export const STATES: readonly DevState[] = [
       { name: "Declined", steps: [...OPEN, on("declined")] },
     ]),
   ),
-  send("Every link problem", () =>
+  send(3, "Every link problem", () =>
     sending([
       { name: "Checksum differed", steps: [...SENDING, receipt(false)] },
       { name: "Interrupted", steps: [...SENDING, on("dropped")] },
       { name: "Could not connect", steps: [joined(), on("timeout")] },
-      { name: "Could not connect, relay off", steps: [joined(false), on("timeout")] },
+      {
+        name: "Could not connect, no relay up",
+        steps: [joined(false), on("stalled"), on("timeout")],
+      },
       { name: "Numbers differed", check: true, steps: DIFFERS },
       {
         name: "Number not confirmed in time",
@@ -288,7 +462,7 @@ export const STATES: readonly DevState[] = [
       { name: "Their page is older", steps: [joined(), outdated("recipient")] },
     ]),
   ),
-  send("Every email status", () =>
+  send(3, "Every email status", () =>
     sending(
       [
         { name: "Sending", email: "anna@example.se" },
@@ -302,34 +476,59 @@ export const STATES: readonly DevState[] = [
         { name: "Failed", email: "erik@example.se", steps: [mail("failed", false)] },
         { name: "Limit", email: "frida@example.se", steps: [mail("limit", false)] },
       ],
-      { mail: true, mailed: true, from: "Peter" },
+      { mail: true, from: "Peter" },
     ),
   ),
   // `server-lost` unbinds every emailed link at once, so it gets a state of its own.
-  send("Server unreachable, emailed link lost", () =>
+  send(3, "Server unreachable, emailed link lost", () =>
     sending(
       [
         { name: "Anna" },
         { name: "Björn", email: "bjorn@example.se", steps: [mail("sent"), serverLost] },
       ],
-      { mail: true, mailed: true, lostServer: true },
+      { mail: true, lostServer: true },
     ),
   ),
-  send("Server unreachable", () => sending([{ name: "Anna" }], { lostServer: true })),
-  send("List full", () =>
+  send(3, "Server unreachable", () => sending([{ name: "Anna" }], { lostServer: true })),
+  send(1, "Server unreachable before Continue", () => ({
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+    lostServer: true,
+  })),
+  send(2, "List full", () =>
     sending(Array.from({ length: MAX_LINKS }, (_, i) => ({ name: `Person ${i + 1}` }))),
   ),
 
-  { group: "Send a secret", name: "Empty", page: "secret", preview: () => ({}) },
   {
-    group: "Send a secret",
-    name: "Too long",
-    page: "secret",
+    group: sendGroup(1, "Empty"),
+    name: "Secret: Empty",
+    page: "send",
+    preview: () => ({ text: "" }),
+  },
+  {
+    group: sendGroup(1, "Too long"),
+    name: "Secret: Too long",
+    page: "send",
     preview: () => ({ text: "x".repeat(MAX_TEXT_LENGTH + 1) }),
   },
-  secret("Typed", () => ({})),
-  secret("Waiting for the recipient", () => ({ sender: build([{ name: "Anna" }]) })),
-  secret("Every link status", () => ({
+  {
+    group: sendGroup(1, "Too long after Continue"),
+    name: "Secret: Too long after Continue",
+    page: "send",
+    preview: () => ({ text: "x".repeat(MAX_TEXT_LENGTH + 1), continued: true }),
+  },
+  secret(1, "Typed", () => ({})),
+  {
+    group: sendGroup(1, "Typed, long"),
+    name: "Secret: Typed, long",
+    page: "send",
+    preview: () => ({ file: textFile(LONG_SECRET), text: LONG_SECRET }),
+  },
+  secret(2, "Empty", () => ({ continued: true })),
+  secret(2, "One added", () => ({ sender: build([{ name: "Anna" }]), atLinks: false })),
+  secret(2, "Safety number chosen", () => ({ continued: true, linkKind: "check" })),
+  secret(3, "Waiting for the recipient", () => ({ sender: build([{ name: "Anna" }]) })),
+  secret(3, "Every link status", () => ({
     sender: build([
       { name: "Waiting" },
       { name: "Connecting", steps: [joined()] },
@@ -340,13 +539,17 @@ export const STATES: readonly DevState[] = [
       { name: "Connection too small", steps: [joined(), on("unsendable")] },
     ]),
   })),
-  secret("Delivered to all", () => ({
+  secret(3, "Delivered to all", () => ({
     sender: build([{ name: "Anna", steps: [...OPEN, on("accepted"), receipt(true)] }]),
   })),
-  secret("Server unreachable", () => ({ sender: build([{ name: "Anna" }]), lostServer: true })),
+  secret(3, "Server unreachable", () => ({ sender: build([{ name: "Anna" }]), lostServer: true })),
+  secret(1, "Server unreachable before Continue", () => ({ lostServer: true })),
 
   receive("Receive", "Link malformed", {}),
-  receive("Receive", "Connecting", { view: { s: "connecting" }, tie: "unpaired" }),
+  receive("Receive", "Connecting", { view: { s: "connecting" } }),
+  receive("Receive", "Waiting for the sender to allow our relay", {
+    view: { s: "connecting", asking: true },
+  }),
   receive("Receive", "Email code: not asked yet", verify({ asked: false })),
   receive("Receive", "Email code: sending", verify({ sending: true })),
   ...CODE_RESULTS.map((result) => receive("Receive", `Email code: ${result}`, verify({ result }))),
@@ -355,22 +558,25 @@ export const STATES: readonly DevState[] = [
   receive("Receive", "Safety number: said it matches", {
     view: { s: "check", number: NUMBER, said: true },
   }),
-  receive("Receive", "File offered", { view: { s: "offer", offer: FILE_OFFER }, path: "direct" }),
-  receive("Receive", "File offered, sender unnamed", {
-    view: { s: "offer", offer: { ...FILE_OFFER, from: "" } },
+  receive("Receive", "Something offered", {
+    view: { s: "offer", offer: SENT_OFFER },
     path: "direct",
   }),
-  receive("Receive", "File offered, by an emailed link", {
-    view: { s: "offer", offer: FILE_OFFER },
+  receive("Receive", "Something offered, sender unnamed", {
+    view: { s: "offer", offer: { ...SENT_OFFER, from: "" } },
+    path: "direct",
+  }),
+  receive("Receive", "Something offered, by an emailed link", {
+    view: { s: "offer", offer: SENT_OFFER },
     path: "direct",
     emailed: true,
   }),
-  receive("Receive", "File offered, through the relay", {
-    view: { s: "offer", offer: FILE_OFFER },
+  receive("Receive", "Something offered, through the relay", {
+    view: { s: "offer", offer: SENT_OFFER },
     path: "relay",
   }),
-  receive("Receive", "Large file offered", {
-    view: { s: "offer", offer: { ...FILE_OFFER, name: "Backup.zip", size: 8000 * MB } },
+  receive("Receive", "Something large offered", {
+    view: { s: "offer", offer: { ...SENT_OFFER, size: 8000 * MB } },
     path: "direct",
   }),
   receive("Receive", "Receiving a file", {
@@ -380,10 +586,12 @@ export const STATES: readonly DevState[] = [
   receive("Receive", "File received", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
-    tie: "closed",
   }),
-  receive("Receive", "File declined", { view: { s: "declined", text: false }, tie: "closed" }),
-  receive("Receive", "Secret offered", { view: { s: "offer", offer: TEXT_OFFER }, path: "direct" }),
+  receive("Receive", "Save dialog didn't open, or was closed", {
+    view: { s: "save", offer: FILE_OFFER },
+    path: "direct",
+  }),
+  receive("Receive", "Something declined", { view: { s: "declined", bundle: true } }),
   receive("Receive", "Receiving a secret", {
     view: { s: "receiving", offer: TEXT_OFFER, bytes: 0 },
     path: "direct",
@@ -391,9 +599,172 @@ export const STATES: readonly DevState[] = [
   receive("Receive", "Secret shown", {
     view: { s: "done", offer: TEXT_OFFER, blob: new Blob([SECRET]), sha256: SHA256 },
     path: "direct",
-    tie: "closed",
   }),
-  receive("Receive", "Secret declined", { view: { s: "declined", text: true }, tie: "closed" }),
+  receive("Receive", "Long secret shown", {
+    view: {
+      s: "done",
+      offer: { ...TEXT_OFFER, size: LONG_SECRET.length },
+      blob: new Blob([LONG_SECRET]),
+      sha256: SHA256,
+    },
+    path: "direct",
+  }),
+
+  ask(1, "Empty form", { building: { fields: [] } }),
+  ask(1, "Form with fields", { building: { fields: SEVERAL } }),
+  ask(1, "Label missing", {
+    building: { fields: [{ kind: "file", label: "" }], touched: true },
+  }),
+  ask(1, "Label not allowed", {
+    building: { fields: [{ kind: "text", label: "API   key" }] },
+  }),
+  ask(1, "Form full", {
+    building: {
+      fields: Array.from({ length: MAX_FIELDS }, (_, i) => ({
+        kind: i % 2 ? "text" : "file",
+        label: `Field ${i + 1}`,
+      })),
+    },
+  }),
+  ask(2, "Create the links", { building: { fields: SEVERAL, continued: true } }),
+  ask(2, "Group with a file field", {
+    building: { fields: SEVERAL, continued: true, group: true },
+  }),
+  ask(3, "Waiting for a sender", { view: WAITING }),
+  ask(3, "Two links", { view: WAITING, links: 2 }),
+  ask(3, "Link cap reached", { view: WAITING, links: MAX_REQUEST_LINKS }),
+  ask(3, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
+  ask(3, "Fingerprint, part of it", {
+    view: WAITING,
+    typed: FINGERPRINT.slice(0, 9),
+    sender: FINGERPRINT,
+  }),
+  ask(4, "Fingerprint matches", {
+    view: { s: "offer", offer: SENT_OFFER },
+    path: "direct",
+    typed: FINGERPRINT,
+    sender: FINGERPRINT,
+  }),
+  ask(3, "Fingerprint doesn't match", {
+    view: { s: "offer", offer: SENT_OFFER },
+    path: "direct",
+    typed: `X${FINGERPRINT.slice(1)}`,
+    sender: FINGERPRINT,
+  }),
+  ask(4, "File offered", { view: { s: "offer", offer: SENT_OFFER }, path: "direct" }),
+  ask(4, "File received", {
+    view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
+    path: "direct",
+  }),
+  ask(3, "Several, waiting", { view: WAITING, fields: SEVERAL }),
+  ask(4, "Several, offered", {
+    view: { s: "offer", offer: BUNDLE_OFFER },
+    path: "direct",
+    fields: SEVERAL,
+  }),
+  ask(4, "Several, receiving", {
+    view: { s: "receiving", offer: BUNDLE_OFFER, bytes: BUNDLE_OFFER.size / 3, left: 12 },
+    path: "relay",
+    fields: SEVERAL,
+  }),
+  ask(4, "Several, received", {
+    view: {
+      s: "done",
+      offer: BUNDLE_OFFER,
+      blob: undefined,
+      sha256: SHA256,
+      items: [
+        {
+          label: "Signed contract",
+          kind: "file",
+          name: FILE.name,
+          type: FILE.type,
+          size: SIZE,
+          blob: new Blob([]),
+        },
+        {
+          label: "API key",
+          kind: "text",
+          name: "",
+          type: "",
+          size: SECRET.length,
+          blob: new Blob([SECRET]),
+        },
+        {
+          label: "Plan",
+          kind: "choice",
+          name: "",
+          type: "",
+          size: "Medium".length,
+          blob: new Blob(["Medium"]),
+        },
+      ],
+    },
+    path: "direct",
+    fields: SEVERAL,
+  }),
+  ask(3, "Another sender connected", problem("taken", false)),
+  ask(3, "Sender left mid-download", problem("senderLeft", false)),
+  ask(3, "Group, waiting", { view: WAITING, fields: LUNCH, group: true }),
+  ask(4, "Group, submissions", {
+    view: WAITING,
+    fields: LUNCH,
+    group: true,
+    submissions: SUBMISSIONS,
+  }),
+  ask(4, "Group, confirm stop", {
+    view: WAITING,
+    fields: LUNCH,
+    group: true,
+    submissions: SUBMISSIONS,
+    confirming: true,
+  }),
+  ask(4, "Group, full", {
+    fields: LUNCH,
+    group: true,
+    max: SUBMISSIONS.length,
+    submissions: SUBMISSIONS,
+  }),
+  ask(4, "Group, stopped", { fields: LUNCH, group: true, submissions: SUBMISSIONS, stopped: true }),
+
+  submit("Waiting for the requester's page", () => ({})),
+  submit("One file asked", () => ({ form: [{ kind: "file", label: "Signed contract" }] })),
+  submit("File chosen", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+  })),
+  submit("One text asked", () => ({ form: [{ kind: "text", label: "API key" }] })),
+  submit("Several fields", () => ({ form: SEVERAL })),
+  submit("Group request", () => ({ form: LUNCH, group: true })),
+  submit("Couldn't connect", () => ({
+    sender: submission([joined(), on("timeout")]),
+  })),
+  submit("Asks for our relay", () => ({
+    sender: submission([joined(false), turnUp, on("stalled")]),
+  })),
+  submit("Submitted, waiting", () => submittedFile([])),
+  submit("Submitted, asks for our relay", () =>
+    submittedFile([joined(false), turnUp, on("stalled")]),
+  ),
+  submit("Sending", () => submittedFile(SENDING)),
+  submit("Safety number", () => ({
+    ...submittedFile([joined(), on("channel-open"), path("direct")]),
+    number: "482 913",
+  })),
+  submit("Delivered", () => submittedFile(DELIVERED)),
+  submit("Declined", () => submittedFile([joined(), on("channel-open"), on("declined")])),
+  submit("Interrupted", () => submittedFile([...SENDING, on("dropped")])),
+  submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
+  submit("Server unreachable", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    lostServer: true,
+  })),
+  submit("Form changed", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    formChanged: true,
+  })),
+  submit("Broken link", () => ({ broken: true })),
 
   ...PROBLEMS.map((key) => receive("Receive problems", key, problem(key, false))),
   ...PROBLEMS.filter((key) => key in en.secret.problems).map((key) =>

@@ -1,923 +1,333 @@
-// Swedish text. Same keys as en.ts.
+// Swedish text of /how's technical detail, which only those pages load (cli-sv.ts, traces-sv.ts, glossary-sv.ts and protect-sv.ts hold the parts of /how/cli, /how/traces, /how/tech and /how/risks). The rest is in
+// site-sv.ts, site-transfer-sv.ts and site-info-sv.ts.
+// Same keys as en.ts.
 
-import type { LogFields } from "@fidant/protocol";
-import type { Kind, Tie } from "../lib/server-facts.ts";
-import type { Messages, Nouns, Section, Sections } from "./en.ts";
+import type { Technical } from "./en.ts";
+import type { Section } from "./site-en.ts";
 
-const items: Nouns = {
-  file: {
-    label: "Filinnehåll",
-    The: "Filen",
-    the: "filen",
-    it: "den",
-    encrypted: "krypterad",
-    data: "filinnehåll",
-    key: "den del av länken som låser upp filen",
-    unlocks: "den del som låser upp filen",
-    seen: "den krypterade filen som passerar, med storleken avrundad uppåt så att den exakta storleken inte syns",
-  },
-  secret: {
-    label: "Hemlighet",
-    The: "Hemligheten",
-    the: "hemligheten",
-    it: "den",
-    encrypted: "krypterad",
-    data: "hemligheter",
-    key: "den del av länken som låser upp hemligheten",
-    unlocks: "den del som låser upp hemligheten",
-    seen: "den krypterade hemligheten som passerar, vilket inte visar något om dess längd",
-  },
-  unknown: {
-    label: "Innehåll",
-    The: "Det som delas",
-    the: "det som delas",
-    it: "det",
-    encrypted: "krypterat",
-    data: "det som delas",
-    key: "den del av länken som låser upp det som delas",
-    unlocks: "den del som låser upp det som delas",
-    seen: "de krypterade uppgifterna som passerar, med storleken avrundad uppåt så att den exakta storleken inte syns",
-  },
-};
-
-// Samma fält som logFields i en.ts, inklusive `event`.
-const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = {
-  event: [
-    "vad som hände, till exempel att en länk öppnades eller en anslutning nekades",
-    "För att se hur tjänsten beter sig och hitta vad som gick fel.",
-  ],
-  link: [
-    "de 6 första tecknen i ett länk-ID",
-    "Så att vi kan följa en länk genom loggen när något går fel, utan att kunna hitta själva länken.",
-  ],
-  links: [
-    "hur många länkar en avsändare har",
-    "För att se hur tjänsten används och upptäcka en avsändare med ovanligt många länkar.",
-  ],
-  bytes: [
-    "meddelandens storlek",
-    "För att upptäcka för stora eller trasiga meddelanden och dimensionera servern.",
-  ],
-  reason: [
-    "varför en länk eller en anslutning nekades",
-    "För att se varför anslutningar misslyckas, så att vi kan åtgärda orsaken.",
-  ],
-  code: [
-    "vad som var fel med ett meddelande som servern avvisade",
-    "För att hitta fel i webbappen eller servern.",
-  ],
-  path: [
-    "om varje anslutning gick direkt, via vårt relä eller misslyckades",
-    "För att veta hur ofta anslutningar behöver vårt relä, vilket visar hur stort det måste vara.",
-  ],
-  port: [
-    "platsen på datorn där servern kan nås (dess portnummer)",
-    "För att bekräfta att servern startade där den ska.",
-  ],
-};
-
-export const sv: Messages = {
-  product: "Fidant",
-  tabTitles: {
-    landing: "Fidant: privat filöverföring",
-    send: "Skicka en fil – Fidant",
-    secret: "Dela en hemlighet – Fidant",
-    receive: "Ta emot – Fidant",
-    privacy: "Integritet – Fidant",
-    how: "Så fungerar det – Fidant",
-    about: "Om Fidant – Fidant",
-    terms: "Användarvillkor – Fidant",
-    security: "Säkerhet – Fidant",
-    notFound: "Sidan finns inte – Fidant",
-  },
-  notFound: {
-    title: "Sidan finns inte",
-    body: "Det finns ingen sida på den här adressen. Den kan ha flyttats, eller så är länken felskriven.",
-    home: "Till startsidan",
-  },
-  noscript:
-    "Krypteringen sker i din webbläsare, så Fidant behöver JavaScript. Slå på det för att skicka eller ta emot en fil.",
-  openTransfer: {
-    send: "En filöverföring är fortfarande öppen i den här fliken.",
-    secret: "En hemlighet delas fortfarande från den här fliken.",
-    receive: "En överföring till dig är fortfarande öppen i den här fliken.",
-    back: "Gå tillbaka",
-  },
-  menu: {
-    language: "Språk",
-    theme: "Tema",
-    themes: { system: "System", light: "Ljust", dark: "Mörkt" },
-    label: "Huvudmeny",
-    send: "Skicka",
-    secret: "Dela en hemlighet",
-    how: "Så fungerar det",
-    privacy: "Integritet",
-  },
-  landing: {
-    title: "Skicka en fil som bara mottagaren kan öppna.",
-    lede: "Fidant krypterar filen i din webbläsare innan den går till personen du väljer. Filen sparas aldrig, och bara den som har länken kan öppna den.",
-    cta: "Skicka en fil",
-    how: "Läs hur det fungerar",
-    noAccount: "Inget konto. Inget sparas.",
-    linkHeading: "Hela knepet sitter i länken",
-    linkId: "Länk-ID. Vår server ser det och använder det för att koppla ihop de två webbläsarna.",
-    linkKey: "Nyckel. Webbläsare skickar aldrig det som står efter # till någon server.",
-    postHeading: "Som att skicka ett paket, fast utan postkontor",
-    post: [
-      "När du skickar ett paket väntar det på postkontoret tills det hämtas, och du litar på att posten tar hand om det på vägen. De flesta filtjänster fungerar så: din fil väntar på deras servrar.",
-      "Fidant hoppar över postkontoret. Din webbläsare packar filen i en låst låda, och nyckeln ligger i länken. Du ger länken till mottagaren själv, och lådan går direkt från din dator till deras.",
-      "Vår server läser adressen på lådan, så att de två datorerna kan hitta varandra. Den får varken lådan eller nyckeln.",
-    ],
-    stepsHeading: "Så går det till",
-    steps: [
-      [
-        "Välj en fil",
-        "Den stannar på din dator, och webbläsaren låser den innan den lämnar datorn. Inget laddas upp.",
-      ],
-      [
-        "Lägg till vem den är till",
-        "Varje person får en egen länk med en egen nyckel. Den fungerar en gång.",
-      ],
-      [
-        "Dela länken",
-        "När de öppnar den går den låsta lådan från din webbläsare till deras, utan något postkontor som håller den på vägen.",
-      ],
-    ] as ReadonlyArray<readonly [string, string]>,
-    serverHeading: "Vad vår server vet",
-    neverHeading: "Vår server får aldrig",
-    seesHeading: "Vår server ser",
-    relayNote:
-      "Om de två webbläsarna inte kan ansluta direkt och vårt relä är tillgängligt bär reläet filen i stället, som ett bud utan nyckel. Filen är fortfarande krypterad, och reläet ser ungefär hur stor den är men kan inte låsa upp den. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
-    caveat:
-      "Haken: det finns inget postkontor som håller filen, så fliken måste vara öppen tills den har kommit fram.",
-    tryHeading: "Prova på dig själv",
-    tryBody:
-      "Skicka en fil till dig själv, öppna länken på mobilen och se den komma fram. Det tar ungefär en minut.",
-    tryCta: "Skicka en fil till dig själv",
-    trySecret: "Eller dela en hemlighet",
-  },
-  how: {
-    title: "Så fungerar det",
-    lede: "Vad som händer med din fil, steg för steg. Kort sagt: det är som att skicka ett paket utan postkontor. Filen låses in i en låda på din dator, nyckeln ligger i länken, och bara den som har länken kan låsa upp den.",
-    sections: {
-      stays: {
-        heading: "Din fil stannar på din dator",
-        body: [
-          "Tänk på filen som ett paket du packar hemma. Det går inte till något postkontor för att vänta på en hylla.",
-          "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
-          "Webbläsaren låser filen innan den lämnar din dator.",
-        ],
-      },
-      link: {
-        heading: "Du får en länk med nyckeln i",
-        body: [
-          "Länken är som en adresslapp och en nyckel i ett. Första delen säger var lådan ska hämtas. Delen efter tecknet # är nyckeln.",
-          "Du får en länk per person. Varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
-          "Webbläsare skickar aldrig delen efter tecknet # till oss. Därför ser vi aldrig nyckeln.",
-          "Alla som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
-        ],
-      },
-      open: {
-        heading: "De öppnar länken medan din sida är öppen",
-        body: [
-          "Det finns inget postkontor som håller paketet, så du lämnar över det personligen: din sida måste vara öppen tills de har fått filen.",
-          "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en sorteringscentral som läser adressen men varken får lådan eller nyckeln. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
-          "De ser filens namn och storlek och väljer om de vill ladda ner den.",
-        ],
-      },
-      direct: {
-        heading: "Filen går direkt till dem, låst",
-        body: [
-          "När nätverken tillåter det går filen direkt från din dator till deras, som en låda som lämnas vid deras dörr. Den är låst hela vägen.",
-          "Deras webbläsare låser upp den och kontrollerar att det är exakt den fil du skickade.",
-          "Som med ett paket känner båda sidor till den andras adress: varje enhet kan se den andras internetadress.",
-        ],
-      },
-      relay: {
-        heading: "Ibland går den via vårt relä",
-        body: [
-          "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och på kontorsnätverk.",
-          "Om reläet är tillgängligt bär vårt relä i Stockholm då filen i stället, som ett bud utan nyckel. Filen är fortfarande låst.",
-          "Reläet kan inte öppna filen och sparar den inte.",
-          "Som ett bud ser det adressen i båda ändar, här varje enhets internetadress, och ungefär hur stor lådan är.",
-        ],
-      },
-      never: {
-        heading: "Det här lämnas kvar",
-        body: [
-          "Inget paket väntar på en hylla, men en leverans lämnar ändå några anteckningar efter sig, som ett buds körjournal.",
-          "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den. Vårt relä ser aldrig nyckeln alls.",
-          "Vår server och vårt relä har det de ser i minnet eller i korta loggar. Några spår finns också kvar i de två webbläsarna, och mottagaren har filen.",
-        ],
-      },
-      encryption: {
-        heading: "Den låses två gånger",
-        body: [
-          "Din webbläsare lägger filen i en låst låda, med en nyckel som kommer från länken. Utan länken kan ingen låsa upp den.",
-          "Anslutningen mellan de två webbläsarna är också låst, som en låst bil som kör den låsta lådan. Filen är alltså låst två gånger på vägen.",
-        ],
-      },
-      transfer: {
-        heading: "Den skickas i små numrerade delar",
-        body: [
-          "Som en stor beställning som skickas i numrerade paket skickar din webbläsare filen i lika stora delar, var och en låst och numrerad.",
-          "Ingen del skickas förrän mottagaren har tackat ja till filen.",
-        ],
-      },
-      verification: {
-        heading: "Mottagarens webbläsare kontrollerar den",
-        body: [
-          "Som att kontrollera att varje paket har kommit fram med förseglingen obruten: när sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
-          "Saknas eller ändras något kastas filen. Du ser att den kommit fram först när kontrollen har gått igenom.",
-        ],
-      },
-      masking: {
-        heading: "Storleken suddas ut",
-        body: [
-          "Som ett vadderat kuvert som döljer formen på det som ligger i: den som ser trafiken ser ungefär hur mycket som skickas, men inte filens exakta storlek.",
-          "En delad hemlighet ser alltid lika stor ut, hur lång den än är.",
-        ],
-      },
-      protection: {
-        heading: "Det som skyddar dig, och det som inte gör det",
-        body: [
-          "En låst låda är bara så säker som sin nyckel. Varje risk, och vad i Fidant som står emot den.",
-          "Och riskerna Fidant inte kan skydda dig mot, till exempel att någon annan får tag på länken.",
-        ],
-      },
-      tech: {
-        heading: "Orden förklarade",
-        body: [
-          "Fidant bygger på WebRTC, tekniken webbläsare använder för videosamtal. Den här sidan förklarar den och de andra tekniska orden på de här sidorna, till exempel STUN och TURN.",
-        ],
-      },
-    },
-    more: "Vill du veta mer? På integritetssidan står exakt vad vår server ser och vad den loggar.",
-    moreLink: "Läs integritetssidan",
-    readMore: "Läs mer",
-    steps: "Steg",
-    overview: "Översikt",
-    next: "Nästa",
-    copyLink: "Kopiera länk till den här delen",
-    copied: "Länken kopierad",
-    copyFailed: "Det gick inte att kopiera länken. Kopiera den från adressfältet i stället.",
-    nav: {
-      stays: "Filen",
-      encryption: "Kryptering",
-      link: "Länken",
-      open: "Uppkoppling",
-      direct: "Direkt",
-      relay: "Relä",
-      transfer: "Överföring",
-      verification: "Kontroll",
-      masking: "Maskering",
-      never: "Spår",
-      protection: "Skydd",
-      tech: "Ordlista",
-    },
-  },
-  insecure: {
-    title: "Sidan behöver en säker anslutning",
-    body: "Filer krypteras i din webbläsare, och det fungerar bara över en säker anslutning. Öppna sidan med en adress som börjar med https://.",
-  },
-  common: {
-    techDetails: "Tekniska detaljer",
-    close: "Stäng",
-    size: "Storlek",
-    type: "Typ",
-    typeMissing: "Inte angiven",
-    you: "Du",
-    sender: "Avsändare",
-  },
-  connection: {
-    why: "Varför?",
-    more: "Mer om hur det fungerar",
-    direct: {
-      label: "Direkt anslutning",
-      explain:
-        "Filen går direkt mellan de två enheterna. Varje sida kan se den andras internetadress, precis som i ett videosamtal.",
-    },
-    relay: {
-      label: "Via vårt relä",
-      explain:
-        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går filen via vårt relä i Stockholm. Den är låst hela vägen: reläet kan inte öppna den och sparar den inte. Reläet ser båda enheternas internetadresser och ungefär hur stor filen är.",
-    },
-  },
-  format: {
-    bytes: (n: number) => `${n.toLocaleString("sv")} byte`,
-    progress: (percent: string, done: string, total: string) => `${percent} · ${done} av ${total}`,
-    timeLeft: (duration: string) => `Ungefär ${duration} kvar`,
-  },
-  send: {
-    mode: {
-      label: "Vad du vill skicka",
-      file: "Fil",
-      secret: "Hemlighet",
-      locked:
-        "En sändning i taget. Du kan byta när alla länkar här har levererat, eller när du tar bort dem.",
-    },
-    continue: "Fortsätt",
-    title: "Skicka en fil",
-    lede: "Välj en fil och skapa sedan en länk till varje person. Din fil skickas från den här webbläsaren till dem. Den är krypterad hela vägen och laddas aldrig upp eller sparas.",
-    step: (n: number) => `Steg ${n} av 3`,
-    peopleHeading: "Skapa en länk till varje person",
-    linksHeading: "Dela länkarna",
-    change: "Byt",
-    connectionOptions: "Anslutningsalternativ",
-    addEmail: "Skapa och mejla länk",
-    addEmailCheck: "Skapa och mejla länk med kontrollnummer",
-    share: "Dela",
-    shareFor: (name: string) => `Dela länken till ${name}`,
-    // No-break spaces keep the count on one line.
-    sendingBar: (delivered: number, total: number) =>
-      `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
-    keepOpen: "Håll fliken öppen",
-    // The bar shows these as two lines without full stops; a sentence built from them adds its own.
-    allDone: "Alla länkar har levererat filen",
-    closeTab: "Du kan stänga fliken",
-    summary: (done: number, total: number) => `${done} av ${total} länkar har levererat filen`,
-    delivered: "Levererad",
-    doneTitle: "Allt levererat",
-    notifyMe: "Meddela mig",
-    notifyOn: "Notiser på",
-    notifyBlocked: "Notiser blockerade",
-    localhost:
-      "Sidan är öppnad på localhost, så länkarna fungerar inte på andra datorer. Öppna i stället nätverksadressen som servern skrev ut.",
-    lostServer:
-      "Anslutningen till servern bröts. Försöker ansluta igen… Filer som redan är på väg kan komma fram. Ingen ny kan ansluta förrän den är tillbaka, så håll sidan öppen.",
-    fromLabel: "Ditt namn",
-    optional: "(valfritt)",
-    fromHint: "Visas för dem du skickar till.",
-    fromHintEmail:
-      "Om vi mejlar en länk står ditt namn också i mejlet, markerat som inte verifierat. Vår server lägger in det där och sparar det inte.",
-    allowRelay: "Använd vårt relä vid behov",
-    allowRelayHint: (kind: Kind) =>
-      `Vissa nätverk stoppar direkta anslutningar. Då går ${items[kind].the} via vårt relä i Stockholm, fortfarande ${items[kind].encrypted}. Reläet ser båda IP-adresserna${kind === "file" ? " och ungefär storleken" : ""}, men kan inte öppna ${items[kind].it}. Om du bockar ur det här slutar vår server dela ut inloggningsuppgifter till reläet för den här sändningen. Reläet ser ändå varje IP-adress, eftersom varje webbläsare får veta sin offentliga adress från reläet.`,
-    fromError: {
-      unsafe:
-        "Ditt namn innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem och försök igen.",
-      tooLong:
-        "Ditt namn och filnamnet är för långa tillsammans. Korta ditt namn eller byt namn på filen.",
-    },
-    chooseFile: "Välj en fil",
-    orDrop: "eller släpp den här",
-    fileError: {
-      unsafe:
-        "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
-      tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
-    },
-    preparing: "Gör i ordning filen…",
-    readFailed: "Det gick inte att läsa filen. Välj den igen.",
-    hashPending: "Inte klar än",
-    locked: "Ta bort alla mottagare för att ändra ditt namn eller din fil.",
-    lockedDelivered: "Ladda om sidan för att ändra ditt namn eller din fil.",
-    recipientLabel: "Vem ska få den?",
-    recipientPlaceholder: "Mottagarens namn",
-    add: "Skapa länk",
-    addCheck: "Skapa länk med kontrollnummer",
-    nameError: {
-      missing: "Skriv ett namn.",
-      taken: "Det namnet finns redan på listan.",
-    },
-    emailChoice: "Mejla länken åt mig (mindre privat)",
-    emailMore: "Vad det innebär att mejla en länk",
-    emailLabel: "Mottagarens mejladress",
-    emailError: "Skriv en giltig mejladress, till exempel namn@example.se.",
-    emailNotice:
-      "Vår server ser den här länkens nyckel en gång, för att skriva mejlet. Den sparar eller loggar inte nyckeln, men vår mejltjänst och den som läser mejlet på vägen kan också se nyckeln. Länken, med nyckeln, ligger kvar i mottagarens inkorg: den som kan läsa den inkorgen kan ta emot filen. Vår server skulle också kunna ställa sig mellan er för den här länken. Skapa länken med kontrollnummer och jämför det med mottagaren, så ser du om servern gör det. Om du skickar länken själv slipper du allt detta.",
-    check: {
-      hint: (kind: Kind) =>
-        `Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan ${items[kind].the} skickas, så att du vet att ingen är emellan.`,
-      ask: (name: string) => `Be ${name} läsa upp numret på sin skärm. Stämmer det?`,
-      matches: "Det stämmer",
-      differs: "Det skiljer sig",
-      matchesFor: (name: string) => `Det stämmer för ${name}`,
-      differsFor: (name: string) => `Det skiljer sig för ${name}`,
-      titleFor: (name: string) => `Kontrollnummer för ${name}`,
-      later: "Inte nu",
-      compare: "Jämför nummer",
-      compareFor: (name: string) => `Jämför nummer för ${name}`,
-      waiting: "Du sa att det stämmer. Det skickas när mottagaren också har bekräftat.",
-      differed:
-        "Numren stämde inte, så inget skickades. Någon kan ha varit emellan. Länken fungerar fortfarande om du vill försöka igen.",
-      expired:
-        "Kontrollnumret bekräftades inte inom 5 minuter, så inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
-      limit: (times: number) =>
-        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. Någon kan försöka ta sig in mellan er. Lägg till mottagaren igen för en ny länk.`,
-    },
-    fileFirst: "Välj en fil först.",
-    full: (max: number) => `Du kan skicka till högst ${max} personer åt gången.`,
-    oneLinkEach: "Varje person får en egen länk, som fungerar en gång.",
-    recipients: "Mottagare",
-    steps: {
-      waiting: "Väntar",
-      checking: "Kontrollerar",
-      opened: "Öppnad",
-      receiving: "Tar emot",
-      delivered: "Klar",
-    },
-    status: {
-      waiting: (name: string) => `Väntar på att länken till ${name} ska öppnas`,
-      connecting: (name: string) => `Ansluter via länken till ${name}…`,
-      checking: (name: string) => `Länken till ${name} har öppnats. Jämför kontrollnumret.`,
-      offered: (name: string) => `Länken till ${name} har öppnats`,
-      declined: (name: string) =>
-        `Länken till ${name} öppnades och filen avböjdes. Länken fungerar fortfarande.`,
-      receiving: (name: string) => `Skickar via länken till ${name}`,
-      delivered: (name: string) => `Levererad via länken till ${name}`,
-      interrupted: (name: string) =>
-        `Överföringen via länken till ${name} avbröts. Länken kan öppnas igen för att försöka på nytt.`,
-      failed: (name: string) =>
-        `Filen kom inte fram oskadd via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
-      senderOutdated: (name: string) =>
-        `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och lägg till ${name} igen för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
-      recipientOutdated: (name: string) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på filen. Be mottagaren att ladda om den sidan.`,
-    },
-    noConnect: (name: string) =>
-      `Länken till ${name} öppnades men kunde inte ansluta till din dator. Länken fungerar fortfarande om de försöker igen.`,
-    noRelay: (name: string) =>
-      `Länken till ${name} öppnades men kunde inte ansluta direkt. Om du tillåter vårt relä kan den kanske ansluta när de försöker igen.`,
-    mail: {
-      sending: (to: string) => `Skickar mejl till ${to}…`,
-      sent: (to: string) => `Mejl skickat till ${to}`,
-      failed: (to: string) =>
-        `Mejlet till ${to} skickades inte. Ta bort mottagaren och lägg till den igen för att försöka på nytt, eller lägg till den utan mejladress och dela länken själv.`,
-      limit: (to: string) =>
-        `Mejlet till ${to} skickades inte: för många mejl just nu. Kopiera länken nedan och dela den själv. Det är en ny länk, eftersom vår server hade sett den första länkens hemlighet.`,
-      verifying: (to: string) => `Kod skickad till ${to}`,
-      verified: (to: string) => `Verifierad med koden som skickades till ${to}`,
-      lost: (to: string) =>
-        `Länken som mejlades till ${to} slutade fungera när anslutningen till vår server bröts. Ta bort mottagaren och lägg till den igen för att skicka den på nytt.`,
-    },
-    progressFor: (name: string) => `Förlopp för ${name}`,
-    copy: "Kopiera länk",
-    copyFor: (name: string) => `Kopiera länken till ${name}`,
-    copyNote: {
-      copied: "Kopierad",
-      failed: "Det gick inte att kopiera. Markera länken nedan och kopiera den själv.",
-    },
-    remove: "Ta bort",
-    removeFor: (name: string) => `Ta bort ${name}`,
-    linkFor: (name: string) => `Länk till ${name}`,
-  },
-  receive: {
-    connecting: "Ansluter till avsändaren…",
-    verify: {
-      title: "Bekräfta din mejladress för att öppna länken",
-      body: (to: string) => `Vi mejlar en kod till ${to}.`,
-      send: "Skicka en kod till mig",
-      sending: "Skickar en kod…",
-      codeLabel: "Koden från mejlet",
-      submit: "Fortsätt",
-      results: {
-        sent: "Koden har skickats. Titta i din e-post.",
-        wait: "Ingen ny kod än. Försök igen om en minut, eller efter en timme om det fortsätter.",
-        limit: "För många koder för den här länken. Be avsändaren att skicka länken till dig igen.",
-        failed: "Vi kunde inte skicka koden. Försök igen om en stund.",
-        wrong: "Koden stämmer inte. Försök igen.",
-        expired: "Koden har gått ut. Be om en ny.",
-        tries: "För många felaktiga försök. Be om en ny kod.",
-      },
-    },
-    offerTitle: (from: string) =>
-      from ? `${from} vill skicka en fil till dig` : "Du har fått en fil",
-    unverified: "Namnet är skrivet av avsändaren och inte verifierat.",
-    memoryWarning:
-      "Den här webbläsaren håller hela filen i minnet tills du sparar den, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
-    download: "Ladda ner",
-    decline: "Tacka nej",
-    offerCaption: (from: string) =>
-      `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterad, sparas aldrig på någon server.`,
-    receivingTitle: "Laddar ner…",
-    progressLabel: "Förlopp för nedladdningen",
-    receivingCaption: "Tar emot från avsändaren. Ha fliken öppen tills det är klart.",
-    doneTitle: "Nedladdningen är klar",
-    verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
-    autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
-    onceNotice: "Länken fungerar en gång, och bara medan avsändarens sida är öppen.",
-    savedWhereChosen: "Den är sparad där du valde.",
-    saveFile: "Spara filen",
-    doneCaption: "Skickad från avsändarens dator till din. Krypterad hela vägen.",
-    declinedTitle: "Du tackade nej till filen",
-    declinedBody:
-      "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändarens sida är öppen.",
-    showAgain: "Visa filen igen",
-    tryAgain: "Försök igen",
-    check: {
-      heading: "Kontrollnummer",
-      read: "Läs upp numret för avsändaren.",
-      matches: "Avsändaren sa att det stämmer",
-      differs: "Avsändaren sa att det skiljer sig",
-      waiting: "Väntar på att avsändaren också säger att det stämmer.",
-      why: "Numret kommer från den här anslutningen. Om någon satt mellan dig och avsändaren skulle era skärmar visa olika nummer.",
-      expires: "Kontrollnumret går ut efter 5 minuter.",
-    },
-    whatHappened: "Vad som hände",
-    encryptionLabel: "Kryptering",
-    encryption:
-      "AES-256-GCM, hela vägen från avsändaren till dig. Nyckeln finns i din länk och lämnar aldrig den här webbläsaren.",
-    encryptionEmailed:
-      "AES-256-GCM. Fidant mejlade den här länken, så vår server hade nyckeln en gång.",
-    sha256Checked: "SHA-256, kontrollerad",
-    problems: {
-      badLink: {
-        title: "Länken fungerar inte",
-        body: "En del av den kanske saknas. Kontrollera att du har kopierat hela länken, eller be avsändaren att skicka den igen.",
-      },
-      unknown: {
-        title: "Länken är inte aktiv",
-        body: "Filen kommer direkt från avsändarens webbläsare, så länken fungerar bara medan avsändaren har sidan öppen. Be om en ny länk.",
-      },
-      unbound: {
-        title: "Länken fungerar inte längre",
-        body: "Be avsändaren att skicka den igen.",
-      },
-      used: {
-        title: "Länken har redan använts",
-        body: "Varje länk fungerar en gång. Om du fortfarande behöver filen kan du be avsändaren om en ny länk.",
-      },
-      busy: {
-        title: "Länken är upptagen",
-        body: "Varje länk kan bara vara öppen på ett ställe i taget och tillåter bara några få anslutningsförsök på kort tid. Stäng andra flikar med länken, vänta en halv minut och ladda om den här sidan.",
-      },
-      offline: {
-        title: "Avsändarens sida är stängd",
-        body: "Filen kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Be om en ny länk.",
-      },
-      offlineReceiving: {
-        title: "Avsändarens sida är stängd",
-        body: "Filen kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Filen kanske inte sparades. Be om en ny länk.",
-      },
-      lost: {
-        title: "Anslutningen till avsändaren bröts",
-        body: "Ingenting sparades.",
-      },
-      differed: {
-        title: "Numren stämde inte",
-        body: "Så ingenting togs emot. Någon kan ha varit emellan. Försök igen för att få ett nytt nummer.",
-      },
-      lostReceiving: {
-        title: "Anslutningen till avsändaren bröts",
-        body: "Försök igen. Nedladdningen fortsätter där den avbröts om det går.",
-      },
-      senderBusy: {
-        title: "Länken är upptagen",
-        body: "Avsändarens sida har kanske inte märkt att anslutningen bröts, eller så är länken öppen i en annan flik. Stäng andra flikar med länken, vänta en stund och försök igen. Nedladdningen fortsätter där den avbröts om det går.",
-      },
-      checksum: {
-        title: "Filen kom inte fram oskadd",
-        body: "Den ändrades eller skadades på vägen, så den sparades inte. Försök igen, och säg till avsändaren om det fortsätter att hända.",
-        detail: "SHA-256-kontrollsumman för den mottagna filen stämde inte med avsändarens.",
-      },
-      invalid: {
-        title: "Något gick fel med överföringen",
-        body: "Avsändarens webbläsare skickade data som vi inte kunde läsa, så ingenting sparades.",
-        detail:
-          "En del av överföringen från avsändaren gick inte att dekryptera eller följde inte överföringsformatet.",
-      },
-      save: {
-        title: "Filen kunde inte sparas",
-        body: "Kontrollera att det finns tillräckligt med utrymme på disken.",
-      },
-      create: {
-        title: "Filen kunde inte skapas",
-        body: "Försök igen, eller välj ett annat ställe att spara den på.",
-      },
-      connect: {
-        title: "Det gick inte att ansluta till avsändarens dator",
-        body: "Era två datorer kunde inte nå varandra.",
-      },
-      browser: {
-        title: "Den här webbläsaren kan inte ansluta till avsändaren",
-        body: "WebRTC kan vara avstängt, eller så är webbläsaren för gammal. Prova en annan webbläsare.",
-      },
-      noRelay: {
-        title: "Det gick inte att ansluta direkt till avsändaren",
-        body: "Avsändaren tillåter inte vårt relä, och era nätverk kunde troligen inte ansluta direkt till varandra. Be avsändaren att tillåta reläet, eller prova ett annat nätverk, till exempel mobildata i din telefon.",
-      },
-      server: {
-        title: "Det gick inte att nå servern",
-        body: "Servern kopplar ihop dig med avsändaren. Kontrollera din internetanslutning.",
-      },
-      outdated: {
-        title: "Den här sidan är inaktuell",
-        body: "Ladda om sidan för att ta emot filen.",
-      },
-      senderOutdated: {
-        title: "Avsändarens sida är inaktuell",
-        body: "Det är inget fel på filen. Be avsändaren att ladda om sin sida och skicka en ny länk till dig.",
-      },
-    },
-  },
-  secret: {
-    lede: "Klistra in ett lösenord, en API-nyckel eller en annan kort hemlighet. Den går från den här webbläsaren till dem du väljer, krypterad hela vägen, och laddas aldrig upp eller sparas.",
-    label: "Din hemlighet",
-    hint: (max: number) => `Högst ${max.toLocaleString("sv")} tecken.`,
-    count: (length: number, max: number) =>
-      `${length.toLocaleString("sv")} av ${max.toLocaleString("sv")} tecken.`,
-    tooLong: "Korta hemligheten för att kunna dela den.",
-    lostServer:
-      "Anslutningen till servern bröts. Försöker ansluta igen… Hemligheter som redan är på väg kan komma fram. Ingen ny kan ansluta förrän den är tillbaka, så håll sidan öppen.",
-    problems: {
-      offline: {
-        title: "Avsändarens sida är stängd",
-        body: "Hemligheten kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Be om en ny länk.",
-      },
-      offlineReceiving: {
-        title: "Avsändarens sida är stängd",
-        body: "Hemligheten kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Hemligheten visades inte. Be om en ny länk.",
-      },
-      lost: {
-        title: "Anslutningen till avsändaren bröts",
-        body: "Hemligheten visades inte.",
-      },
-      lostReceiving: {
-        title: "Anslutningen till avsändaren bröts",
-        body: "Hemligheten visades inte. Försök igen för att vara säker på att du får den.",
-      },
-      checksum: {
-        title: "Hemligheten kom inte fram oskadd",
-        body: "Den ändrades eller skadades på vägen, så den visades inte. Försök igen, och säg till avsändaren om det fortsätter att hända.",
-        detail: "SHA-256-kontrollsumman för den mottagna hemligheten stämde inte med avsändarens.",
-      },
-      invalid: {
-        title: "Något gick fel med överföringen",
-        body: "Avsändarens webbläsare skickade data som vi inte kunde läsa, så ingenting visades.",
-        detail:
-          "En del av överföringen från avsändaren gick inte att dekryptera eller följde inte överföringsformatet.",
-      },
-      save: {
-        title: "Hemligheten kunde inte visas",
-        body: "Webbläsaren kunde inte läsa hemligheten den tog emot. Be avsändaren att skicka den igen.",
-      },
-    },
-    first: "Skriv eller klistra in hemligheten först.",
-    locked: "Ta bort alla mottagare för att ändra ditt namn eller din hemlighet.",
-    lockedDelivered: "Ladda om sidan för att ändra ditt namn eller din hemlighet.",
-    allDone: "Alla länkar har levererat hemligheten",
-    summary: (done: number, total: number) =>
-      `${done} av ${total} länkar har levererat hemligheten`,
-    emailNotice:
-      "Vår server ser den här länkens nyckel en gång, för att skriva mejlet. Den sparar eller loggar inte nyckeln, men vår mejltjänst och den som läser mejlet på vägen kan också se nyckeln. Länken, med nyckeln, ligger kvar i mottagarens inkorg: den som kan läsa den inkorgen kan ta emot hemligheten. Vår server skulle också kunna ställa sig mellan er för den här länken. Skapa länken med kontrollnummer och jämför det med mottagaren, så ser du om servern gör det. Om du skickar länken själv slipper du allt detta.",
-    status: {
-      declined: (name: string) =>
-        `Länken till ${name} öppnades och hemligheten avböjdes. Länken fungerar fortfarande.`,
-      failed: (name: string) =>
-        `Hemligheten kom inte fram oskadd via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
-      recipientOutdated: (name: string) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på hemligheten. Be mottagaren att ladda om den sidan.`,
-    },
-    unsendable: (name: string) =>
-      `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
-    offerTitle: (from: string) =>
-      from ? `${from} har skickat en hemlighet till dig` : "Du har fått en hemlighet",
-    show: "Visa",
-    receivingTitle: "Öppnar hemligheten…",
-    doneTitle: "Här är hemligheten",
-    textLabel: "Hemligheten",
-    notSaved: "Den sparas inte någonstans. Kopiera den innan du stänger fliken.",
-    copy: "Kopiera hemligheten",
-    copyNote: {
-      copied: "Kopierad",
-      failed:
-        "Det gick inte att kopiera. Markera hemligheten i rutan ovanför och kopiera den själv.",
-    },
-    declinedTitle: "Du tackade nej till hemligheten",
-    showAgain: "Visa hemligheten igen",
-  },
-  server: {
-    heading: "Vad vår server har just nu",
-    seesLabel: "Ser",
-    holdsLabel: "Har",
-    passedOnLabel: "Har skickat vidare",
-    fileDataLabel: (kind: Kind) => items[kind].label,
-    logsLabel: "Loggar",
-    afterwardsLabel: "Efteråt",
-    seesSender:
-      "Din IP-adress och de vanliga uppgifterna om webbläsaren som alla webbplatser får, och samma sak för varje mottagare när de öppnar sin länk.",
-    seesRecipient:
-      "Din IP-adress och de vanliga uppgifterna om webbläsaren som alla webbplatser får.",
-    senderHolds: ({ online, links, connected, relay, emailed, sending, mailed, kind }) => {
-      if (!online) {
-        return mailed
-          ? "Bara antalet mejl den skickade åt dig, i förvrängd form, i upp till en timme, när den har märkt att anslutningen har stängts. Det tar upp till en minut om nätverket bröts."
-          : "Ingenting, när den har märkt att anslutningen har stängts. Det tar upp till en minut om nätverket bröts.";
-      }
-      const choice = relay
-        ? "Ditt val att tillåta vårt relä."
-        : "Ditt val att inte tillåta vårt relä.";
-      const counts = mailed
-        ? " Antalet mejl den skickade åt dig, i förvrängd form, i upp till en timme."
-        : "";
-      if (links === 0) {
-        return `Inga länkar ännu. ${choice}${counts}`;
-      }
-      const ids = links === 1 ? "ID:t för din länk" : `ID:na för dina ${links} länkar`;
-      const email =
-        emailed === 0
-          ? ""
-          : emailed === 1
-            ? " För länken den mejlar: mottagarens e-postadress och koderna som skickas dit."
-            : ` För de ${emailed} länkar den mejlar: mottagarnas e-postadresser och koderna som skickas dit.`;
-      const key =
-        sending === 0
-          ? `${ids}, aldrig ${items[kind].unlocks}.${email}`
-          : `${ids}.${email} Medan den skickar ett mejl också ${items[kind].key}, och ditt namn.`;
-      const held = `${key} ${choice}${counts}`;
-      if (connected === 0) {
-        return held;
-      }
-      const who =
-        connected === 1 ? "1 mottagare är ansluten" : `${connected} mottagare är anslutna`;
-      return `${held} ${who} just nu.`;
-    },
-    recipientHolds: (tie: Tie, emailed: boolean, kind: Kind) =>
-      (emailed
-        ? {
-            paired: `ID:t för din länk, din e-postadress, att den här fliken har angett rätt kod och att den här sidan är ansluten till avsändaren. Servern hade ${items[kind].unlocks} bara medan den mejlade länken till dig.`,
-            unpaired:
-              "Din e-postadress, som avsändaren angav för den här länken, den senaste koden den mejlade dig och om den här fliken har angett den. Bara avsändarens sida kan hålla kvar dem där.",
-            closed:
-              "Ingenting om den här sidan, när servern har märkt att anslutningen har stängts, utom om den här fliken har angett rätt kod. Det tar upp till en minut om nätverket bröts. Bara avsändarens sida kan hålla kvar det, din länks ID och din e-postadress där.",
-          }
-        : {
-            paired: `ID:t för din länk, aldrig ${items[kind].unlocks}, och att den här sidan är ansluten till avsändaren.`,
-            unpaired:
-              "Ingenting som knyter den här sidan till din länk. Bara avsändarens sida kan hålla kvar din länks ID där.",
-            closed:
-              "Ingenting om den här sidan, när servern har märkt att anslutningen har stängts. Det tar upp till en minut om nätverket bröts. Bara avsändarens sida kan hålla kvar din länks ID där.",
-          })[tie],
-    passedOn: (messages: number, size: string, emailed: boolean) =>
-      messages === 0
-        ? "Inget ännu."
-        : `${messages} ${messages === 1 ? "uppkopplingsmeddelande" : "uppkopplingsmeddelanden"} (${size}), alla krypterade så att servern inte kan läsa dem${emailed ? ", utom för en länk som den har mejlat och därför haft nyckeln till" : ""}.`,
-    fileData: (kind: Kind) => `Inget. ${items[kind].The} går direkt mellan webbläsarna.`,
-    fileDataRelayed: (kind: Kind) =>
-      `Inget. Webbläsarna kunde inte ansluta direkt, så ${items[kind].the} går ${items[kind].encrypted} via vårt relä i stället.`,
-    relaySeesLabel: "Vårt relä ser",
-    relaySees: (kind: Kind) =>
-      `Båda webbläsarnas IP-adresser och ${items[kind].seen}. Reläet kan inte låsa upp ${items[kind].the}.`,
-    relayLogsLabel: "Vårt relä loggar",
-    relayLogs: (kind: Kind) =>
-      `Ingen logg över trafiken i vanliga fall. Bara när vi felsöker eller stoppar missbruk: anslutningstider, IP-adresser och hur mycket data som passerade, i högst 7 dagar. Aldrig namn, nycklar eller ${items[kind].data}. Medan det förnyar sitt certifikat loggar det också adresserna som når det på port 80, aldrig webbläsarnas, i ungefär fem veckor.`,
-    relayKeepsLabel: "Vårt relä sparar",
-    relayKeeps: (kind: Kind) =>
-      `Ingenting av ${items[kind].the} när ${items[kind].it} har passerat. Loggrader som sparas när vi felsöker eller stoppar missbruk raderas inom 7 dagar.`,
-    senderAfterwards: (online: boolean, mailed: boolean) =>
-      `${
-        online
-          ? "När du stänger den här fliken glömmer servern dina länkar, inom högst en minut. Loggraderna finns kvar."
-          : "Dina länkar försvinner från servern inom en minut efter att anslutningen stängdes. Loggraderna finns kvar."
-      }${mailed ? " Det gör också antalet mejl den skickade åt dig, i förvrängd form, i upp till en timme." : ""}`,
-    afterwardsRecipient: (emailed: boolean) =>
-      emailed
-        ? "När den här sidan kopplas från släpper servern det den har om sidan, inom högst en minut, utom det som kodkontrollen behöver: din e-postadress och om den här fliken har angett rätt kod finns kvar tills avsändarens sida stängs, och antalet koder som skickats till din adress och antalet koder som din IP-adress har bett om, båda i förvrängd form, i upp till en timme. Loggraderna finns kvar."
-        : "När den här sidan kopplas från släpper servern det den har om sidan, inom högst en minut. Loggraderna finns kvar.",
-    logs: (kind: Kind) =>
-      `Vad som hände, till exempel att en länk öppnades, med ${new Intl.ListFormat("sv", {
-        type: "conjunction",
-      }).format(
-        Object.entries(logFields)
-          .filter(([field]) => field !== "event")
-          .map(([, [what]]) => what),
-      )}. Aldrig namn, nycklar, ${items[kind].data} eller IP-adresser.`,
-  },
-  footer: {
-    file: "Skicka en fil",
-    label: "Webbplats",
-    tagline: "Filer krypteras i din webbläsare. Bara länken kan låsa upp dem.",
-    about: "Om Fidant",
-    terms: "Villkor",
-    security: "Säkerhet",
-    source: "Källkod",
-    license: "Öppen källkod, MIT-licens",
-  },
-  preview: {
-    receiveTitle: "Skickat till dig med Fidant",
-    receiveDescription:
-      "Öppna länken för att ta emot det. Det är krypterat hela vägen, och länken fungerar bara medan avsändarens sida är öppen.",
-  },
-  about: {
-    title: "Om Fidant",
-    lede: "Fidant är ett sätt att skicka en fil till någon utan att behöva lita på någon på vägen, inte heller på oss.",
-    sections: [
-      {
-        heading: "Vem som driver det",
-        body: [
-          "Fidant är ett projekt med öppen källkod och har inget företag bakom sig ännu. Det är ett konceptbevis, inte en kommersiell tjänst.",
-          "Det finns inga annonser, inga konton och ingen spårning.",
-        ],
-      },
-      {
-        heading: "Kontrollera själv",
-        body: [
-          "All kod som kör den här webbplatsen är öppen under MIT-licensen. Allt som står på integritets- och säkerhetssidorna går att kontrollera mot den, och du kan köra en egen kopia.",
-        ],
-        link: ["Koden på GitHub", "https://github.com/fidant-labs/fidant"],
-      },
-      {
-        heading: "Kontakt",
-        body: [
-          "Frågor, fel och idéer hör hemma i projektets ärendelista. Ärenden är offentliga, så skriv aldrig filer, länkar eller personuppgifter där. Följ säkerhetssidan om du vill rapportera ett säkerhetsproblem.",
-        ],
-        link: ["Skapa ett ärende", "https://github.com/fidant-labs/fidant/issues"],
-      },
-    ] as Sections,
-  },
-  terms: {
-    title: "Användarvillkor",
-    lede: "Kort sagt: Fidant är gratis, levereras i befintligt skick och du ansvarar för det du skickar.",
-    sections: [
-      {
-        heading: "I befintligt skick",
-        body: [
-          "Fidant är ett konceptbevis som erbjuds gratis och utan garantier. Tjänsten kan vara otillgänglig, ändras eller läggas ner när som helst. Lita inte på den som enda sätt att få fram en viktig fil.",
-        ],
-      },
-      {
-        heading: "Dina filer är dina",
-        body: [
-          "Filerna går mellan webbläsare, krypterade hela vägen. Vi har aldrig nyckeln, och vi sparar den aldrig, så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
-          "Använd inte Fidant till något olagligt.",
-        ],
-      },
-      {
-        heading: "Länkar",
-        body: [
-          "Den som har en länk kan öppna filen den leder till. Varje länk fungerar en gång, och bara medan avsändarens sida är öppen.",
-        ],
-      },
-      {
-        heading: "Ändringar",
-        body: ["Villkoren kan ändras. Varje ändring syns i projektets offentliga historik."],
-        link: ["Historiken för texten", "https://github.com/fidant-labs/fidant/commits/main"],
-      },
-    ] as Sections,
-  },
-  security: {
-    title: "Säkerhet",
-    lede: "Hur din fil skyddas, vad Fidant inte skyddar mot och hur du berättar för oss om ett problem.",
-    sections: [
-      {
-        heading: "Så skyddas filen",
-        body: [
-          "Din webbläsare krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server.",
-          "Filen går direkt mellan de två webbläsarna. Om ett nätverk stoppar det och vårt relä är tillgängligt går den i stället krypterad via reläet. Mellan webbläsarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem.",
-          "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
-        ],
-        link: ["Så fungerar det, steg för steg", "/how"],
-      },
-      {
-        heading: "Det här skyddar den inte mot",
-        body: [
-          "Den som får tag på en länk kan öppna filen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
-          "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
-          "De två webbläsarna ser varandras IP-adress, precis som i ett videosamtal. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop, även när filen går direkt. När filen går via reläet ser det också ungefär hur stor filen är.",
-          "Din webbläsare kör den kod vår server skickar. En server som skickade annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
-          "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
-          "Fidant har ännu inte granskats av någon oberoende part.",
-        ],
-      },
-      {
-        heading: "Rapportera en sårbarhet",
-        body: [
-          "Rapportera säkerhetsproblem privat via GitHub, inte i ett offentligt ärende. Vi svarar där.",
-        ],
-        link: [
-          "Rapportera privat på GitHub",
-          "https://github.com/fidant-labs/fidant/security/advisories/new",
-        ],
-      },
-    ] as Sections,
-  },
+export const sv: { technical: Technical } = {
   // En läsarversion av docs/how-fidant-works.md, som är källan. Ändra båda tillsammans.
   technical: {
     sections: {
+      request: {
+        heading: "Att be om en fil",
+        body: [
+          "Sidan Be om en fil vänder på länken. Mottagarens sida gör en förfrågningslänk av formen https://fidant.se/s/<länk-ID>#<publik nyckel> och väntar på den, och den som har länken, till exempel ett CI-jobb, skickar det förfrågan ber om till den, upp till 10 filer, texter och val, med fidant submit eller på förfrågningslänkens egen sida. Om du öppnar en förfrågningslänk i en webbläsare, på /s/<länk-ID>, ser CDN:et länk-ID:t, och länken, som inte innehåller någon hemlighet, blir troligen kvar i webbläsarens historik.",
+          "Sidan gör ett eget nyckelpar, vars privata nyckel webbläsaren inte låter den läsa ut. Delen efter # är bara den publika nyckeln, så förfrågningslänken innehåller ingen hemlighet. Avsändaren gör ett eget nyckelpar och skickar sin publika nyckel till sidan via vår server, okrypterad, före alla andra uppkopplingsmeddelanden. Sedan räknar båda sidor fram samma hemlighet ur sin egen privata nyckel och den andras publika, med ECDH och HKDF-SHA-256, och därifrån går överföringen som med vilken länk som helst. Vår server skickar vidare avsändarens publika nyckel, men kan inte räkna fram hemligheten ur de två publika nycklarna.",
+          "Vår server håller kvar var och en av sidans förfrågningar tills en avsändare ansluter till dess länk, utan tidsgräns, så länge sidans anslutning är öppen. Under tiden sparar den länk-ID:t, ett slumpat försöks-ID och hur många länkar som väntar från den IP-adressen, och den loggar en rad om att en länk väntar, med de 6 första tecknen i länk-ID:t. Ett formulär kan ha flera länkar, upp till 8 som väntar samtidigt, var och en en egen förfrågan med ett eget nyckelpar. Vår server ser då flera länk-ID:n som väntar från en IP-adress samtidigt, och kan se att de troligen hör till en person. Tar du bort en länk slutar den vänta, och länken fungerar inte längre. Förfrågningarna finns bara i fliken: stänger eller laddar du om den tar de slut, och likaså om webbläsaren söver fliken i bakgrunden.",
+          "Innan sidan gör länken anger du vad du ber om: upp till 10 filer, texter och val ur en lista med alternativ som du skriver, var och en med en etikett som avsändaren ser. Etiketterna och alternativen finns inte i förfrågningslänken och passerar aldrig vår server. Varje gång en avsändare ansluter skickar sidan etiketterna och alternativen till den inne i den krypterade anslutningen, i ett meddelande av fast storlek, så att näten och vårt relä inte kan se hur många de är eller hur långa de är. En förfrågningslänk som öppnas i en webbläsare ansluter så fort den öppnas och visar fälten att fylla i när etiketterna har kommit fram. Varje svar skickas som en krypterad fil med en kort lista före sig, som när en fil skickas. Flera filer och texter, ett svar med upp till 32 MiB filer, och en grupps svar, stannar i din sidas minne, och sidan kontrollerar dem mot det du bad om innan den talar om för avsändaren att de har kommit fram. Ett större svar med en enda fil eller text hamnar där den skulle ha hamnat vid en vanlig sändning, när listan har visat att den är av det slag du bad om. Svaret på ett val skickas som en text med de valda alternativen, och din sida kontrollerar det mot alternativen du skrev innan den talar om för avsändaren att det har kommit fram. Om avsändaren svarar med något annat, till exempel en fil när du bad om en text, eller ett alternativ som du inte erbjöd, släpper sidan inte in svaret och behåller ingenting. För att be om samma saker igen kopierar sidan formuläret som en mallänk, som du sparar eller delar: /request#t= följt av etiketterna och alternativen och, om du har valt En grupp, det valet. Den innehåller ingen nyckel och kan inte öppna en förfrågan, webbläsare skickar aldrig delen efter #, och alla som läser länken kan läsa dina etiketter och alternativ och se om den är för en grupp.",
+          "Sidan tar emot den första avsändare som ansluter, utan att fråga dig, så den avsändaren får veta dina IP-adresser från uppkopplingen, att sidan är öppen och dina etiketter och alternativ, vem den än är. Den som kan läsa förfrågningslänken kan ansluta först, läsa dina etiketter och alternativ och skicka en egen fil till dig. Sidan tar också emot det första svaret med upp till 32 MiB filer till sitt minne utan att fråga dig, utom när ett fingeravtryck eller kontrollnummer som du kontrollerar håller kvar det, och listar varje fil med en knapp, Ladda ner, och visar varje text. En fil hamnar på din disk först när du trycker på Ladda ner, och tills dess frågar sidan innan du stänger fliken. Ett större svar väntar på att du trycker på Ta emot eller Tacka nej.",
+          "När sidan tar emot ett svar, av sig själv eller när du trycker på Ta emot, eller du svarar på kontrollnumret på en länk som ber om det, kopplar den bara ihop sig med den avsändarens nyckel. Innan dess hindrar en avsändare som ansluter och försvinner, till exempel en förfrågningslänk som öppnats av misstag, ingenting, och nästa avsändare som ansluter får också dina etiketter och alternativ. Därefter släpper sidan inte in en annan nyckel och säger att en annan avsändare anslöt. Om jobbet som skickar filen till dig kördes igen, med en ny nyckel, släpper Vänta på en ny avsändare in det. Om sidan inte släpper in ett svar kan vilken avsändare som helst ansluta igen.",
+          "En avsändare visar ett fingeravtryck av sin nyckel, 22 tecken långt: fidant submit skriver ut det, och förfrågningslänkens sida visar det under Skicka in, och därefter på kortet för det avsändaren skickar in. Klistra in det på sidan, så säger sidan om avsändaren den är ansluten till är just det jobbet. Så länge det inte stämmer, eller bara en del av det finns där, håller sidan svaret och Ta emot är avstängt. När det stämmer tar sidan emot ett svar med upp till 32 MiB filer, och det gör den också när du tömmer fältet, utom när länken ber om ett kontrollnummer som du inte har bekräftat. I samma fall slås Ta emot på för ett större. Klistra in det innan avsändaren svarar. Utan fingeravtrycket skulle en fientlig server, eller någon som läst förfrågningslänken, kunna ta jobbets plats utan att det syns. Inte ens då skulle de kunna läsa jobbets fil, eftersom jobbets hemlighet beror på båda publika nycklarna.",
+          "För en länk till en person kan du också välja Kontrollnummer när du lägger till den, som på skicka-sidan. Avsändaren ser då sex siffror från just den anslutningen: förfrågningslänkens sida visar dem under Skicka in, och därefter på kortet för det avsändaren skickar in, och fidant submit skriver ut dem. Din sida visar sina egna sex siffror i en dialogruta och frågar om avsändaren ser samma. Om någon satt emellan skulle numren skilja sig. Tills du säger att de stämmer, eller det inklistrade fingeravtrycket stämmer, tar sidan inte emot något som den avsändaren skickar, inte ens ett svar med upp till 32 MiB filer, och Ta emot och Ladda ner är avstängda. Ditt svar gäller den avsändarens nyckel, så samma avsändare får inte frågan igen när den ansluter på nytt. En ny avsändare släpps inte in förrän du trycker på Vänta på en ny avsändare, och får då frågan. Avsändaren kan inte kontrollera dig på det här sättet: om förfrågningslänken byttes ut innan den nådde dem går deras fil till den som bytte ut den, och du ser bara att numren skiljer sig.",
+          "Namnet som avsändaren ger sig själv kontrolleras inte. När det du bad om har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
+          "För varje länk väljer du också vem som skickar in: en person, som ovan, eller en grupp. En gruppförfrågan passar till exempel för en lunchbeställning eller underskrivna blanketter från en klass: alla som har länken kan skicka in, så ofta de vill. Sidan tar emot varje svar utan att fråga dig, med upp till 32 MiB filer i det, och listar det med namnet som avsändaren skrev, markerat som inte kontrollerat: varje text som vanlig text, och varje fil med namn och storlek och en knapp, Ladda ner. En fil stannar i sidans minne och hamnar på din disk först när du trycker på Ladda ner. Sidan tar emot upp till 4 avsändare samtidigt och väntar på fler tills du trycker på Sluta samla in, den har fått så många svar som du valde för länken, högst 100, flikens grupplänkar tillsammans har mer än 480 MiB filer, vilket stoppar dem alla, eller fliken stängs. Den har inget nyckelfingeravtryck och håller sig inte till en avsändare, så varje avsändare som ansluter får veta dina IP-adresser och dina etiketter och alternativ, varje gång. En förfrågningslänk till en grupp som öppnas i en webbläsare släpper länken medan den som öppnat den fyller i formuläret och ansluter igen när hen trycker på Skicka in. En femte avsändare väntar tills någon av de fyra är klar. En avsändare som ansluter har 2 minuter på sig att börja skicka, och sedan måste varje minut ge 1 MiB eller slutet av svaret. Annars stoppar sidan det, och platsen blir ledig igen. Sidan talar om för vår server att länken är till en grupp, så att den kan koppla ihop flera avsändare med den samtidigt. Serverns logg visar, under samma 6 första tecken i länk-ID:t, när varje sida för att skicka in öppnades och när varje svar kom, så vår server kan räkna dem och se hur många som skickar samtidigt. Länk-ID:n och tidpunkter är inte hemliga.",
+        ],
+      },
+      connFind: {
+        heading: "Så hittar de varandra",
+        items: [
+          "Din sida berättar för vår server vilka länkar den väntar på.",
+          "När mottagaren öppnar sin länk frågar deras sida vår server efter den länken.",
+          "Vår server kopplar ihop en mottagarsida i taget med en länk och säger till båda sidorna.",
+        ],
+        body: [],
+      },
+      connMessages: {
+        heading: "Vad vår server skickar vidare",
+        items: [
+          "De två webbläsarna kommer överens om hur de ska ansluta genom några små meddelanden som vår server skickar vidare.",
+          "Meddelandena är låsta med en nyckel från länken, så vår server kan inte läsa eller ändra dem, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+          "Det hindrar också vår server från att ställa sig mellan de två webbläsarna, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+        ],
+        body: [],
+      },
+      connNumber: {
+        heading: "Kontrollnumret",
+        items: [
+          "Om du slår på det visar båda skärmarna sex siffror.",
+          "Mottagaren läser upp sina, och du kontrollerar att de stämmer med dina.",
+          "Om någon satt mellan de två webbläsarna skulle numren skilja sig.",
+          "Ingenting om filen skickas förrän ni båda har sagt att numren stämmer.",
+        ],
+        body: [],
+      },
+      connDrop: {
+        heading: "Om anslutningen bryts",
+        items: [
+          "Båda sidorna ansluter till vår server igen av sig själva.",
+          "Om vägen mellan webbläsarna bryts letar de efter en ny och fortsätter där de var.",
+          "Om ingen väg kommer tillbaka inom 30 sekunder fortsätter Försök igen nedladdningen av en fil.",
+        ],
+        body: [],
+      },
+      dirLocal: {
+        heading: "På samma nätverk",
+        items: [
+          "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser.",
+          "Filen går direkt mellan dem. Vår server och vårt relä ser ingenting av den.",
+          "Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress.",
+        ],
+        body: [],
+      },
+      dirPublic: {
+        heading: "Via offentliga adresser",
+        items: [
+          "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress.",
+          "Filen går sedan direkt mellan webbläsarna över internet.",
+          "Din sida visar vilken väg varje anslutning tog.",
+        ],
+        body: [],
+      },
+      dirSees: {
+        heading: "Vad varje sida ser",
+        items: [
+          "Varje webbläsare ser den andras IP-adress, precis som i ett videosamtal.",
+          "Vår STUN-tjänst ser varje webbläsares offentliga IP-adress och kan oftast se vilka två som hör ihop.",
+          "Om ingen direkt väg ansluter inom 3 sekunder efter att mottagaren har svarat lägger webbläsarna till reläet, om du har tillåtit det.",
+        ],
+        body: [],
+      },
+      routesDirect: {
+        heading: "De direkta vägarna",
+        body: [
+          "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser. Filen går direkt mellan dem, och vår server och vårt relä ser ingenting av den. Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress. Ett test i vår testsvit sätter båda webbläsarna på ett simulerat nätverk och kontrollerar att de ansluter över sina lokala adresser och att inget lämnar det nätverket utom webbläsarnas anslutningar till vår server och deras STUN-frågor.",
+          "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress. Filen går sedan direkt mellan webbläsarna över internet.",
+        ],
+        subheads: ["På samma nätverk", "Via offentliga adresser"],
+      },
+      relWhen: {
+        heading: "När det används",
+        items: [
+          "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och kontorsnätverk.",
+          "Då kan trafiken gå via vårt TURN-relä i stället.",
+          "Webbläsarna lägger till reläet när ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat. En direkt väg kan fortfarande vinna efter det.",
+        ],
+        body: [],
+      },
+      relAllow: {
+        heading: "Du bestämmer",
+        items: [
+          "Reläet är avstängt tills du tillåter det.",
+          "Bocka i ”Använd vårt relä vid behov” före sändningen för att tillåta det för hela sändningen.",
+          "Annars frågar din sida dig, med ett ljud, när en länk inte kan ansluta direkt. Du kan tillåta det för just den länken.",
+          "Din webbläsare upprätthåller också valet själv, så långt den kan. En modifierad mottagare kan fortfarande skicka sin egen sida via ett relä.",
+        ],
+        body: [],
+      },
+      relSees: {
+        heading: "Vad reläet ser",
+        items: [
+          "Reläet skickar vidare krypterade paket. Det kan inte dekryptera dem och sparar dem inte.",
+          "Det får aldrig nyckeln.",
+          "Det ser varje webbläsares IP-adress och ungefär hur mycket som skickas.",
+        ],
+        body: [],
+      },
+      relOff: {
+        heading: "När månadens budget tar slut",
+        items: [
+          "När den uppskattade kostnaden för månadens trafik genom reläet når vår budget stängs reläet och vår STUN-tjänst av.",
+          "De förblir avstängda tills månaden är slut, om vi inte slår på dem igen tidigare.",
+          "Till dess ansluter en ny överföring bara där den kan utan dem, till exempel på samma lokala nätverk.",
+        ],
+        body: [],
+      },
+      trServer: {
+        heading: "Vår server och vårt relä",
+        items: [
+          "De har det de ser i minnet eller i korta loggar.",
+          "Bara månatliga trafiksummor sparas längre.",
+          "Vad de ser beror på hur du skickar. Utforskaren nedan visar varje spår och hur länge det sparas.",
+        ],
+        body: [],
+      },
+      trAws: {
+        heading: "AWS",
+        items: [
+          "CDN:et som levererar våra sidor och lastbalanseraren framför vår server har sina loggar över förfrågningar avstängda.",
+          "CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd. AWS slår på den som standard, och den sparar fullständiga loggar över förfrågningar.",
+          "Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i säkerhetsanalysens loggar tills AWS raderar dem efter 30 dagar.",
+          "AWS sparar hur många förfrågningar CDN:et och lastbalanseraren har haft.",
+          "CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade sidadresserna, utan IP-adresser.",
+          "CDN:ets abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
+        ],
+        body: [],
+      },
+      trBrowsers: {
+        heading: "De två webbläsarna",
+        items: [
+          "Varje webbläsare har några spår kvar av överföringen, som utforskaren nedan listar.",
+          "Mottagaren har filen.",
+        ],
+        body: [],
+      },
+      protSafe: {
+        heading: "Det som skyddar din fil",
+        items: [
+          "Din webbläsare krypterar filen med en nyckel från länken. Vår server, vår värd och vårt relä kan inte läsa den, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+          "Meddelandena för uppkopplingen är också låsta, så vår server kan inte ställa sig mellan de två webbläsarna, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+          "Filens namn och exakta storlek skickas bara krypterade.",
+          "Varje del är numrerad och kontrolleras, och hela filen kontrolleras i slutet.",
+        ],
+        body: [],
+      },
+      protSite: {
+        heading: "Själva webbplatsen",
+        items: [
+          "Bara HTTPS, inga kakor, inga spårare och ingen kod från andra webbplatser.",
+          "Inga konton och ingen databas över personer eller överföringar, förutom mejl du skickar till limit@relay.fidant.se.",
+          "Reläet är avstängt tills du tillåter det.",
+        ],
+        body: [],
+      },
+      protLimits: {
+        heading: "Det här kan den inte skydda mot",
+        items: [
+          "Den som får tag på en länk kan öppna det som finns bakom den tills den har använts.",
+          "Din webbläsare kör den kod vi levererar. Annan kod skulle kunna läsa filer, och webbläsare kan ännu inte kontrollera att den stämmer med den publika koden.",
+          "Skadlig kod på någon av datorerna kan läsa filen innan den krypteras eller efter att den dekrypterats.",
+          "Den andra webbläsaren, vår server, vårt relä samt AWS:s CDN och lastbalanserare ser IP-adresser.",
+          "Fidant har ännu inte granskats av någon oberoende part.",
+        ],
+        body: [],
+      },
+      protPlanned: {
+        heading: "Kommer: verifierade överföringar",
+        items: [
+          "Inte byggt ännu.",
+          "Mottagaren ska signera ett kvitto med BankID innan den kan öppna filen.",
+          "Händelser ska sparas i en granskningslogg som gör manipulation synlig.",
+        ],
+        body: [],
+      },
+      linkParts: {
+        heading: "Det här finns i länken",
+        items: [
+          "fidant.se/r/: adressen till mottagarsidan.",
+          "Länk-ID:t, som vår server använder för att koppla ihop de två webbläsarna.",
+          "Efter tecknet #, hemligheten som nycklarna görs av. Webbläsare skickar inte den delen till servrar när de öppnar länken.",
+        ],
+        body: [],
+      },
+      linkPerPerson: {
+        heading: "En länk per person",
+        items: [
+          "Varje mottagare får en egen länk, med en egen nyckel.",
+          "En sändning kan gå till upp till 256 personer.",
+          "En länk fungerar tills filen har kommit fram, och bara medan din sida är öppen.",
+          "Innan dess kan den öppnas igen, till exempel efter en bruten anslutning.",
+        ],
+        body: [],
+      },
+      linkWho: {
+        heading: "Vem som kan se nyckeln",
+        items: [
+          "Alla som kan läsa kanalen du skickar länken via, till exempel en chatt- eller mejltjänst.",
+          "Slack, när du lägger upp länken med ”Posta i #kanal” från en sida som öppnats i Slack.",
+          "Vi, bara om du klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+        ],
+        body: ["Skicka varje länk bara till den den är till, via en kanal du litar på."],
+      },
+      encLocks: {
+        heading: "De två låsen",
+        items: [
+          "Fidants eget lås: din webbläsare krypterar filen med en nyckel från länken, och bara en webbläsare med länken kan dekryptera den.",
+          "Anslutningens lås: WebRTC, tekniken webbläsare använder för videosamtal, krypterar också anslutningen mellan de två webbläsarna.",
+          "Fidant litar inte bara på anslutningens lås, så filen är låst även genom vårt relä.",
+        ],
+        body: [],
+      },
+      encKey: {
+        heading: "Var nyckeln kommer ifrån",
+        items: [
+          "Länken bär en hemlighet efter tecknet #. Webbläsare skickar inte den delen till någon server när de öppnar länken.",
+          "Varje webbläsare gör två nycklar av den: en låser meddelandena för uppkopplingen, den andra låser filen.",
+          "Sidan kan använda nycklarna men inte läsa ut dem.",
+          "Varje nytt försök använder en ny filnyckel.",
+        ],
+        body: [],
+      },
+      encChanged: {
+        heading: "Om något ändras på vägen",
+        items: [
+          "Filen skickas i numrerade delar, och varje del kontrolleras när den kommer fram.",
+          "En del som saknas, kastas om, upprepas eller ändras stoppar överföringen.",
+          "Ingen del skickas förrän mottagaren har sagt ja till filen.",
+          "När den sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
+        ],
+        body: [],
+      },
+      onComputerSecret: {
+        heading: "I din webbläsare",
+        items: [
+          "Du skriver eller klistrar in hemligheten. Den stannar på din dator och laddas inte upp någonstans.",
+          "Textrutan ber din webbläsare att stänga av stavningskontroll, autokorrigering och förslag för den.",
+          "Din webbläsare gör en länk till varje mottagare, med en slumpmässig nyckel i.",
+          "När mottagaren väljer Ta emot krypterar din webbläsare hemligheten och skickar den.",
+          "Nycklarna finns i din webbläsares minne och i länkarna du delar.",
+        ],
+        body: [],
+      },
+      onComputer: {
+        heading: "I din webbläsare",
+        items: [
+          "Du väljer en fil. Den stannar på din dator och laddas inte upp någonstans.",
+          "Din webbläsare gör en länk till varje mottagare, med en slumpmässig nyckel i.",
+          "När mottagaren tackar ja läser din webbläsare filen i små delar, krypterar varje del och skickar den.",
+          "Nycklarna finns i din webbläsares minne och i länkarna du delar.",
+        ],
+        body: [],
+      },
+      sentFile: {
+        heading: "Det här skickas",
+        items: [
+          "Själva filen, i små krypterade delar.",
+          "Dess namn, storlek och typ, krypterade.",
+          "Namnet du angav som avsändare, krypterat.",
+        ],
+        body: [
+          "Mottagaren ser ditt namn och storleken och väljer Ta emot eller Tacka nej. Först då ser de filens namn och typ och sparar den.",
+        ],
+      },
+      sentSecret: {
+        heading: "Det här skickas",
+        items: [
+          "Hemligheten, krypterad och utfylld: ensam till en fast storlek, så att dess längd inte syns, eller tillsammans med filer du skickar med den.",
+          "Ett fast namn och en typ som visar att det är en hemlighet, krypterade.",
+          "Namnet du angav som avsändare, krypterat.",
+        ],
+        body: [
+          "Mottagaren ser ditt namn och väljer Ta emot eller Tacka nej. Ta emot visar hemligheten som text.",
+        ],
+      },
       parts: {
         heading: "Delarna",
         body: [
-          "Fidant har tre delar. Webbappen körs i avsändarens och mottagarens webbläsare och sköter all kryptering. Vår server i Stockholm levererar webbappen och skickar vidare meddelanden för att koppla upp de två webbläsarna, över en WebSocket. Vårt relä, på en egen maskin i Stockholm, talar om för webbläsare vilken offentlig adress de har (STUN). Om avsändaren tillåter det och reläet är tillgängligt skickar reläet också vidare krypterad trafik (TURN). Det sker när två webbläsare inte har nått varandra direkt 3 sekunder efter att mottagaren har svarat.",
-          "Det finns inga konton, ingen fillagring och ingen databas över personer eller överföringar. Servern har det den vet om sidor och överföringar bara i minnet. På disk har servern egna hemligheter, bland dem den som reläets hemlighet kommer från. Reläet har sin nuvarande och sin förra hemlighet i en liten databasfil.",
+          "Webbappen körs i avsändarens och mottagarens webbläsare och sköter krypteringen. Amazon CloudFront, nätverket för innehållsleverans (CDN) hos Amazon Web Services (AWS), levererar webbappens filer från en plats nära varje besökare. Vår server i Stockholm skickar vidare meddelanden för att koppla upp avsändare och mottagare, över en WebSocket, och levererar inga sidor. Den körs hos AWS, bakom en lastbalanserare från AWS som dekrypterar anslutningen till vår server och skickar den vidare. Vårt relä, på en egen maskin i Stockholm, talar om för båda sidor vilken offentlig adress de har (STUN). Om avsändaren tillåter det och reläet är tillgängligt skickar reläet också vidare krypterad trafik (TURN). Det sker när de två sidorna inte har nått varandra direkt 3 sekunder efter att mottagaren har svarat.",
+          "Det finns inga konton, ingen lagring av filerna som skickas och ingen databas över personer eller överföringar, förutom mejl du skickar till limit@relay.fidant.se, som finns kvar tills 30 dagar efter att det kommit, och Amazon S3 tar bort det efter det. Webbappens filer ligger i en lagringsplats hos AWS som inte innehåller något annat. Servern har det den vet om sidor och överföringar bara i minnet, förutom raderna den loggar. Hemligheten som reläets hemlighet kommer från förvaras i AWS:s tjänst för hemligheter, som lämnar den till servern varje gång den startar, och servern har den bara i minnet. Vi kan också läsa den i den tjänsten, och det kan även de automatiska jobb som sätter upp våra AWS-tjänster, genom det de sätter upp. Den ger tillgång till vårt relä, inte till någon fil. Reläet har sin nuvarande och sin förra hemlighet i en liten databasfil.",
           "Allt är öppen källkod, så varje påstående på den här sidan går att kontrollera mot koden.",
         ],
+        subheads: ["Vad som körs var", "Vad som sparas", "Öppen källkod"],
         link: ["Koden på GitHub", "https://github.com/fidant-labs/fidant"],
       },
       link: {
         heading: "Länken",
         body: [
           "För varje mottagare skapar avsändarens webbläsare en länk av formen https://fidant.se/r/<länk-ID>#<hemlighet>. Länk-ID:t är 16 slumpmässiga byte och hemligheten 32 slumpmässiga byte, båda från webbläsarens kryptografiska slumptalsgenerator.",
-          'Länk-ID:t är bara ett namn på länken: vår server använder det för att koppla ihop avsändaren med mottagaren. Hemligheten står i fragmentet, delen efter #, som webbläsare inte skickar till servrar. Webbplatsen säger också åt webbläsare att inte skicka sidans adress vidare till andra webbplatser. Appen skickar aldrig hemligheten någonstans. Den tar bara fram nycklar ur hemligheten och håller mottagarsidans första adress, med hemligheten, i minnet. Det gör att fältet "Gå tillbaka" kan föra dig tillbaka till en överföring som inte är klar. Länken i fältet har bara sökvägen; när du följer den hamnar hemligheten i adressfältet igen.',
+          'Länk-ID:t är bara ett namn på länken: vår server använder det för att koppla ihop avsändaren med mottagaren, och CDN:et ser det i adressen till mottagarens sida och till en förfrågningslänks sida. Hemligheten står i fragmentet, delen efter #, som webbläsare inte skickar till servrar när de öppnar adressen. Webbplatsen säger också åt webbläsare att inte skicka sidans adress vidare till andra webbplatser. Appen skickar aldrig hemligheten någonstans, om du inte klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, som skickar länken till Slack. Annars tar den bara fram nycklar ur hemligheten och håller mottagarsidans första adress, med hemligheten, i minnet. Det gör att fältet "Gå tillbaka" kan föra dig tillbaka till en överföring som inte är klar. Länken i fältet har bara sökvägen; när du följer den hamnar hemligheten i adressfältet igen.',
           "Varje mottagare får ett eget länk-ID och en egen hemlighet, så en mottagares länk säger ingenting om någon annans.",
         ],
+        subheads: ["Formen", "Vad som ser vilken del", "En per mottagare"],
       },
       keys: {
         heading: "Nycklar",
         body: [
           "Två nycklar tas fram ur hemligheten med HKDF-SHA-256. Båda är AES-256-GCM-nycklar som webbläsaren markerar som icke-exporterbara: sidan kan använda dem men inte läsa ut dem.",
           "Signalnyckeln krypterar meddelandena för uppkopplingen. Dess salt är länk-ID:t.",
-          "Filnyckeln krypterar varje ram mellan webbläsarna utom den första, INIT, som bara innehåller det slumpmässiga överförings-ID:t. Filnyckelns salt består av två slumpmässiga värden: det överförings-ID:t, som avsändaren väljer för varje försök, och ett försöks-ID som mottagarens sida väljer för varje ny anslutning. Därför använder varken en omstartad överföring eller en återuppspelad första ram samma nyckel och nonce två gånger.",
+          "Filnyckeln krypterar varje ram mellan de två ändarna utom den första, INIT, som bara innehåller det slumpmässiga överförings-ID:t. Filnyckelns salt består av två slumpmässiga värden: det överförings-ID:t, som avsändaren väljer för varje försök, och ett försöks-ID som mottagarens sida väljer för varje ny anslutning. Därför använder varken en omstartad överföring eller en återuppspelad första ram samma nyckel och nonce två gånger.",
         ],
+        subheads: ["Två nycklar", "Signalnyckeln", "Filnyckeln"],
       },
       signal: {
         heading: "Så kopplas webbläsarna ihop",
@@ -926,39 +336,51 @@ export const sv: Messages = {
           "Sedan sätter webbläsarna upp en WebRTC-anslutning. Erbjudandet, svaret och nätverkskandidaterna krypteras med signalnyckeln innan de når vår server. Varje meddelande är knutet till sin länk, sitt försök och sin riktning, så servern kan inte läsa eller ändra meddelandena. Servern kan inte heller skicka tillbaka ett meddelande till den sida som skickade det, flytta det till en annan länk eller spela upp det i ett annat försök. Att spela upp gamla meddelanden kan som mest få ett försök att misslyckas, vilket en server ändå kan åstadkomma genom att kasta dem.",
           "Det betyder mer än integritet: meddelandena innehåller fingeravtrycken för WebRTC:s egen DTLS-kryptering. Eftersom servern inte kan ändra dem kan den inte ställa sig mellan de två webbläsarna. Allt det här bygger på att vår server inte har nyckeln.",
           "Det är vad kontrollnumret är till för. Varje webbläsare gör ett nytt certifikat för varje anslutning. Mottagarens webbläsare skickar ett åtagande för sitt fingeravtryck, en hash, innan avsändarens webbläsare gör sitt erbjudande. Båda webbläsarna räknar sedan fram sex siffror ur de två fingeravtrycken i sin egen anslutning. Med någon emellan finns det två anslutningar, så de två skärmarna visar olika nummer. Tack vare åtagandet kan den som står emellan bara gissa: en chans på miljonen per anslutning. Numret visas bara på skärmen och skickas eller sparas aldrig.",
-          "Med kontrollnummer läser mottagaren upp sitt nummer och avsändaren jämför. Ingenting om filen skickas förrän båda har sagt att det stämmer, och ”Det skiljer sig” på någon av sidorna stoppar försöket. När mottagarens webbläsare har svarat på ett erbjudande gör den en ny anslutning bara när mottagaren klickar på Försök igen. När en bruten väg återställs, som beskrivs nedan, behålls samma anslutning och samma nummer. Avsändarens sida slutar erbjuda en länk efter 5 försök som tog slut innan båda bekräftat, vart och ett begränsat till 5 minuter. Ett försök som avsändarens sida stoppade för att de två sidorna kör olika versioner räknas inte: inget kontrollnummer visades. Kontrollen visar att ingen satt mellan de två webbläsarna. Den kan inte visa att själva sidans kod är ärlig.",
+          "Med kontrollnummer på en länk som avsändaren har gjort läser mottagaren upp sitt nummer och avsändaren jämför. Ingenting om filen skickas förrän båda har sagt att det stämmer, och ”Det skiljer sig” på någon av sidorna stoppar försöket. När mottagarens webbläsare har svarat på ett erbjudande på en sådan länk gör den en ny anslutning bara när mottagaren klickar på Försök igen, förutom att den ansluter igen av sig själv när avsändaren har tillåtit vårt relä, högst 4 gånger per klick. Någon som sitter emellan kan förfalska det meddelandet, så upp till 4 gissningar till per klick kommer utan att något misslyckande visas och utan klick. När en bruten väg återställs, som beskrivs nedan, behålls samma anslutning och samma nummer. Avsändarens sida slutar erbjuda en länk efter 5 försök som tog slut innan båda bekräftat, vart och ett begränsat till 5 minuter. Ett försök som avsändarens sida stoppade för att de två sidorna kör olika versioner räknas inte: inget kontrollnummer visades. Kontrollen visar att ingen satt mellan de två webbläsarna. Den kan inte visa att själva sidans kod är ärlig.",
           "Om anslutningen till vår server bryts försöker båda sidorna ansluta igen av sig själva. Avsändarens sida anmäler sina länkar på nytt. En mottagare som ännu höll på att ansluta försöker igen några gånger innan den ger upp. Under den första minuten efter att vår server har startat ber den en mottagare vars länk den ännu inte känner till att vänta. Då fortsätter mottagaren försöka medan avsändarens sida anmäler länken igen. En överföring som redan har börjat behöver inte vår server och fortsätter, så länge vägen mellan webbläsarna håller.",
-          "Om vägen mellan de två webbläsarna bryts medan deras anslutning är öppen försöker sidorna få tillbaka en väg utan att börja om. Mottagarens sida skickar sin anslutningsbegäran till vår server igen, och servern ger båda sidorna uppgifterna för uppkopplingen på nytt. Avsändarens webbläsare söker sedan en väg igen på samma anslutning, med ett nytt erbjudande och svar, krypterade precis som de första och kontrollerade mot samma två certifikat. Nycklarna och kontrollnumret är desamma, och överföringen fortsätter där den stannade, utan något klick. Det här lägger aldrig till reläet på en anslutning som inte redan använde det. Om ingen väg kommer tillbaka inom 30 sekunder slutar försöket som en bruten anslutning, och Försök igen fortsätter nedladdningen av en fil. Det fungerar bara så länge båda sidorna fortfarande är anslutna till vår server. Ett byte av nätverk som också bryter en sidas anslutning till vår server återställs inte på det här sättet, utan slutar också som en bruten anslutning. Den upprepade anslutningsbegäran visar vår server att överföringens anslutning bröts, och när. Vi har bara testat detta i Chromium, med en väg som var bruten i ungefär 6 till 8 sekunder. Firefox och Safari är otestade.",
+          "Om vägen mellan de två webbläsarna bryts medan deras anslutning är öppen försöker sidorna få tillbaka en väg utan att börja om. Mottagarens sida skickar sin anslutningsbegäran till vår server igen, och servern ger båda sidorna uppgifterna för uppkopplingen på nytt. Avsändarens webbläsare söker sedan en väg igen på samma anslutning, med ett nytt erbjudande och svar, krypterade precis som de första och kontrollerade mot samma två certifikat. Nycklarna och kontrollnumret är desamma, och överföringen fortsätter där den stannade, utan något klick. Det här lägger aldrig till reläet på en anslutning som inte redan använde det. Om ingen väg kommer tillbaka inom 30 sekunder slutar försöket som en bruten anslutning, och Försök igen fortsätter nedladdningen av en fil. Det kräver att båda sidorna är anslutna till vår server. Ett byte av nätverk kan också bryta en sidas anslutning till vår server. När webbläsarnas anslutning har öppnats ger vår server varje sida ett slumpmässigt värde, och en sida vars anslutning till vår server bryts ansluter igen och tar tillbaka sin plats i överföringen med det. Vår server håller kvar platsen i upp till 30 sekunder efter att en anslutning brutits utan att stängas, och en sida som stängs släpper den direkt. Om sidan inte kommer tillbaka i tid slutar överföringen som en bruten anslutning. Den upprepade anslutningsbegäran visar vår server att överföringens anslutning bröts, och när. En sida som tar tillbaka sin plats visar den att sidans nya IP-adress hör till samma överföring. Vi har bara testat återställningen i Chromium, med en väg som var bruten i ungefär 6 till 8 sekunder. Firefox och Safari är otestade. Att ta tillbaka en plats har vi testat med en anslutning som bröts inne i webbläsaren, och i Chromium med en sida vars offentliga IP-adress byttes bakom en simulerad hemrouter mitt i en överföring. Ett riktigt byte av nätverk, till exempel från wifi till mobildata, är otestat.",
           "Det första meddelandet som varje webbläsare skickar för uppkopplingen anger vilken version av överföringsformatet sidan använder. Om versionerna skiljer sig kopplas webbläsarna inte ihop och ingenting om filen skickas. Sidor som har den här kontrollen säger då vilken av dem som behöver laddas om. Alla sidor i samma utgåva skickar samma version, så versionen avslöjar ingenting om överföringen.",
+        ],
+        subheads: [
+          "Så kopplas sidorna ihop",
+          "Meddelandena för uppkopplingen",
+          "",
+          "Kontrollnumret",
+          "",
+          "Om anslutningen till vår server bryts",
+          "Om vägen bryts",
+          "Olika versioner",
         ],
       },
       layers: {
         heading: "Två lager kryptering",
         body: [
-          "WebRTC krypterar anslutningen mellan webbläsarna med DTLS. Fidant litar inte bara på det: varje ram efter INIT krypteras också med AES-256-GCM under filnyckeln, som bara de två webbläsarna har.",
+          "WebRTC krypterar anslutningen mellan de två ändarna med DTLS. Fidant litar inte bara på det: varje ram efter INIT krypteras också med AES-256-GCM under filnyckeln, som bara de två ändarna har.",
           "Varje ram börjar med ett huvud på 10 byte med version, typ och löpnummer. Huvudet autentiseras tillsammans med ramen, och nonce byggs av riktningen och löpnumret, så de två riktningarna delar aldrig nonce. En webbläsare tar bara emot nästa löpnummer, så en ram som tappas, kastas om, upprepas eller ändras stoppar överföringen.",
         ],
+        subheads: ["Två lager", "Ramar och nonce"],
       },
       frames: {
         heading: "Överföringen, ram för ram",
         body: [
-          "När avsändaren väljer filen räknar webbläsaren ut dess SHA-256-kontrollsumma.",
+          "När avsändaren väljer vad som ska skickas, upp till 10 filer och högst en hemlighet, lägger webbläsaren en kort lista före dem, med namn, typ och storlek för var och en, och räknar ut SHA-256-kontrollsumman för listan och det som skickas tillsammans. Båda sidorna visar den kontrollsumman, så den skiljer sig från vad ett kontrollsummeverktyg ger för en sparad fil. Ett svar på en förfrågan får också listan, med en rad för varje fil eller text.",
           "INIT: avsändaren skickar överförings-ID:t. Det är den enda ramen som inte krypteras. Om den ändras blir filnyckeln en annan, och nästa ram går inte att dekryptera. Att spela upp den igen i ett senare försök fungerar inte heller, eftersom mottagarens nya försöks-ID ger en annan nyckel.",
           "CHECK: med kontrollnumret på, varje sidas svar, krypterat, när personen på den sidan har jämfört numren: stämmer eller skiljer sig. META väntar på båda svaren.",
-          "META: filens namn, storlek och typ och det namn avsändaren skrev, krypterat. Mottagaren ser dem och väljer.",
-          "ACCEPT eller DECLINE: mottagarens svar, krypterat. ACCEPT anger också var avsändaren ska börja: från början, eller efter det som hann komma fram innan en anslutning bröts. ACCEPT visar dessutom att mottagaren har nyckeln. Inga fildata skickas före det.",
+          "FORM: bara vid en förfrågan, det som sidan hos den som bad om filen ber om, upp till 10 filer, texter och val, var och en med sin etikett, varje val med sina alternativ, och om det är en gruppförfrågan, krypterat och utfyllt till en fast storlek, så att inte antalet och längden på etiketterna och alternativen, och inte heller om det är en gruppförfrågan, syns. Sidan skickar det vid varje försök, och avsändaren skickar META först efter det.",
+          "META: namn, storlek och typ och det namn avsändaren skrev, krypterat. Eftersom en lista alltid kommer först säger namnet och typen bara det, så mottagaren ser namnet som avsändaren skrev och storleken och väljer Ta emot eller Tacka nej.",
+          "ACCEPT eller DECLINE: mottagarens svar, krypterat. ACCEPT anger också var avsändaren ska börja: från början, eller efter det som hann komma fram innan en anslutning bröts. ACCEPT visar dessutom att mottagaren har nyckeln. Inga fildata skickas före det. Vid en gruppförfrågan skickar sidan hos den som bad om filen också DECLINE efter ACCEPT, för att stoppa ett svar som har stannat av.",
           "CREDIT: hur många delar avsändaren får skicka, krypterat. Mottagaren ger 128 i taget och fler allteftersom de skrivs, så en långsam mottagare har aldrig mer än ungefär 6 MiB som väntar. En avsändare som kommer längre före än så stoppas.",
-          "CHUNK: filen i lika stora ramar, högst 48 KiB var, från den punkt som ACCEPT anger.",
-          "END: hela filens exakta storlek och kontrollsumman som räknades ut när filen valdes.",
+          "CHUNK: listan och filerna eller hemligheten i lika stora ramar, högst 48 KiB var, från den punkt som ACCEPT anger. Mottagarens webbläsare får alltså veta hur många saker det är, deras namn och typer, och om en hemlighet finns bland dem, först efter Ta emot.",
+          "END: den exakta storleken på allt som skickades och kontrollsumman som räknades ut när filen valdes.",
           "RECEIPT: kontrollsumman som mottagaren räknade ut på det som kom fram. Avsändaren räknar filen som levererad först när den stämmer. Det är inget bevis för att filen kom fram: END innehåller redan kontrollsumman, så en modifierad mottagarsida, som ju har nyckeln, kan hoppa över alla delar och skicka tillbaka kontrollsumman.",
         ],
       },
       check: {
         heading: "Kontrollen av filen",
         body: [
-          "Mottagarens webbläsare räknar kontrollsumman medan filen kommer fram och kontrollerar storleken, antalet delar, utfyllnaden och kontrollsumman mot END. Filen blir färdig först när allt stämmer. En ram som inte går att dekryptera, en kontrollsumma som inte stämmer eller någon annan kontroll som inte går igenom kastar det som har skrivits.",
+          "Mottagarens webbläsare räknar kontrollsumman medan filen kommer fram och kontrollerar storleken, antalet delar, utfyllnaden och kontrollsumman mot END. Filen blir färdig först när allt stämmer. En ram som inte går att dekryptera, en kontrollsumma som inte stämmer eller någon annan kontroll som inte går igenom kastar det som har skrivits. Innan den skriver något kontrollerar den listan: 1 till 10 saker, högst en av dem en hemlighet, namn och typer som META skulle ta och storlekar som går jämnt ut. En lista som inte går igenom stoppar överföringen på samma sätt.",
           "En bruten anslutning som inte kommer tillbaka (se Så kopplas webbläsarna ihop) är något annat. Om varje ram hittills har gått igenom kontrollerna behåller mottagarens sida det som har kommit fram, i minnet eller i filen som mottagaren valde att spara till, och Försök igen fortsätter därifrån. Försök igen gör en ny anslutning med en ny nyckel. Om avsändaren erbjuder samma fil igen, där namn, storlek, typ, delstorlek och avsändarens namn är desamma, visar sidan inte erbjudandet eller någon sparadialog igen. Den talar om för avsändaren hur mycket den redan har, så bara resten skickas. Med kontrollnumret på jämförs numret ändå först. Kontrollsumman gäller hela filen, så om resten inte hör ihop med det som redan har kommit fram går kontrollen inte igenom. Ett annat erbjudande börjar från början, och det gör också en delad hemlighet. Bara den fliken kan fortsätta nedladdningen, och sidan kastar det som har kommit fram om överföringen slutar på något annat sätt. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
-          "Chromium-webbläsare på datorn, som Chrome och Edge, kan skriva filen direkt till en plats på disken som mottagaren väljer. Andra webbläsare samlar den i minnet och startar nedladdningen i slutet, och för en fil över 256 MiB varnas mottagaren först. Nedladdningen märks alltid som rena binärdata, vilken typ avsändaren än anger, så en fil kan inte köras som en webbsida på Fidants webbplats.",
+          "Chromium-webbläsare på datorn, som Chrome och Edge, kan skriva filen direkt till en plats på disken som mottagaren väljer. Sidan öppnar sparadialogen direkt efter Ta emot, när listan har gett filens namn. För två eller fler filer ber den i stället om en mapp och sparar varje fil där under ett nytt namn, så att inget som redan finns i den skrivs över. Om webbläsaren inte längre tillåter det, eller om mottagaren stänger dialogen, visar sidan en knapp för Spara eller Välj en mapp, och Avbryt. Avbryt stoppar överföringen, och avsändaren ser att den inte kom fram. Andra webbläsare samlar den i minnet och startar nedladdningen i slutet, med en Ladda ner-knapp för varje fil när de är flera, och för en fil över 256 MiB varnas mottagaren först. Nedladdningen märks alltid som rena binärdata, vilken typ avsändaren än anger, så en fil kan inte köras som en webbsida på Fidants webbplats.",
           "Namn nekas om de innehåller styrtecken, radavgränsare, Unicodes styrtecken för textriktning, tomma utfyllnadstecken eller långa följder av mellanslag. Därför kan ett namn som slutar på .exe inte se ut att sluta på .pdf.",
         ],
       },
@@ -966,8 +388,8 @@ export const sv: Messages = {
         heading: "Den exakta storleken döljs",
         body: [
           "Den som kan se den krypterade trafiken, till exempel nätverken på vägen eller vårt relä, ser hur stora ramarna är. Därför avrundas storleken uppåt med metoden Padmé, som lägger till högst 12 %, och sedan till hela delar. Alla ramar med fildata är lika stora, och utfyllnaden är nollor som mottagaren kontrollerar. En nedladdning som fortsätter efter en bruten anslutning skickar bara resten, i ramar av samma storlekar, så den som ser båda försöken kan lägga ihop dem till minst den avrundade storleken för en hel överföring, mer om några delar skickades två gånger.",
-          "Den exakta storleken finns bara i de krypterade META och END. META är alltid lika stor, så inte heller filnamnets längd syns.",
-          "En delad hemlighet är högst 32 KiB, och varje delad hemlighet fylls ut till exakt en del. Appen ser till det: om en anslutning bara tillåter meddelanden som är för små för en del på 32 KiB skickas ingenting över den, och avsändaren ser att hemligheten inte skickades. Med alla webbläsare vi testade i november 2026 (Chromium, Firefox och WebKit) är delen 48 KiB. Så varje delad hemlighet ser likadan ut på nätet, oavsett längd, och likadan som vilken fil som helst på upp till 48 KiB som skickas i ett försök. En fil vars nedladdning fortsätter efter ett avbrott behöver ibland ingen del alls i det nya försöket, vilket aldrig händer en delad hemlighet, eftersom den alltid börjar om.",
+          "Den exakta storleken finns bara i de krypterade META och END. META är alltid lika stor. Namnet står i paketets lista, som räknas med i den avrundade storleken, så ett mycket långt namn kan sällan flytta upp den till nästa avrundade storlek, som en fil upp till omkring 1 KiB större.",
+          "En delad hemlighet är högst 32 KiB, och en delad hemlighet som skickas ensam fylls ut till exakt en del. Den längsta, med listan före sig, håller sig ändå under 32 KiB. Appen ser till det: om en anslutning bara tillåter meddelanden som är för små för en del på 32 KiB skickas hemligheten inte över den, och avsändaren ser att den inte skickades. Utan kontrollnummer skickas ingenting alls över en sådan anslutning. Med kontrollnummer jämför de två först numret, som för en fil, så den som har länken kan inte skilja en hemlighet från en fil innan båda har bekräftat. Med alla webbläsare vi testade i november 2026 (Chromium, Firefox och WebKit) är delen 48 KiB. Så varje delad hemlighet som skickas ensam ser likadan ut på nätet, oavsett längd, och likadan som vilken fil som helst på upp till 48 KiB som skickas i ett försök. En överföring som fortsätter efter ett avbrott behöver ibland ingen del alls i det nya försöket. I en webbläsare fortsätter en delad hemlighet som skickas ensam aldrig: den börjar alltid om. En hemlighet som skickas med filer fylls inte ut för sig: den färdas i samma delar som filerna, och bara deras sammanlagda storlek avrundas, så dess längd döljs bara bland filernas storlekar.",
         ],
       },
       travel: {
@@ -981,18 +403,20 @@ export const sv: Messages = {
       relaying: {
         heading: "När reläet används",
         body: [
-          "När ingen direkt väg fungerar, vilket är vanligt på mobildata och kontorsnätverk, går trafiken via vårt TURN-relä i Stockholm. Webbläsarna lägger till reläet bara om avsändaren tillåter det, om reläet är tillgängligt och om ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat. En sida som öppnades innan vi började lägga till reläet på det här sättet reserverar fortfarande reläadresser från början, tills den laddas om.",
-          "För att lägga till reläet börjar webbläsarna koppla upp på nytt, med ett nytt erbjudande och svar, krypterade precis som de första. En direkt väg kan fortfarande vinna efter det. En anslutning som behöver reläet kommer alltså i gång ungefär 3 sekunder senare. En direkt väg som ännu inte är uppkopplad 3 sekunder efter att mottagaren har svarat, till exempel på ett nätverk som tappar många paket, kan hamna på reläet.",
+          "När ingen direkt väg fungerar, vilket är vanligt på mobildata och kontorsnätverk, kan trafiken gå via vårt TURN-relä i Stockholm. Reläet är avstängt tills avsändaren tillåter det. Webbläsarna lägger till reläet bara om avsändaren tillät det innan den anslutningen började, om reläet är tillgängligt och om ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat. Ett undantag: när avsändaren tillåter reläet för en länk som inte kunde ansluta direkt lägger mottagarens webbläsare till reläet redan från början av den nya anslutningen. En sida som öppnades innan vi började lägga till reläet på det här sättet reserverar fortfarande reläadresser från början, tills den laddas om.",
+          "För att lägga till reläet börjar webbläsarna koppla upp på nytt, med ett nytt erbjudande och svar, krypterade precis som de första. En direkt väg kan fortfarande vinna efter det. En anslutning som behöver reläet kommer alltså i gång ungefär 3 sekunder senare. En direkt väg som ännu inte är uppkopplad 3 sekunder efter att mottagaren har svarat, till exempel på ett nätverk som tappar många paket, kan hamna på reläet när avsändaren har tillåtit det.",
           "Reläet för vidare krypterade paket. Det kan inte dekryptera dem och sparar dem inte.",
-          "För att använda reläet behöver en webbläsare inloggningsuppgifter, som vår server skapar varje gång den kopplar ihop två sidor, och på nytt varje gång en mottagares sida frågar igen efter en bruten väg, och bara ger till de två ihopkopplade sidorna. Med dem kan en reläanslutning starta i 5 minuter, och den kan sedan pågå längre. Vår server kontrollerar varje minut att reläet kan föra vidare trafik och erbjuder det när en kontroll lyckas. Servern slutar erbjuda det efter två misslyckade kontroller i rad. Reläet får hemligheten bakom inloggningsuppgifterna från vår server, förseglad så att bara reläet kan öppna den.",
+          "För att använda reläet behöver en webbläsare inloggningsuppgifter, som vår server skapar bara medan avsändaren tillåter reläet: varje gång den kopplar ihop två sidor, och på nytt varje gång en mottagares sida frågar igen efter en bruten väg, och bara ger till de två ihopkopplade sidorna. Med dem kan en reläanslutning starta i 5 minuter, och den kan sedan pågå längre. Vår server kontrollerar varje minut att reläet kan föra vidare trafik och erbjuder det när en kontroll lyckas. Servern slutar erbjuda det efter två misslyckade kontroller i rad. Reläet får hemligheten bakom inloggningsuppgifterna från vår server, via CDN:et och lastbalanseraren, förseglad så att bara reläet kan öppna den.",
           "Webbläsare når reläet över UDP, eller över TLS på port 443 där ett nätverk bara släpper igenom webbtrafik. Reläet skickar bara vidare över UDP, och bara från sin egen adress. Det vägrar skicka till andra datorer på privata eller interna nätverk, med ett godtaget undantag: reläets egen server (se beslut 0007). Det begränsar också hur många anslutningar som går via det samtidigt.",
-          "När den uppskattade kostnaden för vår trafik under månaden når vår budget stängs reläet och vår STUN-tjänst av. De förblir avstängda till månadens slut, om vi inte slår på dem igen tidigare, till exempel genom att höja budgeten. Till dess kan en ny överföring bara ansluta där den klarar sig utan dem, till exempel på samma lokala nätverk, och misslyckas ofta annars.",
+          "När den uppskattade kostnaden för månadens trafik genom vårt relä och, tills vi tog bort den, vår gamla appmaskin når vår budget, stängs reläet och vår STUN-tjänst av. De förblir avstängda till månadens slut, om vi inte slår på dem igen tidigare, till exempel genom att höja budgeten. Till dess kan en ny överföring bara ansluta där den klarar sig utan dem, till exempel på samma lokala nätverk, och misslyckas ofta annars.",
         ],
       },
       norelay: {
-        heading: "Att neka reläet",
+        heading: "Att tillåta reläet",
         body: [
-          'Avsändaren kan bocka ur "Använd vårt relä vid behov". Vår server ger då inga inloggningsuppgifter till reläet för den sändningen, bara STUN-adressen, så en omodifierad webbläsare kan inte använda reläet. Avsändarens webbläsare upprätthåller också själv valet: den startar anslutningen utan inloggningsuppgifter till reläet, vad vår server än skickar. Som extra skydd avslutar avsändarens webbläsare anslutningen om den ändå ser att den går via reläet. Det extra skyddet är inte heltäckande: en modifierad mottagare kan dölja att dess sida går via ett relä.',
+          'Reläet är avstängt tills avsändaren tillåter det. Att bocka i "Använd vårt relä vid behov" före sändningen tillåter det för hela den sändningen. Annars ger vår server inga inloggningsuppgifter till reläet för sändningen, bara STUN-adressen, så en omodifierad webbläsare kan inte använda reläet.',
+          "När en länk inte har anslutit 3 sekunder efter att mottagaren har svarat och reläet är tillgängligt frågar avsändarens sida om avsändaren vill tillåta reläet för just den länken, med ett ljud och, om aviseringar är på, en avisering. Om avsändaren har bockat i rutan innan dess tillåter sidan reläet direkt i stället för att fråga. Vår server har talat om för båda sidorna att reläet är tillgängligt, så mottagarens sida väntar i stället för att ge upp. När avsändaren tillåter det talar sidan om för vår server vilken länk det gäller, mottagarens sida ansluter igen av sig själv, och den nya anslutningen får inloggningsuppgifter till reläet. Vår server har de tillåtna länkarna i minnet medan avsändarens sida är ansluten och loggar dem aldrig.",
+          "Avsändarens webbläsare upprätthåller också själv valet: den startar anslutningen utan inloggningsuppgifter till reläet, vad vår server än skickar. Som extra skydd avslutar avsändarens webbläsare anslutningen om den ändå ser att den går via reläet. Det extra skyddet är inte heltäckande: en modifierad mottagare kan dölja att dess sida går via ett relä.",
           "Gränsen: en modifierad mottagare kan ändå skicka sin del via vårt relä med uppgifter från en annan ihopkoppling, eller via vilket offentligt relä som helst. Den mottagaren har ju nyckeln ändå. Valet avgör vilken infrastruktur som bär den krypterade trafiken, inte vem som kan läsa filen.",
         ],
       },
@@ -1002,25 +426,48 @@ export const sv: Messages = {
           "En sändning kan gå till upp till 256 personer. Var och en har en egen länk, nyckel, anslutning och överföring.",
           "En länk räknas som använd först när mottagarens RECEIPT stämmer. Därefter nekas den. En länk som redan är ansluten i en flik nekas i en annan, och så gör en länk som har haft 10 anslutningsförsök under den pågående perioden på 30 sekunder. En mottagares sida som frågar igen efter en bruten väg räknas som ett försök, men behåller sin anslutning om den nekas.",
           "Fram till dess kan länken öppnas igen: efter att mottagaren tackat nej, efter en bruten anslutning eller efter en misslyckad kontroll. Efter en bruten anslutning fortsätter Försök igen i samma flik en fils nedladdning där den avbröts, om det går. Varje nytt försök har ett nytt överförings-ID och ett nytt försöks-ID, och därmed en ny filnyckel. En länk med kontrollnummer slutar fungera efter 5 försök som tog slut innan båda hade bekräftat numret. Ett försök som avsändarens sida stoppade för att de två sidorna kör olika versioner räknas inte.",
-          "Ingenting sparas, så en länk fungerar bara medan avsändarens sida är öppen. När den stängs glömmer vår server dess länkar inom en minut.",
+          "Filen eller den delade hemligheten sparas inte på vägen, så en länk fungerar bara medan avsändarens sida är öppen. När den stängs glömmer vår server dess länkar inom en minut. Om en fil som avsändaren valde ändras, flyttas eller raderas kan det hända att webbläsaren inte längre kan läsa den. När en läsning misslyckas säger skicka-sidan det, och länkarna som inte har fått filen slutar fungera: den som öppnar en av dem får veta att länken inte är aktiv. En överföring som redan pågår blir klar om den inte behöver mer av den förlorade filen och kontrollsumman var klar, och misslyckas annars.",
+        ],
+        subheads: [
+          "Upp till 256 personer",
+          "När en länk är förbrukad",
+          "Att öppna den igen",
+          "Medan avsändarens sida är öppen",
         ],
       },
       secret: {
         heading: "Att dela en hemlighet",
         body: [
-          "Sidan Dela en hemlighet skickar en hemlighet som avsändaren skriver eller klistrar in. Den delade hemligheten skickas på samma sätt som en fil: samma nycklar, ramar, kontroller och engångslänkar. Ingenting sparas, så avsändarens sida måste vara öppen tills varje mottagare har fått den delade hemligheten.",
-          "Avsändarens webbläsare gör om den delade hemligheten till en fil som bara finns i minnet, med ett fast namn och en typ som visar att det är en delad hemlighet. Precis som för en fil finns namnet och typen bara i den krypterade META. En delad hemlighet kan ha upp till 10 000 tecken, vilket är högst 30 000 byte.",
+          "Skicka-sidan skickar en hemlighet som avsändaren skriver eller klistrar in efter Lägg till hemlighet. Den delade hemligheten skickas på samma sätt som en fil: samma nycklar, ramar, kontroller och engångslänkar. Den delade hemligheten sparas inte på vägen, så avsändarens sida måste vara öppen tills varje mottagare har fått den. Förloppet den visar räknar bara filerna som skickas med hemligheten, så det visar inte hemlighetens längd.",
+          "Avsändarens webbläsare gör om den delade hemligheten till en fil som bara finns i minnet, med ett fast namn och en typ som visar att det är en delad hemlighet. META säger bara att det är ett paket, och namnet och typen finns i listan i den första krypterade delen. En delad hemlighet kan ha upp till 10 000 tecken, vilket är högst 30 000 byte.",
           "Textrutan säger åt webbläsaren att stänga av stavningskontroll, autokorrigering, automatisk stor bokstav, autofyll, skrivförslag och översättning för den.",
-          "Mottagarens webbläsare behandlar ett erbjudande som en delad hemlighet bara om det har exakt den typen och är högst 32 KiB. Allt annat erbjuds som en fil. För en delad hemlighet ser mottagaren namnet som avsändaren skrev men inte storleken, och väljer Visa eller Tacka nej. Efter Tacka nej fungerar länken fortfarande.",
-          "Visa håller den delade hemligheten i webbläsarens minne, aldrig i en sparadialog eller en nedladdning. Först när kontrollerna mot END stämmer avkodas den och visas, som ren text med översättning avstängd. Sidan lägger in den som text och tolkar den aldrig som HTML. Den ligger inte i ett formulärfält, vars innehåll en webbläsare kan spara med sessionen. Knappen Kopiera hemligheten lägger den i urklippet.",
-          "Vår server och vårt relä hanterar en delad hemlighet som vilken fil som helst. När sidan Dela en hemlighet laddas från vår server, genom att någon skriver adressen, laddar om sidan eller följer en länk, kan vår server se att någon har öppnat den. Sidan öppnar sedan en signaleringsanslutning som varje avsändarsida gör, och när man går till den inne i appen öppnas också en. Servern får aldrig den delade hemligheten eller dess längd, och en anslutning säger inte vilken sida som öppnade den. Men efter en full laddning kan servern koppla anslutningen som följer från samma adress till besöket. Då kan servern dra slutsatsen att den som besöker sidan delar en hemlighet, och med hur många länkar. En full laddning av någon annan sida kan också avslöja att besökaren delar en hemlighet. Varje avsändarsida ansluter när den visas första gången och förblir ansluten medan fliken är öppen. Om två avsändaranslutningar är öppna samtidigt från samma adress, utan någon sidladdning mellan dem, har besökaren alltså troligen öppnat både sidan Skicka en fil och sidan Dela en hemlighet i samma flik. Efter en full laddning av sidan Skicka en fil kommer den andra anslutningen från sidan Dela en hemlighet. Sidvisningar loggas inte.",
+          "Skicka-sidan skickar en delad hemlighet med listan före sig, som en fil, så mottagaren ser först bara namnet som avsändaren skrev och en storlek och väljer Ta emot eller Tacka nej. Efter Ta emot säger listan att det är en delad hemlighet, som mottagarens webbläsare tar emot bara med exakt den typen och högst 32 KiB. En delad hemlighet som svarar på en förfrågan kommer också med listan. Efter Tacka nej fungerar länken fortfarande.",
+          "Ta emot håller den delade hemligheten i webbläsarens minne, aldrig i en sparadialog eller en nedladdning. Först när kontrollerna mot END stämmer avkodas den och visas, som ren text med översättning avstängd. Sidan lägger in den som text och tolkar den aldrig som HTML. Den ligger inte i ett formulärfält, vars innehåll en webbläsare kan spara med sessionen. Knappen Kopiera hemligheten lägger den i urklippet.",
+          "Vår server och vårt relä hanterar en delad hemlighet som vilken fil som helst. Skicka-sidan har en adress, /sv/skicka, för en fil och för en hemlighet. En länk som öppnar den för en hemlighet lägger till #secret, som webbläsare aldrig skickar. När sidan laddas, genom att någon skriver adressen, laddar om sidan eller följer en länk, ser CDN:et som levererar den alltså att någon har öppnat Skicka-sidan, och från vilken IP-adress, men inte om de skickar en fil eller en hemlighet. Vår server ser inga sidladdningar. Sidan öppnar sedan en signaleringsanslutning till vår server, vad den än skickar, och när man går till den inne i appen öppnas den också. Servern får aldrig den delade hemligheten eller dess längd, om inte någon skriver den efter ett av våra Slack-kommandon, som Slack skickar till oss. En anslutning säger inte om den bär en fil eller en hemlighet, och det gör inte sidans adress heller, så AWS, som driver både CDN:et och vår lastbalanserare och ser båda, kan inte avgöra utifrån dem vilket besökaren skickar. CDN:et, dess brandvägg och vår lastbalanserare har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, men CloudFronts egna rapporter sparar varje dags mest hämtade sidadresser, där den här sidans adress kan finnas med, utan IP-adresser. CloudFronts abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
+        ],
+        subheads: [
+          "Hur den skickas",
+          "Storlek och typ",
+          "Textrutan",
+          "Vad mottagaren ser",
+          "När den visas",
+          "Vad våra servrar och AWS ser",
+        ],
+      },
+      slack: {
+        heading: "Att börja i Slack",
+        body: [
+          "Vår Slack-app har tre kommandon: /fidant och /fidant-secret öppnar Skicka-sidan med rutan för hemligheten framme, och /fidant-file Skicka-sidan redo för en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har inga knappar. Dess botanvändare, som Slack kräver för kommandon, ger den bara ett namn i Slack, och ingen kan skicka meddelanden till den. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, ditt användar-id, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
+          "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
+          "När sidan öppnas från svaret kontrollerar den signaturen med vår servers publika nyckel, att länken är yngre än 30 minuter och att Slacks adress ligger på hooks.slack.com. Sedan skapar du en länk till kanalen för varje person som ska få den, och varje länks kort erbjuder ”Posta i #kanal”, med kanalens och arbetsytans namn, om inte kanalen heter directmessage, namnet som Slack ger ett direktmeddelande, eller privategroup, namnet som Slack enligt uppgift ger vissa privata kanaler, eftersom de namnen inte säger vart inlägget skulle gå. Då kopierar du länken i stället. Knappen skickar länken, efter en rad som nämner dig och en rad om att den fungerar en gång och bara medan din sida är öppen, från din webbläsare direkt till Slack, som postar den i konversationen för alla där. Inlägget går aldrig via våra servrar, men Slack sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Slack tar emot fem inlägg per kommando inom 30 minuter, så efter det, eller när ett inlägg misslyckas, erbjuder kortet bara kopiering.",
+          "Vem som helst kan lägga till appen i en arbetsyta från fidant.se/sv/appar/slack. Appen finns inte i Slacks Marketplace, så Slack visar ”App not approved by Slack”. När du har tillåtit den skickar Slack din webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar tillbaka koden till Slack en gång, med appens egen hemlighet, för att göra klart installationen. Det är det enda anrop våra servrar gör till Slack. Slack svarar med en token för arbetsytan, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Vår server läser inget av det utom om installationen lyckades, och kastar allt utan att använda, spara eller logga det, så vi sparar ingen Slack-token. Vår server loggar bara om appen lades till, och skickar sedan din webbläsare till en sida som säger det. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
         ],
       },
       site: {
         heading: "Själva webbplatsen",
         body: [
           "Webbplatsen levereras bara över HTTPS, och webbläsare får besked om att aldrig använda vanlig HTTP för den. Att skicka och ta emot går inte utan en säker anslutning.",
-          "En Content Security Policy låter sidorna hämta kod, stilar, typsnitt och anslutningar bara från vår egen webbplats och hindrar andra webbplatser från att visa dem i en ram. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
+          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår egen webbplats och vår servers egen adress, och hindrar andra webbplatser från att visa dem i en ram. Skicka-sidan, på svenska eller engelska, får också ansluta till hooks.slack.com, för ”Posta i #kanal”. Skicka-sidan, på svenska eller engelska, när den öppnas genom att adressen som CLI:t öppnar läses in (eller den svenska adress som en svensk webbläsare skickas vidare till), får också ansluta till 127.0.0.1 på din egen dator, och en sida du går vidare till därifrån utan att läsa in om behåller det. Den använder 127.0.0.1 bara för att läsa en fil som CLI:t lämnar över och för att säga till CLI:t när du har valt något annat, men regeln skulle låta vår kod på den sidan nå vilken tjänst som helst på din egen dator som svarar på sådana anrop. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
           "WebSocketen för uppkopplingen nekar anslutningar som öppnas från andra webbplatser. Gränser skyddar servern mot överbelastning: antal anslutningar totalt och per adress, meddelanden per anslutning, kopplingar per länk, länkar per avsändare och storleken på varje meddelande.",
         ],
       },
@@ -1028,9 +475,10 @@ export const sv: Messages = {
         heading: "Det här skyddar den inte mot",
         body: [
           "Länken är nyckeln. Den som får tag på en länk kan öppna filen eller den delade hemligheten bakom den tills länken har använts. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
-          "Din webbläsare kör den kod vår server skickar. En server som skickade annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
+          "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
-          "Den andra webbläsaren ser din IP-adress. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser också när överföringen sker och ungefär hur stor filen är. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. Om en överförings anslutning bryts och mottagarens sida frågar vår server igen ser servern det också, och när. Så den får veta vem som skickar till vem, men inte vad.",
+          "En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel, men den som läser den kan skicka en egen fil till dig, och varje avsändare som ansluter innan sidan har tagit emot ett svar får veta dina IP-adresser, att sidan är öppen och etiketterna och alternativen i det du bad om. Sidan tar emot det första svaret med upp till 32 MiB filer utan att fråga dig, från den som skickar det, utom när du klistrade in ett fingeravtryck innan avsändaren svarade och det inte stämmer, eller när länken ber om ett kontrollnummer som du inte har bekräftat och inget inklistrat fingeravtryck stämmer. En fientlig server kan göra detsamma genom att byta ut avsändarens nyckel. Bara det valfria fingeravtrycket för nyckeln, eller kontrollnumret på en länk som ber om ett, visar om avsändaren är den du väntar dig. Vid en gruppförfrågan, som saknar fingeravtryck, kan alla som har länken skicka in så ofta de vill, och varje avsändare som ansluter får veta detsamma, varje gång.",
+          "Den andra webbläsaren ser din IP-adress. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser också när överföringen sker och ungefär hur stor filen är. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. Om en överförings anslutning bryts och mottagarens sida frågar vår server igen ser servern det också, och när. Om en sidas anslutning till vår server bryts och sidan tar tillbaka sin plats ser servern att den nya IP-adressen hör till samma överföring. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida eller till en förfrågningslänks sida. Så vår server får veta vem som skickar till vem, men inte vad.",
           "Skadlig kod på någon av datorerna kan läsa filen innan den krypteras eller efter att den dekrypterats.",
           "När mottagaren kopierar en delad hemlighet hamnar den i enhetens urklipp, där urklippshistorik, synkning av urklippet till andra enheter och andra appar kan läsa den. När en delad hemlighet väl har visats kan Fidant inte nå den: den går varken att ta tillbaka eller radera.",
           "Fidant har ännu inte granskats av någon oberoende part.",
@@ -1048,580 +496,305 @@ export const sv: Messages = {
         ],
       },
     } satisfies Record<string, Section>,
-    modes: {
-      send: {
-        heading: "Vad som skickas",
-        items: {
-          file: {
-            heading: "En fil",
-            body: "Vilken fil som helst. Namn, storlek och typ skickas krypterade, och mottagaren ser dem och väljer att ladda ner filen eller tacka nej.",
-          },
-          secret: {
-            heading: "En delad hemlighet",
-            body: "Upp till 10 000 tecken som avsändaren skriver eller klistrar in, till exempel ett lösenord. Den skickas som en fil, utfylld till en fast storlek, och mottagarens sida visar den som text och laddar aldrig ner den.",
-          },
+    how: {
+      title: "Så fungerar det",
+      lede: "Vad som händer med din fil, steg för steg. Kort sagt: den låses på din dator. Bara den som har länken kan låsa upp den.",
+      sections: {
+        stays: {
+          heading: "Din fil stannar på din dator",
+          body: [
+            "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
+            "Webbläsaren låser filen innan den lämnar din dator.",
+          ],
         },
-      },
-      link: {
-        heading: "Hur länken når mottagaren",
-        items: {
-          link: {
-            heading: "Avsändaren skickar den vidare",
-            body: "Avsändaren kopierar varje länk och skickar den själv, till exempel i en chatt eller ett mejl. Nyckeln i länken når aldrig vår server.",
-          },
+        secret: {
+          heading: "En hemlighet skickas som en fil",
+          body: [
+            "Lägg till hemlighet på Skicka-sidan tar upp till 10 000 tecken, till exempel ett lösenord, och skickar dem låsta i din webbläsare precis som en fil.",
+            "Mottagarens sida visar den som text. Den blir aldrig en nedladdning.",
+          ],
         },
-      },
-      route: {
-        heading: "Vägen trafiken tar",
-        items: {
-          local: {
-            heading: "Direkt, på samma nätverk",
-            body: "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser. Filen går direkt mellan dem, och vår server och vårt relä ser ingenting av den. Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress. Ett test i vår testsvit sätter båda webbläsarna på ett simulerat nätverk och kontrollerar att de ansluter över sina lokala adresser och att inget lämnar det nätverket utom webbläsarnas anslutningar till vår server och deras STUN-frågor.",
-          },
-          stun: {
-            heading: "Direkt, via offentliga adresser",
-            body: "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress. Filen går sedan direkt mellan webbläsarna över internet.",
-          },
-          relay: {
-            heading: "Via vårt relä",
-            body: "När ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat och reläet är tillgängligt, lägger webbläsarna till vårt TURN-relä i Stockholm. Om inte en direkt väg ändå vinner går den krypterade trafiken sedan via reläet, över UDP eller över TLS på port 443. Reläet för vidare paket som det inte kan dekryptera och sparar dem inte.",
-          },
-          norelay: {
-            heading: "Reläet nekat",
-            body: "Avsändaren kan neka vårt relä för en sändning. Vår server ger då inga inloggningsuppgifter till reläet, och en anslutning utan direkt väg misslyckas.",
-          },
-        },
-      },
-    },
-    glossary: {
-      webrtc: [
-        "WebRTC",
-        "Tekniken som finns i alla moderna webbläsare för att koppla ihop två webbläsare direkt, mest känd från videosamtal. Fidant använder den för att skicka filen mellan webbläsarna. Orden nedan är dess delar, och de som Fidant lägger till.",
-      ],
-      signaling: [
-        "Signalering",
-        "Att skicka meddelandena för uppkopplingen mellan två webbläsare innan de når varandra. WebRTC lämnar det till appen. Fidant skickar dem via vår server, krypterade så att servern inte kan läsa eller ändra dem.",
-      ],
-      websocket: [
-        "WebSocket",
-        "En bestående anslutning åt båda hållen mellan en sida och en server. Fidants sidor håller en öppen mot vår server för att skicka meddelandena för uppkopplingen.",
-      ],
-      sdp: [
-        "Erbjudande och svar",
-        "Meddelandena som beskriver varje sida av en WebRTC-anslutning, bland annat fingeravtrycket för dess DTLS-certifikat. Avsändarens webbläsare gör erbjudandet och mottagarens webbläsare svaret.",
-      ],
-      ice: [
-        "Kandidater",
-        "Adresserna där en webbläsare kanske kan nås: på det lokala nätverket, dess offentliga adress eller en adress på ett relä. De två webbläsarna byter kandidater och provar par av dem tills ett fungerar. WebRTC kallar den här processen ICE.",
-      ],
-      stun: [
-        "STUN",
-        "En tjänst som talar om för en webbläsare vilken offentlig adress den har: adressen som internet ser när webbläsaren sitter bakom en router. Vår STUN-tjänst körs på samma maskin som vårt relä.",
-      ],
-      turn: [
-        "TURN",
-        "Ett relä som för vidare trafiken mellan två webbläsare som inte når varandra direkt. Vårt relä är en TURN-server. Det för vidare krypterade paket som det inte kan läsa.",
-      ],
-      dtls: [
-        "DTLS",
-        "Krypteringen som WebRTC alltid lägger på anslutningen mellan två webbläsare, ungefär som TLS som HTTPS använder. Varje webbläsare kontrollerar den andras certifikat mot fingeravtrycket i erbjudandet eller svaret.",
-      ],
-      channel: [
-        "Datakanal",
-        "En WebRTC-anslutning som bär data i stället för ljud och bild. Fidant skickar sina ramar över en sådan.",
-      ],
-      aes: [
-        "AES-256-GCM",
-        "Krypteringen som Fidant lägger till ovanpå DTLS, med en nyckel på 256 bitar. Den upptäcker också varje ändring av det den krypterat.",
-      ],
-      hkdf: [
-        "HKDF-SHA-256",
-        "Ett standardsätt att ta fram flera nycklar ur en hemlighet. Fidant tar fram signalnyckeln och filnyckeln ur hemligheten i länken.",
-      ],
-      sha: [
-        "SHA-256",
-        "En kontrollsumma: varje ändring av en fil, hur liten den än är, ger ett helt annat värde. Mottagarens webbläsare jämför filens kontrollsumma med avsändarens.",
-      ],
-      nonce: [
-        "Nonce",
-        "Ett tal som aldrig får användas två gånger med samma nyckel. Fidant bygger det av riktningen och ramens löpnummer.",
-      ],
-      fragment: [
-        "Fragment",
-        "Delen av en adress efter tecknet #. Webbläsare skickar den inte till servrar, så det är där länken har sin hemlighet.",
-      ],
-      padme: [
-        "Padmé",
-        "Ett sätt att avrunda en storlek uppåt så att den bara syns ungefär. Det lägger till högst 12 %.",
-      ],
-      hmac: [
-        "HMAC",
-        "En kontrollsumma gjord med en nyckel. Bara den som har nyckeln kan göra eller kontrollera den.",
-      ],
-    },
-    linkRisks: {
-      heading: "Vem som kan se nyckeln",
-      body: ["Vem mer som kan se nyckeln beror på kanalen som länken skickas i."],
-      columns: ["Hur länken skickas", "Vem mer som kan se nyckeln", "Det här begränsar risken"],
-      rows: [
-        [
-          "Avsändaren skickar den vidare",
-          "Den som kan läsa kanalen avsändaren använder, till exempel chatt- eller mejltjänsten.",
-          "Länken fungerar bara tills dess fil har levererats, och bara medan avsändarens sida är öppen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
-        ],
-      ],
-    },
-    protect: {
-      heading: "Så skyddar Fidant dig",
-      body: ["De tidigare stegen förklarar varje del."],
-      columns: ["Risken", "Det här gör Fidant"],
-      rows: [
-        [
-          "Vår server eller vårt värdföretag läser filen",
-          "Filen krypteras i din webbläsare med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot).",
-        ],
-        [
-          "Vår server ställer sig mellan de två webbläsarna",
-          "Meddelandena för uppkopplingen är krypterade och knutna till sin länk, sitt försök och sin riktning. De innehåller fingeravtrycken för WebRTC-krypteringen, som servern därför inte kan byta mot sina egna.",
-        ],
-        [
-          "Nätverken på vägen eller vårt relä läser trafiken",
-          "Två lager kryptering: WebRTC:s DTLS, och AES-256-GCM under en filnyckel som bara de två webbläsarna har, ny för varje försök.",
-        ],
-        [
-          "Trafiken avslöjar filnamnet, den exakta storleken eller en hemlighets längd",
-          "Namn, typ och storlek skickas bara krypterade, i en ram med fast storlek. En fil fylls ut så att storleken bara syns ungefär, och varje delad hemlighet fylls ut till samma enda del.",
-        ],
-        [
-          "En del av filen ändras, tappas, upprepas eller kastas om",
-          "Varje ram är autentiserad och numrerad, och mottagaren kontrollerar storleken och SHA-256-kontrollsumman. En ram eller kontrollsumma som inte stämmer stoppar överföringen och kastar det som har skrivits.",
-        ],
-        [
-          "En länk öppnas två gånger, eller av någon annan efter leveransen",
-          "En länk nekas när dess fil har levererats, och i en andra flik medan en flik är ansluten till den.",
-        ],
-        [
-          "En fil som utger sig för något annat genom sitt namn, eller som körs som en sida",
-          "Namn som döljer sin verkliga ändelse med tecken för textriktning nekas, och nedladdningar är alltid rena binärdata.",
-        ],
-        [
-          "En delad hemlighet blir kvar i webbläsaren",
-          "Hos mottagaren laddas den aldrig ner och läggs aldrig i ett formulärfält, och översättning är avstängd. Avsändarens textruta säger åt webbläsaren att hålla stavningskontroll, autokomplettering, skrivförslag och översättning borta från den. Den delade hemligheten kan ändå bli kvar på två sätt: en webbläsare kan spara avsändarens textruta med sessionen, och en kopierad hemlighet ligger kvar i urklippet (se Det här skyddar den inte mot).",
-        ],
-        [
-          "Data som blir kvar på våra maskiner",
-          "Inga konton, ingen fillagring och ingen databas över personer eller överföringar. Servern har det den vet om sidor bara i minnet och glömmer en sida inom en minut efter att sidan kopplat ner. Serverns loggar har fasta fält och innehåller aldrig namn, nycklar, filinnehåll eller IP-adresser. De raderas efter 30 dagar. Reläet för som standard ingen logg över trafiken. Medan reläet förnyar sitt certifikat loggar det adresserna som når det på port 80, aldrig webbläsarnas, och sparar dem i ungefär fem veckor.",
-        ],
-        [
-          "Spårning, eller kod från andra webbplatser",
-          "Bara HTTPS, inga cookies, inga skript eller spårare från tredje part, och en Content Security Policy som bara tillåter kod från vår egen webbplats.",
-        ],
-        [
-          "Du vill inte att din trafik går via vårt relä",
-          "Bocka ur reläet för den sändningen. Vår server ger då inga inloggningsuppgifter till reläet, och avsändarens webbläsare avslutar en anslutning som den ser går via det.",
-        ],
-      ],
-    },
-    explorer: {
-      heading: "Se vad din överföring lämnar efter sig",
-      body: [
-        "Välj hur du skickar, så ser du varje plats som sparar ett spår av det: vad den sparar och hur länge. Platser som din väg inte använder säger det.",
-      ],
-      questions: {
-        what: { legend: "Vad skickar du?", options: { file: "En fil", secret: "En hemlighet" } },
         link: {
-          legend: "Hur når länken mottagaren?",
-          options: { self: "Jag skickar den själv" },
-        },
-        route: {
-          legend: "Vilken väg tar den krypterade trafiken?",
-          options: {
-            direct: "Direkt, med vårt relä tillåtet",
-            relay: "Via vårt relä",
-            norelay: "Direkt, med vårt relä avböjt",
-          },
-        },
-      },
-      kept: "Sparas",
-      never: "Aldrig",
-      notUsed: "Ingår inte i den här vägen.",
-      link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-      places: {
-        sender: {
-          name: "Din webbläsare",
-          kept: "Mest tills du stänger fliken",
-          never: "Fidant sparar ingen fil, hemlighet, länk eller nyckel på din enhet.",
-          lines: [
-            [
-              "",
-              "Länkarna, deras nycklar och överföringarna, bara i den här flikens minne, tills du stänger den.",
-            ],
-            [
-              "",
-              "En länk du kopierar, i ditt urklipp tills du kopierar något annat. Urklippshistorik, synkade urklipp och andra appar kan spara den längre.",
-            ],
-            [
-              "file",
-              "Din fil ligger kvar där den är. Sidan läser den för att kryptera den och kopierar den ingenstans.",
-            ],
-            [
-              "secret",
-              "Hemligheten, i sin textruta tills du stänger fliken. Webbläsaren kan också spara den med sessionen, för att återställa den efter en krasch eller en återöppnad flik.",
-            ],
-            ["", "Ditt val av tema och språk, i webbläsarens lokala lagring, tills du rensar den."],
-            [
-              "",
-              "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara om en fil eller en hemlighet skickades och hur många länkar som har levererat, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
-            ],
-            [
-              "direct,relay",
-              "Så länge vårt relä är tillgängligt: inloggningsuppgifter till reläet, gjorda för det här paret av webbläsare, i minnet medan sidan är öppen. Med dem kan en reläanslutning starta i 5 minuter.",
-            ],
+          heading: "Du får en länk med nyckeln i",
+          body: [
+            "Du får en länk per person. Varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
+            "Nyckeln som låser upp filen är delen efter tecknet #. Webbläsare skickar aldrig den delen till oss. Därför ser vi aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+            "Alla som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
           ],
         },
-        channel: {
-          name: "Där du klistrar in länken",
-          kept: "Så länge den tjänsten sparar meddelanden",
-          never: "Fidant ser aldrig det meddelandet.",
-          lines: [
-            [
-              "self",
-              "Hela länken, nyckeln också, i den chatt-, mejl- eller meddelandetjänst du skickar den med. Tjänstens förhandsvisning av länken kan öppna adressen men får aldrig nyckeln, som står efter #.",
-            ],
+        open: {
+          heading: "De öppnar länken medan din sida är öppen",
+          body: [
+            "Filen sparas inte på vägen, så din sida måste vara öppen tills de har fått den.",
+            "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en telefonist som kopplar ett samtal. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
+            "De ser filens storlek och väljer om de vill ta emot den. Först då ser de vad den heter.",
           ],
         },
-        server: {
-          name: "Vår server, i minnet",
-          kept: "Medan sidorna är öppna, och upp till en minut efter",
-          never: "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd.",
-          lines: [
-            [
-              "",
-              "Båda IP-adresserna, länkens ID och vilken sida som är ihopkopplad med vilken länk.",
-            ],
-            [
-              "",
-              "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem.",
-            ],
-            [
-              "direct,relay",
-              "Så länge vårt relä är tillgängligt skapar den inloggningsuppgifter till reläet för det här paret av webbläsare, som en reläanslutning kan starta med i 5 minuter, och skickar dem till båda sidorna utan att spara dem. Den skapar nya varje gång mottagarens sida frågar igen efter en bruten väg.",
-            ],
-          ],
-        },
-        proxy: {
-          name: "Vår frontproxy",
-          kept: "Medan någon anslutning från den är öppen, och upp till 2 minuter efter att den sista stängts",
-          never:
-            "Något av det den för vidare: den dekrypterar inte trafiken. Den loggar ingenting.",
-          lines: [
-            [
-              "",
-              "Varje IP-adress som ansluter (för IPv6 dess /64-block) och hur många anslutningar den har, i minnet.",
-            ],
-          ],
-        },
-        caddy: {
-          name: "Vår webbserver (Caddy)",
-          kept: "Ingen åtkomstlogg. Dess egen logg: 30 dagar",
-          never: "Delen av länken efter #, som webbläsare aldrig skickar.",
-          lines: [
-            [
-              "",
-              "Den dekrypterar HTTPS och ser därför, bara i minnet, varje förfrågans sökväg (som /r/ med länkens ID), varje webbläsares IP-adress och alla meddelanden sidorna skickar till vår server. Uppkopplingsmeddelandena förblir krypterade.",
-            ],
-            [
-              "",
-              "Dess egen logg, om uppstart, går till systemets journal. Den har ingen åtkomstlogg, och dess fel- och TLS-loggar är avstängda.",
-            ],
-          ],
-        },
-        log: {
-          name: "Vår serverlogg",
-          kept: "30 dagar",
-          never: "Namn, nycklar, IP-adresser eller filinnehåll.",
-          lines: [
-            [
-              "",
-              "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. En länk syns bara med sina 6 första tecken.",
-            ],
-            [
-              "",
-              "Att en mottagare lämnade, och att din sida stängdes, med hur många länkar den hade.",
-            ],
-            [
-              "direct,relay",
-              "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat, lägger de till reläet. Det ger rader för ytterligare ett dussintal uppkopplingsmeddelanden, som antyder att du tillät reläet.",
-            ],
-            ["norelay", "Om din sida ändå ser en anslutning via reläet: att den avslutade den."],
-            [
-              "",
-              "Om vägen mellan webbläsarna bryts under överföringen och mottagarens sida frågar vår server igen: ytterligare en rad om att en mottagare anslöt, eller om att den nekades som upptagen om länken hade haft 10 anslutningsförsök under den halvminuten, eller, om avsändaren just hade gett upp, en om att den anslöt och en om att avsändaren nekade den, och rader för de nya uppkopplingsmeddelandena. Tillsammans visar de att den här länkens anslutning bröts, och när. De visar inte varför, på vems sida eller om den kom tillbaka.",
-            ],
+        direct: {
+          heading: "Filen går direkt till dem, låst",
+          body: [
+            "När nätverken tillåter det går filen direkt från din dator till deras. Den är låst hela vägen.",
+            "Deras webbläsare låser upp den och kontrollerar att det är exakt den fil du skickade.",
+            "Precis som i ett videosamtal kan varje enhet se den andras internetadress.",
           ],
         },
         relay: {
-          name: "Vårt relä",
-          kept: "Inget när trafiken har passerat. En tillfällig logg, bara om vi slår på en: högst 7 dagar",
-          never:
-            "Nyckeln, filen eller hemligheten. Reläet kan inte låsa upp något av det som passerar.",
-          lines: [
-            [
-              "",
-              "Varje webbläsares publika IP-adress, när webbläsaren frågar efter den. De två webbläsarna frågar ungefär samtidigt, så reläet kan oftast se vilka två adresser som hör ihop.",
-            ],
-            [
-              "direct",
-              "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen.",
-            ],
-            [
-              "relay",
-              "Båda IP-adresserna, och den krypterade trafiken, som det skickar vidare och inte sparar.",
-            ],
-            [
-              "",
-              "Om vägen mellan webbläsarna bryts och de söker en ny kan var och en fråga efter sin publika IP-adress igen.",
-            ],
-            [
-              "direct,relay",
-              "Om vägen bryts efter att webbläsarna har lagt till reläet, och vårt relä fortfarande är tillgängligt, får de nya inloggningsuppgifter och kan reservera reläadresser igen. Webbläsare som aldrig lade till reläet lägger inte till det då heller.",
-            ],
-            ["relay file", "Filens storlek, bara ungefär."],
-            ["relay secret", "Inte hemlighetens längd: varje hemlighet är lika stor på nätet."],
-            [
-              "",
-              "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, i högst 7 dagar, med anslutningstider, IP-adresser och datamängder.",
-            ],
-            [
-              "",
-              "Medan reläet förnyar sitt certifikat, några sekunder ungefär varannan månad, loggar det adresserna som når det på port 80. De kommer från Let's Encrypts kontroller och skannrar på internet, aldrig från webbläsare, och raderas inom ungefär fem veckor.",
-            ],
-            [
-              "",
-              "Sin egen nuvarande och förra hemlighet, som inte innehåller några spår av din överföring.",
-            ],
+          heading: "Ibland går den via vårt relä",
+          body: [
+            "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och på kontorsnätverk.",
+            "Då kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
+            "Reläet kan inte öppna filen och sparar den inte.",
+            "Det ser varje enhets internetadress och ungefär hur stor filen är.",
           ],
         },
-        relayCap: {
-          name: "Vår mätning av månadens trafik",
-          kept: "Upp till 15 månader; hos vårt värdföretag 455 dagar",
-          never:
-            "Vilken överföring trafiken hör till, IP-adresser, nyckeln, filen eller hemligheten.",
-          lines: [
-            [
-              "",
-              "Sidorna din webbläsare hämtar, meddelandena den utbyter med vår server och dess frågor till vårt relä. De räknas ihop med all annan trafik genom dem, så att vi kan stänga av reläet när den uppskattade kostnaden når vår budget.",
-            ],
-            [
-              "relay",
-              "Din överförings krypterade storlek, avrundad uppåt, räknas in i trafiken för reläet som bar den. Vi sparar månadens summor för vår server och vårt relä var 5:e minut, så på ett lugnt relä kan steget mellan två sparade värden motsvara din överförings storlek och tid.",
-            ],
-            [
-              "",
-              "Månadens summor tills nästa månad börjar, och deras senaste 100 versioner, som täcker ungefär 8 timmar.",
-            ],
-            [
-              "",
-              "Månadens summa som den såg ut var 5:e minut, i 63 dagar, och varje timme, i 15 månader. Mätningens egen logg sparar den i 30 dagar.",
-            ],
-            [
-              "",
-              "Vårt värdföretag, Amazon Lightsail, sparar hur mycket trafik vår server och vårt relä har burit, i 455 dagar.",
-            ],
+        never: {
+          heading: "Det här lämnas kvar",
+          body: [
+            "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Vårt relä ser aldrig nyckeln alls.",
+            "Vår server, vårt relä, AWS och de två webbläsarna har några spår kvar, och mottagaren har filen.",
           ],
         },
-        recipient: {
-          name: "Mottagarens webbläsare",
-          kept: "Mest tills fliken stängs",
-          never:
-            "Fidant sparar ingen nyckel på deras enhet, utöver det webbläsarens historik sparar.",
-          lines: [
-            [
-              "",
-              "Länken, nyckeln också, i webbläsarens historik som vilken adress som helst. Din sida nekar länken när leveransen är klar, och länken fungerar bara medan din sida är öppen.",
-            ],
-            [
-              "file",
-              "Filen, där de sparar den: Chromium-webbläsare på datorn, som Chrome och Edge, skriver den dit mottagaren väljer, andra webbläsare till sina nedladdningar.",
-            ],
-            [
-              "file",
-              "Om anslutningen bryts medan filen kommer fram: det som hann komma fram, i sidans minne eller i filen de valde att spara till, så att Försök igen kan fortsätta därifrån. Sidan kastar det om överföringen slutar på något annat sätt. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
-            ],
-            [
-              "secret",
-              "Hemligheten, bara i sidans minne tills de kopierar den. Då ligger den också i deras urklipp, där urklippshistorik, synkade urklipp och andra appar kan läsa den.",
-            ],
-            [
-              "direct,relay",
-              "Så länge vårt relä är tillgängligt: inloggningsuppgifter till reläet, gjorda för det här paret av webbläsare, i minnet medan sidan är öppen. Med dem kan en reläanslutning starta i 5 minuter.",
-            ],
-            ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
+        encryption: {
+          heading: "Den låses två gånger",
+          body: [
+            "Din webbläsare låser filen med en nyckel som kommer från länken. Utan länken kan ingen låsa upp den.",
+            "Anslutningen mellan de två webbläsarna är också låst, så filen är låst två gånger på vägen.",
           ],
         },
-        networks: {
-          name: "Näten på vägen",
-          kept: "Okänt",
-          never: "Något läsbart: all trafik är krypterad.",
-          lines: [
-            ["", "Båda IP-adresserna och tidpunkterna."],
-            ["file", "Filens storlek, bara ungefär."],
-            ["secret", "Inte hemlighetens längd: varje hemlighet är lika stor på nätet."],
+        protection: {
+          heading: "Det som skyddar dig, och det som inte gör det",
+          body: [
+            "Varje risk, och vad i Fidant som står emot den.",
+            "Och riskerna Fidant inte kan skydda dig mot, till exempel att någon annan får tag på länken.",
           ],
         },
       },
+      more: "Vill du veta mer? På integritetssidan står vad vår server och CDN:et ser, och vad som loggas och sparas.",
+      moreLink: "Läs integritetssidan",
+      readMore: "Läs mer",
+      overview: "Översikt",
+      next: "Nästa",
+      previous: "Föregående",
+      readMoreIn: (title: string) => `Läs mer: ${title}`,
+      pages: "Föregående och nästa sida",
+      menu: {
+        label: "Dokumentation",
+        start: "Kom igång",
+        apps: "Appar",
+        depth: "Så fungerar det",
+        details: "Detaljer",
+        intro: "Introduktion",
+        send: "Skicka",
+        request: "Be om",
+        slack: "Slack",
+        cli: "CLI",
+      },
+      intro: {
+        title: "Vad Fidant är",
+        lede: "Fidant skickar en fil eller en hemlighet från din webbläsare direkt till den du väljer, krypterad hela vägen. Inget konto, och inget laddas upp.",
+        sections: [
+          {
+            id: "direct",
+            heading: "Direkt från dig till dem",
+            body: [
+              "Filen går från din webbläsare till mottagarens webbläsare. Den sparas inte på vägen, varken hos oss eller hos någon annan.",
+            ],
+          },
+          {
+            id: "link",
+            heading: "Bara länken öppnar den",
+            body: [
+              "Din webbläsare krypterar filen innan den lämnar din dator. Nyckeln finns i länken du delar, efter tecknet #, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
+            ],
+          },
+          {
+            id: "for",
+            heading: "För det som inte ska ligga kvar i mejl eller chatt",
+            body: [
+              "Avtal, id-handlingar, lösenord, API-nycklar: allt som inte borde ligga kvar i någons mejl eller en chatthistorik i flera år.",
+            ],
+          },
+          {
+            id: "know",
+            heading: "Bra att veta",
+            body: [
+              "Eftersom inget sparas måste fliken vara öppen tills filen har kommit fram. Varje mottagare får en egen länk som fungerar en gång.",
+              "Fidant är ett konceptbevis med öppen källkod, utan annonser, konton och spårning. Vem som helst kan läsa koden.",
+            ],
+          },
+        ],
+        send: "Skicka en fil",
+        secret: "Dela en hemlighet",
+      },
+      detailPages: {
+        tech: {
+          title: "Orden förklarade",
+          lede: "Fidant bygger på WebRTC, tekniken webbläsare använder för videosamtal. Den här sidan förklarar den och de andra tekniska orden på de här sidorna, till exempel STUN och TURN.",
+        },
+        risks: {
+          title: "Risker och skydd",
+          lede: "Varje risk, vad i Fidant som står emot den, vad Fidant inte kan skydda dig mot, och vad som är planerat.",
+        },
+        verification: {
+          title: "Kontroll",
+          lede: "Hur mottagarens webbläsare kontrollerar varje del och hela filen, vad den behåller efter en bruten anslutning, och hur den sparar filen.",
+        },
+        masking: {
+          title: "Maskering",
+          lede: "Hur Fidant döljer en fils exakta storlek och en hemlighets längd för alla som ser den krypterade trafiken.",
+        },
+        transfer: {
+          title: "Ramarna",
+          lede: "Varje ram de två webbläsarna skickar, i ordning, från den första uppsättningen till kvittot.",
+        },
+        relaying: {
+          title: "Att använda reläet",
+          lede: "När webbläsarna lägger till vårt relä, hur avsändaren tillåter det, vad reläet kan och inte kan göra, och när det stängs av.",
+        },
+        routes: {
+          title: "Vägarna",
+          lede: "Vägarna en fil kan ta direkt mellan de två webbläsarna, och vad vår STUN-tjänst får veta av dem.",
+        },
+        connecting: {
+          title: "Så kopplas webbläsarna ihop",
+          lede: "Hur vår server kopplar ihop de två sidorna, vad den ser av deras meddelanden, hur kontrollnumret fungerar och vad som händer när en anslutning bryts.",
+        },
+        recipients: {
+          title: "Länkar och mottagare",
+          lede: "Vad en länk består av, vad som ser vilken del av den, och när en länk kan öppnas igen eller är förbrukad.",
+        },
+        keys: {
+          title: "Nycklar och kryptering",
+          lede: "De två nycklarna som görs av länken, vad var och en låser, och hur varje del av filen krypteras och kontrolleras.",
+        },
+        architecture: {
+          title: "Arkitektur",
+          lede: "Delarna Fidant består av, var var och en körs och vad var och en sparar.",
+        },
+        "sharing-secrets": {
+          title: "Delade hemligheter",
+          lede: "Hur Skicka-sidan delar ett lösenord eller annan text, hur mottagarens sida visar den, och vad våra servrar och AWS kan se.",
+        },
+      },
+      docs: {
+        slack: {
+          title: "Fidant i Slack",
+          lede: "Hur Slack-appens kommandon fungerar, och vad Slack och vi ser när du använder dem.",
+        },
+        cli: {
+          title: "CLI:t",
+          lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, eller från ett CI-jobb du kör, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+        },
+      },
+      /** /how/request: how to request a file on the Request a file page (/request). */
+      request: {
+        title: "Be om en fil eller hemlighet",
+        lede: "Gör en länk som ber någon skicka filer eller texter som du namnger till dig, till exempel från ett CI-jobb, och vänta på den med sidan öppen. Den som har länken skickar in till den på länkens egen sida eller med fidant submit.",
+        cta: "Be om en fil",
+        templateFormat: "Bygger du ett formulär åt någon annan? Mallänkens format finns på",
+        sections: [
+          {
+            id: "make",
+            heading: "Gör en förfrågningslänk",
+            body: [
+              "Öppna Be om en fil. Lägg till det du ber om, upp till 10 filer, texter och val ur en lista med alternativ, och ge var och en en etikett som avsändaren ser, och tryck på Fortsätt. I nästa steg väljer du vem som skickar in och, om du vill, ett namn som bara du ser, och trycker på Lägg till länk: sidan gör den förfrågningslänken och väntar på den. Lägg till en länk för varje person eller grupp du frågar, upp till 8 som väntar samtidigt, och tryck sedan på Fortsätt för att se dem. Ta bort avslutar en länks väntan, och länken fungerar inte längre.",
+              "Delen efter tecknet # innehåller bara en publik nyckel, så förfrågningslänken innehåller ingen hemlighet.",
+            ],
+          },
+          {
+            id: "give",
+            heading: "Ge den till avsändaren",
+            body: [
+              "Skicka förfrågningslänken till den som ska skicka filen till dig.",
+              "Den som har länken kan skicka en egen fil till dig, och varje avsändare som ansluter innan sidan har tagit emot ett svar ser dina etiketter och alternativ och får veta dina IP-adresser och att din sida är öppen. Sidan tar emot ett svar med upp till 32 MiB filer utan ditt klick, utom när ett fingeravtryck eller kontrollnummer som du kontrollerar håller kvar det, och behåller det i fliken tills du trycker på Ladda ner. Ett större svar kräver fortfarande ditt klick på Ta emot.",
+            ],
+          },
+          {
+            id: "open",
+            heading: "Håll fliken öppen",
+            body: [
+              "Förfrågan finns bara i fliken. Om du stänger eller laddar om den upphör förfrågan, och likaså om webbläsaren söver fliken i bakgrunden.",
+              "När svaret från den du bad har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre. Så länge sidan har en fil som du inte har laddat ner frågar den innan du stänger fliken.",
+            ],
+          },
+          {
+            id: "check",
+            heading: "Kontrollera vem som anslöt",
+            body: [
+              "Ett avsändarjobb kan ge dig ett fingeravtryck för sin nyckel. Klistra in det på sidan: tills det stämmer med avsändaren som sidan är ansluten till håller sidan svaret och Ta emot är avstängt. Klistra in det innan avsändaren svarar.",
+              "Eller välj Kontrollnummer när du lägger till en länk till en person. När avsändaren ansluter visar din sida sex siffror och frågar om avsändaren ser samma. Jämför dem i telefon eller på plats. Tills du säger att de stämmer tar sidan inte emot något av det de skickar. Om de skiljer sig kan någon vara emellan: avböj det.",
+              "Namnet som avsändaren ger sig själv är inte kontrollerat.",
+            ],
+          },
+          {
+            id: "group",
+            heading: "Samla in från en grupp",
+            body: [
+              "Välj En grupp under Vem som skickar in innan du trycker på Lägg till länk för att samla in från många personer med en länk, till exempel till en lunchbeställning eller underskrivna blanketter från en klass. En gruppförfrågan tar emot upp till 32 MiB filer per svar och håller dem bara i fliken: inget hamnar på din disk förrän du trycker på Ladda ner.",
+              "Alla som har länken kan skicka in, så ofta de vill. Sidan tar emot varje svar utan ditt klick och listar det med avsändarens namn, som inte är kontrollerat. Det finns inget nyckelfingeravtryck att kontrollera.",
+              "Håll fliken öppen medan du samlar in. Förfrågan tar slut, och länken slutar fungera, när du trycker på Sluta samla in, när den har fått så många svar som du valde under Sluta efter (100 om du inte ändrar det) eller när du stänger fliken.",
+            ],
+          },
+          {
+            id: "reuse",
+            heading: "Återanvänd ett formulär",
+            body: [
+              "Tryck på Kopiera mallänk under formuläret för att be om samma saker igen. Spara länken som ett bokmärke eller en anteckning, eller dela den med ditt team. När du öppnar den fylls formuläret i igen, och En grupp är vald om du hade valt det när du kopierade länken.",
+              "Mallänken innehåller dina etiketter och alternativ och, om du har valt En grupp, det valet, så alla som läser den kan läsa dem. Den innehåller ingen nyckel och kan inte öppna en förfrågan.",
+              "Vem som helst kan skriva en mallänk, så kontrollera fälten, och vad som är valt under Vem som skickar in, innan du skapar en förfrågningslänk.",
+            ],
+          },
+        ],
+      },
+      send: {
+        title: "Skicka en fil eller hemlighet",
+        lede: "Skicka en fil eller en hemlighet i tre steg. Inget konto, och inget laddas upp.",
+        sections: [
+          {
+            id: "choose",
+            heading: "Välj en fil eller skriv en hemlighet",
+            body: [
+              "Öppna Skicka-sidan och lägg till en fil, eller lägg till en hemlighet och skriv texten. Den stannar på din dator och krypteras i din webbläsare.",
+            ],
+          },
+          {
+            id: "recipients",
+            heading: "Lägg till vem den är till",
+            body: [
+              "Lägg till varje person du skickar till. Varje person får en egen länk som fungerar en gång.",
+            ],
+          },
+          {
+            id: "share",
+            heading: "Dela länken och låt fliken vara öppen",
+            body: [
+              "Skicka varje länk själv, till exempel via mejl eller chatt, och bara till den den är till: alla som har länken kan öppna den.",
+              "När de öppnar den går filen direkt från din webbläsare till deras. Den sparas inte på vägen, så låt fliken vara öppen tills den har kommit fram.",
+            ],
+          },
+          {
+            id: "receive",
+            heading: "Att ta emot",
+            body: [
+              "Öppna länken du fick. Avsändarens flik måste fortfarande vara öppen. Din webbläsare låser upp filen med nyckeln i länken och kontrollerar att den kom fram oskadd.",
+            ],
+          },
+        ],
+      },
+      copyLink: "Kopiera länk till den här delen",
+      copied: "Länken kopierad",
+      copyFailed: "Det gick inte att kopiera länken. Kopiera den från adressfältet i stället.",
+      nav: {
+        stays: "Filen",
+        secret: "Hemligheten",
+        encryption: "Kryptering",
+        link: "Länken",
+        open: "Uppkoppling",
+        direct: "Direkt",
+        relay: "Relä",
+        never: "Spår",
+        protection: "Skydd",
+      },
     },
-    data: {
-      heading: "Steg för steg",
-      body: [
-        "Samma sak i den ordning en överföring sker: vad vår server ser, sparar och loggar i varje steg, och vad vårt relä ser. En delad hemlighet går igenom samma steg som en fil.",
-      ],
-      columns: ["Steg", "Vår server ser", "Vår server sparar", "Vår server loggar", "Vårt relä"],
-      rows: [
-        [
-          "Du öppnar webbplatsen",
-          "Din IP-adress och dina webbläsaruppgifter, som alla webbplatser.",
-          "Ingenting. En sändarsida öppnar också en anslutning till vår server, som servern håller i minnet medan sidan är öppen.",
-          "Ingenting.",
-          "Ingenting.",
-        ],
-        [
-          "Du väljer fil eller skriver hemligheten, och lägger till mottagare",
-          "Ingenting. Din webbläsare läser filen, räknar ut kontrollsumman och skapar länkarna själv.",
-          "Ingenting.",
-          "Ingenting.",
-          "Ingenting.",
-        ],
-        [
-          "Din sida anmäler sina länkar",
-          "Länk-ID:na, ditt val om reläet och din IP-adress.",
-          "Länk-ID:na och ditt val om reläet, i minnet, medan din sida är öppen.",
-          "Att en avsändare anmälde sig, och hur många länkar.",
-          "Ingenting.",
-        ],
-        [
-          "En mottagare öppnar sin länk",
-          "Länk-ID:t, ett slumpmässigt försöks-ID och mottagarens IP-adress och webbläsaruppgifter. Om din sida nekar mottagaren, varför: länken har redan använts, en annan sida är ansluten till den, din sida har inte länken eller din sida avbröt försöket.",
-          "Vilken mottagarsida som är ihopkopplad med vilken länk, i minnet.",
-          "Att en mottagare anslöt eller nekades och varför, med de 6 första tecknen i länk-ID:t.",
-          "Ingenting än. Om du tillåter reläet och det är tillgängligt ger vår server de två sidorna inloggningsuppgifter till det, som en reläanslutning kan starta med i 5 minuter.",
-        ],
-        [
-          "Webbläsarna kopplar upp sig",
-          "Krypterade meddelanden för uppkopplingen och deras storlek. Den kan inte läsa dem.",
-          "Ingenting. Den skickar dem vidare.",
-          "Varje meddelandes storlek, med de 6 första tecknen i länk-ID:t.",
-          "Varje webbläsares IP-adress, när den frågar efter sin offentliga adress (STUN). Om du tillåter reläet och det är tillgängligt, och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat, lägger de till reläet. Båda reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen, även om en direkt väg vinner till slut.",
-        ],
-        [
-          "Filen eller hemligheten skickas",
-          "Ingenting av den. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. Om vägen bryts och mottagarens sida frågar igen: att den frågade, vilket visar att anslutningen bröts.",
-          "Ingenting.",
-          "Vägen. Om mottagarens sida frågade igen efter en bruten väg: att en mottagare anslöt eller nekades som upptagen, eller, om avsändaren just hade gett upp, anslöt och sedan nekades av avsändaren, och storleken på varje nytt uppkopplingsmeddelande.",
-          "På vägen via reläet: de krypterade paketen, som det för vidare och inte sparar. Båda IP-adresserna så fort webbläsarna har lagt till reläet. Om vägen bryts kan varje webbläsare fråga efter sin offentliga adress igen, och webbläsare som hade lagt till reläet kan reservera reläadresser igen.",
-        ],
-        [
-          "Mottagaren bekräftar leveransen",
-          "Ingenting. Kvittot går mellan webbläsarna. Om länken öppnas igen nekar din sida den som använd.",
-          "Ingenting.",
-          'Ett senare nekande, med orsaken "used".',
-          "Ingenting.",
-        ],
-        [
-          "En sida stängs",
-          "Att sidan kopplade ner.",
-          "Ingenting om den sidan, inom en minut.",
-          "Att en avsändare lämnade och hur många länkar den hade, eller att en mottagare lämnade, med de 6 första tecknen i länk-ID:t.",
-          "Ingenting.",
-        ],
-        [
-          "Efteråt",
-          "Ingenting.",
-          "Ingenting.",
-          "Loggraderna raderas efter 30 dagar.",
-          "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, i högst 7 dagar, med anslutningstider, IP-adresser och datamängder. Medan reläet förnyar sitt certifikat loggar det också adresserna som når det på port 80, aldrig webbläsares, i ungefär fem veckor.",
-        ],
-      ],
-    },
-  },
-  privacy: {
-    title: "Integritet",
-    lede: "Vi får aldrig din fil eller delade hemlighet, eller dess namn. Vi får inte heller nyckeln som låser upp den. Här nedan står vad vi ser och sparar, och hur länge.",
-    neverHeading: "Det här får vi aldrig",
-    never: [
-      ["Din fil", "Varken innehållet, filnamnet, storleken eller filtypen."],
-      [
-        "Din hemlighet",
-        "Varken hemligheten du delar från sidan Dela en hemlighet eller dess längd: varje delad hemlighet fylls ut till samma storlek innan den lämnar din webbläsare.",
-      ],
-      [
-        "Nyckeln",
-        "Den del av länken som låser upp filen eller den delade hemligheten når aldrig oss.",
-      ],
-      ["Mottagarnas namn", "Inte namnen du ger dem du skickar till."],
-    ],
-    seesHeading: "Det här ser vår server",
-    sees: [
-      [
-        "Din IP-adress och uppgifter om din webbläsare",
-        "Liksom alla webbplatser du besöker ser vi dem och vilken sida du öppnar. Sidans adress visar vilket språk du har valt. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. Vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
-      ],
-      [
-        "Ett länk-ID",
-        "Varje länk har ett slumpmässigt ID, som ett nummer på en kölapp, så att rätt två webbläsare kan hitta varandra. Det kan inte låsa upp något. Vi glömmer det inom en minut efter att avsändarens sida har stängts, förutom de första tecknen i våra loggrader.",
-      ],
-      [
-        "Uppkopplingsmeddelanden",
-        "Några små, låsta meddelanden som hjälper de två webbläsarna att ansluta. Vi skickar dem vidare och sparar dem inte. Vi kan inte läsa dem.",
-      ],
-      [
-        "Avsändarens val om reläet",
-        "Om avsändaren tillåter vårt relä, så att vi bara ger mottagare tillgång till det när avsändaren gör det. Vi glömmer det inom en minut efter att avsändarens sida har stängts, och skriver aldrig in det i våra loggar.",
-      ],
-      [
-        "Hur varje anslutning gick",
-        "Avsändarens sida berättar för oss om varje anslutning gick direkt, via vårt relä eller misslyckades. Vi skriver in det i våra loggar, för att veta hur ofta anslutningar behöver vårt relä.",
-      ],
-      [
-        "Varför en mottagare nekades",
-        "När avsändarens sida nekar en mottagare berättar den för oss varför: länken har redan använts, en annan sida är ansluten till den, avsändarens sida har inte länken eller så avbröt avsändarens sida försöket. Därför kan vi se att en länk har levererats om den öppnas igen. Vi skriver in orsaken i våra loggar.",
-      ],
-      [
-        "När varje sida ansluter och kopplar ner",
-        "Vi ser när varje sida ansluter till vår server och när den kopplar ner, så vi kan se när någon öppnar en länk. Våra loggrader noterar när en avsändares sida registrerar eller ändrar sina länkar och när den stängs, och när en mottagare ansluter eller kopplar ner.",
-      ],
-      [
-        "När en överförings anslutning bryts",
-        "Om anslutningen mellan de två webbläsarna bryts under en överföring ber mottagarens sida vår server att hjälpa dem hitta en väg igen. Då ser vi att den här överföringens anslutning bröts, och när. Vår logg noterar det som ytterligare en rad om att en mottagare anslöt eller nekades, och storleken på de nya uppkopplingsmeddelandena. Vi ser inte varför den bröts eller hur långt överföringen hade kommit.",
-      ],
-    ],
-    keepHeading: "Vad vi sparar",
-    keep: "Vi har inga konton, ingen databas över personer eller överföringar, inga cookies och ingen spårning. När avsändarens sida har stängts sparas ingenting om dig, inom högst två minuter, förutom loggraderna nedan och en relälogg medan vi åtgärdar ett fel eller stoppar missbruk.",
-    logFields,
-    logRetention: "Loggraderna raderas efter 30 dagar.",
-    relayLog:
-      "Vårt relä, som kan föra den låsta filen vidare när två webbläsare inte kan ansluta direkt, för ingen logg över trafiken. Vi slår bara på en för att åtgärda ett fel eller stoppa missbruk. Loggen sparar då för varje vidarebefordrad anslutning båda IP-adresserna och portarna, när anslutningen började och slutade och hur mycket data som gick igenom. Aldrig namn, nycklar eller fildata. Vi stänger av den och raderar den inom 7 dagar. Dessutom loggar reläet adresserna som når det på port 80 medan det förnyar sitt certifikat, några sekunder ungefär varannan månad. Det är Let's Encrypts kontroller och skannrar på internet, aldrig webbläsare, och de raderas inom ungefär fem veckor.",
-    limitsHeading: "Det här kan vi inte skydda dig mot",
-    limits: [
-      "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
-      "Din webbläsare kör den kod vår server skickar. En server som skickade annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
-      "Den andra webbläsaren ser din IP-adress, precis som i ett videosamtal. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. Så den får veta vem som skickar till vem, men inte vad.",
-      "Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser varje IP-adress och kan oftast se vilka två som hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser båda IP-adresserna, när överföringen sker och ungefär hur stor filen är.",
-    ],
-    limitsLink: ["Varje risk, och vad Fidant gör åt den", "/how/protection"] as readonly [
-      string,
-      string,
-    ],
-    checkHeading: "Kontrollera själv",
-    check:
-      "Den här sidan är den korta versionen. Så fungerar det förklarar varje steg, och varje påstående här går att kontrollera mot den offentliga koden.",
-    checkLinks: [
-      ["Så fungerar det, steg för steg", "/how"],
-      ["Det som ses och sparas i varje steg", "/how/traces"],
-      ["Koden på GitHub", "https://github.com/fidant-labs/fidant"],
-    ] as ReadonlyArray<readonly [string, string]>,
-    contactHeading: "Kontakt",
-    contact:
-      "Fidant är ett projekt med öppen källkod, och inget företag eller ingen person ansvarar för det än. Frågor om integritet och dina uppgifter skickas till",
   },
 };

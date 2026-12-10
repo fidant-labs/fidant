@@ -21,6 +21,8 @@ export interface ByteSecret {
   caseInsensitive?: boolean;
   /** Where it may appear, for a secret of an emailed link (`allowEmailed`). Nowhere if unset. */
   allowed?: Allowed;
+  /** A sample of a large canary file: its base64 forms stay limited to its first 64 KiB. */
+  sample?: true;
 }
 
 /**
@@ -41,6 +43,8 @@ export interface Allowed {
    * (a Mailpit ID) only that message's body, without it any part of any such mail.
    */
   mail?: { to: string; notice?: string };
+  /** A post into a chat (decision 0032): the body of a request to exactly this URL on https://hooks.slack.com may carry it. */
+  post?: string;
 }
 
 /** A file size N, found as a whole decimal or hex number (check (i) of 0001). */
@@ -100,6 +104,7 @@ export function fileSecrets(
               class: "C" as const,
               label: `${label} at ${offset}`,
               bytes,
+              sample: true as const,
             })),
           ...(file.size > 0
             ? [{ class: "C" as const, label: `${label} sha256`, bytes: file.sha256 }]
@@ -212,8 +217,29 @@ function tokenSecret(cls: SecretClass, label: string, token: string): ByteSecret
   };
 }
 
-/** How many leading bytes of a secret get base64 text forms. */
+/**
+ * How many leading bytes of a secret get base64 text forms, unless `fullBase64` gives the whole
+ * secret those forms. Pull request runs accept the gap past it (decision 0037).
+ */
 const base64MaxBytes = 64 * 1024;
+
+/**
+ * The longest secret that `fullBase64` gives base64 forms over its whole length. Longer ones keep
+ * the `base64MaxBytes` limit, so one large secret added later cannot exhaust memory. The limit is
+ * per secret: the sweep's table grows with every test's secrets together (decision 0037).
+ */
+export const fullBase64MaxBytes = 16 * 1024 * 1024;
+
+export interface NeedleOptions {
+  /**
+   * Gives every secret that is not a large canary's sample, up to `fullBase64MaxBytes`, base64
+   * forms over its whole length instead of its first 64 KiB. Defaults to whether
+   * `FIDANT_E2E_LEAK_FULL` is `1`.
+   */
+  fullBase64?: boolean;
+  /** Overrides `fullBase64MaxBytes`, for tests. */
+  fullBase64MaxBytes?: number;
+}
 
 /**
  * The base64 characters fully determined by `window` bytes, however they are aligned in a base64
@@ -235,12 +261,13 @@ const base64Window = (window: number) =>
  * holds secret bits only; the last character may hold fewer bits and is kept for a secret at the
  * end of a stream. Any `base64Window(window)` characters in a row match, case-sensitively.
  */
-function base64Secrets(secret: ByteSecret): ByteSecret[] {
+function base64Secrets(secret: ByteSecret, limit: number): ByteSecret[] {
   const { class: cls, label } = secret;
-  // Text forms are about 1.3 times as long, six of them, and each needs index space: for a large
-  // canary only the first 64 KiB gets them. The rest is found by the haystack decoder, which
-  // decodes any base64 run of 22 or more characters.
-  const bytes = secret.bytes.subarray(0, base64MaxBytes);
+  // Text forms are about 1.3 times as long, six of them, and each needs index space: by default
+  // only the first 64 KiB of a secret gets them (`limit`), unless `fullBase64` gives it more. The
+  // rest is found by the haystack decoder, which decodes base64 runs of 22 or more characters: a
+  // fragment needs 22 to 25, by where it starts in a 4-character group (decision 0037).
+  const bytes = secret.bytes.subarray(0, limit);
   const w = Math.min(secret.window ?? defaultWindow, bytes.length);
   const secrets: ByteSecret[] = [];
   const seen = new Set<string>();
@@ -302,17 +329,25 @@ export class Needles {
   #exact: AnchorTable;
   #folded: AnchorTable;
 
-  constructor(secrets: readonly Secret[]) {
+  constructor(secrets: readonly Secret[], options: NeedleOptions = {}) {
+    const {
+      fullBase64 = process.env.FIDANT_E2E_LEAK_FULL === "1",
+      fullBase64MaxBytes: fullMax = fullBase64MaxBytes,
+    } = options;
+    const limitOf = (secret: ByteSecret) =>
+      fullBase64 && !secret.sample && secret.bytes.length <= fullMax
+        ? secret.bytes.length
+        : base64MaxBytes;
     this.sizes = secrets.filter((secret): secret is SizeSecret => "size" in secret);
     const byteSecrets = secrets
       .filter((secret): secret is ByteSecret => "bytes" in secret)
       .flatMap((secret) => [
         secret,
-        ...base64Secrets(secret),
+        ...base64Secrets(secret, limitOf(secret)),
         // The text is case-insensitive, its base64 is not: uppercase text encodes differently.
-        // Mixed case stays unwatched in base64 (see FID-275).
+        // Mixed case stays unwatched in short base64 fragments (decision 0037).
         ...(secret.caseInsensitive
-          ? base64Secrets({ ...secret, bytes: asciiUpper(secret.bytes) })
+          ? base64Secrets({ ...secret, bytes: asciiUpper(secret.bytes) }, limitOf(secret))
           : []),
       ]);
     const anchors = { exact: 0, folded: 0 };
@@ -450,8 +485,8 @@ export class Needles {
 }
 
 /** Compiles secrets for `scan`. Build once and reuse: the index costs time and memory. */
-export function buildNeedles(secrets: readonly Secret[]): Needles {
-  return new Needles(secrets);
+export function buildNeedles(secrets: readonly Secret[], options: NeedleOptions = {}): Needles {
+  return new Needles(secrets, options);
 }
 
 /** An open-addressing hash table from 8-byte anchors, as two int32 words, to store offsets. */

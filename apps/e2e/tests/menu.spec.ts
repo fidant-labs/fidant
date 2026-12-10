@@ -3,9 +3,11 @@ import {
   canaryFile,
   choose,
   chooseFile,
+  continueToLinks,
   expect,
   makeName,
   recipientRow,
+  started,
   test,
 } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
@@ -25,15 +27,29 @@ for (const path of ["/privacy", "/privacy/"]) {
   });
 }
 
-test("the Privacy page opens without a secure connection", async ({ page }) => {
+test("without a secure connection, transfer pages say so and Privacy still opens", async ({
+  page,
+}) => {
   // The stack always serves HTTPS, so pretend the context is insecure.
   await page.addInitScript(() =>
     Object.defineProperty(window, "isSecureContext", { value: false }),
   );
+  const icon = page.locator('link[rel="icon"][type="image/svg+xml"]');
   await page.goto("/send");
   await expect(page.locator("main h1")).toHaveText("This page needs a secure connection");
+  // The tab names the screen it shows (WCAG 2.4.2) and its icon is the red stop sign.
+  await expect(page).toHaveTitle("Secure connection needed – Fidant");
+  await expect(icon).toHaveAttribute("href", /%23dc2626/);
+  for (const path of ["/send#secret", "/r/x#k"]) {
+    await page.goto(path);
+    await expect(page).toHaveTitle("Secure connection needed – Fidant");
+  }
+  await page.goto("/sv/skicka");
+  await expect(page).toHaveTitle("Säker anslutning krävs – Fidant");
   await page.goto("/privacy");
   await expect(page.locator("main h1")).toHaveText("Privacy");
+  await expect(page).toHaveTitle("Privacy – Fidant");
+  await expect(icon).not.toHaveAttribute("href", /%23dc2626/);
 });
 
 test("leaving /send for Privacy and going back keeps the file and recipient", async ({
@@ -50,7 +66,7 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
     buffer: file.bytes,
   });
   await page.getByLabel("Who is it for?").fill(name);
-  await page.getByRole("button", { name: "Create link", exact: true }).click();
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = await page.getByLabel(`Link for ${name}`, { exact: true }).textContent();
   leaks.watchKey("link secret", new URL(link ?? "").hash.slice(1));
   const pages = page.context().pages().length;
@@ -69,17 +85,19 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(recipientRow(page, name)).toBeVisible();
   await expect(page.getByLabel(`Link for ${name}`, { exact: true })).toHaveText(link ?? "");
 
-  // One send at a time: the toggle is off, and the secret mode's link leads back to the file.
-  await expect(
-    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "Secret" }),
-  ).toBeDisabled();
-  await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
-  await expect(page).toHaveURL(/\/send\/file$/);
+  // Once a link exists the file is locked: Add file and Add secret are off, and the footer's
+  // secret link opens this same page with the file and its link, and no secret box.
+  await expect(page.getByRole("button", { name: "Add secret" })).toBeDisabled();
+  await expect(page.getByLabel("Add file")).toBeDisabled();
+  await footer(page).getByRole("link", { name: "Share a secret" }).click();
+  await expect(page).toHaveURL(/\/send#secret$/);
+  expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Your secret")).toBeHidden();
+  await expect(recipientRow(page, name)).toBeVisible();
+  await expect(page.getByLabel("Your secret")).toHaveCount(0);
 });
 
-test("the footer links both ways to send, and a secret on its way keeps its page", async ({
+test("the footer links both ways to send, and every send address keeps a secret on its way", async ({
   page,
   leaks,
   canary,
@@ -87,38 +105,49 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   await page.goto("/");
   await expect(footer(page).getByRole("link", { name: "Send a file" })).toHaveAttribute(
     "href",
-    "/send/file",
+    "/send",
   );
   await expect(footer(page).getByRole("link", { name: "Share a secret" })).toHaveAttribute(
     "href",
-    "/send/secret",
+    "/send#secret",
   );
 
   const name = makeName(leaks, canary, "Anna");
   const text = base32Token(canary.fork("text"), 40);
   leaks.watchContent("text", text);
-  await page.goto("/send/secret");
+  // The secret link, followed within the app, opens the one send page with the secret box.
+  await page.goto("/send");
+  await footer(page).getByRole("link", { name: "Share a secret" }).click();
+  await expect(page).toHaveURL(/\/send#secret$/);
+  await expect(page.getByLabel("Your secret")).toBeFocused();
   await page.getByLabel("Your secret").fill(text);
-  await page.locator("#secret-recipient-name").fill(name);
-  await page.getByRole("button", { name: "Create link", exact: true }).click();
+  await continueToLinks(page);
+  await page.locator("#recipient-name").fill(name);
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = await page.getByLabel(`Link for ${name}`, { exact: true }).textContent();
   leaks.watchKey("link secret", new URL(link ?? "").hash.slice(1));
+  await expect(page.getByLabel("Add file")).toBeDisabled();
 
-  await expect(
-    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
-  ).toBeDisabled();
+  // Every way to the send page leads to the same page, which keeps the secret and its link.
+  await nav(page).getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
   await footer(page).getByRole("link", { name: "Send a file" }).click();
-  await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(page).toHaveURL(/\/send$/);
+  await expect(recipientRow(page, name)).toBeVisible();
+  await expect(page.getByLabel("Your secret")).toHaveValue(text);
+  await nav(page).getByRole("link", { name: "Privacy" }).click();
+  await nav(page).getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/\/send$/);
   await expect(recipientRow(page, name)).toBeVisible();
 
   await page.goto("/sv");
   await expect(footer(page).getByRole("link", { name: "Skicka en fil" })).toHaveAttribute(
     "href",
-    "/sv/skicka/fil",
+    "/sv/skicka",
   );
   await expect(footer(page).getByRole("link", { name: "Dela en hemlighet" })).toHaveAttribute(
     "href",
-    "/sv/skicka/hemlighet",
+    "/sv/skicka#secret",
   );
 });
 
@@ -126,18 +155,19 @@ test("the menu's Send and the landing page's button open /send", async ({ page }
   await page.goto("/privacy");
   await nav(page).getByRole("link", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/\/send$/);
-  await expect(page.getByLabel("Choose a file")).toBeAttached();
+  await expect(page.getByLabel("Add file")).toBeAttached();
 
   await page.goto("/");
+  await started(page);
   // Prerendered pages already carry their title, so only a page that didn't reload tests the update.
   await page.evaluate(() => Object.assign(window, { notReloaded: true }));
   await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
   await expect(page).toHaveURL(/\/send$/);
-  await expect(page.getByLabel("Choose a file")).toBeAttached();
+  await expect(page.getByLabel("Add file")).toBeAttached();
   // The tab title follows in-app navigation and a language switch.
-  await expect(page).toHaveTitle("Send a file – Fidant");
+  await expect(page).toHaveTitle("Send a file or secret – Fidant");
   await choose(page, "Language", "Svenska");
-  await expect(page).toHaveTitle("Skicka en fil – Fidant");
+  await expect(page).toHaveTitle("Skicka en fil eller hemlighet – Fidant");
   expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
 });
 
@@ -178,8 +208,6 @@ test("the theme menu sets System, Light and Dark, and the choice survives a relo
       }
       await footer(page).getByRole("button", { name: "Theme" }).click();
       await expect(page.getByRole("menuitemradio", { name: option })).toBeChecked();
-      // Radix moves focus into the menu just after it opens; Escape before that does nothing.
-      await expect(page.getByRole("menu")).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menu")).toBeHidden();
       if (step === "chosen") {
@@ -213,29 +241,81 @@ for (const [locale, lang, headings] of [
   });
 }
 
-test("going back from /send with the details drawer open leaves the next page usable", async ({
+for (const [locale, names] of [
+  ["en-GB", ["Send", "Request", "How it works", "Privacy"]],
+  ["sv-SE", ["Skicka", "Be om", "Så fungerar det", "Integritet"]],
+] as const) {
+  test.describe(`in ${locale}`, () => {
+    test.use({ locale });
+
+    test("the menu fits a 320 px phone with large enough links, and shows Privacy where it fits", async ({
+      page,
+    }) => {
+      const [send, request, how, privacy] = names;
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto("/");
+      await page.evaluate(() => document.fonts.ready);
+      for (const name of [send, request, how]) {
+        const link = nav(page).getByRole("link", { name, exact: true });
+        await expect(link).toBeVisible();
+        // A finger-sized target: Apple and Google ask for 44 to 48 px.
+        expect((await link.boundingBox())?.height, name).toBeGreaterThanOrEqual(44);
+      }
+      // Privacy is in the footer on a phone this narrow.
+      await expect(nav(page).getByRole("link", { name: privacy })).toBeHidden();
+      await expect(footer(page).getByRole("link", { name: privacy })).toBeVisible();
+      const fits = async () =>
+        (await nav(page)
+          .locator("ul")
+          .evaluate((list) => list.getBoundingClientRect().right)) <=
+          (page.viewportSize()?.width ?? 0) &&
+        (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      expect(await fits()).toBe(true);
+      // A phone turned sideways has room for all four.
+      await page.setViewportSize({ width: 568, height: 320 });
+      await expect(nav(page).getByRole("link", { name: privacy })).toBeVisible();
+      expect(await fits()).toBe(true);
+    });
+  });
+}
+
+test("going back from /send with the traces drawer open leaves the next page usable", async ({
   page,
 }) => {
+  // A phone, where the button opens the traces as a modal drawer.
+  await page.setViewportSize({ width: 390, height: 700 });
   await page.goto("/privacy");
   await nav(page).getByRole("link", { name: "Send" }).click();
-  await page.getByRole("button", { name: "Technical details" }).click();
+  await page.getByRole("button", { name: "Traces" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/privacy$/);
-  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // A modal dialog left open in the hidden page would make this page inert.
   await nav(page).getByRole("link", { name: "Send" }).click();
   await expect(page).toHaveURL(/\/send$/);
 });
 
-test("scrolling over the details drawer leaves the page behind it where it was", async ({
+test("scrolling over the traces drawer leaves the page behind it where it was", async ({
   page,
 }) => {
   // Wide enough for the side drawer, short enough that both the page and the drawer scroll.
   await page.setViewportSize({ width: 1000, height: 400 });
+  // The send page grows once the server's hello says whether it sends mail. Scroll only after
+  // that has rendered, or scroll anchoring moves the page as it grows and the checks below fail.
+  const hello = page
+    .waitForEvent("websocket")
+    .then((socket) =>
+      socket.waitForEvent("framereceived", (frame) => String(frame.payload).includes('"hello"')),
+    );
   await page.goto("/send");
-  const button = page.getByRole("button", { name: "Technical details" });
-  await button.scrollIntoViewIfNeeded();
+  await hello;
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  const button = page.getByRole("button", { name: "Traces" });
+  // The button is on the bar fixed to the screen's bottom, so scroll the page itself.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const before = await page.evaluate(() => window.scrollY);
   expect(before).toBeGreaterThan(0);
   await button.click();
@@ -251,7 +331,298 @@ test("scrolling over the details drawer leaves the page behind it where it was",
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  // A text selection that ends on the dimmed page keeps the drawer open; a click there closes it.
+  const box = await drawer.getByRole("heading", { name: "Traces" }).boundingBox();
+  if (!box) {
+    throw new Error("the drawer's heading has no box");
+  }
+  await page.mouse.move(box.x + 5, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(100, 200);
+  await page.mouse.up();
+  await expect(drawer).toBeVisible();
+  await page.mouse.click(100, 200);
+  await expect(drawer).toBeHidden();
+  await button.click();
+  await expect(drawer).toBeVisible();
   await drawer.getByRole("button", { name: "Close" }).click();
   await expect(drawer).toBeHidden();
+  // Closing gives the focus back to the button that opened the drawer.
+  await expect(button).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+// The CSP blocks an inline <style>, so the traces sheet and the footer's menus must add none (0059).
+test("the traces sheet and the theme menu open without a CSP violation", async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { cspViolations: string[] }).cspViolations = seen;
+    document.addEventListener("securitypolicyviolation", (event) =>
+      seen.push(`${event.effectiveDirective} ${event.blockedURI}`),
+    );
+  });
+  const logged: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /content.security.policy/i.test(message.text())) {
+      logged.push(message.text());
+    }
+  });
+  const violations = () =>
+    page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations);
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  const sheet = page.getByRole("dialog", { name: "Traces" });
+  // A phone, where it is a drawer over the page, and the default 1280 px, where it is a panel.
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    await button.click();
+    await expect(sheet).toBeVisible();
+    // Checked while open, as a modal sheet's overlay would also block the clicks that follow.
+    expect(await violations(), `${width} px, open`).toEqual([]);
+    expect(logged, `${width} px, open`).toEqual([]);
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toHaveCount(0);
+  }
+  // The footer's theme menu, a popover.
+  await page.locator("footer").getByRole("button", { name: "Theme" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  expect(await violations(), "theme menu, open").toEqual([]);
+  expect(logged, "theme menu, open").toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  expect(await violations()).toEqual([]);
+  expect(logged).toEqual([]);
+  // The check sees a violation: an inline <style> like the one a modal dialog adds is reported.
+  await page.evaluate(() => {
+    const style = document.createElement("style");
+    style.textContent = "html { color: red }";
+    document.head.append(style);
+  });
+  await expect.poll(violations).toEqual([expect.stringMatching(/^style-src/)]);
+  await expect.poll(() => logged.length).toBe(1);
+});
+
+test("focus moved into the page while the traces panel slides out stays there", async ({
+  page,
+}) => {
+  // The default 1280 px, where the traces are a panel beside the page.
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  const panel = page.getByRole("dialog", { name: "Traces" });
+  const name = page.getByLabel("Your name");
+  await button.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  // While the panel slides out.
+  await name.focus();
+  await expect(panel).toHaveCount(0);
+  await expect(name).toBeFocused();
+  // Focus left on Close still goes back to the button.
+  await button.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(button).toBeFocused();
+});
+
+test("the footer menus work from the keyboard, and a pointer open leaves the focus on the button", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  await started(page);
+  const html = page.locator("html");
+  const button = footer(page).getByRole("button", { name: "Theme" });
+  const menu = page.getByRole("menu");
+  const item = (name: string) => page.getByRole("menuitemradio", { name });
+  await button.focus();
+  // Enter opens the menu on the checked choice; the arrows wrap, and Home and End jump.
+  await page.keyboard.press("Enter");
+  await expect(item("System")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(item("Dark")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("System")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(item("Dark")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(item("System")).toBeFocused();
+  // Enter on a choice takes it, closes the menu and gives the focus back to the button.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await expect(button).toBeFocused();
+  await expect(footer(page).locator("button:focus-visible")).toHaveAccessibleName(/^Theme/);
+  // ArrowDown on the button opens the menu and enters it; Escape closes it onto the button.
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  // Space opens it too, and Tab leaves it closed.
+  await page.keyboard.press("Space");
+  await expect(item("Light")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(menu).toBeHidden();
+  // A pointer open leaves the focus on the button, from where ArrowDown enters the menu.
+  await button.click();
+  await expect(menu).toBeVisible();
+  await expect(button).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  // Escape, or Tab, from a menu a pointer opened takes the focus to the button before the menu closes.
+  await page.evaluate(() => {
+    (window as unknown as { closing: Promise<string> }).closing = new Promise((resolve) =>
+      document.addEventListener(
+        "beforetoggle",
+        (event) =>
+          event.newState === "closed" &&
+          resolve(document.activeElement?.getAttribute("aria-haspopup") ?? ""),
+        { once: true, capture: true },
+      ),
+    );
+  });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  expect(
+    await page.evaluate(() => (window as unknown as { closing: Promise<string> }).closing),
+  ).toBe("menu");
+  await expect(button).toBeFocused();
+  await button.click();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  const closing = await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        document.addEventListener(
+          "beforetoggle",
+          (event) =>
+            event.newState === "closed" &&
+            resolve(document.activeElement?.getAttribute("aria-haspopup") ?? ""),
+          { once: true, capture: true },
+        );
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+        );
+      }),
+  );
+  expect(closing).toBe("menu");
+  await expect(menu).toBeHidden();
+  await button.click();
+  await expect(menu).toBeVisible();
+  // A second click on the button closes the menu.
+  await button.click();
+  await expect(menu).toBeHidden();
+  await choose(page, "Theme", "System");
+  await expect(html).not.toHaveAttribute("data-theme");
+});
+
+test("the footer menus enter from the keyboard around a late toggle event", async ({ page }) => {
+  await page.goto("/privacy");
+  await started(page);
+  const button = footer(page).getByRole("button", { name: "Theme" });
+  const checked = page.getByRole("menuitemradio", { name: "System" });
+  // One task, so a pointer open's toggle event runs after the key.
+  await button.evaluate((node: HTMLElement) => {
+    node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    node.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  // Set by the toggle event, so the focus is checked after it ran.
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await expect(checked).toBeFocused();
+  // The menu closes as Space goes down, so its toggle event runs before Space comes up and clicks.
+  await button.focus();
+  await button.evaluate((node) =>
+    document.addEventListener(
+      "keydown",
+      () => (node.nextElementSibling as HTMLElement).hidePopover(),
+      { once: true, capture: true },
+    ),
+  );
+  await page.keyboard.down("Space");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.up("Space");
+  await expect(checked).toBeFocused();
+});
+
+// Holds the page's script until the returned function runs.
+async function holdScript(page: Page) {
+  const { promise: held, resolve: run } = Promise.withResolvers<void>();
+  await page.route("**/assets/index-*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  return run;
+}
+
+test("a footer menu opened before the page's script runs takes the focus once it does", async ({
+  page,
+}) => {
+  const run = await holdScript(page);
+  // The sent page holds the footer, whose buttons open their menus without any script.
+  await page.goto("/privacy", { waitUntil: "commit" });
+  const button = footer(page).getByRole("button", { name: "Theme" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(button).toBeFocused();
+  run();
+  await expect(page.getByRole("menuitemradio", { name: "System" })).toBeFocused();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a footer menu the focus left before the page's script runs closes once it does, and the focus stays", async ({
+  page,
+}) => {
+  const run = await holdScript(page);
+  await page.goto("/privacy", { waitUntil: "commit" });
+  await footer(page).getByRole("button", { name: "Language" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  // As Tab does, except in WebKit, whose Tab skips buttons.
+  const theme = footer(page).getByRole("button", { name: "Theme" });
+  await theme.focus();
+  await expect(page.getByRole("menu")).toBeVisible();
+  run();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(theme).toBeFocused();
+});
+
+test("Tab wraps inside the traces drawer, and moves on out of the panel beside the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  const sheet = page.getByRole("dialog", { name: "Traces" });
+  const close = sheet.getByRole("button", { name: "Close" });
+  // The drawer covers the page and takes the focus.
+  await button.click();
+  await expect(close).toBeFocused();
+  await sheet.evaluate((node) => {
+    const extra = document.createElement("button");
+    extra.type = "button";
+    extra.textContent = "Extra";
+    node.append(extra);
+  });
+  const last = sheet.getByRole("button", { name: "Extra" });
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(button).toBeFocused();
+  // From lg the panel sits beside the page: it takes no focus, and Tab moves on out of it.
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await button.click();
+  await expect(sheet).toBeVisible();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
+  await expect(sheet.locator(":focus")).toHaveCount(0);
+  await close.focus();
+  await page.keyboard.press("Tab");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator(":focus")).toHaveCount(0);
 });

@@ -40,37 +40,27 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --log-opts="--text --remerge-diff $BASE..HEAD" --redact --no-banner ||
             { echo "::error::Secret in the pushed commits. It is public now: rotate it first, then remove it."; exit 1; }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
 
-  # Uses the Chrome preinstalled on the runner. Reports stay on the runner and are
-  # never uploaded: this repository's artifacts are public.
-  lighthouse:
-    # Disabled until single-run scores stop failing at random (FID-135).
-    if: false
+  # The suite runs as one job per group of specs (apps/e2e/src/groups.ts), in parallel. The e2e job
+  # at the end is the one check a pull request needs from all of them.
+  e2e-group:
+    name: e2e-${{ matrix.group }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [transfer, trust, pages]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lighthouse
-
-  e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -94,24 +84,40 @@ jobs:
           echo "84d7fe375ebef25df26758984dc0d5d5e17d8c0734cb2e77be7873b14ab51716  $RUNNER_TEMP/mailpit.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/mailpit.tar.gz" -C /usr/local/bin mailpit
       - run: pnpm e2e
+        env:
+          FIDANT_E2E_GROUP: ${{ matrix.group }}
       # Only the observations (recorded traffic, and run/ with the server and coturn logs) are uploaded.
       # Traces, screenshots and the HTML report can contain full link URLs with key fragments,
-      # so they stay local: this repository's artifacts are public.
+      # so they stay local: this repository's artifacts are public. So does the saved mail, in
+      # mail/ under each test's folder and run/, which holds emailed links with their key fragments;
+      # the run-level sweep has read it by the time this step runs.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-observations
-          path: apps/e2e/observations
+          name: e2e-observations-${{ matrix.group }}
+          path: |
+            apps/e2e/observations
+            !apps/e2e/observations/**/mail/**
           retention-days: 7
 
   # Browsers, coturn and the server run in Docker (apps/e2e/networks), so nothing is installed on the host.
+  # One job runs the tests tagged @recovery, the other every other network scenario.
   e2e-networks:
+    name: e2e-networks-${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: recovery
+            filter: --grep
+          - part: paths
+            filter: --grep-invert
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -130,12 +136,157 @@ jobs:
               if (process.env[name]) core.exportVariable(name, process.env[name]);
             }
             core.exportVariable("FIDANT_E2E_GHA_CACHE", "1");
-      - run: pnpm e2e:networks
-      # Same rule as the e2e job: only the observations are uploaded. The coturn capture holds
+      - run: pnpm e2e:networks "$FILTER" @recovery
+        env:
+          FILTER: ${{ matrix.filter }}
+      # Same rule as the e2e-group job: only the observations are uploaded, without saved mail. The coturn capture holds
       # STUN/TURN headers and DTLS ciphertext, never file content or keys.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-networks-observations
-          path: apps/e2e/observations
+          name: e2e-networks-observations-${{ matrix.part }}
+          path: |
+            apps/e2e/observations
+            !apps/e2e/observations/**/mail/**
           retention-days: 7
+
+  # Runs every published release of the CLI at or above the version floor through the
+  # CLI's specs against this pull request's stack (docs/decisions/0076-run-released-commands-against-pull-requests.md,
+  # read with 0055). The plan decides whether anything runs; with nothing to run, every later step
+  # is skipped and the job still ends success, which the e2e job needs.
+  cli-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/compat"
+          node apps/cli/scripts/cli-compat.ts plan "$RUNNER_TEMP/compat" --output "$GITHUB_OUTPUT"
+      - name: Install releases
+        if: steps.plan.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node apps/cli/scripts/cli-compat.ts install "$RUNNER_TEMP/compat"
+      - id: pw
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          echo "version=$(pnpm --filter @fidant/e2e exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - id: pw-cache
+        if: steps.plan.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.plan.outputs.run == 'true' && steps.pw-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          pnpm --filter @fidant/e2e exec playwright install --with-deps chromium
+      - if: steps.plan.outputs.run == 'true' && steps.pw-cache.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          pnpm --filter @fidant/e2e exec playwright install-deps chromium
+      # Same coturn and Mailpit as the e2e-group job.
+      - if: steps.plan.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y coturn
+      - if: steps.plan.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/mailpit.tar.gz" https://github.com/axllent/mailpit/releases/download/v1.33.1/mailpit-linux-amd64.tar.gz
+          echo "84d7fe375ebef25df26758984dc0d5d5e17d8c0734cb2e77be7873b14ab51716  $RUNNER_TEMP/mailpit.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/mailpit.tar.gz" -C /usr/local/bin mailpit
+      # One build for every release. Unlike `pnpm e2e`'s, it trusts no Slack test key: only the
+      # Slack specs need that, and only nightly.yml and `pnpm e2e` may set it.
+      - name: Build
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          pnpm run build
+      # The pages publish the floor the plan used, or the plan tested the wrong releases.
+      - name: Check the floor
+        if: steps.plan.outputs.run == 'true'
+        env:
+          FLOOR: ${{ steps.plan.outputs.floor }}
+        run: |
+          set -euo pipefail
+          minimum=$(jq -r .minimum apps/web/dist/cli.json)
+          if [ -z "$FLOOR" ] || [ "$minimum" != "$FLOOR" ]; then
+            echo "::error::cli-compat: the build's cli.json floor is $minimum, the plan's is $FLOOR"
+            exit 1
+          fi
+      - name: Run the releases
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          list="$RUNNER_TEMP/compat/installed.tsv"
+          [ -s "$list" ] || { echo "::error::cli-compat: no release was installed"; exit 1; }
+          # The list comes in on fd 3, so nothing the loop runs can read it from stdin.
+          while IFS=$'\t' read -r v path <&3; do
+            if ! [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::cli-compat: installed.tsv names no version X.Y.Z"
+              exit 1
+            fi
+            if [[ $path != "$RUNNER_TEMP/compat/$v/install/dist/fidant.mjs" || ! -f $path ]]; then
+              echo "::error::cli-compat: fidant $v is not installed where the install step puts it"
+              exit 1
+            fi
+            echo "::group::fidant $v"
+            if ! FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts; then
+              echo "::endgroup::"
+              echo "::error::cli-compat: fidant $v fails against this pull request. Raise the floor to a version this change releases (0055), or mark a test of something new with needsCliAfter (0076)."
+              exit 1
+            fi
+            echo "::endgroup::"
+          done 3< "$list"
+      # Same rule as the e2e-group job: only the observations are uploaded, without saved mail.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-observations-cli-compat
+          path: |
+            apps/e2e/observations
+            !apps/e2e/observations/**/mail/**
+          retention-days: 7
+
+  # The one check that stands for every e2e job: it fails unless each of them succeeded, so a job that
+  # failed, was cancelled or was skipped makes it red.
+  e2e:
+    needs: [e2e-group, e2e-networks, cli-compat]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          failed=0
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::An e2e job ended with result $result"
+              failed=1
+            fi
+          done
+          [ -n "$RESULTS" ] || { echo "::error::No e2e job results"; exit 1; }
+          exit "$failed"

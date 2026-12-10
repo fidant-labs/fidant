@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Linear: FID-91
+- Features: signaling, recovery, relay, email
 
 This record amends 0006, 0012, 0015 and 0019. Read them with the replacements under Decision.
 
@@ -177,7 +178,7 @@ Not measured or exercised:
 
 0019's sentence "The relay is added at most once per attempt" stays true: a recovery never adds the relay.
 
-0007's and 0008's Context sections repeat 0006's "per pairing", and 0017 (`0017-protocol-audit-fixes.md`) says the recipient picks an attempt ID "for every join" and "for that join". Read them with the two replacements to 0006 above.
+0007's and 0008's Context sections repeat 0006's "per pairing", and 0064 (`0064-protocol-audit-fixes.md`) says the recipient picks an attempt ID "for every join" and "for that join". Read them with the two replacements to 0006 above.
 
 ## Consequences
 

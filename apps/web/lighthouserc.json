@@ -3,52 +3,78 @@
     "collect": {
       "numberOfRuns": 1,
       "url": [
-        "https://localhost:8444/",
-        "https://localhost:8444/how",
-        "https://localhost:8444/send",
-        "https://localhost:8444/send/file",
-        "https://localhost:8444/send/secret",
-        "https://localhost:8444/about",
-        "https://localhost:8444/privacy",
-        "https://localhost:8444/terms",
-        "https://localhost:8444/security",
-        "https://localhost:8444/how/traces",
-        "https://localhost:8444/sv/sakerhet"
+        "https://fidant.test:8444/",
+        "https://fidant.test:8444/how",
+        "https://fidant.test:8444/send",
+        "https://fidant.test:8444/about",
+        "https://fidant.test:8444/privacy",
+        "https://fidant.test:8444/terms",
+        "https://fidant.test:8444/security",
+        "https://fidant.test:8444/how/traces",
+        "https://fidant.test:8444/apps/cli",
+        "https://fidant.test:8444/sv/sakerhet"
       ],
       "settings": {
-        "chromeFlags": "--headless=new --no-sandbox --ignore-certificate-errors"
+        "throttlingMethod": "devtools",
+        "chromeFlags": "--headless=new --no-sandbox --ignore-certificate-errors --host-resolver-rules='MAP fidant.test 127.0.0.1'"
       },
       "startServerCommand": "PORT=8444 pnpm --filter @fidant/server start",
       "startServerReadyPattern": "listening"
     },
     "assert": {
-      "assertions": {
-        "categories:performance": [
-          "error",
-          {
-            "minScore": 0.9,
-            "aggregationMethod": "median-run"
+      "assertMatrix": [
+        {
+          "assertions": {
+            "categories:performance": [
+              "error",
+              {
+                "minScore": 0.9,
+                "aggregationMethod": "median"
+              }
+            ],
+            "categories:accessibility": [
+              "error",
+              {
+                "minScore": 1
+              }
+            ],
+            "categories:best-practices": [
+              "error",
+              {
+                "minScore": 1
+              }
+            ],
+            "categories:seo": [
+              "error",
+              {
+                "minScore": 1
+              }
+            ]
           }
-        ],
-        "categories:accessibility": [
-          "error",
-          {
-            "minScore": 1
+        },
+        {
+          "matchingUrlPattern": ":8444/(how|send|apps/cli)(/|$)",
+          "assertions": {
+            "resource-summary:script:size": [
+              "error",
+              {
+                "maxNumericValue": 300000
+              }
+            ]
           }
-        ],
-        "categories:best-practices": [
-          "error",
-          {
-            "minScore": 1
+        },
+        {
+          "matchingUrlPattern": ":8444/(?!(how|send|apps/cli)(/|$))",
+          "assertions": {
+            "resource-summary:script:size": [
+              "error",
+              {
+                "maxNumericValue": 182000
+              }
+            ]
           }
-        ],
-        "categories:seo": [
-          "error",
-          {
-            "minScore": 1
-          }
-        ]
-      }
+        }
+      ]
     }
   }
 }

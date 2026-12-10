@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { parseServerMessage } from "@fidant/protocol";
+import { HANDOFF_PAGE, HANDOFF_PAGE_SV, parseServerMessage } from "@fidant/protocol";
 import { WebSocket as WsClient } from "ws";
 import { relaySecret } from "./relay-secret.ts";
 import { type Relay, startRelays } from "./relays.ts";
@@ -29,7 +29,7 @@ const dir = mkdtempSync(join(tmpdir(), "fidant-server-"));
 const root = join(dir, "dist");
 mkdirSync(join(root, "assets"), { recursive: true });
 writeFileSync(join(root, "index.html"), "<!doctype html><title>Fidant</title>");
-for (const page of ["receive.en", "receive.sv"]) {
+for (const page of ["receive.en", "receive.sv", "submit.en", "submit.sv"]) {
   writeFileSync(join(root, `index.${page}.html`), `<!doctype html><title>${page}</title>`);
 }
 for (const page of [
@@ -38,9 +38,19 @@ for (const page of [
   "how/index",
   "sv/index",
   "sv/om/index",
-  "send/secret/index",
-  "sv/skicka/hemlighet/index",
-  "sv/sa-fungerar-det/lamnas-kvar/index",
+  "send/index",
+  "send/file/index",
+  "sv/skicka/index",
+  "sv/skicka/fil/index",
+  "sv/hur/spar/index",
+  "apps/cli/index",
+  "sv/appar/cli/index",
+  "apps/slack/index",
+  "apps/slack/installed/index",
+  "apps/slack/not-installed/index",
+  "sv/appar/slack/index",
+  "sv/appar/slack/installerad/index",
+  "sv/appar/slack/inte-installerad/index",
   "404",
   "sv/404",
 ]) {
@@ -87,6 +97,82 @@ test("serves the front page with security headers", async () => {
   );
 });
 
+test("lets only the two handoff pages' answers reach 127.0.0.1, for the CLI", async () => {
+  const loopback = "connect-src 'self' https://hooks.slack.com http://127.0.0.1:*";
+  const csp = (headers: IncomingHttpHeaders) => String(headers["content-security-policy"]);
+  for (const path of [
+    HANDOFF_PAGE,
+    HANDOFF_PAGE_SV,
+    "/sv/skicka/fi%6C",
+    "/send/fil%65",
+    "/se%6Ed/file",
+    "/send/./file",
+    "/send/file?x=1",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.status, 200, path);
+    assert.ok(csp(res.headers).endsWith(loopback), path);
+  }
+  const head = await fetch(`${base}${HANDOFF_PAGE}`, { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.ok(head.headers.get("content-security-policy")?.endsWith(loopback));
+  for (const [path, status] of [
+    ["/send", 200],
+    ["/sv/skicka", 200],
+    ["/send/secret", 404],
+    ["/", 200],
+    ["/r/abc", 200],
+    ["/assets/app.js", 200],
+    ["/send/file/", 301],
+    ["/send/file/x", 404],
+    ["/send/file.html", 404],
+    ["/send/fil%E0", 400],
+    ["/assets/missing.js", 404],
+  ] as const) {
+    const res = await rawGet(path);
+    assert.equal(res.status, status, path);
+    assert.ok(!csp(res.headers).includes("127.0.0.1"), path);
+  }
+  const post = await fetch(`${base}${HANDOFF_PAGE}`, { method: "POST" });
+  assert.equal(post.status, 405);
+  assert.ok(!post.headers.get("content-security-policy")?.includes("127.0.0.1"));
+});
+
+test("only the send page's addresses may connect to https://hooks.slack.com", async () => {
+  const csp =
+    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
+  for (const path of ["/send", "/send/file", "/sv/skicka", "/sv/skicka/fil", "/se%6Ed"]) {
+    const res = await rawGet(path);
+    assert.equal(res.status, 200, path);
+    const handoff = path === HANDOFF_PAGE || path === HANDOFF_PAGE_SV ? " http://127.0.0.1:*" : "";
+    assert.equal(
+      res.headers["content-security-policy"],
+      `${csp} https://hooks.slack.com${handoff}`,
+      path,
+    );
+  }
+  for (const path of [
+    "/",
+    "/about",
+    "/how",
+    "/sv",
+    "/sv/om",
+    "/send/",
+    "/secret",
+    "/send/secret",
+    "/sv/skicka/hemlighet",
+    "/send/secret/x",
+    "/r/abc",
+    "/nope",
+    "/sv/nope",
+    "/assets/app.js",
+    "/favicon.svg",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.headers["content-security-policy"], csp, path);
+  }
+});
+
 test("serves assets with their content type", async () => {
   const res = await fetch(`${base}/assets/app.js`);
   assert.equal(res.status, 200);
@@ -116,7 +202,7 @@ test("public pages get their own file, whatever the browser's language, with no 
     ["/how", "how/index"],
     ["/sv", "sv/index"],
     ["/sv/om", "sv/om/index"],
-    ["/sv/sa-fungerar-det/lamnas-kvar", "sv/sa-fungerar-det/lamnas-kvar/index"],
+    ["/sv/hur/spar", "sv/hur/spar/index"],
   ] as const) {
     const res = await page(path, { headers: { "accept-language": "sv-SE,sv;q=0.9" } });
     assert.equal(res.status, 200, path);
@@ -147,6 +233,22 @@ test("receive paths get the receive copy, Vary and noindex, valid or not", async
   assert.equal(asset.headers.get("vary"), null);
 });
 
+test("request link paths get the submit copy, Vary and noindex, valid or not", async () => {
+  for (const [path, language, copy] of [
+    ["/s/AAAAAAAAAAAAAAAAAAAAAA", "sv-SE,sv;q=0.9", "submit.sv"],
+    ["/s/abc", "en-US,sv;q=0.5", "submit.en"],
+    ["/s/abc", undefined, "submit.en"],
+    ["/s/", undefined, "submit.en"],
+    ["/s/a.b", "sv", "submit.sv"],
+  ] as const) {
+    const res = await page(path, language ? { headers: { "accept-language": language } } : {});
+    assert.equal(res.status, 200, path);
+    assert.equal(res.body, `<!doctype html><title>${copy}</title>`, `${path} ${language}`);
+    assert.equal(res.headers.vary, "accept-language", path);
+    assert.equal(res.headers["x-robots-tag"], "noindex", path);
+  }
+});
+
 test("unknown paths get the not-found page in the path's language", async () => {
   for (const [path, file] of [
     ["/no-such-page", "404"],
@@ -172,13 +274,22 @@ test("a trailing slash and the old addresses redirect to the page", async () => 
     ["/about/", "/about"],
     ["/sv/", "/sv"],
     ["/sv/om/?q=1", "/sv/om?q=1"],
-    ["/sv/sa-fungerar-det/lamnas-kvar/", "/sv/sa-fungerar-det/lamnas-kvar"],
+    ["/sv/hur/spar/", "/sv/hur/spar"],
     ["/technical", "/how"],
     ["/technical/", "/how"],
-    ["/secret", "/send/secret"],
-    ["/secret/?a=1", "/send/secret?a=1"],
-    ["/sv/hemlighet", "/sv/skicka/hemlighet"],
-    ["/sv/hemlighet/", "/sv/skicka/hemlighet"],
+    ["/cli", "/apps/cli"],
+    ["/cli/?a=1", "/apps/cli?a=1"],
+    ["/sv/cli", "/sv/appar/cli"],
+    ["/sv/cli/", "/sv/appar/cli"],
+    ["/apps/cli/", "/apps/cli"],
+    ["/slack", "/apps/slack"],
+    ["/slack/?a=1", "/apps/slack?a=1"],
+    ["/slack/installed", "/apps/slack/installed"],
+    ["/slack/not-installed/", "/apps/slack/not-installed"],
+    ["/sv/slack", "/sv/appar/slack"],
+    ["/sv/slack/installerad", "/sv/appar/slack/installerad"],
+    ["/sv/slack/inte-installerad?a=1", "/sv/appar/slack/inte-installerad?a=1"],
+    ["/apps/slack/", "/apps/slack"],
   ] as const) {
     const res = await page(path);
     assert.equal(res.status, 301, path);
@@ -335,19 +446,13 @@ async function rawSocket(
   return { socket, next };
 }
 
-const iceCases = [
-  { turn: false, allow: true, name: "no" },
-  { turn: true, allow: true, name: "fresh TURN" },
-  { turn: true, allow: false, name: "only STUN" },
+const stunCases = [
+  { stun: undefined, allow: true, name: "no ICE servers" },
+  { stun: ["stun:127.0.0.1:3478", "stun:[::1]:3478"], allow: true, name: "STUN_URLS" },
+  { stun: ["stun:127.0.0.1:3478"], allow: false, name: "STUN_URLS to a send without the relay" },
 ];
-for (const { turn, allow, name } of iceCases) {
-  test(`hands ${name} ICE servers to both ends in joined`, async () => {
-    const secret = "test-secret-do-not-leak";
-    const urls = [
-      "turn:127.0.0.1:3478?transport=udp",
-      "turns:127.0.0.1:5349",
-      "stun:127.0.0.1:3478",
-    ];
+for (const { stun, allow, name } of stunCases) {
+  test(`without a relay list, hands ${name} in joined, with no credentials and no relay up`, async () => {
     const logs: string[] = [];
     const certDir = join(dir, "certs");
     const { server } = await startServer({
@@ -355,7 +460,7 @@ for (const { turn, allow, name } of iceCases) {
       root,
       certDir,
       hosts: ["localhost"],
-      ice: turn ? { urls, secret } : undefined,
+      stun,
       log: (event, fields) => logs.push(JSON.stringify({ event, fields })),
     });
     const opened: WsClient[] = [];
@@ -372,31 +477,20 @@ for (const { turn, allow, name } of iceCases) {
       await host.next();
       guest.socket.send(JSON.stringify({ t: "join", link, attempt }));
       for (const frame of [await guest.next(), await host.next()]) {
-        assert.ok(!frame.includes(secret));
-        const message = parseServerMessage(frame);
-        assert.ok(message?.t === "joined", frame);
-        assert.equal(message.link, link);
-        assert.equal(message.attempt, attempt);
-        assert.equal(message.turn, allow);
-        if (!turn) {
-          assert.deepEqual(message.iceServers, []);
-          continue;
-        }
-        if (!allow) {
-          assert.deepEqual(message.iceServers, [{ urls: ["stun:127.0.0.1:3478"] }]);
-          continue;
-        }
-        assert.equal(message.iceServers.length, 1);
-        const [ice] = message.iceServers;
-        assert.ok(ice && "username" in ice, frame);
-        assert.deepEqual(ice.urls, urls);
-        const expiry = Number(ice.username) - Date.now() / 1000;
-        assert.ok(expiry > 5 * 60 - 60 && expiry <= 5 * 60, String(expiry));
-        assert.match(ice.credential, /^[A-Za-z0-9+/]{27}=$/);
-        for (const line of logs) {
-          assert.ok(!line.includes(secret) && !line.includes(ice.credential), line);
-        }
+        assert.deepEqual(parseServerMessage(frame), {
+          t: "joined",
+          link,
+          attempt,
+          iceServers: stun ? [{ urls: stun }] : [],
+          turn: allow,
+        });
       }
+      host.socket.send(JSON.stringify({ t: "relay", link: attempt, data: "x" }));
+      guest.socket.send(JSON.stringify({ t: "relay", link: attempt, data: "x" }));
+      for (const frame of [await guest.next(), await host.next()]) {
+        assert.deepEqual(parseServerMessage(frame), { t: "error", code: "not-on-link" });
+      }
+      assert.ok(!logs.join().includes("turn-up"));
     } finally {
       for (const socket of opened) {
         socket.terminate();
@@ -584,6 +678,7 @@ test("hands the first relay up's ICE servers, with its own credentials, in joine
     certDir: join(dir, "certs"),
     hosts: ["localhost"],
     relays,
+    stun: ["stun:other.test:3478"],
     log: (event, fields) => logs.push(JSON.stringify({ event, fields })),
   });
   const opened: WsClient[] = [];
@@ -610,10 +705,59 @@ test("hands the first relay up's ICE servers, with its own credentials, in joine
         ice.credential,
         createHmac("sha1", secret).update(ice.username).digest("base64"),
       );
+      const expiry = Number(ice.username) - Date.now() / 1000;
+      assert.ok(expiry > 5 * 60 - 60 && expiry <= 5 * 60, String(expiry));
       assert.equal(
         relaySecrets.some((secret) => frame.includes(secret) || logs.join().includes(secret)),
         false,
       );
+      assert.ok(
+        logs.some((line) => line.includes('"event":"joined"')),
+        logs.join(),
+      );
+      for (const line of logs) {
+        assert.ok(!line.includes(ice.username) && !line.includes(ice.credential), line);
+      }
+    }
+  } finally {
+    for (const socket of opened) {
+      socket.terminate();
+    }
+    server.close();
+  }
+});
+
+test("says a relay is up, with no credentials, when the list has one and the sender hasn't allowed it", async () => {
+  const { server } = await startServer({
+    port: 0,
+    root,
+    certDir: join(dir, "certs"),
+    hosts: ["localhost"],
+    relays,
+    stun: ["stun:other.test:3478"],
+  });
+  const opened: WsClient[] = [];
+  try {
+    const { port } = server.address() as AddressInfo;
+    const ca = ensureCert(join(dir, "certs"), []).cert;
+    const host = await rawSocket(port, ca, opened);
+    const guest = await rawSocket(port, ca, opened);
+    const link = "AAAAAAAAAAAAAAAAAAAAAA";
+    const attempt = "ZZZZZZZZZZZZZZZZZZZZZZ";
+    host.socket.send(JSON.stringify({ t: "host", links: [link], turn: false }));
+    host.socket.send(JSON.stringify({ t: "relay", link: attempt, data: "x" }));
+    await host.next();
+    guest.socket.send(JSON.stringify({ t: "join", link, attempt }));
+    const joined = {
+      t: "joined",
+      link,
+      attempt,
+      iceServers: [{ urls: ["stun:loc.test:3478"] }],
+      turn: false,
+    };
+    for (const page of [guest, host]) {
+      assert.deepEqual(parseServerMessage(await page.next()), joined);
+      assert.deepEqual(parseServerMessage(await page.next()), { t: "turn-up", link, attempt });
     }
   } finally {
     for (const socket of opened) {

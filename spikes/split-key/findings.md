@@ -63,7 +63,7 @@ Fidant sends only a notice. The full link, with `F` in the fragment, goes from t
 
 ### Microbenchmarks
 
-256 MiB through each stage alone, in the bench worker. AES-GCM includes framing and the AAD. SHA-256 is the app's JavaScript implementation, `apps/web/src/lib/sha256.ts`.
+256 MiB through each stage alone, in the bench worker. AES-GCM includes framing and the AAD. SHA-256 is the app's JavaScript implementation, `packages/transfer/src/sha256.ts`.
 
 | Stage, MB/s              | Chromium | Firefox | WebKit |
 | ------------------------ | -------: | ------: | -----: |
@@ -257,7 +257,7 @@ Worst-case padding overhead of `paddedLength` (Padmé, then whole chunks) over e
 
 ### `paddedLength`
 
-One function, `paddedLength(size, chunkSize)`, in the shared crypto package, replaces the 48 KiB-only version in `apps/web/src/lib/frames.ts`; 0001 lets FID-7 replace it. The chunk size is a parameter, carried in the stream header and META. The recipient, after opening SEALED, recomputes `paddedLength(size, chunkSize)` and refuses a stream whose header disagrees (built in `container.ts`), so a sender cannot pick padding that leaks more than Padmé, and the padding must be zeros (built in `PlaintextCheck`). If both modes keep 48 KiB, 0001's wording "Padmé, then whole 48 KiB chunks" stays true; otherwise FID-13's record should say "whole chunks of the transfer's chunk size".
+One function, `paddedLength(size, chunkSize)`, in the shared crypto package, replaces the 48 KiB-only version in `packages/transfer/src/frames.ts`; 0001 lets FID-7 replace it. The chunk size is a parameter, carried in the stream header and META. The recipient, after opening SEALED, recomputes `paddedLength(size, chunkSize)` and refuses a stream whose header disagrees (built in `container.ts`), so a sender cannot pick padding that leaks more than Padmé, and the padding must be zeros (built in `PlaintextCheck`). If both modes keep 48 KiB, 0001's wording "Padmé, then whole 48 KiB chunks" stays true; otherwise FID-13's record should say "whole chunks of the transfer's chunk size".
 
 ### Sink per browser
 

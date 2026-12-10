@@ -3,12 +3,12 @@ import type { Page } from "@playwright/test";
 
 // A hostile signaling server for the specs: it drops, reads and writes a page's relayed signals
 // with a link's secret, as our server could for an emailed link. Sealing follows
-// apps/web/src/lib/keys.ts and the commit apps/web/src/lib/check.ts, written again here.
+// packages/transfer/src/keys.ts and the commit packages/transfer/src/check.ts, written again here.
 
 /** A signaling message as JSON; only a `relay` message has `data`, and `join` and `joined` carry the recipient's `attempt`. */
-export type Signal = { t: string; data: string; link?: string; attempt?: string };
+export type Signal = { t: string; data: string; link?: string; attempt?: string; reason?: string };
 
-/** The plaintext of a relayed signal (see apps/web/src/lib/peer.ts). */
+/** The plaintext of a relayed signal (see packages/transfer/src/peer-signal.ts). */
 type Payload = { kind: string; [field: string]: unknown };
 
 /** Who sealed a signal: "s" the sender, "r" the recipient. */
@@ -25,7 +25,7 @@ type Middle = {
    * when it connects.
    */
   handle(leg: Leg, payload?: Payload): Promise<string | undefined>;
-  /** Every frame the middle's channels received, in order: who sent it and its kind (byte 1, see apps/web/src/lib/frames.ts). */
+  /** Every frame the middle's channels received, in order: who sent it and its kind (byte 1, see packages/transfer/src/frames.ts). */
   frames: { from: Leg; kind: number }[];
 };
 
@@ -60,7 +60,72 @@ export function tamperSignal(
   );
 }
 
-/** Seals and opens the relayed signals of `link` with the secret in its fragment, as apps/web/src/lib/keys.ts does. */
+/**
+ * Holds back the messages on `page`'s signaling socket that `holds` picks, as a slow server could:
+ * `sent` is true for what the page sends. Each held message waits, in order with every message
+ * after it on the same socket in that direction, until `release()`, which stops holding and sends
+ * them on. `held()` counts the messages that `holds` picked, across sockets, without those that
+ * waited only behind one. Register it before the page loads. As with `tamperSignal`, a page route
+ * takes precedence over the recorder's context route, which still sees the frames on the wire as
+ * the server sends and receives them: a held message the page sent once it is sent on, and one the
+ * server sent when the server sent it.
+ */
+export async function holdSignal(
+  page: Page,
+  holds: (message: Signal, sent: boolean) => boolean | Promise<boolean>,
+) {
+  let holding = true;
+  let count = 0;
+  // One queue per socket and direction.
+  const queues: (() => void)[][] = [];
+  await page.routeWebSocket("/signal", (ws) => {
+    const server = ws.connectToServer();
+    const direction = (sent: boolean) => {
+      const queue: (() => void)[] = [];
+      queues.push(queue);
+      // One chain per direction, so an async `holds` keeps the socket's order.
+      let chain = Promise.resolve();
+      return (text: string | Buffer) => {
+        chain = chain.then(async () => {
+          const send = () => (sent ? server : ws).send(text.toString());
+          // `queue` is non-empty only while holding: `release()` empties it, and nothing refills it after.
+          const behind = queue.length > 0;
+          let picked = false;
+          if (holding && !behind) {
+            try {
+              picked = await holds(JSON.parse(text.toString()) as Signal, sent);
+            } catch (error) {
+              // Send the frame on, so one throw doesn't stall every later frame in this direction.
+              console.error("holdSignal: `holds` threw, sending the frame on", error);
+            }
+          }
+          // Read `holding` after the await: `release()` may have run meanwhile and flushed the queues.
+          if (holding && (behind || picked)) {
+            count += behind ? 0 : 1;
+            queue.push(send);
+          } else {
+            send();
+          }
+        });
+      };
+    };
+    ws.onMessage(direction(true));
+    server.onMessage(direction(false));
+  });
+  return {
+    held: () => count,
+    release() {
+      holding = false;
+      for (const queue of queues) {
+        for (const send of queue.splice(0)) {
+          send();
+        }
+      }
+    },
+  };
+}
+
+/** Seals and opens the relayed signals of `link` with the secret in its fragment, as packages/transfer/src/keys.ts does. */
 export function signalsOf(link: string) {
   const url = new URL(link);
   const linkId = url.pathname.slice("/r/".length);
@@ -109,7 +174,7 @@ export function signalsOf(link: string) {
   };
 }
 
-/** The recipient's commit to a DTLS fingerprint, as apps/web/src/lib/check.ts makes it. */
+/** The recipient's commit to a DTLS fingerprint, as packages/transfer/src/check.ts makes it. */
 export const commitTo = (fingerprint: string) =>
   createHash("sha256").update(`fidant-commit-v1\n${fingerprint}`).digest("base64url");
 
@@ -153,6 +218,11 @@ function middleman() {
       namedCurve: "P-256",
     } as EcKeyGenParams);
     const pc = new RTCPeerConnection({ certificates: [cert] });
+    // Chromium was seen handing a supplied certificate to the transport asynchronously, and an
+    // offer applied before that fails with "Fingerprint provided but no identity available", for
+    // good. getStats queues behind the hand-off: on Linux 29 of 48,000 offers failed without it,
+    // none with it (FID-194).
+    await pc.getStats();
     peers.set(leg, pc);
     pc.onicecandidate = ({ candidate: c }) => {
       const candidate = c && {

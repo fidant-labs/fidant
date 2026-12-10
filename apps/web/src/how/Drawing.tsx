@@ -1,7 +1,19 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useContext, useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../i18n/I18n.tsx";
-import { display, ICONS, Link, useCopyNote } from "../ui.tsx";
+import { technicalText } from "../i18n/texts.ts";
+import {
+  ArtAt as At,
+  ArtComputer as Computer,
+  display,
+  ICONS,
+  Link,
+  ArtLockedFile as LockedFile,
+  ArtServer as Server,
+  useCopyNote,
+} from "../ui.tsx";
+import { HerePath } from "./here.ts";
+import { termParts } from "./terms.ts";
 
 const run = "group-data-seen/art:[animation-play-state:running] print:animate-none";
 const animate = {
@@ -10,44 +22,6 @@ const animate = {
   travel: `motion-safe:animate-art-travel ${run}`,
   relay: `motion-safe:animate-art-relay ${run}`,
 };
-
-/** A 24-unit icon centred on (x, y) at `s` times its size, its stroke still 2 units wide. */
-function At({
-  x,
-  y,
-  s,
-  class: cls,
-  children,
-}: {
-  x: number;
-  y: number;
-  s: number;
-  class?: string;
-  children: ComponentChildren;
-}) {
-  return (
-    <g
-      transform={`translate(${x - 12 * s} ${y - 12 * s}) scale(${s})`}
-      stroke-width={2 / s}
-      class={cls}
-    >
-      {children}
-    </g>
-  );
-}
-
-function LockedFile({ x, y }: { x: number; y: number }) {
-  return (
-    <g class="fill-background">
-      <At x={x} y={y} s={1.75}>
-        {ICONS.file}
-      </At>
-      <At x={x} y={y + 3.5} s={1.05}>
-        {ICONS.lock}
-      </At>
-    </g>
-  );
-}
 
 function Drawn({ d, class: cls = "" }: { d: string; class?: string }) {
   return <path d={d} pathLength={1} stroke-dasharray="1 2" class={`${animate.draw} ${cls}`} />;
@@ -60,22 +34,6 @@ function Strike({ d }: { d: string }) {
       <Drawn d={d} class="stroke-6 text-background" />
       <Drawn d={d} />
     </>
-  );
-}
-
-function Computer({ x, y }: { x: number; y: number }) {
-  return (
-    <At x={x} y={y} s={4}>
-      {ICONS.computer}
-    </At>
-  );
-}
-
-function Server({ x, y }: { x: number; y: number }) {
-  return (
-    <At x={x} y={y} s={2.5} class="text-muted-foreground">
-      {ICONS.server}
-    </At>
   );
 }
 
@@ -354,7 +312,146 @@ const ART = {
       </g>
     </Art>
   ),
-  // The connection modes, smaller in a grid of cards.
+  // Fidant's lock on the file, inside the connection's own lock.
+  locks: (
+    <Art view="0 20 240 104">
+      <rect
+        x="40"
+        y="34"
+        width="160"
+        height="76"
+        rx="16"
+        stroke-dasharray="4 5"
+        class="text-muted-foreground"
+      />
+      <g class="fill-background">
+        <At x={120} y={34} s={1.4}>
+          {ICONS.lock}
+        </At>
+      </g>
+      <g class={`${animate.arrive} [--art-from:0_8px]`}>
+        <LockedFile x={120} y={74} />
+      </g>
+    </Art>
+  ),
+  // The link's three parts: the page, the link ID and, after #, the key.
+  linkParts: (
+    <Art view="0 36 240 80">
+      <rect x="6" y="44" width="72" height="32" rx="8" class="text-muted-foreground" />
+      <rect x="86" y="44" width="60" height="32" rx="8" class="text-muted-foreground" />
+      <path d="m162 50-3 20m10-20-3 20m-9-14h14m-15 8h14" />
+      <rect x="178" y="44" width="56" height="32" rx="8" />
+      <path d="M18 60h48" class="text-muted-foreground" />
+      <path d="M98 60h36" stroke-dasharray="2 4" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_10px]`}>
+        <At x={206} y={98} s={1.6}>
+          {ICONS.key}
+        </At>
+      </g>
+      <path d="M206 78v6" />
+    </Art>
+  ),
+  // The two pages paired by their link.
+  pair: (
+    <Art view="0 38 240 68">
+      <Computer x={44} y={72} />
+      <Computer x={196} y={72} />
+      <path d="M82 64h22m32 0h22" stroke-dasharray="3 5" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_-10px]`}>
+        <At x={120} y={64} s={1.4}>
+          {ICONS.link}
+        </At>
+      </g>
+    </Art>
+  ),
+  // The same six digits on both screens.
+  number: (
+    <Art view="0 28 240 88">
+      {[8, 140].map((x) => (
+        <g key={x}>
+          <rect x={x} y="40" width="92" height="56" rx="8" />
+          <text
+            x={x + 46}
+            y="74"
+            text-anchor="middle"
+            stroke="none"
+            class="fill-current text-[15px] font-bold tracking-wider"
+          >
+            381 507
+          </text>
+        </g>
+      ))}
+      <Drawn d="M110 64h20m-20 10h20" class="text-muted-foreground" />
+    </Art>
+  ),
+  // A dropped route that the two browsers find again.
+  reconnect: (
+    <Art view="0 26 240 92">
+      <Computer x={44} y={72} />
+      <Computer x={196} y={72} />
+      <path d="M82 64h20m36 0h20" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_8px]`}>
+        <Drawn d="M108 46a16 16 0 1 1 -2 22" />
+        <path d="m108 46-1 8 8-2" />
+      </g>
+    </Art>
+  ),
+  // Each browser sees the other's address.
+  seen: (
+    <Art view="0 38 240 68">
+      <Computer x={44} y={72} />
+      <Computer x={196} y={72} />
+      <path d="M84 64h14m44 0h14m-6-6 6 6-6 6M90 58l-6 6 6 6" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_8px]`}>
+        <At x={120} y={64} s={1.6}>
+          {ICONS.eye}
+        </At>
+      </g>
+    </Art>
+  ),
+  // A month's relay cost filling up to the budget line.
+  budget: (
+    <Art view="0 28 240 88">
+      <rect x="10" y="56" width="220" height="32" rx="6" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:-24px_0]`}>
+        <rect x="16" y="62" width="168" height="20" rx="3" class="fill-current" stroke="none" />
+      </g>
+      <path d="M190 40v64" stroke-dasharray="4 4" />
+      <At x={214} y={38} s={1}>
+        {ICONS.alert}
+      </At>
+    </Art>
+  ),
+  // The cloud keeps only counts.
+  counts: (
+    <Art view="0 20 240 104">
+      <At x={70} y={64} s={3.5} class="text-muted-foreground">
+        {ICONS.cloud}
+      </At>
+      <g class={`${animate.arrive} [--art-from:0_12px]`}>
+        {[
+          [146, 40],
+          [172, 24],
+          [198, 52],
+        ].map(([x = 0, h = 0]) => (
+          <rect key={x} x={x} y={108 - h} width="16" height={h} rx="2" />
+        ))}
+      </g>
+      <path d="M138 112h84" class="text-muted-foreground" />
+    </Art>
+  ),
+  // What Fidant can't protect: a warning over a computer.
+  limits: (
+    <Art view="0 20 240 104">
+      <Computer x={120} y={84} />
+      <g class={`fill-background ${animate.arrive} [--art-from:0_-10px]`}>
+        <At x={168} y={44} s={2.2}>
+          {ICONS.alert}
+        </At>
+      </g>
+    </Art>
+  ),
+  // The routes a connection can take.
   local: (
     <Art view="0 12 240 104">
       <rect
@@ -394,9 +491,9 @@ export function Drawing({ id }: { id: ArtId }) {
   return ART[id];
 }
 
-/** A ref for the page's <main>: each drawing in it starts its animation once half of it is in view. */
+/** A ref for the page's content: each drawing in it starts its animation once half of it is in view. */
 export function useRevealDrawings() {
-  const main = useRef<HTMLElement>(null);
+  const main = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -433,7 +530,7 @@ export function DrawnSection({
     <section
       id={id}
       aria-labelledby={`${id}-heading`}
-      class={`mt-12 scroll-mt-20 border-t border-border pt-12 ${art ? "sm:grid sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center sm:gap-x-8 md:grid-cols-[minmax(0,1fr)_15rem] md:gap-x-12" : ""}`}
+      class={`mt-12 scroll-mt-4 border-t border-border pt-12 ${art ? "sm:grid sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center sm:gap-x-8 md:grid-cols-[minmax(0,1fr)_15rem] md:gap-x-12" : ""}`}
     >
       {art && <Drawing id={art} />}
       <div>
@@ -459,7 +556,7 @@ export function Heading({
   class: string;
   children: ComponentChildren;
 }) {
-  const { t } = useI18n();
+  const how = technicalText(useI18n().lang).how;
   const { note, copy } = useCopyNote();
   return (
     <div class={`group/heading flex items-baseline ${cls}`}>
@@ -469,7 +566,7 @@ export function Heading({
       <button
         type="button"
         onClick={() => copy(`${location.origin}${location.pathname}#${id}`)}
-        aria-label={t.how.copyLink}
+        aria-label={how.copyLink}
         class="ml-2 inline-flex size-[0.9em] translate-y-[0.1em] cursor-pointer items-center justify-center rounded-sm align-baseline text-muted-foreground opacity-0 group-hover/heading:opacity-100 hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <svg
@@ -486,7 +583,7 @@ export function Heading({
         </svg>
       </button>
       <span class="sr-only" aria-live="polite">
-        {note === "copied" ? t.how.copied : note === "failed" ? t.how.copyFailed : ""}
+        {note === "copied" ? how.copied : note === "failed" ? how.copyFailed : ""}
       </span>
     </div>
   );
@@ -500,47 +597,27 @@ export function Paragraphs({ body }: { body: readonly string[] }) {
   ));
 }
 
-/** Technical words, longest first, and their entry on /how/tech. The same in every language. */
-const TERMS: ReadonlyArray<readonly [string, string]> = [
-  ["HKDF-SHA-256", "hkdf"],
-  ["AES-256-GCM", "aes"],
-  ["SHA-256", "sha"],
-  ["WebRTC", "webrtc"],
-  ["WebSocket", "websocket"],
-  ["STUN", "stun"],
-  ["TURN", "turn"],
-  ["DTLS", "dtls"],
-  ["Padmé", "padme"],
-  ["HMAC", "hmac"],
-  ["nonce", "nonce"],
-];
-// The words hold no regex characters. A word on its own or starting a compound ("STUN-tjänst").
-const TERM = new RegExp(`(?<![\\w-])(${TERMS.map(([word]) => word).join("|")})(?!\\w)`, "g");
-
-/** Text with the first mention of each technical word linked to its entry on /how/tech, except `skip`. */
+/**
+ * Text with the first mention of each technical word linked to its entry on /how/tech, and each
+ * word for the relay to /how/relay, except `skip` (an id on /how/tech) and links to the page shown.
+ */
 export function Terms({ text, skip }: { text: string; skip?: string }) {
-  const seen = new Set<string>();
-  const parts: ComponentChildren[] = [];
-  let last = 0;
-  for (const match of text.matchAll(TERM)) {
-    const [word = ""] = match.slice(1);
-    const id = TERMS.find(([term]) => term === word)?.[1];
-    if (!id || id === skip || seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    parts.push(
-      text.slice(last, match.index),
-      <Link
-        key={match.index}
-        href={`/how/tech#${id}`}
-        class="underline decoration-dotted underline-offset-4"
-      >
-        {word}
-      </Link>,
-    );
-    last = match.index + word.length;
-  }
-  parts.push(text.slice(last));
-  return <>{parts}</>;
+  const here = useContext(HerePath);
+  return (
+    <>
+      {termParts(text, { skip, here }).map((part) =>
+        typeof part === "string" ? (
+          part
+        ) : (
+          <Link
+            key={part.index}
+            href={part.href}
+            class="underline decoration-dotted underline-offset-4"
+          >
+            {part.word}
+          </Link>
+        ),
+      )}
+    </>
+  );
 }

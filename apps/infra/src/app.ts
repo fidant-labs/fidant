@@ -1,14 +1,16 @@
-import type { App } from "aws-cdk-lib";
+import { type App, Stack } from "aws-cdk-lib";
+import * as iam from "aws-cdk-lib/aws-iam";
 import { BoxStack } from "./box.ts";
 import { CertsStack } from "./certs.ts";
 import { CiStack } from "./ci.ts";
 import {
   alertEmail,
-  boxAddress,
   certificateIds,
   certificateRecords,
+  deployBoundary,
   hostedZoneIds,
   mail,
+  pageTargets,
   relayAddresses,
   relayMasterGeneration,
   signalName,
@@ -18,8 +20,10 @@ import {
 } from "./config.ts";
 import { DnsStack } from "./dns.ts";
 import { DnssecStack } from "./dnssec.ts";
-import { PagesStack } from "./pages.ts";
+import { OrgStack } from "./org.ts";
+import { PagesBucketStack, PagesStack } from "./pages.ts";
 import { SignalStack } from "./signal.ts";
+import { WatchStack } from "./watch.ts";
 
 export function addStacks(app: App, env: Record<string, string | undefined>): void {
   const account = env.CDK_DEFAULT_ACCOUNT;
@@ -39,9 +43,9 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
       env: { account, region: "eu-north-1" },
       terminationProtection: true,
       mail,
-      boxAddress,
       relayAddresses,
       signalTargets,
+      pageTargets,
       certificateRecords,
     });
     new CiStack(app, "FidantCi", { env: { account, region: "eu-north-1" } });
@@ -68,6 +72,7 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
         certificateIds: certificateIds.pages,
       });
     }
+    new PagesBucketStack(app, "FidantPagesBucket", { env: { account, region: "eu-north-1" } });
     const signalCertificate = certificateIds.signal.sto;
     if (signalCertificate) {
       new SignalStack(app, "FidantSignal", {
@@ -76,7 +81,38 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
         relayMasterGeneration,
       });
     }
+  } else if (account === env.FIDANT_MGMT_ACCOUNT && env.FIDANT_ORG_ID) {
+    new OrgStack(app, "FidantOrg", {
+      env: { account, region: "eu-north-1" },
+      orgId: env.FIDANT_ORG_ID,
+      accounts: [dnsAccount, pocAccount],
+    });
+    new WatchStack(app, "FidantWatch", {
+      env: { account, region: "eu-north-1" },
+      orgId: env.FIDANT_ORG_ID,
+      alertEmail,
+      members: [dnsAccount, pocAccount],
+    });
   } else {
-    throw new Error(`Account ${account} is neither FIDANT_DNS_ACCOUNT nor FIDANT_POC_ACCOUNT.`);
+    throw new Error(
+      `Account ${account} is neither FIDANT_DNS_ACCOUNT nor FIDANT_POC_ACCOUNT, nor FIDANT_MGMT_ACCOUNT with FIDANT_ORG_ID set.`,
+    );
+  }
+
+  for (const stack of app.node.children) {
+    if (
+      stack instanceof Stack &&
+      !(stack instanceof CiStack) &&
+      !(stack instanceof OrgStack) &&
+      !(stack instanceof WatchStack)
+    ) {
+      iam.PermissionsBoundary.of(stack).apply(
+        iam.ManagedPolicy.fromManagedPolicyArn(
+          stack,
+          "DeployBoundary",
+          `arn:aws:iam::${account}:policy/${deployBoundary}`,
+        ),
+      );
+    }
   }
 }

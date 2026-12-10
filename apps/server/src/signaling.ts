@@ -1,9 +1,10 @@
 // Relays signaling messages between a sender's browser (the host) and its
 // recipients' browsers (guests) over the /signal WebSocket.
 //
-// The server only learns link IDs, whether the sender allows our TURN relay,
-// and opaque base64url blobs, except from `email` (decision 0012). It knows
-// which link IDs are hosted and binds at most one guest to each, but it keeps
+// The server only learns link IDs, whether the sender allows our TURN relay
+// (for the whole send or per link), and opaque base64url blobs, except from `email` (decision 0012). It knows
+// which link IDs are hosted and binds at most one guest to each sender of a
+// link (several senders only on a group link, decision 0118), but it keeps
 // no record of used links: the sender decides that and refuses with `refuse`.
 // Relay payloads are never inspected or logged.
 
@@ -20,6 +21,7 @@ import {
   type ErrorCode,
   emailedFragment,
   type IceServer,
+  type JoinMessage,
   type LogEvent,
   type LogFields,
   maskAddress,
@@ -38,6 +40,9 @@ export type Logger = (event: LogEvent, fields?: LogFields) => void;
 export const SIGNAL_PATH = "/signal";
 
 export const HEARTBEAT_MS = 30_000;
+
+/** How long the server holds a side of an armed attempt after its socket closed (decision 0033). */
+export const TAKEOVER_MS = 30_000;
 
 /** Caps on open sockets, incoming messages, bytes queued to a socket, and notices and codes emailed. Tests lower them through the `limits` option. */
 export const LIMITS = {
@@ -60,8 +65,22 @@ export const LIMITS = {
    * connected on roughly 7-20 of one sender's links could push it over `messagesPerWindow`,
    * versus about 100 before. It needs a recipient holding each link's secret. Count pairings per
    * host socket if that ever matters.
+   * ponytail: the cap also gives another way to block a link. Anyone with the link ID but not
+   * the key (on an emailed link, also a token from its binding) can join 10 times in a window
+   * and disconnect, and the link is `busy` until the window ends; repeated each window, that
+   * holds it while the sender hosts it, apart from a race at each window's start. Before the
+   * cap, a silent joiner could already hold a link as its one bound recipient, until the
+   * sender's page dropped it at the 20 s setup timeout and it joined again.
    */
   pairingsPerLink: 10,
+  /**
+   * Joins one client address may have parked at once, each waiting for a sender to host its link
+   * (decision 0074). A request page parks one; a few tabs of different requests fit. The socket
+   * caps still bound the rest, and a park lasts only while its socket is open.
+   */
+  parkedPerAddress: 8,
+  /** Senders that may host one group link at once, each paired with its card (decision 0118). */
+  hostsPerLink: 8,
   /**
    * Bytes queued to a socket beyond which relays to it are dropped, because it is not reading.
    * Past twice this, any message to it ends the socket.
@@ -100,16 +119,28 @@ const ALL_CODES = "codes";
 /** WebSocket close code for a protocol violation. */
 const POLICY_VIOLATION = 1008;
 
+/**
+ * The maps below are keyed by a link's key: the link ID, or for a sender that hosts a group link
+ * beside its first sender, `<link>/<n>` (decision 0118). A link ID holds no `/`, and a key starts
+ * with its link ID, so `short` logs the same 6 characters. A message the server sends carries only
+ * `linkOf(key)`.
+ */
 type Peer = {
   role: "none" | "host" | "guest";
-  /** Links this socket hosts. */
+  /** Keys of the links this socket hosts. */
   hosted: Set<string>;
   /** Whether this host allows TURN for its next pairings, from its latest `host`. Never logged. */
   turn: boolean;
-  /** The link this socket is bound to as a guest. */
+  /** The hosted links this host allows TURN for even when `turn` is false. Never logged. */
+  turnLinks: Set<string>;
+  /** The key of the link this socket is bound to as a guest. */
   joined: string | undefined;
-  /** The attempt ID the guest joined with. Never logged. */
+  /** The attempt ID the guest joined with, or parked with. Never logged. */
   attempt: string | undefined;
+  /** The link this socket's join waits on until a sender hosts it (decision 0074). */
+  waiting: string | undefined;
+  /** Whether that join said it is for a group link (decision 0118). */
+  group: boolean;
   alive: boolean;
   /** Messages received in the current heartbeat window. */
   messages: number;
@@ -117,6 +148,36 @@ type Peer = {
   address: string;
   /** When this socket's notices went out, for the hourly cap. */
   notices: number[];
+};
+
+/** A side of an armed attempt whose socket closed, kept for a takeover (decision 0033). */
+type Hold = {
+  /** The closed socket's state, kept so the hold's end can run what its close did before 0033. */
+  peer: Peer;
+  timer: ReturnType<typeof setTimeout>;
+  /** Heartbeats left before the socket would have been ended had it stayed open. */
+  beats: number;
+};
+
+/**
+ * An attempt whose data channel opened, as the sender reported with its `path` (decision 0033).
+ * The tokens are never logged.
+ */
+type Armed = {
+  attempt: string;
+  hostToken: string;
+  guestToken: string;
+  /**
+   * Whether the bound recipient sent a repeated `join` that the sender has not answered yet:
+   * set at each such join, held sender or not, and cleared when the sender next relays to it.
+   * A sender's takeover then sends `joined` to both, since the `joined` of that join may have
+   * gone to a socket that only looked open.
+   */
+  asked: boolean;
+  /** The sender's relay choice for this attempt, from the socket that hosted it when armed. */
+  turn: boolean;
+  hostHeld: Hold | undefined;
+  guestHeld: Hold | undefined;
 };
 
 /** What the server keeps about an emailed link while it is hosted: never its secret or the sender's name. */
@@ -137,11 +198,22 @@ function recent(times: number[], now: number): number[] {
   return times.filter((time) => now - time < HOUR_MS);
 }
 
+/** Whether a host allows TURN for a link: for its whole send, or for that link (decision 0036). */
+function turnFor(peer: Peer, link: string): boolean {
+  return peer.turn || peer.turnLinks.has(link);
+}
+
 function short(link: string): string {
   return link.slice(0, 6);
 }
 
+/** The link ID of a key (decision 0118). */
+function linkOf(key: string): string {
+  return key.split("/", 1)[0] as string;
+}
+
 const STATUS_TEXT = {
+  400: "Bad Request",
   403: "Forbidden",
   404: "Not Found",
   429: "Too Many Requests",
@@ -184,11 +256,21 @@ function prefix64(ip: string): string {
     .join(":")}::/64`;
 }
 
+function trustsForwarding(remote: string | undefined, proxies: BlockList | undefined): boolean {
+  const ip = normalize(remote ?? "");
+  const family = isIP(ip);
+  return (
+    ip === "::1" ||
+    ip.startsWith("127.") ||
+    (proxies !== undefined && family !== 0 && proxies.check(ip, family === 4 ? "ipv4" : "ipv6"))
+  );
+}
+
 /**
  * The address a socket counts against for the per-address cap. X-Forwarded-For is trusted only
- * from loopback (a reverse proxy on the same host) or a peer in `proxies`, and only its rightmost
- * entry, which that proxy wrote. IPv6 clients are keyed by their /64, since one host usually owns
- * a whole /64. The result is used only as a map key and is never logged.
+ * from a peer `trustsForwarding` accepts, and only its rightmost entry, which that proxy wrote.
+ * IPv6 clients are keyed by their /64, since one host usually owns a whole /64. The result is used
+ * only as a map key and is never logged.
  */
 export function clientAddress(
   remote: string | undefined,
@@ -196,12 +278,7 @@ export function clientAddress(
   proxies?: BlockList,
 ): string {
   let ip = normalize(remote ?? "");
-  const family = isIP(ip);
-  if (
-    ip === "::1" ||
-    ip.startsWith("127.") ||
-    (proxies !== undefined && family !== 0 && proxies.check(ip, family === 4 ? "ipv4" : "ipv6"))
-  ) {
+  if (trustsForwarding(ip, proxies)) {
     const header = Array.isArray(forwardedFor) ? forwardedFor.join(",") : (forwardedFor ?? "");
     const forwarded = normalize(header.split(",").at(-1)?.trim() ?? "");
     if (isIP(forwarded) !== 0) {
@@ -234,18 +311,37 @@ export function attachSignaling(
     limits?: Partial<typeof LIMITS>;
     /** Minted once per `joined`, so TURN credentials are fresh. Never logged. */
     iceServers?: (turn: boolean) => IceServer[];
+    /** Whether a relay could be handed out now. It must mint no credential (decision 0036). */
+    relayUp?: () => boolean;
     /** Sends notices that link to `${origin}/r/<link>#e.<mark>.<secret>`. Without it, no mail goes out. */
     mail?: { send: Mailer; origin: string } | undefined;
     /** Peers in these ranges are trusted to write X-Forwarded-For, as a loopback peer is. */
     proxies?: BlockList | undefined;
     /** The one other Origin, exactly as browsers send it, that may open a signaling socket. */
     siteOrigin?: string | undefined;
+    /** How long a side of an armed attempt is held after its socket closed (`TAKEOVER_MS`). */
+    takeoverMs?: number;
   },
 ): { close(): void } {
-  const { log, iceServers = () => [], mail } = options;
+  const { log, iceServers = () => [], relayUp = () => false, mail } = options;
   const limits = { ...LIMITS, ...options.limits };
   const startedAt = Date.now();
   const startingMs = options.startingMs ?? STARTING_MS;
+  const takeoverMs = options.takeoverMs ?? TAKEOVER_MS;
+  /** Sockets the server ended itself, whose armed attempts are not held. */
+  const ended = new WeakSet<WebSocket>();
+  /** Set once close() runs: the server's memory goes with it, so nothing is held. */
+  let stopping = false;
+
+  /** Ends a socket the server gives no second chance: none of its armed attempts is held. */
+  function end(socket: WebSocket, code?: number): void {
+    ended.add(socket);
+    if (code === undefined) {
+      socket.terminate();
+    } else {
+      socket.close(code);
+    }
+  }
 
   /**
    * Sends a message, unless the socket has stopped reading: once more than twice the relay limit
@@ -256,7 +352,7 @@ export function attachSignaling(
       return;
     }
     if (socket.bufferedAmount > 2 * limits.bufferedBytes) {
-      socket.terminate();
+      end(socket);
       return;
     }
     socket.send(JSON.stringify(message));
@@ -270,7 +366,19 @@ export function attachSignaling(
   const pairings = new Map<string, number>();
   /** Open sockets per client address. */
   const perAddress = new Map<string, number>();
+  /** The one parked socket per link nobody hosts, waiting for its sender (decision 0074). */
+  const waiting = new Map<string, WebSocket>();
+  /** Parked sockets per client address, keyed as `perAddress`. */
+  const parkedByAddress = new Map<string, number>();
   const emailed = new Map<string, Emailed>();
+  /** The keys of the senders that host a group link beside its first (decision 0118). */
+  const extraKeys = new Map<string, Set<string>>();
+  let keysMade = 0;
+  /**
+   * Armed attempts by link. While a side is held, `hosts` or `guests` still maps the link to its
+   * closed socket, so the checks that guard a taken link keep answering as if it were open.
+   */
+  const armed = new Map<string, Armed>();
   /** Hosted links that take no more `email`: they had theirs, whatever came of it, or a guest. */
   const noEmail = new Set<string>();
   /** Notice and code times per HMAC of a destination or client address, so no address is kept. */
@@ -300,6 +408,15 @@ export function attachSignaling(
       rejectUpgrade(socket, 503);
       return;
     }
+    // Counted from rawHeaders, because req.headers joins repeated lines into one.
+    const forwardedLines = req.rawHeaders.filter(
+      (name, i) => i % 2 === 0 && name.toLowerCase() === "x-forwarded-for",
+    ).length;
+    if (forwardedLines > 1 && trustsForwarding(req.socket.remoteAddress, options.proxies)) {
+      log("upgrade-rejected", { reason: "forwarded" });
+      rejectUpgrade(socket, 400);
+      return;
+    }
     const address = clientAddress(
       req.socket.remoteAddress,
       req.headers["x-forwarded-for"],
@@ -319,8 +436,11 @@ export function attachSignaling(
       role: "none",
       hosted: new Set(),
       turn: false,
+      turnLinks: new Set(),
       joined: undefined,
       attempt: undefined,
+      waiting: undefined,
+      group: false,
       alive: true,
       messages: 0,
       address,
@@ -339,7 +459,7 @@ export function attachSignaling(
       peer.messages += 1;
       if (peer.messages > limits.messagesPerWindow) {
         log("rate-limited");
-        socket.close(POLICY_VIOLATION);
+        end(socket, POLICY_VIOLATION);
         return;
       }
       const text = isBinary ? undefined : data.toString();
@@ -347,29 +467,30 @@ export function attachSignaling(
       if (!message) {
         log("bad-message", { bytes: text?.length ?? 0 });
         send(socket, { t: "error", code: "bad-message" });
-        socket.close(POLICY_VIOLATION);
+        end(socket, POLICY_VIOLATION);
         return;
       }
       handle(socket, peer, message);
     });
-    socket.on("close", () => disconnect(socket, peer));
-    socket.on("error", () => socket.terminate());
+    socket.on("close", (code: number) => disconnect(socket, peer, code));
+    // ws emits errors only for frames that break the protocol, so this is a policy close too.
+    socket.on("error", () => end(socket));
     send(socket, { t: "hello", mail: mail !== undefined });
   }
 
   function handle(socket: WebSocket, peer: Peer, message: ClientMessage): void {
     switch (message.t) {
       case "host":
-        host(socket, peer, message.links, message.turn);
+        host(socket, peer, message.links, message.turn, message.turnLinks ?? []);
         return;
       case "join":
-        join(socket, peer, message.link, message.attempt, message.token);
+        join(socket, peer, message);
         return;
       case "relay":
         relay(socket, peer, message.link, message.data);
         return;
       case "refuse":
-        refuse(socket, peer, message.link, message.attempt, message.reason);
+        refuse(socket, message.link, message.attempt, message.reason);
         return;
       case "path":
         reportPath(socket, peer, message.link, message.path);
@@ -386,6 +507,9 @@ export function attachSignaling(
       case "code":
         checkCode(socket, peer, message.link, message.code, message.mark);
         return;
+      case "resume":
+        resume(socket, peer, message.link, message.attempt, message.token);
+        return;
     }
   }
 
@@ -394,43 +518,164 @@ export function attachSignaling(
     send(socket, { t: "error", code });
   }
 
-  function host(socket: WebSocket, peer: Peer, links: string[], turn: boolean): void {
+  function host(
+    socket: WebSocket,
+    peer: Peer,
+    links: string[],
+    turn: boolean,
+    turnLinks: string[],
+  ): void {
     if (peer.role === "guest") {
       error(socket, "wrong-role");
       return;
     }
     // A link another socket hosts is left out as if it were not in the list, so one taken link
     // (decisions 0006 and 0012) cannot block the sender's others. The error still tells the
-    // page, which retries the whole list until the other socket is gone.
-    const free = links.filter((link) => !hosts.has(link) || hosts.get(link) === socket);
-    if (free.length < links.length) {
+    // page, which retries the whole list until the other socket is gone. A group link with room
+    // takes the socket beside its other senders, under a key of its own (0118).
+    const next = new Set<string>();
+    for (const link of links) {
+      const key = ownKey(socket, link) ?? (hosts.has(link) ? extraKey(link) : link);
+      if (key !== undefined) {
+        next.add(key);
+      }
+    }
+    if (next.size < links.length) {
       error(socket, "already-hosted");
     }
-    const next = new Set(free);
     const changed =
       peer.role !== "host" ||
       next.size !== peer.hosted.size ||
-      free.some((link) => !peer.hosted.has(link));
+      [...next].some((key) => !peer.hosted.has(key));
     peer.role = "host";
     peer.turn = turn;
-    for (const link of peer.hosted) {
-      if (!next.has(link)) {
-        unhost(link);
+    const hostedLinks = new Set([...next].map(linkOf));
+    peer.turnLinks = new Set(turnLinks.filter((link) => hostedLinks.has(link)));
+    for (const key of peer.hosted) {
+      if (!next.has(key)) {
+        unhost(key);
       }
     }
-    for (const link of next) {
-      hosts.set(link, socket);
+    for (const key of next) {
+      hosts.set(key, socket);
+      // A sender that took its attempt over sets its relay choice for it from here on (0033).
+      const record = armed.get(key);
+      if (record) {
+        record.turn = turnFor(peer, linkOf(key));
+      }
     }
     peer.hosted = next;
-    // A re-host with the same links only changes `turn`, which must leave no trace in the log.
+    // A re-host with the same links only changes `turn` or `turnLinks`, which must leave no trace
+    // in the log.
     if (changed) {
       log("host", { links: next.size });
     }
+    for (const key of next) {
+      pairParked(key);
+    }
+  }
+
+  /** The key under which `socket` hosts `link`, if it does. */
+  function ownKey(socket: WebSocket, link: string): string | undefined {
+    if (hosts.get(link) === socket) {
+      return link;
+    }
+    return [...(extraKeys.get(link) ?? [])].find((key) => hosts.get(key) === socket);
+  }
+
+  /** The keys a link is hosted under: the link ID while hosted, and a group link's extra keys. */
+  function keysOf(link: string): string[] {
+    const extra = [...(extraKeys.get(link) ?? [])];
+    return hosts.has(link) ? [link, ...extra] : extra;
+  }
+
+  /**
+   * A new key for one more sender of a hosted link, only while a group join is parked on it, each
+   * of its senders has a guest, a held side counting as one, and it has room (decision 0118).
+   */
+  function extraKey(link: string): string | undefined {
+    const parked = waiting.get(link);
+    const keys = keysOf(link);
+    if (
+      !(parked && peers.get(parked)?.group) ||
+      keys.length >= limits.hostsPerLink ||
+      !keys.every((key) => guests.has(key))
+    ) {
+      return undefined;
+    }
+    keysMade += 1;
+    const key = `${link}/${keysMade}`;
+    extraKeys.set(link, new Set([...(extraKeys.get(link) ?? []), key]));
+    return key;
+  }
+
+  /**
+   * Pairs the join parked on a key's link with the key's sender, if it has no guest. A link that
+   * has a parked socket was nobody's until now, or is a group link whose sender just came or
+   * became free, so it pairs as a plain join would: no bound guest, no held side and no email
+   * binding can be on the key yet (0074, 0118).
+   */
+  function pairParked(key: string): void {
+    const link = linkOf(key);
+    const guest = waiting.get(link);
+    const hostSocket = hosts.get(key);
+    // A socket the server ended, or whose close handshake runs, stays parked until its close
+    // event unparks it: pairing it would send `joined` for a guest that never hears it.
+    if (!guest || guest.readyState !== WebSocket.OPEN || !hostSocket || guests.has(key)) {
+      return;
+    }
+    const guestPeer = peers.get(guest);
+    const attempt = guestPeer?.attempt;
+    // Only a group join pairs with a sender beside the link's first (0118).
+    if (!guestPeer || attempt === undefined || (key !== link && !guestPeer.group)) {
+      return;
+    }
+    unpark(link, guestPeer);
+    if ((pairings.get(key) ?? 0) >= limits.pairingsPerLink) {
+      guestPeer.attempt = undefined;
+      log("refused", { link: short(key), reason: "busy" });
+      send(guest, { t: "refused", reason: "busy" });
+      return;
+    }
+    bind(guest, guestPeer, key, attempt, hostSocket, false);
+  }
+
+  /** Ends a socket's park, which waited on `link`. */
+  function unpark(link: string, peer: Peer): void {
+    waiting.delete(link);
+    peer.waiting = undefined;
+    const count = (parkedByAddress.get(peer.address) ?? 1) - 1;
+    if (count > 0) {
+      parkedByAddress.set(peer.address, count);
+    } else {
+      parkedByAddress.delete(peer.address);
+    }
+  }
+
+  /** Ends a link's armed attempt, if any, and stops its holds. Returns what it was. */
+  function disarm(link: string): Armed | undefined {
+    const record = armed.get(link);
+    if (!record) {
+      return undefined;
+    }
+    armed.delete(link);
+    clearTimeout(record.hostHeld?.timer);
+    clearTimeout(record.guestHeld?.timer);
+    return record;
   }
 
   /** Stops hosting a link, drops its email state and tells its guest, if any, that the host is gone. */
   function unhost(link: string): void {
+    // A held guest leaves as its close did before 0033, so it gets no host-gone.
+    const held = disarm(link)?.guestHeld;
+    if (held) {
+      leave(link, held.peer);
+    }
     hosts.delete(link);
+    const extra = extraKeys.get(linkOf(link));
+    if (extra?.delete(link) && extra.size === 0) {
+      extraKeys.delete(linkOf(link));
+    }
     emailed.delete(link);
     noEmail.delete(link);
     const guest = guests.get(link);
@@ -450,9 +695,7 @@ export function attachSignaling(
   function join(
     socket: WebSocket,
     peer: Peer,
-    link: string,
-    attempt: string,
-    token: string | undefined,
+    { link, attempt, token, wait, group }: JoinMessage,
   ): void {
     if (peer.role === "host") {
       error(socket, "wrong-role");
@@ -460,7 +703,11 @@ export function attachSignaling(
     }
     // A bound socket may only repeat its own join, to get fresh ICE servers when its open
     // connection dropped (decision 0031). The repeat passes every check below, as a first join.
-    if (peer.joined !== undefined && (peer.joined !== link || peer.attempt !== attempt)) {
+    // A parked socket takes no join at all (0074).
+    if (
+      peer.waiting !== undefined ||
+      (peer.joined !== undefined && (linkOf(peer.joined) !== link || peer.attempt !== attempt))
+    ) {
       error(socket, "already-joined");
       return;
     }
@@ -472,11 +719,43 @@ export function attachSignaling(
       send(socket, { t: "gate", link, to: "" });
       return;
     }
-    const hostSocket = hosts.get(link);
-    const paired = pairings.get(link) ?? 0;
-    const bound = guests.get(link);
+    // A group join takes any of the link's senders that has no guest, and waits as if nobody
+    // hosted the link when each has one (0118). Any other join takes the link's first sender.
+    const key =
+      peer.joined ?? (group ? (keysOf(link).find((each) => !guests.has(each)) ?? link) : link);
+    const hostSocket = hosts.get(key);
+    const bound = guests.get(key);
+    // A request page's join for a link nobody hosts waits for its sender, in the warm-up window
+    // too, one per link and `parkedPerAddress` per address. It is told nothing (0074).
+    if (wait && (!hostSocket || (group && bound && bound !== socket))) {
+      const parked = parkedByAddress.get(peer.address) ?? 0;
+      if (waiting.has(link) || parked >= limits.parkedPerAddress) {
+        log("refused", { link: short(link), reason: "busy" });
+        send(socket, { t: "refused", reason: "busy" });
+        return;
+      }
+      waiting.set(link, socket);
+      parkedByAddress.set(peer.address, parked + 1);
+      peer.waiting = link;
+      peer.group = group === true;
+      peer.attempt = attempt;
+      log("parked", { link: short(link) });
+      return;
+    }
+    const paired = pairings.get(key) ?? 0;
+    // The bound recipient asks for a restart (0031). Its sender's side may be held, or its
+    // socket may only look open, so a takeover of that side restarts ICE (0033).
+    const record = armed.get(key);
+    if (record && bound === socket && record.attempt === attempt) {
+      record.asked = true;
+    }
     // A repeated join that is refused here keeps its binding.
-    if (!hostSocket || (bound && bound !== socket) || paired >= limits.pairingsPerLink) {
+    if (
+      !hostSocket ||
+      (bound && bound !== socket) ||
+      record?.hostHeld ||
+      paired >= limits.pairingsPerLink
+    ) {
       // Just after a start, senders may not have re-hosted yet, so the link may not be dead.
       const reason: RefusedReason = hostSocket
         ? "busy"
@@ -487,69 +766,212 @@ export function attachSignaling(
       send(socket, { t: "refused", reason });
       return;
     }
+    bind(socket, peer, key, attempt, hostSocket, bound === socket);
+  }
+
+  /**
+   * Binds a guest to a hosted link and pairs the two. A repeated join (0031) gets no `turn-up`.
+   */
+  function bind(
+    socket: WebSocket,
+    peer: Peer,
+    link: string,
+    attempt: string,
+    hostSocket: WebSocket,
+    repeated: boolean,
+  ): void {
     guests.set(link, socket);
-    pairings.set(link, paired + 1);
+    pairings.set(link, (pairings.get(link) ?? 0) + 1);
     noEmail.add(link);
     peer.joined = link;
     peer.attempt = attempt;
     log("joined", { link: short(link) });
-    // The guest's ack goes first, so its peer exists before the host's offer can arrive on the
-    // same ordered socket.
-    const turn = peers.get(hostSocket)?.turn ?? false;
+    // An armed attempt keeps the relay choice of the socket that hosted it until a new socket
+    // that took it over sends `host` (0033).
+    const hostPeer = peers.get(hostSocket);
+    const turn = armed.get(link)?.turn ?? (hostPeer ? turnFor(hostPeer, linkOf(link)) : false);
+    pair(link, attempt, turn, socket, hostSocket);
+    // Tells both pages that asking the sender is worth it. A repeated join comes only after the
+    // channel opened, when there is nothing to ask. Never logged (decision 0036).
+    if (!turn && !repeated && relayUp()) {
+      const turnUp: ServerMessage = { t: "turn-up", link: linkOf(link), attempt };
+      send(socket, turnUp);
+      send(hostSocket, turnUp);
+    }
+  }
+
+  /**
+   * Sends `joined` to the guest first, so its peer exists before the host's offer can arrive on
+   * the same ordered socket.
+   */
+  function pair(
+    link: string,
+    attempt: string,
+    turn: boolean,
+    guest: WebSocket,
+    hostSocket: WebSocket,
+  ): void {
     const joined: ServerMessage = {
       t: "joined",
-      link,
+      link: linkOf(link),
       attempt,
       iceServers: iceServers(turn),
       turn,
     };
-    send(socket, joined);
+    send(guest, joined);
     send(hostSocket, joined);
+  }
+
+  /** True when `token` is `expected`, compared in constant time. */
+  function sameToken(token: string, expected: string): boolean {
+    const [a, b] = [Buffer.from(token), Buffer.from(expected)];
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  /**
+   * Lets a new socket take one side of an armed attempt with that side's current token (decision
+   * 0033). Every refusal looks the same, so it tells nothing about which check failed.
+   */
+  function resume(
+    socket: WebSocket,
+    peer: Peer,
+    link: string,
+    attempt: string,
+    token: string,
+  ): void {
+    // A group link's extra pairings are armed under their own keys (0118).
+    const key =
+      [...(extraKeys.get(link) ?? [])].find((each) => armed.get(each)?.attempt === attempt) ?? link;
+    const record = armed.get(key);
+    const side =
+      record === undefined || record.attempt !== attempt
+        ? undefined
+        : sameToken(token, record.hostToken)
+          ? "host"
+          : sameToken(token, record.guestToken)
+            ? "guest"
+            : undefined;
+    const old = side === "host" ? hosts.get(key) : side === "guest" ? guests.get(key) : undefined;
+    // The recipient's side takes a socket bound to no link that hosts nothing; the sender's side
+    // a socket that is no recipient. The socket that holds the side has nothing to take.
+    const allowed =
+      side === "guest"
+        ? peer.role !== "host" && peer.joined === undefined && peer.waiting === undefined
+        : side === "host" && peer.role !== "guest";
+    if (!record || !side || !old || old === socket || !allowed) {
+      log("resume-refused", { link: short(link) });
+      send(socket, { t: "resume", link, attempt });
+      return;
+    }
+    const oldPeer = peers.get(old);
+    const fresh = randomBytes(16).toString("base64url");
+    if (side === "host") {
+      clearTimeout(record.hostHeld?.timer);
+      record.hostHeld = undefined;
+      oldPeer?.hosted.delete(key);
+      hosts.set(key, socket);
+      peer.role = "host";
+      peer.hosted.add(key);
+      record.hostToken = fresh;
+    } else {
+      clearTimeout(record.guestHeld?.timer);
+      record.guestHeld = undefined;
+      if (oldPeer) {
+        oldPeer.joined = undefined;
+        oldPeer.attempt = undefined;
+      }
+      guests.set(key, socket);
+      peer.role = "guest";
+      peer.joined = key;
+      peer.attempt = attempt;
+      record.guestToken = fresh;
+    }
+    log("resumed", { link: short(link) });
+    send(socket, { t: "resume", link, attempt, token: fresh });
+    // The old socket is still open on the server: it is ended as a close with no frame (1006), so
+    // its idle links are unhosted and its other armed attempts held, not as one the server ended.
+    if (oldPeer) {
+      old.terminate();
+    }
+    // The recipient asked and the sender has not answered: the sender restarts ICE (0031).
+    const guest = guests.get(key);
+    if (side === "host" && record.asked && guest && peers.has(guest)) {
+      record.asked = false;
+      const paired = pairings.get(key) ?? 0;
+      if (paired >= limits.pairingsPerLink) {
+        log("refused", { link: short(link), reason: "busy" });
+        send(guest, { t: "refused", reason: "busy" });
+        return;
+      }
+      pairings.set(key, paired + 1);
+      log("joined", { link: short(link) });
+      pair(key, attempt, record.turn, guest, socket);
+    }
   }
 
   function relay(socket: WebSocket, peer: Peer, link: string, data: string): void {
     let target: WebSocket | undefined;
-    if (peer.hosted.has(link)) {
-      target = guests.get(link);
-    } else if (peer.joined === link) {
-      target = hosts.get(link);
+    const key = ownKey(socket, link);
+    if (key !== undefined) {
+      target = guests.get(key);
+    } else if (peer.joined !== undefined && linkOf(peer.joined) === link) {
+      target = hosts.get(peer.joined);
     } else {
       error(socket, "not-on-link");
       return;
     }
-    // The other end left while this message was in flight, or is not reading what it is sent.
-    if (!target || target.bufferedAmount > limits.bufferedBytes) {
+    // The other end left while this message was in flight, its side is held (0033), or it is
+    // not reading what it is sent.
+    if (!target || !peers.has(target) || target.bufferedAmount > limits.bufferedBytes) {
       log("relay-dropped", { link: short(link), bytes: data.length });
       return;
     }
     log("relay", { link: short(link), bytes: data.length });
     send(target, { t: "relay", link, data });
+    // The sender answered the recipient's last repeated join, so a takeover has nothing to restart.
+    const record = key === undefined ? undefined : armed.get(key);
+    if (record) {
+      record.asked = false;
+    }
   }
 
-  function refuse(
-    socket: WebSocket,
-    peer: Peer,
-    link: string,
-    attempt: string,
-    reason: RefuseReason,
-  ): void {
-    if (!peer.hosted.has(link)) {
+  function refuse(socket: WebSocket, link: string, attempt: string, reason: RefuseReason): void {
+    const key = ownKey(socket, link);
+    if (key === undefined) {
       error(socket, "not-on-link");
       return;
     }
-    const guest = guests.get(link);
-    const guestPeer = guest && peers.get(guest);
+    const guest = guests.get(key);
+    const held = armed.get(key)?.guestHeld;
+    const guestPeer = guest && (peers.get(guest) ?? held?.peer);
     // A late refusal of an earlier attempt must not turn away the guest that joined since.
     if (!guest || guestPeer?.attempt !== attempt) {
       return;
     }
-    guests.delete(link);
-    if (guestPeer) {
-      guestPeer.joined = undefined;
-      guestPeer.attempt = undefined;
+    // The refusal ends the attempt, and a held guest leaves as its close did before 0033.
+    if (held) {
+      leave(key, held.peer);
+    } else {
+      disarm(key);
+      guests.delete(key);
+      if (guestPeer) {
+        guestPeer.joined = undefined;
+        guestPeer.attempt = undefined;
+      }
+      // The relay choice is never logged (decision 0036).
+      if (reason !== "turn") {
+        log("refused", { link: short(link), reason });
+      }
+      send(guest, { t: "refused", reason });
     }
-    log("refused", { link: short(link), reason });
-    send(guest, { t: "refused", reason });
+    // A refusal with `turn` is followed by the same recipient's join, now for the relay the sender
+    // granted, so the freed sender waits for it instead of going to the parked join. If that join
+    // never comes, the parked one gets the sender after `takeoverMs` (0118).
+    if (reason === "turn") {
+      setTimeout(() => pairParked(key), takeoverMs).unref();
+    } else {
+      pairParked(key);
+    }
   }
 
   /**
@@ -557,12 +979,87 @@ export function attachSignaling(
    * line cannot be tied to a transfer. Each report is one line; the server keeps no counts.
    */
   function reportPath(socket: WebSocket, peer: Peer, link: string, path: ConnectionPath): void {
-    if (!peer.hosted.has(link)) {
+    const key = ownKey(socket, link);
+    if (key === undefined) {
       error(socket, "not-on-link");
       return;
     }
     // ponytail: no dedup, the sender reports once per connection; a repeat is one more line.
     log("path", { path });
+    arm(socket, peer, key, path);
+  }
+
+  /**
+   * Arms the attempt of a link's bound guest once the sender's connection opened, and gives each
+   * side its own resume token (decision 0033). A later report for the same attempt changes nothing.
+   * The report can come after a short transfer's guest already left, so it needs a bound guest.
+   */
+  function arm(socket: WebSocket, peer: Peer, link: string, path: ConnectionPath): void {
+    const guest = guests.get(link);
+    const attempt = guest && peers.get(guest)?.attempt;
+    if (path === "failed" || !guest || attempt === undefined || armed.has(link)) {
+      return;
+    }
+    const record: Armed = {
+      attempt,
+      hostToken: randomBytes(16).toString("base64url"),
+      guestToken: randomBytes(16).toString("base64url"),
+      asked: false,
+      turn: turnFor(peer, linkOf(link)),
+      hostHeld: undefined,
+      guestHeld: undefined,
+    };
+    armed.set(link, record);
+    send(socket, { t: "resume", link: linkOf(link), attempt, token: record.hostToken });
+    send(guest, { t: "resume", link: linkOf(link), attempt, token: record.guestToken });
+  }
+
+  /**
+   * Holds one side of a link's armed attempt after its socket closed, until a takeover, the
+   * attempt's end, `takeoverMs`, or the heartbeat at which the socket would have been ended had
+   * it stayed open: the next one if it left a ping unanswered, otherwise the one after.
+   */
+  function hold(link: string, side: "host" | "guest", peer: Peer): boolean {
+    const record = armed.get(link);
+    if (!record || (side === "guest" && peer.attempt !== record.attempt)) {
+      return false;
+    }
+    const timer = setTimeout(() => expire(link, side), takeoverMs);
+    timer.unref();
+    const held: Hold = { peer, timer, beats: peer.alive ? 2 : 1 };
+    if (side === "host") {
+      record.hostHeld = held;
+    } else {
+      record.guestHeld = held;
+    }
+    return true;
+  }
+
+  /** Ends a hold without a takeover: that side's close then does what it did before 0033. */
+  function expire(link: string, side: "host" | "guest"): void {
+    const record = armed.get(link);
+    if (side === "host" && record?.hostHeld) {
+      unhost(link);
+    } else if (side === "guest" && record?.guestHeld) {
+      leave(link, record.guestHeld.peer);
+      pairParked(link);
+    }
+  }
+
+  /** Unbinds a link's guest, as its close does, and tells the host it left. */
+  function leave(link: string, peer: Peer): void {
+    guests.delete(link);
+    peer.joined = undefined;
+    peer.attempt = undefined;
+    log("left", { link: short(link) });
+    const hostSocket = hosts.get(link);
+    if (hostSocket) {
+      send(hostSocket, { t: "left", link: linkOf(link) });
+    }
+    // The attempt has ended, so a held sender's side is let go as its close did before 0033.
+    if (disarm(link)?.hostHeld) {
+      unhost(link);
+    }
   }
 
   /** Emails a hosted link's notice once; the link is bound from before the send until unhosted. */
@@ -751,7 +1248,7 @@ export function attachSignaling(
     }
   }
 
-  function disconnect(socket: WebSocket, peer: Peer): void {
+  function disconnect(socket: WebSocket, peer: Peer, code: number): void {
     peers.delete(socket);
     const count = (perAddress.get(peer.address) ?? 1) - 1;
     if (count > 0) {
@@ -759,23 +1256,27 @@ export function attachSignaling(
     } else {
       perAddress.delete(peer.address);
     }
+    // Only a socket that closed with no close frame, as when the network goes, is held. A page
+    // that left (1000, or 1001 when its tab closes), a socket the server ended and a server that
+    // stops hold nothing (decision 0033).
+    const held = code === 1006 && !ended.has(socket) && !stopping;
     if (peer.hosted.size > 0) {
       log("host-closed", { links: peer.hosted.size });
       for (const link of peer.hosted) {
-        unhost(link);
+        if (!(held && hold(link, "host", peer))) {
+          unhost(link);
+        }
       }
       peer.hosted.clear();
     }
+    // A park ends with its socket: nothing is held or logged (0074).
+    if (peer.waiting !== undefined && waiting.get(peer.waiting) === socket) {
+      unpark(peer.waiting, peer);
+    }
     const link = peer.joined;
-    if (link !== undefined && guests.get(link) === socket) {
-      guests.delete(link);
-      peer.joined = undefined;
-      peer.attempt = undefined;
-      log("left", { link: short(link) });
-      const hostSocket = hosts.get(link);
-      if (hostSocket) {
-        send(hostSocket, { t: "left", link });
-      }
+    if (link !== undefined && guests.get(link) === socket && !(held && hold(link, "guest", peer))) {
+      leave(link, peer);
+      pairParked(link);
     }
   }
 
@@ -790,10 +1291,21 @@ export function attachSignaling(
       }
     }
     pairings.clear();
+    for (const [link, record] of armed) {
+      for (const side of ["host", "guest"] as const) {
+        const held = side === "host" ? record.hostHeld : record.guestHeld;
+        if (held) {
+          held.beats -= 1;
+          if (held.beats <= 0) {
+            expire(link, side);
+          }
+        }
+      }
+    }
     for (const [socket, peer] of peers) {
       peer.messages = 0;
       if (!peer.alive) {
-        socket.terminate();
+        end(socket);
         continue;
       }
       peer.alive = false;
@@ -806,7 +1318,11 @@ export function attachSignaling(
 
   return {
     close() {
+      stopping = true;
       clearInterval(heartbeat);
+      for (const link of armed.keys()) {
+        disarm(link);
+      }
       server.off("upgrade", onUpgrade);
       for (const socket of peers.keys()) {
         socket.close(SERVICE_RESTART);

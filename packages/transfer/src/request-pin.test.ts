@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createRequestKeyPair,
+  encodePublicKey,
+  FINGERPRINT_LENGTH,
+  keyFingerprint,
+} from "./request.ts";
+import {
+  answerCheck,
+  fingerprintResult,
+  holdsFile,
+  type NumberCheck,
+  numberCheck,
+  numberMatched,
+  takesSender,
+} from "./request-pin.ts";
+
+async function newKey(): Promise<string> {
+  return encodePublicKey(await createRequestKeyPair());
+}
+
+test("takesSender takes any key before the pin, and only the pinned one after", async () => {
+  const first = await newKey();
+  const second = await newKey();
+  // No pin yet: a submit page that comes and goes leaves nothing behind.
+  assert.equal(takesSender(undefined, first), true);
+  assert.equal(takesSender(undefined, second), true);
+  assert.equal(takesSender(first, first), true);
+  assert.equal(takesSender(first, second), false);
+});
+
+test("fingerprintResult matches only the whole fingerprint", async () => {
+  const actual = await keyFingerprint(await newKey());
+  const other = await keyFingerprint(await newKey());
+  assert.equal(actual.length, FINGERPRINT_LENGTH);
+
+  assert.equal(fingerprintResult(actual, actual), "match");
+  assert.equal(fingerprintResult(`  ${actual}\n`, actual), "match");
+  assert.equal(fingerprintResult(`${actual.slice(0, 11)}\n${actual.slice(11)}`, actual), "match");
+
+  assert.equal(fingerprintResult(other, actual), "no-match");
+  assert.equal(fingerprintResult(`${actual}A`, actual), "no-match");
+  // Case matters in base64url: one letter in the other case is no match.
+  const letter = actual.search(/[A-Za-z]/);
+  const char = actual[letter] as string;
+  const swapped = char === char.toLowerCase() ? char.toUpperCase() : char.toLowerCase();
+  const recased = actual.slice(0, letter) + swapped + actual.slice(letter + 1);
+  assert.equal(fingerprintResult(recased, actual), "no-match");
+  assert.equal(fingerprintResult(`${actual.slice(0, 21)}!`, actual), "no-match");
+  assert.equal(fingerprintResult(actual.slice(1), actual), "no-match");
+});
+
+test("fingerprintResult never takes a shortened fingerprint as a match", async () => {
+  const actual = await keyFingerprint(await newKey());
+  for (let length = 1; length < actual.length; length++) {
+    const result = fingerprintResult(actual.slice(0, length), actual);
+    assert.equal(result, "incomplete", `prefix of ${length}`);
+    assert.ok(holdsFile(result));
+  }
+});
+
+test("fingerprintResult says empty for an empty field and no-sender before a key", async () => {
+  const actual = await keyFingerprint(await newKey());
+  assert.equal(fingerprintResult("", actual), "empty");
+  assert.equal(fingerprintResult(" \n\t", actual), "empty");
+  assert.equal(fingerprintResult("", undefined), "empty");
+  assert.equal(fingerprintResult(actual, undefined), "no-sender");
+  assert.throws(() => fingerprintResult(actual, actual.slice(1)), /fingerprint/);
+});
+
+test("holdsFile holds the file back unless the field is empty or matches", () => {
+  assert.equal(holdsFile("empty"), false);
+  assert.equal(holdsFile("no-sender"), false);
+  assert.equal(holdsFile("match"), false);
+  assert.equal(holdsFile("incomplete"), true);
+  assert.equal(holdsFile("no-match"), true);
+});
+
+test("holdsFile holds a Safety-number link's file until it matches, unless the fingerprint does", () => {
+  for (const result of ["empty", "no-sender", "incomplete", "no-match"] as const) {
+    assert.equal(holdsFile(result, false), true);
+  }
+  // A whole matching fingerprint lets it through without the number.
+  assert.equal(holdsFile("match", false), false);
+  // "It matches" doesn't lift a wrong or partial fingerprint's hold.
+  assert.equal(holdsFile("no-match", true), true);
+  assert.equal(holdsFile("incomplete", true), true);
+  assert.equal(holdsFile("empty", true), false);
+});
+
+test("numberCheck keeps a verdict for its sender key and asks again for another", () => {
+  let check = numberCheck(undefined, "A", "123 456");
+  assert.deepEqual(check, { key: "A", number: "123 456", said: undefined, later: false });
+  check = { ...(check as NumberCheck), said: true };
+  assert.equal(numberMatched(check, "A"), true);
+  assert.equal(numberMatched(check, "B"), false);
+  assert.equal(numberMatched(check, undefined), false);
+  // The connection ends: its number goes, the verdict stays.
+  check = numberCheck(check, "A", undefined);
+  assert.deepEqual(check, { key: "A", number: undefined, said: true, later: false });
+  // A later connection with the same key keeps the verdict.
+  check = numberCheck(check, "A", "654 321");
+  assert.deepEqual(check, { key: "A", number: "654 321", said: true, later: false });
+  // Another key asks again.
+  check = numberCheck(check, "B", "111 222");
+  assert.deepEqual(check, { key: "B", number: "111 222", said: undefined, later: false });
+  assert.equal(numberMatched(check, "B"), false);
+  // An old key's connection ending changes nothing.
+  assert.equal(numberCheck(check, "A", undefined), check);
+  assert.equal(numberCheck(undefined, "A", undefined), undefined);
+});
+
+test("numberCheck asks again for a new number that was put off, and keeps a differs", () => {
+  const later: NumberCheck = { key: "A", number: "123 456", said: undefined, later: true };
+  assert.equal(numberCheck(later, "A", "654 321")?.later, false);
+  const differs: NumberCheck = { key: "A", number: "123 456", said: false, later: false };
+  assert.equal(numberCheck(differs, "A", "654 321")?.said, false);
+});
+
+test("answerCheck takes an answer only about the number the dialog showed", () => {
+  const a: NumberCheck = { key: "A", number: "123 456", said: undefined, later: true };
+  assert.deepEqual(answerCheck(a, "123 456", true), { ...a, said: true, later: false });
+  assert.equal(numberMatched(answerCheck(a, "123 456", true), "A"), true);
+  // The sender changed while the requester compared: the click was about A's number, not B's.
+  const b = numberCheck(a, "B", "654 321");
+  assert.equal(answerCheck(b, "123 456", true), b);
+  assert.equal(numberMatched(answerCheck(b, "123 456", true), "B"), false);
+  assert.equal(answerCheck(undefined, "123 456", true), undefined);
+});

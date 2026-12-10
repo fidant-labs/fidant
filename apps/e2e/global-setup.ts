@@ -6,13 +6,19 @@ import { formatSeed, runSeed } from "./src/leaks/canary.ts";
 import { saveMail } from "./src/mail.ts";
 import { repoRoot, resetObservations, runDir } from "./src/paths.ts";
 import { startStack } from "./src/stack/index.ts";
-import { assertDocker, dockerNetworks, dockerServer } from "./src/stack/networks.ts";
+import {
+  assertDocker,
+  dockerNetworks,
+  dockerServer,
+  waitForOtherRun,
+} from "./src/stack/networks.ts";
 import { sweepRun } from "./src/sweep.ts";
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
   const networks = Boolean(process.env.FIDANT_E2E_NETWORKS);
   if (networks) {
     assertDocker();
+    await waitForOtherRun();
   }
   if (!existsSync(join(repoRoot, "apps", "web", "dist", "index.html"))) {
     throw new Error("The web client is not built. Run `pnpm e2e` from the repository root.");
@@ -21,6 +27,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const seed = formatSeed(runSeed());
   process.env.FIDANT_E2E_SEED = seed;
   console.log(`Canary seed: ${seed} (set FIDANT_E2E_SEED to replay it)`);
+  if (process.env.FIDANT_E2E_LEAK_FULL === "1") {
+    console.log(
+      "Leak check: every content secret except the large-file samples gets base64 needles over its whole length",
+    );
+  }
 
   await resetObservations();
   // The registry holds the secrets tests watch, so it stays out of observations/, which CI uploads.
@@ -41,14 +52,21 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.FIDANT_E2E_BASE_URL = stack.baseURL;
   // The recording fixture blocks every origin not in this comma-separated list.
   process.env.FIDANT_E2E_STACK_ORIGINS = stack.origins.join(",");
-  // Set only when coturn runs, so a relay spec can skip without it.
-  if (stack.env.TURN_URLS) {
-    process.env.FIDANT_E2E_TURN_URLS = stack.env.TURN_URLS;
-  }
   // Paths only, never the secrets: a restarted server inherits this environment.
   if (stack.env.RELAYS_FILE && stack.env.RELAY_MASTER_FILE) {
     process.env.FIDANT_E2E_RELAYS_FILE = stack.env.RELAYS_FILE;
     process.env.FIDANT_E2E_RELAY_MASTER_FILE = stack.env.RELAY_MASTER_FILE;
+  }
+  if (stack.env.SLACK_SIGNING_SECRET_FILE && stack.env.SLACK_TARGET_KEY_FILE) {
+    process.env.FIDANT_E2E_SLACK_SIGNING_SECRET_FILE = stack.env.SLACK_SIGNING_SECRET_FILE;
+    process.env.FIDANT_E2E_SLACK_TARGET_KEY_FILE = stack.env.SLACK_TARGET_KEY_FILE;
+  }
+  if (stack.env.SLACK_CLIENT_SECRET_FILE) {
+    process.env.FIDANT_E2E_SLACK_CLIENT_SECRET_FILE = stack.env.SLACK_CLIENT_SECRET_FILE;
+  }
+  // The server's self-signed certificate, which a spec that runs the CLI trusts.
+  if (stack.env.SERVER_CERT_FILE) {
+    process.env.FIDANT_E2E_SERVER_CERT = stack.env.SERVER_CERT_FILE;
   }
   // Mailpit's API, set only when it runs, so an email spec can skip without it.
   if (stack.env.MAILPIT_API) {

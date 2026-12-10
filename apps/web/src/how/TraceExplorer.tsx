@@ -2,13 +2,13 @@
 
 import { useState } from "preact/hooks";
 import { useI18n } from "../i18n/I18n.tsx";
+import { tracesText } from "../i18n/texts.ts";
 import { SectionLink } from "../ui.tsx";
 import { DrawnSection, Paragraphs } from "./Drawing.tsx";
 import { CHOICES, type Choice, tracesFor } from "./traces.ts";
 
 export function TraceExplorer() {
-  const { t } = useI18n();
-  const text = t.technical.explorer;
+  const text = tracesText(useI18n().lang).explorer;
   const [choice, setChoice] = useState<Choice>({ what: "file", link: "self", route: "direct" });
   // A group with one option is no choice, so it isn't shown.
   const groups = (Object.keys(CHOICES) as (keyof Choice)[]).filter((g) => CHOICES[g].length > 1);
@@ -78,6 +78,7 @@ export function TraceExplorer() {
       </ul>
       <div class="mt-6">
         <SectionLink link={text.link} />
+        <SectionLink link={text.commandLink} />
       </div>
     </DrawnSection>
   );

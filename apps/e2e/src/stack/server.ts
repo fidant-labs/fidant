@@ -42,8 +42,8 @@ export async function startServer(
   const stdoutLog = createWriteStream(serverStdoutLog);
   const stderrLog = createWriteStream(serverStderrLog);
   const [command, ...args] = [...(wrapper?.command(certDir) ?? [process.execPath]), serverMain];
-  // Emailed links name the server's origin, which it needs at start, so with mail it gets a port.
-  const requested = stackEnv.MAIL_SMTP_URL ? await freePort() : 0;
+  // Emailed links and Slack replies name the server's origin, which it needs at start, so it gets a port.
+  const requested = stackEnv.MAIL_SMTP_URL || stackEnv.SLACK_TARGET_KEY_FILE ? await freePort() : 0;
   const origin = requested
     ? { PUBLIC_ORIGIN: `https://${wrapper?.host ?? "localhost"}:${requested}` }
     : {};
@@ -138,7 +138,15 @@ export async function startServer(
     watch(port);
     // The origin, so port 443 drops out of the URL as it does in the browser's.
     const url = new URL(`https://${wrapper?.host ?? "localhost"}:${port}`).origin;
-    return { name: "server", url, port, stop };
+    // The certificate's path, never its key, for a client outside the browsers such as the
+    // CLI, which must trust it to reach the server.
+    return {
+      name: "server",
+      url,
+      port,
+      env: { SERVER_CERT_FILE: join(certDir, "cert.pem") },
+      stop,
+    };
   } catch (error) {
     await stop();
     const tail = stderrTail.length > 0 ? stderrTail.join("\n") : "(no stderr output)";

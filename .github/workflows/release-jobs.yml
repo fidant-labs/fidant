@@ -81,7 +81,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
@@ -102,7 +102,7 @@ jobs:
     needs: [build, web]
     runs-on: ubuntu-latest
     environment: app
-    # Above the release step's waits (20, 30 and 30 minutes) and below the role's 2-hour session.
+    # Above the release steps' waits (20, 30 and 30 minutes, and the invalidation's 10) and below the role's 2-hour session.
     timeout-minutes: 100
     permissions:
       id-token: write
@@ -133,7 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ $ACCOUNT =~ ^[0-9]{12}$ ]] || { echo "::error::FIDANT_POC_ACCOUNT is empty or not 12 digits, so the release does not sign in"; exit 1; }
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::${{ secrets.FIDANT_POC_ACCOUNT }}:role/fidant-release
           role-duration-seconds: 7200
@@ -196,7 +196,7 @@ jobs:
               if (tag "imageDigest=$previous" live); then
                 echo "live names $previous again"
               else
-                echo "::error::could not move live back to $previous: it still names $d, so a release with these inputs ends without deploying until live moves. Move it back as Releasing in AGENTS.md says, then re-run the newest release run, the one for production's tip."
+                echo "::error::could not move live back to $previous: it still names $d, so a release with these inputs ends without deploying until live moves. Move it back as docs/runbooks/release-failures.md says, then re-run the newest release run, the one for production's tip."
               fi
             fi
           }
@@ -220,7 +220,7 @@ jobs:
           fi
           f=$(digest "imageTag=v2-failed-$KEY")
           if [ "$f" != none ]; then
-            echo "::warning::the server image for these inputs failed before and is not deployed: $f is tagged v2-failed-$KEY. To try it again, delete that tag as Releasing in AGENTS.md says, then re-run the newest release run, the one for production's tip, or promote a later commit."
+            echo "::warning::the server image for these inputs failed before and is not deployed: $f is tagged v2-failed-$KEY. To try it again, delete that tag as docs/runbooks/release-failures.md says, then re-run the newest release run, the one for production's tip, or promote a later commit."
             exit 0
           fi
 
@@ -306,19 +306,44 @@ jobs:
         run: |
           set -euo pipefail
           [[ $ACCOUNT =~ ^[0-9]{12}$ ]] || { echo "::error::unexpected input"; exit 1; }
-          # An access error names the account, so its stderr goes nowhere.
-          if ! stack=$(aws cloudformation describe-stacks --stack-name FidantPages --region us-east-1 --query 'Stacks[0].StackStatus' --output text 2>/dev/null); then
-            echo "::error::could not read the status of FidantPages, so nothing is uploaded"
+          web=$RUNNER_TEMP/web
+          bucket=fidant-pages-$ACCOUNT-eu-north-1
+          rerun="re-run the newest release run, the one for production's tip"
+          # An access error names the account, so the stderr of every aws call goes nowhere.
+          settled() {
+            local stack
+            if ! stack=$(aws cloudformation describe-stacks --stack-name "$1" --region "$2" --query 'Stacks[0].StackStatus' --output text 2>/dev/null); then
+              echo "::error::could not read the status of $1, so nothing is uploaded"
+              exit 1
+            fi
+            case "$stack" in
+            *_IN_PROGRESS)
+              echo "::error::$1 is $stack, so nothing is uploaded; $rerun, once the stack has settled"
+              exit 1
+              ;;
+            esac
+          }
+          settled FidantPages us-east-1
+          if ! id=$(aws cloudformation describe-stacks --stack-name FidantPages --region us-east-1 --query "Stacks[0].Outputs[?OutputKey=='SiteDistributionId'].OutputValue | [0]" --output text 2>/dev/null) || ! [[ $id =~ ^E[0-9A-Z]{12,14}$ ]]; then
+            echo "::error::could not read the fidant.se distribution's ID from FidantPages's outputs, so nothing is uploaded; $rerun, once FidantPages has its SiteDistributionId output"
             exit 1
           fi
-          case "$stack" in
-          *_IN_PROGRESS)
-            echo "::error::FidantPages is $stack, so nothing is uploaded; re-run the newest release run, the one for production's tip, once the stack has settled"
+          settled FidantPagesBucket eu-north-1
+          if ! aws s3 cp "$web/assets" "s3://$bucket/assets" --recursive --no-follow-symlinks --cache-control "public, max-age=31536000, immutable" --region eu-north-1 --only-show-errors 2>/dev/null; then
+            echo "::error::could not upload the assets, so nothing else is uploaded and nothing is invalidated; $rerun"
             exit 1
-            ;;
-          esac
-          web=$RUNNER_TEMP/web
-          bucket=s3://fidant-pages-$ACCOUNT
-          aws s3 cp "$web/assets" "$bucket/assets" --recursive --no-follow-symlinks --cache-control "public, max-age=31536000, immutable" --region us-east-1 --only-show-errors
-          aws s3 cp "$web" "$bucket" --recursive --no-follow-symlinks --exclude "assets/*" --cache-control no-cache --region us-east-1 --only-show-errors
-          echo "uploaded the web client"
+          fi
+          if ! aws s3 cp "$web" "s3://$bucket" --recursive --no-follow-symlinks --exclude "assets/*" --cache-control "max-age=0, s-maxage=86400" --region eu-north-1 --only-show-errors 2>/dev/null; then
+            echo "::error::the assets are uploaded, but not every other file of the web client, so nothing is invalidated, and the edges may serve old pages, new ones or a mix for up to a day; $rerun"
+            exit 1
+          fi
+          echo "uploaded the web client to FidantPagesBucket's bucket"
+          if ! inv=$(aws cloudfront create-invalidation --distribution-id "$id" --paths '/*' --query Invalidation.Id --output text 2>/dev/null) || [ -z "$inv" ] || [ "$inv" = None ]; then
+            echo "::error::the web client is uploaded, but the fidant.se distribution was not invalidated, so its edges may serve the old pages for up to a day; $rerun, to invalidate them"
+            exit 1
+          fi
+          if ! aws cloudfront wait invalidation-completed --distribution-id "$id" --id "$inv" 2>/dev/null; then
+            echo "::error::the web client is uploaded, but invalidation $inv of the fidant.se distribution was not seen to complete, so its edges may serve the old pages for up to a day; $rerun, to invalidate them"
+            exit 1
+          fi
+          echo "invalidated every path of the fidant.se distribution"

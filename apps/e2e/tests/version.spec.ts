@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { FRAME_VERSION } from "@fidant/transfer/frames";
 import type { Page } from "@playwright/test";
 import {
   type Actor,
@@ -12,8 +13,9 @@ import {
 } from "../src/fixtures.ts";
 import { type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
 import type { CanaryFile } from "../src/leaks/canary.ts";
+import { takeButton } from "../src/transfer.ts";
 
-// Each page gets the other's version marker (apps/web/src/lib/peer.ts) resealed one version off, as a page of another release would send it.
+// Each page gets the other's version marker (packages/transfer/src/peer-signal.ts) resealed one version off, as a page of another release would send it.
 
 type Keys = ReturnType<typeof signalsOf>;
 type Payload = Awaited<ReturnType<Keys["open"]>>;
@@ -29,8 +31,8 @@ function markerVersion(payload: Payload): number | undefined {
   return digits === undefined ? undefined : Number(digits);
 }
 
-/** FRAME_VERSION in apps/web/src/lib/frames.ts. */
-const FRAME_VERSION = 4;
+/** SETUP_TIMEOUT_MS in packages/transfer/src/sender-state.ts: the sender unbinds a joiner whose connection hasn't opened by then. */
+const SETUP_TIMEOUT_MS = 20_000;
 
 const marker = (version: number): Payload => ({
   kind: "ice",
@@ -204,11 +206,11 @@ test.describe("pages of different versions", () => {
     await recipient.goto(link);
 
     await expect(
-      recipient.getByRole("heading", { name: "The sender's page is out of date" }),
+      recipient.getByRole("heading", { name: "The sender's Fidant is out of date" }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       recipient.getByText(
-        "Nothing is wrong with the file. Ask the sender to reload their page and send you a new link.",
+        "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
       ),
     ).toBeVisible();
     await expect(
@@ -218,7 +220,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(recipient.getByText(/couldn't read/)).toHaveCount(0);
     await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
 
     expect(senderSide.seen, "the recipient's marker").toHaveLength(1);
     expect(recipientSide.seen, "the sender's marker").toEqual(senderSide.seen);
@@ -256,7 +258,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(recipient.getByText(/couldn't read/)).toHaveCount(0);
     await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
 
     expect(senderSide.seen, "the recipient's marker").toHaveLength(1);
     expect(recipientSide.seen, "the sender's marker").toEqual(senderSide.seen);
@@ -272,15 +274,19 @@ test.describe("pages of different versions", () => {
     leaks,
     canary,
   }) => {
-    test.setTimeout(60_000);
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 1000 }));
     const sender = await blobActor(actor, "sender");
+    // The deadline is the sender page's timer, so the test moves that page's clock to it.
+    await sender.clock.install();
     await openSend(sender, file);
     const name = makeName(leaks, canary, "Anna");
     const link = await addRecipient(leaks, sender, name);
     const { linkId, seal } = signalsOf(link);
     const { page } = await actor("forger");
     await page.goto("/");
+    const now = () => sender.evaluate(() => performance.now());
+    // The sender sees the join after this, so its deadline is at least SETUP_TIMEOUT_MS later.
+    const beforeJoin = await now();
     const attempt = bareAttempt();
     await joinBare(page, "forger", linkId, attempt);
     await sendBare(page, "forger", linkId, await seal(attempt, "r", marker(FRAME_VERSION + 1)));
@@ -288,9 +294,19 @@ test.describe("pages of different versions", () => {
     await expect(recipientRow(sender, name).getByText(/newer version of Fidant/)).toBeVisible({
       timeout: 15_000,
     });
-    await expect
-      .poll(() => seenBare(page, "forger"), { timeout: 30_000 })
-      .toContain("refused:drop");
+    // ... and at most SETUP_TIMEOUT_MS after this.
+    const seenOutdated = await now();
+    // Two seconds short of the earliest deadline, the clock runs on for half a second with no drop.
+    await sender.clock.fastForward(
+      Math.max(0, beforeJoin + SETUP_TIMEOUT_MS - 2_000 - (await now())),
+    );
+    // real wait: a `refused:drop` the sender sent too early, on its way through the server
+    await sender.waitForTimeout(500);
+    expect(await seenBare(page, "forger"), "the forger 2 s before the deadline").not.toContain(
+      "refused:drop",
+    );
+    await sender.clock.fastForward(Math.max(0, seenOutdated + SETUP_TIMEOUT_MS - (await now())));
+    await expect.poll(() => seenBare(page, "forger")).toContain("refused:drop");
   });
 
   test("a join right after a left that waits on a signal is not refused as busy", async ({
@@ -309,6 +325,8 @@ test.describe("pages of different versions", () => {
     await page.goto("/");
     const first = bareAttempt();
     await joinBare(page, "first", linkId, first);
+    // The sender's only signal on this attempt, so a `relay` the second join gets is its own.
+    await expect.poll(() => seenBare(page, "first")).toContain("relay");
     await sendBare(page, "first", linkId, await seal(first, "r", marker(FRAME_VERSION)));
     await page.evaluate(
       () =>
@@ -319,7 +337,8 @@ test.describe("pages of different versions", () => {
         }),
     );
     await joinBare(page, "second", linkId, bareAttempt());
-    await page.waitForTimeout(1500);
+    // The sender answers a join it took with its marker, and one it refuses with `refused`.
+    await expect.poll(() => seenBare(page, "second")).toContain("relay");
     expect(await seenBare(page, "second")).not.toContain("refused:busy");
   });
 
@@ -343,7 +362,7 @@ test.describe("pages of different versions", () => {
         `${name}'s link was opened on an older version of Fidant. Nothing is wrong with the file. Ask them to reload that page.`,
       ),
     ).toBeVisible({ timeout: 15_000 });
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
     const first = await recipientSide.first();
     expect(first && markerVersion(first), "the recipient's first signal is its marker").toBe(
       FRAME_VERSION,

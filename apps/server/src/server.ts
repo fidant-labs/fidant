@@ -5,10 +5,16 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { createServer, type Server } from "node:https";
 import { type BlockList, isIP } from "node:net";
 import { extname, join, resolve, sep } from "node:path";
+import {
+  HANDOFF_PAGES,
+  SLACK_INSTALLED_PAGE,
+  SLACK_NOT_INSTALLED_PAGE,
+  SLACK_OAUTH_PATH,
+} from "@fidant/protocol";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
 import { attachSignaling, type Logger } from "./signaling.ts";
-import { type IceConfig, iceServersFor } from "./turn.ts";
+import { finishInstall, type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
 
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -23,19 +29,54 @@ const contentTypes: Record<string, string> = {
   ".xml": "application/xml; charset=utf-8",
 };
 
+const csp =
+  "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
+
 const securityHeaders = {
-  "content-security-policy":
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "content-security-policy": csp,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };
 
+/** The send page posts a link through Slack's response_url (decision 0032, "The post"); HANDOFF_PAGES get it too. */
+const sendPages = new Set(["/send", "/sv/skicka"]);
+const sendPageHeaders = {
+  ...securityHeaders,
+  "content-security-policy": `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
+};
+/** The handoff pages, in English and Swedish, alone may also reach 127.0.0.1, for a file the CLI hands it (apps/cli). */
+const handoffPageHeaders = {
+  ...sendPageHeaders,
+  "content-security-policy": `${sendPageHeaders["content-security-policy"]} http://127.0.0.1:*`,
+};
+
+/** A link's page by the path's first three characters: a receive link, a request link. */
+const LINK_PAGES: Readonly<Record<string, string>> = { "/r/": "receive", "/s/": "submit" };
 /** Lowercase segments only, so a redirect built from it can never name another host. */
 const pagePath = /^(?:\/[a-z]+(?:-[a-z]+)*)*\/?$/;
-const moved: Record<string, string> = {
+export const moved: Readonly<Record<string, string>> = {
   "/technical": "/how",
-  "/secret": "/send/secret",
-  "/sv/hemlighet": "/sv/skicka/hemlighet",
+  "/cli": "/apps/cli",
+  "/sv/cli": "/sv/appar/cli",
+  "/slack": "/apps/slack",
+  "/slack/installed": "/apps/slack/installed",
+  "/slack/not-installed": "/apps/slack/not-installed",
+  "/sv/slack": "/sv/appar/slack",
+  "/sv/slack/installerad": "/sv/appar/slack/installerad",
+  "/sv/slack/inte-installerad": "/sv/appar/slack/inte-installerad",
+  "/sv/sa-fungerar-det": "/sv/hur",
+  "/sv/sa-fungerar-det/filen": "/sv/hur/filen",
+  "/sv/sa-fungerar-det/kryptering": "/sv/hur/kryptering",
+  "/sv/sa-fungerar-det/lanken": "/sv/hur/lanken",
+  "/sv/sa-fungerar-det/anslutning": "/sv/hur/anslutning",
+  "/sv/sa-fungerar-det/direkt": "/sv/hur/direkt",
+  "/sv/sa-fungerar-det/relaet": "/sv/hur/relaet",
+  "/sv/sa-fungerar-det/overforing": "/sv/hur/overforing",
+  "/sv/sa-fungerar-det/kontroll": "/sv/hur/kontroll",
+  "/sv/sa-fungerar-det/maskering": "/sv/hur/maskering",
+  "/sv/sa-fungerar-det/lamnas-kvar": "/sv/hur/spar",
+  "/sv/sa-fungerar-det/skydd": "/sv/hur/skydd",
+  "/sv/sa-fungerar-det/ordlista": "/sv/hur/ordlista",
 };
 
 /** Where the build puts a page: pages/index.html for /, pages/<path>/index.html for the rest. */
@@ -58,6 +99,7 @@ export function serveStatic(root: string) {
     status: number,
     file: string,
     headers: Record<string, string> = {},
+    security: Record<string, string> = securityHeaders,
   ): Promise<void> => {
     try {
       const body = await readFile(file);
@@ -67,7 +109,7 @@ export function serveStatic(root: string) {
           ? "public, max-age=31536000, immutable"
           : "no-cache",
         ...headers,
-        ...securityHeaders,
+        ...security,
       });
       res.end(body);
     } catch {
@@ -100,10 +142,11 @@ export function serveStatic(root: string) {
       res.writeHead(404, securityHeaders).end();
       return;
     }
-    if (pathname.startsWith("/r/")) {
-      // Malformed link IDs get the receive page too, which says the link is broken.
+    const linkPage = pathname.slice(0, 3);
+    if (Object.hasOwn(LINK_PAGES, linkPage)) {
+      // Malformed link IDs get the link's page too, which says the link is broken.
       const lang = /^sv\b/i.test(req.headers["accept-language"] ?? "") ? "sv" : "en";
-      await send(res, 200, join(base, `index.receive.${lang}.html`), {
+      await send(res, 200, join(base, `index.${LINK_PAGES[linkPage]}.${lang}.html`), {
         vary: "accept-language",
         "x-robots-tag": "noindex",
       });
@@ -119,7 +162,12 @@ export function serveStatic(root: string) {
       const target = moved[path] ?? path;
       if (await isFile(join(base, pageFile(target)))) {
         if (target === pathname) {
-          await send(res, 200, join(base, pageFile(target)));
+          const security = HANDOFF_PAGES.includes(target)
+            ? handoffPageHeaders
+            : sendPages.has(target)
+              ? sendPageHeaders
+              : securityHeaders;
+          await send(res, 200, join(base, pageFile(target)), {}, security);
         } else {
           res.writeHead(301, { location: target + url.search, ...securityHeaders }).end();
         }
@@ -168,6 +216,110 @@ export function serveRelays(relays: Relays | undefined, next: RequestListener): 
   };
 }
 
+function readCapped(req: IncomingMessage, cap: number, ms: number): Promise<Buffer | undefined> {
+  return new Promise((finish) => {
+    const timer = setTimeout(() => {
+      req.destroy();
+      done(undefined);
+    }, ms);
+    const done = (body: Buffer | undefined) => {
+      clearTimeout(timer);
+      finish(body);
+    };
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const onData = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > cap) {
+        req.off("data", onData);
+        done(undefined);
+        return;
+      }
+      chunks.push(chunk);
+    };
+    req.on("data", onData);
+    req.once("end", () => done(Buffer.concat(chunks)));
+    req.once("error", () => done(undefined));
+  });
+}
+
+/** Answers POST /slack/command while both Slack secrets and PUBLIC_ORIGIN are set, and passes the rest to `next`. */
+export function serveSlack(
+  slack: Slack | undefined,
+  origin: string | undefined,
+  next: RequestListener,
+  readMs = 10_000,
+): RequestListener {
+  if (slack === undefined || origin === undefined) {
+    return next;
+  }
+  return (req, res) => {
+    if (URL.parse(req.url ?? "/", "https://localhost")?.pathname !== "/slack/command") {
+      next(req, res);
+      return;
+    }
+    const headers = { "cache-control": "no-store", ...securityHeaders };
+    if (req.method !== "POST") {
+      res.writeHead(405, { allow: "POST", ...headers }).end();
+      return;
+    }
+    readCapped(req, slackBodyCap, readMs)
+      .then((body) => {
+        if (body === undefined) {
+          res.writeHead(413, { connection: "close", ...headers }).end();
+          return;
+        }
+        const { status, json } = slackAnswer(slack, req.headers, body, origin, Date.now());
+        res.writeHead(status, json ? { "content-type": "application/json", ...headers } : headers);
+        res.end(json);
+      })
+      .catch(() => res.destroy());
+  };
+}
+
+const maxSlackExchanges = 4;
+
+/** Answers GET /slack/oauth while the client secret and PUBLIC_ORIGIN are set, and passes the rest to `next`. */
+export function serveSlackInstall(
+  clientSecret: string | undefined,
+  origin: string | undefined,
+  api: string,
+  log: Logger,
+  next: RequestListener,
+): RequestListener {
+  if (clientSecret === undefined || origin === undefined) {
+    return next;
+  }
+  let inFlight = 0;
+  return (req, res) => {
+    const url = URL.parse(req.url ?? "/", "https://localhost");
+    if (url?.pathname !== SLACK_OAUTH_PATH) {
+      next(req, res);
+      return;
+    }
+    const headers = { "cache-control": "no-store", ...securityHeaders };
+    if (req.method !== "GET") {
+      res.writeHead(405, { allow: "GET", ...headers }).end();
+      return;
+    }
+    const land = (ok: boolean) => {
+      log(ok ? "slack-installed" : "slack-not-installed");
+      const page = ok ? SLACK_INSTALLED_PAGE : SLACK_NOT_INSTALLED_PAGE;
+      res.writeHead(302, { location: `${origin}${page}`, ...headers }).end();
+    };
+    if (inFlight >= maxSlackExchanges) {
+      land(false);
+      return;
+    }
+    inFlight++;
+    finishInstall(url.searchParams, clientSecret, api)
+      .finally(() => {
+        inFlight--;
+      })
+      .then(land);
+  };
+}
+
 export function ensureCert(dir: string, hosts: string[]): { key: Buffer; cert: Buffer } {
   const keyPath = join(dir, "key.pem");
   const certPath = join(dir, "cert.pem");
@@ -204,7 +356,7 @@ export function startServer(options: {
   root: string | undefined;
   certDir: string;
   hosts: string[];
-  ice?: IceConfig | undefined;
+  stun?: string[] | undefined;
   relays?: Relays | undefined;
   log?: Logger;
   mail?: { send: Mailer; origin: string } | undefined;
@@ -212,6 +364,10 @@ export function startServer(options: {
   proxies?: BlockList | undefined;
   startingMs?: number | undefined;
   keepAliveMs?: number | undefined;
+  slack?: Slack | undefined;
+  slackClientSecret?: string | undefined;
+  /** Where Slack's Web API is: https://slack.com, or a test's stub. */
+  slackApi?: string | undefined;
 }): Promise<{ server: Server; signaling: { close(): void } }> {
   const ms = options.keepAliveMs;
   const server = createServer(
@@ -219,12 +375,26 @@ export function startServer(options: {
       ...ensureCert(options.certDir, options.hosts),
       ...(ms === undefined ? {} : { keepAliveTimeout: ms, headersTimeout: ms + 1000 }),
     },
-    serveRelays(options.relays, options.root === undefined ? notFound : serveStatic(options.root)),
+    serveSlackInstall(
+      options.slackClientSecret,
+      options.siteOrigin,
+      options.slackApi ?? "https://slack.com",
+      options.log ?? (() => {}),
+      serveSlack(
+        options.slack,
+        options.siteOrigin,
+        serveRelays(
+          options.relays,
+          options.root === undefined ? notFound : serveStatic(options.root),
+        ),
+      ),
+    ),
   );
+  const stunServers = options.stun?.length ? [{ urls: options.stun }] : [];
   const signaling = attachSignaling(server, {
     log: options.log ?? (() => {}),
-    iceServers: (turn) =>
-      options.relays ? options.relays.ice(turn) : iceServersFor(options.ice, Date.now(), turn),
+    iceServers: (turn) => (options.relays ? options.relays.ice(turn) : stunServers),
+    relayUp: () => options.relays?.up() ?? false,
     mail: options.mail,
     siteOrigin: options.siteOrigin,
     proxies: options.proxies,

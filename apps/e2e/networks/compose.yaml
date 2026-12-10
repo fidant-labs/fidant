@@ -2,20 +2,21 @@
 #
 #   site-a 10.89.1.0/24: router-a (.2), net-a1 (.11), net-a2 (.12)
 #   site-b 10.89.2.0/24: router-b (.2), net-b1 (.11)
-#   public 198.51.100.0/24 (TEST-NET-2): router-a (.2), router-b (.3), coturn (.20), box (.30),
-#     relay (.40), alb (.50), pages (.60)
+#   public 198.51.100.0/24 (TEST-NET-2): router-a (.2), router-b (.3), coturn (.20), relay (.40),
+#     alb (.50), pages (.60); .4 is kept free for router-b's renumbered address
 #   lb 10.89.3.0/24, internal: alb (.2), signal (.10)
 #
 # Each browser-xx shares the network namespace of net-xx, whose default route is its site's
-# router. The routers NAT onto public, which has no way out, so nothing reaches the internet.
+# router, and so does cli-a1, which runs the CLI at a1's address. The routers NAT onto public, which has no way out, so nothing reaches the internet.
 #
 # Environment: PLAYWRIGHT_VERSION, FIDANT_E2E_REPO (repo path on the host),
 # FIDANT_E2E_RUN_DIR (observations/run), FIDANT_E2E_COTURN_DIR (holds turnserver.conf and the TLS certificate,
 # and signal.env and signal-relays.json for signal),
-# FIDANT_E2E_BOX_DIR (the box's config files at their paths under /),
 # FIDANT_E2E_RELAY_DIR (the relay's install.sh inputs in env, and its TLS pair in tls/),
 # FIDANT_E2E_PAGES_DIR (the web build made with SIGNALS_FILE, as the release uploads it),
-# FIDANT_E2E_UID and FIDANT_E2E_GID (the host user, so files in the run dir stay theirs).
+# FIDANT_E2E_UID and FIDANT_E2E_GID (the host user, so files in the run dir stay theirs),
+# FIDANT_E2E_NODE_IMAGE (the image node/Dockerfile pins, which pages runs and cli builds on),
+# FIDANT_E2E_CLI_DIR (the files the CLI sends, and the server's certificate).
 name: fidant-e2e
 
 networks:
@@ -138,6 +139,23 @@ services:
     <<: *browser
     network_mode: service:net-b1
 
+  # The CLI (apps/cli) at a1's address, started by startCli in
+  # src/stack/networks.ts with `docker compose exec`. Idle until then.
+  cli-a1:
+    image: fidant-e2e-cli
+    build:
+      context: cli
+      args:
+        NODE_IMAGE: ${FIDANT_E2E_NODE_IMAGE:?}
+    user: ${FIDANT_E2E_UID:?}:${FIDANT_E2E_GID:?}
+    init: true
+    network_mode: service:net-a1
+    working_dir: ${FIDANT_E2E_REPO:?}
+    command: ["sleep", "infinity"]
+    volumes:
+      - ${FIDANT_E2E_REPO:?}:${FIDANT_E2E_REPO:?}:ro
+      - ${FIDANT_E2E_CLI_DIR:?}:/cli
+
   coturn:
     image: fidant-e2e-coturn
     build: coturn
@@ -176,28 +194,6 @@ services:
       test: ["CMD-SHELL", 'ls -l /proc/*/fd 2>/dev/null | grep -q " -> $$PCAP$$"']
       interval: 1s
       retries: 30
-
-  # The POC box: systemd with the app server, HAProxy, Caddy, coturn and rsyslog, configured from the
-  # rendered user data (box/Dockerfile). The browsers reach it as fidant.se and turn.fidant.se.
-  box:
-    image: fidant-e2e-box
-    build: box
-    privileged: true
-    tmpfs: [/run, /run/lock]
-    volumes:
-      # fidant.service's WorkingDirectory, as the release symlink is on the box.
-      - ${FIDANT_E2E_REPO:?}:/opt/fidant/current:ro
-      - ${FIDANT_E2E_BOX_DIR:?}:/box:ro
-    networks:
-      public: { ipv4_address: 198.51.100.30 }
-    healthcheck:
-      # The server's check is fidant-deploy's: fidant.service is briefly active even when it
-      # exits at once and restarts.
-      test:
-        - CMD-SHELL
-        - for u in fidant haproxy caddy coturn rsyslog; do systemctl is-active --quiet $$u || exit 1; done && curl -fsk --max-time 2 -o /dev/null https://127.0.0.1:8443/
-      interval: 1s
-      retries: 90
 
   # The relay box: a new Ubuntu server that runs apps/infra/relay/install.sh at boot (relay/Dockerfile).
   relay:
@@ -253,10 +249,7 @@ services:
 
   # The pages CDN stand-in: apps/infra/edge/site.js over the pages build, /relay-secret/* to alb.
   pages:
-    image: fidant-e2e-node
-    build:
-      context: box
-      target: node
+    image: ${FIDANT_E2E_NODE_IMAGE:?}
     user: ${FIDANT_E2E_UID:?}:${FIDANT_E2E_GID:?}
     init: true
     sysctls:

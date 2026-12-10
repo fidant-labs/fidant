@@ -1,14 +1,14 @@
-// The front page: what Fidant does, in plain words through the post first, then the link and
-// what our server sees, and the way in to sending.
+// The front page: what Fidant does, in plain words, and the way in to sending.
 // Every claim here must stay true of what the code does today (see PrivacyPage).
 
 import { cn } from "cn";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { appIcon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import { display, Icon, Link, SECRET_HREF } from "../ui.tsx";
 
-// Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (lib/link.ts).
+// Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (`@fidant/transfer/link`).
 const EXAMPLE_ID = "q7Hc2mXa9pLr0VbN3tYw8g";
 const EXAMPLE_KEY = "Zt4kP0x9QmR2sV7bN1cL8hJ5wE3yA6uD0fG4iK2oT9c"; // gitleaks:allow (made up, see above)
 
@@ -74,7 +74,7 @@ function Terms({
 export function LandingPage() {
   const { t } = useI18n();
   const l = t.landing;
-  const p = t.privacy;
+  const p = t.serverFacts;
   return (
     <main class="mx-auto max-w-4xl px-4 pt-32 pb-20 lg:pt-40">
       <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>{l.title}</h1>
@@ -94,16 +94,46 @@ export function LandingPage() {
         </Link>
       </div>
       <p class="mt-4 text-[0.9rem] text-muted-foreground">{l.noAccount}</p>
+      <p class="mt-6 mb-0 max-w-2xl">
+        {l.request}{" "}
+        <Link href="/request" class="rounded-sm font-medium underline underline-offset-4">
+          {l.requestLink}
+        </Link>
+      </p>
 
-      <section class="mt-24" aria-labelledby="post-heading">
-        <h2 id="post-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
-          {l.postHeading}
+      <section class="mt-24" aria-labelledby="link-heading">
+        <h2 id="link-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
+          {l.linkHeading}
         </h2>
-        {l.post.map((paragraph) => (
-          <p key={paragraph} class="mt-0 mb-4 max-w-2xl text-[1.05rem] last:mb-0">
-            {paragraph}
-          </p>
-        ))}
+        <LinkAnatomy />
+      </section>
+
+      <section class="mt-24" aria-labelledby="apps-heading">
+        <h2 id="apps-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
+          {l.appsHeading}
+        </h2>
+        <ul class="m-0 grid list-none gap-4 p-0 sm:grid-cols-2">
+          {l.apps.map(([title, body, href]) => (
+            <li key={href}>
+              <Link
+                href={href}
+                class="group flex h-full items-start gap-4 rounded-xl border border-border p-5 no-underline transition-colors hover:bg-muted/50"
+              >
+                {appIcon(href, "size-8 shrink-0")}
+                <span>
+                  <span class="flex items-center gap-2 text-[1.1rem] font-semibold">
+                    {title}
+                    <Icon
+                      name="arrow"
+                      class="size-4 transition-transform group-hover:translate-x-0.5"
+                    />
+                  </span>
+                  <span class="mt-1 block text-muted-foreground">{body}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section class="mt-24" aria-labelledby="steps-heading">
@@ -121,13 +151,6 @@ export function LandingPage() {
             </li>
           ))}
         </ol>
-      </section>
-
-      <section class="mt-24" aria-labelledby="link-heading">
-        <h2 id="link-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
-          {l.linkHeading}
-        </h2>
-        <LinkAnatomy />
       </section>
 
       <section class="mt-24 grid gap-10 sm:grid-cols-2" aria-label={l.serverHeading}>

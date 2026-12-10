@@ -1,0 +1,36 @@
+// Words both senders of the CLI print: the menu (menu-view.ts) and `fidant <file>` without
+// it (send-command.ts). A leaf module, so neither imports the other's view.
+
+const units = ["B", "kB", "MB", "GB", "TB"];
+const SIZE = new RegExp(`^(\\d+(?:\\.\\d+)?) ?(${units.join("|")})$`, "i");
+
+export function formatBytes(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return unit === 0 ? `${bytes} B` : `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
+}
+
+/**
+ * The bytes of a size written as formatBytes prints it, like 500MB or 1.5 GB, in any case, rounded
+ * to a whole byte (0136 point 1). Undefined for anything else, for less than 1 byte and for more
+ * than a safe integer.
+ */
+export function parseSize(text: string): number | undefined {
+  const [, number, unit = ""] = SIZE.exec(text) ?? [];
+  const power = units.findIndex((name) => name.toLowerCase() === unit.toLowerCase());
+  const bytes = Number(number) * 1000 ** power;
+  return bytes >= 1 && Number.isSafeInteger(Math.round(bytes)) ? Math.round(bytes) : undefined;
+}
+
+/**
+ * The CLI's words for a frame version mismatch. `upgrade` is install.ts's upgradeHow for
+ * how this copy was installed.
+ */
+export function senderOutdatedWords(upgrade: string): string {
+  return `this CLI is older than the recipient's page; ${upgrade}`;
+}
+export const RECIPIENT_OUTDATED_WORDS = "the recipient's page is older; they should reload it";

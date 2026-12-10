@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ObservationRecord } from "../observations.ts";
-import { bodyLimits, logCaptures, logSlice, recordCaptures } from "./captures.ts";
+import {
+  bodyLimits,
+  cliOutputCaptures,
+  linkPlaceholder,
+  logCaptures,
+  logSlice,
+  menuScreenCaptures,
+  namePlaceholder,
+  recordCaptures,
+} from "./captures.ts";
 
 const time = "2026-11-23T00:00:00.000Z";
 const url = "https://localhost:51234/a?b=c";
@@ -69,6 +78,29 @@ test("captures response headers, failures and blocked URLs", () => {
   ]);
 });
 
+test("skips only the headers of a local response, the CLI's handoff of decision 0040", () => {
+  const local = "http://127.0.0.1:40123/file";
+  const records: ObservationRecord[] = [
+    { type: "request", time, method: "GET", url: local, headers: { origin: "https://a" } },
+    { type: "response", time, url: local, status: 200, headers: { "x-fidant-name": "n" } },
+    {
+      type: "response",
+      time,
+      url: local,
+      status: 200,
+      headers: { "x-fidant-name": "n" },
+      local: true,
+    },
+  ];
+  assert.deepEqual(shown(recordCaptures(file, records)), [
+    `${file}#1 request.url = ${local}`,
+    `${file}#1 request.headers.origin = origin: https://a`,
+    `${file}#2 response.url = ${local}`,
+    `${file}#2 response.headers.x-fidant-name = x-fidant-name: n`,
+    `${file}#3 response.url = ${local}`,
+  ]);
+});
+
 test("captures text frames as they are and binary frames decoded", () => {
   const ws = "wss://localhost:51234/signal";
   const captures = recordCaptures(file, [
@@ -79,6 +111,23 @@ test("captures text frames as they are and binary frames decoded", () => {
   assert.equal(Buffer.from(captures[1]?.bytes ?? []).toString(), '{"t":"host","links":[]}');
   assert.equal(captures[3]?.point, `${file}#2 frame-received.payload`);
   assert.deepEqual([...(captures[3]?.bytes ?? [])], [0, 1, 254, 255]);
+});
+
+test("captures a control frame's payload: ping and pong data decoded, a close reason as text", () => {
+  const ws = "wss://localhost:51234/signal";
+  const records: ObservationRecord[] = [
+    { type: "control-sent", time, url: ws, opcode: "ping", payload: "U0VDUkVU", base64: true },
+    { type: "control-received", time, url: ws, opcode: "pong", payload: "U0VDUkVU", base64: true },
+    { type: "control-sent", time, url: ws, opcode: "close", code: 4000, payload: "SECRET" },
+  ];
+  assert.deepEqual(shown(recordCaptures(file, records)), [
+    `${file}#1 control-sent.url = ${ws}`,
+    `${file}#1 control-sent.payload = SECRET`,
+    `${file}#2 control-received.url = ${ws}`,
+    `${file}#2 control-received.payload = SECRET`,
+    `${file}#3 control-sent.url = ${ws}`,
+    `${file}#3 control-sent.payload = SECRET`,
+  ]);
 });
 
 test("captures a console message's page URL and text", () => {
@@ -148,4 +197,126 @@ test("reports a limit finding for each request whose body was not visible", () =
     ],
   );
   assert.deepEqual(bodyLimits(file, [records[1] as ObservationRecord]), []);
+});
+
+const outputLink = "https://127.0.0.1:8443/r/AAAAAAAAAAAAAAAAAAAAAA#secret-part";
+
+test("captures a CLI's output line by line, masking only the first link on stdout", () => {
+  const captures = cliOutputCaptures(
+    "t cli",
+    {
+      stdout: `${outputLink}\nagain ${outputLink}\n`,
+      stderr: `Waiting\n${outputLink}\nDelivered\n`,
+    },
+    outputLink,
+  );
+  assert.deepEqual(shown(captures), [
+    `t cli stdout:1 = ${linkPlaceholder}`,
+    `t cli stdout:2 = again ${outputLink}`,
+    "t cli stderr:1 = Waiting",
+    `t cli stderr:2 = ${outputLink}`,
+    "t cli stderr:3 = Delivered",
+  ]);
+});
+
+test("masks the first copy of each of several links on stdout", () => {
+  const other = "https://127.0.0.1:8443/r/BBBBBBBBBBBBBBBBBBBBBB#other-part";
+  const captures = cliOutputCaptures(
+    "c",
+    { stdout: `Anna\t${outputLink}\nBuild box\t${other}\n${other}\n`, stderr: `${other}\n` },
+    [outputLink, other],
+  );
+  assert.deepEqual(shown(captures), [
+    `c stdout:1 = Anna\t${linkPlaceholder}`,
+    `c stdout:2 = Build box\t${linkPlaceholder}`,
+    `c stdout:3 = ${other}`,
+    `c stderr:1 = ${other}`,
+  ]);
+});
+
+test("masks every copy of each --to name on stdout and stderr", () => {
+  const captures = cliOutputCaptures(
+    "c",
+    {
+      stdout: `Anna-Lindqvist\t${outputLink}\n`,
+      stderr: "Anna-Lindqvist: delivered\nAnna-Lindqvist again\nBuild box: declined the file.\n",
+    },
+    [outputLink],
+    ["Anna-Lindqvist", "Build box"],
+  );
+  assert.deepEqual(shown(captures), [
+    `c stdout:1 = ${namePlaceholder}\t${linkPlaceholder}`,
+    `c stderr:1 = ${namePlaceholder}: delivered`,
+    `c stderr:2 = ${namePlaceholder} again`,
+    `c stderr:3 = ${namePlaceholder}: declined the file.`,
+  ]);
+});
+
+test("masks nothing without a link and captures nothing from empty output", () => {
+  assert.deepEqual(shown(cliOutputCaptures("c", { stdout: `${outputLink}`, stderr: "" })), [
+    `c stdout:1 = ${outputLink}`,
+  ]);
+  assert.deepEqual(cliOutputCaptures("c", { stdout: "", stderr: "" }, outputLink), []);
+  assert.deepEqual(shown(cliOutputCaptures("c", { stdout: "", stderr: "a\n\nb" })), [
+    "c stderr:1 = a",
+    "c stderr:2 = ",
+    "c stderr:3 = b",
+  ]);
+});
+
+/** One menu draw as `runMenu` writes it: home, each line cleared to its end, then the rest. */
+const draw = (...lines: string[]) =>
+  `\x1b[H${lines.map((line) => `${line}\x1b[K`).join("\r\n")}\x1b[J`;
+const open = "\x1b[?1049h\x1b[?25l";
+const close = "\x1b[?25h\x1b[?1049l";
+
+test("masks every copy of a shown link and the file's name on the menu's screen only", () => {
+  const transcript =
+    `starting\r\n${open}` +
+    draw("  \x1b[1mreport.pdf\x1b[22m  1 MB", "bob  waiting", `      ${outputLink}`) +
+    draw("  \x1b[1mreport.pdf\x1b[22m  1 MB", "bob  waiting", `      ${outputLink}`) +
+    `${close}bob: delivered\r\n${outputLink}\r\nreport.pdf\r\n`;
+  assert.deepEqual(
+    shown(menuScreenCaptures("m", transcript, { links: [outputLink], names: ["report.pdf"] })),
+    [
+      `m screen:1 =   ${namePlaceholder}  1 MB`,
+      "m screen:2 = bob  waiting",
+      `m screen:3 =       ${linkPlaceholder}  ${namePlaceholder}  1 MB`,
+      "m screen:4 = bob  waiting",
+      `m screen:5 =       ${linkPlaceholder}`,
+      "m scrollback:1 = starting",
+      "m scrollback:2 = bob: delivered",
+      `m scrollback:3 = ${outputLink}`,
+      "m scrollback:4 = report.pdf",
+    ],
+  );
+});
+
+test("still finds a link's secret on the menu's screen when it is not part of a whole link", () => {
+  const secret = outputLink.slice(outputLink.indexOf("#") + 1);
+  const transcript = `${open}${draw(`      ${outputLink}`, `key ${secret}`, outputLink.slice(0, -1))}${close}`;
+  assert.deepEqual(shown(menuScreenCaptures("m", transcript, { links: [outputLink] })), [
+    `m screen:1 =       ${linkPlaceholder}`,
+    `m screen:2 = key ${secret}`,
+    `m screen:3 = ${outputLink.slice(0, -1)}`,
+  ]);
+});
+
+test("counts the rest as the screen when the menu never left it", () => {
+  const transcript = `${open}${draw(`      ${outputLink}`)}${draw(`      ${outputLink}`)}`;
+  assert.deepEqual(shown(menuScreenCaptures("m", transcript, { links: [outputLink] })), [
+    `m screen:1 =       ${linkPlaceholder}      ${linkPlaceholder}`,
+  ]);
+});
+
+test("numbers the parts of each kind across several screens and masks nothing without links", () => {
+  const transcript = `a\r\n${open}${draw("x")}${close}b\r\n${open}${draw(outputLink)}${close}c`;
+  assert.deepEqual(shown(menuScreenCaptures("m", transcript)), [
+    "m screen:1 = x",
+    `m screen:2 = ${outputLink}`,
+    "m scrollback:1 = a",
+    "m scrollback:2 = b",
+    "m scrollback:3 = c",
+  ]);
+  assert.deepEqual(menuScreenCaptures("m", ""), []);
 });

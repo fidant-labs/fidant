@@ -1,25 +1,11 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import "../generated/geist.css";
 
 @theme inline {
   --font-heading: var(--font-sans);
   --font-display: ui-serif, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --font-sans: "Geist Variable", sans-serif;
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -70,20 +56,7 @@
   /* 3:1 against the page and card backgrounds (WCAG 1.4.11). */
   --input: light-dark(oklch(0.6 0 0), oklch(1 0 0 / 40%));
   --ring: light-dark(oklch(0.708 0 0), oklch(0.556 0 0));
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: light-dark(oklch(0.985 0 0), oklch(0.205 0 0));
-  --sidebar-foreground: light-dark(oklch(0.145 0 0), oklch(0.985 0 0));
-  --sidebar-primary: light-dark(oklch(0.205 0 0), oklch(0.488 0.243 264.376));
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
-  --sidebar-accent-foreground: light-dark(oklch(0.205 0 0), oklch(0.985 0 0));
-  --sidebar-border: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
-  --sidebar-ring: light-dark(oklch(0.708 0 0), oklch(0.556 0 0));
 }
 
 :root[data-theme="light"] {
@@ -114,6 +87,10 @@
   }
   html {
     @apply font-sans;
+    /* The sticky header (ui.tsx, h-16 and a 1px border) covers the top of the viewport, so a
+       control that focus or scrollIntoView brings into view stops below it, as does a section a
+       link jumps to. Its own scroll-margin adds to this. */
+    scroll-padding-top: calc(4rem + 1px);
   }
   /* Scrolling in a modal dialog, or over its backdrop, never scrolls the page behind it, and the
      page keeps its place. modern-web-guidance prefers overscroll-behavior on the dialog and its
@@ -125,20 +102,53 @@
   html:has(dialog:modal) {
     overflow: hidden;
   }
+  /* A visible bottom bar (or the open-transfer pill) covers the end of the viewport, so a control
+     that focus scrolls into view stops above it. These match App's pb-24 and pb-40. */
+  html:has([data-bottom-bar]:not([hidden] *)) {
+    scroll-padding-bottom: 6rem;
+  }
+  html:has([data-page-bar]:not([hidden] *)):has([data-pill]) {
+    scroll-padding-bottom: 10rem;
+  }
+  /* The traces drawer below lg (TraceDrawer) covers the page but isn't modal, so this locks the page's scrolling (0059). */
+  @media (max-width: 63.99rem) {
+    html:has([data-slot="sheet-content"][data-state="open"]) {
+      overflow: hidden;
+    }
+  }
+}
+
+/* The bottom bar's height: its row's min-h-[3.95rem] and its py-1.5. The traces panel ends above it. */
+:root {
+  --bar-height: 4.7rem;
+}
+
+/* A page's traces panel (TraceDrawer) on a wide screen is in App's #traces-slot, beside the pages
+   in the page's flow. Opening it moves the page's column only as far as it must to clear the
+   panel: the pages reach under the slot by what the screen leaves right of the centred column, so
+   from 84rem (the 36rem column and twice the 24rem panel) the column stays where it was. 100% is
+   the width the pages and the panel share; the bar's 100cqw is that less the bar's 2rem of
+   padding, hence 58rem there. The bottom bar is fixed and full width, so its row moves left as
+   far as the column does. Outside the layers, so it wins over the utilities. */
+@media (min-width: 64rem) {
+  :has(> #traces-slot > *) > :first-child {
+    margin-right: calc(-1 * clamp(0rem, 100% - 60rem, 24rem));
+  }
+  :has(> [data-bar-row]) {
+    container-type: inline-size;
+  }
+  html:has(#traces-slot > *) [data-bar-row] {
+    translate: calc((clamp(0rem, 100cqw - 58rem, 24rem) - 24rem) / 2) 0;
+  }
 }
 
 @theme {
-  --animate-flow: flow 0.6s linear infinite;
+  --animate-relay-loop: art-relay 2.4s ease-in-out infinite;
+  --animate-travel-loop: art-travel 1.6s ease-in-out infinite;
   --animate-art-arrive: art-arrive 0.7s ease-out both paused;
   --animate-art-draw: art-draw 0.6s ease-out 0.5s both paused;
   --animate-art-travel: art-travel 1.4s ease-in-out both paused;
   --animate-art-relay: art-relay 2s ease-in-out both paused;
-
-  @keyframes flow {
-    to {
-      background-position: 12px 0;
-    }
-  }
 
   /* The /how drawings: paused until useRevealDrawings marks a drawing data-seen; the resting style is the last frame. */
   @keyframes art-arrive {

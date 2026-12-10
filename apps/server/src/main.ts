@@ -1,15 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseIceServers } from "@fidant/protocol";
 import { mailService } from "./mail.ts";
 import { loadRelays, type Relays, readOrCreateMaster, startRelays } from "./relays.ts";
 import { startServer } from "./server.ts";
 import { type SiteSettings, siteSettings } from "./settings.ts";
 import type { Logger } from "./signaling.ts";
-import { chooseIce, type IceConfig } from "./turn.ts";
+import { loadSlack, loadSlackClient } from "./slack.ts";
 
 let site: SiteSettings;
 try {
@@ -28,52 +27,43 @@ if (site.pages) {
   }
 }
 
-// A relay list that isn't empty replaces TURN_URLS. The messages name no secret.
+// For tests only: how often the relays are checked (default 60 s, docs/decisions/0015-relay-switch.md),
+// so the networks suite needn't wait minutes for a relay to count as down and up again.
+const relayCheckEnv = process.env.RELAY_CHECK_MS;
+// At most 9 digits: setInterval runs a delay over 2^31 - 1 ms every millisecond instead.
+if (relayCheckEnv !== undefined && !/^[1-9]\d{3,8}$/.test(relayCheckEnv)) {
+  console.error("RELAY_CHECK_MS must be a whole number of milliseconds from 1000 to 999999999.");
+  process.exit(1);
+}
+
+// For tests only: where Slack's Web API is, so the e2e stack can finish an install against a stub.
+const slackApi = process.env.SLACK_API_ORIGIN;
+const parsedApi = slackApi === undefined ? undefined : URL.parse(slackApi);
+if (
+  slackApi !== undefined &&
+  (!/^https?:$/.test(parsedApi?.protocol ?? "") || parsedApi?.origin !== slackApi)
+) {
+  console.error("SLACK_API_ORIGIN must be an http:// or https:// origin.");
+  process.exit(1);
+}
+
+// The messages name no secret.
 let relays: Relays | undefined;
 try {
-  const list = loadRelays(process.env, existsSync("/var/lib/fidant"));
-  relays = list && startRelays(list.relays, readOrCreateMaster(list.masterFile));
+  const list = loadRelays(process.env);
+  relays =
+    list &&
+    startRelays(
+      list.relays,
+      readOrCreateMaster(list.masterFile),
+      relayCheckEnv === undefined ? {} : { intervalMs: Number(relayCheckEnv) },
+    );
 } catch (error) {
   console.error((error as Error).message);
   process.exit(1);
 }
 
-// TURN is optional. Both variables or neither: half a configuration is a
-// mistake, not a choice. The secret is read from a file so it never shows in
-// the process environment, and it is never printed.
-const turnUrls = process.env.TURN_URLS;
-const turnSecretFile = process.env.TURN_SECRET_FILE;
-let turn: IceConfig | undefined;
-if (!relays && (turnUrls || turnSecretFile)) {
-  if (!turnUrls || !turnSecretFile) {
-    console.error("Set both TURN_URLS and TURN_SECRET_FILE, or neither.");
-    process.exit(1);
-  }
-  let secret: string;
-  try {
-    secret = readFileSync(turnSecretFile, "utf8").trim();
-  } catch {
-    console.error("Could not read the file named by TURN_SECRET_FILE.");
-    process.exit(1);
-  }
-  const urls = turnUrls
-    .split(",")
-    .map((url) => url.trim())
-    .filter(Boolean);
-  if (!secret || urls.length === 0) {
-    console.error("TURN_URLS and the file named by TURN_SECRET_FILE must not be empty.");
-    process.exit(1);
-  }
-  // The same check browsers apply to `joined`, so a bad URL fails here, not in every pairing.
-  if (!parseIceServers([{ urls, username: "", credential: "" }])) {
-    console.error("TURN_URLS must be 1 to 4 turn:, turns: or stun: URLs.");
-    process.exit(1);
-  }
-  turn = { urls, secret };
-}
-const ice = chooseIce(relays, turn, site.stun);
-
-// Mail is optional too, and the SMTP password comes from a file for the same reason.
+// The SMTP password comes from a file, so it never shows in the process environment.
 let mail: ReturnType<typeof mailService>;
 try {
   mail = mailService(process.env, site);
@@ -107,12 +97,15 @@ const { server, signaling } = await startServer({
   proxies: site.proxies,
   certDir: process.env.CERT_DIR ?? fileURLToPath(new URL("../../../.certs/", import.meta.url)),
   hosts: ["localhost", "127.0.0.1", ...lanAddresses],
-  ice,
+  stun: site.stun,
   relays,
   log,
   mail,
   startingMs: startingEnv === undefined ? undefined : Number(startingEnv),
   keepAliveMs: site.keepAliveMs,
+  slack: loadSlack(process.env),
+  slackClientSecret: loadSlackClient(process.env),
+  slackApi,
 });
 
 const { port } = server.address() as AddressInfo;
@@ -125,8 +118,7 @@ process.once("SIGTERM", () => {
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1000).unref();
 });
-// Only for a person at a terminal. Under systemd stderr goes to the journal, which should hold
-// nothing but the allowlisted log lines, not the box's addresses.
+// Only for a person at a terminal: piped stderr (CloudWatch, the e2e harness) must not get LAN addresses.
 if (process.stderr.isTTY && site.pages) {
   console.error("Fidant is running. Open one of these and accept the certificate warning once:");
   for (const host of ["localhost", ...lanAddresses]) {

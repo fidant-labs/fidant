@@ -1,16 +1,16 @@
 // The /how/traces explorer: which traces a transfer leaves, for the path the reader picks.
-// The text is in technical.explorer in en.ts and sv.ts; docs/how-fidant-works.md is its source.
+// The text is in traces-en.ts and traces-sv.ts; docs/how-fidant-works.md is its source.
 
 /** The three choices that set a transfer's path. */
 export type Choice = {
   what: "file" | "secret";
-  link: "self" | "email";
+  link: "self" | "email" | "slack";
   route: "direct" | "relay" | "norelay";
 };
 
 export const CHOICES = {
   what: ["file", "secret"],
-  link: ["self"], // Emailed links are off until FID-380 (docs/decisions/0030-email-off-until-verified-transfers.md).
+  link: ["self", "slack"], // Emailed links are off until FID-380 (docs/decisions/0030-email-off-until-verified-transfers.md).
   route: ["direct", "relay", "norelay"],
 } as const satisfies { [K in keyof Choice]: readonly Choice[K][] };
 

@@ -1,22 +1,25 @@
 import { CfnOutput, Duration, Fn, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as route53 from "aws-cdk-lib/aws-route53";
+import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import type { Construct } from "constructs";
 import {
   type DnsRecord,
+  githubDomainVerification,
   type Mail,
   mailDomain,
   mailRegion,
   primaryDomain,
   relayName,
+  requestDomain,
   signalName,
   zoneNames,
 } from "./config.ts";
 
 export type DnsStackProps = StackProps & {
   mail: Mail;
-  boxAddress: string;
   relayAddresses: Record<string, string>;
   signalTargets: Record<string, string>;
+  pageTargets: Record<string, string>;
   certificateRecords: DnsRecord[];
 };
 
@@ -61,6 +64,16 @@ function addSesRecords(zone: route53.IHostedZone): void {
     recordName: bounce,
     values: ["v=spf1 include:amazonses.com -all"],
   });
+  new route53.MxRecord(zone, "RequestMx", {
+    zone,
+    recordName: requestDomain,
+    values: [{ priority: 10, hostName: `inbound-smtp.${mailRegion}.amazonaws.com` }],
+  });
+  new route53.TxtRecord(zone, "RequestSpf", {
+    zone,
+    recordName: requestDomain,
+    values: ["v=spf1 -all"],
+  });
 }
 
 function addNoMail(zone: route53.IHostedZone): void {
@@ -87,16 +100,20 @@ export class DnsStack extends Stack {
       if (zoneName === primaryDomain) {
         addMail(zone, props.mail);
         addSesRecords(zone);
+        new route53.TxtRecord(zone, "GithubDomainVerification", {
+          zone,
+          recordName: githubDomainVerification.name,
+          values: [githubDomainVerification.value],
+        });
       } else {
         addNoMail(zone);
       }
 
-      // Caddy falls back to ZeroSSL (Sectigo); ACM needs amazon.com.
+      // The relays' certbot uses Let's Encrypt; ACM needs amazon.com.
       new route53.CaaRecord(zone, "Caa", {
         zone,
         values: [
           { flag: 0, tag: route53.CaaTag.ISSUE, value: "letsencrypt.org" },
-          { flag: 0, tag: route53.CaaTag.ISSUE, value: "sectigo.com" },
           { flag: 0, tag: route53.CaaTag.ISSUE, value: "amazon.com" },
           { flag: 0, tag: route53.CaaTag.ISSUEWILD, value: ";" },
         ],
@@ -112,18 +129,18 @@ export class DnsStack extends Stack {
         }
       }
 
-      const target = route53.RecordTarget.fromIpAddresses(props.boxAddress);
+      const dnsName = props.pageTargets[zoneName];
+      if (dnsName === undefined) {
+        throw new Error(`pageTargets has no distribution for ${zoneName}.`);
+      }
+      const page = route53.RecordTarget.fromAlias({
+        bind: () => ({ dnsName, hostedZoneId: CloudFrontTarget.CLOUDFRONT_ZONE_ID }),
+      });
       for (const recordName of [zoneName, `www.${zoneName}`]) {
-        new route53.ARecord(zone, `${recordName} A`, {
-          zone,
-          recordName,
-          target,
-          ttl: Duration.seconds(60),
-        });
+        new route53.ARecord(zone, `${recordName} A`, { zone, recordName, target: page });
+        new route53.AaaaRecord(zone, `${recordName} AAAA`, { zone, recordName, target: page });
       }
       if (zoneName === primaryDomain) {
-        const recordName = `turn.${zoneName}`;
-        new route53.ARecord(zone, `${recordName} A`, { zone, recordName, target });
         for (const [id, address] of Object.entries(props.relayAddresses)) {
           const name = relayName(id);
           new route53.ARecord(zone, `${name} A`, {

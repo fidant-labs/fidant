@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createRestartWatch,
+  endsAttempt,
+  errorProblem,
+  hostGoneAction,
+  joinedAction,
+  joinsAgain,
+  onSocketClose,
+  onSocketOpen,
+  relayRoute,
+  resumeAction,
+  retriesRefusal,
+  takesGate,
+  takesRefusal,
+} from "./receive-guards.ts";
+
+test("joinsAgain joins again only for a live attempt the sender's socket still holds", () => {
+  assert.equal(joinsAgain({ current: true, hostGone: false, aborted: false }), true);
+  assert.equal(joinsAgain({ current: false, hostGone: false, aborted: false }), false);
+  assert.equal(joinsAgain({ current: true, hostGone: true, aborted: false }), false);
+  assert.equal(joinsAgain({ current: true, hostGone: false, aborted: true }), false);
+});
+
+test("takesGate takes a gate for this link only before the channel opens", () => {
+  assert.equal(takesGate({ current: true, ourLink: true, channelOpen: false }), true);
+  assert.equal(takesGate({ current: true, ourLink: true, channelOpen: true }), false);
+  assert.equal(takesGate({ current: false, ourLink: true, channelOpen: false }), false);
+  assert.equal(takesGate({ current: true, ourLink: false, channelOpen: false }), false);
+});
+
+test("takesRefusal ignores busy, and any refusal after host-gone, once the channel is open", () => {
+  const open = { channelOpen: true, hostGone: false };
+  assert.equal(takesRefusal(open, "busy"), false);
+  for (const reason of ["busy", "drop", "used", "starting"] as const) {
+    assert.equal(takesRefusal({ channelOpen: true, hostGone: true }, reason), false, reason);
+  }
+});
+
+test("takesRefusal still ends the attempt on drop or used after the channel opened", () => {
+  const open = { channelOpen: true, hostGone: false };
+  assert.equal(takesRefusal(open, "drop"), true);
+  assert.equal(takesRefusal(open, "used"), true);
+});
+
+test("takesRefusal takes every refusal before the channel opens, busy included", () => {
+  for (const hostGone of [false, true]) {
+    for (const reason of ["busy", "drop", "used", "starting"] as const) {
+      assert.equal(takesRefusal({ channelOpen: false, hostGone }, reason), true, reason);
+    }
+  }
+});
+
+test("joinedAction pairs, hands a repeat to the peer, or ignores another or an ended attempt", () => {
+  assert.equal(joinedAction({ current: true, ours: true, hasPeer: false }), "pair");
+  assert.equal(joinedAction({ current: true, ours: true, hasPeer: true }), "rejoin");
+  assert.equal(joinedAction({ current: true, ours: false, hasPeer: true }), "ignore");
+  assert.equal(joinedAction({ current: false, ours: true, hasPeer: true }), "ignore");
+  assert.equal(joinedAction({ current: false, ours: true, hasPeer: false }), "ignore");
+});
+
+test("onSocketClose takes the attempt back while an unsent token is held", () => {
+  for (const channelOpen of [false, true]) {
+    for (const answered of [false, true]) {
+      assert.equal(
+        onSocketClose({ channelOpen, aborted: false, answered, hasToken: true }),
+        "resume",
+      );
+    }
+  }
+});
+
+test("onSocketClose goes on as before 0033 without a token", () => {
+  const open = { channelOpen: true, answered: true, hasToken: false };
+  assert.equal(onSocketClose({ ...open, aborted: false }), "close");
+  assert.equal(onSocketClose({ ...open, aborted: true }), "lost");
+  const before = { channelOpen: false, aborted: false, hasToken: false };
+  assert.equal(onSocketClose({ ...before, answered: true }), "lost");
+  assert.equal(onSocketClose({ ...before, answered: false }), "restart");
+});
+
+test("onSocketClose ends an open attempt whose peer already dropped, token or not", () => {
+  assert.equal(
+    onSocketClose({ channelOpen: true, aborted: true, answered: true, hasToken: true }),
+    "lost",
+  );
+});
+
+test("onSocketOpen sends resume with a token, and never gate or join after the channel opened", () => {
+  assert.equal(onSocketOpen({ channelOpen: true, hasToken: true }), "resume");
+  assert.equal(onSocketOpen({ channelOpen: false, hasToken: true }), "resume");
+  assert.equal(onSocketOpen({ channelOpen: true, hasToken: false }), "none");
+  assert.equal(onSocketOpen({ channelOpen: false, hasToken: false }), "ask");
+});
+
+test("resumeAction keeps each token, and joins again only while a stall's restart is pending", () => {
+  const ours = { current: true, ours: true, token: true };
+  assert.equal(resumeAction({ ...ours, waiting: false, restartPending: false }), "keep");
+  assert.equal(resumeAction({ ...ours, waiting: true, restartPending: false }), "keep");
+  assert.equal(resumeAction({ ...ours, waiting: true, restartPending: true }), "keep-and-join");
+  // The stall came before the socket's close: its `join` went onto the dead socket, and the
+  // restart is still pending when the resume answer arrives.
+  assert.equal(resumeAction({ ...ours, waiting: false, restartPending: true }), "keep");
+});
+
+test("a stall before its socket's close still joins again once the resume answers", () => {
+  const watch = createRestartWatch();
+  // The connection stalls while the page does not know its socket died: the join goes out at once.
+  assert.equal(watch.stalled(false), true);
+  // The close arrives, the page waits, and the server answers the new socket's `resume`.
+  const ours = { current: true, ours: true, token: true };
+  assert.equal(
+    resumeAction({ ...ours, waiting: true, restartPending: watch.pending }),
+    "keep-and-join",
+  );
+  // A stall while waiting joins only after the answer; connected ends the wait for a restart.
+  assert.equal(watch.stalled(true), false);
+  watch.connected();
+  assert.equal(watch.pending, false);
+  assert.equal(resumeAction({ ...ours, waiting: true, restartPending: watch.pending }), "keep");
+});
+
+test("resumeAction takes a refusal only as the answer to this page's resume", () => {
+  const refused = { current: true, ours: true, token: false, restartPending: true };
+  assert.equal(resumeAction({ ...refused, waiting: true }), "refused");
+  assert.equal(resumeAction({ ...refused, waiting: false }), "ignore");
+});
+
+test("resumeAction ignores another link or attempt, and an ended attempt", () => {
+  for (const token of [false, true]) {
+    const base = { token, waiting: true, restartPending: true };
+    assert.equal(resumeAction({ ...base, current: true, ours: false }), "ignore");
+    assert.equal(resumeAction({ ...base, current: false, ours: true }), "ignore");
+  }
+});
+
+test("takesRefusal ignores every refusal while joining again, a drop after the turn included", () => {
+  for (const reason of ["busy", "drop", "used", "starting", "turn"] as const) {
+    assert.equal(
+      takesRefusal({ channelOpen: true, hostGone: false, rejoining: true }, reason),
+      false,
+      reason,
+    );
+  }
+  assert.equal(
+    takesRefusal({ channelOpen: true, hostGone: false, rejoining: false }, "drop"),
+    true,
+  );
+});
+
+test("endsAttempt holds back the grace timer and a lost socket only while joining again", () => {
+  assert.equal(endsAttempt({ rejoining: true }), false);
+  assert.equal(endsAttempt({ rejoining: false }), true);
+  assert.equal(endsAttempt({}), true);
+});
+
+test("onSocketClose parks a request's join again on a new socket, unless the page answered", () => {
+  const parked = { channelOpen: false, aborted: false, answered: false, hasToken: false };
+  assert.equal(onSocketClose({ ...parked, parked: true }), "repark");
+  assert.equal(onSocketClose({ ...parked, parked: false }), "restart");
+  assert.equal(onSocketClose({ ...parked, answered: true, parked: true }), "lost");
+});
+
+test("retriesRefusal joins again after starting, and after busy only while parked", () => {
+  assert.equal(retriesRefusal({}, "starting"), true);
+  assert.equal(retriesRefusal({ parked: true }, "busy"), true);
+  assert.equal(retriesRefusal({ parked: false }, "busy"), false);
+  for (const reason of ["unknown", "used", "drop"] as const) {
+    assert.equal(retriesRefusal({ parked: true }, reason), false, reason);
+  }
+});
+
+test("errorProblem reads bad-message to a parked join as a server from before 0074", () => {
+  assert.equal(errorProblem({ parked: true, channelOpen: false }, "bad-message"), "oldServer");
+  assert.equal(errorProblem({ parked: true, channelOpen: false }, "already-joined"), "server");
+  assert.equal(errorProblem({ parked: false, channelOpen: false }, "bad-message"), "server");
+  assert.equal(errorProblem({ channelOpen: true }, "bad-message"), undefined);
+});
+
+test("hostGoneAction parks a request again until the file arrives, and ends any other page", () => {
+  const before = { receiving: false, aborted: false };
+  assert.equal(hostGoneAction({ ...before, request: true }), "repark");
+  assert.equal(hostGoneAction({ ...before, request: false }), "end");
+  for (const request of [true, false]) {
+    assert.equal(hostGoneAction({ receiving: true, aborted: false, request }), "remember");
+    assert.equal(hostGoneAction({ receiving: true, aborted: true, request }), "end");
+  }
+});
+
+test("relayRoute reads the first relay of a pairing as the key and queues the rest until the peer", () => {
+  assert.equal(relayRoute({ awaitingKey: true, pairing: false }), "key");
+  assert.equal(relayRoute({ awaitingKey: false, pairing: true }), "queue");
+  assert.equal(relayRoute({ awaitingKey: false, pairing: false }), "peer");
+});

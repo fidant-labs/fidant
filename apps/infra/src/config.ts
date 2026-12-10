@@ -1,7 +1,8 @@
 export const primaryDomain = "fidant.se";
 export const mailDomain = `notify.${primaryDomain}`;
 export const mailRegion = "eu-north-1";
-export const mailFrom = `noreply@${mailDomain}`;
+export const requestDomain = `relay.${primaryDomain}`;
+export const requestAddress = `limit@${requestDomain}`;
 export const zoneNames = ["fidant.se", "fidant.eu", "fidant.org"];
 export const siteNames = zoneNames.flatMap((zone) => [zone, `www.${zone}`]);
 export const relays: readonly { id: string }[] = [{ id: "sto" }];
@@ -20,12 +21,19 @@ export const imageRepository = "fidant-signal";
 export const signalCluster = "fidant";
 export const signalService = "fidant-signal";
 export const releaseRoleName = "fidant-release";
+export const deployBoundary = "fidant-deploy-boundary";
+export const relayCapRoleName = "relay-cap";
 export const releaseSessionSeconds = 7200;
 // Names, not IDs: before any rename, deploy FidantCi trusting only the new path (apps/infra/AGENTS.md).
 export const releaseWorkflow = "fidant-labs/fidant/.github/workflows/release-jobs.yml";
+export const githubIssuer = "token.actions.githubusercontent.com";
+// GitHub's immutable subject format: owner and repository carry their numeric IDs.
+const githubRepository = "repo:fidant-labs@360211033/fidant@1468787132";
+export const deploySubject = `${githubRepository}:environment:production`;
+export const releaseSubject = `${githubRepository}:environment:app`;
 
-export function pagesBucket(account: string): string {
-  return `fidant-pages-${account}`;
+export function euPagesBucket(account: string): string {
+  return `fidant-pages-${account}-eu-north-1`;
 }
 
 // Raise to make a new relay master; the task restarts with it.
@@ -42,6 +50,12 @@ export const certificateIds: { pages: Record<string, string>; signal: Record<str
 };
 
 export type DnsRecord = { name: string; value: string };
+
+// Verifies fidant.se for the fidant-labs GitHub organization (Settings → Verified and approved domains).
+export const githubDomainVerification: DnsRecord = {
+  name: "_gh-fidant-labs-o",
+  value: "3dce6713e2",
+};
 
 export type Mail = {
   apexTxt: string[];
@@ -89,20 +103,42 @@ export const mail: Mail = {
       name: "em3mbshffy5n5xqfhm4q2hgtdlfzd5ia._domainkey.notify",
       value: "em3mbshffy5n5xqfhm4q2hgtdlfzd5ia.dkim.amazonses.com.",
     },
+    // Copied by hand from the RequestDkim outputs of FidantApp.
+    {
+      name: "zf6cf7t53luzzzybiugkb7xgtm7xlgre._domainkey.relay",
+      value: "zf6cf7t53luzzzybiugkb7xgtm7xlgre.dkim.amazonses.com.",
+    },
+    {
+      name: "iqxjrccbzc744ktlrxvw6wtmp3uwrpka._domainkey.relay",
+      value: "iqxjrccbzc744ktlrxvw6wtmp3uwrpka.dkim.amazonses.com.",
+    },
+    {
+      name: "oeur5bifiupbrgjfdvgicvewg5meq7nl._domainkey.relay",
+      value: "oeur5bifiupbrgjfdvgicvewg5meq7nl.dkim.amazonses.com.",
+    },
   ],
   dmarc: "v=DMARC1; p=reject",
 };
 
-// Copied by hand from the PublicIp output of FidantApp, which deploys to another account.
-export const boxAddress = "16.192.25.20";
-
-// Copied by hand from FidantApp's `Relay<Id>Ip` outputs, the way `boxAddress` is.
+// Copied by hand from the `Relay<Id>Ip` outputs of FidantApp, which deploys to another account.
 export const relayAddresses: Record<string, string> = { sto: "13.51.1.111" };
 
 // Copied by hand from FidantSignal's LoadBalancerDnsName output.
 export const signalTargets: Record<string, string> = {
   sto: "fidant-signal-1565593186.eu-north-1.elb.amazonaws.com",
 };
+
+// Copied by hand from FidantPages' outputs ending in DistributionName, one per zone.
+export const pageTargets: Record<string, string> = {
+  "fidant.se": "d3ktv8ndtzlb7g.cloudfront.net",
+  "fidant.eu": "dapuey97z9r8s.cloudfront.net",
+  "fidant.org": "d2mgy0aza1ojnw.cloudfront.net",
+};
+
+// Copied by hand from FidantPages' fidant.se distribution; FidantPagesBucket lets only it read, FidantCi lets the release invalidate it.
+export const siteDistributionId = "ETXWPGVQKWFNJ";
+
+export const siteDistributionOutput = "SiteDistributionId";
 
 // Copied by hand from `aws route53 list-hosted-zones --profile fidant-dns`; FidantDnssec signs these.
 export const hostedZoneIds: Record<string, string> = {

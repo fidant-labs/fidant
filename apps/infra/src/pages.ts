@@ -1,15 +1,22 @@
-import { fileURLToPath } from "node:url";
-import { CfnOutput, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { Aws, CfnOutput, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as iam from "aws-cdk-lib/aws-iam";
 import * as pricingplanmanager from "aws-cdk-lib/aws-pricingplanmanager";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import type { Construct } from "constructs";
-import { pagesBucket, primaryDomain, signalName, signals, zoneNames } from "./config.ts";
-
-export const edgeFunctionFile = fileURLToPath(new URL("../edge/site.js", import.meta.url));
+import {
+  euPagesBucket,
+  primaryDomain,
+  signalName,
+  signals,
+  siteDistributionId,
+  siteDistributionOutput,
+  zoneNames,
+} from "./config.ts";
+import { edgeFunctionCode } from "./edge-code.ts";
 
 export type PagesStackProps = StackProps & { certificateIds: Record<string, string> };
 
@@ -17,13 +24,9 @@ export class PagesStack extends Stack {
   constructor(scope: Construct, id: string, props: PagesStackProps) {
     super(scope, id, props);
 
-    const bucket = new s3.Bucket(this, "Pages", {
-      bucketName: pagesBucket(this.account),
-      versioned: true,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+    const bucket = s3.Bucket.fromBucketAttributes(this, "Pages", {
+      bucketName: euPagesBucket(this.account),
+      region: "eu-north-1",
     });
 
     for (const zone of zoneNames) {
@@ -31,7 +34,7 @@ export class PagesStack extends Stack {
       const site = zone === primaryDomain;
       // A distribution on a flat-rate plan can share neither its function nor its web ACL.
       const edge = new cloudfront.Function(this, `${name}Function`, {
-        code: cloudfront.FunctionCode.fromFile({ filePath: edgeFunctionFile }),
+        code: cloudfront.FunctionCode.fromInline(edgeFunctionCode),
         runtime: cloudfront.FunctionRuntime.JS_2_0,
       });
       const firewall = new wafv2.CfnWebACL(this, `${name}Firewall`, {
@@ -44,6 +47,7 @@ export class PagesStack extends Stack {
           metricName: `${name}Firewall`,
         },
       });
+      firewall.addPropertyOverride("AnalyticsConfig", { Mode: "DISABLED" });
       const viewerRequest = {
         function: edge,
         eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
@@ -108,6 +112,37 @@ export class PagesStack extends Stack {
       new CfnOutput(this, `${name}DistributionName`, {
         value: distribution.distributionDomainName,
       });
+      if (site) {
+        new CfnOutput(this, siteDistributionOutput, { value: distribution.distributionId });
+      }
     }
+  }
+}
+
+export class PagesBucketStack extends Stack {
+  constructor(scope: Construct, id: string, props: StackProps) {
+    super(scope, id, props);
+
+    const bucket = new s3.Bucket(this, "Pages", {
+      bucketName: euPagesBucket(this.account),
+      versioned: true,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+    });
+    // Written here because CDK's own grant would need a reference across stacks and regions.
+    bucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal("cloudfront.amazonaws.com")],
+        actions: ["s3:GetObject", "s3:ListBucket"],
+        resources: [bucket.arnForObjects("*"), bucket.bucketArn],
+        conditions: {
+          StringEquals: {
+            "AWS:SourceArn": `arn:${Aws.PARTITION}:cloudfront::${Aws.ACCOUNT_ID}:distribution/${siteDistributionId}`,
+          },
+        },
+      }),
+    );
   }
 }

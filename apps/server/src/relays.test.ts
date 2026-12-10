@@ -18,7 +18,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { relaySecret } from "./relay-secret.ts";
 import {
@@ -64,10 +63,8 @@ test("an empty list parses to no relays", () => {
   assert.deepEqual(parseRelays("[]"), []);
 });
 
-test("the app box's committed list trusts only the Stockholm relay box's key", () => {
-  const config = relayConfig({}, true);
-  assert.ok(config);
-  const relays = parseRelays(readFileSync(config.file, "utf8"));
+test("the committed list trusts only the Stockholm relay box's key", () => {
+  const relays = parseRelays(readFileSync(new URL("../relays.json", import.meta.url), "utf8"));
   assert.deepEqual(
     relays.map(({ id, urls, host, port }) => ({ id, urls, host, port })),
     [
@@ -91,7 +88,7 @@ test("the app box's committed list trusts only the Stockholm relay box's key", (
     createHash("sha256")
       .update(key.export({ type: "spki", format: "der" }))
       .digest("hex"),
-    "ac845f931c29cd3b36a3b01700f354e765f8f4c0cd2625241100090dce6f0c26",
+    "e85351e0486caff8351a21cd14bab2bc5af7d4bac14c7bb8062cb7a49605ce25",
   );
 });
 
@@ -141,32 +138,29 @@ for (const [what, text, message] of rejections) {
   });
 }
 
-const boxMaster = "/var/lib/fidant/relay-master";
-
-test("RELAYS_FILE names the list on any machine, with the master in RELAY_MASTER_FILE", () => {
-  assert.deepEqual(relayConfig({ RELAYS_FILE: "/run/relays.json" }, false), {
-    file: "/run/relays.json",
-    masterFile: boxMaster,
-  });
+test("RELAYS_FILE names the list, with the master in RELAY_MASTER_FILE", () => {
   const env = { RELAYS_FILE: "/run/relays.json", RELAY_MASTER_FILE: "/run/master" };
-  assert.deepEqual(relayConfig(env, true), { file: "/run/relays.json", masterFile: "/run/master" });
+  assert.deepEqual(relayConfig(env), { file: "/run/relays.json", masterFile: "/run/master" });
 });
 
-test("without RELAYS_FILE the app box uses the release's committed list", () => {
-  assert.deepEqual(relayConfig({}, true), {
-    file: fileURLToPath(new URL("../relays.json", import.meta.url)),
-    masterFile: boxMaster,
-  });
+test("RELAYS_FILE without RELAY_MASTER_FILE stops the start, as no default master exists", () => {
+  for (const env of [
+    { RELAYS_FILE: "/run/relays.json" },
+    { RELAYS_FILE: "/run/relays.json", RELAY_MASTER_FILE: "" },
+  ]) {
+    assert.throws(() => relayConfig(env), { message: "Set RELAY_MASTER_FILE with RELAYS_FILE." });
+    assert.throws(() => loadRelays(env), { message: "Set RELAY_MASTER_FILE with RELAYS_FILE." });
+  }
 });
 
-test("without RELAYS_FILE any other machine has no relay list", () => {
-  assert.equal(relayConfig({}, false), undefined);
-  assert.equal(relayConfig({ RELAY_MASTER_FILE: "/run/master" }, false), undefined);
+test("without RELAYS_FILE there is no relay list, whatever the machine", () => {
+  assert.equal(relayConfig({}), undefined);
+  assert.equal(relayConfig({ RELAY_MASTER_FILE: "/run/master" }), undefined);
 });
 
-test("RELAYS_FILE set empty turns the relay list off, even on the app box", () => {
-  assert.equal(relayConfig({ RELAYS_FILE: "" }, true), undefined);
-  assert.equal(relayConfig({ RELAYS_FILE: "" }, false), undefined);
+test("RELAYS_FILE set empty turns the relay list off", () => {
+  assert.equal(relayConfig({ RELAYS_FILE: "" }), undefined);
+  assert.equal(relayConfig({ RELAYS_FILE: "", RELAY_MASTER_FILE: "/run/master" }), undefined);
 });
 
 test("creates the relay master once, 0600, as 64 hex characters and a newline", () => {
@@ -276,39 +270,32 @@ test("a relay starts down, comes up on a success and goes down after two failure
   assert.deepEqual(ups, [false, true, true, true, true, false, false, true]);
 });
 
-test("on the app box the committed list replaces TURN_URLS", () => {
-  const loaded = loadRelays({ TURN_URLS: "turn:turn.fidant.se:3478?transport=udp" }, true);
-  assert.deepEqual(
-    loaded?.relays.map(({ id }) => id),
-    ["sto"],
-  );
-  assert.equal(loaded?.masterFile, boxMaster);
-});
-
-test("a relay list in RELAYS_FILE that isn't empty replaces TURN_URLS", () => {
+test("a relay list in RELAYS_FILE that isn't empty is the relay list", () => {
   const file = join(dir, "one-relay.json");
   writeFileSync(file, list(relay()));
-  assert.deepEqual(loadRelays({ RELAYS_FILE: file, RELAY_MASTER_FILE: "/run/master" }, false), {
+  assert.deepEqual(loadRelays({ RELAYS_FILE: file, RELAY_MASTER_FILE: "/run/master" }), {
     relays: parseRelays(list(relay())),
     masterFile: "/run/master",
   });
 });
 
-test("rolling back to an empty list, or having no list, leaves TURN_URLS in charge", () => {
+test("rolling back to an empty list, or having no list, leaves no relay list", () => {
   const file = join(dir, "no-relays.json");
   writeFileSync(file, "[]\n");
-  const turnUrls = "turn:turn.fidant.se:3478?transport=udp";
-  assert.equal(loadRelays({ RELAYS_FILE: file, TURN_URLS: turnUrls }, true), undefined);
-  assert.equal(loadRelays({}, false), undefined);
+  assert.equal(loadRelays({ RELAYS_FILE: file, RELAY_MASTER_FILE: "/run/master" }), undefined);
+  assert.equal(loadRelays({}), undefined);
 });
 
 test("a relay list that can't be read or parsed stops the start", () => {
-  assert.throws(() => loadRelays({ RELAYS_FILE: join(dir, "missing.json") }, false), {
+  const withMaster = { RELAY_MASTER_FILE: "/run/master" };
+  assert.throws(() => loadRelays({ RELAYS_FILE: join(dir, "missing.json"), ...withMaster }), {
     message: "Could not read the relay list (ENOENT).",
   });
   const file = join(dir, "bad-relays.json");
   writeFileSync(file, list(relay({ id: "Loc" })));
-  assert.throws(() => loadRelays({ RELAYS_FILE: file }, false), { message: /Relay 1 .* id/ });
+  assert.throws(() => loadRelays({ RELAYS_FILE: file, ...withMaster }), {
+    message: /Relay 1 .* id/,
+  });
 });
 
 const master = "ab".repeat(32);
@@ -338,6 +325,7 @@ test("offers the first relay up in list order, with credentials from its own sec
     { urls: at("bb").urls, ...turnCredentials(relaySecret(master, "bb"), Date.now()) },
   ]);
   assert.deepEqual(relays.ice(false), [{ urls: ["stun:bb.test:3478"] }]);
+  assert.equal(relays.up(), true);
 });
 
 test("offers only the first listed relay's STUN URLs, with no credentials, when none is up", async (t) => {
@@ -346,12 +334,15 @@ test("offers only the first listed relay's STUN URLs, with no credentials, when 
   t.after(relays.stop);
   const stun = [{ urls: ["stun:aa.test:3478"] }];
   assert.deepEqual(relays.ice(true), stun);
+  assert.equal(relays.up(), false);
   await settle();
   assert.deepEqual(relays.ice(true), stun);
   assert.deepEqual(relays.ice(false), stun);
+  assert.equal(relays.up(), false);
   const none = startRelays([], master);
   t.after(none.stop);
   assert.deepEqual(none.ice(true), []);
+  assert.equal(none.up(), false);
 });
 
 test("checks every interval, and a relay goes down after two failed checks in a row", async (t) => {

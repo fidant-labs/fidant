@@ -18,5 +18,8 @@ cdk.out/
 
 # Raw downloads of the split-key bench runner.
 spikes/split-key/.runs/
+# coturn's log from the werift TURN runs.
+spikes/werift/.runs/
 .lighthouseci/
 .playwright-mcp/
+apps/web/generated/

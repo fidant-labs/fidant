@@ -1,17 +1,29 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { cliFile } from "@fidant/transfer/cli-floor";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
+import { writeGeist } from "./scripts/geist.ts";
 import {
-  LANGUAGE_NAMES,
-  localizedPath,
-  MESSAGES,
-  pathLanguage,
-  SWEDISH_PATHS,
-} from "./src/i18n/language.ts";
-import { pageHtml } from "./src/i18n/preview.ts";
-import { signalingUrlFrom } from "./src/lib/signaling-list.ts";
-import { llmsTxt, pageUrl, sitemap } from "./src/site-files.ts";
+  agentSection,
+  TEMPLATE_DOC,
+  TEMPLATE_SCHEMA,
+  TEMPLATE_SCHEMA_FILE,
+  templateDoc,
+} from "./src/agent-files.ts";
+import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./src/i18n/language.ts";
+import { MESSAGES, pageHeadPreview, pageHtml } from "./src/i18n/preview.ts";
+import { buildSignals } from "./src/lib/signaling-list.ts";
+import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
+import {
+  llmsTxt,
+  pageUrl,
+  sitemap,
+  siteParts,
+  technicalParts,
+  UNLISTED,
+  usesTechnicalText,
+} from "./src/site-files.ts";
 
 const signalsFile = process.env.SIGNALS_FILE;
 
@@ -23,17 +35,44 @@ function readSignals(file: string): string {
   }
 }
 
-const signalingUrl = signalsFile ? signalingUrlFrom(readSignals(signalsFile)) : "";
+const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
 
-const latinGeist = /^assets\/geist-latin-wght-normal-[\w-]+\.woff2$/;
+// The CLI reads /cli.json to learn the oldest version these pages still work with.
+const cliJson = cliFile(
+  JSON.parse(readFileSync(new URL("../cli/package.json", import.meta.url), "utf8")).version,
+);
+
+const latinGeist = /^assets\/geist-latin-[\w-]+\.woff2$/;
 const LANGS = ["en", "sv"] as const;
 
 let root = "";
 
 export default defineConfig({
-  define: { __SIGNALING_URL__: JSON.stringify(signalingUrl) },
+  define: {
+    __SIGNALING_URL__: JSON.stringify(signals.url),
+    __SLACK_TARGET_KEYS__: JSON.stringify(trustedKeys(process.env)),
+  },
   plugins: [
+    {
+      name: "geist-subset",
+      apply: (config) => !config.server?.middlewareMode,
+      async buildStart() {
+        await writeGeist(join(import.meta.dirname, "generated"));
+      },
+    },
     tailwindcss(),
+    {
+      name: "no-test-key",
+      apply: "build",
+      generateBundle(_options, bundle) {
+        const e2e = process.env.FIDANT_E2E_SLACK_KEY === "1";
+        for (const file of Object.values(bundle)) {
+          if (!e2e && file.type === "chunk" && file.code.includes(E2E_TARGET_KEY)) {
+            throw new Error(`no-test-key: ${file.fileName} trusts the e2e test key`);
+          }
+        }
+      },
+    },
     {
       name: "pages",
       apply: "build",
@@ -47,6 +86,29 @@ export default defineConfig({
           throw new Error("pages: expected index.html in the bundle");
         }
         const shell = index.source;
+        /** The script files of these modules and of what they import, apart from those the shell loads. */
+        const preload = (...modules: string[]): string[] => {
+          const files = new Set<string>();
+          const add = (file: string) => {
+            if (!files.has(file) && !shell.includes(`/${file}"`)) {
+              files.add(file);
+              const chunk = bundle[file];
+              for (const next of chunk?.type === "chunk" ? chunk.imports : []) {
+                add(next);
+              }
+            }
+          };
+          for (const module of modules) {
+            const chunk = Object.values(bundle).find(
+              (c) => c.type === "chunk" && c.facadeModuleId === join(root, "src", module),
+            );
+            if (!chunk) {
+              throw new Error(`pages: no chunk of its own for src/${module}`);
+            }
+            add(chunk.fileName);
+          }
+          return [...files].map((file) => `/${file}`);
+        };
         const emit = (fileName: string, source: string) =>
           this.emitFile({ type: "asset", fileName, source });
         const prepaint = this.emitFile({
@@ -81,12 +143,41 @@ export default defineConfig({
                 throw new Error(`pages: ${path} has no Swedish address in SWEDISH_PATHS`);
               }
               const sv = lang === "en" ? localizedPath(path, "sv") : undefined;
+              // The modules App's loadRoute loads for this path, and the page's language.
+              const route = path.startsWith("/send")
+                ? ["send/SendPage.tsx"]
+                : path.startsWith("/how")
+                  ? ["how/HowPage.tsx"]
+                  : path === "/request"
+                    ? ["request/RequestPage.tsx"]
+                    : [];
+              const text = [
+                `i18n/site-${lang}.ts`,
+                ...siteParts(path).map((part) => `i18n/site-${part}-${lang}.ts`),
+                ...(usesTechnicalText(path)
+                  ? [
+                      `i18n/${lang}.ts`,
+                      ...technicalParts(path).map((part) => `i18n/${part}-${lang}.ts`),
+                    ]
+                  : []),
+              ];
+              const routeFiles = preload(...route);
+              const unlisted = UNLISTED.includes(path);
               emit(
                 `pages${local === "/" ? "" : local}/index.html`,
-                pageHtml(shell, { lang, ...page, image: "preview.png", path, script: { src, sv } }),
+                pageHtml(shell, {
+                  lang,
+                  ...page,
+                  ...pageHeadPreview(path, lang, page.markup),
+                  path,
+                  noindex: unlisted,
+                  script: { src, sv },
+                  preload: routeFiles,
+                  languagePreload: preload(...text).filter((f) => !routeFiles.includes(f)),
+                }),
               );
               const url = pageUrl(path, lang);
-              if (!pages.some((listed) => listed.url === url)) {
+              if (!unlisted && !pages.some((listed) => listed.url === url)) {
                 pages.push({ title: page.title, description: page.description, url });
               }
             }
@@ -94,7 +185,13 @@ export default defineConfig({
             const missing = renderPage(NOT_FOUND, lang);
             emit(
               lang === "en" ? "pages/404.html" : "pages/sv/404.html",
-              pageHtml(shell, { lang, ...missing, image: "preview.png", script: { src } }),
+              pageHtml(shell, {
+                lang,
+                ...missing,
+                image: "preview.png",
+                script: { src },
+                preload: preload(`i18n/site-${lang}.ts`),
+              }),
             );
             const t = MESSAGES[lang];
             emit(
@@ -105,11 +202,31 @@ export default defineConfig({
                 description: t.preview.receiveDescription,
                 ogTitle: t.preview.receiveTitle,
                 image: "preview-receive.png",
+                preload: preload("receive/ReceivePage.tsx"),
+              }),
+            );
+            // A request link's page, /s/<link ID>: its own page (decision 0137).
+            emit(
+              `index.submit.${lang}.html`,
+              pageHtml(shell, {
+                lang,
+                title: t.tabTitles.submit,
+                description: t.preview.submitDescription,
+                ogTitle: t.preview.submitTitle,
+                image: "preview.png",
+                preload: preload("submit/SubmitPage.tsx"),
               }),
             );
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
-          emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections));
+          emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections, agentSection()));
+          emit(TEMPLATE_DOC, templateDoc());
+          emit(TEMPLATE_SCHEMA_FILE, `${JSON.stringify(TEMPLATE_SCHEMA, null, 2)}\n`);
+          // The CLI reads it to open its WebSocket where these pages open theirs.
+          if (signals.file !== undefined) {
+            emit("signals.json", signals.file);
+          }
+          emit("cli.json", cliJson);
         } finally {
           await server.close();
         }

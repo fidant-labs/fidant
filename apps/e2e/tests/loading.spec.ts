@@ -1,0 +1,240 @@
+// What each page loads as it starts and as the visitor moves on: one language, and each page's own
+// script and site text part only on that page.
+
+import type { Page } from "@playwright/test";
+import { choose, expect, ownScripts, started, test } from "../src/fixtures.ts";
+
+const shown = (page: Page) => page.locator("main:not([hidden] *) h1").first();
+
+test("a page loads only its own language, and a switch loads the other in place", async ({
+  page,
+}) => {
+  const scripts = ownScripts(page);
+  await page.goto("/");
+  await started(page);
+  expect(scripts).toEqual(["site-en"]);
+  await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+  await choose(page, "Language", "Svenska");
+  await expect(shown(page)).toHaveText("Skicka en fil som bara mottagaren kan öppna.");
+  expect(scripts).toEqual(["site-en", "site-sv"]);
+  expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
+
+  const swedish = ownScripts(page);
+  await page.goto("/sv/om");
+  await started(page);
+  expect([...swedish].sort()).toEqual(["site-info-sv", "site-sv"]);
+});
+
+test("/how loads its technical text in the page's language, and a switch loads the other's", async ({
+  page,
+}) => {
+  const scripts = ownScripts(page);
+  await page.goto("/how/encryption");
+  await started(page);
+  expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en"]);
+  await choose(page, "Language", "Svenska");
+  await expect(page.locator("#encKey-heading")).toHaveText("Var nyckeln kommer ifrån");
+  expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en", "site-sv", "sv"]);
+});
+
+test("a /how page's own text loads only on that page, in the page's language", async ({ page }) => {
+  const scripts = ownScripts(page);
+  await page.goto("/how/encryption");
+  await started(page);
+  expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en"]);
+  await page
+    .getByRole("navigation", { name: "Documentation" })
+    .getByRole("link", { name: "Traces", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/how\/traces$/);
+  await expect.poll(() => scripts.includes("traces-en")).toBe(true);
+  expect(scripts.filter((name) => /^(cli|glossary|protect)-/.test(name))).toEqual([]);
+  expect(scripts.filter((name) => name.startsWith("traces"))).toEqual(["traces-en"]);
+  await choose(page, "Language", "Svenska");
+  await expect.poll(() => scripts.includes("traces-sv")).toBe(true);
+  expect(scripts.filter((name) => /^(cli|glossary|protect)-/.test(name))).toEqual([]);
+});
+
+test("each page's script loads when the visitor first opens that page", async ({ page }) => {
+  const scripts = ownScripts(page);
+  await page.goto("/");
+  await started(page);
+  await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
+  await expect(shown(page)).toHaveText("Send a file or secret");
+  expect([...scripts].sort()).toEqual(["SendPage", "site-en", "site-transfer-en"]);
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await expect(shown(page)).toHaveText("What Fidant is");
+  expect([...scripts].sort()).toEqual(["HowPage", "SendPage", "en", "site-en", "site-transfer-en"]);
+  await page.goBack();
+  await expect(shown(page)).toHaveText("Send a file or secret");
+  expect(scripts).toHaveLength(5);
+  // A switch loads the text of the pages opened so far, and no other page's.
+  await choose(page, "Language", "Svenska");
+  await expect(shown(page)).toHaveText("Skicka en fil eller hemlighet");
+  expect(scripts.slice(5).sort()).toEqual(["site-sv", "site-transfer-sv", "sv"]);
+});
+
+test("a switch loads each site text part opened so far in the other language", async ({ page }) => {
+  const scripts = ownScripts(page);
+  await page.goto("/about");
+  await started(page);
+  expect([...scripts].sort()).toEqual(["site-en", "site-info-en"]);
+  await page.locator("header nav").getByRole("link", { name: "Send", exact: true }).click();
+  await expect(shown(page)).toHaveText("Send a file or secret");
+  expect(scripts.slice(2).sort()).toEqual(["SendPage", "site-transfer-en"]);
+  await choose(page, "Language", "Svenska");
+  await expect(shown(page)).toHaveText("Skicka en fil eller hemlighet");
+  expect(scripts.slice(4).sort()).toEqual(["site-info-sv", "site-sv", "site-transfer-sv"]);
+});
+
+test("moving between pages keeps the last page on screen until the next one's script has loaded", async ({
+  page,
+}) => {
+  // Held back, so the move has to wait for them.
+  await page.route(/\/assets\/(SendPage|HowPage|en)-[\w-]{8}\.js$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await page.goto("/");
+  await started(page);
+  await page.evaluate(() => {
+    const empty: string[] = [];
+    const sample = () => {
+      const heading = document.querySelector("#app main:not([hidden] *) h1")?.textContent ?? "";
+      if (heading.trim() === "") {
+        empty.push(location.pathname);
+      }
+      requestAnimationFrame(sample);
+    };
+    sample();
+    Object.assign(window, { emptyFrames: empty });
+  });
+  await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
+  await expect(page).toHaveURL(/\/send$/);
+  await expect(shown(page)).toHaveText("Send a file only the recipient can open.");
+  await expect(shown(page)).toHaveText("Send a file or secret");
+  await page.goBack();
+  await expect(shown(page)).toHaveText("Send a file only the recipient can open.");
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await expect(shown(page)).toHaveText("What Fidant is");
+  await page.goBack();
+  await expect(shown(page)).toHaveText("Send a file only the recipient can open.");
+  await page.goForward();
+  await expect(shown(page)).toHaveText("What Fidant is");
+  expect(
+    await page.evaluate(() => (window as unknown as { emptyFrames: string[] }).emptyFrames),
+  ).toEqual([]);
+});
+
+for (const path of [
+  "/",
+  "/how",
+  "/how/encryption",
+  "/how/traces",
+  "/send",
+  "/send/file",
+  "/sv/hur/kryptering",
+  "/sv/skicka",
+]) {
+  test(`the app takes over ${path} as it was sent, without changing what it shows`, async ({
+    page,
+  }) => {
+    // Runs once the page is parsed, before the app's scripts run.
+    await page.addInitScript(() => {
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState !== "interactive") {
+          return;
+        }
+        const main = document.querySelector("#app main");
+        const heading = main?.querySelector("h1");
+        const sent = { heading: heading?.textContent ?? "", lang: document.documentElement.lang };
+        const changed: string[] = [];
+        const sample = () => {
+          if (!main?.isConnected || !heading?.isConnected) {
+            changed.push("the page's main or its heading was replaced");
+          } else if (heading.textContent !== sent.heading) {
+            changed.push(`the heading became ${heading.textContent}`);
+          } else if (document.documentElement.lang !== sent.lang) {
+            changed.push(`the language became ${document.documentElement.lang}`);
+          }
+          requestAnimationFrame(sample);
+        };
+        sample();
+        Object.assign(window, { startup: { sent, changed } });
+      });
+    });
+    await page.goto(path);
+    await started(page);
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    const { sent, changed } = await page.evaluate(
+      () =>
+        (window as unknown as { startup: { sent: { heading: string }; changed: string[] } })
+          .startup,
+    );
+    expect(sent.heading).not.toBe("");
+    expect(changed).toEqual([]);
+  });
+}
+
+test("a language that fails to load leaves the page as it was", async ({ page }) => {
+  await page.route(/\/assets\/site-sv-[\w-]{8}\.js$/, (route) => route.abort());
+  await page.goto("/privacy");
+  await started(page);
+  await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+  const failed = page.waitForEvent("requestfailed");
+  await choose(page, "Language", "Svenska");
+  await failed;
+  await expect(shown(page)).toHaveText("Privacy");
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
+});
+
+test("a page whose script fails to load opens as a full page load instead", async ({ page }) => {
+  await page.route(/\/assets\/HowPage-[\w-]{8}\.js$/, (route) => route.abort());
+  await page.goto("/privacy");
+  await started(page);
+  await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await expect(page).toHaveURL(/\/how$/);
+  // The page the server sent, which shows even though its script still can't load.
+  await expect(page.locator("main h1")).toHaveText("What Fidant is");
+  expect(await page.evaluate(() => "notReloaded" in window)).toBe(false);
+});
+
+test("a page whose script fails to load leaves a kept page and its address alone", async ({
+  page,
+}) => {
+  await page.route(/\/assets\/HowPage-[\w-]{8}\.js$/, (route) => route.abort());
+  await page.goto("/send");
+  await started(page);
+  await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+  const failed = page.waitForEvent("requestfailed");
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await failed;
+  await expect(page).toHaveURL(/\/send$/);
+  await expect(shown(page)).toHaveText("Send a file or secret");
+  expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
+});
+
+test("a language switch while a page loads keeps the kept page's address in that language", async ({
+  page,
+}) => {
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route(/\/assets\/HowPage-[\w-]{8}\.js$/, async (route) => {
+    await held;
+    await route.abort();
+  });
+  await page.goto("/send");
+  await started(page);
+  const requested = page.waitForRequest(/\/assets\/HowPage-[\w-]{8}\.js$/);
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await requested;
+  await choose(page, "Language", "Svenska");
+  await expect(page.locator("html")).toHaveAttribute("lang", "sv");
+  release();
+  await expect(shown(page)).toHaveText("Skicka en fil eller hemlighet");
+  await expect(page).toHaveURL(/\/sv\/skicka$/);
+});

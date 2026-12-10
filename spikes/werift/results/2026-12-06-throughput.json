@@ -1,0 +1,284 @@
+[
+  {
+    "impl": "werift",
+    "peer": "node",
+    "versions": {
+      "node": "v26.10.0",
+      "werift": "0.29.3",
+      "nodeDatachannel": "0.33.6"
+    },
+    "machine": {
+      "os": "Darwin 25.6.0 arm64",
+      "cpu": "Apple M2 Pro",
+      "cores": 12
+    },
+    "results": [
+      {
+        "sizeMiB": 100,
+        "run": 1,
+        "seconds": 7.9,
+        "mbPerSecond": 12.66,
+        "senderCpuSeconds": 4.57,
+        "receiverCpuSeconds": 4.1,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 100,
+        "run": 2,
+        "seconds": 5.02,
+        "mbPerSecond": 19.93,
+        "senderCpuSeconds": 4.15,
+        "receiverCpuSeconds": 4.01,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 100,
+        "run": 3,
+        "seconds": 13.65,
+        "mbPerSecond": 7.33,
+        "senderCpuSeconds": 4.17,
+        "receiverCpuSeconds": 3.89,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 1,
+        "seconds": 101.16,
+        "mbPerSecond": 10.12,
+        "senderCpuSeconds": 38.39,
+        "receiverCpuSeconds": 40.13,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 2,
+        "seconds": 57.08,
+        "mbPerSecond": 17.94,
+        "senderCpuSeconds": 41.08,
+        "receiverCpuSeconds": 38.61,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 3,
+        "seconds": 32.69,
+        "mbPerSecond": 31.33,
+        "senderCpuSeconds": 33.02,
+        "receiverCpuSeconds": 29.88,
+        "chunkBytes": 49152
+      }
+    ]
+  },
+  {
+    "impl": "werift",
+    "peer": "chromium",
+    "versions": {
+      "node": "v26.10.0",
+      "werift": "0.29.3",
+      "nodeDatachannel": "0.33.6",
+      "chromium": "159.0.8154.6"
+    },
+    "machine": {
+      "os": "Darwin 25.6.0 arm64",
+      "cpu": "Apple M2 Pro",
+      "cores": 12
+    },
+    "results": [
+      {
+        "sizeMiB": 100,
+        "run": 1,
+        "seconds": 2.59,
+        "mbPerSecond": 38.63,
+        "senderCpuSeconds": 2.95,
+        "receiverCpuSeconds": 3.61,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 100,
+        "run": 2,
+        "seconds": 8.54,
+        "mbPerSecond": 11.71,
+        "senderCpuSeconds": 3.89,
+        "receiverCpuSeconds": 4.05,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 100,
+        "run": 3,
+        "seconds": 3.19,
+        "mbPerSecond": 31.36,
+        "senderCpuSeconds": 2.89,
+        "receiverCpuSeconds": 3.82,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 1,
+        "seconds": 32.23,
+        "mbPerSecond": 31.77,
+        "senderCpuSeconds": 28.86,
+        "receiverCpuSeconds": 37.8,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 2,
+        "seconds": 24.61,
+        "mbPerSecond": 41.61,
+        "senderCpuSeconds": 23.36,
+        "receiverCpuSeconds": 53.84,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 3,
+        "seconds": 26.55,
+        "mbPerSecond": 38.57,
+        "senderCpuSeconds": 27.77,
+        "receiverCpuSeconds": 36.7,
+        "chunkBytes": 49152
+      }
+    ]
+  },
+  {
+    "impl": "ndc",
+    "peer": "node",
+    "versions": {
+      "node": "v26.10.0",
+      "werift": "0.29.3",
+      "nodeDatachannel": "0.33.6"
+    },
+    "machine": {
+      "os": "Darwin 25.6.0 arm64",
+      "cpu": "Apple M2 Pro",
+      "cores": 12
+    },
+    "results": [
+      {
+        "sizeMiB": 100,
+        "run": 1,
+        "seconds": 2.88,
+        "mbPerSecond": 34.75,
+        "senderCpuSeconds": 3.73,
+        "receiverCpuSeconds": 4.42,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 100,
+        "run": 2,
+        "seconds": 2.97,
+        "mbPerSecond": 33.64,
+        "senderCpuSeconds": 3.72,
+        "receiverCpuSeconds": 4.34,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 100,
+        "run": 3,
+        "seconds": 2.94,
+        "mbPerSecond": 34.06,
+        "senderCpuSeconds": 3.67,
+        "receiverCpuSeconds": 4.23,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 1,
+        "seconds": 32.26,
+        "mbPerSecond": 31.75,
+        "senderCpuSeconds": 36.73,
+        "receiverCpuSeconds": 41.2,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 2,
+        "seconds": 65.42,
+        "mbPerSecond": 15.65,
+        "senderCpuSeconds": 43.44,
+        "receiverCpuSeconds": 45.52,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 3,
+        "seconds": 72.56,
+        "mbPerSecond": 14.11,
+        "senderCpuSeconds": 41.01,
+        "receiverCpuSeconds": 42.75,
+        "chunkBytes": 49152
+      }
+    ]
+  },
+  {
+    "impl": "ndc",
+    "peer": "chromium",
+    "versions": {
+      "node": "v26.10.0",
+      "werift": "0.29.3",
+      "nodeDatachannel": "0.33.6",
+      "chromium": "159.0.8154.6"
+    },
+    "machine": {
+      "os": "Darwin 25.6.0 arm64",
+      "cpu": "Apple M2 Pro",
+      "cores": 12
+    },
+    "results": [
+      {
+        "sizeMiB": 100,
+        "run": 1,
+        "seconds": 18.54,
+        "mbPerSecond": 5.39,
+        "senderCpuSeconds": 6.84,
+        "receiverCpuSeconds": 7.04,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 100,
+        "run": 2,
+        "seconds": 17.92,
+        "mbPerSecond": 5.58,
+        "senderCpuSeconds": 6.24,
+        "receiverCpuSeconds": 6.94,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 100,
+        "run": 3,
+        "seconds": 9.55,
+        "mbPerSecond": 10.47,
+        "senderCpuSeconds": 5.66,
+        "receiverCpuSeconds": 5.79,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 1,
+        "seconds": 59.29,
+        "mbPerSecond": 17.27,
+        "senderCpuSeconds": 48.49,
+        "receiverCpuSeconds": 46.05,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 2,
+        "seconds": 76.31,
+        "mbPerSecond": 13.42,
+        "senderCpuSeconds": 63.06,
+        "receiverCpuSeconds": 62.57,
+        "chunkBytes": 49152
+      },
+      {
+        "sizeMiB": 1024,
+        "run": 3,
+        "seconds": 87.72,
+        "mbPerSecond": 11.67,
+        "senderCpuSeconds": 56.47,
+        "receiverCpuSeconds": 55.75,
+        "chunkBytes": 49152
+      }
+    ]
+  }
+]

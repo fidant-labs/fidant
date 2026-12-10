@@ -5,15 +5,19 @@
   "scripts": {
     "e2e": "playwright test",
     "e2e:networks": "FIDANT_E2E_NETWORKS=1 playwright test",
+    "previews": "pnpm --filter @fidant/web build && node scripts/previews.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test \"src/**/*.test.ts\""
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "js-yaml": "5.5.0"
   },
   "dependencies": {
-    "@fidant/protocol": "workspace:*"
+    "@fidant/protocol": "workspace:*",
+    "@fidant/transfer": "workspace:*",
+    "ws": "^8.23.0"
   }
 }

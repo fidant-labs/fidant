@@ -25,7 +25,7 @@
 // check use only base64url characters, so the decoded form is unambiguous;
 // `percentDecoded` records that it happened.
 
-import { encodeBase64url } from "../../../apps/web/src/lib/base64url.ts";
+import { encodeBase64url } from "@fidant/transfer/base64url";
 import { decodeFragmentHalf, FRAGMENT_HALF_CHARS } from "./keys.ts";
 
 export const HANDOFF_PATH = "/handoff.html";

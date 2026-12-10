@@ -45,6 +45,21 @@ test("lists findings, violations and the seed", () => {
   );
 });
 
+test("lists signaling shape violations after the stdout ones, and fails on them alone", () => {
+  const shape = ["observations/t/cli.jsonl#4 frame-sent: relay data is JSON, not sealed"];
+  assert.equal(
+    formatLeakReport([], [], undefined, shape),
+    [
+      "Leak check failed: 0 finding(s), 0 server stdout violation(s), " +
+        "1 signaling shape violation(s).",
+      "Signaling shape violations:",
+      "  observations/t/cli.jsonl#4 frame-sent: relay data is JSON, not sealed",
+    ].join("\n"),
+  );
+  const report = formatLeakReport([], ["run/out.log:2: key: …"], "ab12", shape) ?? "";
+  assert.match(report, /Server stdout violations:\n.*\nSignaling shape violations:\n/);
+});
+
 test("counts what it does not list", () => {
   const report = formatLeakReport(Array(60).fill(finding), []) ?? "";
   assert.equal(report.split("\n").filter((line) => line.startsWith("  K ")).length, 50);

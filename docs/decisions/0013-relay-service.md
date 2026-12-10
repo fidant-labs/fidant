@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Linear: FID-152 (parent FID-151)
+- Features: relay
 
 ## Context
 

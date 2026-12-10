@@ -4,9 +4,10 @@ import {
   type PlaywrightWorkerOptions,
   type Project,
 } from "@playwright/test";
+import { groups, pickGroup } from "./src/groups.ts";
 import {
   albIp,
-  boxIp,
+  pagesIp,
   relayHost,
   relayIp,
   remoteBrowsers,
@@ -18,6 +19,11 @@ import {
 
 // `pnpm e2e:networks` runs only tests/networks.spec.ts, in browsers inside Docker networks.
 const networks = Boolean(process.env.FIDANT_E2E_NETWORKS);
+// `FIDANT_E2E_GROUP=transfer pnpm e2e` runs one group of specs (src/groups.ts); unset, every group.
+const group = pickGroup(process.env.FIDANT_E2E_GROUP || undefined);
+if (networks && group) {
+  throw new Error("`pnpm e2e:networks` runs networks.spec.ts only. Unset FIDANT_E2E_GROUP.");
+}
 // `FIDANT_E2E_BROWSER=firefox pnpm e2e` picks the engine; unset, Chromium.
 const browser = process.env.FIDANT_E2E_BROWSER || "chromium";
 if (!["chromium", "firefox", "webkit"].includes(browser)) {
@@ -35,7 +41,11 @@ const deadEnd = { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1" };
 
 export default defineConfig({
   testDir: "tests",
-  ...(networks ? { testMatch: "networks.spec.ts" } : { testIgnore: "networks.spec.ts" }),
+  ...(networks
+    ? { testMatch: "networks.spec.ts" }
+    : group
+      ? { testMatch: groups[group] }
+      : { testIgnore: "networks.spec.ts" }),
   outputDir: "test-results",
   globalSetup: "./global-setup.ts",
   workers: 1,
@@ -54,6 +64,8 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     // The app picks Swedish for a Swedish browser; the specs check the English text.
     locale: "en-US",
+    // Pages jump instead of gliding, so a click never waits for a scroll to settle. how.spec.ts opts back in.
+    reducedMotion: "reduce",
     // Service-worker traffic is a routing blind spot for the recorder. Revisit if FID-7 adds a worker.
     serviceWorkers: "block",
   },
@@ -70,9 +82,9 @@ export default defineConfig({
             // internet. The rule catches IP literals too, and TURN over TCP goes through the resolver,
             // so the TURN servers' addresses are excluded as well (127.0.0.1 locally). The first
             // matching MAP wins, so coturn's TLS name maps to its address before `*` catches it, and
-            // the box's, the relay box's and the signaling image's names resolve to their containers.
+            // fidant.se, the relay box's and the signaling image's names resolve to their containers.
             networks
-              ? `--host-resolver-rules=MAP ${turnHost} ${turnIp}, MAP fidant.se ${boxIp}, MAP turn.fidant.se ${boxIp}, MAP ${relayHost} ${relayIp}, MAP ${signalHost} ${albIp}, MAP * ~NOTFOUND, EXCLUDE ${serverIp}, EXCLUDE ${turnIp}, EXCLUDE ${relayIp}`
+              ? `--host-resolver-rules=MAP ${turnHost} ${turnIp}, MAP fidant.se ${pagesIp}, MAP ${relayHost} ${relayIp}, MAP ${signalHost} ${albIp}, MAP * ~NOTFOUND, EXCLUDE ${serverIp}, EXCLUDE ${turnIp}, EXCLUDE ${relayIp}`
               : "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
             // TURN over TLS ignores ignoreHTTPSErrors, so trust coturn's per-run certificate by its
             // public key. Set by global setup; workers inherit it.
