@@ -10,6 +10,7 @@ import {
   makeName,
   openTraces,
   recipientRow,
+  recordTotals,
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
@@ -129,6 +130,8 @@ test("a text goes from the send page to the recipient, who shows and copies it",
   await expect(senderTraces).toContainText("never the part of the link that unlocks it");
   await expect(senderTraces).not.toContainText(/\bfiles?\b/i);
 
+  const totals = await recordTotals(sender);
+
   const { page, downloads } = await openRecipient(actor, link);
   await expect(page.getByRole("heading", { name: SECRET_OFFER })).toBeFocused();
   await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
@@ -203,6 +206,7 @@ test("a text goes from the send page to the recipient, who shows and copies it",
   await expect(page.locator("main")).not.toContainText("bytes");
 
   await expect(delivered(sender, name)).toBeAttached();
+  expect(await totals(), "progress would show the secret's length").toEqual([]);
   // Its only link has delivered, but the secret stays locked until the send is cleared.
   await expect(addFile).toBeDisabled();
   expect(await page.evaluate(() => (globalThis as { pickerCalls?: number }).pickerCalls)).toBe(0);
