@@ -25,6 +25,8 @@
 //   accepts the offer at once, or with `confirm` once the number matched, and claims the file under
 //   the manifest's item name once the manifest arrives. The file is removed on every end but a
 //   checked one (receiveFile aborts the sink).
+// - With `maxSize` (0132) an offer that is clearly over it is declined, and a file that only the
+//   manifest shows to be over it fails before any file is made. Both end as `too-big`.
 // - With `group` (0128) the run takes one submission of a group link, and whoever collects from the
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
@@ -40,7 +42,12 @@
 
 import type { JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
-import { type BundleEntry, BundleSink, maxGroupBundleBytes } from "@fidant/transfer/bundle";
+import {
+  type BundleEntry,
+  BundleSink,
+  maxGroupBundleBytes,
+  maxTextBundleBytes,
+} from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES } from "@fidant/transfer/link";
@@ -100,9 +107,9 @@ export type ReceiverEnd =
   /** The checksum matched and the file is at `path`: exit 0. */
   | { type: "saved"; path: string }
   /**
-   * receiveFile failed on the sender's data, a reply that isn't a file, or a version, or a group's
-   * offer was over the cap and declined (`too-big`), or its sender took too long (`too-slow`, 0125):
-   * exit 21, or with `group` only a failed submission.
+   * receiveFile failed on the sender's data, a reply that isn't a file, or a version, or the file
+   * was over `maxSize` or a group's offer over its cap (`too-big`, 0132), or a group's sender took
+   * too long (`too-slow`, 0125): exit 21, or with `group` only a failed submission.
    */
   | {
       type: "failed";
@@ -188,6 +195,8 @@ export type ReceiverOptions = {
   signalingUrl: string;
   /** Take one submission of a group link (0128): one pairing, one file up to the group's cap. */
   group?: boolean;
+  /** The most bytes the file may have (0132). With `group`, the lower of it and the group's cap holds. */
+  maxSize?: number;
   onEvent(event: ReceiverEvent): void;
   /**
    * Asks the requester whether the sender sees the same safety `number` (0126): FORM then asks the
@@ -236,8 +245,13 @@ type Attempt = {
 };
 
 export function receiveRequest(options: ReceiverOptions): Receiver {
-  const { request, folder, onEvent, confirm, group = false } = options;
+  const { request, folder, onEvent, confirm, group = false, maxSize = Infinity } = options;
   const { linkId } = request;
+  /** The largest bundle to accept: the file's own size comes only with the manifest. */
+  const maxOffer = Math.min(
+    maxSize + maxTextBundleBytes(0),
+    group ? maxGroupBundleBytes(REQUEST_FORM) : Infinity,
+  );
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createRecipientPeer;
   const rtc = options.rtc ?? NodeRTC;
@@ -423,6 +437,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       const matched = confirm && !pinned ? matches(checkNumber, confirm) : undefined;
       let path: string | undefined;
       let saveProblem: "save" | "name" = "save";
+      let tooBig = false;
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
         new Promise<void>((resolve) => {
@@ -438,7 +453,10 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         });
       /** The bundle's bytes before the file: its header, known once the manifest is in. */
       let header: number | undefined;
-      /** Claims the file the manifest names, in the folder; a text fails the reply before anything is made. */
+      /**
+       * Claims the file the manifest names, in the folder; a text or a file over maxSize fails the
+       * reply before anything is made.
+       */
       const open = async (offer: FileOffer, [entry]: BundleEntry[]) => {
         if (!entry || isTextOffer(entry)) {
           // It doesn't answer the form's file field; receiving a secret is FID-755.
@@ -446,6 +464,10 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             "mismatch",
             "the reply holds a text where the request asks for a file",
           );
+        }
+        if (entry.size > maxSize) {
+          tooBig = true;
+          throw new ReceiveError("mismatch", "the file is over maxSize");
         }
         let made: Awaited<ReturnType<typeof createFileSink>>;
         try {
@@ -505,7 +527,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             // The attempt ended, so receiveFile sends nothing, and `claim` must not run.
             return undefined;
           }
-          return group && offer.size > maxGroupBundleBytes(REQUEST_FORM) ? undefined : claim(offer);
+          return offer.size > maxOffer ? undefined : claim(offer);
         },
         onProgress: (bytes) => {
           if (header !== undefined) {
@@ -537,7 +559,10 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             lost();
           } else {
             // RECEIPT went out for a checksum mismatch: linger so it reaches the sender.
-            end({ type: "failed", reason }, reason === "checksum" ? linger() : undefined);
+            end(
+              { type: "failed", reason: tooBig ? "too-big" : reason },
+              reason === "checksum" ? linger() : undefined,
+            );
           }
         },
       );
