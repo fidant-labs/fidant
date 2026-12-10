@@ -986,6 +986,34 @@ test("a group's form reaches onForm as a group, and a one-to-one form as not", a
   assert.deepEqual(groups, [true, false]);
 });
 
+test('onForm gets the name in each attempt\'s own FORM, "" without one', async (t) => {
+  const names: string[] = [];
+  const h = start(t, {
+    onForm: async (_linkId, _fields, _signal, _group, from) => {
+      names.push(from);
+      if (names.length === 1) {
+        throw new Error("the first attempt drops");
+      }
+      return payload();
+    },
+  });
+  h.open();
+  const linkId = await requested(h);
+  for (const [attempt, name, end] of [
+    [A1, "Kim", "dropped"],
+    [A2, "", "accepted"],
+  ] as const) {
+    const peer = await h.join(linkId, attempt);
+    const form = encodeFields(FIELDS, false, false, name);
+    peer.onOpen?.(
+      acceptingChannel(secretOf(h), attempt, 0, 0, "accept", undefined, form),
+      openInfo(),
+    );
+    await dispatched(h, end);
+  }
+  assert.deepEqual(names, ["Kim", ""]);
+});
+
 test("a request's safety number is reported only when its FORM asks, with no click to wait for", async (t) => {
   for (const number of [true, false]) {
     const h = start(t, { onForm: async () => payload() });
