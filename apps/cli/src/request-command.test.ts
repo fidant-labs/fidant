@@ -37,6 +37,7 @@ function harness(
   stopEnds = true,
   keys?: ReturnType<typeof fakeKeys>,
   questions = { check: true, file: false },
+  fields?: RequestOptions["fields"],
 ) {
   const out: string[] = [];
   let err = "";
@@ -51,6 +52,7 @@ function harness(
     signalingUrl: "wss://fidant.test/signal",
     folder: "/tmp/in",
     waitMs,
+    ...(fields && { fields }),
     upgrade: "upgrade it",
     io: {
       out: (line) => out.push(line),
@@ -114,6 +116,7 @@ function harness(
     ready,
     emit: (event: ReceiverEvent) => options?.onEvent(event),
     finish: (end: ReceiverEnd) => finish(end),
+    fields: () => options?.fields,
     confirms: () => options?.confirm !== undefined,
     asks: () => options?.ask !== undefined,
     /** A connection asks about `number`. */
@@ -139,11 +142,16 @@ test("prints the link, then the saved path only once the checksum matched", asyn
   h.emit({ type: "waiting" });
   h.emit({ type: "waiting" });
   h.emit({ type: "sender-key", fingerprint: "F".repeat(22) });
-  h.emit({ type: "offer", name: "a\x1b[2Jb.txt", size: 1000, from: `Eve${BIDI}` });
+  h.emit({
+    type: "offer",
+    files: [{ name: "a\x1b[2Jb.txt", size: 1000 }],
+    size: 1000,
+    from: `Eve${BIDI}`,
+  });
   for (let bytes = 0; bytes <= 1000; bytes += 50) {
     h.emit({ type: "progress", bytes });
   }
-  h.finish({ type: "saved", path: "/tmp/in/a_b.txt" });
+  h.finish({ type: "saved", paths: ["/tmp/in/a_b.txt"] });
   assert.equal(await h.code, EXIT.delivered);
   assert.deepEqual(h.out, [URL_LINE, "/tmp/in/a_b.txt"]);
   const err = h.err();
@@ -174,10 +182,10 @@ test("--wait stops at the accept and never cuts off a transfer under way", async
   await h.ready();
   h.emit({ type: "sender-key", fingerprint: "F".repeat(22) });
   t.mock.timers.tick(10_000);
-  h.emit({ type: "offer", name: "a.txt", size: 10, from: "" });
+  h.emit({ type: "offer", files: [{ name: "a.txt", size: 10 }], size: 10, from: "" });
   assert.equal(h.stops(), 0);
   assert.doesNotMatch(h.err(), /From /, "no from line without one");
-  h.finish({ type: "saved", path: "/tmp/in/a.txt" });
+  h.finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
   assert.equal(await h.code, EXIT.delivered);
 });
 
@@ -335,7 +343,7 @@ test("--wait runs on after a match until the accept", async (t) => {
     t.mock.timers.tick(5000);
     assert.equal(h.stops(), accepted ? 0 : 1);
     if (accepted) {
-      h.finish({ type: "saved", path: "/tmp/in/a.txt" });
+      h.finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
     }
     assert.equal(await h.code, accepted ? EXIT.delivered : EXIT.timeout);
     if (!accepted) {
@@ -345,19 +353,26 @@ test("--wait runs on after a match until the accept", async (t) => {
 });
 
 /** A run that asks about the file, and with `check` about the number first. */
-async function askingHarness(t: TestContext, { waitMs = 60_000, check = false } = {}) {
+async function askingHarness(
+  t: TestContext,
+  {
+    waitMs = 60_000,
+    check = false,
+    fields,
+  }: { waitMs?: number; check?: boolean; fields?: RequestOptions["fields"] } = {},
+) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const keys = fakeKeys();
-  const h = harness(waitMs, true, keys, { check, file: true });
+  const h = harness(waitMs, true, keys, { check, file: true }, fields);
   await h.ready();
   return { h, keys };
 }
 
 /** The receiver takes the file, from its name on. SAVED is what the run says about it. */
 function save(h: ReturnType<typeof harness>) {
-  h.emit({ type: "offer", name: "a.txt", size: 10, from: "Anna" });
+  h.emit({ type: "offer", files: [{ name: "a.txt", size: 10 }], size: 10, from: "Anna" });
   h.emit({ type: "progress", bytes: 10 });
-  h.finish({ type: "saved", path: "/tmp/in/a.txt" });
+  h.finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
 }
 const SAVED =
   "File: a.txt\nSize: 10 B\nFrom Anna (not verified)\nReceived 10 B of 10 B (100%)\nChecksum matched.\nSaved /tmp/in/a.txt\n";
@@ -635,7 +650,7 @@ for (const [end, exit, words] of [
 }
 
 /** runRequest with --group on the real collector, with receivers that the test drives. */
-async function groupHarness(waitMs = 60_000) {
+async function groupHarness(waitMs = 60_000, fields?: RequestOptions["fields"]) {
   const out: string[] = [];
   let err = "";
   const events = new EventEmitter();
@@ -653,6 +668,7 @@ async function groupHarness(waitMs = 60_000) {
     folder: "/tmp/in",
     waitMs,
     group: true,
+    ...(fields && { fields }),
     upgrade: "upgrade it",
     io: {
       out: (line) => out.push(line),
@@ -673,7 +689,7 @@ async function groupHarness(waitMs = 60_000) {
         accept(name, size = 1000) {
           onEvent({ type: "paired" });
           onEvent({ type: "sender-key", fingerprint: name.charAt(0).repeat(22) });
-          onEvent({ type: "offer", name, size, from: "" });
+          onEvent({ type: "offer", files: [{ name, size }], size, from: "" });
         },
         async finish(end) {
           if (end.type === "saved") {
@@ -709,9 +725,9 @@ test("--group numbers each submission at its accept and prints each path once, a
   h.run(1).accept("b.txt");
   h.run(1).emit({ type: "progress", bytes: 500 });
   h.run(0).emit({ type: "progress", bytes: 1000 });
-  await h.run(1).finish({ type: "saved", path: "/tmp/in/b.txt" });
+  await h.run(1).finish({ type: "saved", paths: ["/tmp/in/b.txt"] });
   assert.deepEqual(h.out, [URL_LINE, "/tmp/in/b.txt"], "at once, while another is under way");
-  await h.run(0).finish({ type: "saved", path: "/tmp/in/a.txt" });
+  await h.run(0).finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
   h.events.emit("SIGTERM", "SIGTERM");
   assert.equal(await h.code, 143, "a signal wins, with the saved files kept");
   assert.deepEqual(h.out, [URL_LINE, "/tmp/in/b.txt", "/tmp/in/a.txt"]);
@@ -740,7 +756,7 @@ test("--group exits 0 when --wait runs out with a file saved, and an accept does
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await groupHarness(5000);
   h.run(0).accept("a.txt");
-  await h.run(0).finish({ type: "saved", path: "/tmp/in/a.txt" });
+  await h.run(0).finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
   h.run(1).accept("b.txt");
   t.mock.timers.tick(5000);
   await settled();
@@ -827,7 +843,7 @@ test("--group exits 1 on a server or a folder that can't go on, and says why onc
 
   const full = await groupHarness();
   full.run(0).accept("a.txt");
-  await full.run(0).finish({ type: "saved", path: "/tmp/in/a.txt" });
+  await full.run(0).finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
   full.run(1).accept("b.txt");
   await full.run(1).finish({ type: "error", problem: "save" });
   assert.equal(await full.code, EXIT.error);
@@ -842,9 +858,209 @@ test("--group exits 0 and says so once the link is full", async () => {
   const h = await groupHarness();
   for (let at = 0; at < 100; at++) {
     h.run(at).accept("a.txt");
-    await h.run(at).finish({ type: "saved", path: `/tmp/in/${at}.txt` });
+    await h.run(at).finish({ type: "saved", paths: [`/tmp/in/${at}.txt`] });
   }
   assert.equal(await h.code, EXIT.delivered);
   assert.equal(h.out.length, 101);
   assert.match(h.err(), /\nSaved 100 files\.\nThe link is full: .*100 files.*512 MiB.*\n$/);
+});
+
+const field = (label: string) => ({ kind: "file", label }) as const;
+const CONTRACT_AND_ID = [field(`Signed ${BIDI}contract`), field("ID")];
+
+test("with fields, stdout says which file answers which, and stderr has a line for each", async () => {
+  const h = harness(60_000, true, undefined, undefined, CONTRACT_AND_ID);
+  await h.ready();
+  assert.deepEqual(h.fields(), CONTRACT_AND_ID);
+  h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+  h.emit({
+    type: "offer",
+    files: [
+      { name: "a\x1b.pdf", size: 900 },
+      { name: "b.pdf", size: 100 },
+    ],
+    size: 1000,
+    from: "Anna",
+  });
+  h.emit({ type: "progress", bytes: 900 });
+  h.emit({ type: "progress", bytes: 1000 });
+  assert.deepEqual(h.out, [URL_LINE]);
+  h.finish({ type: "saved", paths: ["/tmp/in/a_.pdf", "/tmp/in/b.pdf"] });
+  assert.equal(await h.code, EXIT.delivered);
+  assert.deepEqual(h.out, [
+    URL_LINE,
+    `Signed ${BIDI}contract\t/tmp/in/a_.pdf`,
+    "ID\t/tmp/in/b.pdf",
+  ]);
+  assert.equal(
+    h.err(),
+    `${KEY_LINES}Signed ?contract: a?.pdf (900 B)
+ID: b.pdf (100 B)
+From Anna (not verified)
+Received 900 B of 1.0 kB (90%)
+Received 1.0 kB of 1.0 kB (100%)
+Checksum matched.
+Saved /tmp/in/a_.pdf
+Saved /tmp/in/b.pdf
+`,
+  );
+});
+
+test("one field given prints its label too, and speaks of one file", async (t) => {
+  const { h, keys } = await askingHarness(t, { fields: [field("File")] });
+  const { answer } = await h.offer(t);
+  assert.equal(h.err(), OFFERED);
+  keys.emit("data", Buffer.from("y"));
+  assert.equal(await answer, true);
+  h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+  save(h);
+  assert.equal(await h.code, EXIT.delivered);
+  assert.deepEqual(h.out, [URL_LINE, "File\t/tmp/in/a.txt"]);
+  assert.equal(h.err(), `${OFFERED}File: a.txt (10 B)\n${SAVED.slice(SAVED.indexOf("From Anna"))}`);
+});
+
+test("with several fields, one question covers the files, and a no declines them", async (t) => {
+  const { h, keys } = await askingHarness(t, { fields: CONTRACT_AND_ID });
+  const { answer } = await h.offer(t);
+  const asked = OFFERED.replace(SAVE, "Press y to save the files, n to decline them.\n");
+  assert.equal(h.err(), asked);
+  keys.emit("data", Buffer.from("n"));
+  assert.equal(await answer, false);
+  h.finish({ type: "declined" });
+  assert.equal(await h.code, EXIT.declined);
+  assert.equal(
+    h.err(),
+    `${asked}You declined the files, so nothing was saved. Run fidant request again for a new link.\n`,
+  );
+});
+
+test("with several fields, a terminal that can't be read says that nobody can accept the files", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const keys = fakeKeys(() => {
+    throw new Error("EIO");
+  });
+  const h = harness(60_000, true, keys, { check: false, file: true }, CONTRACT_AND_ID);
+  await h.ready();
+  await h.offer(t);
+  assert.equal(await h.code, EXIT.error);
+  assert.equal(
+    h.err(),
+    "The terminal can't be read, so nobody can accept the files. Use -y to save them without asking.\n",
+  );
+});
+
+for (const [end, words] of [
+  [
+    { type: "failed", reason: "mismatch" },
+    "The sender's reply doesn't match this request: it doesn't hold a file for each field.",
+  ],
+  [
+    { type: "failed", reason: "checksum" },
+    "The checksum did not match, so the files were removed.",
+  ],
+  [
+    { type: "failed", reason: "invalid" },
+    "The sender sent data that isn't valid, so the files were removed.",
+  ],
+  [{ type: "error", problem: "save" }, "The files couldn't be saved, so they were removed."],
+  [
+    { type: "error", problem: "name" },
+    "A file couldn't be saved under its name, so none was: the folder doesn't take that name, or has 100 files with it.",
+  ],
+] as const) {
+  test(`with several fields, ${JSON.stringify(end)} speaks of all the files`, async () => {
+    const h = harness(60_000, true, undefined, undefined, CONTRACT_AND_ID);
+    await h.ready();
+    h.finish(end);
+    await h.code;
+    assert.equal(h.err(), `${words}\n`);
+    assert.deepEqual(h.out, [URL_LINE]);
+  });
+}
+
+test("--group with fields prints each submission's files together, and counts files", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await groupHarness(5000, [field("Contract"), field("ID")]);
+  for (const at of [0, 1]) {
+    h.run(at).emit({ type: "paired" });
+    h.run(at).emit({ type: "sender-key", fingerprint: FINGERPRINT });
+    h.run(at).emit({
+      type: "offer",
+      files: [
+        { name: "a.pdf", size: 900 },
+        { name: "b.pdf", size: 100 },
+      ],
+      size: 1000,
+      from: "",
+    });
+    await settled();
+  }
+  const before = h.err();
+  assert.match(
+    before,
+    /\nSubmission 2: Contract: a\.pdf \(900 B\)\nSubmission 2: ID: b\.pdf \(100 B\)\n$/,
+  );
+  // Both end in the same turn.
+  void h.run(1).finish({ type: "saved", paths: ["/tmp/in/a (1).pdf", "/tmp/in/b (1).pdf"] });
+  void h.run(0).finish({ type: "saved", paths: ["/tmp/in/a.pdf", "/tmp/in/b.pdf"] });
+  await settled();
+  t.mock.timers.tick(5000);
+  assert.equal(await h.code, EXIT.delivered);
+  assert.deepEqual(h.out, [
+    URL_LINE,
+    "Contract\t/tmp/in/a (1).pdf",
+    "ID\t/tmp/in/b (1).pdf",
+    "Contract\t/tmp/in/a.pdf",
+    "ID\t/tmp/in/b.pdf",
+  ]);
+  assert.equal(
+    h.err().slice(before.length),
+    `Submission 2: Checksum matched.
+Submission 2: Saved /tmp/in/a (1).pdf
+Submission 2: Saved /tmp/in/b (1).pdf
+Submission 1: Checksum matched.
+Submission 1: Saved /tmp/in/a.pdf
+Submission 1: Saved /tmp/in/b.pdf
+Saved 4 files.
+`,
+  );
+});
+
+test("--group with fields says that the link is full of submissions, not files", async () => {
+  const h = await groupHarness(60_000, [field("Contract"), field("ID")]);
+  for (let at = 0; at < 100; at++) {
+    h.run(at).accept("a.txt");
+    await h.run(at).finish({ type: "saved", paths: ["/tmp/in/a", "/tmp/in/b"] });
+  }
+  assert.equal(await h.code, EXIT.delivered);
+  assert.ok(
+    h
+      .err()
+      .endsWith(
+        "\nSaved 200 files.\nThe link is full: it takes at most 100 submissions, and 512 MiB in all.\n",
+      ),
+  );
+});
+
+test("--group with several fields says that a submission's files were removed", async () => {
+  const h = await groupHarness(60_000, [field("Contract"), field("ID")]);
+  h.run(0).accept("a.txt");
+  await h.run(0).finish({ type: "error", problem: "taken" });
+  h.run(1).accept("a.txt");
+  h.run(2).accept("a.txt");
+  await h.run(1).finish({ type: "error", problem: "save" });
+  h.events.emit("SIGTERM", "SIGTERM");
+  assert.equal(await h.code, 143);
+  assert.match(
+    h.err(),
+    /\nSubmission 1: Another sender's key arrived, so the files were removed\.\n/,
+  );
+  assert.match(
+    h.err(),
+    /\nSubmission 2: The folder or disk can't take the files, so they were removed and the link takes no new submission\.\n/,
+  );
+  assert.match(
+    h.err(),
+    /\nSubmission 3: Stopped before all the files arrived, so they were removed\.\n$/,
+  );
 });

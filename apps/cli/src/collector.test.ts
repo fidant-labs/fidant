@@ -17,7 +17,7 @@ const MIB = 1024 * 1024;
 const REPARK = 5000;
 const DRAIN = 300_000;
 const LOST: ReceiverEnd = { type: "error", problem: "lost" };
-const SAVED: Extract<ReceiverEnd, { type: "saved" }> = { type: "saved", path: "/nowhere/a.txt" };
+const SAVED: Extract<ReceiverEnd, { type: "saved" }> = { type: "saved", paths: ["/nowhere/a.txt"] };
 
 /** Lets every settled promise reach the collector; setImmediate is never mocked here. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -81,7 +81,8 @@ async function start(): Promise<Harness> {
             options.onEvent(EVENTS[type] as ReceiverEvent);
           }
         },
-        offer: (size) => options.onEvent({ type: "offer", name: "a.txt", size, from: "" }),
+        offer: (size) =>
+          options.onEvent({ type: "offer", files: [{ name: "a.txt", size }], size, from: "" }),
         hold() {
           run.ended = true;
           options.onEvent(SAVED);
