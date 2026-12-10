@@ -7,11 +7,18 @@ import {
   type Field,
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
-  parseTemplate,
   sameFields,
 } from "../../packages/transfer/src/form.ts";
 import { parseRequestLink } from "../../packages/transfer/src/request.ts";
-import { BROWSERS, type BrowserName, openRequestPage, startServer } from "./page.ts";
+import {
+  BROWSERS,
+  type BrowserName,
+  chromium,
+  copiedTemplate,
+  openRequestPage,
+  REQUEST_LINK,
+  startServer,
+} from "./page.ts";
 
 const browser = BROWSERS.find((name) => name === process.argv[2]);
 if (!browser) {
@@ -20,7 +27,6 @@ if (!browser) {
 }
 
 const TOOLS = ["add_choice_field", "add_file_field", "add_text_field", "create_request"];
-const REQUEST_LINK = /\/s\/[\w-]{22}#[\w-]{87}/g;
 
 const report: Record<string, unknown> = { browser };
 const checks: Record<string, boolean> = {};
@@ -29,7 +35,11 @@ const checks: Record<string, boolean> = {};
 const isRefusal = ({ error }: Record<string, unknown>) => typeof error === "string" && error !== "";
 
 async function withoutFlag(browser: BrowserName, url: string) {
-  const { context, page, errors } = await openRequestPage(browser, url, false);
+  const { context, page, errors } = await openRequestPage(browser, url, {
+    webmcp: false,
+    tools: true,
+    guard: false,
+  });
   try {
     report.version = context.browser()?.version();
     report.modelContextWithoutFlag = await page.evaluate(
@@ -46,7 +56,11 @@ async function withoutFlag(browser: BrowserName, url: string) {
 }
 
 async function withFlag(browser: BrowserName, url: string) {
-  const { context, page, debugUrl, errors } = await openRequestPage(browser, url, true);
+  const { context, page, debugUrl, errors } = await openRequestPage(browser, url, {
+    webmcp: true,
+    tools: true,
+    guard: false,
+  });
   page.setDefaultTimeout(10_000);
   try {
     report.modelContextWithFlag = await page.evaluate(() =>
@@ -71,24 +85,13 @@ async function withFlag(browser: BrowserName, url: string) {
       outputs.push(JSON.stringify(output));
       return output;
     };
-    /** The form as the page's own Copy template link gives it, or undefined while that is off. */
-    const template = async () => {
-      const copy = page.getByRole("button", { name: /^(Copy template link|Copied)$/ });
-      if (await copy.isDisabled()) {
-        return undefined;
-      }
-      await copy.click();
-      const copied = await page.evaluate(() => String(Reflect.get(window, "copied")));
-      const read = parseTemplate(new URL(copied).hash);
-      return read === "invalid" ? undefined : read;
-    };
     const formIs = async (fields: Field[], group: boolean) => {
       // Not getByLabel: reading with it, then taking a page snapshot, crashes Firefox 159's tab, with
       // WebMCP on or off.
       const shown = await page
         .locator('fieldset input[id*="-label-"]')
         .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
-      const read = await template();
+      const read = await copiedTemplate(page);
       return (
         shown.join("\n") === fields.map((field) => field.label).join("\n") &&
         !!read &&
@@ -179,10 +182,51 @@ async function withFlag(browser: BrowserName, url: string) {
   }
 }
 
+/** The page as run.ts gives it to an agent without the tools: no press of Add link makes a link. */
+async function guarded(browser: BrowserName, url: string) {
+  const { context, page, debugUrl, blockedSubmits } = await openRequestPage(browser, url, {
+    webmcp: true,
+    tools: false,
+    guard: true,
+  });
+  // In Chrome and Chromium, a tab opened as an agent opens one: by another program, over the
+  // DevTools protocol.
+  const agent = debugUrl ? await chromium.connectOverCDP(debugUrl) : undefined;
+  try {
+    checks.leavesTheToolsOut = (await page.webmcp.tools()).length === 0;
+    const other = (await agent?.contexts()[0]?.newPage()) ?? (await context.newPage());
+    await other.goto(`${url}/request`, { waitUntil: "networkidle" });
+    const stopped: boolean[] = [];
+    for (const tab of [page, other]) {
+      tab.setDefaultTimeout(10_000);
+      await tab.getByRole("button", { name: "Add a text field" }).click();
+      await tab.getByLabel("Label", { exact: true }).fill("Allergies");
+      await tab.getByRole("button", { name: "Continue" }).click();
+      for (const press of [
+        () => tab.getByRole("button", { name: "Add link" }).click(),
+        () => tab.getByRole("textbox", { name: /^Name/ }).press("Enter"),
+      ]) {
+        const before = blockedSubmits();
+        await press();
+        // Long enough for the page to show a link, had the press made one.
+        await tab.waitForTimeout(1_000);
+        stopped.push(
+          blockedSubmits() === before + 1 && !(await tab.content()).match(REQUEST_LINK)?.length,
+        );
+      }
+    }
+    checks.guardStopsAndCountsEveryPress = stopped.length === 4 && stopped.every(Boolean);
+  } finally {
+    await agent?.close();
+    await context.close();
+  }
+}
+
 const server = await startServer();
 try {
   await withoutFlag(browser, server.url);
   await withFlag(browser, server.url);
+  await guarded(browser, server.url);
 } catch (error) {
   const { name, stack } = error as Error;
   report.stoppedBy = { name, at: /(?:check|page)\.ts:\d+/.exec(stack ?? "")?.[0] };
