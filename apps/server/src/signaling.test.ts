@@ -2781,9 +2781,29 @@ async function holdSide(
   await silent(other);
 }
 
+/**
+ * A hold that outlasts any test, so a busy machine can't end it before the new socket resumes. No
+ * other timer has this delay, which is how holdTimers finds the holds.
+ */
+const LONG_HOLD_MS = 3_600_000;
+
+/** Watches the holds of LONG_HOLD_MS: how many started, and how many still run. */
+function holdTimers(t: TestContext): () => { started: number; running: number } {
+  const set = t.mock.method(globalThis, "setTimeout").mock;
+  const clear = t.mock.method(globalThis, "clearTimeout").mock;
+  return () => {
+    const holds = set.calls.filter((call) => call.arguments[1] === LONG_HOLD_MS);
+    const cleared = new Set<unknown>(clear.calls.map((call) => call.arguments[0]));
+    return {
+      started: holds.length,
+      running: holds.filter((call) => !cleared.has(call.result)).length,
+    };
+  };
+}
+
 test("lets a new socket take the recipient's side back, once per token (0033)", async (t) => {
-  const takeoverMs = 200;
-  const { url, lines, has } = await holdServer(t, { takeoverMs });
+  const holds = holdTimers(t);
+  const { url, lines, has } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const pair = await pairAndReport(t, url);
   await holdSide(pair, "guest", lines);
   const back = await wsClient(t, url);
@@ -2798,11 +2818,12 @@ test("lets a new socket take the recipient's side back, once per token (0033)", 
   // The used token is spent; the new one takes the side again.
   const third = await wsClient(t, url);
   await refusedWith(third, pair.link, pair.attempt, pair.guestToken);
+  const closed = new Promise<number>((done) => back.socket.once("close", done));
   await resumeWith(third, pair.link, pair.attempt, token);
   // The still-open socket that had the side is ended, and gets no left or host-gone.
-  assert.equal(await new Promise((done) => back.socket.once("close", done)), 1006);
-  // The hold's time passes with no left.
-  await new Promise((done) => setTimeout(done, 2 * takeoverMs));
+  assert.equal(await closed, 1006);
+  // The takeover stopped the hold, so no left can follow.
+  assert.deepEqual(holds(), { started: 1, running: 0 });
   await silent(pair.host);
   assert.ok(!has("left") && !has("host-gone"), lines.join("\n"));
   assert.equal(lines.filter((line) => line.includes('"resumed"')).length, 2);
@@ -2812,8 +2833,8 @@ test("lets a new socket take the recipient's side back, once per token (0033)", 
 });
 
 test("lets a new socket take the sender's side back and restarts only when the recipient asked (0033)", async (t) => {
-  const takeoverMs = 200;
-  const { url, lines, has } = await holdServer(t, { takeoverMs });
+  const holds = holdTimers(t);
+  const { url, lines, has } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const { link, attempt, guest, ...pair } = await pairAndReport(t, url, "direct", { turn: true });
   await holdSide({ link, attempt, guest, ...pair }, "host", lines);
   const back = await wsClient(t, url);
@@ -2842,7 +2863,8 @@ test("lets a new socket take the sender's side back and restarts only when the r
   await resumeWith(again, link, attempt, token);
   assert.deepEqual(await guest.next(), joined(false));
   assert.deepEqual(await again.next(), joined(false));
-  await new Promise((done) => setTimeout(done, 2 * takeoverMs));
+  // Each takeover stopped its hold, so no host-gone can follow.
+  assert.deepEqual(holds(), { started: 2, running: 0 });
   await silent(guest);
   assert.ok(!has("host-gone") && !has("left"), lines.join("\n"));
 });
