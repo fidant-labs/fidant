@@ -50,7 +50,7 @@ export const traces = {
           ],
           [
             "",
-            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint on its card and, when the request asks for it, the safety number of each connection, and what the request asks for, with its labels and options, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint, under Submit and on the submission's card after, and, when the request asks for it, the safety number of each connection, and what the request asks for, with its labels and options, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
             "",
@@ -86,7 +86,7 @@ export const traces = {
           ],
           [
             "",
-            "If you allow notifications: a notification for each delivery, shown and kept by your device's notification list. It says only whether a file or a secret was sent and how many links have delivered, never a file name, a person's name, a link or a key. While a link waits for you to allow our relay, up to three more, with a fixed text that names no link, person or file.",
+            "If you allow notifications: a notification for each delivery, shown and kept by your device's notification list. It says only whether a file or a secret was sent and how many links have delivered (on a request link's page, only that the submission was delivered to the requester's page), never a file name, a person's name, a link or a key. While a link waits for you to allow our relay, up to three more, with a fixed text that names no link, person or file.",
           ],
           [
             "direct,relay",

@@ -323,16 +323,6 @@ export const transfer = {
       missing: "Enter a name.",
       taken: "That name is already on the list.",
     },
-    /** The submit page's card for the request it answers (decisions 0063, 0105, 0113). */
-    submit: {
-      fingerprint: "Key fingerprint:",
-      fingerprintHint: "If they want to check that it's you, give them this.",
-      number: "Safety number:",
-      numberHint: "They should see the same number on their screen.",
-      /** The requester's page stopped the submission after accepting it (decision 0125). */
-      tooSlow:
-        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered. Press Remove, then try again.",
-    },
     emailChoice: "Email the link for me (less private)",
     emailMore: "What emailing a link means",
     emailLabel: "Their email address",
@@ -855,17 +845,14 @@ export const transfer = {
         `The group links on this page share ${size} of this tab's memory, and their files fill it. Remove a link whose files you have saved to add a group link. You can still add a link for one person.`,
     },
   },
-  /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
+  /** The page a request link opens, /s/<link ID> (decisions 0105 and 0137). */
   submit: {
-    title: { file: "Submit a file", secret: "Submit a secret", request: "Submit to a request" },
-    /** "several": a form of several fields (decision 0109). */
-    lede: (kind: Kind | "several") =>
-      `Someone asked you for this with a request link. ${kind === "several" ? "Everything you fill in" : items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
+    title: "Submit to a request",
+    lede: "Someone asked you for this with a request link. What you submit goes encrypted from this browser straight to their open page, and is never stored along the way.",
     script: "From a script or a CI job, use",
-    /** The card's name: a request has one recipient, so it needs no number. */
-    cardName: "Request",
     fromHint: "Shown to the person who asked.",
-    waiting: "Waiting for the requester's page…",
+    /** The status line of step 1 when the requester's form arrives. Nothing moves, so it is only said. */
+    formReady: "The form is ready.",
     outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
     tooBig: "Together these are too big to send. Fidant sends up to 4 PiB.",
     /** Under a choice field's legend when it takes several picks (decision 0115). */
@@ -880,6 +867,42 @@ export const transfer = {
     statusLede:
       "It goes as soon as their page is connected. Keep this tab open until it has arrived.",
     locked: "Remove it below to change what you submit.",
+    remove: "Remove submission",
+    lostServer:
+      "Lost the connection to the server. Trying to reconnect… A submission already on its way can finish. Keep this page open.",
+    fingerprint: "Your key fingerprint:",
+    fingerprintHint: "If they want to check that it's you, give them this.",
+    number: "Safety number:",
+    numberHint: "They should see the same number on their screen.",
+    progress: "Progress of your submission",
+    steps: { opened: "Connected", receiving: "Sending" },
+    status: {
+      waiting: "Waiting for the requester's page…",
+      connecting: "Connecting to the requester's page…",
+      offered: "Connected. Waiting for the requester's page to take it…",
+      receiving: "Sending to the requester's page",
+      delivered: "Delivered to the requester's page",
+      declined:
+        "The person who asked declined it. If they wait for a submission on this link again, it is offered again.",
+      interrupted:
+        "The transfer was interrupted. It is tried again when the requester's page reconnects.",
+      failed: "It didn't arrive intact. It is tried again when the requester's page reconnects.",
+      unsendable:
+        "The secret wasn't sent, because its length would have shown on this connection. It is tried again when the requester's page reconnects.",
+      requesterOutdated:
+        "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
+      /** The requester's page stopped the submission after accepting it (decision 0125). */
+      tooSlow:
+        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered. Press Remove, then try again.",
+      ask: "Couldn't connect directly to the requester's page. It is waiting for you to allow our relay.",
+      noRelay:
+        "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",
+      noConnect:
+        "Couldn't connect to the requester's page. It is tried again when their page reconnects.",
+    },
+    allowRelay: "Allow our relay",
+    askTitle: "The request is waiting for you",
+    bar: { sending: "Submitting", done: "Submitted" },
     broken: {
       title: "This link is broken",
       body: "Part of it may be missing. Check that you copied all of it, or ask for a new request link.",
