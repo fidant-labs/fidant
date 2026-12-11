@@ -508,6 +508,7 @@ const relayAt = (id: string): Relay => ({
   publicKey: relayKey.publicKey.export({ type: "spki", format: "pem" }).toString(),
   host: `${id}.test`,
   port: 3478,
+  tlsPort: 443,
 });
 const relays = startRelays([relayAt("bad"), relayAt("loc")], relayMaster, {
   check: async ({ id }) => id === "loc",

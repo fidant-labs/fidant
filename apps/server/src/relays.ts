@@ -13,17 +13,36 @@ import { relaySecret, sealRelaySecret } from "./relay-secret.ts";
 import { iceServersFor } from "./turn.ts";
 import { turnAllocates } from "./turn-check.ts";
 
-export type Relay = { id: string; urls: string[]; publicKey: string; host: string; port: number };
+export type Relay = {
+  id: string;
+  urls: string[];
+  publicKey?: string;
+  /** The relay's name, which its certificate must hold: the host of its first turn: UDP URL. */
+  host: string;
+  port: number;
+  /** The port of its first turns: URL, where the check reads its certificate. */
+  tlsPort: number;
+};
 export type RelayState = { up: boolean; failures: number };
 
 const spkiPem = /^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+-----END PUBLIC KEY-----\n?$/;
 
-function rsaBits(pem: string): number {
+/** Whether `pem` is an RSA key of 2048 to 4096 bits with public exponent 65537, in SPKI PEM. */
+export function isRelayKey(pem: string): boolean {
+  if (!spkiPem.test(pem)) {
+    return false;
+  }
   try {
     const key = createPublicKey(pem);
-    return key.asymmetricKeyType === "rsa" ? (key.asymmetricKeyDetails?.modulusLength ?? 0) : 0;
+    const { modulusLength = 0, publicExponent } = key.asymmetricKeyDetails ?? {};
+    return (
+      key.asymmetricKeyType === "rsa" &&
+      modulusLength >= 2048 &&
+      modulusLength <= 4096 &&
+      publicExponent === 65537n
+    );
   } catch {
-    return 0;
+    return false;
   }
 }
 
@@ -33,8 +52,8 @@ function parseRelay(value: unknown, position: number): Relay {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`${relay} must be an object.`);
   }
-  if (Object.keys(value).sort().join() !== "id,publicKey,urls") {
-    throw new Error(`${relay} must have exactly id, urls and publicKey.`);
+  if (!["id,urls", "id,publicKey,urls"].includes(Object.keys(value).sort().join())) {
+    throw new Error(`${relay} must have id and urls, may have publicKey, and nothing else.`);
   }
   const { id, urls, publicKey } = value as Record<string, unknown>;
   if (typeof id !== "string" || !/^[a-z][a-z0-9]{1,15}$/.test(id)) {
@@ -59,10 +78,31 @@ function parseRelay(value: unknown, position: number): Relay {
   if (!host || Number(port) < 1 || Number(port) > 65535) {
     throw new Error(`${relay} needs a host and a port in its first turn: UDP URL.`);
   }
-  if (typeof publicKey !== "string" || !spkiPem.test(publicKey) || rsaBits(publicKey) < 2048) {
-    throw new Error(`${relay} needs a publicKey: an RSA key of 2048 bits or more, in SPKI PEM.`);
+  // A last label that starts with a letter: getaddrinfo reads 127.1 or 1.0x1 as an address.
+  if (!/(^|\.)[a-z][a-z0-9-]*$/i.test(host)) {
+    throw new Error(`${relay} needs a DNS name, not an address, in its first turn: UDP URL.`);
   }
-  return { id, urls: urls as string[], publicKey, host, port: Number(port) };
+  const tls = (urls as string[]).find((url) => url.startsWith("turns:")) ?? "";
+  const [, tlsHost, tlsPort = "0"] =
+    /^turns:([a-z0-9.-]+):(\d{1,5})\?transport=tcp$/i.exec(tls) ?? [];
+  if (tlsHost !== host || Number(tlsPort) < 1 || Number(tlsPort) > 65535) {
+    throw new Error(
+      `${relay} needs its first turns: URL to be turns:<name>:<port>?transport=tcp, on the name of its first turn: UDP URL.`,
+    );
+  }
+  if (publicKey !== undefined && (typeof publicKey !== "string" || !isRelayKey(publicKey))) {
+    throw new Error(
+      `${relay} has a publicKey that is not an RSA key of 2048 to 4096 bits with exponent 65537, in SPKI PEM.`,
+    );
+  }
+  return {
+    id,
+    urls: urls as string[],
+    ...(publicKey === undefined ? {} : { publicKey }),
+    host,
+    port: Number(port),
+    tlsPort: Number(tlsPort),
+  };
 }
 
 export function parseRelays(text: string): Relay[] {
@@ -195,7 +235,8 @@ export function startRelays(
   const down: RelayState = { up: false, failures: 0 };
   const entries = relays.map((relay) => {
     const secret = relaySecret(master, relay.id);
-    const sealed = sealRelaySecret(relay.publicKey, secret);
+    const sealed =
+      relay.publicKey === undefined ? undefined : sealRelaySecret(relay.publicKey, secret);
     return { relay, ice: { urls: relay.urls, secret }, sealed, state: down, checking: false };
   });
   const checkAll = () => {
