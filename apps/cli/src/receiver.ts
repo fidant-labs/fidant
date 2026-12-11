@@ -377,6 +377,8 @@ type Attempt = {
   /** The socket dropped once the channel was open, and stays closed. */
   offline: boolean;
   relayUp: boolean;
+  /** The sender is asked to allow our relay (`relay-wait`), so a dead peer is kept until it answers. */
+  asking: boolean;
   awaitingKey?: JoinedMessage | undefined;
   pairing?: Promise<void>;
   peer?: Peer;
@@ -543,6 +545,7 @@ function receive(
       hostGone: false,
       offline: false,
       relayUp: false,
+      asking: false,
     };
     current = a;
     const live = () => current === a && !ended;
@@ -622,7 +625,8 @@ function receive(
     // then parks again, uncounted, or ends a group's run. A submit page closes its connection before
     // it lets go of the link, so a socket closed at once has the server pair it with the next join.
     const lost = () => {
-      if (!live()) {
+      // Kept as the page's keepsDeadPeer does; --wait and the other timers bound it.
+      if (!live() || (a.asking && !a.channelOpen)) {
         return;
       }
       if (accepted) {
@@ -955,8 +959,9 @@ function receive(
         rtc,
         onSetupStalled: () => {
           if (live() && a.relayUp && !a.channelOpen) {
-            // Asking the sender has no deadline but the command's --wait.
+            // The ask has no deadline of its own; --wait, a group's offer timer or giveUp bounds it.
             clearTimeout(connectTimer);
+            a.asking = true;
             onEvent({ type: "relay-wait" });
           }
         },

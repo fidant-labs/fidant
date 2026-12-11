@@ -561,6 +561,10 @@ test("the sender's turn refusal before the channel opens starts a new attempt wi
   h.receive({ t: "turn-up", link: h.request.linkId, attempt: first.attempt });
   first.peer?.onSetupStalled?.();
   assert.ok(h.events.some((e) => e.type === "relay-wait"));
+  // A peer that closes while we ask is kept: no new join and no end until the refusal.
+  peerCloses(h);
+  await joinsNoMore(h, 1);
+  assert.equal(first.peer?.closed, false);
   h.receive({ t: "refused", reason: "turn" });
   await until(() => {
     h.open();
@@ -1189,6 +1193,27 @@ test("a group's sender that makes no offer in time is cut, and its socket closes
   assert.deepEqual(end, { type: "failed", reason: "too-slow" });
   assert.equal(h.closes(), 1);
   await joinsNoMore(h, 1);
+});
+
+test("a group's held dead peer still ends as too-slow", async () => {
+  const h = await start(undefined, { group: true, delays: { offer: 50, linger: 5000 } });
+  const { peer } = await pair(h);
+  h.receive({ t: "turn-up", link: h.request.linkId, attempt: lastAttempt(h) });
+  peer?.onSetupStalled?.();
+  peerCloses(h);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-slow" });
+});
+
+test("a held dead peer after a drop that was accepted still ends as lost", async () => {
+  const h = await start(undefined, { delays: { giveUp: 1000 } });
+  const first = await pair(h);
+  (await sendPart(h, first, 2)).channels.sender.close();
+  await rejoins(h, 1);
+  const { peer } = await pair(h, { target: first.target });
+  h.receive({ t: "turn-up", link: h.request.linkId, attempt: lastAttempt(h) });
+  peer?.onSetupStalled?.();
+  peerCloses(h);
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
 });
 
 test("a group's key after a turn refusal starts the offer limit again", async () => {
@@ -2108,13 +2133,15 @@ test("an attempt that never opened is followed after a pause, one that opened at
     return joins(h).length === 2;
   }, "a new join");
   await pair(h, { target: first.target });
-  const failed = Date.now();
   h.peers.at(-1)?.onClose("connection-failed");
+  // A real wait, shorter than the pause: the third join must not come before it.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  h.open();
+  assert.equal(joins(h).length, 2, "not before the pause");
   await until(() => {
     h.open();
     return joins(h).length === 3;
   }, "the next join");
-  assert.ok(Date.now() - failed >= 190, "after the pause");
 });
 
 test("a drop that nobody comes back from ends as lost after the limit and removes the file", async () => {
@@ -2903,6 +2930,30 @@ test("a send link's sender that allows our relay is joined again at once, at mos
   refusal(h, "turn");
   assert.deepEqual(await h.receiver.done, { type: "error", problem: "connect" });
   await joinsNoMore(h, 5);
+});
+
+test("a send link that asks for the sender's relay keeps a peer that closes until the turn refusal", async () => {
+  const h = await startLink();
+  const { peer, attempt } = await pairLink(h);
+  h.receive({ t: "turn-up", link: h.link.linkId, attempt });
+  peer?.onSetupStalled?.();
+  assert.ok(said(h, "relay-wait"));
+  peer?.onClose("connection-failed");
+  await joinsNoMore(h, 1);
+  joinsAre(h, [false]);
+  assert.equal(peer?.closed, false);
+  await leave(h, () => refusal(h, "turn"));
+  assert.equal((await pairLink(h, true)).peer?.relayFromStart, true);
+  joinsAre(h, [false, false]);
+});
+
+test("a send link whose channel opened late and then closed isn't held", async () => {
+  const h = await startLink();
+  const { peer, attempt } = await pairLink(h);
+  h.receive({ t: "turn-up", link: h.link.linkId, attempt });
+  peer?.onSetupStalled?.();
+  peer?.onOpen(channelPair().recipient as unknown as RTCDataChannel, openInfo("direct", 65536));
+  await leave(h, () => peer?.onClose("connection-failed"));
 });
 
 test("a send link with the safety number on ends as check when nobody can answer, and nothing is accepted", async () => {
