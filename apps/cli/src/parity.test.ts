@@ -50,7 +50,7 @@ const messageCapability = MESSAGE_CAPABILITY as Readonly<Record<string, Capabili
 
 // The send page and the submit page send through the controller with every capability (checked
 // below), so they need them all: ALL_CAPABILITIES is what they do.
-const PAGES = ["apps/web/src/send/SendPage.tsx", "apps/web/src/submit/SubmitPage.tsx"];
+const PAGES = ["apps/web/src/pages/send/SendPage.tsx", "apps/web/src/pages/submit/SubmitPage.tsx"];
 // Runs the controller each page makes.
 const PAGE_HOOK = "apps/web/src/lib/use-sender.ts";
 const onlyController = (path: string) =>

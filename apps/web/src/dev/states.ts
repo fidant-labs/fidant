@@ -16,11 +16,11 @@ import {
 } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
-import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
-import type { View } from "../receive/view.ts";
-import { MAX_REQUEST_LINKS, type RequestPreview } from "../request/RequestPage.tsx";
-import type { SendPreview } from "../send/SendPage.tsx";
-import type { SubmitPreview } from "../submit/SubmitPage.tsx";
+import type { ReceivePreview, Submission } from "../pages/receive/ReceivePage.tsx";
+import type { View } from "../pages/receive/view.ts";
+import { MAX_REQUEST_LINKS, type RequestPreview } from "../pages/request/RequestPage.tsx";
+import type { SendPreview } from "../pages/send/SendPage.tsx";
+import type { SubmitPreview } from "../pages/submit/SubmitPage.tsx";
 
 export type DevState = { group: string; name: string } & (
   | { page: "send"; preview(): SendPreview }

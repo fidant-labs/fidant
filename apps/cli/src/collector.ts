@@ -3,7 +3,7 @@
 // no other. One receiver waits parked on the link, and the next one parks once it is paired, while
 // groupWaits allows: at most MAX_GROUP_PAIRINGS at once, MAX_SUBMISSIONS saved, and their files plus
 // what each receiver reserves within MAX_GROUP_TAB_BYTES. The request page's group card
-// (apps/web/src/request/RequestLink.tsx) does the same with its receive pages.
+// (apps/web/src/pages/request/RequestLink.tsx) does the same with its receive pages.
 //
 // A submission counts as soon as its files are saved. Its receiver then holds its socket
 // for up to 5 s (0124 point 6), which takes no place among the 4, and which the collector waits for only before it ends.
