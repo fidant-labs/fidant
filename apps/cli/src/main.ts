@@ -112,6 +112,18 @@ const commandAt = (() => {
 })();
 const command = commandAt === -1 ? undefined : (process.argv[2 + commandAt] as Command);
 
+// A receive link holds its key, so one given as an argument to any command is refused here, before
+// any argument is used, and never shown: a message that quoted it would put the key in a CI job's
+// log (FID-884). Every argument counts as one string, so an option's value, anything after `--` and
+// fidant <file> are covered. The test is loose on purpose: `/r/<id>#` anywhere, so a link without
+// https://, on another host, with quotes or white space around it, or with a mark still counts. A
+// request link (`/s/`) and ordinary names pass, and only a path with `/r/<name>#` in it is refused.
+if (process.argv.slice(2).some((arg) => /\/r\/[\w-]+#/.test(arg))) {
+  usageError(
+    "that looks like a receive link, which holds its key, so it isn't shown. Run fidant receive and paste the link at its prompt, or pipe it in.",
+  );
+}
+
 /** The usage lines of each command, and of fidant alone; a usage error prints these (FID-736). */
 const synopses: Record<Command | "fidant", string> = {
   fidant: `Usage: fidant <command> [options]

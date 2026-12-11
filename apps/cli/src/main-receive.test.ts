@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createLink } from "@fidant/transfer/link";
+import { createRequest } from "@fidant/transfer/request";
 import { EXIT } from "./exit-codes.ts";
 import { main, run, UNREACHABLE } from "./run-main.ts";
 import { NOT_A_SEND_LINK } from "./send-link.ts";
@@ -13,7 +14,7 @@ const { url, linkId, secret } = createLink("https://127.0.0.1:9");
 const GIVEN =
   "What you gave isn't shown in case it is the link: paste that at the prompt or pipe it in, never as an argument.";
 
-test("fidant receive refuses a link anywhere on the command line before any request, and shows no part of it", async () => {
+test("fidant receive refuses what may be part of a link anywhere on the command line before any request, and shows none of it", async () => {
   const place = (reason: string) =>
     `can't save in the place you named: no such file or directory (${reason}). ${GIVEN}`;
   const option = `fidant receive doesn't take an option you gave, or its value. ${GIVEN} fidant receive --help lists the options.`;
@@ -22,25 +23,30 @@ test("fidant receive refuses a link anywhere on the command line before any requ
     "--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal";
   const wait = "--wait must be at least 1 second and at most 35791 minutes";
   const one = `name one folder and nothing else. ${GIVEN}`;
+  // A link without its "#": no longer a receive link to main.ts, but still not to be shown.
+  const mangled = url.replace("#", "");
   for (const [args, message] of [
-    [[url], place("ENOENT")],
-    [["--", url], place("ENOENT")],
+    [[mangled], place("ENOENT")],
+    [["--", mangled], place("ENOENT")],
     [["-y", secret], place("ENOENT")],
-    [[".", url], one],
-    [[url, "."], one],
-    [["--link", url], option],
-    [[`--link=${url}`], option],
+    [[".", mangled], one],
+    [[mangled, "."], one],
+    [["--link", mangled], option],
+    [[`--link=${mangled}`], option],
     [[`--${secret}`], option],
     [[`-${secret}`], option],
-    [[`-y=${url}`], option],
-    [[`--no-interactive=${url}`], option],
-    [[`--secret=${url}`], option],
-    [["--origin", url], origin],
-    [[`--origin=${url}`], origin],
-    [["--signaling", url], signaling],
-    [["--wait", url], wait],
+    [[`-y=${mangled}`], option],
+    [[`--no-interactive=${mangled}`], option],
+    [[`--secret=${mangled}`], option],
+    [["--origin", mangled], origin],
+    [[`--origin=${mangled}`], origin],
+    [["--signaling", mangled], signaling],
+    [["--wait", mangled], wait],
   ] as const) {
-    const label = args.join(" ").replaceAll(url, "<link>").replaceAll(secret, "<key>");
+    const label = args
+      .join(" ")
+      .replaceAll(mangled, "<link without #>")
+      .replaceAll(secret, "<key>");
     // A good link on stdin too: were the arguments let through, the run would go on to the server.
     const result = await run(["receive", ...UNREACHABLE, ...args], url);
     assert.equal(result.stderr, `fidant: ${message}\n`, label);
@@ -49,6 +55,43 @@ test("fidant receive refuses a link anywhere on the command line before any requ
     const said = result.stdout + result.stderr;
     assert.ok(!said.includes(secret) && !said.includes(linkId), label);
   }
+});
+
+test("a receive link given as an argument to any command is refused before any request, and no part of it is shown", async () => {
+  const LOOKS =
+    "fidant: that looks like a receive link, which holds its key, so it isn't shown. Run fidant receive and paste the link at its prompt, or pipe it in.\n";
+  const request = (await createRequest("https://127.0.0.1:9")).url;
+  const bare = url.replace("https://127.0.0.1:9", "fidant.se");
+  const elsewhere = url.replace("https://127.0.0.1:9", "https://files.example");
+  for (const args of [
+    ["send", "--print-links", url],
+    ["send", "--print-links", "--to", url, main],
+    ["send", "--print-links", "--", url],
+    ["--print-links", url],
+    ["--print-links", `--from=${url}`, main],
+    ["--print-links", `'${elsewhere}'`],
+    ["submit", request, url],
+    ["submit", request, "--pick", url],
+    ["request", url],
+    ["request", "--file", url],
+    ["receive", url],
+    ["receive", "--origin", url],
+    ["receive", `  ${url}\n`],
+    ["browser", bare],
+    ["browser", "--wait", url, main],
+    ["browser", "--no-open", "--", url],
+  ]) {
+    // Without the check, several of these quote the link: "cannot read <link>", "can't save in <link>".
+    const label = args.join(" ").replaceAll(linkId, "<id>").replaceAll(secret, "<key>");
+    const result = await run([...UNREACHABLE, ...args]);
+    assert.equal(result.stderr, LOOKS, label);
+    assert.equal(result.code, EXIT.usage, label);
+    assert.equal(result.stdout, "", label);
+  }
+  // A request link to fidant submit still goes on to the floor check.
+  const result = await run(["submit", request, "-y", ...UNREACHABLE, main]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Can't reach/);
 });
 
 test("fidant receive takes no other command's option", async () => {
