@@ -146,7 +146,7 @@ export type PeerCloseReason =
 export type OpenPath = Exclude<ConnectionPath, "failed">;
 
 export type PeerOpenInfo = {
-  /** Largest message the channel accepts, in bytes. Check frames with assertFrameFits. */
+  /** Largest message the channel accepts, in bytes. Check frames with assertFrameFits (frames.ts). */
   maxMessageSize: number;
   /**
    * How the browsers reached each other, from the selected candidate pair.
@@ -257,13 +257,6 @@ export type Peer = {
   /** Closes the channel and the connection. Safe to call more than once. */
   close(): void;
 };
-
-/** Throws if a frame of `byteLength` bytes is larger than the channel accepts. */
-export function assertFrameFits(maxMessageSize: number, byteLength: number): void {
-  if (byteLength > maxMessageSize) {
-    throw new Error(`frame of ${byteLength} bytes exceeds max message size ${maxMessageSize}`);
-  }
-}
 
 /** The SCTP max message size for a connection, with a safe fallback. */
 export function maxMessageSizeOf(pc: RTCPeerConnection): number {

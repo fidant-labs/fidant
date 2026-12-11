@@ -1,7 +1,7 @@
 // Data channel framing and per-frame encryption.
 //
 // Frame  = header(10) || body
-// Header = version(1) = 5 || kind(1) || seq(8, u64 big-endian). Plaintext, and
+// Header = version(1) = 6 || kind(1) || seq(8, u64 big-endian). Plaintext, and
 //          the AES-GCM additional data of its frame.
 // Body   = AES-GCM-256(fileKey, iv, aad = header, plaintext body), 16-byte tag
 //          appended. Only INIT is sent in clear.
@@ -590,7 +590,14 @@ export class ChecksumMismatchError extends Error {
   }
 }
 
-function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+/** Throws if a frame of `byteLength` bytes is larger than the channel accepts. */
+export function assertFrameFits(maxMessageSize: number, byteLength: number): void {
+  if (byteLength > maxMessageSize) {
+    throw new Error(`frame of ${byteLength} bytes exceeds max message size ${maxMessageSize}`);
+  }
+}
+
+export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) {
     return false;
   }
