@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -14,10 +14,13 @@ import { freePort, terminate } from "./server.ts";
 import type { RunningService, Service } from "./service.ts";
 
 const host = "127.0.0.1";
+/** The local relays' name: the server reads coturn's certificate for it, as for a relay's. */
+const name = "localhost";
 const startTimeoutMs = 10_000;
 const missing = "coturn not found; brew install coturn (macOS) or apt-get install coturn";
 
-// Relay list of `bad`, whose secret coturn lacks, then `loc`, whose secret it has. Skipped without turnserver, except in CI.
+// Relay list of `bad`, whose secret coturn lacks, then `loc`, whose secret it has, both at `name`
+// with TLS, so the server's certificate read passes. Skipped without turnserver, except in CI.
 export const coturn: Service = { name: "coturn", start: startCoturn };
 
 async function startCoturn(): Promise<RunningService> {
@@ -32,19 +35,29 @@ async function startCoturn(): Promise<RunningService> {
   const dir = await mkdtemp(join(tmpdir(), "fidant-e2e-coturn-"));
   const removeDir = () => rmSync(dir, { recursive: true, force: true });
   const port = await freePort();
+  const tlsPort = await freePort();
   const master = randomBytes(32).toString("hex");
   const masterFile = join(dir, "relay-master");
   await writeFile(masterFile, `${master}\n`, { mode: 0o600 });
   const secret = relaySecret(master, "loc");
   const config = join(dir, "turnserver.conf");
-  const urls = [
-    `stun:${host}:${port}`,
-    `turn:${host}:${port}?transport=udp`,
-    `turn:${host}:${port}?transport=tcp`,
-  ];
+  const tls = { port: tlsPort, cert: join(dir, "turn.crt"), pkey: join(dir, "turn.key") };
+  // A P-256 key, as a relay's certificate has; the server trusts it through NODE_EXTRA_CA_CERTS.
+  execFileSync(
+    "openssl",
+    [
+      ...["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"],
+      ...["-days", "1", "-subj", `/CN=${name}`, "-addext", `subjectAltName=DNS:${name}`],
+      ...["-keyout", tls.pkey, "-out", tls.cert],
+    ],
+    { stdio: "ignore" },
+  );
+  const udp = `turn:${name}:${port}?transport=udp`;
+  const turns = `turns:${name}:${tlsPort}?transport=tcp`;
+  const urls = [`stun:${host}:${port}`, udp, `turn:${host}:${port}?transport=tcp`, turns];
   const list = [];
   for (const [id, relayUrls] of [
-    ["bad", [`turn:${host}:${port}?transport=udp`]],
+    ["bad", [udp, turns]],
     ["loc", urls],
   ] as const) {
     const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -60,7 +73,9 @@ async function startCoturn(): Promise<RunningService> {
   const listFile = join(dir, "relays.json");
   await writeFile(listFile, JSON.stringify(list));
   // In a config file rather than flags, so the secret does not show in `ps`.
-  await writeFile(config, coturnConfig({ ip: host, port, secret, stateDir: dir }), { mode: 0o600 });
+  await writeFile(config, coturnConfig({ ip: host, port, secret, stateDir: dir, tls }), {
+    mode: 0o600,
+  });
 
   const child = spawn("turnserver", ["-c", config], { cwd: dir, stdio: "ignore" });
   const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
@@ -101,6 +116,7 @@ async function startCoturn(): Promise<RunningService> {
     env: {
       RELAYS_FILE: listFile,
       RELAY_MASTER_FILE: masterFile,
+      NODE_EXTRA_CA_CERTS: tls.cert,
     },
     stop,
   };
@@ -179,7 +195,6 @@ export function coturnConfig(options: {
     "realm=fidant.local",
     // On loopback, every peer of the local stack is on loopback too.
     ...(loopback ? ["allow-loopback-peers"] : []),
-    // ponytail: the loopback stack keeps plain TURN over TCP; TLS is covered by the networks suite.
     // DTLS and the CLI are off by default in new coturn, but every coturn, 4.19.2 included, starts
     // TLS listeners by default, so a run without TLS needs `no-tls`.
     ...(tls
