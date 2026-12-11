@@ -43,12 +43,12 @@ import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
+import { type AskAlerts, askAlerts } from "../lib/ask-alerts.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { toHex } from "../lib/format.ts";
 import { armSound, beep, notify } from "../lib/notify.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
-import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
 import {
   fieldError,
   glideTo,
