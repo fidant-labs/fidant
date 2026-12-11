@@ -1,4 +1,4 @@
-import { createPublicKey, type KeyObject, randomBytes } from "node:crypto";
+import { createPublicKey, type KeyObject, randomBytes, verify } from "node:crypto";
 import {
   closeSync,
   fsyncSync,
@@ -287,7 +287,29 @@ export function startRelays(
     /** Whether some relay is up. Mints no credential. */
     up: () => entries.some((entry) => entry.state.up),
     status: () => entries.map(({ relay, state }) => ({ id: relay.id, up: state.up })),
+    listed: (id: string) => entries.some((entry) => entry.relay.id === id),
+    /** The GET hand-out, for a relay that lists publicKey. */
     handOut: (id: string) => entries.find((entry) => entry.relay.id === id)?.sealed,
+    /**
+     * The answer to a POST body for relay `id` (docs/decisions/0139-relay-proves-its-name.md): 400,
+     * 403, or the relay's secret sealed to the posted key. Throws when verifying or sealing fails.
+     */
+    claim(id: string, body: Buffer): 400 | 403 | string {
+      const [, signature = "", pem = ""] =
+        /^([A-Za-z0-9+/]+={0,2})\n(.*)$/s.exec(body.toString("latin1")) ?? [];
+      if (signature.length % 4 !== 0 || !isRelayKey(pem)) {
+        return 400;
+      }
+      const entry = entries.find((candidate) => candidate.relay.id === id);
+      if (entry?.certKey === undefined) {
+        return 403;
+      }
+      const statement = Buffer.from(`fidant-relay-key v1\n${id}\n${pem}`);
+      if (!verify("sha256", statement, entry.certKey, Buffer.from(signature, "base64"))) {
+        return 403;
+      }
+      return sealRelaySecret(pem, entry.ice.secret);
+    },
     stop: () => clearInterval(timer),
   };
 }

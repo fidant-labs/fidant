@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   constants,
   createHmac,
+  createPublicKey,
   generateKeyPairSync,
+  type KeyObject,
   privateDecrypt,
   X509Certificate,
 } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import {
   createServer,
   get as httpGet,
@@ -15,14 +19,14 @@ import {
   request,
 } from "node:http";
 import { get as httpsGet, request as httpsRequest } from "node:https";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { HANDOFF_PAGE, HANDOFF_PAGE_SV, parseServerMessage } from "@fidant/protocol";
 import { WebSocket as WsClient } from "ws";
 import { relaySecret } from "./relay-secret.ts";
-import { type Relay, startRelays } from "./relays.ts";
+import { type Relay, type Relays, startRelays } from "./relays.ts";
 import { ensureCert, serveRelays, serveStatic, startServer } from "./server.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "fidant-server-"));
@@ -501,23 +505,57 @@ for (const { stun, allow, name } of stunCases) {
 }
 
 const relayKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const spkiOf = (key: KeyObject) => key.export({ type: "spki", format: "pem" }).toString();
+const relayPub = spkiOf(relayKey.publicKey);
 const relayMaster = "cd".repeat(32);
-const relayAt = (id: string): Relay => ({
+const relayAt = (id: string, listsKey = true): Relay => ({
   id,
   urls: [`stun:${id}.test:3478`, `turn:${id}.test:3478?transport=udp`],
-  publicKey: relayKey.publicKey.export({ type: "spki", format: "pem" }).toString(),
+  ...(listsKey ? { publicKey: relayPub } : {}),
   host: `${id}.test`,
   port: 3478,
   tlsPort: 443,
 });
-const relays = startRelays([relayAt("bad"), relayAt("loc")], relayMaster, {
-  read: async () => generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey,
-  check: async ({ id }) => id === "loc",
-});
+/** A relay's certificate on `curve`, made by the openssl CLI: its key's file and its public key. */
+function relayCert(name: string, curve: string): { keyFile: string; key: KeyObject } {
+  const [keyFile, certFile] = [join(dir, `${name}.key`), join(dir, `${name}.crt`)];
+  execFileSync(
+    "openssl",
+    [
+      ...["req", "-x509", "-newkey", "ec", "-pkeyopt", `ec_paramgen_curve:${curve}`, "-nodes"],
+      ...["-days", "1", "-subj", `/CN=${name}.relay.test`, "-keyout", keyFile, "-out", certFile],
+    ],
+    { stdio: "ignore" },
+  );
+  return { keyFile, key: new X509Certificate(readFileSync(certFile)).publicKey };
+}
+const p256 = relayCert("p256", "P-256");
+const p384 = relayCert("p384", "P-384");
+const otherP256 = relayCert("other", "P-256");
+/** The certificate key each relay's check read: `new` fails its allocation, `none` its read. */
+const readKeys: Record<string, KeyObject> = {
+  bad: p256.key,
+  loc: p256.key,
+  new: p256.key,
+  big: p384.key,
+};
+const relays = startRelays(
+  [
+    relayAt("bad"),
+    relayAt("loc"),
+    relayAt("new", false),
+    relayAt("big", false),
+    relayAt("none", false),
+  ],
+  relayMaster,
+  {
+    read: async ({ id }) => readKeys[id],
+    check: async ({ id }) => id === "loc" || id === "big",
+  },
+);
 const relaySecrets = [
   relayMaster,
-  relaySecret(relayMaster, "bad"),
-  relaySecret(relayMaster, "loc"),
+  ...["bad", "loc", "new", "big", "none"].map((id) => relaySecret(relayMaster, id)),
 ];
 const withRelays = createServer(serveRelays(relays, serveStatic(root)));
 let relayPort = 0;
@@ -530,15 +568,42 @@ after(() => {
   relays.stop();
 });
 
+/** A relay's POST body, as fidant-relay-secret makes it: the statement signed with `keyFile`. */
+function relayBody(keyFile: string, id: string, pem = relayPub): string {
+  const statement = `fidant-relay-key v1\n${id}\n${pem}`;
+  const signature = execFileSync("openssl", ["dgst", "-sha256", "-sign", keyFile], {
+    input: statement,
+  });
+  return `${signature.toString("base64")}\n${pem}`;
+}
+/** An RSA public key with a `bits`-bit modulus and exponent `e` (base64url), in SPKI PEM. */
+function rsaOf(bits: number, e = "AQAB"): string {
+  const n = Buffer.alloc(Math.ceil(bits / 8), 0xff);
+  n[0] = 0xff >> (n.length * 8 - bits);
+  return spkiOf(
+    createPublicKey({ key: { kty: "RSA", n: n.toString("base64url"), e }, format: "jwk" }),
+  );
+}
+
 type Reply = { status: number; headers: IncomingHttpHeaders; body: string };
 
 function call(
   port: number,
   path: string,
-  { method = "GET", ca }: { method?: string; ca?: Buffer } = {},
+  {
+    method = "GET",
+    ca,
+    body,
+    headers,
+  }: {
+    method?: string;
+    ca?: Buffer;
+    body?: string | Buffer;
+    headers?: Record<string, string>;
+  } = {},
 ): Promise<Reply> {
   return new Promise((done, fail) => {
-    const options = { host: "localhost", port, path, method, ca };
+    const options = { host: "localhost", port, path, method, ca, headers };
     const onResponse = (res: IncomingMessage) => {
       let body = "";
       res.on("data", (chunk) => {
@@ -547,7 +612,7 @@ function call(
       res.on("end", () => done({ status: res.statusCode ?? 0, headers: res.headers, body }));
     };
     const req = ca ? httpsRequest(options, onResponse) : request(options, onResponse);
-    req.on("error", fail).end();
+    req.on("error", fail).end(body);
   });
 }
 
@@ -585,7 +650,11 @@ test("reports each relay's state at /relay-status in list order", async () => {
     assert.equal(res.status, 200, path);
     assert.equal(res.headers["content-type"], "application/json", path);
     assertRelayHeaders(res, path);
-    assert.equal(res.body, '[{"id":"bad","up":false},{"id":"loc","up":true}]', path);
+    assert.equal(
+      res.body,
+      '[{"id":"bad","up":false},{"id":"loc","up":true},{"id":"new","up":false},{"id":"big","up":true},{"id":"none","up":false}]',
+      path,
+    );
   }
   const head = await call(relayPort, "/relay-status", { method: "HEAD" });
   assert.equal(head.status, 200);
@@ -593,41 +662,184 @@ test("reports each relay's state at /relay-status in list order", async () => {
   assert.equal(head.body, "");
 });
 
-test("answers 404 to any other path under /relay-secret/ or /relay-status/", async () => {
-  for (const path of [
-    "/relay-secret",
-    "/relay-secret/",
-    "/relay-secret/sto",
-    "/relay-secret/loc/",
-    "/relay-secret/loc/x",
-    "/relay-secret/LOC",
-    "/relay-secret/%6Coc",
-    "/relay-secret/loc%2F",
-    "/relay-secret/constructor",
-    "/relay-secret/__proto__",
-    "/relay-status/",
-    "/relay-status/loc",
-  ]) {
-    const res = await call(relayPort, path);
-    assert.equal(res.status, 404, path);
-    assertRelayHeaders(res, path);
-    assert.equal(res.body, "", path);
+test("answers 404 to any other path under /relay-secret/ or /relay-status/, whatever the method", async () => {
+  for (const method of ["GET", "POST"]) {
+    for (const path of [
+      "/relay-secret",
+      "/relay-secret/",
+      "/relay-secret/sto",
+      "/relay-secret/loc/",
+      "/relay-secret/loc/x",
+      "/relay-secret/LOC",
+      "/relay-secret/%6Coc",
+      "/relay-secret/loc%2F",
+      "/relay-secret/constructor",
+      "/relay-secret/__proto__",
+      ...(method === "GET" ? ["/relay-status/", "/relay-status/loc"] : []),
+    ]) {
+      const body = method === "POST" ? { body: relayBody(p256.keyFile, "loc") } : {};
+      const res = await call(relayPort, path, { method, ...body });
+      assert.equal(res.status, 404, `${method} ${path}`);
+      assertRelayHeaders(res, path);
+      assert.equal(res.body, "", path);
+    }
   }
 });
 
-test("answers 405 to the relay routes for methods other than GET and HEAD", async () => {
-  for (const [method, path] of [
-    ["POST", "/relay-secret/loc"],
-    ["PUT", "/relay-status"],
-    ["DELETE", "/relay-secret/sto"],
-    ["OPTIONS", "/relay-status/"],
+test("answers 405 with the methods a relay takes: GET, HEAD and POST while it lists publicKey, else POST", async () => {
+  for (const [method, path, allow] of [
+    ["PUT", "/relay-secret/loc", "GET, HEAD, POST"],
+    ["DELETE", "/relay-secret/bad", "GET, HEAD, POST"],
+    ["OPTIONS", "/relay-secret/loc", "GET, HEAD, POST"],
+    ["GET", "/relay-secret/new", "POST"],
+    ["HEAD", "/relay-secret/new", "POST"],
+    ["PUT", "/relay-secret/none", "POST"],
+    ["POST", "/relay-status", "GET, HEAD"],
+    ["PUT", "/relay-status", "GET, HEAD"],
+    ["OPTIONS", "/relay-status/", "GET, HEAD"],
   ] as const) {
     const res = await call(relayPort, path, { method });
     assert.equal(res.status, 405, `${method} ${path}`);
-    assert.equal(res.headers.allow, "GET, HEAD", `${method} ${path}`);
+    assert.equal(res.headers.allow, allow, `${method} ${path}`);
     assertRelayHeaders(res, `${method} ${path}`);
     assert.equal(res.body, "", `${method} ${path}`);
   }
+});
+
+/** Posts `body` to /relay-secret/<id>. */
+const postRelay = (id: string, body: string | Buffer, headers?: Record<string, string>) =>
+  call(relayPort, `/relay-secret/${id}`, { method: "POST", body, ...(headers ? { headers } : {}) });
+const opens = (sealed: string, key: KeyObject) =>
+  privateDecrypt(
+    { key, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
+    Buffer.from(sealed, "base64"),
+  ).toString();
+
+test("a statement signed with the relay's P-256 or P-384 certificate key gets its secret sealed to the posted key", async () => {
+  const posted = generateKeyPairSync("rsa", { modulusLength: 3072 });
+  for (const [id, cert, headers] of [
+    ["new", p256, { "content-type": "text/plain" }],
+    ["big", p384, { "content-type": "application/json" }],
+    ["loc", p256, undefined],
+  ] as const) {
+    const res = await postRelay(id, relayBody(cert.keyFile, id, spkiOf(posted.publicKey)), headers);
+    assert.equal(res.status, 200, id);
+    assert.equal(res.headers["content-type"], "text/plain; charset=utf-8", id);
+    assertRelayHeaders(res, id);
+    assert.match(res.body, /^[A-Za-z0-9+/]{512}\n$/, id);
+    assert.equal(opens(res.body, posted.privateKey), relaySecret(relayMaster, id), id);
+  }
+  // new's allocation failed, so it is down, and its certificate key is still kept.
+  assert.deepEqual(relays.status()[2], { id: "new", up: false });
+});
+
+test("a body over 4096 bytes gets 413 and a closed connection, and one of 4096 bytes is read", async () => {
+  const body = relayBody(p256.keyFile, "new");
+  const full = `${body.slice(0, -1)}${"A".repeat(4096 - body.length)}\n`;
+  assert.equal(full.length, 4096);
+  assert.equal((await postRelay("new", full)).status, 400);
+  const res = await postRelay("new", `${full}x`);
+  assert.equal(res.status, 413);
+  assert.equal(res.headers.connection, "close");
+  assertRelayHeaders(res, "413");
+  assert.equal(res.body, "");
+});
+
+test("a body that stalls is cut off at the read deadline, with no answer", async (t) => {
+  const quick = createServer(serveRelays(relays, serveStatic(root), 150));
+  await new Promise<void>((done) => quick.listen(0, done));
+  t.after(() => quick.close());
+  const socket = connect((quick.address() as AddressInfo).port, "localhost");
+  t.after(() => socket.destroy());
+  let answer = "";
+  socket.on("data", (chunk) => {
+    answer += chunk;
+  });
+  socket.write("POST /relay-secret/new HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\nabc");
+  const started = Date.now();
+  await once(socket, "close");
+  assert.ok(Date.now() - started < 3000);
+  assert.equal(answer, "");
+});
+
+test("a body that is not one line of padded base64 and an SPKI PEM gets 400", async () => {
+  const body = relayBody(p256.keyFile, "new");
+  const [signature = ""] = body.split("\n", 1);
+  for (const [what, bad] of [
+    ["an empty body", ""],
+    ["no signature", relayPub],
+    ["no PEM", `${signature}\n`],
+    ["a signature cut short", body.slice(1)],
+    ["a signature with a character outside base64", `-${body.slice(1)}`],
+    ["padding inside the signature", `AB=C${body}`],
+    ["a carriage return", body.replace("\n", "\r\n")],
+    ["two signature lines", `${signature}\n${body}`],
+    ["text after the PEM", `${body}x`],
+    [
+      "a PKCS#1 PEM",
+      relayBody(
+        p256.keyFile,
+        "new",
+        relayKey.publicKey.export({ type: "pkcs1", format: "pem" }).toString(),
+      ),
+    ],
+    ["a byte outside ASCII", Buffer.from(body.replace("BEGIN", "BEGÏN"))],
+  ] as const) {
+    const res = await postRelay("new", bad);
+    assert.equal(res.status, 400, what);
+    assertRelayHeaders(res, what);
+    assert.equal(res.body, "", what);
+  }
+});
+
+test("a signed statement for a key that is not RSA of 2048 to 4096 bits with exponent 65537 gets 400", async () => {
+  for (const [what, pem] of [
+    ["an EC key", spkiOf(otherP256.key)],
+    ["a 1024-bit key", spkiOf(generateKeyPairSync("rsa", { modulusLength: 1024 }).publicKey)],
+    ["a 4097-bit key", rsaOf(4097)],
+    ["exponent 3", rsaOf(2048, "Aw")],
+    ["an RSA-PSS key", spkiOf(generateKeyPairSync("rsa-pss", { modulusLength: 2048 }).publicKey)],
+  ] as const) {
+    const res = await postRelay("new", relayBody(p256.keyFile, "new", pem));
+    assert.equal(res.status, 400, what);
+    assert.equal(res.body, "", what);
+  }
+  assert.equal((await postRelay("new", relayBody(p256.keyFile, "new", rsaOf(4096)))).status, 200);
+});
+
+test("a statement gets 403 without a kept certificate key, or when it doesn't verify against it", async () => {
+  const other = spkiOf(generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey);
+  const swapped = `${relayBody(p256.keyFile, "new", other).split("\n", 1)[0]}\n${relayPub}`;
+  for (const [what, id, body] of [
+    ["a relay whose last read failed", "none", relayBody(p256.keyFile, "none")],
+    ["another certificate's key", "new", relayBody(otherP256.keyFile, "new")],
+    ["a P-384 key for a P-256 certificate", "new", relayBody(p384.keyFile, "new")],
+    ["a statement for another relay", "new", relayBody(p256.keyFile, "loc")],
+    ["a statement for another key", "new", swapped],
+    ["a signature that is not DER", "new", `AAAA\n${relayPub}`],
+  ] as const) {
+    const res = await postRelay(id, body);
+    assert.equal(res.status, 403, what);
+    assertRelayHeaders(res, what);
+    assert.equal(res.body, "", what);
+  }
+});
+
+test("an error while verifying or sealing closes the connection with no answer", async (t) => {
+  const failing: Relays = {
+    ...relays,
+    claim: () => {
+      throw new Error("sealing failed");
+    },
+  };
+  const server = createServer(serveRelays(failing, serveStatic(root)));
+  await new Promise<void>((done) => server.listen(0, done));
+  t.after(() => server.close());
+  const { port } = server.address() as AddressInfo;
+  await assert.rejects(
+    call(port, "/relay-secret/new", { method: "POST", body: relayBody(p256.keyFile, "new") }),
+    { code: "ECONNRESET" },
+  );
 });
 
 test("paths that only start like a relay route go to the static files", async () => {
@@ -638,11 +850,13 @@ test("paths that only start like a relay route go to the static files", async ()
   }
 });
 
-test("no relay status, 404 or 405 holds the master or a derived secret", async () => {
+test("no relay status, 400, 403, 404 or 405 holds the master or a derived secret", async () => {
   const replies = [
     await call(relayPort, "/relay-status"),
     await call(relayPort, "/relay-secret/sto"),
-    await call(relayPort, "/relay-secret/loc", { method: "POST" }),
+    await call(relayPort, "/relay-secret/loc", { method: "PUT" }),
+    await postRelay("none", relayBody(p256.keyFile, "none")),
+    await postRelay("new", `AAAA\n${relayPub}`),
     await call(relayPort, "/relay-secret/loc"),
   ];
   const text = JSON.stringify(replies);
