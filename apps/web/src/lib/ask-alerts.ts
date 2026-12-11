@@ -2,7 +2,7 @@
 // its own schedule, timed from when that ask showed, and its own notification,
 // which each of its alerts replaces. An ask that ends stops only its own alerts.
 
-import { ALERT_AFTER_MS } from "../../lib/notify.ts";
+import { ALERT_AFTER_MS } from "./notify.ts";
 
 /**
  * Sounds or shows the `nth` alert (1, 2, 3) of one ask; `last` is the final one.
