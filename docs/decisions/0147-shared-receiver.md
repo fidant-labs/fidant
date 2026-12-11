@@ -1,9 +1,11 @@
 # 0147: One receiver for the receive page and the CLI
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 - Linear: FID-895
 - Features: send, request, recovery, cli
+
+This record amends 0106 (`0106-cli-request.md`): read the parts of it that "Replacements" below lists with those replacements, from FID-895's merge. It changes no invariant and nothing in what counts as a leak.
 
 ## Context
 
@@ -63,3 +65,72 @@ It can be done in one of two ways:
 
 - **Now, the page and the CLI together.** One loop from the start. But `fidant receive` (FID-884) is rewriting `receiver.ts` meanwhile, so the two would collide, and the CLI's loop isn't final yet. It would be one very large pull request.
 - **In steps, the CLI after FID-884.** The page moves first, while the CLI's work goes on, and the CLI moves once `fidant receive` has merged. Until then only the page uses code in `packages/transfer`, which 0117's rule would keep in `apps/web`, and the CLI's move may change the API.
+
+## Decision
+
+Option C, in steps: a receiver controller in `packages/transfer/src/receiver-controller.ts`, which the page uses first and the CLI once `fidant receive` (FID-884) has merged.
+
+### What it owns
+
+`createReceiverController(options)` runs the attempts on one link or request, as `sender-controller.ts` runs the senders'. Once the steps below are done, it owns the attempts and their IDs, their sockets, timers and counts, deriving the keys, making the peer, the pin, the part a lost connection kept, the peer that lingers after DECLINE or RECEIPT, the socket a group holds, and why each attempt ended. It sends every signaling message itself. It logs nothing, and the keys stay in the memory of the page or the CLI that made it, as today.
+
+The caller keeps its views and words, its pickers and sinks, the time left, focus, notifications and traces, `holdFile`, and anything stored: the page's session storage for the grant and the gate's token, and the CLI's folder. It passes `connect()`, which opens a new socket per attempt and lets the page add its trace hook, and may pass `rtc`, `createPeer` and `delays`.
+
+Where the page and `fidant receive` mean the same thing, the controller takes the CLI's names and shapes: its events, the names and defaults of its `delays`, its link and request options and its reasons for an end. The CLI's API isn't final until FID-884 merges, so the CLI's move reads it again then.
+
+### What differs, as options
+
+- `capabilities`: "restarts" sends the same `join` after a stall, keeps resume tokens and restarts ICE, and builds the peer with TURN only after a grant. Without it, the controller never sends a repeated `join`, and the peer has TURN whenever `joined` says `turn`. "email" runs an emailed link's gate and code.
+- `certificate`: the page makes one per attempt before the join. The CLI passes none.
+- `afterLoss`: "ask" waits for `start()`, the page's Try again. "continue" starts new attempts by itself for 2 minutes after the accept (0133). Where 0017 allows no new connection without a person, "ask" waits and "continue" ends the run.
+- `session`: reads and keeps the grant and the gate's token, so the controller never touches storage itself.
+- `confirm`, `offer` and `maxOffer`: the safety number, how an offer is taken (the page's cap of 0121, the CLI's question of 0132) and the largest offer.
+
+Code that only the CLI uses lands with the CLI's move, not before: "continue", a peer with TURN from the start, an attempt with no certificate. Until then those options don't exist.
+
+### What it checks, in this order
+
+1. The attempt ID is made inside the controller, fresh for each attempt.
+2. On a request, the sender's key derives the secret and passes the pin before any peer exists. A pinned key is never replaced by another.
+3. A sender's safety number with no `confirm` ends the attempt before `receiveFile` runs.
+4. A group's offer is checked against its cap before it is taken.
+5. Every new attempt the controller starts by itself goes through one function, which holds the rules of 0017, 0050, 0131, 0133 and 0141 on when one may follow. Only `start()` doesn't.
+6. A `refused` with `turn` starts at most 4 new attempts per `start()`.
+7. The key confirmation in `peer.ts` doesn't change.
+
+Unit tests next to the controller check each of these with a fake socket and a fake peer, as `sender-controller.test.ts` does.
+
+### Two ways to close
+
+`close()`, on unmount, ends the attempt but lets a peer that lingers after DECLINE or RECEIPT finish, so RECEIPT still reaches the sender. `closeNow()`, on `pagehide`, closes those too, at once.
+
+### The steps
+
+1. **This pull request (FID-895).** This record, e2e tests that pin how the page answers lost sockets and refusals today, the pure rules in `receive-problem.ts` that decide attempts moved to `packages/transfer` with their tests, and the page's connection half moved into the controller: the socket, the gate, the join, resume, refusals, the sender's key, the peer and the relay. The controller hands the open channel to the page (`onOpen`), which still runs `receiveFile`. The wording helpers stay in the page.
+2. **A later pull request** moves the receiving half: the open channel, `receiveFile`, its ends, and the pin, which moves out of `apps/web/src/pages/request/RequestLink.tsx`.
+3. **Once `fidant receive` (FID-884) has merged,** `apps/cli/src/receiver.ts` moves onto the controller, with the options only it uses.
+4. **Its own pull request** changes `AGENTS.md`'s Layout and Feature parity text for the recipients, because it needs a maintainer's approval.
+
+Each step leaves the user's views, words, timing, focus and wire messages as they were.
+
+### 0117's rule
+
+0117 (Proposed) keeps code that one app alone uses in that app. The controller is code both recipients will share, but from step 1 to step 3 only the page uses it. That is the one exception, and it ends with step 3. If step 3 is dropped, the controller moves back to `apps/web`.
+
+### Replacements
+
+0106 is amended, not superseded, and stays Accepted. Read it with these replacements from FID-895's merge:
+
+| Record | Where it says                                                                                                                                         | Read                                                                                                                                                                        |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0106   | "Sharing the receiving code": a shared recipient controller "Rewrites the receive page's loop, with recovery and the relay ask the CLI can't use yet" | The CLI now recovers on a new attempt (0133) and waits while the sender is asked for the relay. The shared controller is chosen, and the differences become options (0147). |
+| 0106   | "Decision": "the CLI has its own small attempt loop (`apps/cli/src/receiver.ts`)"                                                                     | The same until the CLI moves onto `packages/transfer/src/receiver-controller.ts`, after `fidant receive` (FID-884) has merged (0147, step 3).                               |
+
+## Consequences
+
+- Each rule that both recipients share ends up in one place, with unit tests, and a fix lands once.
+- `ReceivePage.tsx` keeps its views and loses the connection code. Its header comment and the source lists in `docs/how-fidant-works.md` that name it for that logic follow the code in each step.
+- The move touches a loop that works. The e2e tests come before it in the same pull request, and no existing assertion is loosened.
+- Until step 3, the page and the CLI still have two loops, and a fix to a shared rule still lands in both.
+- The CLI's options are designed before the CLI uses them, so step 3 may change the API.
+- No message, frame, link or log line changes, so `MINIMUM_CLI` and `FRAME_VERSION` stay. `docs/invariant-exceptions.md` doesn't change.
