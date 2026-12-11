@@ -5,9 +5,10 @@
 // The sender controller (@fidant/transfer/sender-controller, shared with the CLI)
 // hosts the links, answers the server, runs each connection and sends the file or text; the page
 // makes it with every capability, and useSender (lib/use-sender.ts, shared with the submit page)
-// runs it, its ask alerts and the trace log. The page owns what a person sees and does: the file and
-// its hash, the forms, the relay box, the cards, the safety numbers on screen, the notifications'
-// words, the lost-server banner and the dev preview, which runs no controller.
+// runs it, its ask alerts and the trace log. usePrepared (lib/use-prepared.ts, shared the same way)
+// bundles and hashes what goes. The page owns what a person sees and does: the items, the forms, the
+// relay box, the cards, the safety numbers on screen, the notifications' words, the lost-server
+// banner and the dev preview, which runs no controller.
 //
 // Names, the file or text and link secrets stay in this tab. The server only ever
 // gets link IDs, attempt IDs, opaque sealed signals, refusal reasons,
@@ -16,12 +17,12 @@
 // name (decision 0012). Recipient names never leave this tab.
 
 import { isAddress, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
-import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
+import { MAX_ITEMS } from "@fidant/transfer/bundle";
 import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
-import { type FileSource, hashFile, watchReads } from "@fidant/transfer/send-file";
+import type { FileSource } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
 import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
-import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
+import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
@@ -35,7 +36,7 @@ import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { nextChannelCard } from "../lib/chat.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { formatBytes, toHex } from "../lib/format.ts";
+import { formatBytes } from "../lib/format.ts";
 import {
   blocksLoopback,
   type HandedFile,
@@ -46,21 +47,13 @@ import {
 } from "../lib/local-file.ts";
 import { armSound, notify } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
+import { type Hash, usePrepared } from "../lib/use-prepared.ts";
 import { useSender } from "../lib/use-sender.ts";
 import { fieldError, glideTo, hint, lastStep, lede, Page, stepLabel } from "../ui.tsx";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";
 import { AddedFiles, HandedQuestion, SecretField } from "./what-to-send.tsx";
-
-type Hash =
-  | { status: "none" }
-  | { status: "preparing" }
-  | { status: "ready"; hex: string }
-  | { status: "failed" };
-
-/** What a send sends, ready, with its checksum on the way. */
-type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
 
 /** What the page's status region says, kept as data so its text follows a language switch. */
 type Cue =
@@ -146,13 +139,8 @@ export function SendPage({
   const secretTextRef = useRef("");
   // The secret's wording only for a secret sent alone.
   const text = secretOpen && files.length === 0;
-  const [file, setFile] = useState<FileSource | undefined>(undefined);
-  // What `file` holds. The page shows the files' bytes only: a total with a text in it would show
-  // the text's length (FID-781).
-  const [going, setGoing] = useState<readonly FileSource[]>([]);
-  const sentFiles = going.filter((item) => item.type !== TEXT_TYPE);
-  const fileSize = sentFiles.reduce((sum, item) => sum + item.size, 0);
-  const [hash, setHash] = useState<Hash>({ status: "none" });
+  const { file, going, sentFiles, fileSize, hash, preparedRef, prepare, showPrepared } =
+    usePrepared();
   const [mail, setMail] = useState(false);
   const startKind: LinkKind = chat ? "check" : "plain";
   const forChat = post?.open ? post.channel : undefined;
@@ -190,9 +178,6 @@ export function SendPage({
 
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  // What a send sends: a bundle of its items (0114).
-  const fileRef = useRef<Prepared | undefined>(undefined);
-  const hashAbortRef = useRef<AbortController | undefined>(undefined);
 
   const { sender, senderRef, showSender, controllerRef, lostServer, setLostServer, traces, trace } =
     useSender({
@@ -201,7 +186,7 @@ export function SendPage({
         createSenderController({
           ...wired,
           capabilities: ALL_CAPABILITIES,
-          payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
+          payload: () => preparedRef.current && { ...preparedRef.current, from: fromRef.current },
         }),
       unfinished: ({ recipients }) => recipients.some((r) => r.status !== "delivered"),
       onDelivered: ({ recipients }) => {
@@ -238,8 +223,6 @@ export function SendPage({
       },
       ask: { title: t.send.askTitle, body: t.send.askBody },
     });
-  // Stops hashing when the page goes or a dev preview starts.
-  useEffect(() => () => hashAbortRef.current?.abort(), [!preview]);
 
   const onCheck = (linkId: string, matches: boolean) => {
     controllerRef.current?.confirm(linkId, matches);
@@ -269,11 +252,9 @@ export function SendPage({
     }
     const state = preview.sender ?? initialSenderState;
     showSender(state);
-    setFile(preview.file);
-    setGoing(preview.file ? [preview.file] : []);
+    showPrepared(preview.file, preview.hash);
     filesRef.current = preview.file && preview.text === undefined ? [preview.file] : [];
     setFiles(filesRef.current);
-    setHash(preview.hash ?? { status: "none" });
     setChecks(preview.checks ?? {});
     setLostServer(preview.lostServer ?? false);
     setMail(preview.mail ?? false);
@@ -302,57 +283,6 @@ export function SendPage({
   // CLI stops, as soon as it no longer is: removed, cleared or a new send (decision 0085). The
   // page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
-  /**
-   * Bundles a send's items (0114). `secret` when the only item is the secret box's text, which goes in one CHUNK.
-   */
-  const prepare = (items: readonly FileSource[], secret = false) => {
-    hashAbortRef.current?.abort(new Error("a different file was chosen"));
-    hashAbortRef.current = undefined;
-    const controller = new AbortController();
-    // A picked file is lost at its first failed read, by the checksum or a transfer. A read that
-    // fails after this bundle was replaced or the page closed says nothing. A handed file isn't
-    // watched: its onLost tells.
-    const watched = items.map((item) =>
-      filesRef.current.includes(item) && item instanceof File
-        ? watchReads(item, () => {
-            if (!controller.signal.aborted) {
-              loseFile(item);
-            }
-          })
-        : item,
-    );
-    const bundle = items.length === 0 ? undefined : bundleSource(watched);
-    setFile(bundle);
-    setGoing(items);
-    if (bundle && senderRef.current.fileLost) {
-      // A file after a lost one: the page showed no picker while links existed, so none are left.
-      // The relay box keeps its tick, so the relay follows it.
-      controllerRef.current?.reset(allowRelay ? "allowed" : "refused");
-    }
-    if (!bundle) {
-      fileRef.current = undefined;
-      setHash({ status: "none" });
-      return;
-    }
-    hashAbortRef.current = controller;
-    // Hashed once; every recipient's transfer awaits the same promise, and the page shows it: the
-    // bundle's checksum. A lone secret's bundle keeps to one CHUNK.
-    const sha256 = hashFile(bundle, controller.signal);
-    fileRef.current = { file: bundle, sha256, ...(secret && { minChunkBytes: MAX_TEXT_BYTES }) };
-    setHash({ status: "preparing" });
-    sha256.then(
-      (digest) => {
-        if (!controller.signal.aborted) {
-          setHash({ status: "ready", hex: toHex(digest) });
-        }
-      },
-      () => {
-        if (!controller.signal.aborted) {
-          setHash({ status: "failed" });
-        }
-      },
-    );
-  };
 
   /**
    * The send page's items: `next` as its files, in order, then the secret box's text. A text too
@@ -367,12 +297,15 @@ export function SendPage({
     setFiles(next);
     const typed = secretTextRef.current;
     const secretItem = textFile(typed);
+    const items = typed.length > MAX_TEXT_LENGTH ? [] : secretItem ? [...next, secretItem] : next;
+    if (items.length > 0 && senderRef.current.fileLost) {
+      // A file after a lost one: the page showed no picker while links existed, so none are left.
+      // The relay box keeps its tick, so the relay follows it.
+      controllerRef.current?.reset(allowRelay ? "allowed" : "refused");
+    }
     // ponytail: every change, each key in the secret box included, hashes the whole send again,
     // files and all; hash at Continue instead if large files make typing slow.
-    prepare(
-      typed.length > MAX_TEXT_LENGTH ? [] : secretItem ? [...next, secretItem] : next,
-      !!secretItem && next.length === 0,
-    );
+    prepare(items, !!secretItem && next.length === 0, loseFile);
   };
 
   /**
@@ -551,7 +484,7 @@ export function SendPage({
         const takes = takesHandoff({
           aborted: handed.dropped || closed,
           hasRecipients: senderRef.current.recipients.length > 0,
-          hasFile: !!fileRef.current,
+          hasFile: !!preparedRef.current,
         });
         // Checked before the page asks, so it never shows a name it refuses.
         const problem = takes ? fileProblem(taken) : "";

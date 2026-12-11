@@ -10,17 +10,18 @@
 // The sender controller (@fidant/transfer/sender-controller, shared with the send page and the CLI)
 // hosts the link, answers the server, runs the connection and sends the bundle. The page makes it
 // with every capability, and useSender (lib/use-sender.ts, shared with the send page) runs it,
-// its ask alerts and the trace log. The page owns what a person sees and does.
+// its ask alerts and the trace log. usePrepared (lib/use-prepared.ts, shared the same way) bundles and
+// hashes what goes. The page owns what a person sees and does.
 //
 // What is filled in, its file names and the keys stay in this tab and go to the requester's page
 // encrypted. The server gets only the link ID, attempt IDs, opaque sealed signals, refusal reasons,
 // connection paths and the relay choice.
 
-import { bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
+import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
-import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
+import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
 import {
   initialSenderState,
@@ -28,7 +29,6 @@ import {
   SENDER_OUTDATED,
   type SenderState,
 } from "@fidant/transfer/sender-state";
-import { MAX_TEXT_BYTES, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { LostServer } from "../components/LostServer.tsx";
@@ -38,8 +38,8 @@ import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { toHex } from "../lib/format.ts";
 import { armSound, notify } from "../lib/notify.ts";
+import { type Hash, usePrepared } from "../lib/use-prepared.ts";
 import { useSender } from "../lib/use-sender.ts";
 import {
   fieldError,
@@ -54,15 +54,6 @@ import {
 } from "../ui.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
 import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
-
-/** What was filled in, bundled, with its checksum on the way. */
-type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
-
-type Hash =
-  | { status: "none" }
-  | { status: "preparing" }
-  | { status: "ready"; hex: string }
-  | { status: "failed" };
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError"> = keyof Messages["send"][K] | "";
@@ -125,14 +116,18 @@ export function SubmitPage({
   const submittedRef = useRef(false);
   // Every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
+  const {
+    file: bundle,
+    going,
+    sentFiles,
+    fileSize,
+    hash,
+    preparedRef,
+    prepare,
+    showPrepared,
+  } = usePrepared();
   // What goes: the only item, or the bundle of several.
-  const [file, setFile] = useState<FileSource | undefined>(undefined);
-  // What `file` holds. The page shows the files' bytes only: a total with a text in it would show
-  // the text's length (FID-781).
-  const [going, setGoing] = useState<readonly FileSource[]>([]);
-  const sentFiles = going.filter((item) => item.type !== TEXT_TYPE);
-  const fileSize = sentFiles.reduce((sum, item) => sum + item.size, 0);
-  const [hash, setHash] = useState<Hash>({ status: "none" });
+  const file = going.length === 1 ? going[0] : bundle;
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
@@ -141,8 +136,6 @@ export function SubmitPage({
   const [number, setNumber] = useState<string | undefined>(undefined);
 
   // Mutable state used from network callbacks, outside render.
-  const fileRef = useRef<Prepared | undefined>(undefined);
-  const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // The job key pair, made once for the request link: the requester's page pins the first key it
   // sees, so a Remove and a new Submit offer the same one.
   const targetRef = useRef<Promise<RequestTarget> | undefined>(undefined);
@@ -251,8 +244,6 @@ export function SubmitPage({
     trace({ t: "address-bar", request: true });
     trace({ t: "page-loaded", link: requestLink.linkId });
     void hostHere();
-    // Stops hashing when the page goes or a dev preview starts.
-    return () => hashAbortRef.current?.abort();
   }, [live]);
 
   useEffect(() => {
@@ -268,9 +259,7 @@ export function SubmitPage({
     setFormChanged(preview.formChanged ?? false);
     submittedRef.current = preview.submitted ?? false;
     setSubmitted(submittedRef.current);
-    setFile(preview.file);
-    setGoing(preview.file ? [preview.file] : []);
-    setHash(preview.hash ?? { status: "none" });
+    showPrepared(preview.file, preview.hash);
     setFileError("");
     setFingerprint("q3J9xT2mVb7LkP0sWd4HfA");
     setNumber(preview.number);
@@ -282,41 +271,6 @@ export function SubmitPage({
   useEffect(() => onStatus(status), [onStatus, status]);
   const notifyMe = useNotifyMe(id("notify"), submitted);
 
-  /**
-   * Bundles the form's items in order (0114) and hashes them once. `padded` for a form of one text
-   * or choice, which goes in one CHUNK, so its size doesn't show which it is.
-   */
-  const prepare = (items: readonly FileSource[], padded = false) => {
-    hashAbortRef.current?.abort(new Error("a different answer was filled in"));
-    hashAbortRef.current = undefined;
-    setGoing(items);
-    if (items.length === 0) {
-      fileRef.current = undefined;
-      setFile(undefined);
-      setHash({ status: "none" });
-      return;
-    }
-    const bundle = bundleSource(items);
-    setFile(items.length === 1 ? items[0] : bundle);
-    const controller = new AbortController();
-    hashAbortRef.current = controller;
-    const sha256 = hashFile(bundle, controller.signal);
-    fileRef.current = { file: bundle, sha256, ...(padded && { minChunkBytes: MAX_TEXT_BYTES }) };
-    setHash({ status: "preparing" });
-    sha256.then(
-      (digest) => {
-        if (!controller.signal.aborted) {
-          setHash({ status: "ready", hex: toHex(digest) });
-        }
-      },
-      () => {
-        if (!controller.signal.aborted) {
-          setHash({ status: "failed" });
-        }
-      },
-    );
-  };
-
   const onFileChange = (event: Event) => {
     const input = event.currentTarget as HTMLInputElement;
     const picked = input.files?.[0];
@@ -326,7 +280,7 @@ export function SubmitPage({
         // A group request's one file (decision 0116, point 5).
         (groupRef.current && picked.size > MAX_GROUP_FILES_BYTES ? "groupTooBig" : "");
     setFileError(problem);
-    prepare(picked && !problem ? [picked] : []);
+    prepare(picked && !problem ? [picked] : [], false);
     if (problem) {
       input.value = "";
     } else if (picked) {
@@ -336,7 +290,7 @@ export function SubmitPage({
   };
 
   const onSubmit = () => {
-    const payload = fileRef.current;
+    const payload = preparedRef.current;
     if (!payload) {
       return;
     }
@@ -482,6 +436,7 @@ export function SubmitPage({
                 id={id}
                 disabled={submitted}
                 group={group}
+                // A form of one text or choice is padded, so its size doesn't show which it is.
                 onFill={(items) => prepare(items ?? [], form.length === 1)}
               />
             )}
