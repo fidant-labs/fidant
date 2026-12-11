@@ -1,4 +1,4 @@
-import { createPublicKey, randomBytes } from "node:crypto";
+import { createPublicKey, type KeyObject, randomBytes } from "node:crypto";
 import {
   closeSync,
   fsyncSync,
@@ -11,7 +11,7 @@ import {
 import { type IceServer, parseIceServers } from "@fidant/protocol";
 import { relaySecret, sealRelaySecret } from "./relay-secret.ts";
 import { iceServersFor } from "./turn.ts";
-import { turnAllocates } from "./turn-check.ts";
+import { readCertKey, turnAllocates } from "./turn-check.ts";
 
 export type Relay = {
   id: string;
@@ -223,21 +223,37 @@ export function loadRelays(
 
 export type Relays = ReturnType<typeof startRelays>;
 
-/** Checks each relay now and every `intervalMs`, and offers the first one up in list order. */
+/**
+ * Checks each relay now and every `intervalMs`, and offers the first one up in list order. A check
+ * reads the relay's certificate key and keeps it, then allocates; a failed read fails the check.
+ */
 export function startRelays(
   relays: Relay[],
   master: string,
   {
+    read = (relay: Relay) => readCertKey(relay.host, relay.tlsPort),
     check = (relay: Relay) => turnAllocates(relay.host, relay.port, relaySecret(master, relay.id)),
     intervalMs = 60_000,
-  }: { check?: (relay: Relay) => Promise<boolean>; intervalMs?: number } = {},
+  }: {
+    read?: (relay: Relay) => Promise<KeyObject | undefined>;
+    check?: (relay: Relay) => Promise<boolean>;
+    intervalMs?: number;
+  } = {},
 ) {
   const down: RelayState = { up: false, failures: 0 };
   const entries = relays.map((relay) => {
     const secret = relaySecret(master, relay.id);
     const sealed =
       relay.publicKey === undefined ? undefined : sealRelaySecret(relay.publicKey, secret);
-    return { relay, ice: { urls: relay.urls, secret }, sealed, state: down, checking: false };
+    const certKey = undefined as KeyObject | undefined;
+    return {
+      relay,
+      ice: { urls: relay.urls, secret },
+      sealed,
+      certKey,
+      state: down,
+      checking: false,
+    };
   });
   const checkAll = () => {
     for (const entry of entries) {
@@ -245,8 +261,14 @@ export function startRelays(
         continue;
       }
       entry.checking = true;
+      // The key stays kept when the allocation fails: a new box has a certificate before a secret.
       void Promise.resolve()
-        .then(() => check(entry.relay))
+        .then(() => read(entry.relay))
+        .catch(() => undefined)
+        .then((key) => {
+          entry.certKey = key;
+          return key !== undefined && check(entry.relay);
+        })
         .catch(() => false)
         .then((ok) => {
           entry.state = nextState(entry.state, ok);

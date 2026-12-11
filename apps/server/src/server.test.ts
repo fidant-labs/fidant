@@ -511,6 +511,7 @@ const relayAt = (id: string): Relay => ({
   tlsPort: 443,
 });
 const relays = startRelays([relayAt("bad"), relayAt("loc")], relayMaster, {
+  read: async () => generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey,
   check: async ({ id }) => id === "loc",
 });
 const relaySecrets = [

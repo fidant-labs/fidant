@@ -375,12 +375,16 @@ const at = (id: string): Relay => ({
   port: 3478,
   tlsPort: 443,
 });
+const certKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey;
+/** A certificate read that always finds the relay's key. */
+const read = async () => certKey;
 /** Lets settled checks update the relays' states. */
 const settle = () => new Promise((done) => setImmediate(done));
 
 test("offers the first relay up in list order, with credentials from its own secret", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
   const relays = startRelays([at("aa"), at("bb"), at("cc")], master, {
+    read,
     check: async ({ id }) => id !== "aa",
   });
   t.after(relays.stop);
@@ -399,7 +403,7 @@ test("offers the first relay up in list order, with credentials from its own sec
 
 test("offers only the first listed relay's STUN URLs, with no credentials, when none is up", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const relays = startRelays([at("aa"), at("bb")], master, { check: async () => false });
+  const relays = startRelays([at("aa"), at("bb")], master, { read, check: async () => false });
   t.after(relays.stop);
   const stun = [{ urls: ["stun:aa.test:3478"] }];
   assert.deepEqual(relays.ice(true), stun);
@@ -418,6 +422,7 @@ test("checks every interval, and a relay goes down after two failed checks in a 
   t.mock.timers.enable({ apis: ["setInterval"] });
   const outcomes = [true, false, false, true];
   const relays = startRelays([at("aa"), at("bb")], master, {
+    read,
     check: async ({ id }) => id === "bb" || (outcomes.shift() ?? false),
     intervalMs: 1_000,
   });
@@ -439,6 +444,39 @@ test("checks every interval, and a relay goes down after two failed checks in a 
   ]);
 });
 
+test("a failed certificate read fails the check without an allocation", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const reads: (() => Promise<typeof certKey | undefined>)[] = [
+    read,
+    async () => undefined,
+    () => Promise.reject(new Error("rejected")),
+    () => {
+      throw new Error("thrown");
+    },
+    read,
+  ];
+  let allocations = 0;
+  const relays = startRelays([at("aa")], master, {
+    read: () => (reads.shift() ?? read)(),
+    check: async () => {
+      allocations += 1;
+      return true;
+    },
+    intervalMs: 1_000,
+  });
+  t.after(relays.stop);
+  const ups: boolean[] = [];
+  for (let round = 0; round < 5; round += 1) {
+    if (round > 0) {
+      t.mock.timers.tick(1_000);
+    }
+    await settle();
+    ups.push(relays.status()[0]?.up ?? true);
+  }
+  assert.deepEqual(ups, [true, true, false, false, true]);
+  assert.equal(allocations, 2);
+});
+
 test("a check that throws or rejects counts as a failure", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const checks: (() => Promise<boolean>)[] = [
@@ -449,6 +487,7 @@ test("a check that throws or rejects counts as a failure", async (t) => {
     () => Promise.reject(new Error("rejected")),
   ];
   const relays = startRelays([at("aa")], master, {
+    read,
     check: () => (checks.shift() ?? (async () => true))(),
     intervalMs: 1_000,
   });
@@ -469,6 +508,7 @@ test("skips a relay whose last check hasn't finished, and stop ends the checks",
   const calls: Record<string, number> = { aa: 0, bb: 0 };
   let finish = () => {};
   const relays = startRelays([at("aa"), at("bb")], master, {
+    read,
     check: ({ id }) => {
       calls[id] = (calls[id] ?? 0) + 1;
       return id === "aa"
@@ -497,7 +537,7 @@ test("skips a relay whose last check hasn't finished, and stop ends the checks",
 
 test("seals each relay's own secret to its key once, and hands out nothing for other ids", (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const relays = startRelays([at("aa"), at("bb")], master, { check: async () => false });
+  const relays = startRelays([at("aa"), at("bb")], master, { read, check: async () => false });
   t.after(relays.stop);
   for (const id of ["aa", "bb"]) {
     const sealed = relays.handOut(id) ?? "";
