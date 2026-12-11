@@ -11,11 +11,11 @@
 import {
   type Field,
   type FieldKind,
-  type Form,
   isLabel,
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
   MAX_OPTIONS,
+  type Template,
 } from "@fidant/transfer/form";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
@@ -92,7 +92,7 @@ export function FormBuilder({
 }: {
   preview?: BuilderPreview | undefined;
   /** The form of the request once it is made: the form shows it and can't change. Each link picks its own `number`. */
-  locked: Omit<Form, "number"> | undefined;
+  locked: Template | undefined;
   onChange(draft: Draft): void;
 }) {
   const { t } = useI18n();

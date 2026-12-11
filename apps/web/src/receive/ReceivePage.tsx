@@ -384,6 +384,8 @@ export type ReceiveRequest = {
   keys: CryptoKeyPair;
   /** The form sent to each sender (decision 0107); an offer that doesn't answer it is refused. */
   fields: readonly Field[];
+  /** The requester's name, which the form carries, "" without one (decision 0145). */
+  from: string;
 } & (OneToOneRequest | GroupRequest);
 
 /** A one-to-one request's page owns the pin on its sender's key (decision 0107). */
@@ -1496,7 +1498,7 @@ export function ReceivePage({
         signal: attempt.abort.signal,
         ...(confirm && { confirm }),
         ...(resumable && { resumable }),
-        ...(request && { fields: request.fields, group }),
+        ...(request && { fields: request.fields, group, from: request.from }),
         ...(oneToOne?.number && { number: true }),
         // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
         // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.

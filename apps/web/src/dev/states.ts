@@ -205,6 +205,8 @@ const STEPS = {
 const REQUEST_ERRORS = new Set([
   "Label missing",
   "Label not allowed",
+  "Your name not allowed",
+  "Your name too long with the form",
   "Form full",
   "Group with a file field",
   "Link cap reached",
@@ -615,7 +617,7 @@ export const STATES: readonly DevState[] = [
   }),
 
   ask(1, "Empty form", { building: { fields: [] } }),
-  ask(1, "Form with fields", { building: { fields: SEVERAL } }),
+  ask(1, "Form with fields", { building: { fields: SEVERAL }, requester: "Anna Lind" }),
   ask(1, "Label missing", {
     building: { fields: [{ kind: "file", label: "" }], touched: true },
   }),
@@ -633,6 +635,16 @@ export const STATES: readonly DevState[] = [
   ask(2, "Create the links", { building: { fields: SEVERAL, continued: true } }),
   ask(2, "Group with a file field", {
     building: { fields: SEVERAL, continued: true, group: true },
+  }),
+  ask(1, "Your name not allowed", {
+    building: { fields: SEVERAL, continued: true },
+    requester: "Anna   Lind",
+    fromError: "unsafe",
+  }),
+  ask(1, "Your name too long with the form", {
+    building: { fields: SEVERAL, continued: true },
+    requester: "Anna Lind",
+    fromError: "tooLong",
   }),
   ask(3, "Waiting for a sender", { view: WAITING }),
   ask(3, "Two links", { view: WAITING, links: 2 }),
@@ -733,6 +745,10 @@ export const STATES: readonly DevState[] = [
 
   submit("Waiting for the requester's page", () => ({})),
   submit("One file asked", () => ({ form: [{ kind: "file", label: "Signed contract" }] })),
+  submit("Requester gave a name", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    requester: "Anna Lind",
+  })),
   submit("File chosen", () => ({
     form: [{ kind: "file", label: "Signed contract" }],
     file: FILE,
