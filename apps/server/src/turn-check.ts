@@ -172,7 +172,7 @@ export function readCertKey(
 ): Promise<KeyObject | undefined> {
   return new Promise((done) => {
     try {
-      const socket = connect({ host, port, servername: host }, () => {
+      const socket = connect({ host, port, servername: host, rejectUnauthorized: true }, () => {
         const key = socket.getPeerX509Certificate()?.publicKey;
         socket.destroy();
         const curve = key?.asymmetricKeyDetails?.namedCurve ?? "";
