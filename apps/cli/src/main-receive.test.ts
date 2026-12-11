@@ -23,8 +23,9 @@ test("fidant receive refuses what may be part of a link anywhere on the command 
     "--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal";
   const wait = "--wait must be at least 1 second and at most 35791 minutes";
   const one = `name one folder and nothing else. ${GIVEN}`;
-  // A link without its "#": its ID runs into its key, so main.ts lets it by, but it is not to be shown.
-  const mangled = url.replace("#", "");
+  // A link that lost its "#" and half its key: its ID runs into the rest, so main.ts lets it by, but
+  // it is not to be shown.
+  const mangled = url.replace(`#${secret}`, secret.slice(0, 20));
   for (const [args, message] of [
     [[mangled], place("ENOENT")],
     [["--", mangled], place("ENOENT")],
@@ -43,10 +44,7 @@ test("fidant receive refuses what may be part of a link anywhere on the command 
     [["--signaling", mangled], signaling],
     [["--wait", mangled], wait],
   ] as const) {
-    const label = args
-      .join(" ")
-      .replaceAll(mangled, "<link without #>")
-      .replaceAll(secret, "<key>");
+    const label = args.join(" ").replaceAll(mangled, "<broken link>").replaceAll(secret, "<key>");
     // A good link on stdin too: were the arguments let through, the run would go on to the server.
     const result = await run(["receive", ...UNREACHABLE, ...args], url);
     assert.equal(result.stderr, `fidant: ${message}\n`, label);
@@ -108,6 +106,7 @@ test("a send link given as an argument to any command is refused before any requ
     `https://fidant.se/%72/${id}#${key}`,
     `https://fidant.se/r/${id}＃${key}`,
     `https://fidant.se/r/${id} #${key}`,
+    `https://fidant.se/r/${id}${key}`,
   ];
   for (const form of forms) {
     for (const command of [["send", "--print-links"], ["--print-links"], ["browser"]]) {
@@ -120,13 +119,15 @@ test("a send link given as an argument to any command is refused before any requ
       assert.ok(!output.includes(id.toLowerCase()) && !output.includes(key.toLowerCase()), label);
     }
   }
-  // A request link, a sha256 file name and a path with /r/ and # in it are no send link: each goes
+  // A request link, a sha256 file name, a path with /r/ and # in it and one with /r/, 22 characters
+  // and a `.` are no send link: each goes
   // on to the command, which here can't read the file and says so.
   const sha = "a".repeat(64);
   for (const [args, said] of [
     [["submit", request, "--pick", "1", sha], "a file given with --pick can't be read"],
     [["--print-links", sha], sha],
     [["--print-links", "notes/r/draft#2.txt"], "notes/r/draft#2.txt"],
+    [["--print-links", `photos/r/${"b".repeat(22)}.jpg`], `${"b".repeat(22)}.jpg`],
   ] as const) {
     const result = await run([...UNREACHABLE, ...args]);
     assert.ok(result.stderr.includes(said), `${args.join(" ")}: ${result.stderr}`);

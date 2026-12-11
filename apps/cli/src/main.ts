@@ -118,11 +118,12 @@ const command = commandAt === -1 ? undefined : (process.argv[2 + commandAt] as C
 // log (FID-884). Every argument counts as one string, so an option's value, anything after `--` and
 // fidant <file> are covered. The test keys on the link ID, not on `#`: after NFKC, decoding
 // percent-escapes, turning `\` into `/` and dropping white space and `./` segments, any `/r/`
-// followed by exactly 22 link-ID characters counts, in any case and on any host. So `/r/<id>/#`,
-// `?query#`, `%23`, `＃`, `/R/` and a link cut before its key are caught. A request link (`/s/`),
-// a sha256 file name and `notes/r/draft#2.txt` pass; only a path with `/r/<22 characters>` is refused.
+// followed by exactly 22 link-ID characters and no `.` counts, in any case and on any host, and so
+// do 65 in a row, a link that lost only its `#`. So `/r/<id>/#`, `?query#`, `%23`, `＃`, `/R/` and a
+// link cut before its key are caught. A request link (`/s/`), a sha256 file name, `notes/r/draft#2.txt`
+// and `photos/r/<22 characters>.jpg` pass: no link a browser opens has a `.` right after its ID.
 const looksLikeSendLink = (arg: string) =>
-  /\/r\/[\w-]{22}(?![\w-])/i.test(
+  /\/r\/(?:[\w-]{22}(?![\w.-])|[\w-]{65}(?![\w-]))/i.test(
     arg
       .normalize("NFKC")
       .replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
