@@ -355,11 +355,8 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     const states = await peerList(page, "peerStates");
     expect(states?.length, "peer connections made").toBeGreaterThan(0);
     expect(states).not.toContain("connected");
-    const urls = await peerList(page, "iceUrls");
-    expect(
-      urls?.every((url) => url.startsWith("stun:")),
-      `only stun: URLs, got ${urls}`,
-    ).toBe(true);
+    // loc lists no stun: URL (apps/e2e/src/stack/coturn.ts), so the pages get no ICE server.
+    expect(await peerList(page, "iceUrls")).toEqual([]);
   }
 
   // No relay credentials, before the grant below legitimately hands them out.
@@ -368,12 +365,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     expect(joined.length, `joined frames for ${name}`).toBeGreaterThan(0);
     for (const message of joined) {
       expect(message.turn).toBe(false);
-      const urls = (message.iceServers as RTCIceServer[]).flatMap((server) => [server.urls].flat());
-      expect(urls.length, "the stun: URL").toBeGreaterThan(0);
-      expect(
-        urls.every((url) => url.startsWith("stun:")),
-        `only stun: URLs, got ${urls}`,
-      ).toBe(true);
+      expect(message.iceServers).toEqual([]);
       expect(JSON.stringify(message)).not.toMatch(/username|credential/);
     }
   }

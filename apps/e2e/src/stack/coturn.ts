@@ -52,9 +52,17 @@ async function startCoturn(): Promise<RunningService> {
     ],
     { stdio: "ignore" },
   );
+  // The check reads the certificate at the first turn: UDP URL's name. Chromium resolves names for
+  // TURN over TCP only, so loc also lists its UDP address and, within a relay's 4 URLs, no stun:
+  // URL, which loopback doesn't need.
   const udp = `turn:${name}:${port}?transport=udp`;
   const turns = `turns:${name}:${tlsPort}?transport=tcp`;
-  const urls = [`stun:${host}:${port}`, udp, `turn:${host}:${port}?transport=tcp`, turns];
+  const urls = [
+    udp,
+    `turn:${host}:${port}?transport=udp`,
+    `turn:${host}:${port}?transport=tcp`,
+    turns,
+  ];
   const list = [];
   for (const [id, relayUrls] of [
     ["bad", [udp, turns]],
