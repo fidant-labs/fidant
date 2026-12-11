@@ -464,7 +464,7 @@ recipient → server     join {link, attempt, token}
 
 ## Starting from Slack
 
-`apps/server/src/slack.ts`, `apps/server/src/server.ts`, `apps/server/slack-manifest.json`, `packages/protocol/src/slack.ts`, `apps/web/src/slack/SlackPage.tsx`, `apps/web/src/lib/slack-target.ts`, `apps/web/src/lib/slack-keys.ts`, `apps/web/src/pages/send/RecipientList.tsx`, `apps/infra/edge/site.js`, `docs/decisions/0032-slack-and-mattermost-commands.md`
+`apps/server/src/slack.ts`, `apps/server/src/server.ts`, `apps/server/slack-manifest.json`, `packages/protocol/src/slack.ts`, `apps/web/src/pages/apps/SlackPage.tsx`, `apps/web/src/lib/slack-target.ts`, `apps/web/src/lib/slack-keys.ts`, `apps/web/src/pages/send/RecipientList.tsx`, `apps/infra/edge/site.js`, `docs/decisions/0032-slack-and-mattermost-commands.md`
 
 The Slack app, whose manifest is `apps/server/slack-manifest.json`, has three commands: `/fidant` and `/fidant-secret` open the send page with the secret box shown, and `/fidant-file` the send page ready for a file (0110). It asks Slack only for the `commands` scope: no events, no buttons, no link unfurling. Its bot user, which Slack requires for slash commands, gives it only a name, and its App Home's Home and Messages tabs are off, so nobody can send it messages in Slack. Slack posts each command to `https://sto.signal.fidant.se/slack/command`, the signaling container behind its load balancer (`FidantSignal`), not through the CDN. Mattermost is planned (0032).
 

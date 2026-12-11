@@ -1,12 +1,12 @@
 import { cn } from "cn";
 import { buttonVariants } from "#components/ui/button";
-import { CliDocs } from "../../cli/CliDocs.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { SlackDocs } from "../../slack/SlackDocs.tsx";
 import { display, Link, SECRET_HREF } from "../../ui.tsx";
+import { CliDocs } from "./CliDocs.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
+import { SlackDocs } from "./SlackDocs.tsx";
 import { DETAILS, type DetailPage, DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
 import { Detail, detailHeadings } from "./steps.tsx";
 

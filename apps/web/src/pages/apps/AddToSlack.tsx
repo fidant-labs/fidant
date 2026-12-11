@@ -5,7 +5,7 @@ import { SLACK_INSTALL_URL } from "@fidant/protocol";
 import { cn } from "cn";
 import { SlackLogo } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
-import { useI18n } from "../i18n/I18n.tsx";
+import { useI18n } from "../../i18n/I18n.tsx";
 
 export function AddToSlack({ inverted }: { inverted?: boolean }) {
   const s = useI18n().t.slack;

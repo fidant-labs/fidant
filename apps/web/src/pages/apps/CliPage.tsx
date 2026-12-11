@@ -1,7 +1,7 @@
 // /apps/cli: the CLI's short page. How it works is at /how/cli (CliDocs.tsx).
 
-import { useI18n } from "../i18n/I18n.tsx";
-import { lede, Page, SectionLink } from "../ui.tsx";
+import { useI18n } from "../../i18n/I18n.tsx";
+import { lede, Page, SectionLink } from "../../ui.tsx";
 
 export function CliPage() {
   const c = useI18n().t.cli;

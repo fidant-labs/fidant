@@ -2,7 +2,6 @@ import { HANDOFF_PAGE } from "@fidant/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LiveDot } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
-import { CliPage } from "./cli/CliPage.tsx";
 import { Footer } from "./components/Footer.tsx";
 import { Header, LocalhostBar } from "./components/Header.tsx";
 import { useI18n } from "./i18n/I18n.tsx";
@@ -20,6 +19,8 @@ import {
   slackPostText,
   slackTarget,
 } from "./lib/slack-target.ts";
+import { CliPage } from "./pages/apps/CliPage.tsx";
+import { SlackPage } from "./pages/apps/SlackPage.tsx";
 import type { HowPage } from "./pages/how/HowPage.tsx";
 import { DETAILS, DOC_PAGE, howStep } from "./pages/how/step-list.ts";
 import { InfoPage } from "./pages/info/InfoPage.tsx";
@@ -31,7 +32,6 @@ import type { ChatPost } from "./pages/send/RecipientList.tsx";
 import type { SendPage, SendPreview } from "./pages/send/SendPage.tsx";
 import type { SubmitPage, SubmitPreview } from "./pages/submit/SubmitPage.tsx";
 import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
-import { SlackPage } from "./slack/SlackPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
 import { Link, lede, Page, Problem, type Route } from "./ui.tsx";
 
