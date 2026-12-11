@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { type TestContext, test } from "node:test";
-import { EXIT } from "./exit-codes.ts";
+import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import {
   REQUEST_FORM,
   type ReceiverEnd,
@@ -18,7 +18,7 @@ const URL_LINE = "https://fidant.test/s/abc#key";
 const FINGERPRINT = "F".repeat(22);
 
 /** What a run asks for and where it goes: files or a secret it saves, or a secret it shows. */
-type Answer = Pick<RequestOptions, "secret" | "fields" | "folder" | "maxSize">;
+type Answer = Pick<RequestOptions, "secret" | "fields" | "folder" | "maxSize" | "from" | "group">;
 const FILE: Answer = { folder: "/tmp/in" };
 const SAVE_SECRET: Answer = { secret: true, folder: "/tmp/in" };
 const SHOW_SECRET: Answer = { secret: true, folder: undefined };
@@ -842,6 +842,22 @@ test("--max-size reaches the receiver, and a larger file exits 21 with no second
   assert.equal(await h.code, EXIT.failed);
   assert.equal(h.err(), "The sender offered more than --max-size, so the CLI declined it.\n");
   assert.deepEqual(h.out, [URL_LINE]);
+});
+
+test("--from reaches every receiver, and no output, a group's on the real collector too", async () => {
+  for (const answer of [
+    { ...FILE, from: "Anna" },
+    { ...SAVE_SECRET, from: "Anna" },
+    { ...FILE, from: "Anna", group: true },
+  ]) {
+    const h = harness(60_000, true, undefined, undefined, answer);
+    await h.ready();
+    assert.equal(h.options()?.from, "Anna");
+    assert.equal(h.options()?.group, answer.group);
+    h.events.emit("SIGINT", "SIGINT");
+    assert.equal(await h.code, SIGNAL_EXIT.SIGINT);
+    assert.doesNotMatch(h.out.join() + h.err(), /Anna/);
+  }
 });
 
 /** runRequest with --group on the real collector, with receivers that the test drives. */

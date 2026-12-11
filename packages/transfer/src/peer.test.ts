@@ -5,7 +5,6 @@ import { FRAME_VERSION } from "./frames.ts";
 import { deriveSignalKey, openSignal, sealSignal } from "./keys.ts";
 import { createLink } from "./link.ts";
 import {
-  assertFrameFits,
   connectionPath,
   createRecipientPeer,
   createSenderPeer,
@@ -28,12 +27,6 @@ const candidate = {
   sdpMLineIndex: 0,
   usernameFragment: "abcd",
 };
-
-test("assertFrameFits throws only for frames over the limit", () => {
-  assertFrameFits(65536, 65536);
-  assertFrameFits(Number.POSITIVE_INFINITY, 1 << 30);
-  assert.throws(() => assertFrameFits(65536, 65537));
-});
 
 function statsWith(local: string, remote: string, selected = true): Map<string, object> {
   return new Map<string, object>([

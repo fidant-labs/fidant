@@ -17,12 +17,7 @@
 
 import { bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
-import {
-  fileProblem,
-  hasForbiddenCharacters,
-  MAX_FROM_LENGTH,
-  metaFits,
-} from "@fidant/transfer/frames";
+import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
 import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
 import {
@@ -42,30 +37,30 @@ import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
-import { Input } from "#components/ui/input";
-import { Label } from "#components/ui/label";
+import { LostServer } from "../components/LostServer.tsx";
+import { NameField } from "../components/NameField.tsx";
+import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { formatBytes, toHex } from "../lib/format.ts";
-import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
+import { toHex } from "../lib/format.ts";
+import { armSound, beep, notify } from "../lib/notify.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
 import {
-  field,
+  fieldError,
   glideTo,
-  Icon,
+  hint,
   Link,
-  LostServer,
   lastStep,
   lede,
   Page,
   Problem,
   stepLabel,
 } from "../ui.tsx";
-import { FormFill } from "./FormFill.tsx";
+import { FileBox, FormFill } from "./FormFill.tsx";
 import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
 
 /** What was filled in, bundled, with its checksum on the way. */
@@ -89,8 +84,6 @@ const LOST_AFTER_MS = 10_000;
 /** The controller's name for its one link. Never shown or sent. */
 const LINK_NAME = "request";
 
-const hint = "text-[0.9rem] text-muted-foreground";
-const fieldError = "m-0 text-destructive";
 /** Beside a kept send page, whose elements have the same names. */
 const id = (name: string) => `submit-${name}`;
 
@@ -98,6 +91,8 @@ const id = (name: string) => `submit-${name}`;
 export type SubmitPreview = {
   /** The form the requester's page sent, none yet when left out. */
   form?: Field[];
+  /** The requester's name, none when left out. */
+  requester?: string;
   group?: boolean;
   file?: FileSource;
   hash?: Hash;
@@ -130,6 +125,8 @@ export function SubmitPage({
   // The form from the requester's page, shown from its first FORM and compared with each later one.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
   const formRef = useRef<Field[] | undefined>(undefined);
+  // The name the requester typed, "" without one. Nobody checked it (decision 0145).
+  const [requester, setRequester] = useState("");
   const [formChanged, setFormChanged] = useState(false);
   // Whether the form is a group request's (decision 0108): the page then holds its link only from
   // Submit until delivery.
@@ -155,8 +152,6 @@ export function SubmitPage({
   // The open connection's safety number: on screen only, gone with its connection.
   const [number, setNumber] = useState<string | undefined>(undefined);
   const [lostServer, setLostServer] = useState(false);
-  const [canAskToNotify, setCanAskToNotify] = useState(false);
-  const [notifyAnswer, setNotifyAnswer] = useState<"on" | "blocked" | undefined>(undefined);
   // Only in page memory.
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
@@ -307,7 +302,7 @@ export function SubmitPage({
       origin: location.origin,
       // What a request sends comes from `onForm`.
       payload: () => undefined,
-      onForm: async (linkId, fields, _signal, isGroup) => {
+      onForm: async (linkId, fields, _signal, isGroup, name) => {
         const known = formRef.current;
         if (known && (!sameFields(known, fields) || isGroup !== groupRef.current)) {
           // Never the new form under the old input: the page stops hosting and says to reload.
@@ -321,6 +316,7 @@ export function SubmitPage({
         formRef.current = fields;
         groupRef.current = isGroup;
         setGroup(isGroup);
+        setRequester(name);
         setForm(fields);
         if (isGroup && !submittedRef.current) {
           // A group's page lets go of the link while its user fills in the form, so others can
@@ -378,6 +374,7 @@ export function SubmitPage({
     setSender(senderRef.current);
     formRef.current = preview.form;
     setForm(preview.form);
+    setRequester(preview.requester ?? "");
     groupRef.current = preview.group ?? false;
     setGroup(groupRef.current);
     setFormChanged(preview.formChanged ?? false);
@@ -395,21 +392,7 @@ export function SubmitPage({
 
   const status: TransferStatus = unfinished ? "active" : delivered ? "done" : "idle";
   useEffect(() => onStatus(status), [onStatus, status]);
-  useEffect(() => {
-    if (submitted) {
-      setCanAskToNotify(notifyPermission() === "default");
-    }
-  }, [submitted]);
-  // When the answer replaces the button, it takes the focus the button (or nothing) held.
-  useEffect(() => {
-    const active = document.activeElement;
-    if (
-      notifyAnswer &&
-      (active === document.body || active === document.getElementById(id("notify-me")))
-    ) {
-      document.getElementById(id("notify-answer"))?.focus();
-    }
-  }, [notifyAnswer]);
+  const notifyMe = useNotifyMe(id("notify"), submitted);
 
   // One beep when the request asks for the relay, then louder ones, and a notification each time
   // where the submitter turned them on.
@@ -611,9 +594,17 @@ export function SubmitPage({
         {/* Kept once shown, so a later outdated page doesn't wipe what was filled in. */}
         {form && fillable && (
           <>
+            {requester && (
+              <p class={`${stepLabel} wrap-anywhere`}>
+                <span>{t.submit.from(requester)}</span>
+                <span aria-hidden="true"> · </span>
+                <span>{t.receive.notVerified}</span>
+              </p>
+            )}
             {group && <p class={hint}>{t.submit.groupNote}</p>}
             {loneFile ? (
               <FileBox
+                id={id}
                 label={loneFile.label}
                 file={file}
                 locked={submitted}
@@ -629,36 +620,18 @@ export function SubmitPage({
                 onFill={(items) => prepare(items ?? [], form.length === 1)}
               />
             )}
-            <div class={`mt-6 ${field}`}>
-              <Label htmlFor={id("from")}>
-                {t.send.fromLabel}{" "}
-                <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-              </Label>
-              <Input
-                id={id("from")}
-                type="text"
-                autoComplete="name"
-                maxLength={MAX_FROM_LENGTH}
-                value={from}
-                onInput={(event) => {
-                  setFrom(event.currentTarget.value);
-                  setFromError("");
-                }}
-                disabled={submitted}
-                aria-invalid={fromError ? "true" : "false"}
-                aria-describedby={
-                  fromError ? `${id("from-error")} ${id("from-hint")}` : id("from-hint")
-                }
-              />
-              {fromError && (
-                <p id={id("from-error")} class={fieldError}>
-                  {t.send.fromError[fromError]}
-                </p>
-              )}
-              <p id={id("from-hint")} class={`m-0 ${hint}`}>
-                {t.submit.fromHint}
-              </p>
-            </div>
+            <NameField
+              id={id("from")}
+              class="mt-6"
+              value={from}
+              error={fromError && t.send.fromError[fromError]}
+              hint={t.submit.fromHint}
+              locked={submitted}
+              onInput={(value) => {
+                setFrom(value);
+                setFromError("");
+              }}
+            />
             <Button
               type="button"
               className="mt-4"
@@ -766,87 +739,8 @@ export function SubmitPage({
             : []
         }
         visible={shown}
-        notifyId={id("notify")}
-        canAskToNotify={canAskToNotify}
-        notifyAnswer={notifyAnswer}
-        onNotify={async () => {
-          const permission = await askToNotify();
-          if (permission !== "default") {
-            setCanAskToNotify(false);
-            setNotifyAnswer(permission === "granted" ? "on" : "blocked");
-          }
-        }}
+        notifyMe={notifyMe}
       />
     </Page>
-  );
-}
-
-/** A lone file field: a drop box, and the file once one is chosen. */
-function FileBox({
-  label,
-  file,
-  locked,
-  error,
-  onChange,
-}: {
-  label: string;
-  file: FileSource | undefined;
-  locked: boolean;
-  error: ErrorOf<"fileError">;
-  onChange(event: Event): void;
-}) {
-  const { t, lang } = useI18n();
-  return (
-    <div class="my-8">
-      <Label htmlFor={id("file")}>{label}</Label>
-      <div
-        class={`relative mt-2 flex flex-col justify-center rounded-2xl border-2 ${file ? "border-solid" : "border-dashed"} border-border bg-card ${locked ? "" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
-      >
-        {!locked && (
-          // Over the whole box, so it takes every click and drop.
-          <input
-            id={id("file")}
-            type="file"
-            required
-            class="absolute inset-0 size-full cursor-pointer opacity-0"
-            onChange={onChange}
-            aria-invalid={error ? "true" : "false"}
-            aria-describedby={error ? id("file-error") : undefined}
-          />
-        )}
-        {file ? (
-          <div class="flex items-center gap-3 px-4 py-4">
-            <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-            <span class="min-w-0 flex-1">
-              <span class="block font-semibold wrap-anywhere">{file.name}</span>
-              <span class="block text-muted-foreground">{formatBytes(file.size, lang)}</span>
-            </span>
-            {!locked && (
-              <span class="font-medium underline underline-offset-4">{t.send.change}</span>
-            )}
-          </div>
-        ) : (
-          <label
-            for={id("file")}
-            class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
-          >
-            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-              <Icon name="file" class="size-7" />
-            </span>
-            <span>
-              <strong class="text-foreground">{t.send.chooseFile}</strong> {t.send.orDrop}
-            </span>
-          </label>
-        )}
-      </div>
-      <p class="sr-only" role="status">
-        {file && t.send.fileChosen(file.name, formatBytes(file.size, lang))}
-      </p>
-      {error && (
-        <p id={id("file-error")} class={`mt-2 ${fieldError}`}>
-          {t.send.fileError[error]}
-        </p>
-      )}
-    </div>
   );
 }

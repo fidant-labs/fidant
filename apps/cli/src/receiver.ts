@@ -300,6 +300,8 @@ export type ReceiverOptions = {
   folder: string | undefined;
   /** The request's form: valid file fields only (0134), or SECRET_FORM (0143). By default REQUEST_FORM. */
   fields?: readonly Field[];
+  /** The requester's name, which every attempt's FORM carries (0145). It must fit beside `fields`. */
+  from?: string;
   /** Like wss://fidant.se/signal. */
   signalingUrl: string;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
@@ -336,7 +338,7 @@ export type ReceiverOptions = {
 
 export type LinkOptions = Omit<
   ReceiverOptions,
-  "request" | "folder" | "fields" | "group" | "maxSize" | "confirm"
+  "request" | "folder" | "fields" | "group" | "maxSize" | "confirm" | "from"
 > & {
   /**
    * Asks the recipient whether the sender sees the same safety `number`. Called when a channel
@@ -398,6 +400,7 @@ function receive(
         fields?: undefined;
         group?: undefined;
         maxSize?: undefined;
+        from?: undefined;
       }),
 ): Receiver {
   const { link, request } = options;
@@ -796,7 +799,12 @@ function receive(
         secret: a.secret ?? "",
         attempt: a.id,
         signal: a.abort.signal,
-        ...(!link && { fields, number: !!confirm, group }),
+        ...(!link && {
+          fields,
+          number: !!confirm,
+          group,
+          ...(options.from && { from: options.from }),
+        }),
         // The sender waits for our CHECK, and sends nothing of the files before it.
         ...(link && matched && { confirm: matched }),
         onOffer: async (offer) => {

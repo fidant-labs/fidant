@@ -78,6 +78,8 @@ export async function runRequest(options: {
    * file is shown with its label. Without them the form is REQUEST_FORM, and no label is shown.
    */
   fields?: readonly Field[];
+  /** The requester's name, checked by main.ts; "" or left out for none. Every sender's FORM carries it, a group's too (0145). */
+  from?: string;
   /** How long to wait for a sender to be accepted, or to collect from a group, validated by waitMilliseconds. */
   waitMs: number;
   /**
@@ -137,6 +139,7 @@ export async function runRequest(options: {
     folder: options.folder,
     fields,
     signalingUrl: options.signalingUrl,
+    ...(options.from && { from: options.from }),
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   };
 

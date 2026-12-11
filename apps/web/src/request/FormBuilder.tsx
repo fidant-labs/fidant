@@ -11,21 +11,20 @@
 import {
   type Field,
   type FieldKind,
-  type Form,
   isLabel,
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
   MAX_OPTIONS,
+  type Template,
 } from "@fidant/transfer/form";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
-import { field, Icon } from "../ui.tsx";
+import { field, fieldError, hint } from "../ui.tsx";
 import { formWhy, type Why } from "./form-why.ts";
-
-const caption = "m-0 text-[0.9rem] text-muted-foreground";
 
 /** Why a label can't go, or "" when it can. */
 function labelProblem(label: string): "missing" | "unsafe" | "" {
@@ -91,7 +90,7 @@ export function FormBuilder({
 }: {
   preview?: BuilderPreview | undefined;
   /** The form of the request once it is made: the form shows it and can't change. Each link picks its own `number`. */
-  locked: Omit<Form, "number"> | undefined;
+  locked: Template | undefined;
   onChange(draft: Draft): void;
 }) {
   const { t } = useI18n();
@@ -261,7 +260,7 @@ export function FormBuilder({
                 )}
               </div>
               {shown && (
-                <p id={`${id}-label-error-${item.key}`} class="m-0 text-destructive">
+                <p id={`${id}-label-error-${item.key}`} class={fieldError}>
                   {a.labelError[shown]}
                 </p>
               )}
@@ -325,7 +324,7 @@ export function FormBuilder({
                         )}
                       </div>
                       {error && (
-                        <p id={`${id}-option-error-${option.key}`} class="m-0 text-destructive">
+                        <p id={`${id}-option-error-${option.key}`} class={fieldError}>
                           {a.optionError[error]}
                         </p>
                       )}
@@ -351,7 +350,7 @@ export function FormBuilder({
                   {a.addOption}
                 </Button>
                 {optionsFull && (
-                  <p id={`${id}-options-full-${item.key}`} class={`mt-2 ${caption}`}>
+                  <p id={`${id}-options-full-${item.key}`} class={`mt-2 m-0 ${hint}`}>
                     {a.optionsFull}
                   </p>
                 )}
@@ -379,7 +378,7 @@ export function FormBuilder({
         ))}
       </div>
       {full && (
-        <p id={`${id}-full`} class={`mt-2 ${caption}`}>
+        <p id={`${id}-full`} class={`mt-2 m-0 ${hint}`}>
           {a.full}
         </p>
       )}

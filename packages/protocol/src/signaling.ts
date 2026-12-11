@@ -353,13 +353,15 @@ export function hasForbiddenCharacters(text: string): boolean {
   return FORBIDDEN_CHARACTERS.test(text);
 }
 
-function isFrom(value: unknown): value is string {
+/** Whether `value` may be the name a sender or a requester gives, "" for none. */
+export function isFrom(value: unknown): value is string {
   return (
     typeof value === "string" && value.length <= MAX_FROM_LENGTH && !hasForbiddenCharacters(value)
   );
 }
 
-function isSecret(value: unknown): value is string {
+/** Whether `value` is a link secret: the one base64url form of 32 bytes. */
+export function isLinkSecret(value: unknown): value is string {
   return typeof value === "string" && SECRET_PATTERN.test(value);
 }
 
@@ -534,7 +536,7 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       if (
         !isLinkId(link) ||
         !isAddress(to) ||
-        !isSecret(secret) ||
+        !isLinkSecret(secret) ||
         !isFrom(from) ||
         !isLang(lang)
       ) {

@@ -23,7 +23,8 @@
 //   and saves it in the folder (request-command.ts, 0106). On a terminal it asks first, unless -y
 //   is given (0132). With --group it collects files from many senders on the one link (0128), and
 //   each --file adds a labelled file to what the link asks for (0134). With --secret it asks for a
-//   secret text, and shows it when stdout is a terminal and no folder is named (0143).
+//   secret text, and shows it when stdout is a terminal and no folder is named (0143). --from
+//   gives the requester's name, which the sender sees (0145).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { access, constants, open, realpath, stat } from "node:fs/promises";
@@ -31,7 +32,7 @@ import { basename, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
 import { MAX_ITEMS } from "@fidant/transfer/bundle";
-import { type Field, isLabel, MAX_FIELDS, MAX_LABEL_LENGTH } from "@fidant/transfer/form";
+import { type Field, formFits, isLabel, MAX_FIELDS, MAX_LABEL_LENGTH } from "@fidant/transfer/form";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import cli from "../package.json" with { type: "json" };
@@ -43,7 +44,7 @@ import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
 import { parseSize } from "./send-words.ts";
-import { fromProblem } from "./sender-name.ts";
+import { fromProblem, nameProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
 /** --wait's default in minutes; submitting to a request waits less, since its page is already open. */
@@ -178,10 +179,11 @@ ${documentation}`,
 Sends files, secret texts, picks from a list, or several of these, to the
 page that made the request link (https://fidant.se/s/...), with no menu
 and no link printed. Prints the key fingerprint on stderr, for the
-requester to paste into their page, and on a terminal what the request
-asks for. The files fill the request's file fields in order, --secret its
-text fields, and --pick its lists to pick from. On a terminal, leave
---pick out to be shown each list and type the number of your pick.
+requester to paste into their page, and on a terminal the name the
+requester gave (not verified) and what the request asks for. The files
+fill the request's file fields in order, --secret its text fields, and
+--pick its lists to pick from. On a terminal, leave --pick out to be shown
+each list and type the number of your pick.
 
 Options:
   --from <name>        Your name, shown to the requester (not verified)
@@ -219,6 +221,7 @@ Options:
                        a label, not a path. Repeat for up to ${MAX_FIELDS} files, saved
                        only together: --file "Signed contract" --file "ID"
                        Each saved file then prints as label<TAB>path
+  --from <name>        Your name, shown to the sender (not verified)
   --check              Show a safety number that the sender sees too, and
                        go on only once you confirm they match. Needs a
                        terminal. Not with --group
@@ -296,7 +299,7 @@ function checkSignaling(): void {
 
 /**
  * fidant request (0106): every check before the request is made, then the run. Never returns.
- * The sender decides the relay and the name, and a request names no one, so those options stop it.
+ * The sender decides the relay, and a request names no recipient, so those options stop it.
  * --check asks about the sender's safety number (0126), so it needs a person at the terminal. The
  * question about the file (0132) needs one too, but without it the file is saved unasked. With
  * --secret no usage error repeats what was given (0143 point 10).
@@ -304,7 +307,6 @@ function checkSignaling(): void {
 async function requestCommand(): Promise<never> {
   const refused = [
     values.to && "--to",
-    values.from !== undefined && "--from",
     values.pick && "--pick",
     values.relay && "--relay",
     values["print-links"] && "--print-links",
@@ -348,6 +350,16 @@ async function requestCommand(): Promise<never> {
     usageError(
       `--file ${bad + 1} isn't a label the form can show: use 1 to ${MAX_LABEL_LENGTH} ordinary characters.`,
     );
+  }
+  // Trimmed as the request page trims it, and blank is no name (0145 point 2).
+  const from = values.from?.trim() ?? "";
+  const problem = nameProblem(from);
+  if (problem) {
+    usageError(problem);
+  }
+  // Without --file the form has one field, which fits beside any name.
+  if (fields && !formFits(fields, from)) {
+    usageError("Your name and the labels are too long together. Shorten your name or a label.");
   }
   const origin = checkedOrigin();
   checkSignaling();
@@ -413,6 +425,7 @@ async function requestCommand(): Promise<never> {
       folder,
       secret,
       ...(fields && { fields }),
+      from,
       waitMs,
       ...(terminal && { prompt: { keys: process.stdin, check, file } }),
       group: values.group ?? false,

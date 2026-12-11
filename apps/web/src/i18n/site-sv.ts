@@ -222,7 +222,7 @@ export const sv: BaseMessages = {
       ],
       [
         "En förfrågan om en fil",
-        "Om du ber om en fil på sidan Be om en fil håller vår server kvar var och en av din sidas förfrågningar tills en avsändare ansluter till dess länk, så länge sidan är öppen: för varje länk länk-ID:t, ett slumpat försöks-ID och hur många länkar som väntar från din IP-adress. Vår logg noterar varje gång en länk börjar vänta, med de första tecknen i länk-ID:t. Vid en gruppförfrågan visar den också, under samma tecken, när varje avsändares sida ansluter och när varje svar kommer, så vi skulle kunna räkna dem. Avsändarens publika nyckel passerar vår server okrypterad. Den är ingen hemlighet och kan inte låsa upp något. Etiketten på det du ber om når aldrig vår server: den går krypterad till avsändaren.",
+        "Om du ber om en fil på sidan Be om en fil håller vår server kvar var och en av din sidas förfrågningar tills en avsändare ansluter till dess länk, så länge sidan är öppen: för varje länk länk-ID:t, ett slumpat försöks-ID och hur många länkar som väntar från din IP-adress. Vår logg noterar varje gång en länk börjar vänta, med de första tecknen i länk-ID:t. Vid en gruppförfrågan visar den också, under samma tecken, när varje avsändares sida ansluter och när varje svar kommer, så vi skulle kunna räkna dem. Avsändarens publika nyckel passerar vår server okrypterad. Den är ingen hemlighet och kan inte låsa upp något. Etiketterna på det du ber om, och ditt namn om du anger det, når aldrig vår server: de går krypterade till avsändaren.",
       ],
       slackFacts.command,
       slackFacts.install,

@@ -446,9 +446,12 @@ test("real receivers save two senders' files around one that fails", async (t) =
   // A socket of its own for each receiver, as on the network.
   const sockets: { f: Fakes; client: SignalingClient }[] = [];
   const ends: ReceiverEnd[] = [];
+  /** The requester's name in each sender's FORM. */
+  const names: string[] = [];
   const collector = collectRequest({
     request,
     folder,
+    from: "Bo Ek",
     signalingUrl: "wss://fidant.test/signal",
     connect: (options) => {
       const f = fakes();
@@ -492,11 +495,14 @@ test("real receivers save two senders' files around one that fails", async (t) =
       const result = await sendFile({
         channel: channels.sender as unknown as FrameChannel,
         maxMessageSize: 65536,
-        form: async () => ({
-          file,
-          from: "",
-          sha256: Promise.resolve(createHash("sha256").update(bytes).digest()),
-        }),
+        form: async (_fields, _signal, _group, _number, requester) => {
+          names.push(requester);
+          return {
+            file,
+            from: "",
+            sha256: Promise.resolve(createHash("sha256").update(bytes).digest()),
+          };
+        },
         secret: link.secret,
         attempt: parked.attempt,
         signal: new AbortController().signal,
@@ -521,4 +527,5 @@ test("real receivers save two senders' files around one that fails", async (t) =
   assert.equal(await readFile(join(folder, "cv (1).txt"), "utf8"), "first");
   assert.equal(ends.filter((end) => end.type === "failed").length, 1);
   assert.equal(sockets.length, 4);
+  assert.deepEqual(names, ["Bo Ek", "Bo Ek", "Bo Ek"]);
 });

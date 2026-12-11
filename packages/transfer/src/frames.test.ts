@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { decodeFields, encodeFields } from "./form.ts";
 import {
+  assertFrameFits,
   ChecksumMismatchError,
   decodeAccept,
   decodeCheck,
@@ -92,6 +93,12 @@ async function receiveFile(key: CryptoKey, frames: Uint8Array[]) {
   }
   return { digest: verifier.finish(), data: Buffer.concat(parts) };
 }
+
+test("assertFrameFits throws only for frames over the limit", () => {
+  assertFrameFits(65536, 65536);
+  assertFrameFits(Number.POSITIVE_INFINITY, 1 << 30);
+  assert.throws(() => assertFrameFits(65536, 65537));
+});
 
 test("header encodes version, kind and a u64 seq", () => {
   const header = { version: FRAME_VERSION, kind: CHUNK, seq: 2 ** 40 + 5 };
@@ -314,7 +321,7 @@ test("FORM carries exactly FORM_PADDED_BYTES from the recipient only", async () 
   assert.equal(frame.length, HEADER_BYTES + FORM_PADDED_BYTES + TAG_BYTES);
   const { kind, body } = await new FrameReader(key, "r").decrypt(frame);
   assert.equal(kind, RecipientKind.FORM);
-  assert.deepEqual(decodeFields(body), { fields, group: false, number: false });
+  assert.deepEqual(decodeFields(body), { fields, group: false, number: false, from: "" });
 
   await assert.rejects(new FrameReader(key, "s").decrypt(frame), /not allowed/);
   await assert.rejects(

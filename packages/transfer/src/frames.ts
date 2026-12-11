@@ -1,7 +1,7 @@
 // Data channel framing and per-frame encryption.
 //
 // Frame  = header(10) || body
-// Header = version(1) = 5 || kind(1) || seq(8, u64 big-endian). Plaintext, and
+// Header = version(1) = 6 || kind(1) || seq(8, u64 big-endian). Plaintext, and
 //          the AES-GCM additional data of its frame.
 // Body   = AES-GCM-256(fileKey, iv, aad = header, plaintext body), 16-byte tag
 //          appended. Only INIT is sent in clear.
@@ -82,11 +82,11 @@
 // Writers and readers keep state: await each encrypt or decrypt before
 // starting the next one. A reader stops accepting frames after any failure.
 
-import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/protocol";
+import { hasForbiddenCharacters, isFrom, MAX_FROM_LENGTH } from "@fidant/protocol";
 import type { Direction } from "./keys.ts";
 import { Sha256 } from "./sha256.ts";
 
-export { hasForbiddenCharacters, MAX_FROM_LENGTH };
+export { hasForbiddenCharacters, isFrom, MAX_FROM_LENGTH };
 
 /** Raise it for any change that breaks frames or signal payloads: the version marker in peer-signal.ts carries it. */
 export const FRAME_VERSION = 6;
@@ -461,7 +461,7 @@ function parseMeta(value: unknown): FileMeta | undefined {
   ) {
     return undefined;
   }
-  if (typeof from !== "string" || from.length > MAX_FROM_LENGTH || hasForbiddenCharacters(from)) {
+  if (!isFrom(from)) {
     return undefined;
   }
   // The padded transfer length must stay a safe integer too.
@@ -590,7 +590,14 @@ export class ChecksumMismatchError extends Error {
   }
 }
 
-function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+/** Throws if a frame of `byteLength` bytes is larger than the channel accepts. */
+export function assertFrameFits(maxMessageSize: number, byteLength: number): void {
+  if (byteLength > maxMessageSize) {
+    throw new Error(`frame of ${byteLength} bytes exceeds max message size ${maxMessageSize}`);
+  }
+}
+
+export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) {
     return false;
   }

@@ -61,6 +61,7 @@ import { isBundle } from "./bundle.ts";
 import { sendWhenOpen, whenOpen } from "./channel-open.ts";
 import { encodeFields, type Field } from "./form.ts";
 import {
+  assertFrameFits,
   ChecksumMismatchError,
   decodeInit,
   decodeMeta,
@@ -78,7 +79,6 @@ import {
 } from "./frames.ts";
 import { createInbox } from "./inbox.ts";
 import { deriveFileKey } from "./keys.ts";
-import { assertFrameFits } from "./peer.ts";
 import {
   abortable,
   anySignal,
@@ -152,6 +152,8 @@ export type ReceiveFileOptions = {
   group?: boolean;
   /** With `fields`: FORM asks the submitter to show the connection's safety number (0120). */
   number?: boolean;
+  /** With `fields`: the requester's name, which FORM carries when it isn't empty (0145). */
+  from?: string;
   /**
    * The sender offers a file. Resolve with a Sink to accept or undefined to
    * decline. Leaving it pending is fine: the transfer waits.
@@ -295,7 +297,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
       await send(
         await writer.encrypt(
           RecipientKind.FORM,
-          encodeFields(options.fields, options.group, options.number),
+          encodeFields(options.fields, options.group, options.number, options.from),
         ),
       );
     }
