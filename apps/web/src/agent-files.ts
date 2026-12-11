@@ -170,7 +170,7 @@ ${SCHEMA_GAPS}
 export function agentSection(): string {
   return `## For AI agents
 
-Fidant sends files and secret texts end-to-end encrypted, straight from the sender's device to each recipient's browser, or through a relay that can't read them. Nothing is stored: a link works only while the sender's page, or the CLI, is still running, so a recipient who opens it later gets nothing. Tell the user this.
+Fidant sends files and secret texts end-to-end encrypted, straight from the sender's device to each recipient's, or through a relay that can't read them. Nothing is stored: a link works only while the sender's page, or the CLI, is still running, so a recipient who opens it later gets nothing. Tell the user this.
 
 ### Sending a file for a user
 
@@ -185,6 +185,15 @@ The CLI keeps running until every recipient has taken the file, and waits up to 
 2. Wait until links.tsv has a line for each --to: the name, a tab and that recipient's link. Check it with wc -l links.tsv or cut -f1 links.tsv, which show no link.
 3. Tell the user to open links.tsv and give each link only to its recipient. Each link works once, for whoever opens it first. Don't read the links yourself: each holds its key, so whoever reads one can get the file, and what you read passes through your transcript and your model provider. Read and pass them on only if the user asks you to, after saying so.
 4. Keep the CLI and the computer running until the CLI exits. Its exit status: 0 when every recipient's checksum matched; otherwise 21 if a transfer failed, else 20 if someone declined, else 124 if someone didn't start before --wait ran out; 2 for a bad option and 1 for any other error. Then delete links.tsv.
+
+### Receiving from a send link for a user
+
+A send link, ${ORIGIN}/r/<id>#<key>, holds the key after the # sign: whoever reads it can take what it offers. If the user is at a browser, they can open it there themselves. With a shell, fidant receive takes the files, the secret or both:
+
+1. Ask the user to save the link in a file outside any repository, such as link.txt, and not to write it in the chat: your transcript and your model provider would then have the key. Don't read the file, and never put the link in a command.
+2. Run fidant receive <folder> < link.txt. Always name the folder, an existing one outside any repository: without one the CLI shows a secret when its output is a terminal, and your transcript then holds it. Without < link.txt, it can wait for a link with no time limit. It runs until everything has arrived, so run it in the background, as with fidant send, if your shell times out sooner.
+3. It saves at once, without asking, and with no limit on the size. It prints the path of each saved file on stdout and the files' names and sizes on stderr. A secret is saved as secret.txt: pass its path to the command that needs it, and don't read it. If you read a saved file, its content goes to your model provider: leave it for the user unless they ask.
+4. Its exit status: 0 when the checksum matched and everything is saved, 21 when the transfer failed, 124 when it didn't start before --wait ran out (10 minutes unless you set it), 2 for a bad link, option or folder, and 1 for any other error, such as a link that isn't active or has been used. If the sender turned on a safety number, it also ends with 1: ask the user to run fidant receive in their own terminal and paste the link at the prompt. Delete link.txt when you are done.
 
 ### Asking a person for a file or answers
 

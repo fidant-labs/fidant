@@ -234,7 +234,7 @@ export const en = {
       encLocks: {
         heading: "The two locks",
         items: [
-          "Fidant's own lock: your browser encrypts the file with a key from the link, and only a browser with the link can decrypt it.",
+          "Fidant's own lock: your browser encrypts the file with a key from the link, and only someone with the link can decrypt it.",
           "The connection's lock: WebRTC, the technology browsers use for video calls, encrypts the connection between the two browsers too.",
           "Fidant doesn't rely on the connection's lock alone, so the file stays locked even through our relay.",
         ],
@@ -691,7 +691,7 @@ export const en = {
         },
         cli: {
           title: "The CLI",
-          lede: "fidant sends a file or a secret from a terminal on your own computer, or from a CI job you run, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+          lede: "fidant sends and receives files and secrets in a terminal on your own computer, or in a CI job you run, with the same encryption as the web app. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },
       /** /how/request: how to request a file on the Request a file page (/request). */

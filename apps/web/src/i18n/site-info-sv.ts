@@ -81,7 +81,7 @@ export const info: InfoText = {
       {
         heading: "Dina filer är dina",
         body: [
-          "Filerna går från avsändarens dator till mottagarens webbläsare, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, och vi sparar den aldrig (utom i ett sådant mejl, tills 30 dagar efter att det kommit, varefter Amazon S3 tar bort det), så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
+          "Filerna går från avsändarens dator till mottagarens enhet, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, och vi sparar den aldrig (utom i ett sådant mejl, tills 30 dagar efter att det kommit, varefter Amazon S3 tar bort det), så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
           "Använd inte Fidant till något olagligt.",
         ],
       },
@@ -100,7 +100,7 @@ export const info: InfoText = {
   },
   apps: {
     title: "Appar",
-    lede: "Förutom fidant.se i webbläsaren kan du börja skicka från Slack eller skicka från en terminal på din egen dator.",
+    lede: "Förutom fidant.se i webbläsaren kan du börja skicka från Slack, eller skicka och ta emot i en terminal på din egen dator.",
     sections: [
       {
         heading: "Slack",
@@ -112,7 +112,7 @@ export const info: InfoText = {
       {
         heading: "CLI:t",
         body: [
-          "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kryptering som skicka-sidan. Mottagaren öppnar länken i sin webbläsare som vanligt.",
+          "fidant skickar och tar emot filer och hemligheter i en terminal på din egen dator, med samma kryptering som webbappen. Mottagarna kan öppna en länk i webbläsaren eller i CLI:t.",
         ],
         link: ["CLI:t", "/apps/cli"],
       },
@@ -120,7 +120,7 @@ export const info: InfoText = {
   },
   cli: {
     title: "CLI:t",
-    lede: "Skicka en fil eller en hemlighet direkt från terminalen, krypterad på din egen dator.",
+    lede: "Skicka och ta emot filer och hemligheter direkt i terminalen, krypterade hela vägen.",
     points: [
       [
         "Skicka där du jobbar",
@@ -128,7 +128,11 @@ export const info: InfoText = {
       ],
       [
         "Samma länkar som webbappen",
-        "CLI:t kör samma kod som Skicka-sidan, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt.",
+        "CLI:t kör samma kod som Skicka-sidan, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt, eller i CLI:t.",
+      ],
+      [
+        "Ta emot utan webbläsare",
+        "fidant receive frågar efter länken du har fått och sparar filerna i en mapp du väljer. Utan mapp visar det en hemlighet i terminalen. Länken innehåller nyckeln, så klistra in den när CLI:t frågar eller skicka in den via en pipe: pbpaste | fidant receive.",
       ],
       [
         "Gjort för skript också",
@@ -177,7 +181,7 @@ export const info: InfoText = {
       {
         heading: "CLI:t",
         body: [
-          "Den här sidan gäller webbappen. CLI:t skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
+          "Den här sidan gäller webbappen. CLI:t skickar och tar emot i en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
         link: ["CLI:t", "/how/cli"],
       },

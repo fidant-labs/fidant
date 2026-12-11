@@ -82,7 +82,7 @@ export const info = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go from the sender's computer to the recipient's browser, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go from the sender's computer to the recipient's device, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
@@ -101,7 +101,7 @@ export const info = {
   },
   apps: {
     title: "Apps",
-    lede: "Besides fidant.se in your browser, you can start a send from Slack or send from a terminal on your own computer.",
+    lede: "Besides fidant.se in your browser, you can start a send from Slack, or send and receive in a terminal on your own computer.",
     sections: [
       {
         heading: "Slack",
@@ -113,7 +113,7 @@ export const info = {
       {
         heading: "The CLI",
         body: [
-          "fidant sends a file or a secret from a terminal on your own computer, with the same encryption as the send page. The recipient opens the link in their browser as usual.",
+          "fidant sends and receives files and secrets in a terminal on your own computer, with the same encryption as the web app. Recipients can open a link in their browser or in the CLI.",
         ],
         link: ["The CLI", "/apps/cli"],
       },
@@ -121,7 +121,7 @@ export const info = {
   },
   cli: {
     title: "The CLI",
-    lede: "Send a file or a secret straight from your terminal, encrypted on your own computer.",
+    lede: "Send and receive files and secrets straight in your terminal, encrypted the whole way.",
     points: [
       [
         "Send from where you work",
@@ -129,7 +129,11 @@ export const info = {
       ],
       [
         "The same links as the web app",
-        "It runs the same code as the send page, with the same links, keys and encryption. Recipients open their link in the browser as usual.",
+        "It runs the same code as the send page, with the same links, keys and encryption. Recipients open their link in the browser as usual, or in the CLI.",
+      ],
+      [
+        "Receive without a browser",
+        "fidant receive asks for the link you got and saves the files in a folder you choose. Without a folder, it shows a secret in the terminal. The link holds the key, so paste it at the prompt or pipe it in: pbpaste | fidant receive.",
       ],
       [
         "Made for scripts too",
@@ -178,7 +182,7 @@ export const info = {
       {
         heading: "The CLI",
         body: [
-          "This page covers the web app. The CLI sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
+          "This page covers the web app. The CLI sends and receives in a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
         ],
         link: ["The CLI", "/how/cli"],
       },

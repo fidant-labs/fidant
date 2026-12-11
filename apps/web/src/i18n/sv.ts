@@ -232,7 +232,7 @@ export const sv: { technical: Technical } = {
       encLocks: {
         heading: "De två låsen",
         items: [
-          "Fidants eget lås: din webbläsare krypterar filen med en nyckel från länken, och bara en webbläsare med länken kan dekryptera den.",
+          "Fidants eget lås: din webbläsare krypterar filen med en nyckel från länken, och bara den som har länken kan dekryptera den.",
           "Anslutningens lås: WebRTC, tekniken webbläsare använder för videosamtal, krypterar också anslutningen mellan de två webbläsarna.",
           "Fidant litar inte bara på anslutningens lås, så filen är låst även genom vårt relä.",
         ],
@@ -684,7 +684,7 @@ export const sv: { technical: Technical } = {
         },
         cli: {
           title: "CLI:t",
-          lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, eller från ett CI-jobb du kör, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+          lede: "fidant skickar och tar emot filer och hemligheter i en terminal på din egen dator, eller i ett CI-jobb du kör, med samma kryptering som webbappen. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
         },
       },
       /** /how/request: how to request a file on the Request a file page (/request). */
