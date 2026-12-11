@@ -632,7 +632,7 @@ export const en = {
         send: "Send a file",
         secret: "Share a secret",
       },
-      /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
+      /** The Details pages (DETAILS in pages/how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
         tech: {
           title: "The words, explained",
