@@ -1863,13 +1863,13 @@ test.describe("the relay box", () => {
 
     test("reloads a renewed certificate without dropping coturn", async ({ actor }) => {
       const tls = "/etc/fidant-relay/tls";
-      // As certbot does, live/ links into archive/. The run's key keeps the SPKI pin matching.
+      // As certbot does, live/ links into archive/. The run's pair keeps the SPKI pin and TLS read.
       await inRelay(
         "sh",
         "-c",
         `mkdir -p /tmp/archive /tmp/lineage /tmp/mismatch && cp ${tls}/turn.key /tmp/archive/privkey1.pem \
           && openssl req -x509 -key /tmp/archive/privkey1.pem -days 1 -subj /CN=${relayHost} \
-            -addext subjectAltName=DNS:${relayHost} -out /tmp/archive/fullchain1.pem \
+            -CA ${tls}/turn.crt -CAkey ${tls}/turn.key -addext subjectAltName=DNS:${relayHost} -out /tmp/archive/fullchain1.pem \
           && ln -sf /tmp/archive/privkey1.pem /tmp/lineage/privkey.pem \
           && ln -sf /tmp/archive/fullchain1.pem /tmp/lineage/fullchain.pem \
           && ln -sf /tmp/archive/fullchain1.pem /tmp/mismatch/fullchain.pem \
