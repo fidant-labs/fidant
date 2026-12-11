@@ -218,13 +218,17 @@ import {
   hostGoneAction,
   joinedAction,
   joinsAgain,
+  keepsDeadPeer,
   onSocketClose,
   onSocketOpen,
+  relayFromStart,
   relayRoute,
   resumeAction,
   retriesRefusal,
   takesGate,
   takesRefusal,
+  turnRefused,
+  waitsForRelay,
 } from "@fidant/transfer/receive-guards";
 import { deriveRequestSecret, parseJobKey } from "@fidant/transfer/request";
 import type { RecipientStatus } from "@fidant/transfer/sender-state";
@@ -247,14 +251,10 @@ import {
   answersChoices,
   certificateProblem,
   endsGroup,
-  keepsDeadPeer,
   keepsPart,
   peerLostProblem,
   refusedProblem,
-  relayFromStart,
   takesOffer,
-  turnRefused,
-  waitsForRelay,
 } from "../../lib/receive-problem.ts";
 import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
 import {
