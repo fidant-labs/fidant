@@ -23,7 +23,7 @@ test("fidant receive refuses what may be part of a link anywhere on the command 
     "--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal";
   const wait = "--wait must be at least 1 second and at most 35791 minutes";
   const one = `name one folder and nothing else. ${GIVEN}`;
-  // A link without its "#": no longer a receive link to main.ts, but still not to be shown.
+  // A link without its "#": its ID runs into its key, so main.ts lets it by, but it is not to be shown.
   const mangled = url.replace("#", "");
   for (const [args, message] of [
     [[mangled], place("ENOENT")],
@@ -57,9 +57,9 @@ test("fidant receive refuses what may be part of a link anywhere on the command 
   }
 });
 
-test("a receive link given as an argument to any command is refused before any request, and no part of it is shown", async () => {
+test("a send link given as an argument to any command is refused before any request, and no part of it is shown", async () => {
   const LOOKS =
-    "fidant: that looks like a receive link, which holds its key, so it isn't shown. Run fidant receive and paste the link at its prompt, or pipe it in.\n";
+    "fidant: that looks like a send link, which holds its key, so it isn't shown. Run fidant receive and paste the link at its prompt, or pipe it in.\n";
   const request = (await createRequest("https://127.0.0.1:9")).url;
   const bare = url.replace("https://127.0.0.1:9", "fidant.se");
   const elsewhere = url.replace("https://127.0.0.1:9", "https://files.example");
@@ -80,6 +80,7 @@ test("a receive link given as an argument to any command is refused before any r
     ["browser", bare],
     ["browser", "--wait", url, main],
     ["browser", "--no-open", "--", url],
+    ["--print-links", url.replace("#", "#e.abc123.")],
   ]) {
     // Without the check, several of these quote the link: "cannot read <link>", "can't save in <link>".
     const label = args.join(" ").replaceAll(linkId, "<id>").replaceAll(secret, "<key>");
@@ -88,10 +89,48 @@ test("a receive link given as an argument to any command is refused before any r
     assert.equal(result.code, EXIT.usage, label);
     assert.equal(result.stdout, "", label);
   }
-  // A request link to fidant submit still goes on to the floor check.
-  const result = await run(["submit", request, "-y", ...UNREACHABLE, main]);
-  assert.equal(result.code, 1);
-  assert.match(result.stderr, /Can't reach/);
+  // Forms that a check on `/r/<id>#` missed, and that fidant send and fidant browser then quoted in
+  // "cannot read <path>": links a browser opens, and typos of one. A fresh ID and key, so a leak of
+  // either is found in the output whatever its case.
+  const random = (bytes: number) =>
+    Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
+  const id = random(16);
+  const key = random(32);
+  const forms = [
+    `https://fidant.se/r/${id}/#${key}`,
+    `https://fidant.se/r/${id}?x=1#${key}`,
+    `https://fidant.se/r/${id}\n#${key}`,
+    `https://fidant.se\\r\\${id}#${key}`,
+    `https://fidant.se/r/./${id}#${key}`,
+    `https://fidant.se/r/${id}%23${key}`,
+    `https://fidant.se/R/${id}#${key}`,
+    `https://fidant.se/r/${id}#${key}`.toUpperCase(),
+    `https://fidant.se/%72/${id}#${key}`,
+    `https://fidant.se/r/${id}＃${key}`,
+    `https://fidant.se/r/${id} #${key}`,
+  ];
+  for (const form of forms) {
+    for (const command of [["send", "--print-links"], ["--print-links"], ["browser"]]) {
+      const label = `${command.join(" ")} ${JSON.stringify(form.replaceAll(id, "<id>").replaceAll(key, "<key>"))}`;
+      const result = await run([...UNREACHABLE, ...command, form]);
+      assert.equal(result.stderr, LOOKS, label);
+      assert.equal(result.code, EXIT.usage, label);
+      assert.equal(result.stdout, "", label);
+      const output = (result.stdout + result.stderr).toLowerCase();
+      assert.ok(!output.includes(id.toLowerCase()) && !output.includes(key.toLowerCase()), label);
+    }
+  }
+  // A request link, a sha256 file name and a path with /r/ and # in it are no send link: each goes
+  // on to the command, which here can't read the file and says so.
+  const sha = "a".repeat(64);
+  for (const [args, said] of [
+    [["submit", request, "--pick", "1", sha], "a file given with --pick can't be read"],
+    [["--print-links", sha], sha],
+    [["--print-links", "notes/r/draft#2.txt"], "notes/r/draft#2.txt"],
+  ] as const) {
+    const result = await run([...UNREACHABLE, ...args]);
+    assert.ok(result.stderr.includes(said), `${args.join(" ")}: ${result.stderr}`);
+  }
 });
 
 test("fidant receive takes no other command's option", async () => {

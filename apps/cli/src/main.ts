@@ -13,7 +13,8 @@
 // fidant receive [<folder>]: takes a send link from a hidden prompt, or from stdin when that is no
 //   terminal (send-link.ts), never from an argument: it holds the key. It saves the link's files in
 //   the folder and shows or saves its secret (receive-command.ts, 0146), and asks as fidant request
-//   does. No usage error repeats what was given, in case it is the link.
+//   does. No usage error repeats what was given, in case it is the link, and every command refuses
+//   a send link given as an argument (below).
 // fidant browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 // fidant submit <request link> <file>... (or --secret, or both): sends to the page that made the
 //   request link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to
@@ -112,15 +113,27 @@ const commandAt = (() => {
 })();
 const command = commandAt === -1 ? undefined : (process.argv[2 + commandAt] as Command);
 
-// A receive link holds its key, so one given as an argument to any command is refused here, before
+// A send link holds its key, so one given as an argument to any command is refused here, before
 // any argument is used, and never shown: a message that quoted it would put the key in a CI job's
 // log (FID-884). Every argument counts as one string, so an option's value, anything after `--` and
-// fidant <file> are covered. The test is loose on purpose: `/r/<id>#` anywhere, so a link without
-// https://, on another host, with quotes or white space around it, or with a mark still counts. A
-// request link (`/s/`) and ordinary names pass, and only a path with `/r/<name>#` in it is refused.
-if (process.argv.slice(2).some((arg) => /\/r\/[\w-]+#/.test(arg))) {
+// fidant <file> are covered. The test keys on the link ID, not on `#`: after NFKC, decoding
+// percent-escapes, turning `\` into `/` and dropping white space and `./` segments, any `/r/`
+// followed by exactly 22 link-ID characters counts, in any case and on any host. So `/r/<id>/#`,
+// `?query#`, `%23`, `＃`, `/R/` and a link cut before its key are caught. A request link (`/s/`),
+// a sha256 file name and `notes/r/draft#2.txt` pass; only a path with `/r/<22 characters>` is refused.
+const looksLikeSendLink = (arg: string) =>
+  /\/r\/[\w-]{22}(?![\w-])/i.test(
+    arg
+      .normalize("NFKC")
+      .replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .normalize("NFKC")
+      .replaceAll("\\", "/")
+      .replace(/\s/g, "")
+      .replace(/\/(?:\.\/)+/g, "/"),
+  );
+if (process.argv.slice(2).some(looksLikeSendLink)) {
   usageError(
-    "that looks like a receive link, which holds its key, so it isn't shown. Run fidant receive and paste the link at its prompt, or pipe it in.",
+    "that looks like a send link, which holds its key, so it isn't shown. Run fidant receive and paste the link at its prompt, or pipe it in.",
   );
 }
 
