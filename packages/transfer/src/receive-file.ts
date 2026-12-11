@@ -61,6 +61,7 @@ import { isBundle } from "./bundle.ts";
 import { sendWhenOpen, whenOpen } from "./channel-open.ts";
 import { encodeFields, type Field } from "./form.ts";
 import {
+  assertFrameFits,
   ChecksumMismatchError,
   decodeInit,
   decodeMeta,
@@ -78,7 +79,6 @@ import {
 } from "./frames.ts";
 import { createInbox } from "./inbox.ts";
 import { deriveFileKey } from "./keys.ts";
-import { assertFrameFits } from "./peer.ts";
 import {
   abortable,
   anySignal,

@@ -52,6 +52,7 @@
 import { sendWhenOpen, whenOpen } from "./channel-open.ts";
 import { decodeFields, type Field } from "./form.ts";
 import {
+  assertFrameFits,
   decodeAccept,
   decodeCheck,
   decodeCredit,
@@ -59,6 +60,7 @@ import {
   encodeEnd,
   encodeInit,
   encodeMeta,
+  equalBytes,
   FRAME_OVERHEAD_BYTES,
   FrameReader,
   FrameWriter,
@@ -70,7 +72,6 @@ import {
 } from "./frames.ts";
 import { createInbox, type Inbox } from "./inbox.ts";
 import { createTransferId, type Direction, deriveFileKey } from "./keys.ts";
-import { assertFrameFits } from "./peer.ts";
 import { Sha256 } from "./sha256.ts";
 
 /** The file is hashed in slices of this size, yielding to the page in between. */
@@ -513,17 +514,6 @@ export function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<
       },
     );
   });
-}
-
-function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= (a[i] as number) ^ (b[i] as number);
-  }
-  return diff === 0;
 }
 
 /** Lets the page handle input and paint before continuing a long job. */

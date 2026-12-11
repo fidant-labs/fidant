@@ -590,7 +590,14 @@ export class ChecksumMismatchError extends Error {
   }
 }
 
-function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+/** Throws if a frame of `byteLength` bytes is larger than the channel accepts. */
+export function assertFrameFits(maxMessageSize: number, byteLength: number): void {
+  if (byteLength > maxMessageSize) {
+    throw new Error(`frame of ${byteLength} bytes exceeds max message size ${maxMessageSize}`);
+  }
+}
+
+export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) {
     return false;
   }
