@@ -2,11 +2,11 @@
 // page. The text lives in i18n/site-info-en.ts and i18n/site-info-sv.ts under slack, apart from
 // what Slack and we see, under serverFacts.slack in i18n/site-en.ts and i18n/site-sv.ts.
 
-import { DocsLayout } from "../how/DocsLayout.tsx";
-import { FullText } from "../how/steps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { technicalText } from "../i18n/texts.ts";
-import { Facts } from "../privacy/PrivacyPage.tsx";
+import { DocsLayout } from "../pages/how/DocsLayout.tsx";
+import { FullText } from "../pages/how/steps.tsx";
+import { Facts } from "../pages/privacy/PrivacyPage.tsx";
 import { lede, SectionLink } from "../ui.tsx";
 import { AddToSlack } from "./AddToSlack.tsx";
 

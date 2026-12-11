@@ -145,11 +145,11 @@ export default defineConfig({
               const sv = lang === "en" ? localizedPath(path, "sv") : undefined;
               // The modules App's loadRoute loads for this path, and the page's language.
               const route = path.startsWith("/send")
-                ? ["send/SendPage.tsx"]
+                ? ["pages/send/SendPage.tsx"]
                 : path.startsWith("/how")
-                  ? ["how/HowPage.tsx"]
+                  ? ["pages/how/HowPage.tsx"]
                   : path === "/request"
-                    ? ["request/RequestPage.tsx"]
+                    ? ["pages/request/RequestPage.tsx"]
                     : [];
               const text = [
                 `i18n/site-${lang}.ts`,
@@ -202,7 +202,7 @@ export default defineConfig({
                 description: t.preview.receiveDescription,
                 ogTitle: t.preview.receiveTitle,
                 image: "preview-receive.png",
-                preload: preload("receive/ReceivePage.tsx"),
+                preload: preload("pages/receive/ReceivePage.tsx"),
               }),
             );
             // A request link's page, /s/<link ID>: its own page (decision 0137).
@@ -214,7 +214,7 @@ export default defineConfig({
                 description: t.preview.submitDescription,
                 ogTitle: t.preview.submitTitle,
                 image: "preview.png",
-                preload: preload("submit/SubmitPage.tsx"),
+                preload: preload("pages/submit/SubmitPage.tsx"),
               }),
             );
           }

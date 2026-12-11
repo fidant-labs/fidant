@@ -5,7 +5,7 @@
 import { cn } from "cn";
 import { Icon } from "#components/icons";
 import { useI18n } from "../i18n/I18n.tsx";
-import { Facts } from "../privacy/PrivacyPage.tsx";
+import { Facts } from "../pages/privacy/PrivacyPage.tsx";
 import { display, Link, lede, Page, SectionLink } from "../ui.tsx";
 import { AddToSlack } from "./AddToSlack.tsx";
 

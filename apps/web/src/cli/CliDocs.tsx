@@ -3,10 +3,10 @@
 // cli-sv.ts. /apps/cli is the CLI's short page.
 // A reader's version of the CLI's parts of docs/how-fidant-works.md: change both together.
 
-import { DocsLayout } from "../how/DocsLayout.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { cliTextOf, technicalText } from "../i18n/texts.ts";
-import { sectionId, TextSections } from "../info/InfoPage.tsx";
+import { DocsLayout } from "../pages/how/DocsLayout.tsx";
+import { sectionId, TextSections } from "../pages/info/InfoPage.tsx";
 import { lede } from "../ui.tsx";
 
 export function CliDocs() {

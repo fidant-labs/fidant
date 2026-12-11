@@ -2,7 +2,7 @@
 // `wait` on the request's link, pairs with a sender, sends it the request's form, receives one
 // file per field or, with SECRET_FORM, one secret, and saves them in the folder or, without a
 // folder, hands the secret over from memory (0143). The request page's attempt loop
-// (apps/web/src/receive/ReceivePage.tsx) is the model, with the same shared guards
+// (apps/web/src/pages/receive/ReceivePage.tsx) is the model, with the same shared guards
 // (receive-guards.ts, request-pin.ts), and these differences:
 //
 // - The relay: node-datachannel can't take a restart-offer, so when `joined` says `turn` the peer
