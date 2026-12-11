@@ -2,10 +2,11 @@
 // it builds one form, makes request links for it, and shows each link's card (RequestLink), which
 // waits on it for a sender.
 //
-// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Step 2 picks
-//   who submits and a name that never leaves the page (Person n or Group n when left empty, the
-//   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
-//   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
+// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Step 2
+//   (LinkForm) picks who submits and a name that never leaves the page (Person n or Group n when
+//   left empty, the next one free), and Add link adds a card in step 3, which makes that link's own
+//   request (keys, link and pin: RequestLink). The first Add link locks the form. Names are unique on
+//   the page.
 //   Step 1 also takes the requester's own name (decision 0145), which locks with the form and goes
 //   to every link's sender in FORM, never in a link.
 //   A group link picks how many submissions it stops after (decision 0138), which keeps its value
@@ -26,17 +27,17 @@
 //   the template's fields and pick again.
 // - Opened from a template link, /request#t=… (decision 0119), step 1 starts with the template's
 //   fields and step 2 on its pick, One person or A group (decision 0123), read once at load. The
-//   fragment stays in the address, so a reload reads it again. Copy template link in step 1 copies
-//   the form's fields and step 2's current pick as such a link to the clipboard, and shows it on
-//   the page when the clipboard refuses.
+//   fragment stays in the address, so a reload reads it again. Copy template link in step 1
+//   (FormActions) copies the form's fields and step 2's current pick as such a link to the
+//   clipboard, and shows it on the page when the clipboard refuses.
 
-import { type Field, formFits, parseTemplate, templateFragment } from "@fidant/transfer/form";
+import { type Field, formFits, parseTemplate } from "@fidant/transfer/form";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, buttonVariants } from "#components/ui/button";
+import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../components/CheckDialog.tsx";
@@ -46,20 +47,21 @@ import { formatBytes } from "../lib/format.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import {
   field,
+  fieldError,
   glideTo,
+  hint,
   lastStep,
   lede,
   Page,
   Problem,
-  SwapLabel,
   stepLabel,
-  useCopyNote,
 } from "../ui.tsx";
+import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
+import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, RequestLink } from "./RequestLink.tsx";
 
-const caption = "text-[0.9rem] text-muted-foreground";
 const stepSection = "mt-12 scroll-mt-16 border-t border-border pt-8";
 const stepHeading = "m-0 text-[1.75rem] font-bold";
 
@@ -102,9 +104,14 @@ export type TabBytes = { files: number; held: number };
 /** Why the requester's name can't go, or "" (decision 0145). */
 type FromError = "" | "unsafe" | "tooLong";
 
-/** A one-person link's verification (decision 0120): the link alone, or a safety number too. */
-const VERIFY_KINDS = ["plain", "check"] as const;
-type VerifyKind = (typeof VERIFY_KINDS)[number];
+const START_LINK: LinkFields = {
+  group: false,
+  verify: "plain",
+  max: String(MAX_SUBMISSIONS),
+  maxError: false,
+  name: "",
+  nameError: "",
+};
 
 /** A request link on the page: its card's key, its name, who submits, a group's limit, and whether it asks for a safety number. */
 type Link = { key: number; name: string; group: boolean; max: number; check: boolean };
@@ -141,16 +148,8 @@ export function RequestPage({
   // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
   const [continued, setContinued] = useState(false);
-  const [pick, setPick] = useState(false);
-  // A one-person link's verification, kept between adds; a group link has none (decision 0120).
-  const [verify, setVerify] = useState<VerifyKind>("plain");
-  // A group link's limit as typed, kept between adds (decision 0138).
-  const [max, setMax] = useState(String(MAX_SUBMISSIONS));
-  const [maxError, setMaxError] = useState(false);
-  // The next link's name, only ever on this page; left empty, it is the placeholder: the next
-  // Person n or Group n, counted per kind over this tab's links, skipping names in use.
-  const [name, setName] = useState("");
-  const [nameError, setNameError] = useState<"" | "taken">("");
+  const [linkFields, setLinkFields] = useState(START_LINK);
+  const changeLink = (patch: Partial<LinkFields>) => setLinkFields((all) => ({ ...all, ...patch }));
   const madeCount = useRef({ person: 0, group: 0 });
   const [links, setLinks] = useState<Link[]>([]);
   const nextKey = useRef(0);
@@ -198,14 +197,6 @@ export function RequestPage({
   const linksHeading = useRef<HTMLHeadingElement>(null);
   const createHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
-  const { note, copy } = useCopyNote();
-  // The note clears after 4 s; the fallback link stays until a copy works.
-  const [copyFailed, setCopyFailed] = useState(false);
-  useEffect(() => {
-    if (note) {
-      setCopyFailed(note === "failed");
-    }
-  }, [note]);
 
   const names = links.map((link) => link.name);
   const nextNumber = (group: boolean) => {
@@ -225,7 +216,7 @@ export function RequestPage({
     if (!preview) {
       const read = parseTemplate(location.hash);
       setTemplate(read);
-      setPick(read !== "invalid" && !!read?.group);
+      changeLink({ group: read !== "invalid" && !!read?.group });
     }
     // A template link opened in a tab already on this page changes only the fragment, so load it
     // afresh; the beforeunload prompt still guards live links.
@@ -246,7 +237,7 @@ export function RequestPage({
     setFrom(preview.requester ?? "");
     setFromError(preview.fromError ?? "");
     setContinued(preview.building?.continued ?? !preview.building);
-    setPick(preview.building?.group ?? group);
+    changeLink({ group: preview.building?.group ?? group });
     setLinks(
       preview.building
         ? []
@@ -266,7 +257,7 @@ export function RequestPage({
   // reason until the form is locked.
   const addWhy = full
     ? "linksFull"
-    : pick && tabFiles > TAB_FULL_BYTES
+    : linkFields.group && tabFiles > TAB_FULL_BYTES
       ? "tabFull"
       : form
         ? ""
@@ -290,35 +281,35 @@ export function RequestPage({
         return;
       }
     }
+    const { group, verify, max, name } = linkFields;
     // A number input's value is "" while what is typed is no number, and "" reads as 0.
     const limit = Number(max);
-    if (pick && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SUBMISSIONS)) {
-      setMaxError(true);
+    if (group && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SUBMISSIONS)) {
+      changeLink({ maxError: true });
       document.getElementById(`${id}-max`)?.focus();
       return;
     }
     const input = document.getElementById(`${id}-name`) as HTMLInputElement | null;
-    const n = nextNumber(pick);
-    const named = name.trim() || a.form.defaultName(pick, n);
+    const n = nextNumber(group);
+    const named = name.trim() || a.form.defaultName(group, n);
     if (names.includes(named)) {
-      setNameError("taken");
+      changeLink({ nameError: "taken" });
       input?.focus();
       return;
     }
-    madeCount.current[pick ? "group" : "person"] = n;
-    setNameError("");
+    madeCount.current[group ? "group" : "person"] = n;
     setForm(form ?? draft.fields);
     setLinks((list) => [
       ...list,
       {
         key: nextKey.current++,
         name: named,
-        group: pick,
+        group,
         max: limit,
-        check: !pick && verify === "check",
+        check: !group && verify === "check",
       },
     ]);
-    setName("");
+    changeLink({ name: "", nameError: "" });
     // Focus stays for the next name, as on the send page, unless this link reaches the cap, which
     // turns the name off: then it moves to step 2's Continue, on since a link exists.
     (open.length + 1 >= MAX_REQUEST_LINKS ? document.getElementById(`${id}-next`) : input)?.focus();
@@ -326,12 +317,6 @@ export function RequestPage({
       setCue(true);
     }
   };
-
-  const templateFields = form ?? (draft.why === "" ? draft.fields : undefined);
-  // A function, since the prerender has no location. Always /request, also on /sv/be-om:
-  // prepaint.js sends a Swedish browser on with the fragment.
-  const templateUrl = (fields: Field[]) =>
-    `${location.origin}/request${templateFragment({ fields, group: pick })}`;
 
   const allDone = links.length > 0 && open.length === 0;
   useEffect(
@@ -372,12 +357,7 @@ export function RequestPage({
   const askAgain = () => {
     setForm(undefined);
     setContinued(false);
-    setPick(template !== "invalid" && !!template?.group);
-    setVerify("plain");
-    setMax(String(MAX_SUBMISSIONS));
-    setMaxError(false);
-    setName("");
-    setNameError("");
+    setLinkFields({ ...START_LINK, group: template !== "invalid" && !!template?.group });
     setLinks([]);
     setStatuses({});
     setChecks({});
@@ -421,6 +401,8 @@ export function RequestPage({
           {a.title}
         </h1>
         <p class={lede}>{a.lede}</p>
+        {/* Not components/NameField.tsx: with this page too, that would be one more script for each of
+            the three pages to load. */}
         <div class={`my-8 ${field}`}>
           <Label htmlFor={`${id}-from`}>
             {t.send.fromLabel}{" "}
@@ -441,11 +423,11 @@ export function RequestPage({
             aria-describedby={`${fromError ? `${id}-from-error ` : ""}${id}-from-hint`}
           />
           {fromError && (
-            <p id={`${id}-from-error`} class="m-0 text-destructive">
+            <p id={`${id}-from-error`} class={fieldError}>
               {fromError === "unsafe" ? t.send.fromError.unsafe : a.form.fromTooLong}
             </p>
           )}
-          <p id={`${id}-from-hint`} class={`m-0 ${caption}`}>
+          <p id={`${id}-from-hint`} class={`m-0 ${hint}`}>
             {a.form.fromHint}
           </p>
         </div>
@@ -453,74 +435,28 @@ export function RequestPage({
           {a.form.heading}
         </h2>
         {template && !form && (
-          <p class={`mt-0 mb-2 ${template === "invalid" ? "text-destructive" : caption}`}>
+          <p class={`mt-0 mb-2 ${template === "invalid" ? "text-destructive" : hint}`}>
             {template === "invalid" ? a.form.badTemplate : a.form.fromTemplate}
           </p>
         )}
         <FormBuilder
           key={count}
-          locked={form && { fields: form, group: pick }}
+          locked={form && { fields: form, group: linkFields.group }}
           onChange={setDraft}
           preview={preview ? preview.building : template === "invalid" ? undefined : template}
         />
-        <div class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Button
-            type="button"
-            size="lg"
-            disabled={draft.why !== "" || form !== undefined}
-            aria-describedby={draft.why && !form ? `${id}-why` : undefined}
-            onClick={() => {
-              setContinued(true);
-              // The frame comes after the render that adds step 2.
-              requestAnimationFrame(() => goTo(createHeading.current));
-            }}
-          >
-            {t.send.continue}
-          </Button>
-          <Button
-            type="button"
-            size="lg"
-            variant="outline"
-            disabled={!templateFields}
-            aria-describedby={templateFields ? undefined : `${id}-why`}
-            onClick={() => templateFields && copy(templateUrl(templateFields))}
-          >
-            <SwapLabel
-              idle={a.form.copyTemplate}
-              active={a.form.templateNote.copied}
-              on={note === "copied"}
-            />
-          </Button>
-          <span
-            class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-            role="status"
-          >
-            {note && a.form.templateNote[note]}
-          </span>
-        </div>
-        {/* Once a copy has failed, so the requester can copy it by hand. Text, not a link. */}
-        {copyFailed && templateFields && (
-          <output class="mt-2 block font-mono text-[0.7rem] wrap-anywhere text-muted-foreground select-all">
-            {templateUrl(templateFields)}
-          </output>
-        )}
-        {/* Always there, so a screen reader announces why Continue is off. */}
-        <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-          {!form && draft.why && a.form[draft.why]}
-        </p>
-        {/* Not Link, which shows the not-found page for a file. A new tab keeps the form. */}
-        <p class={`mt-4 mb-0 ${caption}`}>
-          {a.form.templateFormat}{" "}
-          <a
-            href="/request-template.txt"
-            target="_blank"
-            rel="noopener"
-            class="rounded-sm underline underline-offset-4"
-          >
-            /request-template.txt
-          </a>
-          .
-        </p>
+        <FormActions
+          id={id}
+          // A locked form can always go as a template link.
+          draft={form ? { fields: form, why: "" } : draft}
+          locked={form !== undefined}
+          group={linkFields.group}
+          onContinue={() => {
+            setContinued(true);
+            // The frame comes after the render that adds step 2.
+            requestAnimationFrame(() => goTo(createHeading.current));
+          }}
+        />
       </section>
       {continued && (
         <section
@@ -531,140 +467,21 @@ export function RequestPage({
           <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
             {a.form.createHeading}
           </h2>
-          <form class="m-0" onSubmit={onAdd} noValidate>
-            <fieldset class="m-0 mt-4 border-0 p-0" disabled={full}>
-              <legend class="mb-1 p-0 font-semibold">{a.form.who}</legend>
-              <div class="flex flex-wrap gap-x-6">
-                {([false, true] as const).map((value) => (
-                  <label key={String(value)} class="flex items-center gap-2 py-2">
-                    <input
-                      type="radio"
-                      name={`${id}-who`}
-                      class="size-4 accent-primary"
-                      checked={pick === value}
-                      onChange={() => setPick(value)}
-                    />
-                    {value ? a.form.whoGroup : a.form.whoOne}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
-            {pick && (
-              <div class={`mt-6 ${field}`}>
-                <Label id={`${id}-max-label`} htmlFor={`${id}-max`}>
-                  {a.form.max}
-                </Label>
-                <div class="flex items-center gap-2">
-                  <Input
-                    id={`${id}-max`}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={MAX_SUBMISSIONS}
-                    step={1}
-                    className="w-20"
-                    disabled={full}
-                    value={max}
-                    onInput={(event) => {
-                      setMax(event.currentTarget.value);
-                      setMaxError(false);
-                    }}
-                    aria-labelledby={`${id}-max-label ${id}-max-unit`}
-                    aria-invalid={maxError ? "true" : "false"}
-                    aria-describedby={`${maxError ? `${id}-max-error ` : ""}${id}-max-hint`}
-                  />
-                  <span id={`${id}-max-unit`}>{a.form.maxUnit}</span>
-                </div>
-                {maxError && (
-                  <p id={`${id}-max-error`} class="m-0 text-destructive">
-                    {a.form.maxError(MAX_SUBMISSIONS)}
-                  </p>
-                )}
-                <p id={`${id}-max-hint`} class={`m-0 ${caption}`}>
-                  {a.form.maxHint}
-                </p>
-              </div>
-            )}
-            {/* The send page's toggle (decision 0034), for a one-person link only (decision 0120). */}
-            {!pick && (
-              <fieldset class="m-0 mt-6 flex flex-col gap-2 border-0 p-0" disabled={full}>
-                <legend class="mb-2 p-0 text-sm font-medium">{t.send.linkKind.label}</legend>
-                {/* Native radios, so arrows move the choice; each lies unseen over its label, which wears the look of a toggle. */}
-                <div class="flex w-fit max-w-full gap-0.5 rounded-xl border border-border p-0.5">
-                  {VERIFY_KINDS.map((kind) => (
-                    <label
-                      key={kind}
-                      class={`${buttonVariants({ variant: verify === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
-                    >
-                      <input
-                        type="radio"
-                        name={`${id}-verify`}
-                        value={kind}
-                        class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                        checked={verify === kind}
-                        onChange={() => setVerify(kind)}
-                        aria-describedby={
-                          kind === "check" && verify === "check" ? `${id}-number-hint` : undefined
-                        }
-                      />
-                      {t.send.linkKind[kind]}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            )}
-            {!pick && verify === "check" && (
-              <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${caption}`}>
-                {a.form.numberHint}
-              </p>
-            )}
-            <div class={`mt-6 ${field}`}>
-              <Label htmlFor={`${id}-name`}>
-                {a.form.name}{" "}
-                <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-              </Label>
-              <Input
-                id={`${id}-name`}
-                type="text"
-                autoComplete="off"
-                disabled={full}
-                maxLength={100}
-                placeholder={a.form.defaultName(pick, nextNumber(pick))}
-                value={name}
-                onInput={(event) => {
-                  setName(event.currentTarget.value);
-                  setNameError("");
-                }}
-                aria-invalid={nameError ? "true" : "false"}
-                aria-describedby={`${nameError ? `${id}-name-error ` : ""}${id}-name-hint`}
-              />
-              {nameError && (
-                <p id={`${id}-name-error`} class="m-0 text-destructive">
-                  {t.send.nameError[nameError]}
-                </p>
-              )}
-              <p id={`${id}-name-hint`} class={`m-0 ${caption}`}>
-                {a.form.nameHint}
-              </p>
-            </div>
-            <Button
-              type="submit"
-              className="mt-6"
-              disabled={addWhy !== ""}
-              aria-describedby={addWhy ? `${id}-create-why` : undefined}
-            >
-              {a.form.addLink}
-            </Button>
-            {/* Always there, so a screen reader announces why Add link turned off. */}
-            <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-              {addWhy === "linksFull"
+          <LinkForm
+            id={id}
+            fields={linkFields}
+            onChange={changeLink}
+            onSubmit={onAdd}
+            placeholder={a.form.defaultName(linkFields.group, nextNumber(linkFields.group))}
+            full={full}
+            why={
+              addWhy === "linksFull"
                 ? a.form.linksFull(MAX_REQUEST_LINKS)
                 : addWhy === "tabFull"
                   ? a.form.tabFull(formatBytes(MAX_GROUP_TAB_BYTES, lang))
-                  : addWhy && a.form[addWhy]}
-            </p>
-          </form>
+                  : addWhy && a.form[addWhy]
+            }
+          />
           <Button
             type="button"
             size="lg"
@@ -713,7 +530,7 @@ export function RequestPage({
               {links.every((link) => link.group) ? a.group.again : a.askAgain}
             </Button>
           ) : (
-            <p class={`mt-3 mb-0 ${caption}`}>
+            <p class={`mt-3 mb-0 ${hint}`}>
               {open.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
             </p>
           )}

@@ -2254,6 +2254,15 @@ test("two Safety-number links ask one at a time, and a Link link asks nothing", 
   await add.click();
   // The toggle keeps its value between adds, and each card keeps its own kind.
   await expect(numbered).toBeChecked();
+  // A name in use adds nothing, and typing clears the error.
+  const name = page.getByRole("textbox", { name: /^Name/ });
+  const taken = page.getByText("That name is already on the list.");
+  await name.fill("Person 1");
+  await add.click();
+  await expect(taken).toBeVisible();
+  await expect(name).toBeFocused();
+  await name.fill("");
+  await expect(taken).toHaveCount(0);
   await add.click();
   await page.getByRole("radio", { name: "Link", exact: true }).check();
   await add.click();
