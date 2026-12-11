@@ -45,7 +45,6 @@ export type View =
  */
 export type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob; saved?: true };
 
-export const caption = "text-[0.9rem] text-muted-foreground";
 /** The sender's name above the heading, styled as the send page's step label. */
 export const fromLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere";
 /** The box the file sits in, as on the send page. */

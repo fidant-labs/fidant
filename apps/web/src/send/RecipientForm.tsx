@@ -3,16 +3,13 @@
 
 import { MAX_ADDRESS } from "@fidant/protocol";
 import { Alert, AlertDescription } from "#components/ui/alert";
-import { Button, buttonVariants } from "#components/ui/button";
+import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { type LinkKind, LinkKindToggle } from "../components/LinkKindToggle.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { field, fieldError, formRows, hint, Link } from "../ui.tsx";
-
-/** The kinds of link the sender can add, in the toggle's order. BankID joins as a third. */
-const LINK_KINDS = ["plain", "check"] as const;
-export type LinkKind = (typeof LINK_KINDS)[number];
 
 /** What the recipient form holds between renders, apart from the typed name and address. */
 export type RecipientFields = {
@@ -63,31 +60,14 @@ export function RecipientForm({
         }}
         noValidate
       >
-        <fieldset class="m-0 flex basis-full flex-col gap-2 border-0 p-0" disabled={off}>
-          <legend class="mb-2 p-0 text-sm font-medium">{t.send.linkKind.label}</legend>
-          {/* Native radios, so arrows move the choice; each lies unseen over its label, which wears the look of a toggle. */}
-          <div class="flex w-fit max-w-full gap-0.5 rounded-xl border border-border p-0.5">
-            {LINK_KINDS.map((kind) => (
-              <label
-                key={kind}
-                class={`${buttonVariants({ variant: fields.linkKind === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
-              >
-                <input
-                  type="radio"
-                  name="kind"
-                  value={kind}
-                  class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                  checked={fields.linkKind === kind}
-                  onChange={() => onChange({ linkKind: kind })}
-                  aria-describedby={
-                    kind === "check" && fields.linkKind === "check" ? "check-hint" : undefined
-                  }
-                />
-                {t.send.linkKind[kind]}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <LinkKindToggle
+          name="kind"
+          value={fields.linkKind}
+          hintId="check-hint"
+          disabled={off}
+          class="basis-full"
+          onChange={(linkKind) => onChange({ linkKind })}
+        />
         {!forChat && (
           <div class={`basis-full ${field}`}>
             <Label htmlFor="recipient-name">{t.send.recipientLabel}</Label>

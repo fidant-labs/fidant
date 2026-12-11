@@ -17,12 +17,7 @@
 
 import { bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
-import {
-  fileProblem,
-  hasForbiddenCharacters,
-  MAX_FROM_LENGTH,
-  metaFits,
-} from "@fidant/transfer/frames";
+import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
 import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
 import {
@@ -42,23 +37,19 @@ import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
-import { Input } from "#components/ui/input";
-import { Label } from "#components/ui/label";
-import { FileDrop } from "../components/FileDrop.tsx";
-import { FileRow } from "../components/FileRow.tsx";
 import { LostServer } from "../components/LostServer.tsx";
+import { NameField } from "../components/NameField.tsx";
 import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { formatBytes, toHex } from "../lib/format.ts";
+import { toHex } from "../lib/format.ts";
 import { armSound, beep, notify } from "../lib/notify.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
 import {
-  field,
   fieldError,
   glideTo,
   hint,
@@ -69,7 +60,7 @@ import {
   Problem,
   stepLabel,
 } from "../ui.tsx";
-import { FormFill } from "./FormFill.tsx";
+import { FileBox, FormFill } from "./FormFill.tsx";
 import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
 
 /** What was filled in, bundled, with its checksum on the way. */
@@ -613,6 +604,7 @@ export function SubmitPage({
             {group && <p class={hint}>{t.submit.groupNote}</p>}
             {loneFile ? (
               <FileBox
+                id={id}
                 label={loneFile.label}
                 file={file}
                 locked={submitted}
@@ -628,36 +620,18 @@ export function SubmitPage({
                 onFill={(items) => prepare(items ?? [], form.length === 1)}
               />
             )}
-            <div class={`mt-6 ${field}`}>
-              <Label htmlFor={id("from")}>
-                {t.send.fromLabel}{" "}
-                <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-              </Label>
-              <Input
-                id={id("from")}
-                type="text"
-                autoComplete="name"
-                maxLength={MAX_FROM_LENGTH}
-                value={from}
-                onInput={(event) => {
-                  setFrom(event.currentTarget.value);
-                  setFromError("");
-                }}
-                disabled={submitted}
-                aria-invalid={fromError ? "true" : "false"}
-                aria-describedby={
-                  fromError ? `${id("from-error")} ${id("from-hint")}` : id("from-hint")
-                }
-              />
-              {fromError && (
-                <p id={id("from-error")} class={fieldError}>
-                  {t.send.fromError[fromError]}
-                </p>
-              )}
-              <p id={id("from-hint")} class={`m-0 ${hint}`}>
-                {t.submit.fromHint}
-              </p>
-            </div>
+            <NameField
+              id={id("from")}
+              class="mt-6"
+              value={from}
+              error={fromError && t.send.fromError[fromError]}
+              hint={t.submit.fromHint}
+              locked={submitted}
+              onInput={(value) => {
+                setFrom(value);
+                setFromError("");
+              }}
+            />
             <Button
               type="button"
               className="mt-4"
@@ -768,52 +742,5 @@ export function SubmitPage({
         notifyMe={notifyMe}
       />
     </Page>
-  );
-}
-
-/** A lone file field: a drop box, and the file once one is chosen. */
-function FileBox({
-  label,
-  file,
-  locked,
-  error,
-  onChange,
-}: {
-  label: string;
-  file: FileSource | undefined;
-  locked: boolean;
-  error: ErrorOf<"fileError">;
-  onChange(event: Event): void;
-}) {
-  const { t, lang } = useI18n();
-  return (
-    <div class="my-8">
-      <Label htmlFor={id("file")}>{label}</Label>
-      <FileDrop
-        id={id("file")}
-        action={t.send.chooseFile}
-        input={locked ? undefined : { required: true, onChange }}
-        errorId={error ? id("file-error") : undefined}
-        chosen={
-          file && (
-            <div class="flex items-center gap-3 px-4 py-4">
-              <FileRow file={file} />
-              {!locked && (
-                <span class="font-medium underline underline-offset-4">{t.send.change}</span>
-              )}
-            </div>
-          )
-        }
-        class="mt-2"
-      />
-      <p class="sr-only" role="status">
-        {file && t.send.fileChosen(file.name, formatBytes(file.size, lang))}
-      </p>
-      {error && (
-        <p id={id("file-error")} class={`mt-2 ${fieldError}`}>
-          {t.send.fileError[error]}
-        </p>
-      )}
-    </div>
   );
 }

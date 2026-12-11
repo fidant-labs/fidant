@@ -37,7 +37,9 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { FileDrop } from "../components/FileDrop.tsx";
+import type { LinkKind } from "../components/LinkKindToggle.tsx";
 import { LostServer } from "../components/LostServer.tsx";
+import { NameField } from "../components/NameField.tsx";
 import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { BarShell } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -59,15 +61,10 @@ import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import { fieldError, glideTo, hint, lastStep, lede, Page, stepLabel } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
-import {
-  ConnectionOptions,
-  type LinkKind,
-  type RecipientFields,
-  RecipientForm,
-} from "./RecipientForm.tsx";
+import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";
-import { AddedFiles, HandedQuestion, NameField, SecretField } from "./what-to-send.tsx";
+import { AddedFiles, HandedQuestion, SecretField } from "./what-to-send.tsx";
 
 type Hash =
   | { status: "none" }
@@ -1100,11 +1097,14 @@ export function SendPage({
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
         <p class={lede}>{t.send.lede}</p>
 
+        {/* It locks with the item once a link exists, so it belongs to this step. */}
         <NameField
+          id="from"
+          class="mt-8"
           value={from}
-          error={fromError}
+          error={fromError && t.send.fromError[fromError]}
+          hint={mail ? `${t.send.fromHint} ${t.send.fromHintEmail}` : t.send.fromHint}
           locked={hasRecipients}
-          mail={mail}
           onInput={(value) => {
             setFrom(value);
             setFromError("");

@@ -4,8 +4,8 @@
 import { Button } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
-import { lede, Problem } from "../ui.tsx";
-import { caption, type HeadingTag, headingClass, type ProblemKey, type View } from "./view.ts";
+import { hint, lede, Problem } from "../ui.tsx";
+import { type HeadingTag, headingClass, type ProblemKey, type View } from "./view.ts";
 
 type ProblemText = { title: string; body: string; detail?: string };
 
@@ -98,7 +98,7 @@ export function FailedStep({
         )
       )}
       {problem.detail && (
-        <p class={`mt-8 ${caption}`}>
+        <p class={`mt-8 ${hint}`}>
           {t.receive.whatHappened}: {problem.detail}
         </p>
       )}
