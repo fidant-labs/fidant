@@ -17,7 +17,8 @@
 //   so a dropped socket after the channel opened leaves the transfer to go on without the server.
 // - The safety number (0126) is asked about only with `confirm`, which holds the answer to the
 //   offer until the requester says it matches; numbers that differ end the run, since there is no
-//   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
+//   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends a
+//   request's run too.
 // - With `ask` (0132) each offer that `maxSize` doesn't decline waits, before ACCEPT, until the
 //   requester takes its files. A no sends DECLINE and ends the run. An answer that continues after a
 //   drop is not asked about again (0133).
@@ -53,7 +54,12 @@
 //   `unknown`, `used`, a first `busy` and the sender's `host-gone` then end the run (`refusedLink`).
 // - The bundle may hold any 1 to 10 items. A secret among them is saved, or with `showSecret` handed
 //   over from memory, and no event says its name or size: totals and progress count only the files.
-// - A sender with the safety number on ends the run as `check`.
+// - The safety number is the sender's choice (0017): the offer of a connection says whether it is on.
+//   `confirm` then answers it before the sender tells anything of the files, and the answer goes to
+//   the sender in a CHECK frame. Without `confirm` the run ends as `check`.
+// - With the number on, each connection is one more guess for someone in the middle, who knows this
+//   side's number once it has answered (`guessable`). From then on every loss ends the run, also
+//   after the accept; only a `refused` with `turn` before the channel opens starts another (0146 point 8).
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
 // each item's name and size and the offer's `from`, which the command prints through printable().
@@ -71,7 +77,7 @@ import {
 import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES, type Link } from "@fidant/transfer/link";
-import { createRecipientPeer, type Peer } from "@fidant/transfer/peer";
+import { createRecipientPeer, type Peer, type PeerOpenInfo } from "@fidant/transfer/peer";
 import {
   type FileOffer,
   GROUP_OFFER_MS,
@@ -114,9 +120,9 @@ export type ReceiverProblem =
   | "bad-key"
   /** Another sender's key after the pin, which only `confirm` takes before the accept. */
   | "taken"
-  /** The requester said the safety numbers differ (0126). */
+  /** The requester said the safety numbers differ (0126), or with a send link either side did. */
   | "differs"
-  /** The sender had its own safety number check on (0017), which neither run answers. */
+  /** The sender had its own safety number on (0017): for a send link with no `confirm`, and any request. */
   | "check"
   /** The connection failed or dropped, and after the accept nothing new came in time (0133). */
   | "lost"
@@ -332,6 +338,14 @@ export type LinkOptions = Omit<
   ReceiverOptions,
   "request" | "folder" | "fields" | "group" | "maxSize" | "confirm"
 > & {
+  /**
+   * Asks the recipient whether the sender sees the same safety `number`. Called when a channel
+   * opens whose sender turned the number on (0017). Nothing of the offer is known before this
+   * resolves true and the sender said so too; false tells the sender that they differ and ends the
+   * run. `signal` and the answer are as for a request's. Leave it out when nobody can answer: such
+   * a sender then ends the run as `check`.
+   */
+  confirm?: ReceiverOptions["confirm"];
   /** From a send link that the caller checked. */
   link: Pick<Link, "linkId" | "secret">;
   /** Where the files go: an existing folder the caller checked. */
@@ -384,7 +398,6 @@ function receive(
         fields?: undefined;
         group?: undefined;
         maxSize?: undefined;
-        confirm?: undefined;
       }),
 ): Receiver {
   const { link, request } = options;
@@ -418,6 +431,8 @@ function receive(
   let kept: Resumable | undefined;
   /** Runs from a drop until new bytes arrive. */
   let giveUp: ReturnType<typeof setTimeout> | undefined;
+  /** A send link's recipient said the numbers differ: whatever ends the run now, that is why. */
+  let saidDiffers = false;
   let ended = false;
   let current: Attempt | undefined;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -503,7 +518,8 @@ function receive(
       )
       .then(() => resolveDone(result));
   };
-  const error = (problem: ReceiverProblem) => end({ type: "error", problem });
+  const error = (problem: ReceiverProblem) =>
+    end({ type: "error", problem: saidDiffers ? "differs" : problem });
 
   const start = (turnRestarts: number, reparks: number) => {
     if (ended) {
@@ -545,6 +561,11 @@ function receive(
         ...(group && { group }),
       });
     };
+    /**
+     * Our answer gave anyone in the middle this connection's safety number, so a new connection
+     * would be another guess: the recipient has to start it (0017), with a new run.
+     */
+    const guessable = () => !!link && !!a.peer?.answered && a.peer.check;
     let connectTimer: ReturnType<typeof setTimeout> | undefined;
     // Without it, a sender whose signals never arrive leaves the run waiting for good.
     const armConnect = () => {
@@ -565,13 +586,14 @@ function receive(
       armConnect();
     }
     /**
-     * A lost connection: starts a new attempt, or ends the run in a group, or before the accept on
-     * a first connection that never opened or one drop too many. After a drop, a connection that
-     * doesn't open counts as another: the server can list a sender whose network is gone for a minute.
+     * A lost connection: starts a new attempt, or ends the run in a group, on a `guessable`
+     * connection, or before the accept on a first connection that never opened or one drop too many.
+     * After a drop, a connection that doesn't open counts as another: the server can list a sender
+     * whose network is gone for a minute.
      */
     const dropped = () => {
       const neverOpened = !accepted && !a.channelOpen && rejoins === 0;
-      if (group || neverOpened || (!accepted && rejoins >= MAX_REJOINS)) {
+      if (group || guessable() || neverOpened || (!accepted && rejoins >= MAX_REJOINS)) {
         error(link && neverOpened ? "connect" : "lost");
         return;
       }
@@ -608,7 +630,11 @@ function receive(
       later(delays.hostGoneGrace, dropped);
     };
 
-    /** Whether the requester said `number` matches, which pins this attempt's sender; false once the attempt ended. */
+    /**
+     * Whether the person said `number` matches, which pins a request's sender; false once the
+     * attempt ended. Numbers that differ end a request's run here, and a send link's once
+     * receiveFile has told the sender.
+     */
     const matches = async (
       number: Promise<string>,
       ask: NonNullable<typeof confirm>,
@@ -622,6 +648,8 @@ function receive(
       }
       if (same) {
         pinned = a.senderKey;
+      } else if (link) {
+        saidDiffers = true;
       } else {
         // Aborts the signal before the offer's answer is due, so no DECLINE goes out.
         error("differs");
@@ -631,8 +659,7 @@ function receive(
 
     const onOpen = (
       channel: RTCDataChannel,
-      maxMessageSize: number,
-      checkNumber: Promise<string>,
+      { maxMessageSize, check, checkNumber }: PeerOpenInfo,
     ) => {
       a.channelOpen = true;
       a.receiving = accepted;
@@ -640,8 +667,10 @@ function receive(
       later(delays.steady, () => {
         rejoins = 0;
       });
-      // A set pin is this sender's key (takesSender), so its number already matched.
-      const matched = confirm && !pinned ? matches(checkNumber, confirm) : undefined;
+      // A set pin is this sender's key (takesSender), so its number already matched. A send link
+      // has no pin, and its sender says whether there is a number.
+      const asks = link ? check : !pinned;
+      const matched = confirm && asks ? matches(checkNumber, confirm) : undefined;
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
         new Promise<void>((resolve) => {
@@ -768,6 +797,8 @@ function receive(
         attempt: a.id,
         signal: a.abort.signal,
         ...(!link && { fields, number: !!confirm, group }),
+        // The sender waits for our CHECK, and sends nothing of the files before it.
+        ...(link && matched && { confirm: matched }),
         onOffer: async (offer) => {
           const { signal } = a.abort;
           if (matched && (!(await matched) || signal.aborted)) {
@@ -835,7 +866,8 @@ function receive(
             // After the accept, only a sender that stalled is declined (0125).
             end({ type: "failed", reason: tooBig ? "too-big" : "too-slow" }, linger());
           } else {
-            error("check");
+            // Either side said that the numbers differ, and the other side heard it.
+            error("differs");
           }
         },
         (failure: unknown) => {
@@ -924,11 +956,11 @@ function receive(
           if (!live()) {
             return;
           }
-          if (info.check) {
+          if (info.check && !(link && confirm)) {
             error("check");
             return;
           }
-          onOpen(channel, info.maxMessageSize, info.checkNumber);
+          onOpen(channel, info);
         },
         onClose: (reason) => {
           if (!live()) {
@@ -953,7 +985,7 @@ function receive(
       onEvent({ type: "paired" });
     };
 
-    /** What a send link's refusal does, `turn` and `drop` aside, which every run takes the same way. */
+    /** What a send link's refusal does before the sender's first signal, `turn` and `drop` aside, which every run takes the same way. */
     const refusedLink = (reason: Exclude<RefusedReason, "turn" | "drop">) => {
       if (reason === "starting") {
         later(delays.starting, join);
@@ -1048,7 +1080,9 @@ function receive(
             }
           } else if (!takesRefusal(a, message.reason)) {
             // The answer to a `join` that crossed the transfer, which goes on.
-          } else if (message.reason === "drop") {
+          } else if (message.reason === "drop" || (link && a.heardSender)) {
+            // A sender signals only a join it took, so a send link's later refusal is no answer to
+            // the `join`: whatever it says, the connection is lost.
             dropped();
           } else if (link) {
             refusedLink(message.reason);

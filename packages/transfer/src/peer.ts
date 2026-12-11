@@ -247,6 +247,8 @@ export type Peer = {
   handleRelay(data: string): Promise<void>;
   /** Recipient only: the answer went out, so this connection's safety number is fixed. */
   readonly answered: boolean;
+  /** Whether the safety number is on, before the channel opens too. A recipient knows it once it has answered. */
+  readonly check: boolean;
   /**
    * A repeated `joined` for this attempt arrived, with its ICE servers. Does
    * nothing before the channel opened, or on a recipient that never called
@@ -1055,6 +1057,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     },
     get answered() {
       return answered;
+    },
+    get check() {
+      return check;
     },
     rejoined,
     close() {
