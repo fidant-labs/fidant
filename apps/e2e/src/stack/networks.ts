@@ -387,8 +387,32 @@ export async function startRequest(
   return { ...cli, folder };
 }
 
-/** Runs `fidant <argv>` in the site's CLI container, with `dir` mounted at `inside` (`cliDir`). */
-function runCli(site: "a1", dir: string, inside: string, argv: readonly string[]): CliRun {
+/**
+ * Runs `fidant receive --origin <the link's origin> <folder>` (apps/cli) in cli-a1 with the link on
+ * stdin, as `startRequest` runs a request. It prints no link.
+ */
+export async function startReceive(
+  site: "a1",
+  link: string,
+): Promise<Omit<CliRun, "link"> & { folder: string }> {
+  const { dir, inside } = await cliDir();
+  const folder = join(dir, "in");
+  await mkdir(folder);
+  const argv = ["receive", "--origin", new URL(link).origin, `${inside}/in`];
+  return { ...runCli(site, dir, inside, argv, `${link}\n`), folder };
+}
+
+/**
+ * Runs `fidant <argv>` in the site's CLI container, with `dir` mounted at `inside` (`cliDir`) and
+ * `input` as all of its stdin.
+ */
+function runCli(
+  site: "a1",
+  dir: string,
+  inside: string,
+  argv: readonly string[],
+  input = "",
+): CliRun {
   const service = `cli-${site}`;
   const child = spawn(
     "docker",
@@ -401,8 +425,11 @@ function runCli(site: "a1", dir: string, inside: string, argv: readonly string[]
       ...["sh", "-c", 'echo $$ > "$0/pid" && exec "$@"', inside],
       ...["node", "apps/cli/src/main.ts", ...argv],
     ],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    { stdio: ["pipe", "pipe", "pipe"] },
   );
+  // A CLI that ends without reading its stdin is reported through `exited`.
+  child.stdin.on("error", () => {});
+  child.stdin.end(input);
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (data: Buffer) => {
