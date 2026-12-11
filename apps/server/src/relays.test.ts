@@ -6,6 +6,7 @@ import {
   generateKeyPairSync,
   type KeyObject,
   privateDecrypt,
+  sign,
 } from "node:crypto";
 import {
   chmodSync,
@@ -475,6 +476,31 @@ test("a failed certificate read fails the check without an allocation", async (t
   }
   assert.deepEqual(ups, [true, true, false, false, true]);
   assert.equal(allocations, 2);
+});
+
+test("a failed read drops the kept key and a failed allocation keeps it", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const reads: (KeyObject | undefined)[] = [publicKey, publicKey, undefined];
+  const checks = [true, false, true];
+  const relays = startRelays([at("aa")], master, {
+    read: async () => reads.shift(),
+    check: async () => checks.shift() ?? true,
+    intervalMs: 1_000,
+  });
+  t.after(relays.stop);
+  const statement = Buffer.from(`fidant-relay-key v1\naa\n${pem}`);
+  const body = Buffer.from(`${sign("sha256", statement, privateKey).toString("base64")}\n${pem}`);
+  const claims: unknown[] = [];
+  for (let round = 0; round < 3; round += 1) {
+    if (round > 0) {
+      t.mock.timers.tick(1_000);
+    }
+    await settle();
+    const answer = relays.claim("aa", body);
+    claims.push(typeof answer === "string" ? "secret" : answer);
+  }
+  assert.deepEqual(claims, ["secret", "secret", 403]);
 });
 
 test("a check that throws or rejects counts as a failure", async (t) => {
