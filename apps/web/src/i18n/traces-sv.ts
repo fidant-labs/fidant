@@ -307,6 +307,10 @@ export const traces: TracesText = {
             "",
             "Sin egen nuvarande och förra hemlighet, som inte innehåller några spår av din överföring.",
           ],
+          [
+            "",
+            "Den privata nyckeln till sitt certifikat, som den skyddar sina krypterade anslutningar med och som också kan ge den dess hemlighet från vår server. Den innehåller inga spår av din överföring.",
+          ],
         ],
       },
       relayCap: {
