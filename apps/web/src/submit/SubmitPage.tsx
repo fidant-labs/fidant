@@ -9,33 +9,27 @@
 //
 // The sender controller (@fidant/transfer/sender-controller, shared with the send page and the CLI)
 // hosts the link, answers the server, runs the connection and sends the bundle. The page makes it
-// with every capability, and owns what a person sees and does.
+// with every capability, and useSender (lib/use-sender.ts, shared with the send page) runs it,
+// its ask alerts and the trace log. usePrepared (lib/use-prepared.ts, shared the same way) bundles and
+// hashes what goes. The page owns what a person sees and does.
 //
 // What is filled in, its file names and the keys stay in this tab and go to the requester's page
 // encrypted. The server gets only the link ID, attempt IDs, opaque sealed signals, refusal reasons,
 // connection paths and the relay choice.
 
-import { bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
+import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
-import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
-import {
-  ALL_CAPABILITIES,
-  createSenderController,
-  type SenderController,
-  type SenderEvent,
-} from "@fidant/transfer/sender-controller";
+import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
+import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
 import {
   initialSenderState,
   type Recipient,
   SENDER_OUTDATED,
-  type SenderAction,
   type SenderState,
 } from "@fidant/transfer/sender-state";
-import { connectSignaling } from "@fidant/transfer/signaling-client";
-import { MAX_TEXT_BYTES, TEXT_TYPE } from "@fidant/transfer/text-secret";
-import { useEffect, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { LostServer } from "../components/LostServer.tsx";
 import { NameField } from "../components/NameField.tsx";
@@ -44,11 +38,9 @@ import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { toHex } from "../lib/format.ts";
-import { armSound, beep, notify } from "../lib/notify.ts";
-import { defaultSignalingUrl } from "../lib/signaling-list.ts";
-import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
-import { type AskAlerts, askAlerts } from "../send/ask-alerts.ts";
+import { armSound, notify } from "../lib/notify.ts";
+import { type Hash, usePrepared } from "../lib/use-prepared.ts";
+import { useSender } from "../lib/use-sender.ts";
 import {
   fieldError,
   glideTo,
@@ -63,23 +55,11 @@ import {
 import { FileBox, FormFill } from "./FormFill.tsx";
 import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
 
-/** What was filled in, bundled, with its checksum on the way. */
-type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
-
-type Hash =
-  | { status: "none" }
-  | { status: "preparing" }
-  | { status: "ready"; hex: string }
-  | { status: "failed" };
-
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError"> = keyof Messages["send"][K] | "";
 
 /** The answer to the form: Submit resolves it, and every attempt awaits it. */
 const answer = () => Promise.withResolvers<SendPayload>();
-
-/** How long the server may stay unreachable before the page says so. */
-const LOST_AFTER_MS = 10_000;
 
 /** The controller's name for its one link. Never shown or sent. */
 const LINK_NAME = "request";
@@ -136,38 +116,89 @@ export function SubmitPage({
   const submittedRef = useRef(false);
   // Every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
+  const {
+    file: bundle,
+    going,
+    sentFiles,
+    fileSize,
+    hash,
+    preparedRef,
+    prepare,
+    showPrepared,
+  } = usePrepared();
   // What goes: the only item, or the bundle of several.
-  const [file, setFile] = useState<FileSource | undefined>(undefined);
-  // What `file` holds. The page shows the files' bytes only: a total with a text in it would show
-  // the text's length (FID-781).
-  const [going, setGoing] = useState<readonly FileSource[]>([]);
-  const sentFiles = going.filter((item) => item.type !== TEXT_TYPE);
-  const fileSize = sentFiles.reduce((sum, item) => sum + item.size, 0);
-  const [hash, setHash] = useState<Hash>({ status: "none" });
+  const file = going.length === 1 ? going[0] : bundle;
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
-  const [sender, setSender] = useState<SenderState>(initialSenderState);
   const [fingerprint, setFingerprint] = useState<string | undefined>(undefined);
   // The open connection's safety number: on screen only, gone with its connection.
   const [number, setNumber] = useState<string | undefined>(undefined);
-  const [lostServer, setLostServer] = useState(false);
-  // Only in page memory.
-  const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
-  const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
 
   // Mutable state used from network callbacks, outside render.
-  const senderRef = useRef<SenderState>(initialSenderState);
-  const fileRef = useRef<Prepared | undefined>(undefined);
-  const hashAbortRef = useRef<AbortController | undefined>(undefined);
-  // None while a dev preview is set: the page then connects to nothing.
-  const controllerRef = useRef<SenderController | undefined>(undefined);
   // The job key pair, made once for the request link: the requester's page pins the first key it
   // sees, so a Remove and a new Submit offer the same one.
   const targetRef = useRef<Promise<RequestTarget> | undefined>(undefined);
-  // Read when a notification fires, so a language switch mid-transfer applies to it.
-  const tRef = useRef(t);
-  tRef.current = t;
+
+  // A broken link opens no socket: there is nothing to submit to.
+  const live = !preview && !!requestLink;
+  const { sender, senderRef, showSender, controllerRef, lostServer, setLostServer, traces, trace } =
+    useSender({
+      live,
+      connect: (wired) =>
+        createSenderController({
+          ...wired,
+          capabilities: ALL_CAPABILITIES,
+          // What a request sends comes from `onForm`.
+          payload: () => undefined,
+          onForm: async (linkId, fields, _signal, isGroup, name) => {
+            const known = formRef.current;
+            if (known && (!sameFields(known, fields) || isGroup !== groupRef.current)) {
+              // Never the new form under the old input: the page stops hosting and says to reload.
+              controllerRef.current?.remove(linkId);
+              // Nothing is going any more: the page stops being "sending" and the tab may close.
+              submittedRef.current = false;
+              setSubmitted(false);
+              setFormChanged(true);
+              throw new Error("the request's form changed");
+            }
+            formRef.current = fields;
+            groupRef.current = isGroup;
+            setGroup(isGroup);
+            setRequester(name);
+            setForm(fields);
+            if (isGroup && !submittedRef.current) {
+              // A group's page lets go of the link while its user fills in the form, so others can
+              // submit meanwhile; Submit hosts it again with the same key pair (0108 point 5).
+              controllerRef.current?.remove(linkId);
+              throw new Error("a group's request is hosted again at Submit");
+            }
+            return answerRef.current.promise;
+          },
+        }),
+      // From Submit until it has arrived or stopped.
+      unfinished: ({ recipients: [link] }) =>
+        submittedRef.current && link?.status !== "delivered" && !link?.locked,
+      onDelivered: () => {
+        const only = formRef.current && singleField(formRef.current);
+        trace({ t: "delivered", secret: only?.kind === "text" });
+        // A group's page lets go of the link once delivered, so a late join isn't refused `used`
+        // by it (0108 point 5). Its card stays delivered.
+        if (groupRef.current) {
+          void controllerRef.current?.close();
+        }
+        // Only fixed text: the system keeps a notification outside the page.
+        notify(t.submit.bar.done, `${t.submit.status.delivered}. ${t.send.closeTab}.`);
+      },
+      onEvent: (event) => {
+        if (event.type === "connection-closed") {
+          setNumber(undefined);
+        } else if (event.type === "check-number") {
+          setNumber(event.number);
+        }
+      },
+      ask: { title: t.submit.askTitle, body: t.send.askBody },
+    });
 
   // A lone file field has a drop box of its own; FormFill fills every other form.
   const single = form && singleField(form);
@@ -203,175 +234,23 @@ export function SubmitPage({
     }
   };
 
-  // Runs on mount, and again when a dev preview starts or ends. Everything it uses is read through refs.
+  // After useSender's own effect, so the controller is there, and before its socket opens, so these
+  // two traces come first.
   useEffect(() => {
-    // A broken link opens no socket: there is nothing to submit to.
-    if (preview || !requestLink) {
+    if (!live) {
       return;
     }
     // The address holds the requester's public key and the link ID.
     trace({ t: "address-bar", request: true });
     trace({ t: "page-loaded", link: requestLink.linkId });
-    let disposed = false;
-    let lost: ReturnType<typeof setTimeout> | undefined;
-
-    const onChange = (state: SenderState, action: SenderAction, previous: SenderState) => {
-      if (state === previous) {
-        return;
-      }
-      const before = previous.recipients[0]?.linkId;
-      const after = state.recipients[0]?.linkId;
-      if (before !== after) {
-        if (before) {
-          trace({ t: "link-removed", link: before });
-        }
-        if (after) {
-          trace({ t: "link-added", link: after });
-        }
-      }
-      senderRef.current = state;
-      setSender(state);
-      if (action.type === "receipt" && action.match) {
-        const only = formRef.current && singleField(formRef.current);
-        trace({ t: "delivered", secret: only?.kind === "text" });
-        // A group's page lets go of the link once delivered, so a late join isn't refused `used`
-        // by it (0108 point 5). Its card stays delivered.
-        if (groupRef.current) {
-          void controllerRef.current?.close();
-        }
-        // Only fixed text: the system keeps a notification outside the page.
-        const { send, submit } = tRef.current;
-        notify(submit.bar.done, `${submit.status.delivered}. ${send.closeTab}.`);
-      }
-    };
-
-    const onEvent = (event: SenderEvent) => {
-      switch (event.type) {
-        case "socket-open":
-          // Before the `resume` and `host` that follow, which the log reads against this socket.
-          trace({ t: "socket-open" });
-          clearTimeout(lost);
-          lost = undefined;
-          setLostServer(false);
-          break;
-        case "socket-closed":
-          trace({ t: "socket-closed", code: event.code });
-          // Short drops (a server restart) reconnect quietly.
-          if (!event.byClient && !disposed) {
-            lost ??= setTimeout(() => setLostServer(true), LOST_AFTER_MS);
-          }
-          break;
-        case "peer-closed":
-          trace({ t: "peer-closed", link: event.linkId });
-          console.warn(
-            `fidant: sender dropped a connection: ${event.reason}${event.name ? ` (${event.name})` : ""}`,
-          );
-          break;
-        case "signal-key-failed":
-          console.warn("fidant: sender dropped a connection: signal-key");
-          break;
-        case "connection-closed":
-          trace({ t: "peer-closed", link: event.linkId });
-          setNumber(undefined);
-          break;
-        case "path":
-          trace({ t: "path", path: event.path, link: event.linkId });
-          break;
-        case "relay-added":
-          trace({ t: "relay-added", link: event.linkId });
-          break;
-        case "check-number":
-          setNumber(event.number);
-          break;
-        default:
-          break;
-      }
-    };
-
-    const controller = createSenderController({
-      signaling: connectSignaling({
-        url: defaultSignalingUrl(),
-        // Only feeds the trace log.
-        onMessage: (...args) => {
-          const event = fromMessage(...args);
-          if (event) {
-            trace(event);
-          }
-        },
-      }),
-      origin: location.origin,
-      // What a request sends comes from `onForm`.
-      payload: () => undefined,
-      onForm: async (linkId, fields, _signal, isGroup, name) => {
-        const known = formRef.current;
-        if (known && (!sameFields(known, fields) || isGroup !== groupRef.current)) {
-          // Never the new form under the old input: the page stops hosting and says to reload.
-          controllerRef.current?.remove(linkId);
-          // Nothing is going any more: the page stops being "sending" and the tab may close.
-          submittedRef.current = false;
-          setSubmitted(false);
-          setFormChanged(true);
-          throw new Error("the request's form changed");
-        }
-        formRef.current = fields;
-        groupRef.current = isGroup;
-        setGroup(isGroup);
-        setRequester(name);
-        setForm(fields);
-        if (isGroup && !submittedRef.current) {
-          // A group's page lets go of the link while its user fills in the form, so others can
-          // submit meanwhile; Submit hosts it again with the same key pair (0108 point 5).
-          controllerRef.current?.remove(linkId);
-          throw new Error("a group's request is hosted again at Submit");
-        }
-        return answerRef.current.promise;
-      },
-      relay: "refused",
-      asks: true,
-      capabilities: ALL_CAPABILITIES,
-      onChange,
-      onEvent,
-    });
-    controllerRef.current = controller;
     void hostHere();
-
-    // Closing the tab ends the transfer, so ask first from Submit until it has arrived or stopped.
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      const [link] = senderRef.current.recipients;
-      if (submittedRef.current && link?.status !== "delivered" && !link?.locked) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    // Once the page is really going, close the peer so the requester hears it now, not when ICE
-    // consent runs out. Unless the page may come back from the back-forward cache, also close
-    // signaling, so the server frees the attempt at once instead of holding it for a takeover (0033).
-    const onPageHide = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        controller.closeConnections();
-      } else {
-        void controller.close();
-      }
-    };
-    window.addEventListener("pagehide", onPageHide);
-
-    return () => {
-      disposed = true;
-      clearTimeout(lost);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      window.removeEventListener("pagehide", onPageHide);
-      hashAbortRef.current?.abort();
-      void controller.close();
-      controllerRef.current = undefined;
-    };
-  }, [preview === undefined]);
+  }, [live]);
 
   useEffect(() => {
     if (!preview) {
       return;
     }
-    senderRef.current = preview.sender ?? initialSenderState;
-    setSender(senderRef.current);
+    showSender(preview.sender ?? initialSenderState);
     formRef.current = preview.form;
     setForm(preview.form);
     setRequester(preview.requester ?? "");
@@ -380,9 +259,7 @@ export function SubmitPage({
     setFormChanged(preview.formChanged ?? false);
     submittedRef.current = preview.submitted ?? false;
     setSubmitted(submittedRef.current);
-    setFile(preview.file);
-    setGoing(preview.file ? [preview.file] : []);
-    setHash(preview.hash ?? { status: "none" });
+    showPrepared(preview.file, preview.hash);
     setFileError("");
     setFingerprint("q3J9xT2mVb7LkP0sWd4HfA");
     setNumber(preview.number);
@@ -394,64 +271,6 @@ export function SubmitPage({
   useEffect(() => onStatus(status), [onStatus, status]);
   const notifyMe = useNotifyMe(id("notify"), submitted);
 
-  // One beep when the request asks for the relay, then louder ones, and a notification each time
-  // where the submitter turned them on.
-  const askAlertsRef = useRef<AskAlerts | undefined>(undefined);
-  useEffect(() => {
-    if (preview) {
-      return;
-    }
-    const alerts = askAlerts((nth, last) => {
-      beep(nth);
-      return notify(tRef.current.submit.askTitle, tRef.current.send.askBody, {
-        requireInteraction: last,
-      });
-    });
-    askAlertsRef.current = alerts;
-    return () => {
-      alerts.stop();
-      askAlertsRef.current = undefined;
-    };
-  }, [preview]);
-  useEffect(() => {
-    askAlertsRef.current?.set(asking ? [asking] : []);
-  }, [asking, preview]);
-
-  /**
-   * Bundles the form's items in order (0114) and hashes them once. `padded` for a form of one text
-   * or choice, which goes in one CHUNK, so its size doesn't show which it is.
-   */
-  const prepare = (items: readonly FileSource[], padded = false) => {
-    hashAbortRef.current?.abort(new Error("a different answer was filled in"));
-    hashAbortRef.current = undefined;
-    setGoing(items);
-    if (items.length === 0) {
-      fileRef.current = undefined;
-      setFile(undefined);
-      setHash({ status: "none" });
-      return;
-    }
-    const bundle = bundleSource(items);
-    setFile(items.length === 1 ? items[0] : bundle);
-    const controller = new AbortController();
-    hashAbortRef.current = controller;
-    const sha256 = hashFile(bundle, controller.signal);
-    fileRef.current = { file: bundle, sha256, ...(padded && { minChunkBytes: MAX_TEXT_BYTES }) };
-    setHash({ status: "preparing" });
-    sha256.then(
-      (digest) => {
-        if (!controller.signal.aborted) {
-          setHash({ status: "ready", hex: toHex(digest) });
-        }
-      },
-      () => {
-        if (!controller.signal.aborted) {
-          setHash({ status: "failed" });
-        }
-      },
-    );
-  };
-
   const onFileChange = (event: Event) => {
     const input = event.currentTarget as HTMLInputElement;
     const picked = input.files?.[0];
@@ -461,7 +280,7 @@ export function SubmitPage({
         // A group request's one file (decision 0116, point 5).
         (groupRef.current && picked.size > MAX_GROUP_FILES_BYTES ? "groupTooBig" : "");
     setFileError(problem);
-    prepare(picked && !problem ? [picked] : []);
+    prepare(picked && !problem ? [picked] : [], false);
     if (problem) {
       input.value = "";
     } else if (picked) {
@@ -471,7 +290,7 @@ export function SubmitPage({
   };
 
   const onSubmit = () => {
-    const payload = fileRef.current;
+    const payload = preparedRef.current;
     if (!payload) {
       return;
     }
@@ -617,6 +436,7 @@ export function SubmitPage({
                 id={id}
                 disabled={submitted}
                 group={group}
+                // A form of one text or choice is padded, so its size doesn't show which it is.
                 onFill={(items) => prepare(items ?? [], form.length === 1)}
               />
             )}
