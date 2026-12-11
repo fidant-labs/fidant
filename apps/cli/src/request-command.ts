@@ -427,9 +427,11 @@ export function reporter(
         }
         if (event.unmarked) {
           log(
-            event.files.length > 1
-              ? "macOS's quarantine mark couldn't be set on every file, so macOS won't check them all when you first open them."
-              : "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.",
+            thing === "transfer"
+              ? "macOS's quarantine mark couldn't be set on everything that was saved, so macOS won't check it all when you first open it."
+              : event.files.length > 1
+                ? "macOS's quarantine mark couldn't be set on every file, so macOS won't check them all when you first open them."
+                : "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.",
           );
         }
         break;

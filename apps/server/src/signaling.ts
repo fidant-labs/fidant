@@ -725,7 +725,8 @@ export function attachSignaling(
       peer.joined ?? (group ? (keysOf(link).find((each) => !guests.has(each)) ?? link) : link);
     const hostSocket = hosts.get(key);
     const bound = guests.get(key);
-    // A request page's join for a link nobody hosts waits for its sender, in the warm-up window
+    // A join with `wait` (a request page's or `fidant request`'s, or `fidant receive`'s on a send link
+    // after its accept) for a link nobody hosts waits for its sender, in the warm-up window
     // too, one per link and `parkedPerAddress` per address. It is told nothing (0074).
     if (wait && (!hostSocket || (group && bound && bound !== socket))) {
       const parked = parkedByAddress.get(peer.address) ?? 0;

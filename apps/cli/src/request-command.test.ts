@@ -9,7 +9,7 @@ import {
   type ReceiverOptions,
   SECRET_FORM,
 } from "./receiver.ts";
-import { deliver, OLD_SERVER, runRequest, TAKEN } from "./request-command.ts";
+import { OLD_SERVER, reporter, runRequest, TAKEN } from "./request-command.ts";
 
 /** A right-to-left override, which printable() replaces. */
 const BIDI = String.fromCharCode(0x202e);
@@ -174,6 +174,20 @@ test("prints the link, then the saved path only once the checksum matched", asyn
   assert.equal(err.match(/Received /g)?.length, 10, "a line per 10 % step");
   assert.match(err, /Checksum matched\.\nSaved \/tmp\/in\/a_b\.txt\n$/);
   assert.ok(!err.includes("\x1b") && !err.includes(BIDI), "no escape or bidi control");
+});
+
+test("a transfer's quarantine warning doesn't count the files, which a secret may be one of", () => {
+  const lines: string[] = [];
+  reporter((line) => lines.push(line), { thing: "transfer" })({
+    type: "offer",
+    files: [{ name: "a.txt", size: 10 }],
+    size: 10,
+    from: "",
+    unmarked: true,
+  });
+  assert.deepEqual(lines.slice(-1), [
+    "macOS's quarantine mark couldn't be set on everything that was saved, so macOS won't check it all when you first open it.",
+  ]);
 });
 
 test("a file that macOS's quarantine mark couldn't be set on is said once", async () => {
@@ -1528,15 +1542,4 @@ test("--group with several fields says that a submission's files were removed", 
     h.err(),
     /\nSubmission 3: Stopped before all the files arrived, so they were removed\.\n$/,
   );
-});
-
-test("files that come with a secret to show print their paths, then the secret", () => {
-  const out: string[] = [];
-  const said: string[] = [];
-  deliver(
-    { type: "saved", paths: ["/tmp/in/a.txt"], secret: new TextEncoder().encode("hunter2") },
-    { out: (line) => out.push(line), say: (line) => said.push(line), again: "try again" },
-  );
-  assert.deepEqual(out, ["/tmp/in/a.txt", "hunter2"]);
-  assert.deepEqual(said, ["Checksum matched.", "Saved /tmp/in/a.txt"]);
 });

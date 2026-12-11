@@ -214,6 +214,19 @@ test("--wait ends at the accept, and before any question says that the transfer 
   assert.equal(await h.code, EXIT.delivered);
 });
 
+test("--wait that runs out just after n at the number says that the numbers differ, and exits 1", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const keys = fakeKeys();
+  const h = harness({ waitMs: 5000, keys });
+  const { answer } = await h.number(t);
+  keys.emit("data", Buffer.from("n"));
+  assert.equal(await answer, false);
+  t.mock.timers.tick(5000);
+  assert.equal(await h.code, EXIT.error);
+  assert.match(h.err(), /said that the safety numbers differ/);
+  assert.doesNotMatch(h.err(), /in time/);
+});
+
 test("asks about the number and then the offer, each with a full --wait", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const keys = fakeKeys();
@@ -336,8 +349,16 @@ test("a signal stops the receiver and exits 128 plus its number", async () => {
 test("each end has its own words and exit code, speaks of no request, and holds no part of the link", async () => {
   const said = new Set<string>();
   for (const [end, exit, words] of [
-    [{ type: "failed", reason: "checksum" }, EXIT.failed, /checksum did not match/],
-    [{ type: "failed", reason: "invalid" }, EXIT.failed, /data that isn't valid/],
+    [
+      { type: "failed", reason: "checksum" },
+      EXIT.failed,
+      /checksum did not match, so nothing was kept\. To start over, run fidant receive again with the same link, or ask the sender for a new one if it no longer works\.$/,
+    ],
+    [
+      { type: "failed", reason: "invalid" },
+      EXIT.failed,
+      /data that isn't valid, so nothing was kept\. To start over, run fidant receive again with the same link, or ask the sender for a new one if it no longer works\.$/,
+    ],
     [{ type: "failed", reason: "outdated" }, EXIT.failed, /^This CLI is older .*; upgrade it\.$/],
     [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /older than this CLI/],
     [{ type: "declined" }, EXIT.declined, /^You declined/],

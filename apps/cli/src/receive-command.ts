@@ -56,6 +56,8 @@ export async function runReceive(options: {
   });
   /** The last question, for what to say when --wait runs out. */
   let asked: "number" | "offer" | undefined;
+  /** The person pressed n at the number: the run ends only once the sender has been told (receiveFile). */
+  let differs = false;
   const print = reporter(log, { thing: "transfer" });
   log("Connecting to the sender…");
   const receiver = (options.receive ?? receiveLink)({
@@ -79,6 +81,8 @@ export async function runReceive(options: {
         const same = await askNumber(prompt.keys, number, signal);
         if (same) {
           asked = undefined;
+        } else if (!signal.aborted) {
+          differs = true;
         }
         return same;
       },
@@ -121,6 +125,11 @@ export async function runReceive(options: {
       if (state.signalled) {
         return SIGNAL_EXIT[state.signalled];
       }
+      if (differs) {
+        // --wait ran out between the n and the end of telling the sender.
+        log(errorMessages.differs);
+        return EXIT.error;
+      }
       if (state.timedOut) {
         log(
           {
@@ -141,7 +150,7 @@ function failedMessage(
 ): string {
   switch (reason) {
     case "checksum":
-      return "The checksum did not match, so nothing was kept.";
+      return "The checksum did not match, so nothing was kept. To start over, run fidant receive again with the same link, or ask the sender for a new one if it no longer works.";
     case "outdated":
       return `This CLI is older than the sender's page or CLI; ${upgrade}.`;
     case "peer-outdated":
@@ -151,7 +160,7 @@ function failedMessage(
     case "mismatch":
     case "too-big":
     case "too-slow":
-      return "The sender sent data that isn't valid, so nothing was kept.";
+      return "The sender sent data that isn't valid, so nothing was kept. To start over, run fidant receive again with the same link, or ask the sender for a new one if it no longer works.";
   }
 }
 
