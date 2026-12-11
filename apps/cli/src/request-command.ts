@@ -51,9 +51,11 @@ export const OLD_SERVER = "The server can't hold requests yet.";
 const COMPARE = "Compare it with the one the sender's fidant submit or request page shows.";
 const fingerprintLine = (fingerprint: string) => `Sender's key fingerprint: ${fingerprint}`;
 
+type Thing = "file" | "files" | "secret";
+
 /** What the run asks for, and what it does with it, in the words its messages use. */
 type Words = {
-  thing: "file" | "files" | "secret";
+  thing: Thing;
   /** What a `too-big` offer was over. */
   cap: string;
   verb: "save" | "show";
@@ -104,7 +106,7 @@ export async function runRequest(options: {
   const { out, err } = options.io ?? processIO;
   const log = (line: string) => err.write(`${printable(line)}\n`);
   const { prompt, secret = false } = options;
-  const { state, stopWait, ended, askOn } = terminalRun({
+  const { state, stopWait, ended, askOn, askNumber } = terminalRun({
     waitMs: options.waitMs,
     err,
     events: options.events ?? process,
@@ -267,13 +269,7 @@ export async function runRequest(options: {
     ...(prompt?.check && {
       confirm: async (number: string, signal: AbortSignal) => {
         confirmed = false;
-        confirmed = await askOn(
-          prompt.keys,
-          `Safety number: ${printable(number)}`,
-          "Press y if the sender sees the same number, n if it differs.",
-          "The terminal can't be read, so the safety number can't be confirmed.",
-          signal,
-        );
+        confirmed = await askNumber(prompt.keys, number, signal);
         return confirmed;
       },
     }),
@@ -378,11 +374,12 @@ function timeoutMessage(
 
 /**
  * Prints one submission's events through `log`, each file with its label if given; the run itself says
- * `waiting`. Of a secret it says neither the size nor the sender's name for it (0143 point 6).
+ * `waiting`. Of a secret it says neither the size nor the sender's name for it (0143 point 6). `thing`
+ * is "transfer" for fidant receive, which learns what comes only from the offer (0146).
  */
 export function reporter(
   log: (line: string) => void,
-  { thing }: Pick<Words, "thing">,
+  { thing }: { thing: Thing | "transfer" },
   labels?: readonly string[],
 ): (event: ReceiverEvent) => void {
   let shown = -1;
@@ -430,7 +427,7 @@ export function reporter(
         }
         if (event.unmarked) {
           log(
-            thing === "files"
+            event.files.length > 1
               ? "macOS's quarantine mark couldn't be set on every file, so macOS won't check them all when you first open them."
               : "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.",
           );
@@ -477,6 +474,16 @@ function failedMessage(
   }
 }
 
+/** The problems that end only a run on a send link (fidant receive, 0146). */
+export const LINK_PROBLEMS = {
+  unknown:
+    "This link isn't active: it works only while the sender stays connected. Ask them for a new link.",
+  used: "This link has already been used. Ask the sender for a new link.",
+  busy: "This link is busy: it is open somewhere else, or was opened too often in a short time.",
+  connect: "Couldn't connect to the sender.",
+  left: "The sender is no longer connected. Ask them for a new link.",
+};
+
 const errorMessages = ({
   thing,
   done,
@@ -498,13 +505,7 @@ const errorMessages = ({
       secret: `The secret couldn't be saved as ${TEXT_NAME}`,
     }[thing]
   }: the folder doesn't take that name, or has 100 files with it.`,
-  // The rest end only a run on a send link (0146).
-  unknown:
-    "This link isn't active: it works only while the sender stays connected. Ask them for a new link.",
-  used: "This link has already been used. Ask the sender for a new link.",
-  busy: "This link is busy: it is open somewhere else, or was opened too often in a short time.",
-  connect: "Couldn't connect to the sender.",
-  left: "The sender is no longer connected. Ask them for a new link.",
+  ...LINK_PROBLEMS,
 });
 
 /** The same for one submission of a group, whose link goes on, or stops for good with `save`. */

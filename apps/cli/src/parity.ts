@@ -29,7 +29,8 @@ export const GAPS: Readonly<Record<string, Gap>> = {
 
 /**
  * Gaps the reading of the code can't see. Listed for people; each names its issue. With them, what
- * the Request a file page does as a recipient that fidant request doesn't yet (0106).
+ * the Request a file page does as a recipient that fidant request doesn't yet (0106), and what the
+ * receive page does that fidant receive doesn't (0146).
  */
 export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
@@ -51,5 +52,13 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
     issue: "FID-843",
     why: "fidant request --group always takes up to 100 submissions; the request page lets its user pick a lower limit for each group link (0138).",
+  },
+  {
+    issue: "FID-380",
+    why: "fidant receive takes no emailed link, which needs a code sent to the recipient; the receive page asks for it. Email is off (0030).",
+  },
+  {
+    issue: "FID-718",
+    why: "With the safety number on, a lost connection ends fidant receive, and a new run starts over; the receive page can recover it on the same connection by an ICE restart, or continue on Try again.",
   },
 ];

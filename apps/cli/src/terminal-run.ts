@@ -1,6 +1,7 @@
 // What `fidant request` and `fidant receive` do around one receiving run (0106, 0146): they time
 // --wait, end the run on a signal, and ask y or n questions on the terminal (check-prompt.ts).
-// Each question starts a full --wait window. The words and the exit codes are the command's own.
+// Each question starts a full --wait window. Only the safety number's words are here; the rest, and
+// the exit codes, are the command's own.
 
 import { askKey, type CheckPromptOptions } from "./check-prompt.ts";
 import { SIGNAL_EXIT } from "./exit-codes.ts";
@@ -25,7 +26,7 @@ export function terminalRun(options: {
     /** The last question's connection ended before an answer; the command resets it once it said so. */
     unanswered: boolean;
   } = { signalled: undefined, timedOut: false, unanswered: false };
-  return {
+  const self = {
     state,
     /** Stops --wait at the accept; a later question starts it again. */
     stopWait: () => timer?.stop(),
@@ -85,5 +86,15 @@ export function terminalRun(options: {
       state.unanswered = !answer && signal.aborted;
       return answer;
     },
+    /** askOn, about a connection's safety `number` (0126). */
+    askNumber: (keys: CheckPromptOptions["stdin"], number: string, signal: AbortSignal) =>
+      self.askOn(
+        keys,
+        `Safety number: ${printable(number)}`,
+        "Press y if the sender sees the same number, n if it differs.",
+        "The terminal can't be read, so the safety number can't be confirmed.",
+        signal,
+      ),
   };
+  return self;
 }

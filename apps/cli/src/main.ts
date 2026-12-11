@@ -10,6 +10,10 @@
 //   from an argument, which would land in the shell's history and the process list. A piped
 //   secret holds stdin, so it never gets the menu, and needs --print-links. Given with files, it
 //   goes after them in the same transfer, and no error names a file, in case one is the secret.
+// fidant receive [<folder>]: takes a send link from a hidden prompt, or from stdin when that is no
+//   terminal (send-link.ts), never from an argument: it holds the key. It saves the link's files in
+//   the folder and shows or saves its secret (receive-command.ts, 0146), and asks as fidant request
+//   does. No usage error repeats what was given, in case it is the link.
 // fidant browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 // fidant submit <request link> <file>... (or --secret, or both): sends to the page that made the
 //   request link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to
@@ -55,7 +59,7 @@ const SUBMIT_WAIT_MINUTES = "2";
 const documentation = `Documentation:
   https://fidant.se/how`;
 
-const commands = ["send", "submit", "request", "browser"] as const;
+const commands = ["send", "receive", "request", "submit", "browser"] as const;
 type Command = (typeof commands)[number];
 
 const OPTIONS = {
@@ -77,6 +81,16 @@ const OPTIONS = {
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
 } as const;
+
+/** All that fidant receive takes (0146 point 4); parseArgs refuses the rest. */
+const RECEIVE_OPTIONS = {
+  origin: OPTIONS.origin,
+  signaling: OPTIONS.signaling,
+  wait: OPTIONS.wait,
+  "no-interactive": OPTIONS["no-interactive"],
+  help: OPTIONS.help,
+  version: OPTIONS.version,
+};
 
 /**
  * Where the command is among the arguments: the first that is no option or option value,
@@ -104,10 +118,11 @@ const synopses: Record<Command | "fidant", string> = {
        fidant [options] <file>...       (short for fidant send)`,
   send: `Usage: fidant send [options] <file>...
        fidant send [options] [<file>...] --secret`,
+  receive: "Usage: fidant receive [options] [<folder>]",
+  request: "Usage: fidant request [options] [<folder>]",
   submit: `Usage: fidant submit [options] <request link> <file>...
        fidant submit [options] <request link> [<file>...] --secret
        fidant submit [options] <request link> [<file>...] --pick <answer>...`,
-  request: "Usage: fidant request [options] [<folder>]",
   browser: "Usage: fidant browser [options] <file>",
 };
 
@@ -123,15 +138,17 @@ const HELP_HELP = "  -h, --help           Show this help";
 
 const helps: Record<Command | "fidant", string> = {
   fidant: `Sends a file, or a secret text, straight from this machine to each
-recipient's browser, or receives one on a request link it makes.
+recipient, or receives one from a send link or on a request link it makes.
 
 Usage: fidant <command> [options]
 
 Commands:
   send <file>...          Send files, with --secret a secret text, or both
-  submit <link> <file>... Send to the page that made this request link
+  receive [<folder>]      Receive from a send link, pasted at a prompt or
+                          piped in
   request [<folder>]      Make a request link for a file, or with --secret for
                           a secret text
+  submit <link> <file>... Send to the page that made this request link
   browser <file>          Open Fidant's send page with the file chosen
 
 Examples:
@@ -148,8 +165,8 @@ ${documentation}`,
   send: `${synopses.send}
 
 Sends the files, a secret text, or both, as one transfer of up to
-${MAX_ITEMS} items, to each recipient's browser. In a terminal it opens a
-menu; with --print-links it prints the links instead.
+${MAX_ITEMS} items, to each recipient. In a terminal it opens a menu; with
+--print-links it prints the links instead.
 
 Options:
   --to <name>          Add a recipient (repeat for more). Without the menu,
@@ -174,37 +191,32 @@ ${SIGNALING_HELP}
 ${HELP_HELP}
 
 ${documentation}`,
-  submit: `${synopses.submit}
+  receive: `${synopses.receive}
 
-Sends files, secret texts, picks from a list, or several of these, to the
-page that made the request link (https://fidant.se/s/...), with no menu
-and no link printed. Prints the key fingerprint on stderr, for the
-requester to paste into their page, and on a terminal the name the
-requester gave (not verified) and what the request asks for. The files
-fill the request's file fields in order, --secret its text fields, and
---pick its lists to pick from. On a terminal, leave --pick out to be shown
-each list and type the number of your pick.
+Receives what a send link (https://fidant.se/r/...) offers: files, a secret
+text, or both. Paste the link at the hidden prompt, or pipe it in, never as
+an argument, since it holds the key:
+  pbpaste | fidant receive
+
+Saves the files in the folder (default .) under their names, never replacing
+a file, and prints each saved file's path once the checksum matched. In a
+terminal, with no folder named, it shows a secret text instead of saving it
+as secret.txt.
+
+In a terminal it asks before it saves, and it asks about the safety number
+if the sender turned that on. A pipe can't answer questions: to be asked
+before it saves, or to confirm a safety number, run fidant receive and paste
+the link at the prompt.
 
 Options:
-  --from <name>        Your name, shown to the requester (not verified)
-  --relay              Allow our relay whenever a direct connection fails
-  --secret             Fill the request's text fields: each typed at a
-                       hidden prompt on a terminal, or one text piped in,
-                       never from an argument
-  --pick <answer>      Answer a list to pick from, with the exact text of
-                       an option; one --pick per list, in the order the
-                       request asks for them. For several options of one
-                       list, put them in one --pick, one per line. The pick
-                       stays in the shell's history, and other users can
-                       see it in the process list while the CLI runs. On a
-                       terminal, leave --pick out to keep it out of both
-  -y, --no-interactive Don't ask for a pick: without --pick, a request with
-                       a list to pick from is refused
+  -y, --no-interactive Receive without asking first. A safety number is
+                       still asked about
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
-                       The requester's page must use the same server
-  --wait <min>         Minutes to wait for the requester's page (default
-                       ${SUBMIT_WAIT_MINUTES}; at most 35791)
+                       The sender must use the same server
+  --wait <min>         Minutes to wait for the transfer to start (default
+                       ${WAIT_MINUTES}; at most 35791). Each question it asks starts the
+                       wait again
 ${HELP_HELP}
 
 ${documentation}`,
@@ -242,6 +254,40 @@ ${ORIGIN_HELP}
   --wait <min>         Minutes to wait for a sender's offer, or with --group
                        to collect files (default ${WAIT_MINUTES}; at most 35791).
                        Each question it asks starts the wait again
+${HELP_HELP}
+
+${documentation}`,
+  submit: `${synopses.submit}
+
+Sends files, secret texts, picks from a list, or several of these, to the
+page that made the request link (https://fidant.se/s/...), with no menu
+and no link printed. Prints the key fingerprint on stderr, for the
+requester to paste into their page, and on a terminal the name the
+requester gave (not verified) and what the request asks for. The files
+fill the request's file fields in order, --secret its text fields, and
+--pick its lists to pick from. On a terminal, leave --pick out to be shown
+each list and type the number of your pick.
+
+Options:
+  --from <name>        Your name, shown to the requester (not verified)
+  --relay              Allow our relay whenever a direct connection fails
+  --secret             Fill the request's text fields: each typed at a
+                       hidden prompt on a terminal, or one text piped in,
+                       never from an argument
+  --pick <answer>      Answer a list to pick from, with the exact text of
+                       an option; one --pick per list, in the order the
+                       request asks for them. For several options of one
+                       list, put them in one --pick, one per line. The pick
+                       stays in the shell's history, and other users can
+                       see it in the process list while the CLI runs. On a
+                       terminal, leave --pick out to keep it out of both
+  -y, --no-interactive Don't ask for a pick: without --pick, a request with
+                       a list to pick from is refused
+${ORIGIN_HELP}
+  --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
+                       The requester's page must use the same server
+  --wait <min>         Minutes to wait for the requester's page (default
+                       ${SUBMIT_WAIT_MINUTES}; at most 35791)
 ${HELP_HELP}
 
 ${documentation}`,
@@ -295,6 +341,112 @@ function checkSignaling(): void {
       "--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal",
     );
   }
+}
+
+/** --wait, or the command's `fallback`, in milliseconds, or the usage error. */
+function checkedWait(fallback: string): number {
+  return (
+    waitMilliseconds(values.wait ?? fallback) ??
+    usageError("--wait must be at least 1 second and at most 35791 minutes")
+  );
+}
+
+/**
+ * The folder to save in. It must already be a directory the CLI can make files in; it is never
+ * created. `refuse` gets why it can't be used, which calls it `shown`.
+ */
+async function writableFolder(
+  given: string,
+  refuse: (why: string) => never,
+  shown = printable(given),
+): Promise<string> {
+  try {
+    const folder = await realpath(given);
+    if (!(await stat(folder)).isDirectory()) {
+      refuse(`${shown} is not a folder.`);
+    }
+    await access(folder, constants.W_OK | constants.X_OK);
+    return folder;
+  } catch (error) {
+    return refuse(`can't save in ${shown}: ${errorReason(error)}`);
+  }
+}
+
+/**
+ * Whether someone can answer on the terminal. isatty, because reading process.stdin opens it, and a
+ * run that doesn't ask never touches it. As for + below: raw mode would stop a background job.
+ */
+const canAsk = () => isatty(0) && isatty(2) && isForeground(process.pid);
+
+/** The floor check (readFloor) and then the signaling server's address, or the end of the run. */
+async function reachServer(origin: string): Promise<string> {
+  const floor = await readFloor(origin);
+  if (floor.unreachable) {
+    fail(floor.unreachable);
+  }
+  if (floor.notice) {
+    console.error(floor.notice);
+  }
+  const { findSignaling } = await import("./signaling.ts");
+  const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
+  return "problem" in found ? fail(found.problem) : found.url;
+}
+
+/** Said with each usage error of fidant receive about an argument or an option (0146 point 2). */
+const LINK_GOES =
+  "What you gave isn't shown in case it is the link: paste that at the prompt or pipe it in, never as an argument.";
+
+/**
+ * fidant receive (0146): every check that needs no network, the link, then the run. Nothing is sent
+ * before the link is read and valid, and then only to `origin`, which the link has to match. Never
+ * returns.
+ */
+async function receiveCommand(): Promise<never> {
+  if (positionals.length > 1) {
+    usageError(`name one folder and nothing else. ${LINK_GOES}`);
+  }
+  const origin = checkedOrigin();
+  checkSignaling();
+  const waitMs = checkedWait(WAIT_MINUTES);
+  if (isatty(0) && !isatty(2)) {
+    usageError(
+      "fidant receive asks for the link on stderr: leave stderr on the terminal, or pipe the link in.",
+    );
+  }
+  const named = positionals.length > 0;
+  const folder = await writableFolder(
+    positionals[0] ?? ".",
+    (why) => usageError(named ? `${why.replace(/\.?$/, ".")} ${LINK_GOES}` : why),
+    named ? "the place you named" : ".",
+  );
+  showTitle();
+  const { promptSendLink, readSendLink } = await import("./send-link.ts");
+  const link = process.stdin.isTTY
+    ? await promptSendLink(origin)
+    : await readSendLink(process.stdin, origin).catch((error: unknown) => ({
+        problem: `can't read the link: ${errorReason(error)}`,
+      }));
+  if ("cancelled" in link) {
+    // As readSecret below.
+    process.exit(link.cancelled === "ctrl-c" ? SIGNAL_EXIT.SIGINT : EXIT.error);
+  }
+  if ("problem" in link) {
+    usageError(link.problem);
+  }
+  const signalingUrl = await reachServer(origin);
+  const { runReceive } = await import("./receive-command.ts");
+  process.exit(
+    await runReceive({
+      link,
+      signalingUrl,
+      folder,
+      // 0143 point 2.
+      showSecret: !named && isatty(1),
+      waitMs,
+      // Asked here, since the job may have been moved while the prompt was open.
+      ...(canAsk() && { prompt: { keys: process.stdin, offer: !values["no-interactive"] } }),
+    }),
+  );
 }
 
 /**
@@ -363,65 +515,36 @@ async function requestCommand(): Promise<never> {
   }
   const origin = checkedOrigin();
   checkSignaling();
-  const waitMs = waitMilliseconds(values.wait ?? WAIT_MINUTES);
-  if (waitMs === undefined) {
-    usageError("--wait must be at least 1 second and at most 35791 minutes");
-  }
+  const waitMs = checkedWait(WAIT_MINUTES);
   const maxSize = values["max-size"] === undefined ? undefined : parseSize(values["max-size"]);
   if (values["max-size"] !== undefined && maxSize === undefined) {
     usageError("--max-size must be a number and a unit (B, kB, MB, GB or TB), like 500MB");
   }
-  // The folder must already be a directory the CLI can make files in; it is never created. A run
-  // that shows a secret uses none (0143 point 2). What stands beside --secret can be a secret typed
-  // where the folder goes.
+  // A run that shows a secret uses no folder (0143 point 2). What stands beside --secret can be a
+  // secret typed where the folder goes.
   const secret = values.secret ?? false;
-  const given = positionals[0] ?? ".";
   const unnamed = secret && positionals.length > 0;
-  const refuse = (message: string) =>
-    usageError(unnamed ? `a folder given with --secret can't be used; ${UNNAMED}.` : message);
-  let folder: string | undefined;
-  if (!secret || positionals.length > 0 || !isatty(1)) {
-    try {
-      folder = await realpath(given);
-      if (!(await stat(folder)).isDirectory()) {
-        refuse(`${printable(given)} is not a folder.`);
-      }
-      await access(folder, constants.W_OK | constants.X_OK);
-    } catch (error) {
-      return refuse(`can't save in ${printable(given)}: ${errorReason(error)}`);
-    }
-  }
+  const folder =
+    !secret || positionals.length > 0 || !isatty(1)
+      ? await writableFolder(positionals[0] ?? ".", (why) =>
+          usageError(unnamed ? `a folder given with --secret can't be used; ${UNNAMED}.` : why),
+        )
+      : undefined;
   const check = values.check ?? false;
   const file = !values["no-interactive"] && !values.group;
-  let terminal = false;
-  // isatty, because reading process.stdin opens it, and a run that doesn't ask never touches it.
-  if ((check || file) && isatty(0) && isatty(2)) {
-    // As for + below: raw mode would stop a background job.
-    terminal = isForeground(process.pid);
-  }
+  const terminal = (check || file) && canAsk();
   if (check && !terminal) {
     usageError(
       "--check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.",
     );
   }
   showTitle();
-  const floor = await readFloor(origin);
-  if (floor.unreachable) {
-    fail(floor.unreachable);
-  }
-  if (floor.notice) {
-    console.error(floor.notice);
-  }
-  const { findSignaling } = await import("./signaling.ts");
-  const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
-  if ("problem" in found) {
-    fail(found.problem);
-  }
+  const signalingUrl = await reachServer(origin);
   const { runRequest } = await import("./request-command.ts");
   process.exit(
     await runRequest({
       origin,
-      signalingUrl: found.url,
+      signalingUrl,
       folder,
       secret,
       ...(fields && { fields }),
@@ -452,20 +575,27 @@ const UNNAMED = "it isn't named in case it is the secret";
 // The same beside --pick: one without quotes, or with a dash first, reads as options (0130 point 9).
 const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --pick it isn't shown in case it is part of a pick: put each pick in quotes, and write one that starts with a dash as --pick="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
 
+// The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
+const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
+
 function parse() {
   const args = process.argv.slice(2).filter((_, at) => at !== commandAt);
   const end = args.indexOf("--");
   const flags = end === -1 ? args : args.slice(0, end);
-  if (flags.some((arg) => arg.startsWith("--secret="))) {
+  const receive = command === "receive";
+  if (!receive && flags.some((arg) => arg.startsWith("--secret="))) {
     usageError(SECRET_ARGUMENT);
   }
   try {
     return parseArgs({
       args,
-      options: OPTIONS,
+      options: (receive ? RECEIVE_OPTIONS : OPTIONS) as typeof OPTIONS,
       allowPositionals: true,
     });
   } catch (error) {
+    if (receive) {
+      return usageError(RECEIVE_PARSE_ERROR);
+    }
     // Any --secret before `--` counts, even as another option's value: showing less is safe.
     if (flags.includes("--secret")) {
       return usageError(SECRET_PARSE_ERROR);
@@ -491,6 +621,9 @@ if (values.help) {
 if (values.version) {
   console.log(cli.version);
   process.exit(0);
+}
+if (command === "receive") {
+  await receiveCommand();
 }
 if (command === "request") {
   await requestCommand();
@@ -625,10 +758,7 @@ if (requestLink !== undefined) {
   }
 }
 
-const waitMs = waitMilliseconds(values.wait ?? (request ? SUBMIT_WAIT_MINUTES : WAIT_MINUTES));
-if (waitMs === undefined) {
-  usageError("--wait must be at least 1 second and at most 35791 minutes");
-}
+const waitMs = checkedWait(request ? SUBMIT_WAIT_MINUTES : WAIT_MINUTES);
 
 /** Whether stdout is a regular file, as in `> links.tsv`; false when fd 1 can't be read. */
 function stdoutIsFile(): boolean {
