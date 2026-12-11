@@ -112,6 +112,7 @@ async function startCoturn(): Promise<RunningService> {
   const exited = () => failed || child.exitCode !== null || child.signalCode !== null;
   try {
     await waitForListening(port, exited, "coturn");
+    await waitForListening(tlsPort, exited, "coturn");
     // coturn keeps running when it can't bind its UDP port, and every transfer then fails later.
     await waitForStun(port, exited, "coturn");
   } catch (error) {
