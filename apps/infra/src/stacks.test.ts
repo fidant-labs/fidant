@@ -1729,7 +1729,7 @@ test("fidant.eu and fidant.org declare that they send no mail", () => {
   }
 });
 
-test("only Let's Encrypt and Amazon may issue for any name, and no wildcards", () => {
+test("only Let's Encrypt and Amazon may issue for any name, only Let's Encrypt over HTTP-01 for a relay's, and no wildcards", () => {
   for (const zoneName of ["fidant.se", "fidant.eu", "fidant.org"]) {
     dns.hasResourceProperties("AWS::Route53::RecordSet", {
       HostedZoneId: zoneRef(zoneName),
@@ -1738,11 +1738,17 @@ test("only Let's Encrypt and Amazon may issue for any name, and no wildcards", (
       ResourceRecords: ['0 issue "letsencrypt.org"', '0 issue "amazon.com"', '0 issuewild ";"'],
     });
   }
+  dns.hasResourceProperties("AWS::Route53::RecordSet", {
+    HostedZoneId: zoneRef("fidant.se"),
+    Name: "relay.fidant.se.",
+    Type: "CAA",
+    ResourceRecords: ['0 issue "letsencrypt.org; validationmethods=http-01"', '0 issuewild ";"'],
+  });
   assert.equal(
     Object.values(dns.findResources("AWS::Route53::RecordSet")).filter(
       (record) => record.Properties.Type === "CAA",
     ).length,
-    3,
+    4,
   );
 });
 
@@ -1806,7 +1812,7 @@ test("fidant.se holds the SES records for notify with SPF and MX, and no other z
   }
 });
 
-test("fidant.se sends mail for relay.fidant.se to SES in eu-north-1, has no mail sent from it, and has no other record at that name", () => {
+test("fidant.se sends mail for relay.fidant.se to SES in eu-north-1, has no mail sent from it, and has no other record at that name but the relays' CAA", () => {
   for (const template of [dns, committed]) {
     const records = Object.values(template.findResources(recordSet)).filter(
       (record) => record.Properties.Name === "relay.fidant.se.",
@@ -1820,6 +1826,11 @@ test("fidant.se sends mail for relay.fidant.se to SES in eu-north-1, has no mail
       [
         ["MX", ["10 inbound-smtp.eu-north-1.amazonaws.com"], JSON.stringify(zoneRef("fidant.se"))],
         ["TXT", ['"v=spf1 -all"'], JSON.stringify(zoneRef("fidant.se"))],
+        [
+          "CAA",
+          ['0 issue "letsencrypt.org; validationmethods=http-01"', '0 issuewild ";"'],
+          JSON.stringify(zoneRef("fidant.se")),
+        ],
       ],
     );
   }

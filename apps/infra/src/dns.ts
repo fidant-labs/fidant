@@ -9,6 +9,7 @@ import {
   mailDomain,
   mailRegion,
   primaryDomain,
+  relayDomain,
   relayName,
   requestDomain,
   signalName,
@@ -109,7 +110,7 @@ export class DnsStack extends Stack {
         addNoMail(zone);
       }
 
-      // The relays' certbot uses Let's Encrypt; ACM needs amazon.com.
+      // ACM needs amazon.com; relay names get their own record below.
       new route53.CaaRecord(zone, "Caa", {
         zone,
         values: [
@@ -141,6 +142,18 @@ export class DnsStack extends Stack {
         new route53.AaaaRecord(zone, `${recordName} AAAA`, { zone, recordName, target: page });
       }
       if (zoneName === primaryDomain) {
+        new route53.CaaRecord(zone, "RelayCaa", {
+          zone,
+          recordName: relayDomain,
+          values: [
+            {
+              flag: 0,
+              tag: route53.CaaTag.ISSUE,
+              value: "letsencrypt.org; validationmethods=http-01",
+            },
+            { flag: 0, tag: route53.CaaTag.ISSUEWILD, value: ";" },
+          ],
+        });
         for (const [id, address] of Object.entries(props.relayAddresses)) {
           const name = relayName(id);
           new route53.ARecord(zone, `${name} A`, {
