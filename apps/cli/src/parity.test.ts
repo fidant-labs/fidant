@@ -51,6 +51,14 @@ const messageCapability = MESSAGE_CAPABILITY as Readonly<Record<string, Capabili
 // The send page and the submit page send through the controller with every capability (checked
 // below), so they need them all: ALL_CAPABILITIES is what they do.
 const PAGES = ["apps/web/src/send/SendPage.tsx", "apps/web/src/submit/SubmitPage.tsx"];
+// Runs the controller each page makes.
+const PAGE_HOOK = "apps/web/src/lib/use-sender.ts";
+const onlyController = (path: string) =>
+  assert.doesNotMatch(
+    read(path),
+    /\bupdate\(|\.send\(|\.subscribe\(|createSenderPeer|\bsendFile\(|deriveSignalKey/,
+    `${path} runs no reducer action, peer or transfer and sends no message itself: the controller does.`,
+  );
 
 // What the controller dispatches and sends for every sender, with the peer it starts, which sends `relay`.
 const controllerSource = read("packages/transfer/src/sender-controller.ts");
@@ -81,13 +89,12 @@ for (const page of PAGES) {
       ),
       `${page} makes its controller with capabilities: ALL_CAPABILITIES.`,
     );
-    assert.doesNotMatch(
-      source,
-      /\bupdate\(|\.send\(|\.subscribe\(|createSenderPeer|\bsendFile\(|deriveSignalKey/,
-      `${page} runs no reducer action, peer or transfer and sends no message itself: the controller does.`,
-    );
+    assert.match(source, /\buseSender\(\{/, `${page} runs its controller through ${PAGE_HOOK}.`);
+    onlyController(page);
   });
 }
+
+test(`${PAGE_HOOK} does nothing beside the controller`, () => onlyController(PAGE_HOOK));
 
 test("the CLI sends through the controller with CLI_CAPABILITIES", () => {
   // The checks below take the CLI's behaviour from the controller and CLI_CAPABILITIES,

@@ -4,11 +4,10 @@
 //
 // The sender controller (@fidant/transfer/sender-controller, shared with the CLI)
 // hosts the links, answers the server, runs each connection and sends the file or text; the page
-// makes it with every capability. The page owns what a person sees and does: the file and its
+// makes it with every capability, and useSender (lib/use-sender.ts, shared with the submit page)
+// runs it and keeps the trace log. The page owns what a person sees and does: the file and its
 // hash, the forms, the relay box, the cards, the safety numbers on screen, the notifications and
-// ask alerts (ask-alerts.ts), the lost-server banner (shown only after LOST_AFTER_MS without the
-// server), the trace log and the dev preview, which runs no controller. On pagehide it closes
-// every connection, and, unless the page may come back from the back-forward cache, the socket.
+// ask alerts (ask-alerts.ts), the lost-server banner and the dev preview, which runs no controller.
 //
 // Names, the file or text and link secrets stay in this tab. The server only ever
 // gets link IDs, attempt IDs, opaque sealed signals, refusal reasons,
@@ -20,20 +19,10 @@ import { isAddress, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
 import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
 import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { type FileSource, hashFile, watchReads } from "@fidant/transfer/send-file";
-import {
-  ALL_CAPABILITIES,
-  createSenderController,
-  type SenderController,
-  type SenderEvent,
-} from "@fidant/transfer/sender-controller";
-import {
-  initialSenderState,
-  type SenderAction,
-  type SenderState,
-} from "@fidant/transfer/sender-state";
-import { connectSignaling } from "@fidant/transfer/signaling-client";
+import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
+import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { FileDrop } from "../components/FileDrop.tsx";
@@ -58,8 +47,7 @@ import {
 } from "../lib/local-file.ts";
 import { armSound, beep, notify } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
-import { defaultSignalingUrl } from "../lib/signaling-list.ts";
-import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
+import { useSender } from "../lib/use-sender.ts";
 import { fieldError, glideTo, hint, lastStep, lede, Page, stepLabel } from "../ui.tsx";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
@@ -84,9 +72,6 @@ type Cue =
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
-
-/** How long the server may stay unreachable before the page says so. */
-const LOST_AFTER_MS = 10_000;
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
@@ -162,8 +147,6 @@ export function SendPage({
   const secretTextRef = useRef("");
   // The secret's wording only for a secret sent alone.
   const text = secretOpen && files.length === 0;
-  const textRef = useRef(text);
-  textRef.current = text;
   const [file, setFile] = useState<FileSource | undefined>(undefined);
   // What `file` holds. The page shows the files' bytes only: a total with a text in it would show
   // the text's length (FID-781).
@@ -171,11 +154,6 @@ export function SendPage({
   const sentFiles = going.filter((item) => item.type !== TEXT_TYPE);
   const fileSize = sentFiles.reduce((sum, item) => sum + item.size, 0);
   const [hash, setHash] = useState<Hash>({ status: "none" });
-  const [sender, setSender] = useState<SenderState>(initialSenderState);
-  const [lostServer, setLostServer] = useState(false);
-  // Only in page memory; kept through a new send, which adds a marker line.
-  const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
-  const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const [mail, setMail] = useState(false);
   const startKind: LinkKind = chat ? "check" : "plain";
   const forChat = post?.open ? post.channel : undefined;
@@ -210,17 +188,61 @@ export function SendPage({
   const [cue, setCue] = useState<Cue>(null);
 
   // Mutable state used from network callbacks, outside render.
-  const senderRef = useRef<SenderState>(initialSenderState);
+
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
   // What a send sends: a bundle of its items (0114).
   const fileRef = useRef<Prepared | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
-  // None while a dev preview is set: the page then connects to nothing.
-  const controllerRef = useRef<SenderController | undefined>(undefined);
-  // Read when a notification or an alert fires, so a language switch mid-transfer applies to it.
+  // Read when an alert fires, so a language switch mid-transfer applies to it.
   const tRef = useRef(t);
   tRef.current = t;
+
+  const { sender, senderRef, showSender, controllerRef, lostServer, setLostServer, traces, trace } =
+    useSender({
+      live: !preview,
+      connect: (wired) =>
+        createSenderController({
+          ...wired,
+          capabilities: ALL_CAPABILITIES,
+          payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
+        }),
+      unfinished: ({ recipients }) => recipients.some((r) => r.status !== "delivered"),
+      onDelivered: ({ recipients }) => {
+        trace({ t: "delivered", secret: text });
+        const done = recipients.filter((r) => r.status === "delivered").length;
+        const all = done === recipients.length;
+        const words = text ? t.secret : t.send;
+        // Only fixed text and counts: the system keeps a notification outside the page.
+        notify(
+          all ? t.send.doneTitle : t.send.delivered,
+          all ? `${words.allDone}. ${t.send.closeTab}.` : words.summary(done, recipients.length),
+        );
+      },
+      onEvent: (event) => {
+        switch (event.type) {
+          case "connection-closed":
+            setChecks((all) => {
+              if (!Object.hasOwn(all, event.linkId)) {
+                return all;
+              }
+              const { [event.linkId]: _closed, ...rest } = all;
+              return rest;
+            });
+            break;
+          case "check-number":
+            setChecks((all) => ({ ...all, [event.linkId]: { number: event.number } }));
+            break;
+          case "hello":
+            setMail(event.mail);
+            break;
+          default:
+            break;
+        }
+      },
+    });
+  // Stops hashing when the page goes or a dev preview starts.
+  useEffect(() => () => hashAbortRef.current?.abort(), [!preview]);
 
   const onCheck = (linkId: string, matches: boolean) => {
     controllerRef.current?.confirm(linkId, matches);
@@ -244,158 +266,12 @@ export function SendPage({
       return view ? { ...all, [linkId]: { ...view, later } } : all;
     });
 
-  // Runs on mount, and again when a dev preview starts or ends. The cleanup
-  // closes the connection when a preview starts. Production never passes a
-  // preview. Everything it uses is read through refs.
-  useEffect(() => {
-    if (preview) {
-      return;
-    }
-    let disposed = false;
-    let lost: ReturnType<typeof setTimeout> | undefined;
-
-    const onChange = (state: SenderState, action: SenderAction, previous: SenderState) => {
-      if (state === previous) {
-        return;
-      }
-      // Every way a link comes or goes: add, remove, a new send, an email refusal replacing it.
-      const before = previous.recipients.map((r) => r.linkId);
-      const after = state.recipients.map((r) => r.linkId);
-      for (const link of before.filter((id) => !after.includes(id))) {
-        trace({ t: "link-removed", link });
-      }
-      for (const link of after.filter((id) => !before.includes(id))) {
-        trace({ t: "link-added", link });
-      }
-      senderRef.current = state;
-      setSender(state);
-      // Only fixed text and counts: the system keeps a notification outside the page.
-      if (action.type === "receipt" && action.match) {
-        trace({ t: "delivered", secret: textRef.current });
-        const { recipients } = state;
-        const done = recipients.filter((r) => r.status === "delivered").length;
-        const all = done === recipients.length;
-        const { send, secret } = tRef.current;
-        const words = textRef.current ? secret : send;
-        notify(
-          all ? send.doneTitle : send.delivered,
-          all ? `${words.allDone}. ${send.closeTab}.` : words.summary(done, recipients.length),
-        );
-      }
-    };
-
-    const onEvent = (event: SenderEvent) => {
-      switch (event.type) {
-        case "socket-open":
-          // Before the `resume` and `host` that follow, which the log reads against this socket.
-          trace({ t: "socket-open" });
-          clearTimeout(lost);
-          lost = undefined;
-          setLostServer(false);
-          break;
-        case "socket-closed":
-          trace({ t: "socket-closed", code: event.code });
-          // Short drops (a server restart) reconnect quietly.
-          if (!event.byClient && !disposed) {
-            lost ??= setTimeout(() => setLostServer(true), LOST_AFTER_MS);
-          }
-          break;
-        case "peer-closed":
-          trace({ t: "peer-closed", link: event.linkId });
-          console.warn(
-            `fidant: sender dropped a connection: ${event.reason}${event.name ? ` (${event.name})` : ""}`,
-          );
-          break;
-        case "signal-key-failed":
-          console.warn("fidant: sender dropped a connection: signal-key");
-          break;
-        case "connection-closed":
-          trace({ t: "peer-closed", link: event.linkId });
-          setChecks((all) => {
-            if (!Object.hasOwn(all, event.linkId)) {
-              return all;
-            }
-            const { [event.linkId]: _closed, ...rest } = all;
-            return rest;
-          });
-          break;
-        case "path":
-          trace({ t: "path", path: event.path, link: event.linkId });
-          break;
-        case "relay-added":
-          trace({ t: "relay-added", link: event.linkId });
-          break;
-        case "check-number":
-          setChecks((all) => ({ ...all, [event.linkId]: { number: event.number } }));
-          break;
-        case "hello":
-          setMail(event.mail);
-          break;
-        default:
-          break;
-      }
-    };
-
-    // The controller (@fidant/transfer/sender-controller) hosts the links, answers the server and
-    // runs each connection; this socket's hook only feeds the trace log.
-    const controller = createSenderController({
-      signaling: connectSignaling({
-        url: defaultSignalingUrl(),
-        onMessage: (...args) => {
-          const event = fromMessage(...args);
-          if (event) {
-            trace(event);
-          }
-        },
-      }),
-      origin: location.origin,
-      payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
-      relay: "refused",
-      asks: true,
-      capabilities: ALL_CAPABILITIES,
-      onChange,
-      onEvent,
-    });
-    controllerRef.current = controller;
-
-    // Closing the tab ends every transfer, so ask first while any is unfinished.
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (senderRef.current.recipients.some((r) => r.status !== "delivered")) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    // Once the page is really going, close the peers so recipients hear it now, not when ICE
-    // consent runs out about 15 s later. Unless the page may come back from the back-forward
-    // cache, also close signaling with 1000, so the server frees every attempt at once instead
-    // of holding it for a takeover (0033).
-    const onPageHide = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        controller.closeConnections();
-      } else {
-        void controller.close();
-      }
-    };
-    window.addEventListener("pagehide", onPageHide);
-
-    return () => {
-      disposed = true;
-      clearTimeout(lost);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      window.removeEventListener("pagehide", onPageHide);
-      hashAbortRef.current?.abort();
-      void controller.close();
-      controllerRef.current = undefined;
-    };
-  }, [preview === undefined]);
-
   useEffect(() => {
     if (!preview) {
       return;
     }
     const state = preview.sender ?? initialSenderState;
-    senderRef.current = state;
-    setSender(state);
+    showSender(state);
     setFile(preview.file);
     setGoing(preview.file ? [preview.file] : []);
     filesRef.current = preview.file && preview.text === undefined ? [preview.file] : [];
@@ -826,8 +702,7 @@ export function SendPage({
       controller.reset();
     } else {
       // A dev preview has no controller, and its "New send" still clears the list.
-      senderRef.current = initialSenderState;
-      setSender(initialSenderState);
+      showSender(initialSenderState);
     }
     if (hadRecipients) {
       trace({ t: "new-transfer" });
