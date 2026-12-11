@@ -9,8 +9,8 @@
 //
 // The sender controller (@fidant/transfer/sender-controller, shared with the send page and the CLI)
 // hosts the link, answers the server, runs the connection and sends the bundle. The page makes it
-// with every capability, and useSender (lib/use-sender.ts, shared with the send page) runs it and
-// keeps the trace log. The page owns what a person sees and does.
+// with every capability, and useSender (lib/use-sender.ts, shared with the send page) runs it,
+// its ask alerts and the trace log. The page owns what a person sees and does.
 //
 // What is filled in, its file names and the keys stay in this tab and go to the requester's page
 // encrypted. The server gets only the link ID, attempt IDs, opaque sealed signals, refusal reasons,
@@ -37,10 +37,9 @@ import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { PageBar } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
-import { type AskAlerts, askAlerts } from "../lib/ask-alerts.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { toHex } from "../lib/format.ts";
-import { armSound, beep, notify } from "../lib/notify.ts";
+import { armSound, notify } from "../lib/notify.ts";
 import { useSender } from "../lib/use-sender.ts";
 import {
   fieldError,
@@ -147,9 +146,6 @@ export function SubmitPage({
   // The job key pair, made once for the request link: the requester's page pins the first key it
   // sees, so a Remove and a new Submit offer the same one.
   const targetRef = useRef<Promise<RequestTarget> | undefined>(undefined);
-  // Read when an alert fires, so a language switch mid-transfer applies to it.
-  const tRef = useRef(t);
-  tRef.current = t;
 
   // A broken link opens no socket: there is nothing to submit to.
   const live = !preview && !!requestLink;
@@ -208,6 +204,7 @@ export function SubmitPage({
           setNumber(event.number);
         }
       },
+      ask: { title: t.submit.askTitle, body: t.send.askBody },
     });
 
   // A lone file field has a drop box of its own; FormFill fills every other form.
@@ -284,29 +281,6 @@ export function SubmitPage({
   const status: TransferStatus = unfinished ? "active" : delivered ? "done" : "idle";
   useEffect(() => onStatus(status), [onStatus, status]);
   const notifyMe = useNotifyMe(id("notify"), submitted);
-
-  // One beep when the request asks for the relay, then louder ones, and a notification each time
-  // where the submitter turned them on.
-  const askAlertsRef = useRef<AskAlerts | undefined>(undefined);
-  useEffect(() => {
-    if (preview) {
-      return;
-    }
-    const alerts = askAlerts((nth, last) => {
-      beep(nth);
-      return notify(tRef.current.submit.askTitle, tRef.current.send.askBody, {
-        requireInteraction: last,
-      });
-    });
-    askAlertsRef.current = alerts;
-    return () => {
-      alerts.stop();
-      askAlertsRef.current = undefined;
-    };
-  }, [preview]);
-  useEffect(() => {
-    askAlertsRef.current?.set(asking ? [asking] : []);
-  }, [asking, preview]);
 
   /**
    * Bundles the form's items in order (0114) and hashes them once. `padded` for a form of one text

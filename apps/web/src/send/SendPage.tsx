@@ -5,9 +5,9 @@
 // The sender controller (@fidant/transfer/sender-controller, shared with the CLI)
 // hosts the links, answers the server, runs each connection and sends the file or text; the page
 // makes it with every capability, and useSender (lib/use-sender.ts, shared with the submit page)
-// runs it and keeps the trace log. The page owns what a person sees and does: the file and its
-// hash, the forms, the relay box, the cards, the safety numbers on screen, the notifications and
-// ask alerts (ask-alerts.ts), the lost-server banner and the dev preview, which runs no controller.
+// runs it, its ask alerts and the trace log. The page owns what a person sees and does: the file and
+// its hash, the forms, the relay box, the cards, the safety numbers on screen, the notifications'
+// words, the lost-server banner and the dev preview, which runs no controller.
 //
 // Names, the file or text and link secrets stay in this tab. The server only ever
 // gets link IDs, attempt IDs, opaque sealed signals, refusal reasons,
@@ -33,7 +33,6 @@ import { useNotifyMe } from "../components/NotifyMe.tsx";
 import { BarShell } from "../components/PageBar.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
-import { type AskAlerts, askAlerts } from "../lib/ask-alerts.ts";
 import { nextChannelCard } from "../lib/chat.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
@@ -45,7 +44,7 @@ import {
   takesHandoff,
   unreachable,
 } from "../lib/local-file.ts";
-import { armSound, beep, notify } from "../lib/notify.ts";
+import { armSound, notify } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { useSender } from "../lib/use-sender.ts";
 import { fieldError, glideTo, hint, lastStep, lede, Page, stepLabel } from "../ui.tsx";
@@ -194,9 +193,6 @@ export function SendPage({
   // What a send sends: a bundle of its items (0114).
   const fileRef = useRef<Prepared | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
-  // Read when an alert fires, so a language switch mid-transfer applies to it.
-  const tRef = useRef(t);
-  tRef.current = t;
 
   const { sender, senderRef, showSender, controllerRef, lostServer, setLostServer, traces, trace } =
     useSender({
@@ -240,6 +236,7 @@ export function SendPage({
             break;
         }
       },
+      ask: { title: t.send.askTitle, body: t.send.askBody },
     });
   // Stops hashing when the page goes or a dev preview starts.
   useEffect(() => () => hashAbortRef.current?.abort(), [!preview]);
@@ -794,35 +791,6 @@ export function SendPage({
   useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
   // Asked only once there is a link to wait for.
   const notifyMe = useNotifyMe("notify", hasRecipients);
-  // One beep when a link asks for the relay, then louder ones, and a notification each time
-  // where the sender turned them on. Only fixed text: the system keeps a notification.
-  // Each ask has its own schedule, so one that shows or ends leaves the others' as they are.
-  const asking = sender.recipients
-    .filter((r) => r.ask !== undefined)
-    .map((r) => r.linkId)
-    .join();
-  const askAlertsRef = useRef<AskAlerts | undefined>(undefined);
-  useEffect(() => {
-    if (preview) {
-      return;
-    }
-    const alerts = askAlerts((nth, last) => {
-      beep(nth);
-      // Read through tRef, so a language change during an ask doesn't restart its schedule.
-      return notify(tRef.current.send.askTitle, tRef.current.send.askBody, {
-        requireInteraction: last,
-      });
-    });
-    askAlertsRef.current = alerts;
-    return () => {
-      alerts.stop();
-      askAlertsRef.current = undefined;
-    };
-  }, [preview]);
-  // Link IDs have no commas (LINK_ID_PATTERN).
-  useEffect(() => {
-    askAlertsRef.current?.set(asking ? asking.split(",") : []);
-  }, [asking, preview]);
   const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
   const doneText = (text ? t.secret : t.send).allDone;
   const barText = unfinished

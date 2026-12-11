@@ -1,8 +1,9 @@
 // The sender wiring that the send page and the submit page share. The page makes the controller
 // (@fidant/transfer/sender-controller) and this hook runs it: it connects the socket, keeps the
 // controller's state for render, feeds the trace log, says when the server has been gone for
-// LOST_AFTER_MS, and asks before the tab closes on something unfinished. On pagehide it closes every
-// connection, and, unless the page may come back from the back-forward cache, the socket.
+// LOST_AFTER_MS, runs the ask alerts (ask-alerts.ts), and asks before the tab closes on something
+// unfinished. On pagehide it closes every connection, and, unless the page may come back from the
+// back-forward cache, the socket.
 //
 // It sends no message and runs no sender action itself (apps/cli/src/parity.test.ts checks).
 
@@ -14,6 +15,8 @@ import type {
 import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
+import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
+import { beep, notify } from "./notify.ts";
 import { defaultSignalingUrl } from "./signaling-list.ts";
 import {
   createTraceLog,
@@ -47,6 +50,8 @@ export function useSender(page: {
   onDelivered(state: SenderState): void;
   /** Called after the hook has handled the event itself. */
   onEvent(event: SenderEvent): void;
+  /** The notification when a link asks for the relay. Only fixed text: the system keeps it. */
+  ask: { title: string; body: string };
 }): {
   sender: SenderState;
   /** The same state, for callbacks outside render. */
@@ -71,9 +76,11 @@ export function useSender(page: {
     senderRef.current = state;
     setSender(state);
   };
-  // Read when something happens, so a language switch mid-transfer applies to a notification.
+  // Read when something happens, so a language switch mid-transfer applies to a notification, and
+  // one during an ask doesn't restart its schedule.
   const pageRef = useRef(page);
   pageRef.current = page;
+  const askAlertsRef = useRef<AskAlerts | undefined>(undefined);
 
   // Runs on mount, and again when a dev preview starts or ends. The cleanup closes the connection
   // when a preview starts. Production never passes a preview.
@@ -158,6 +165,15 @@ export function useSender(page: {
     });
     controllerRef.current = controller;
 
+    // One beep when a link asks for the relay, then louder ones, and a notification each time
+    // where the person turned them on.
+    const alerts = askAlerts((nth, last) => {
+      beep(nth);
+      const { title, body } = pageRef.current.ask;
+      return notify(title, body, { requireInteraction: last });
+    });
+    askAlertsRef.current = alerts;
+
     // Closing the tab ends every transfer, so ask first while any is unfinished.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (pageRef.current.unfinished(senderRef.current)) {
@@ -185,8 +201,20 @@ export function useSender(page: {
       window.removeEventListener("pagehide", onPageHide);
       void controller.close();
       controllerRef.current = undefined;
+      alerts.stop();
+      askAlertsRef.current = undefined;
     };
   }, [page.live]);
+
+  // Each ask has its own schedule, so one that shows or ends leaves the others' as they are.
+  const asking = sender.recipients
+    .filter((r) => r.ask !== undefined)
+    .map((r) => r.linkId)
+    .join();
+  // Link IDs have no commas (LINK_ID_PATTERN).
+  useEffect(() => {
+    askAlertsRef.current?.set(asking ? asking.split(",") : []);
+  }, [asking, page.live]);
 
   return {
     sender,
