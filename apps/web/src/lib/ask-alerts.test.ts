@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { ALERT_AFTER_MS } from "../lib/notify.ts";
 import { askAlerts } from "./ask-alerts.ts";
+import { ALERT_AFTER_MS } from "./notify.ts";
 
 type Fired = { nth: number; last: boolean; at: number; closed: boolean };
 
