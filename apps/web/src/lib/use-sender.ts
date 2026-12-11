@@ -88,7 +88,6 @@ export function useSender(page: {
     if (!page.live) {
       return;
     }
-    let disposed = false;
     let lost: ReturnType<typeof setTimeout> | undefined;
 
     const controller = page.connect({
@@ -135,7 +134,7 @@ export function useSender(page: {
           case "socket-closed":
             trace({ t: "socket-closed", code: event.code });
             // Short drops (a server restart) reconnect quietly.
-            if (!event.byClient && !disposed) {
+            if (!event.byClient) {
               lost ??= setTimeout(() => setLostServer(true), LOST_AFTER_MS);
             }
             break;
@@ -195,7 +194,6 @@ export function useSender(page: {
     window.addEventListener("pagehide", onPageHide);
 
     return () => {
-      disposed = true;
       clearTimeout(lost);
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("pagehide", onPageHide);
