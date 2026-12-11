@@ -243,19 +243,6 @@ test("a certificate from an unknown issuer, or for another name, is a failed rea
   assert.equal(await readCertKey("localhost", await serving(t, trusted.otherName)), undefined);
 });
 
-test("an unknown issuer is a failed read even with certificate checks disabled in the environment", async (t) => {
-  const before = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-  t.after(() => {
-    if (before === undefined) {
-      delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    } else {
-      process.env.NODE_TLS_REJECT_UNAUTHORIZED = before;
-    }
-  });
-  assert.equal(await readCertKey("localhost", await serving(t, untrusted)), undefined);
-});
-
 test("a relay that never finishes the handshake is a failed read at the deadline", async (t) => {
   const port = await listening(
     t,

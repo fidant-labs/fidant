@@ -772,7 +772,7 @@ test("a body that is not one line of padded base64 and an SPKI PEM gets 400", as
     ["a signature cut short", body.slice(1)],
     ["a signature with a character outside base64", `-${body.slice(1)}`],
     ["padding inside the signature", `AB=C${body}`],
-    ["a carriage return", body.replace("\n", "\r\n")],
+    ["a carriage return", `${signature}\r${body.slice(signature.length)}`],
     ["two signature lines", `${signature}\n${body}`],
     ["text after the PEM", `${body}x`],
     [
@@ -795,7 +795,7 @@ test("a body that is not one line of padded base64 and an SPKI PEM gets 400", as
 test("a signed statement for a key that is not RSA of 2048 to 4096 bits with exponent 65537 gets 400", async () => {
   for (const [what, pem] of [
     ["an EC key", spkiOf(otherP256.key)],
-    ["a 1024-bit key", spkiOf(generateKeyPairSync("rsa", { modulusLength: 1024 }).publicKey)],
+    ["a 2047-bit key", rsaOf(2047)],
     ["a 4097-bit key", rsaOf(4097)],
     ["exponent 3", rsaOf(2048, "Aw")],
     ["an RSA-PSS key", spkiOf(generateKeyPairSync("rsa-pss", { modulusLength: 2048 }).publicKey)],

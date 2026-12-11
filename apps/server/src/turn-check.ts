@@ -172,6 +172,7 @@ export function readCertKey(
 ): Promise<KeyObject | undefined> {
   return new Promise((done) => {
     try {
+      // Explicit, so NODE_TLS_REJECT_UNAUTHORIZED=0 can't turn the chain check off.
       const socket = connect({ host, port, servername: host, rejectUnauthorized: true }, () => {
         const key = socket.getPeerX509Certificate()?.publicKey;
         socket.destroy();
