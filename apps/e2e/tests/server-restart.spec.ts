@@ -20,7 +20,7 @@ import {
   test,
 } from "../src/transfer.ts";
 
-/** STARTING_RETRY_MS in apps/web/src/pages/receive/ReceivePage.tsx: a recipient joins again this long after a `starting` refusal. */
+/** `DELAYS.starting` in packages/transfer/src/receiver-controller.ts: a recipient joins again this long after a `starting` refusal. */
 const STARTING_RETRY_MS = 1_000;
 
 test.describe("through a server restart", () => {
