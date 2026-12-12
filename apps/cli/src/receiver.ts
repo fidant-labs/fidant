@@ -4,9 +4,10 @@
 // folder, hands the secret over from memory (0143). Its connection runs through the page's
 // controller (packages/transfer/src/receiver-controller.ts, 0147), with CLI_CAPABILITIES and
 // `afterLoss: "continue"`: the controller makes the peer, derives the keys, sends every signaling
-// message and starts the attempts. This file keeps the receiving half, as ReceivePage.tsx does:
-// receiveFile, the files, the safety number's and the offer's questions and the pin, with the same
-// shared guards (receive-guards.ts, request-pin.ts). It differs from the page in these ways:
+// message and starts the attempts. It also runs receiveFile, holds the pin and keeps the part a
+// lost connection leaves. This file gives it the receiving hooks, as ReceivePage.tsx does: the
+// files, the safety number's and the offer's questions, and how each end reads in the CLI's words.
+// It differs from the page in these ways:
 //
 // - The relay: node-datachannel can't take a restart-offer, so when `joined` says `turn` the peer
 //   is built with TURN from the start, on every attempt. Without it, a stall with the relay up
@@ -72,28 +73,20 @@ import {
   type BundleEntry,
   BundleSink,
   MAX_ITEMS,
-  maxGroupBundleBytes,
   maxTextBundleBytes,
 } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import type { Link } from "@fidant/transfer/link";
-import type { PeerOpenInfo } from "@fidant/transfer/peer";
-import {
-  type FileOffer,
-  ReceiveError,
-  type Resumable,
-  receiveFile,
-  type Sink,
-} from "@fidant/transfer/receive-file";
+import { type FileOffer, ReceiveError, type Sink } from "@fidant/transfer/receive-file";
 import {
   type ReceiverEnd as ControllerEnd,
   createReceiverController,
   type ReceiverAttempt,
   type ReceiverCapability,
   type ReceiverControllerOptions,
+  type ReceiverHooks,
 } from "@fidant/transfer/receiver-controller";
 import { keyFingerprint, type Request } from "@fidant/transfer/request";
-import { takesSender } from "@fidant/transfer/request-pin";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { isTextOffer, TEXT_NAME } from "@fidant/transfer/text-secret";
 import { NodeRTC } from "./rtc.ts";
@@ -336,10 +329,10 @@ export const receiveRequest = (options: ReceiverOptions): Receiver => receive(op
 /** Receives on a send link (0146). `ask` gets no fingerprint: "". */
 export const receiveLink = (options: LinkOptions): Receiver => receive(options);
 
-/** What the controller's end of an attempt is in the CLI's words, when this file didn't end it itself. */
+/** What the controller's end of an attempt is in the CLI's words, where nothing of the run says more (`mine`). */
 function endOf(end: ControllerEnd): ReceiverEnd {
   if (end.type !== "error") {
-    // `received` never gets here: the CLI ends a received attempt itself, as `saved`.
+    // `mine` reads a received attempt as `saved`, so `received` gets here only without one.
     return end.type === "received" ? { type: "error", problem: "lost" } : end;
   }
   switch (end.problem) {
@@ -377,20 +370,19 @@ function receive(
   const asksText = fields[0]?.kind === "text";
   const linkId = link ? link.linkId : request.linkId;
   /** The largest bundle to accept: the files' own sizes come only with the manifest. */
-  const maxOffer = group ? maxGroupBundleBytes(fields) : maxSize + maxTextBundleBytes(0);
+  const maxOffer = maxSize + maxTextBundleBytes(0);
 
-  let pinned: string | undefined;
   /** An offer was accepted: from here on a lost connection doesn't end a one-person run (0133). */
   let accepted = false;
-  /** What a dropped attempt kept, until the next one's receiveFile takes it over. */
-  let kept: Resumable | undefined;
   /** A send link's recipient said the numbers differ: whatever ends the run now, that is why. */
   let saidDiffers = false;
+  /** The requester said no to the files (0132): the run ends as `declined`. */
+  let declined = false;
   /** The run's end, once it ended. */
   let result: ReceiverEnd | undefined;
-  /** The end this file gave the attempt it ended, which the controller's `onEnd` hands back. */
-  let detail: ReceiverEnd | undefined;
-  /** Receives and sink claims under way: done waits for them, so no partial file outlives it. */
+  /** The checksum matched, so the attempt the controller ends as received ends the run as this. */
+  let delivered: Extract<ReceiverEnd, { type: "saved" }> | undefined;
+  /** Sink claims under way: done waits for them, so no partial file outlives it. */
   const settling: Promise<unknown>[] = [];
   /**
    * Every file claimed, removed once the run ends unsaved: receiveFile drops a sink that comes
@@ -404,7 +396,7 @@ function receive(
   /** The files' own bytes among the bundle's first `bytes`, known once the manifest is in, if it names a file. */
   let fileBytes: ((bytes: number) => number) | undefined;
   let saveProblem: "save" | "name" = "save";
-  /** An offer or its manifest was over the limit, which ends the run. */
+  /** The manifest's files were over maxSize, which fails the reply as `mismatch`. */
   let tooBig = false;
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
@@ -427,33 +419,28 @@ function receive(
       .then(() => resolveDone(settled));
   };
 
-  /**
-   * Ends the run with `end` from `attempt`'s receiving half. `linger` holds the peer open, so
-   * DECLINE or RECEIPT reaches the sender. A group's delivered sender lets go of the link, and so
-   * does one cut after its accept (0125 point 4): the controller holds the socket for those.
-   */
-  const endRun = (attempt: ReceiverAttempt, end: ReceiverEnd, linger?: Promise<void>) => {
-    if (result) {
-      return;
+  /** What the controller's end of an attempt is in the CLI's words. */
+  const mine = (end: ControllerEnd): ReceiverEnd => {
+    if (end.type === "received" && delivered) {
+      return delivered;
     }
-    if (!attempt.current()) {
-      finishRun(end);
-      return;
+    if (end.type === "declined") {
+      // After the accept, only a sender that stalled is declined (0125).
+      return declined ? end : { type: "failed", reason: "too-slow" };
     }
-    const letsGo = end.type === "failed" && end.reason === "too-slow" && attempt.receiving;
-    detail = end;
-    attempt.end(
-      end.type === "saved"
-        ? { type: "received" }
-        : letsGo
-          ? { type: "declined" }
-          : { type: "stopped" },
-      linger,
-    );
+    if (end.type === "failed" && end.reason === "mismatch" && tooBig) {
+      return { type: "failed", reason: "too-big" };
+    }
+    if (end.type === "error" && end.problem === "save") {
+      return { type: "error", problem: saveProblem };
+    }
+    return endOf(end);
   };
 
   /** Each attempt's sender key fingerprint, said at the accept. */
   const fingerprints = new Map<string, Promise<string>>();
+  /** Hands a one-person request's safety number to the attempt that asks about it. */
+  let numberFor: ((number: string) => void) | undefined;
 
   const controller = createReceiverController({
     ...(link
@@ -463,21 +450,29 @@ function receive(
             ? {
                 linkId,
                 keys: request.keys,
+                fields,
+                from: options.from ?? "",
                 // The run ends with every pairing's end: whoever collects parks a fresh one.
                 group: { onPaired() {}, onEnded() {}, onFailed() {} },
               }
             : {
                 linkId,
                 keys: request.keys,
-                accept: (key) => takesSender(pinned, key),
+                fields,
+                from: options.from ?? "",
+                number: !!confirm,
                 onSenderKey() {},
+                onNumber(_key, number) {
+                  if (number !== undefined) {
+                    numberFor?.(number);
+                  }
+                },
               },
         }),
     signalingUrl: options.signalingUrl,
     capabilities: CLI_CAPABILITIES,
     afterLoss: "continue",
     accepted: () => accepted,
-    keeping: () => kept !== undefined,
     rtc: options.rtc ?? NodeRTC,
     delays: { giveUp: GIVE_UP_MS, ...options.delays },
     ...(options.connect && { connect: options.connect }),
@@ -496,73 +491,55 @@ function receive(
           break;
       }
     },
-    onOpen(channel, info, attempt) {
-      if (info.check && !(link && confirm)) {
-        endRun(attempt, { type: "error", problem: "check" });
-        return;
-      }
-      receiveOn(channel, info, attempt);
-    },
+    receive: (attempt, senderKey) => receiveOn(attempt, senderKey),
     onEnd(end) {
-      const mine = detail ?? endOf(end);
-      detail = undefined;
-      finishRun(mine);
+      finishRun(mine(end));
     },
   });
 
-  const receiveOn = (
-    channel: RTCDataChannel,
-    { maxMessageSize, check, checkNumber }: PeerOpenInfo,
-    attempt: ReceiverAttempt,
-  ) => {
-    attempt.receiving = accepted;
-    const fingerprint = attempt.senderKey
-      ? (fingerprints.get(attempt.senderKey) ?? keyFingerprint(attempt.senderKey))
+  const receiveOn = (attempt: ReceiverAttempt, senderKey: string | undefined): ReceiverHooks => {
+    const { signal } = attempt;
+    const fingerprint = senderKey
+      ? (fingerprints.get(senderKey) ?? keyFingerprint(senderKey))
       : Promise.resolve("");
-    if (attempt.senderKey) {
-      fingerprints.set(attempt.senderKey, fingerprint);
+    if (senderKey) {
+      fingerprints.set(senderKey, fingerprint);
     }
 
     /**
-     * Whether the person said `number` matches, which pins a request's sender; false once the
+     * Whether the person said `shown` matches, which pins a request's sender; false once the
      * attempt ended. Numbers that differ end a request's run here, and a send link's once
      * receiveFile has told the sender.
      */
-    const matches = async (
-      number: Promise<string>,
-      ask: NonNullable<typeof confirm>,
-    ): Promise<boolean> => {
-      const { signal } = attempt;
-      const shown = await number;
+    const matches = async (shown: string, ask: NonNullable<typeof confirm>): Promise<boolean> => {
       const same = !signal.aborted && (await ask(shown, signal));
       // Every way an attempt or the run ends aborts the signal: a late answer must pin nothing.
       if (signal.aborted) {
         return false;
       }
       if (same) {
-        pinned = attempt.senderKey;
+        if (senderKey) {
+          controller.pin(senderKey);
+        }
       } else if (link) {
         saidDiffers = true;
       } else {
         // Aborts the signal before the offer's answer is due, so no DECLINE goes out.
-        endRun(attempt, { type: "error", problem: "differs" });
+        attempt.end({ type: "error", problem: "differs" });
       }
       return same;
     };
 
-    // A set pin is this sender's key (takesSender), so its number already matched. A send link
-    // has no pin, and its sender says whether there is a number.
-    const asks = link ? check : !pinned;
-    const matched = confirm && asks ? matches(checkNumber, confirm) : undefined;
-    /** Until the sender closes the channel: the controller waits for it at most delays.linger. */
-    const linger = () =>
-      new Promise<void>((resolve) => {
-        if (channel.readyState === "closed") {
-          resolve();
-          return;
-        }
-        channel.addEventListener("close", () => resolve());
+    // A pinned sender is this one (takesSender), so its number already matched. A send link has
+    // no pin, and its sender says whether there is a number: the controller then calls `confirm`.
+    let matched: Promise<boolean> | undefined;
+    numberFor = undefined;
+    if (confirm && !link && !controller.pinned) {
+      const ask = confirm;
+      matched = new Promise((resolve) => {
+        numberFor = (number) => resolve(matches(number, ask));
       });
+    }
     /**
      * Claims the files the manifest names, or the memory for a secret to hand over; a reply that
      * doesn't fit the form, or whose files are over maxSize, fails before any is made.
@@ -640,8 +617,7 @@ function receive(
       return sinks;
     };
     const claim = (offer: FileOffer, shownKey: string) => {
-      // The accept: this attempt's sender is pinned (0107), if a match didn't already.
-      pinned = attempt.senderKey;
+      // The accept: the controller pins this attempt's sender (0107), if a match didn't already.
       fileBytes = undefined;
       // Said for the sender whose files are saved, and for no one before. Another offer of the
       // pinned sender after a drop comes here again, and says it again only if `ask` took it.
@@ -652,7 +628,6 @@ function receive(
       }
       // A host-gone from now on must not park the run again, which would lose the command's
       // --wait bound (the accept clears it) and strand the files.
-      attempt.receiving = true;
       accepted = true;
       return new BundleSink({
         size: offer.size,
@@ -664,35 +639,25 @@ function receive(
         },
       });
     };
-    const resumable = kept;
-    kept = undefined;
     let resumes = false;
-    /** The requester said no to the files, which ends a one-person run. */
-    let declined = false;
-    const receiving = receiveFile({
-      channel,
-      maxMessageSize,
-      secret: attempt.secret,
-      attempt: attempt.id,
-      signal: attempt.signal,
-      ...(!link && {
-        fields,
-        number: !!confirm,
-        group,
-        ...(options.from && { from: options.from }),
-      }),
-      // The sender waits for our CHECK, and sends nothing of the files before it.
-      ...(link && matched && { confirm: matched }),
-      onOffer: async (offer) => {
-        const { signal } = attempt;
+    return {
+      ...(link &&
+        confirm && {
+          // The sender waits for our CHECK, and sends nothing of the files before it.
+          confirm: (number: string) => {
+            matched = matches(number, confirm);
+            return matched;
+          },
+        }),
+      offer: async (offer) => {
         if (matched && (!(await matched) || signal.aborted)) {
           // The attempt ended, so receiveFile sends nothing, and `claim` must not run.
           return undefined;
         }
         if (offer.size > maxOffer) {
-          // Before the question: nobody is asked about a file that is declined anyway.
-          tooBig = true;
-          return undefined;
+          // Before the question: nobody is asked about a file that is declined anyway. A group's cap
+          // is checked by the controller, which declines such an offer before this hook runs.
+          return { type: "failed", reason: "too-big" };
         }
         const shownKey = await fingerprint;
         if (signal.aborted) {
@@ -702,7 +667,6 @@ function receive(
           // After a drop the pinned sender can offer another file. The part of the old one is gone,
           // so until the answer the run waits as before its first accept (0133 point 4).
           accepted = false;
-          attempt.receiving = false;
           attempt.progressed();
           const { size, from } = offer;
           const save = await options.ask({ fingerprint: shownKey, size, from }, signal);
@@ -712,12 +676,11 @@ function receive(
           }
           if (!save) {
             declined = true;
-            return undefined;
+            return { type: "declined" };
           }
         }
         return claim(offer, shownKey);
       },
-      ...(resumable && { resumable }),
       onResume: () => {
         resumes = true;
       },
@@ -730,54 +693,14 @@ function receive(
           onEvent({ type: "progress", bytes: fileBytes(bytes) });
         }
       },
-    });
-    settling.push(receiving.catch(() => {}));
-    receiving.then(
-      (received) => {
-        if (received.type === "received" && saved) {
-          if (!result) {
-            const delivered = saved();
-            endRun(attempt, delivered, linger());
-            onEvent(delivered);
-          }
-        } else if (declined) {
-          endRun(attempt, { type: "declined" }, linger());
-        } else if (received.type === "declined") {
-          // After the accept, only a sender that stalled is declined (0125).
-          endRun(attempt, { type: "failed", reason: tooBig ? "too-big" : "too-slow" }, linger());
-        } else {
-          // Either side said that the numbers differ, and the other side heard it.
-          endRun(attempt, { type: "error", problem: "differs" });
+      // RECEIPT went out: the run ends saved, also when the controller had moved on.
+      received: () => {
+        if (!result && saved) {
+          delivered = saved();
+          onEvent(delivered);
         }
       },
-      (failure: unknown) => {
-        const reason = failure instanceof ReceiveError ? failure.reason : "connection";
-        if (declined) {
-          // The sender left before DECLINE was out. The no still ends the run.
-          endRun(attempt, { type: "declined" });
-        } else if (tooBig) {
-          // Also when the connection was lost before DECLINE was out.
-          endRun(attempt, { type: "failed", reason: "too-big" });
-        } else if (reason === "save") {
-          endRun(attempt, { type: "error", problem: saveProblem });
-        } else if (reason === "connection") {
-          if (accepted && attempt.current()) {
-            kept = failure instanceof ReceiveError ? failure.resumable : undefined;
-            if (kept) {
-              attempt.dropped();
-            } else {
-              // Nothing to continue: END had arrived, or the last write failed.
-              endRun(attempt, { type: "error", problem: "lost" });
-            }
-          } else {
-            attempt.dropped();
-          }
-        } else {
-          // RECEIPT went out for a checksum mismatch: linger so it reaches the sender.
-          endRun(attempt, { type: "failed", reason }, reason === "checksum" ? linger() : undefined);
-        }
-      },
-    );
+    };
   };
 
   controller.start();

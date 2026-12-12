@@ -190,8 +190,8 @@ for (const { path, capabilities } of recipients) {
     );
     assert.doesNotMatch(
       source,
-      /\.send\(|\.subscribe\(|createRecipientPeer|deriveSignalKey|deriveRequestSecret|connectSignaling|encodeBase64url/,
-      `${path} sends no message, reads no server message, makes no peer and derives no key itself: the controller does.`,
+      /\.send\(|\.subscribe\(|createRecipientPeer|deriveSignalKey|deriveRequestSecret|connectSignaling|encodeBase64url|receiveFile\(|takesSender\(/,
+      `${path} sends no message, reads no server message, makes no peer, derives no key, runs no receiveFile and holds no pin itself: the controller does.`,
     );
   });
 }

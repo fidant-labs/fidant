@@ -1,8 +1,6 @@
 import type { RefuseReason } from "@fidant/protocol";
-import { isBundle, maxGroupBundleBytes } from "@fidant/transfer/bundle";
 import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
 import { decodeText } from "@fidant/transfer/text-secret";
-import type { Messages } from "../i18n/site-en.ts";
 
 /**
  * What the recipient shows when the peer dropped, the sender gave up on the attempt or the channel
@@ -43,26 +41,6 @@ export function refusedProblem(
 }
 
 /**
- * Whether an attempt may hold a kept part: until it ends, then only on a failure whose Try again
- * continues it, never once the recipient said the numbers differ, and never for a text, which a
- * bundle's manifest can show only after its META (decision 0111 point 1).
- */
-export function keepsPart(attempt: {
-  ended: boolean;
-  text?: boolean | undefined;
-  saidDiffers?: boolean | undefined;
-  ending?: { s: string; problem?: keyof Messages["receive"]["problems"] } | undefined;
-}): boolean {
-  const { ended, saidDiffers, ending } = attempt;
-  return (
-    !saidDiffers &&
-    !attempt.text &&
-    (!ended ||
-      (ending?.s === "failed" && ending.problem !== "browser" && ending.problem !== "differed"))
-  );
-}
-
-/**
  * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
  * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
  */
@@ -77,17 +55,4 @@ export async function answersChoices(
     }
   }
   return true;
-}
-
-/**
- * Whether a request's page takes an offer without a click, on a group link (decision 0108 point 2)
- * and on a one-person link (decision 0121 point 1): a bundle no larger than maxGroupBundleBytes,
- * its texts plus at most 32 MiB of files, since it arrives in memory unasked (decision 0116 point
- * 2). readBundle checks it against the form before RECEIPT (decision 0114 point 5).
- */
-export function takesOffer(
-  fields: readonly Field[],
-  offer: { name: string; type: string; size: number },
-): boolean {
-  return isBundle(offer) && offer.size <= maxGroupBundleBytes(fields);
 }
