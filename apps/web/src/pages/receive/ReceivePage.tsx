@@ -1,6 +1,11 @@
 // The recipient page: open a link, see what is offered, accept it, and save
-// the file, or show the text, once its checksum is verified. The page runs the
-// attempt; ConnectSteps.tsx, FileSteps.tsx and EndSteps.tsx draw its steps.
+// the file, or show the text, once its checksum is verified. Each attempt's
+// connection (the socket, the gate, the join, resume, refusals, the sender's
+// key, the peer and the relay) runs in @fidant/transfer/receiver-controller
+// (decision 0147), which hands the open channel to the page; the page runs
+// receiveFile on it and shows every step, which ConnectSteps.tsx, FileSteps.tsx
+// and EndSteps.tsx draw. The rules below are both halves'; the counts and
+// waits are the controller's.
 //
 // One attempt (see @fidant/transfer/peer and @fidant/transfer/receive-file):
 // - A browser without WebRTC ends the attempt as "browser" before anything
@@ -56,7 +61,7 @@
 //   left to the signaling client's own retries. A server that started less
 //   than STARTING_MS ago may not know the sender's link yet, because the
 //   sender is still reconnecting, and refuses with `starting`: the page sends
-//   the same `join` again on the same socket after STARTING_RETRY_MS, and each
+//   the same `join` again on the same socket after 1 s, and each
 //   `join` re-arms the connect timeout, so the server decides when waiting
 //   ends (decision 0018). `refused: unknown` always ends the attempt.
 // - Once the connection opened, the server sends `resume` with a token for
@@ -77,7 +82,7 @@
 //   longer works".
 // - A peer or an INIT that shows the two pages run different frame versions
 //   ends the attempt with which page must reload, and no Try again.
-// - If the data channel hasn't opened CONNECT_TIMEOUT_MS (30 s) after the
+// - If the data channel hasn't opened 30 s after the
 //   attempt starts, the attempt fails with "connect" (a peer exists) or
 //   "server" (no `joined` yet), so "Connecting…" never stays up for good.
 // - The relay is off unless the sender allows it (decision 0036). When the
@@ -142,12 +147,12 @@
 //
 // With `request`, the page waits on a request link instead (decisions 0063 and 0074). Its `join`
 // carries `wait`, which the server parks until a sender hosts the link, with no connect timeout
-// until `joined`; `busy` while parked joins again after BUSY_RETRY_MS, and a socket that drops
+// until `joined`; `busy` while parked joins again after 5 s, and a socket that drops
 // while parked, after a growing jittered wait (`retryDelay`), or `host-gone` before the file
 // arrives parks again, never counting as a rejoin. A one-to-one request whose connection ends
-// before the offer parks again too, and after BUSY_RETRY_MS when the sender itself says `busy`
+// before the offer parks again too, and after 5 s when the sender itself says `busy`
 // (decision 0131). Each connection that ends so counts as a rejoin, not each `busy`, and a channel
-// open for STEADY_MS starts that count over, so a sender that fails the same way each time ends on
+// open for 10 s starts that count over, so a sender that fails the same way each time ends on
 // the failed view.
 // A server from before 0074 answers `wait` with `bad-message`, which ends the page. On each
 // pairing the sender's first `relay` is its public key: the page derives the link secret from it
@@ -176,8 +181,8 @@
 // once RECEIPT went out; it never keeps or resumes a part. Once paired, any ending,
 // `host-gone` and `refused` `used` included, calls `onEnded` and never parks again, unless every
 // later pairing would end the same way (endsGroup), which shows its problem. Before it pairs, an
-// ending parks it again after BUSY_RETRY_MS. Its view changes never move focus. After a delivered
-// submission the attempt keeps its socket until `host-gone`, or for LINGER_MS, so the server
+// ending parks it again after 5 s. Its view changes never move focus. After a delivered
+// submission the attempt keeps its socket until `host-gone`, or for 5 s, so the server
 // doesn't pair the card's parked join with a sender that is leaving (decision 0124).
 // Each key gives its sender GROUP_OFFER_MS to make its offer, the wait for our relay included, and
 // so does each new attempt of a paired page to bring the next key; otherwise the attempt ends. After
@@ -188,8 +193,7 @@
 // this demo). The file name and size, or the text, are shown, never logged or
 // sent anywhere.
 
-import { isLinkId, type JoinedMessage } from "@fidant/protocol";
-import { encodeBase64url } from "@fidant/transfer/base64url";
+import { isLinkId } from "@fidant/protocol";
 import {
   type BundleEntry,
   type BundleItem,
@@ -199,40 +203,22 @@ import {
   readBundle,
 } from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
-import { deriveSignalKey } from "@fidant/transfer/keys";
-import { LINK_ID_BYTES, parseRecipientLocation } from "@fidant/transfer/link";
+import { parseRecipientLocation } from "@fidant/transfer/link";
 import {
-  createRecipientPeer,
   type OpenPath,
-  type Peer,
   type PeerOpenInfo,
   recipientCertificate,
   webRtcAvailable,
 } from "@fidant/transfer/peer";
 import type { FileOffer, Resumable, Sink } from "@fidant/transfer/receive-file";
-import { GROUP_OFFER_MS, ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
+import { ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
 import {
-  createRestartWatch,
-  endsAttempt,
-  errorProblem,
-  hostGoneAction,
-  joinedAction,
-  joinsAgain,
-  onSocketClose,
-  onSocketOpen,
-  relayRoute,
-  resumeAction,
-  retriesRefusal,
-  takesGate,
-  takesRefusal,
-} from "@fidant/transfer/receive-guards";
-import { deriveRequestSecret, parseJobKey } from "@fidant/transfer/request";
+  createReceiverController,
+  type ReceiverAttempt,
+  type ReceiverController,
+  type ReceiverEnd,
+} from "@fidant/transfer/receiver-controller";
 import type { RecipientStatus } from "@fidant/transfer/sender-state";
-import {
-  connectSignaling,
-  retryDelay,
-  type SignalingClient,
-} from "@fidant/transfer/signaling-client";
 import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
 import { Fragment, type VNode } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -245,16 +231,10 @@ import { displayName, etaTracker, toHex } from "../../lib/format.ts";
 import { notify } from "../../lib/notify.ts";
 import {
   answersChoices,
-  certificateProblem,
-  endsGroup,
-  keepsDeadPeer,
   keepsPart,
   peerLostProblem,
   refusedProblem,
-  relayFromStart,
   takesOffer,
-  turnRefused,
-  waitsForRelay,
 } from "../../lib/receive-problem.ts";
 import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
 import {
@@ -279,54 +259,21 @@ import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
 import type { DoneItem, HeadingTag, Offer, View } from "./view.ts";
 
-type Attempt = {
-  abort: AbortController;
-  signaling: SignalingClient;
-  peer?: Peer;
+/**
+ * The controller's attempt, with what the page's receiving half keeps on it while receiveFile
+ * runs, until that half moves into the controller too (decision 0147, step 2).
+ */
+type Attempt = ReceiverAttempt & {
   /** A group request's sender offered a bundle larger than its texts can be, so the offer was declined. */
   mismatch?: boolean;
-  /** A request's sender key for this attempt, which the page's first take (its own under the cap, or Receive) pins. */
-  senderKey?: string;
-  /** Set once the data channel opened; signaling problems no longer matter then. */
-  channelOpen: boolean;
-  /** Set once a signal from the sender arrived, so the sender took this join. */
-  heardSender: boolean;
   /** Set once the offer turned out to be a text, so later problems use text wording. */
-  text: boolean;
+  text?: boolean;
   /** Set while a sent bundle's item is unknown, so later problems use neutral wording (decision 0111). */
   bundle?: boolean | undefined;
-  /** Set once the sender's offer arrived. */
-  offered?: boolean;
-  /** Set once the recipient accepted and the file started arriving. */
-  receiving: boolean;
-  /** Set once the channel opened with a part an earlier attempt kept, until a different offer discards it. */
-  resuming?: boolean;
-  /** The server said the sender is gone while the file was arriving. */
-  hostGone: boolean;
-  /** The sender refused our relay for this attempt, as the server's `joined` said. */
-  relayRefused: boolean;
-  /** Nothing had connected RELAY_FALLBACK_MS after the answer, and this page had no relay to add. */
-  stalled?: boolean;
-  /** The server said a relay is up that the sender could allow (`turn-up`). */
-  relayUp?: boolean;
-  /** Waiting for the sender to allow our relay: no connect timeout, and a lost peer changes nothing. */
-  asking?: boolean;
-  /** Set once the data channel opened with the safety number on. */
-  check?: boolean;
-  /**
-   * The page joins again once the channel was open: the sender asked for it (`refused` with
-   * `turn`), or the channel is stuck on "connecting". The transfer is aborted, and receiveFile's
-   * rejection, which hands back the kept part, starts the new attempt.
-   */
-  rejoining?: boolean;
-  /** receiveFile rejected with a lost connection and the attempt waits for `host-gone` (lost()). */
-  receiveFailed?: boolean;
-  /** A request page's join waits for its sender: from the `join` with `wait` until `joined` (decision 0074). */
-  parked?: boolean;
-  /** Set once the attempt reached its final view. Later events are ignored. */
-  ended: boolean;
-  /** The final view, set when finish() ends the attempt. */
+  /** The final view, set when the attempt ends. */
   ending?: View;
+  /** The view a received or declined end shows, set just before the attempt ends so. */
+  result?: View;
   /**
    * Opens a sent bundle's item sink once its list of items arrived, on whichever attempt receives
    * it then, a resumed one included. Rejects once this attempt ends (BundleSinkOptions.open).
@@ -342,36 +289,7 @@ type Attempt = {
   unasked?: boolean;
   /** With the safety number on: resolves the recipient's own verdict. */
   confirm?: ((matches: boolean) => void) | undefined;
-  /** The recipient said the numbers differ, so whatever ends the attempt now ends it as "differed". */
-  saidDiffers?: boolean;
-  /** Set when this page sends a code; only then may a `token` answer it. */
-  codeSent?: boolean;
-  timers: Array<ReturnType<typeof setTimeout>>;
 };
-
-/** How long to wait for `host-gone` after the peer drops, to tell "offline" from "failed". */
-const HOST_GONE_GRACE_MS = 1000;
-/**
- * How long the peer stays up after DECLINE or RECEIPT for the sender to close it, and a group's
- * delivered or cut pairing keeps its socket for the sender to let go of the link (decisions 0124
- * and 0125).
- */
-const LINGER_MS = 5000;
-/** How long to wait for the data channel before giving up on the sender. */
-const CONNECT_TIMEOUT_MS = 30_000;
-/** How many new attempts follow a socket that drops after opening, or a channel stuck on "connecting", before giving up. */
-const MAX_REJOINS = 4;
-/**
- * How many new attempts `refused` with `turn` starts by itself before the recipient's next click.
- * Counted apart from MAX_REJOINS (decision 0036), since our server can forge the message.
- */
-const MAX_TURN_RESTARTS = 4;
-/** How long to wait before asking again after the server refuses with `starting`. */
-const STARTING_RETRY_MS = 1000;
-/** How long a request page waits before parking again after `busy` (decision 0074). */
-const BUSY_RETRY_MS = 5000;
-/** A one-to-one request's connection open this long starts the count of rejoins over (decision 0131). */
-const STEADY_MS = 10_000;
 
 /**
  * A request this page waits on (decisions 0063 and 0074), from the Request a file page, which
@@ -529,10 +447,8 @@ export function ReceivePage({
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const notifyMe = useNotifyMe(useId(), true);
   const [path, setPath] = useState<OpenPath | undefined>(undefined);
-  const attemptRef = useRef<Attempt | undefined>(undefined);
-  // A group's page paired once: it handles that one pairing (decision 0118 point 4).
-  const pairedRef = useRef(false);
-  const codeAsked = useRef<string | undefined>(undefined);
+  const controllerRef = useRef<ReceiverController | undefined>(undefined);
+  const attemptOf = () => controllerRef.current?.attempt as Attempt | undefined;
   const keptRef = useRef<Resumable | undefined>(undefined);
   // A sent bundle's lone item, once its list arrived, so a resumed attempt shows it instead of the bundle.
   const itemRef = useRef<Offer | undefined>(undefined);
@@ -544,77 +460,17 @@ export function ReceivePage({
   // The latest holdFile, for an offer that arrives between renders.
   const holdRef = useRef(holdFile);
   holdRef.current = holdFile;
-  // The sender granted our relay for this page's one link: kept through Try again, and in the
-  // tab's session storage through a reload (FID-719).
-  const grantedRef = useRef(false);
   const discardKept = () => {
     const kept = keptRef.current;
     keptRef.current = undefined;
     void kept?.sink.abort();
   };
 
-  // Attempts whose peer lingers after DECLINE or RECEIPT, and the socket a group's delivered or
-  // cut one holds, each with the timer that closes them. A group's page starts its next attempt
-  // meanwhile, so pagehide closes these as well as the current one. Unmount leaves them to their
-  // timers, so RECEIPT still reaches the sender after Stop or the last submission.
-  const lingering = useRef(new Map<Attempt, ReturnType<typeof setTimeout>>());
-
-  const closePeer = (attempt: Attempt) => {
-    if (attempt.peer) {
-      attempt.peer.close();
-      trace({ t: "peer-closed", ...(link && { link: link.linkId }) });
-    }
-  };
-
-  /**
-   * Closes everything an attempt holds. `linger` keeps the peer up for a moment, and `hold`, only
-   * with `linger`, the socket until the sender lets go of the link (decision 0124).
-   */
-  const release = (attempt: Attempt, linger = false, hold = false) => {
-    const { signaling } = attempt;
-    attempt.ended = true;
-    attempt.abort.abort(new Error("attempt ended"));
-    if (hold) {
-      signaling.subscribe((message) => {
-        if (message.t === "host-gone") {
-          void signaling.close();
-        }
-      });
-      // A socket that drops ends the hold: no reconnect.
-      signaling.onClose(() => void signaling.close());
-    } else {
-      signaling.close();
-    }
-    if (linger) {
-      lingering.current.set(
-        attempt,
-        setTimeout(() => {
-          lingering.current.delete(attempt);
-          void signaling.close();
-          closePeer(attempt);
-        }, LINGER_MS),
-      );
-    } else {
-      for (const timer of attempt.timers) {
-        clearTimeout(timer);
-      }
-      closePeer(attempt);
-    }
-  };
-
-  // `turnRestarts` counts the attempts started by `refused` with `turn` since the last click.
-  // `reparks` counts a request page's parks again after a closed socket in a row. Every other
-  // start, among them the park after `host-gone`, which follows a `joined`, counts from 0 again.
-  const start = (rejoins = 0, turnRestarts = 0, reparks = 0) => {
-    if (!link || preview) {
+  // Every attempt starts here. The controller ends the one before.
+  const start = () => {
+    const controller = controllerRef.current;
+    if (!controller || preview) {
       return;
-    }
-    const { linkId, mark } = link;
-    // A request's is derived once its sender's key arrives on each pairing.
-    let { secret } = link;
-    const previous = attemptRef.current;
-    if (previous && !previous.ended) {
-      release(previous);
     }
     // Before any socket opens: a browser without WebRTC never joins, so the sender's card stays
     // waiting and no attempt at the safety number is used up.
@@ -625,1048 +481,477 @@ export function ReceivePage({
       setView({ s: "failed", problem: "browser" });
       return;
     }
+    controller.start();
+  };
 
-    // A fresh ID per attempt, so the sender's refusal can name the attempt it refuses.
-    const attemptId = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
-    const signaling = connectSignaling({
-      url: defaultSignalingUrl(),
+  /** The view an attempt's end shows. */
+  const viewOf = (end: ReceiverEnd, attempt: Attempt): View => {
+    switch (end.type) {
+      case "received":
+      case "declined":
+        // The receiving half sets the view, with what arrived, before it ends the attempt so.
+        return attempt.result ?? { s: "declined" };
+      case "stopped":
+        return { s: "failed", problem: "stopped" };
+      case "failed":
+        return end.reason === "outdated"
+          ? { s: "refused", problem: "outdated" }
+          : end.reason === "peer-outdated"
+            ? { s: "refused", problem: "senderOutdated" }
+            : { s: "failed", problem: end.reason };
+      case "error":
+        switch (end.problem) {
+          case "lost":
+            return { s: "failed", problem: peerLostProblem(attempt) };
+          case "differs":
+            return { s: "failed", problem: "differed" };
+          case "left":
+            // A one-to-one request's link is this page's own, so there is no new one to ask the sender for.
+            return {
+              s: "refused",
+              problem: oneToOne ? "senderLeft" : attempt.receiving ? "offlineReceiving" : "offline",
+            };
+          case "unbound":
+            return { s: "refused", problem: "unbound" };
+          case "old-server":
+            return { s: "refused", problem: "oldServer" };
+          case "bad-key":
+            return { s: "failed", problem: "badSender" };
+          case "unknown":
+          case "used":
+          case "busy":
+            return refusedProblem(end.problem, keptRef.current !== undefined);
+          default:
+            return { s: "failed", problem: end.problem };
+        }
+    }
+  };
+
+  /** Made once, on the first mount that connects: it keeps the relay grant and a group's pairing through Try again. */
+  const makeController = (from: { linkId: string; secret: string; mark?: string }) => {
+    const { linkId } = from;
+    return createReceiverController({
+      ...(request
+        ? {
+            request: request.onSubmission
+              ? { linkId, keys: request.keys, group: request }
+              : request,
+          }
+        : { link: from }),
+      signalingUrl: defaultSignalingUrl(),
       onMessage: (...args) => {
         const event = fromMessage(...args);
         if (event) {
           trace(event);
         }
       },
-    });
-    const attempt: Attempt = {
-      abort: new AbortController(),
-      signaling,
-      channelOpen: false,
-      heardSender: false,
-      text: false,
-      receiving: false,
-      hostGone: false,
-      relayRefused: false,
-      ...(request && { parked: true }),
-      ended: false,
-      timers: [],
-    };
-    attemptRef.current = attempt;
-    setPicking(false);
-    setPath(undefined);
-    setView(request ? { s: "connecting", waiting: true } : { s: "connecting" });
-
-    const current = () => attemptRef.current === attempt && !attempt.ended;
-    const lostMessage = () => peerLostProblem(attempt);
-    // A one-to-one request's link is this page's own, so there is no new one to ask the sender for.
-    const offlineMessage = () =>
-      oneToOne ? "senderLeft" : attempt.receiving ? "offlineReceiving" : "offline";
-    const finish = (next: View, linger = false) => {
-      if (!current()) {
-        return;
-      }
-      // A one-to-one request whose connection ended before the sender's offer waits again, as after
-      // `host-gone`, within both limits (decision 0131).
-      if (
-        oneToOne &&
-        "problem" in next &&
-        next.problem === "lost" &&
-        !attempt.offered &&
-        rejoins < MAX_REJOINS &&
-        turnRestarts < MAX_TURN_RESTARTS
-      ) {
-        start(rejoins + 1, turnRestarts);
-        return;
-      }
-      // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
-      // the cut ends as "declined". While `waiting`, no socket holds the pairing, so nothing to hold.
-      const letsGo = next.s === "done" || next.s === "declined";
-      release(attempt, linger, group && letsGo && !attempt.hostGone && !waiting);
-      attempt.ending = next;
-      // A group's page that paired is done, and its card drops it. One that hasn't parks again
-      // after BUSY_RETRY_MS, so a server that keeps failing it gets no loop without a pause.
-      const endsAll = "problem" in next && endsGroup(next.problem);
-      if (request?.onSubmission && endsAll) {
-        request.onFailed();
-      }
-      if (request?.onSubmission && !endsAll) {
-        discardKept();
-        if (pairedRef.current) {
-          request.onEnded();
-          return;
-        }
-        setView({ s: "connecting", waiting: true });
-        attempt.timers.push(
-          setTimeout(() => attemptRef.current === attempt && start(), BUSY_RETRY_MS),
-        );
-        return;
-      }
-      if (!keepsPart(attempt)) {
-        discardKept();
-      }
-      setView(
-        next.s === "refused" || next.s === "failed"
-          ? {
-              ...next,
-              ...(attempt.text && { text: true }),
-              ...(attempt.bundle && { bundle: true }),
-            }
-          : next,
-      );
-    };
-    attempt.stop = () => finish({ s: "failed", problem: "stopped" });
-    // The peer dropped, or never connected (ICE failed). If the sender's tab
-    // closed, `host-gone` arrives within moments of the drop, before or after
-    // it; wait for it so the message says why.
-    const lost = () => {
-      // While asking, the dead peer is kept until the sender answers or goes away. While joining
-      // again, receiveFile's rejection starts the new attempt.
-      if (!current() || keepsDeadPeer(attempt) || attempt.rejoining) {
-        return;
-      }
-      if (attempt.saidDiffers) {
-        finish({ s: "failed", problem: "differed" });
-        return;
-      }
-      if (attempt.hostGone) {
-        finish({ s: "refused", problem: offlineMessage() });
-        return;
-      }
-      attempt.abort.abort(new Error("connection lost"));
-      attempt.timers.push(
-        setTimeout(() => {
-          // A `turn` that arrived meanwhile hands the attempt to receiveFile's rejection.
-          if (endsAttempt(attempt)) {
-            finish({ s: "failed", problem: lostMessage() });
-          }
-        }, HOST_GONE_GRACE_MS),
-      );
-    };
-    // A short transfer can end before the path resolves, so this checks the attempt, not current().
-    const showPath = (resolved: OpenPath) => {
-      if (attemptRef.current !== attempt) {
-        return;
-      }
-      setPath(resolved);
-      trace({ t: "path", path: resolved, link: linkId });
-    };
-    const outdated = (reason: "outdated" | "peer-outdated") =>
-      finish({ s: "refused", problem: reason === "outdated" ? "outdated" : "senderOutdated" });
-    // Without it, a sender whose signals never arrive leaves "Connecting…" up for good.
-    let connectTimer: ReturnType<typeof setTimeout> | undefined;
-    const armConnectTimeout = () => {
-      clearTimeout(connectTimer);
-      connectTimer = setTimeout(() => {
-        if (!attempt.channelOpen) {
-          finish({ s: "failed", problem: attempt.peer ? lostMessage() : "server" });
-        }
-      }, CONNECT_TIMEOUT_MS);
-      attempt.timers.push(connectTimer);
-    };
-    // A parked join waits for its sender with no time limit: the timeout starts at `joined`.
-    if (!attempt.parked) {
-      armConnectTimeout();
-    }
-    let offerTimer: ReturnType<typeof setTimeout> | undefined;
-    const armOfferLimit = () => {
-      clearTimeout(offerTimer);
-      offerTimer = setTimeout(() => {
-        if (!attempt.receiving) {
-          finish({ s: "failed", problem: lostMessage() });
-        }
-      }, GROUP_OFFER_MS);
-      attempt.timers.push(offerTimer);
-    };
-    // A group's page that paired parks again only for the same sender, such as after `refused` with
-    // `turn`. Its card still counts it as paired, so a sender that never comes back can't keep it.
-    if (pairedRef.current) {
-      armOfferLimit();
-    }
-
-    // Set before `join` is sent, so they are there when `joined` arrives.
-    let signalKey: CryptoKey | undefined;
-    /** This attempt's own certificate, made before it joins, so a browser that can't connect never joins. */
-    let certificate: RTCCertificate | undefined;
-    let opened = false;
-    let joinSent = false;
-    /** The token the last `join` carried, so a `starting` refusal can send the same `join` again. */
-    let joinToken: string | undefined;
-    // Taking this attempt back on a new socket (decision 0033). The resume token lives only here,
-    // in memory: never in storage, the address or a log. Sending it uses it up.
-    let resumeToken: string | undefined;
-    /** From a close with a token until the server answers the `resume`: no `join` goes out meanwhile. */
-    let waiting = false;
-    /** The signaling client was closed for good: no `join` can go out again. */
-    let signalingClosed = false;
-    /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
-    const restart = createRestartWatch();
-    const ask = () => {
-      if (!opened || (!signalKey && !request) || !certificate || !current()) {
-        return;
-      }
-      if (mark) {
-        signaling.send({ t: "gate", link: linkId, mark });
-      } else {
-        join(undefined);
-      }
-    };
-    const join = (token: string | undefined) => {
-      joinSent = true;
-      joinToken = token;
-      if (!attempt.parked) {
-        armConnectTimeout();
-      }
-      signaling.send(
-        token !== undefined
-          ? { t: "join", link: linkId, attempt: attemptId, token }
-          : attempt.parked
-            ? { t: "join", link: linkId, attempt: attemptId, wait: true, ...(group && { group }) }
-            : { t: "join", link: linkId, attempt: attemptId },
-      );
-    };
-    if (!request) {
-      void deriveSignalKey(secret, linkId).then(
-        (key) => {
-          signalKey = key;
-          ask();
-        },
-        () => finish({ s: "failed", problem: "server" }),
-      );
-    }
-    // finish() and ask() do nothing once a newer attempt started or this one ended.
-    void recipientCertificate().then(
-      (made) => {
-        certificate = made;
-        ask();
+      certificate: recipientCertificate,
+      session: {
+        granted: () => readGrant(linkId),
+        keepGrant: () => storeGrant(linkId),
+        token: () => readToken(linkId),
+        keepToken: (token) => storeToken(linkId, token),
       },
-      (error: unknown) => finish({ s: "failed", problem: certificateProblem(error) }),
-    );
-    signaling.onOpen(() => {
-      // Before the `resume` or `join` below, which the log reads against this socket.
-      trace({ t: "socket-open" });
-      if (!current()) {
-        return;
-      }
-      opened = true;
-      const action = onSocketOpen({
-        channelOpen: attempt.channelOpen,
-        hasToken: resumeToken !== undefined,
-      });
-      if (action === "resume" && resumeToken !== undefined) {
-        signaling.send({ t: "resume", link: linkId, attempt: attemptId, token: resumeToken });
-        resumeToken = undefined;
-      } else if (action === "ask") {
-        ask();
-      }
-    });
-    /** Goes on without a socket that can take the attempt back, as before decision 0033. */
-    const without = (hasToken: boolean) => {
-      // Joining again: the rejection starts the new attempt, which opens its own socket.
-      if (!endsAttempt(attempt)) {
-        return;
-      }
-      switch (
-        onSocketClose({
-          channelOpen: attempt.channelOpen,
-          aborted: attempt.abort.signal.aborted,
-          answered: attempt.peer?.answered ?? false,
-          hasToken,
-          parked: attempt.parked === true,
-        })
-      ) {
-        case "resume":
-          // The signaling client opens a new socket, and onOpen sends `resume` on it.
-          waiting = true;
-          break;
-        case "close":
-          // The transfer goes on without the server, which can no longer recover a dropped route.
-          waiting = false;
-          signalingClosed = true;
-          signaling.close();
-          break;
-        case "lost":
-          // Before the channel opened, the answer gave anyone in the middle this connection's
-          // safety number, so a new one would be another guess: only the recipient's Try again makes it.
-          finish({ s: "failed", problem: lostMessage() });
-          break;
-        case "repark": {
-          // Waiting for the sender has no limit, so this is no failed attempt. The old client
-          // stops retrying, and the new attempt first waits the signaling client's own jittered
-          // backoff (up to 1 s, doubling to 30 s), counted over the closes since the last
-          // `joined`: each park opens a new client, whose own backoff starts again from nothing,
-          // so a server or proxy that keeps closing the socket would get a loop without a pause.
-          signalingClosed = true;
-          signaling.close();
-          const next = reparks + 1;
-          attempt.timers.push(
-            setTimeout(() => {
-              if (current()) {
-                start(rejoins, turnRestarts, next);
-              }
-            }, retryDelay(reparks)),
-          );
-          break;
-        }
-        case "restart":
-          if (rejoins < MAX_REJOINS) {
-            start(rejoins + 1, turnRestarts);
-          } else {
-            finish({ s: "failed", problem: "server" });
+      keeping: () => keptRef.current !== undefined,
+      onEvent(event) {
+        switch (event.type) {
+          case "waiting":
+          case "connecting":
+            setPicking(false);
+            setPath(undefined);
+            setView(
+              event.type === "waiting" ? { s: "connecting", waiting: true } : { s: "connecting" },
+            );
+            break;
+          case "verify": {
+            const { to, asked } = event;
+            setView((v) =>
+              v.s === "verify" ? v : { s: "verify", to, asked, sending: false, result: undefined },
+            );
+            break;
           }
-          break;
-      }
-    };
-    signaling.onClose(({ code, byClient }) => {
-      trace({ t: "socket-closed", code });
-      // While joining again the new attempt opens its own socket.
-      if (byClient || !current() || attempt.rejoining) {
-        return;
-      }
-      if (!opened) {
-        // The client retries; CONNECT_TIMEOUT_MS bounds the wait.
-        return;
-      }
-      without(resumeToken !== undefined);
-    });
-    const pair = (joined: JoinedMessage, key: CryptoKey, made: RTCCertificate) => {
-      const withRelay = relayFromStart({
-        turn: joined.turn,
-        turnRestarts,
-        granted: grantedRef.current || readGrant(linkId),
-      });
-      // TURN on an attempt a `turn` started can only come from a grant.
-      if (withRelay) {
-        grantedRef.current = true;
-        storeGrant(linkId);
-      }
-      attempt.peer = createRecipientPeer({
-        signaling,
-        linkId,
-        attempt: attemptId,
-        signalKey: key,
-        certificate: made,
-        iceServers: joined.iceServers,
-        relayFromStart: withRelay,
-        onSetupStalled: () => {
-          attempt.stalled = true;
-          if (current() && waitsForRelay(attempt)) {
-            attempt.asking = true;
-            clearTimeout(connectTimer);
+          case "code": {
+            const { result } = event;
+            setView((v) => (v.s === "verify" ? { ...v, sending: false, result } : v));
+            break;
+          }
+          case "relay-wait":
             setView({ s: "connecting", asking: true });
-          }
-        },
-        onOpen: (channel, info) => {
-          void info.path.then(showPath);
-          onOpen(channel, info);
-        },
-        onPath: showPath,
-        onRelayAdded: () => trace({ t: "relay-added", link: linkId }),
-        // The same `join` again, token included (decision 0031). After `host-gone` it would
-        // be a new pairing with the sender's new socket, so then nothing is sent.
-        // False tells the peer that no `join` goes now or later (decision 0039).
-        onStalled: () => {
-          if (
-            signalingClosed ||
-            !joinsAgain({
-              current: current(),
-              hostGone: attempt.hostGone,
-              aborted: attempt.abort.signal.aborted,
-            })
-          ) {
-            return false;
-          }
-          // No socket holds the attempt yet, so the `join` waits for the server's `resume`.
-          if (restart.stalled(waiting)) {
-            join(joinToken);
-          }
-          return true;
-        },
-        onConnected: () => restart.connected(),
-        onClose: (reason) => {
-          trace({ t: "peer-closed", link: linkId });
-          return reason === "unsupported"
-            ? finish({ s: "failed", problem: "browser" })
-            : reason === "outdated" || reason === "peer-outdated"
-              ? outdated(reason)
-              : lost();
-        },
-      });
-    };
-    // A request's pairing (decision 0063): from `joined` until its first `relay`, the sender's key.
-    let awaitingKey: JoinedMessage | undefined;
-    // From that key until the peer exists; the signals after the key wait for it, in order.
-    let pairing: Promise<void> | undefined;
-    const pairWith = async (own: ReceiveRequest, joined: JoinedMessage, data: string) => {
-      const key = parseJobKey(data);
-      let derived: { secret: string; signalKey: CryptoKey } | undefined;
-      try {
-        if (key) {
-          const made = await deriveRequestSecret(own.keys, "recipient", linkId, key);
-          derived = { secret: made, signalKey: await deriveSignalKey(made, linkId) };
+            break;
+          case "path":
+            setPath(event.path);
+            trace({ t: "path", path: event.path, link: linkId });
+            break;
+          case "relay-added":
+            trace({ t: "relay-added", link: linkId });
+            break;
+          case "socket-open":
+            trace({ t: "socket-open" });
+            break;
+          case "socket-closed":
+            trace({ t: "socket-closed", code: event.code });
+            break;
+          case "peer-closed":
+            trace({ t: "peer-closed", link: linkId });
+            break;
         }
-      } catch {
-        // Not a point on the curve, or the page's own key.
+      },
+      onOpen: (channel, info, attempt) => onOpen(channel, info, attempt as Attempt),
+      onEnd(end, ended) {
+        const attempt = ended as Attempt;
+        const next = viewOf(end, attempt);
+        attempt.ending = next;
+        if (!keepsPart(attempt)) {
+          discardKept();
+        }
+        setView(
+          next.s === "refused" || next.s === "failed"
+            ? {
+                ...next,
+                ...(attempt.text && { text: true }),
+                ...(attempt.bundle && { bundle: true }),
+              }
+            : next,
+        );
+      },
+    });
+  };
+
+  // The data channel opened: receiveFile runs the transfer, and its end ends the attempt.
+  const onOpen = (channel: RTCDataChannel, info: PeerOpenInfo, attempt: Attempt) => {
+    const current = () => attempt.current();
+    // receiveFile owns the kept part from here, so this attempt's own ending can't abort it while in use.
+    const resumable = keptRef.current;
+    keptRef.current = undefined;
+    if (resumable) {
+      attempt.resuming = true;
+    }
+    attempt.stop = () => attempt.end({ type: "stopped" });
+    // A Safety-number request's page compares this connection's number (decision 0120).
+    const senderKey = attempt.senderKey;
+    if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
+      const { onNumber } = oneToOne;
+      const { signal } = attempt;
+      void info.checkNumber.then(
+        (number) => !signal.aborted && onNumber(senderKey, number),
+        () => {},
+      );
+      signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
+    }
+    let offered: Offer | undefined;
+    let items: BundleItem[] | undefined;
+    let submitted: Submission["items"] | undefined;
+    let timeLeft: ReturnType<typeof etaTracker> | undefined;
+    // A sent bundle's bytes count its header too; the item's progress leaves that out.
+    let bundleSize = 0;
+    let shift = 0;
+    const offerOf = (received: FileOffer): Offer => {
+      offered = {
+        ...received,
+        from: displayName(received.from),
+        text: isTextOffer(received),
+        // A bundle held in memory answers its form and is read once it has arrived (decision 0109).
+        ...(!memory && isBundle(received) && { bundle: true }),
+      };
+      attempt.text = offered.text;
+      attempt.bundle = offered.bundle;
+      if (offered.bundle) {
+        bundleSize = offered.size;
+        const item = itemRef.current;
+        if (item) {
+          shift = bundleSize - item.size;
+        }
       }
-      if (!current() || !certificate) {
-        return;
-      }
-      // finish() closes the socket, which ends the pairing: the sender gets no answer and no
-      // ICE candidates, since no peer was made.
-      if (!key || !derived) {
-        finish({ s: "failed", problem: "badSender" });
-        return;
-      }
-      if (!own.onSubmission) {
-        if (!own.accept(key)) {
-          finish({ s: "failed", problem: "taken" });
+      return offered;
+    };
+    // Decision 0111 point 1: a secret to memory; a file to the save dialog, opened at once inside
+    // what is left of Receive's activation, or from Save once it lapsed or was closed; a file
+    // without one to memory. Rejects when the attempt ends, which ends receiveFile's wait.
+    // Several items (FID-774): a secret to memory; one file to the save dialog; two or more to a
+    // folder the recipient picks, or to memory where the browser has no folder picker.
+    attempt.openBundle = (entries) =>
+      new Promise((resolve, reject) => {
+        const { signal } = attempt;
+        const one = entries.length === 1;
+        const files = entries.filter((entry) => !isTextOffer(entry));
+        const entry = entries[0] as BundleEntry;
+        // A one-field request's item must be its field's kind, a text for a text or choice field,
+        // checked before anything is written (decision 0114 point 4).
+        const field = request && singleField(request.fields);
+        if (field && (field.kind !== "file") !== isTextOffer(entry)) {
+          reject(new ReceiveError("mismatch", "the reply doesn't match what was asked for"));
           return;
         }
-        own.onSenderKey(key);
-      }
-      // A group's page counts as paired only now: a sender that refuses the join, or stays hosted
-      // after its submission, never sends a key, so such a pairing parks this page again after
-      // BUSY_RETRY_MS instead of having the card park a fresh join at once (decision 0118 point 4).
-      if (own.onSubmission) {
-        if (!pairedRef.current) {
-          pairedRef.current = true;
-          own.onPaired();
+        const item = one ? offerOf({ ...entry, from: offered?.from ?? "" }) : (offered as Offer);
+        if (one) {
+          itemRef.current = item;
+          shift = bundleSize - entry.size;
         }
-        armOfferLimit();
-      }
-      attempt.senderKey = key;
-      secret = derived.secret;
-      signalKey = derived.signalKey;
-      pair(joined, derived.signalKey, certificate);
-    };
-    signaling.subscribe((message) => {
-      switch (message.t) {
-        case "gate": {
-          // Once the channel is open, a `gate` can only answer a repeated `join`, and the transfer goes on without it.
-          if (
-            !takesGate({
-              current: current(),
-              ourLink: message.link === linkId,
-              channelOpen: attempt.channelOpen,
-            })
-          ) {
-            break;
+        // An answer taken unasked never opens a picker, and lists its items (decision 0121).
+        const unasked = sentRef.current?.memory === true;
+        const folder = files.length > 1 && !unasked && canPickFolder();
+        if ((!one || unasked) && sentRef.current) {
+          sentRef.current.entries = entries;
+          if (folder) {
+            sentRef.current.folder = true;
           }
-          if (joinSent) {
-            joinSent = false;
-            storeToken(linkId, undefined);
-            if (mark) {
-              ask();
-            } else {
-              finish({ s: "refused", problem: "unbound" });
-            }
-            break;
-          }
-          // Someone else may host this link ID now, without the code that guards the emailed one.
-          if (!message.to) {
-            storeToken(linkId, undefined);
-            finish({ s: "refused", problem: "unbound" });
-            break;
-          }
-          const token = readToken(linkId);
-          if (token) {
-            join(token);
-            break;
-          }
-          // Time on the code step must not use up the attempts a dropped connection gets.
-          rejoins = 0;
-          // The code step has no deadline; `join` arms it again.
-          clearTimeout(connectTimer);
-          const to = message.to;
-          setView((v) =>
-            v.s === "verify"
-              ? v
-              : {
-                  s: "verify",
-                  to,
-                  asked: codeAsked.current === linkId,
-                  sending: false,
-                  result: undefined,
-                },
-          );
-          break;
         }
-        case "code":
-          if (current() && message.link === linkId) {
-            const { result } = message;
-            setView((v) => (v.s === "verify" ? { ...v, sending: false, result } : v));
-            // The binding may be gone: the gate answers with no address if so.
-            if (!joinSent && (result === "failed" || result === "expired")) {
-              ask();
-            }
-          }
-          break;
-        case "token":
-          if (!current() || message.link !== linkId || joinSent || !attempt.codeSent) {
-            break;
-          }
-          attempt.codeSent = false;
-          storeToken(linkId, message.token);
-          codeAsked.current = undefined;
-          setView({ s: "connecting" });
-          join(message.token);
-          break;
-        case "joined": {
-          const action = joinedAction({
-            current: current(),
-            ours: message.link === linkId && message.attempt === attemptId,
-            hasPeer:
-              attempt.peer !== undefined || awaitingKey !== undefined || pairing !== undefined,
-          });
-          if (action === "ignore" || !certificate) {
-            break;
-          }
-          if (action === "rejoin") {
-            // The answer to a repeated `join`. The peer ignores one it never asked for.
-            attempt.peer?.rejoined(message.iceServers);
-            break;
-          }
-          attempt.relayRefused = !message.turn;
-          if (request) {
-            // Paired: the sender's key comes first, and the wait for the channel starts now.
-            attempt.parked = false;
-            awaitingKey = message;
-            armConnectTimeout();
-            setView({ s: "connecting" });
-          } else if (signalKey) {
-            pair(message, signalKey, certificate);
-          }
-          break;
-        }
-        case "turn-up":
-          if (current() && message.link === linkId && message.attempt === attemptId) {
-            attempt.relayUp = true;
-          }
-          break;
-        case "resume": {
-          // A token arrives when the connection opened and answers each `resume`; none refuses one.
-          const action = resumeAction({
-            current: current(),
-            ours: message.link === linkId && message.attempt === attemptId,
-            token: message.token !== undefined,
-            waiting,
-            restartPending: restart.pending,
-          });
-          if (action === "ignore") {
-            break;
-          }
-          waiting = false;
-          if (action === "refused") {
-            without(false);
-            break;
-          }
-          resumeToken = message.token;
-          // The sender's page restarts ICE only when asked, so the `join` the stall wanted goes now.
-          if (
-            action === "keep-and-join" &&
-            joinsAgain({
-              current: current(),
-              hostGone: attempt.hostGone,
-              aborted: attempt.abort.signal.aborted,
-            })
-          ) {
-            join(joinToken);
-          }
-          break;
-        }
-        case "relay": {
-          attempt.heardSender = true;
-          const route = relayRoute({
-            awaitingKey: awaitingKey !== undefined,
-            pairing: pairing !== undefined,
-          });
-          if (route === "key" && request && awaitingKey) {
-            pairing = pairWith(request, awaitingKey, message.data);
-            awaitingKey = undefined;
-          } else if (route === "queue") {
-            void pairing?.then(() => attempt.peer?.handleRelay(message.data));
-          } else {
-            void attempt.peer?.handleRelay(message.data);
-          }
-          break;
-        }
-        case "refused":
-          // Before the channel opens, the sender allowed our relay: join again to get its
-          // credentials. After, the sender can't restart ICE and asks for a new join. Checked
-          // first, because the sender has signaled by then.
-          if (message.reason === "turn") {
-            const next = current()
-              ? turnRefused(attempt, turnRestarts, MAX_TURN_RESTARTS)
-              : "ignore";
-            if (next === "restart") {
-              grantedRef.current = true;
-              storeGrant(linkId);
-              start(rejoins, turnRestarts + 1);
-            } else if (next === "rejoin") {
-              attempt.rejoining = true;
-              if (attempt.receiveFailed) {
-                // receiveFile already rejected, during lost()'s wait for `host-gone`, and
-                // keptRef holds its part.
-                start(rejoins, turnRestarts + 1);
-              } else {
-                // Its rejection keeps the part and then starts the new attempt.
-                attempt.abort.abort(new Error("joining again"));
-              }
-            } else if (next === "fail") {
-              finish({ s: "failed", problem: lostMessage() });
-            }
-            break;
-          }
-          // A refusal after the sender's first signal means the sender gave up
-          // on this attempt (its peer failed or never connected), not that the
-          // link is in use or used: the sender only signals a join it took.
-          // Once the channel is open, `busy` answers a repeated `join` (the server's cap, or
-          // an older sender's page), and so does any refusal after `host-gone`: the sender's
-          // socket is gone, so it is the server's answer to a `join` that crossed it. The
-          // transfer goes on without the server. While joining again, any of them is the answer to
-          // a `join` that crossed the sender's `turn`, and the rejection starts the new attempt.
-          if (!takesRefusal(attempt, message.reason)) {
-            break;
-          }
-          if (attempt.saidDiffers) {
-            finish({ s: "failed", problem: "differed" });
-          } else if (attempt.heardSender) {
-            finish({ s: "failed", problem: lostMessage() });
-          } else if (retriesRefusal(attempt, message.reason)) {
-            // The server just started and the sender may not have hosted again yet, or another
-            // page holds this request's waiting place for now.
-            attempt.timers.push(
-              setTimeout(
-                () => {
-                  if (current() && joinSent) {
-                    join(joinToken);
-                  }
-                },
-                message.reason === "busy" ? BUSY_RETRY_MS : STARTING_RETRY_MS,
-              ),
-            );
-          } else if (oneToOne && message.reason === "busy" && !keptRef.current) {
-            // The sender hasn't noticed yet that the last connection dropped (decision 0131).
-            attempt.timers.push(
-              setTimeout(() => current() && start(rejoins, turnRestarts), BUSY_RETRY_MS),
-            );
-          } else if (message.reason !== "starting") {
-            // retriesRefusal always takes `starting`.
-            finish(
-              message.reason === "drop"
-                ? { s: "failed", problem: lostMessage() }
-                : refusedProblem(message.reason, keptRef.current !== undefined),
-            );
-          }
-          break;
-        case "host-gone":
-          // A transfer under way can finish without the server; the peer
-          // closing ends it if the sender really went away. Before that,
-          // browsers can take many seconds to notice a closed tab over the
-          // data channel, so trust the server. A request page waits for its sender again.
-          switch (
-            hostGoneAction({
-              receiving: attempt.receiving,
-              aborted: attempt.abort.signal.aborted,
-              // A group's page ends the attempt, and finish() tells its card it ended.
-              request: request !== undefined && !group,
-            })
-          ) {
-            case "remember":
-              attempt.hostGone = true;
-              break;
-            case "repark":
-              if (current()) {
-                start(rejoins, turnRestarts);
-              }
-              break;
-            case "end":
-              finish({ s: "refused", problem: offlineMessage() });
-              break;
-          }
-          break;
-        case "error": {
-          const problem = errorProblem(attempt, message.code);
-          if (problem === "oldServer") {
-            finish({ s: "refused", problem });
-          } else if (problem) {
-            finish({ s: "failed", problem });
-          }
-          break;
-        }
-        default:
-          break;
-      }
-    });
-
-    const onOpen = (channel: RTCDataChannel, info: PeerOpenInfo) => {
-      if (!current()) {
-        return;
-      }
-      // receiveFile owns the kept part from here, so this attempt's own ending can't abort it while in use.
-      const resumable = keptRef.current;
-      keptRef.current = undefined;
-      if (resumable) {
-        attempt.resuming = true;
-      }
-      attempt.channelOpen = true;
-      if (oneToOne) {
-        attempt.timers.push(
-          setTimeout(() => {
-            rejoins = 0;
-          }, STEADY_MS),
-        );
-      }
-      attempt.check = info.check;
-      // A Safety-number request's page compares this connection's number (decision 0120).
-      const senderKey = attempt.senderKey;
-      if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
-        const { onNumber } = oneToOne;
-        const { signal } = attempt.abort;
-        void info.checkNumber.then(
-          (number) => !signal.aborted && onNumber(senderKey, number),
-          () => {},
-        );
-        signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
-      }
-      if (attempt.asking) {
-        // ICE connected after the waiting view went up: drop the waiting text.
-        setView({ s: "connecting" });
-      }
-      let offered: Offer | undefined;
-      let items: BundleItem[] | undefined;
-      let submitted: Submission["items"] | undefined;
-      let timeLeft: ReturnType<typeof etaTracker> | undefined;
-      // A sent bundle's bytes count its header too; the item's progress leaves that out.
-      let bundleSize = 0;
-      let shift = 0;
-      const offerOf = (received: FileOffer): Offer => {
-        offered = {
-          ...received,
-          from: displayName(received.from),
-          text: isTextOffer(received),
-          // A bundle held in memory answers its form and is read once it has arrived (decision 0109).
-          ...(!memory && isBundle(received) && { bundle: true }),
+        const end = () => {
+          attempt.save = undefined;
+          reject(signal.reason);
         };
-        attempt.text = offered.text;
-        attempt.bundle = offered.bundle;
-        if (offered.bundle) {
-          bundleSize = offered.size;
-          const item = itemRef.current;
-          if (item) {
-            shift = bundleSize - item.size;
-          }
+        if (signal.aborted) {
+          end();
+          return;
         }
-        return offered;
-      };
-      // Decision 0111 point 1: a secret to memory; a file to the save dialog, opened at once inside
-      // what is left of Receive's activation, or from Save once it lapsed or was closed; a file
-      // without one to memory. Rejects when the attempt ends, which ends receiveFile's wait.
-      // Several items (FID-774): a secret to memory; one file to the save dialog; two or more to a
-      // folder the recipient picks, or to memory where the browser has no folder picker.
-      attempt.openBundle = (entries) =>
-        new Promise((resolve, reject) => {
-          const { signal } = attempt.abort;
-          const one = entries.length === 1;
-          const files = entries.filter((entry) => !isTextOffer(entry));
-          const entry = entries[0] as BundleEntry;
-          // A one-field request's item must be its field's kind, a text for a text or choice field,
-          // checked before anything is written (decision 0114 point 4).
-          const field = request && singleField(request.fields);
-          if (field && (field.kind !== "file") !== isTextOffer(entry)) {
-            reject(new ReceiveError("mismatch", "the reply doesn't match what was asked for"));
-            return;
-          }
-          const item = one ? offerOf({ ...entry, from: offered?.from ?? "" }) : (offered as Offer);
-          if (one) {
-            itemRef.current = item;
-            shift = bundleSize - entry.size;
-          }
-          // An answer taken unasked never opens a picker, and lists its items (decision 0121).
-          const unasked = sentRef.current?.memory === true;
-          const folder = files.length > 1 && !unasked && canPickFolder();
-          if ((!one || unasked) && sentRef.current) {
-            sentRef.current.entries = entries;
-            if (folder) {
-              sentRef.current.folder = true;
-            }
-          }
-          const end = () => {
-            attempt.save = undefined;
-            reject(signal.reason);
-          };
-          if (signal.aborted) {
-            end();
-            return;
-          }
-          signal.addEventListener("abort", end, { once: true });
-          // `picked` holds the files' sinks in order; every text, and every file without one, goes to memory.
-          const settle = (picked: Sink[]) => {
-            signal.removeEventListener("abort", end);
-            attempt.save = undefined;
-            startReceiving(item, 0);
-            let next = 0;
-            resolve(entries.map((e) => (!isTextOffer(e) && picked[next++]) || new BlobSink()));
-          };
-          const file = files[0];
-          if (!file || unasked || (files.length === 1 ? !canPickSaveFile() : !folder)) {
-            settle([]);
-            return;
-          }
-          const pick = () => {
-            attempt.save = undefined;
-            // First thing: the save dialog or folder picker needs the click's activation.
-            const pending = folder
-              ? createFolderSinks(files.map((f) => f.name))
-              : createSink(file.name).then((sink) => [sink]);
-            setPicking(true);
-            pending.then(
-              (sinks) => {
-                setPicking(false);
-                if (signal.aborted) {
-                  for (const sink of sinks) {
-                    void sink.abort();
-                  }
-                } else {
-                  settle(sinks);
+        signal.addEventListener("abort", end, { once: true });
+        // `picked` holds the files' sinks in order; every text, and every file without one, goes to memory.
+        const settle = (picked: Sink[]) => {
+          signal.removeEventListener("abort", end);
+          attempt.save = undefined;
+          startReceiving(item, 0);
+          let next = 0;
+          resolve(entries.map((e) => (!isTextOffer(e) && picked[next++]) || new BlobSink()));
+        };
+        const file = files[0];
+        if (!file || unasked || (files.length === 1 ? !canPickSaveFile() : !folder)) {
+          settle([]);
+          return;
+        }
+        const pick = () => {
+          attempt.save = undefined;
+          // First thing: the save dialog or folder picker needs the click's activation.
+          const pending = folder
+            ? createFolderSinks(files.map((f) => f.name))
+            : createSink(file.name).then((sink) => [sink]);
+          setPicking(true);
+          pending.then(
+            (sinks) => {
+              setPicking(false);
+              if (signal.aborted) {
+                for (const sink of sinks) {
+                  void sink.abort();
                 }
-              },
-              (error: unknown) => {
-                setPicking(false);
-                if (signal.aborted) {
-                  return;
-                }
-                if (isPickerLapsed(error) || isPickerCancel(error)) {
-                  attempt.save = pick;
-                  setView({
-                    s: "save",
-                    offer: item,
-                    ...(folder ? { folder: true } : !one && { file: file.name }),
-                  });
-                } else {
-                  signal.removeEventListener("abort", end);
-                  reject(error);
-                }
-              },
-            );
-          };
-          pick();
-        });
-      const startReceiving = (offer: Offer, bytes: number) => {
-        attempt.receiving = true;
-        timeLeft = etaTracker(offer.size);
-        setView({ s: "receiving", offer, bytes });
-      };
-      const confirm = info.check
-        ? new Promise<boolean>((resolve) => {
-            attempt.confirm = resolve;
-          })
-        : undefined;
-      if (confirm) {
-        setView({ s: "check", number: undefined });
-        void info.checkNumber.then((number) => {
-          if (current()) {
-            setView((v) => (v.s === "check" ? { ...v, number } : v));
-          }
-        });
-      }
-      // Chromium has applied every open by the time a message arrives, so one that arrives while
-      // readyState reads "connecting" means it stays so and nothing can be sent: join again, as
-      // after `refused` with `turn` (decision 0141). Not with the sender's safety number, where a new
-      // connection is another guess, nor on a group's link, whose card already parked a join that
-      // takes this sender.
-      let stuck = false;
-      channel.addEventListener(
-        "message",
-        () => {
-          if (channel.readyState !== "connecting") {
-            return;
-          }
-          if (info.check || group || rejoins >= MAX_REJOINS) {
-            lost();
-            return;
-          }
-          stuck = true;
-          attempt.rejoining = true;
-          attempt.abort.abort(new Error("joining again"));
-        },
-        { signal: attempt.abort.signal },
-      );
-      receiveFile({
-        channel,
-        maxMessageSize: info.maxMessageSize,
-        secret,
-        attempt: attemptId,
-        signal: attempt.abort.signal,
-        ...(confirm && { confirm }),
-        ...(resumable && { resumable }),
-        ...(request && { fields: request.fields, group, from: request.from }),
-        ...(oneToOne?.number && { number: true }),
-        // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
-        // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.
-        ...(request &&
-          (memory || request.fields.some((f) => f.kind === "choice")) && {
-            check: async (blob: Blob) => {
-              // A streamed one-field answer's `blob` is its lone item, a choice's text in memory.
-              if (memory) {
-                items = await readBundle(blob, request.fields);
-                if (!items) {
-                  return false;
-                }
+              } else {
+                settle(sinks);
               }
-              if (!(await answersChoices(request.fields, items?.map((i) => i.blob) ?? [blob]))) {
+            },
+            (error: unknown) => {
+              setPicking(false);
+              if (signal.aborted) {
+                return;
+              }
+              if (isPickerLapsed(error) || isPickerCancel(error)) {
+                attempt.save = pick;
+                setView({
+                  s: "save",
+                  offer: item,
+                  ...(folder ? { folder: true } : !one && { file: file.name }),
+                });
+              } else {
+                signal.removeEventListener("abort", end);
+                reject(error);
+              }
+            },
+          );
+        };
+        pick();
+      });
+    const startReceiving = (offer: Offer, bytes: number) => {
+      attempt.receiving = true;
+      timeLeft = etaTracker(offer.size);
+      setView({ s: "receiving", offer, bytes });
+    };
+    const confirm = info.check
+      ? new Promise<boolean>((resolve) => {
+          attempt.confirm = resolve;
+        })
+      : undefined;
+    if (confirm) {
+      setView({ s: "check", number: undefined });
+      void info.checkNumber.then((number) => {
+        if (current()) {
+          setView((v) => (v.s === "check" ? { ...v, number } : v));
+        }
+      });
+    }
+    // A message that arrives while readyState reads "connecting" means the channel can send
+    // nothing (decision 0141): the controller joins again, or ends the attempt.
+    channel.addEventListener(
+      "message",
+      () => {
+        if (channel.readyState === "connecting") {
+          attempt.stuck();
+        }
+      },
+      { signal: attempt.signal },
+    );
+    receiveFile({
+      channel,
+      maxMessageSize: info.maxMessageSize,
+      secret: attempt.secret,
+      attempt: attempt.id,
+      signal: attempt.signal,
+      ...(confirm && { confirm }),
+      ...(resumable && { resumable }),
+      ...(request && { fields: request.fields, group, from: request.from }),
+      ...(oneToOne?.number && { number: true }),
+      // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
+      // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.
+      ...(request &&
+        (memory || request.fields.some((f) => f.kind === "choice")) && {
+          check: async (blob: Blob) => {
+            // A streamed one-field answer's `blob` is its lone item, a choice's text in memory.
+            if (memory) {
+              items = await readBundle(blob, request.fields);
+              if (!items) {
                 return false;
               }
-              if (group && items) {
-                submitted = await Promise.all(
-                  items.map(async ({ label, kind, name, size, blob: item }) =>
-                    kind === "file"
-                      ? { label, name, size, blob: item }
-                      : { label, text: await decodeText(item) },
-                  ),
-                );
-              }
-              return true;
-            },
-          }),
-        onOffer(received) {
-          attempt.resuming = false;
-          attempt.offered = true;
-          itemRef.current = undefined;
-          sentRef.current = undefined;
-          return new Promise((resolve) => {
-            if (!current()) {
-              return;
             }
-            // A group's submission arrives without a click (decisions 0108 point 2 and 0116).
-            if (request && group) {
-              if (!takesOffer(request.fields, received)) {
-                attempt.mismatch = true;
-                resolve(undefined);
-                return;
-              }
-              startReceiving(offerOf(received), 0);
-              resolve(new BlobSink());
-              return;
+            if (!(await answersChoices(request.fields, items?.map((i) => i.blob) ?? [blob]))) {
+              return false;
             }
-            const offer = offerOf(received);
-            attempt.decide = (sink) => {
-              attempt.decide = undefined;
-              if (sink) {
-                // The page's first take (its own under the cap, or Receive) pins this sender (0107, 0114, 0121).
-                if (attempt.senderKey !== undefined) {
-                  oneToOne?.pin(attempt.senderKey);
-                }
-                startReceiving(offer, 0);
-              }
-              resolve(sink);
-            };
-            // A one-to-one answer under the cap is taken without a click, once neither a typed
-            // fingerprint nor an unconfirmed safety number holds it (decisions 0120 and 0121).
-            if (oneToOne && takesOffer(oneToOne.fields, received)) {
-              attempt.unasked = true;
-              if (!holdRef.current) {
-                take(attempt, offer.size, true);
-                return;
-              }
+            if (group && items) {
+              submitted = await Promise.all(
+                items.map(async ({ label, kind, name, size, blob: item }) =>
+                  kind === "file"
+                    ? { label, name, size, blob: item }
+                    : { label, text: await decodeText(item) },
+                ),
+              );
             }
-            setView({ s: "offer", offer });
-          });
-        },
-        onResume(received, bytes) {
-          if (current()) {
-            const offer = offerOf(received);
-            const item = offer.bundle && itemRef.current;
-            if (item) {
-              offered = item;
-              attempt.bundle = undefined;
-            }
-            startReceiving(item || offer, Math.max(0, bytes - shift));
-          }
-        },
-        onProgress(bytes) {
+            return true;
+          },
+        }),
+      onOffer(received) {
+        attempt.resuming = false;
+        attempt.offered = true;
+        itemRef.current = undefined;
+        sentRef.current = undefined;
+        return new Promise((resolve) => {
           if (!current()) {
             return;
           }
-          const shown = Math.max(0, bytes - shift);
-          const left = timeLeft?.(performance.now(), shown);
-          setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
-        },
-      }).then(
-        (result) => {
-          if (result.type === "check-differs") {
-            finish({ s: "failed", problem: "differed" });
-          } else if (attempt.mismatch) {
-            finish({ s: "failed", problem: "mismatch" });
-          } else if (result.type === "declined") {
-            finish({ s: "declined", ...(offered?.bundle && { bundle: true }) }, true);
-          } else if (result.type === "received" && offered && submitted && request?.onSubmission) {
-            // RECEIPT went out, so its sender heard "delivered": it counts even if the page
-            // stopped or the peer dropped meanwhile.
-            request.onSubmission({ from: offered.from, items: submitted });
-            finish({ s: "done", offer: offered, blob: undefined, sha256: "" }, true);
-          } else if (result.type === "received" && offered) {
-            const sha256 = toHex(result.sha256);
-            const sent = offered.bundle || sentRef.current?.memory ? sentRef.current : undefined;
-            const listed: DoneItem[] | undefined = sent?.entries
-              ? sent.entries.map((entry, i) => {
-                  const blob = sent.sink.blobs[i];
-                  const { name, type, size } = entry;
-                  const kind = isTextOffer(entry) ? "text" : "file";
-                  return { label: "", kind, name, type, size, ...(blob && { blob }) };
-                })
-              : items;
-            finish(
-              {
-                s: "done",
-                offer: offered,
-                blob: result.blob,
-                sha256,
-                ...(listed && { items: listed }),
-                ...(sent?.folder && { folder: true }),
-              },
-              true,
-            );
-          }
-        },
-        (error: unknown) => {
-          const kept = error instanceof ReceiveError ? error.resumable : undefined;
-          // Not current(): a refusal or the grace timer can end the attempt as failed before this lands.
-          // A group's submission is never resumed (decision 0108 point 3).
-          if (kept && attemptRef.current === attempt && keepsPart(attempt) && !group) {
-            keptRef.current = kept;
-          } else {
-            void kept?.sink.abort();
-          }
-          const reason = error instanceof ReceiveError ? error.reason : "connection";
-          // RECEIPT went out for a mismatch: linger so it reaches the sender.
-          if (reason === "checksum") {
-            finish({ s: "failed", problem: "checksum" }, true);
-          } else if (reason === "mismatch") {
-            // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
-            if (current()) {
-              oneToOne?.unpin();
+          // A group's submission arrives without a click (decisions 0108 point 2 and 0116).
+          if (request && group) {
+            if (!takesOffer(request.fields, received)) {
+              attempt.mismatch = true;
+              resolve(undefined);
+              return;
             }
-            finish({ s: "failed", problem: "mismatch" });
-          } else if (reason === "invalid") {
-            finish({ s: "failed", problem: "invalid" });
-          } else if (reason === "save") {
-            finish({ s: "failed", problem: "save" });
-          } else if (reason === "outdated" || reason === "peer-outdated") {
-            outdated(reason);
-          } else if (attempt.rejoining && current()) {
-            // Only now, with the part kept above: start() hands it to the new attempt. A stuck channel
-            // isn't counted in turnRestarts, which also makes the new attempt start with our relay.
-            if (stuck) {
-              start(rejoins + 1, turnRestarts);
-            } else {
-              start(rejoins, turnRestarts + 1);
-            }
-          } else {
-            attempt.receiveFailed = true;
-            lost();
+            startReceiving(offerOf(received), 0);
+            resolve(new BlobSink());
+            return;
           }
-        },
-      );
-    };
+          const offer = offerOf(received);
+          attempt.decide = (sink) => {
+            attempt.decide = undefined;
+            if (sink) {
+              // The page's first take (its own under the cap, or Receive) pins this sender (0107, 0114, 0121).
+              if (attempt.senderKey !== undefined) {
+                oneToOne?.pin(attempt.senderKey);
+              }
+              startReceiving(offer, 0);
+            }
+            resolve(sink);
+          };
+          // A one-to-one answer under the cap is taken without a click, once neither a typed
+          // fingerprint nor an unconfirmed safety number holds it (decisions 0120 and 0121).
+          if (oneToOne && takesOffer(oneToOne.fields, received)) {
+            attempt.unasked = true;
+            if (!holdRef.current) {
+              take(attempt, offer.size, true);
+              return;
+            }
+          }
+          setView({ s: "offer", offer });
+        });
+      },
+      onResume(received, bytes) {
+        if (current()) {
+          const offer = offerOf(received);
+          const item = offer.bundle && itemRef.current;
+          if (item) {
+            offered = item;
+            attempt.bundle = undefined;
+          }
+          startReceiving(item || offer, Math.max(0, bytes - shift));
+        }
+      },
+      onProgress(bytes) {
+        if (!current()) {
+          return;
+        }
+        const shown = Math.max(0, bytes - shift);
+        const left = timeLeft?.(performance.now(), shown);
+        setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
+      },
+    }).then(
+      (result) => {
+        if (result.type === "check-differs") {
+          attempt.end({ type: "error", problem: "differs" });
+        } else if (attempt.mismatch) {
+          attempt.end({ type: "failed", reason: "mismatch" });
+        } else if (result.type === "declined") {
+          attempt.result = { s: "declined", ...(offered?.bundle && { bundle: true }) };
+          attempt.end({ type: "declined" }, true);
+        } else if (result.type === "received" && offered && submitted && request?.onSubmission) {
+          // RECEIPT went out, so its sender heard "delivered": it counts even if the page
+          // stopped or the peer dropped meanwhile.
+          request.onSubmission({ from: offered.from, items: submitted });
+          attempt.result = { s: "done", offer: offered, blob: undefined, sha256: "" };
+          attempt.end({ type: "received" }, true);
+        } else if (result.type === "received" && offered) {
+          const sha256 = toHex(result.sha256);
+          const sent = offered.bundle || sentRef.current?.memory ? sentRef.current : undefined;
+          const listed: DoneItem[] | undefined = sent?.entries
+            ? sent.entries.map((entry, i) => {
+                const blob = sent.sink.blobs[i];
+                const { name, type, size } = entry;
+                const kind = isTextOffer(entry) ? "text" : "file";
+                return { label: "", kind, name, type, size, ...(blob && { blob }) };
+              })
+            : items;
+          attempt.result = {
+            s: "done",
+            offer: offered,
+            blob: result.blob,
+            sha256,
+            ...(listed && { items: listed }),
+            ...(sent?.folder && { folder: true }),
+          };
+          attempt.end({ type: "received" }, true);
+        }
+      },
+      (error: unknown) => {
+        const kept = error instanceof ReceiveError ? error.resumable : undefined;
+        // Not current(): a refusal or the grace timer can end the attempt as failed before this lands.
+        // A group's submission is never resumed (decision 0108 point 3).
+        if (kept && controllerRef.current?.attempt === attempt && keepsPart(attempt) && !group) {
+          keptRef.current = kept;
+        } else {
+          void kept?.sink.abort();
+        }
+        const reason = error instanceof ReceiveError ? error.reason : "connection";
+        // RECEIPT went out for a mismatch: linger so it reaches the sender.
+        if (reason === "checksum") {
+          attempt.end({ type: "failed", reason: "checksum" }, true);
+        } else if (reason === "mismatch") {
+          // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
+          if (current()) {
+            oneToOne?.unpin();
+          }
+          attempt.end({ type: "failed", reason: "mismatch" });
+        } else if (reason === "invalid" || reason === "save") {
+          attempt.end({ type: "failed", reason });
+        } else if (reason === "outdated" || reason === "peer-outdated") {
+          attempt.end({ type: "failed", reason });
+        } else {
+          // With the part kept above: a new attempt, when the attempt was joining again, continues it.
+          attempt.dropped();
+        }
+      },
+    );
   };
 
   // Runs on mount, and again when a dev preview starts or ends. The cleanup
@@ -1681,36 +966,21 @@ export function ReceivePage({
       trace({ t: "address-bar" });
       trace({ t: "page-loaded", link: link.linkId });
     }
+    if (link) {
+      controllerRef.current ??= makeController(link);
+    }
     start();
     // Once the page is really going, close the peer so the sender hears it now, not when ICE
     // consent runs out about 15 s later. Unless the page may come back from the back-forward
     // cache, also close signaling with 1000, so the server frees the attempt at once instead of
     // holding it for a takeover (0033).
-    const onPageHide = (event: PageTransitionEvent) => {
-      for (const [old, timer] of lingering.current) {
-        clearTimeout(timer);
-        void old.signaling.close();
-        closePeer(old);
-      }
-      lingering.current.clear();
-      const attempt = attemptRef.current;
-      // An ended one's peer is closed, or was lingering and closed above.
-      if (attempt && !attempt.ended) {
-        closePeer(attempt);
-      }
-      if (!event.persisted) {
-        attempt?.signaling.close();
-      }
-    };
+    const onPageHide = (event: PageTransitionEvent) =>
+      controllerRef.current?.closeNow(event.persisted);
     addEventListener("pagehide", onPageHide);
     return () => {
       removeEventListener("pagehide", onPageHide);
-      const attempt = attemptRef.current;
-      // An ended attempt's timers check attemptRef, so they do nothing once it is cleared.
-      attemptRef.current = undefined;
-      if (attempt && !attempt.ended) {
-        release(attempt);
-      }
+      // An ended attempt's timers check the controller's latest attempt, so they do nothing once it is closed.
+      controllerRef.current?.close();
       discardKept();
     };
   }, [preview === undefined]);
@@ -1772,7 +1042,7 @@ export function ReceivePage({
   };
 
   const onDecline = () => {
-    const decide = attemptRef.current?.decide;
+    const decide = attemptOf()?.decide;
     if (decide) {
       userStep.current = true;
       decide(undefined);
@@ -1785,7 +1055,7 @@ export function ReceivePage({
    * takes it `unasked` (decision 0121).
    */
   const take = (attempt: Attempt, size: number, unasked?: true) => {
-    if (!attempt.decide || attempt.ended || attempt.abort.signal.aborted) {
+    if (!attempt.decide || attempt.ended || attempt.signal.aborted) {
       return;
     }
     if (memory) {
@@ -1798,14 +1068,14 @@ export function ReceivePage({
       maxItems: request ? 1 : MAX_ITEMS,
       // A resumed attempt opens the item sinks of a bundle an earlier one accepted.
       open: (entries) =>
-        attemptRef.current?.openBundle?.(entries) ?? Promise.reject(new Error("attempt ended")),
+        attemptOf()?.openBundle?.(entries) ?? Promise.reject(new Error("attempt ended")),
     });
     sentRef.current = { sink, ...(unasked && { memory: unasked }) };
     attempt.decide(sink);
   };
 
   const onReceive = () => {
-    const attempt = attemptRef.current;
+    const attempt = attemptOf();
     if (view.s !== "offer" || !attempt?.decide || holdFile) {
       return;
     }
@@ -1815,7 +1085,7 @@ export function ReceivePage({
 
   // A held one-to-one answer under the cap is taken once holdFile lets it go (decision 0121).
   useEffect(() => {
-    const attempt = attemptRef.current;
+    const attempt = attemptOf();
     if (!holdFile && view.s === "offer" && attempt?.unasked) {
       take(attempt, view.offer.size, true);
     }
@@ -1823,14 +1093,14 @@ export function ReceivePage({
 
   const onSave = () => {
     if (view.s === "save") {
-      attemptRef.current?.save?.();
+      attemptOf()?.save?.();
     }
   };
 
-  const onStop = () => attemptRef.current?.stop?.();
+  const onStop = () => attemptOf()?.stop?.();
 
   const onCheck = (matches: boolean) => {
-    const attempt = attemptRef.current;
+    const attempt = attemptOf();
     if (view.s !== "check" || !attempt?.confirm || attempt.ended) {
       return;
     }
@@ -1845,19 +1115,16 @@ export function ReceivePage({
   };
 
   const onSendCode = () => {
-    const attempt = attemptRef.current;
-    if (view.s !== "verify" || view.sending || !attempt || !link?.mark) {
+    if (view.s !== "verify" || view.sending || !attemptOf() || !link?.mark) {
       return;
     }
-    codeAsked.current = link.linkId;
     setView({ ...view, asked: true, sending: true, result: undefined });
-    attempt.signaling.send({ t: "send-code", link: link.linkId, mark: link.mark });
+    controllerRef.current?.sendCode();
   };
 
   const onCode = (event: Event) => {
     event.preventDefault();
-    const attempt = attemptRef.current;
-    if (view.s !== "verify" || !attempt || !link?.mark) {
+    if (view.s !== "verify" || !attemptOf() || !link?.mark) {
       return;
     }
     const input = (event.currentTarget as HTMLFormElement).elements.namedItem(
@@ -1871,8 +1138,7 @@ export function ReceivePage({
       return;
     }
     setView({ ...view, result: undefined });
-    attempt.codeSent = true;
-    attempt.signaling.send({ t: "code", link: link.linkId, code, mark: link.mark });
+    controllerRef.current?.code(code);
   };
 
   if (!link) {

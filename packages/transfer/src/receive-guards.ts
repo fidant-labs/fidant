@@ -39,6 +39,61 @@ export function endsAttempt(attempt: { rejoining?: boolean }) {
   return !attempt.rejoining;
 }
 
+/** Whether a stalled attempt waits for the sender to allow our relay (decision 0036): only when the server said one is up and the channel hasn't opened. */
+export function waitsForRelay(attempt: {
+  relayUp?: boolean | undefined;
+  channelOpen: boolean;
+}): boolean {
+  return attempt.relayUp === true && !attempt.channelOpen;
+}
+
+/** Whether a dead peer is kept while the sender is asked: only before the channel opens, since a late ICE connect leaves `asking` set (decision 0036). */
+export function keepsDeadPeer(attempt: {
+  asking?: boolean | undefined;
+  channelOpen: boolean;
+}): boolean {
+  return attempt.asking === true && !attempt.channelOpen;
+}
+
+/**
+ * What `refused` with `turn` does. Before the channel opens it means the sender allowed our relay:
+ * a new attempt. Once it is open it means the sender can't restart ICE after a drop (the
+ * CLI) and asks for a new join: the page ends the attempt, keeping its part, and joins again
+ * as a new attempt that continues the file. With the safety number on it changes nothing once the
+ * channel is open, since a new connection needs a new number, which only the recipient starts;
+ * nor does a second one while the page is already joining again. Either kind counts towards `max`,
+ * after which the attempt ends on the failed view. Our server forwards the message and so can
+ * forge it, which is why the page stops restarting by itself.
+ */
+export function turnRefused(
+  attempt: { channelOpen: boolean; check?: boolean | undefined; rejoining?: boolean | undefined },
+  restarts: number,
+  max: number,
+): "ignore" | "restart" | "rejoin" | "fail" {
+  if (!attempt.channelOpen) {
+    return restarts < max ? "restart" : "fail";
+  }
+  if (attempt.check || attempt.rejoining) {
+    return "ignore";
+  }
+  return restarts < max ? "rejoin" : "fail";
+}
+
+/**
+ * Whether the recipient's peer starts with the relay's TURN servers (FID-564): only when `joined`
+ * gave them and the sender granted our relay, on this attempt (one started by a `turn`) or earlier
+ * on this page. A sender that allowed the relay up front also gives them on a first `joined`, and
+ * that stays STUN first, so a direct route wins (decision 0019). The CLI can't add the relay
+ * after a grant, so the recipient must reserve its own at once.
+ */
+export function relayFromStart(attempt: {
+  turn: boolean;
+  turnRestarts: number;
+  granted: boolean;
+}): boolean {
+  return attempt.turn && (attempt.turnRestarts > 0 || attempt.granted);
+}
+
 /** A `joined` for this attempt pairs a new peer, or, once there is one, goes to it as the answer to a repeated `join`. */
 export function joinedAction(attempt: {
   current: boolean;
