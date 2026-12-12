@@ -780,7 +780,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     // A parked join waits for its sender with no time limit: the timeout starts at `joined`. With
     // "continue", a group's join after a `turn` waits only that long for the sender it had.
-    if (!attempt.parked || (carries && paired)) {
+    // "continue" arms only for that case and at `joined`: an unreachable server leaves the run
+    // waiting for the caller's own limit, and a socket that never opens isn't a lost connection.
+    if (carries ? paired : !attempt.parked) {
       armConnectTimeout();
     }
     let offerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -818,7 +820,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     const join = (token: string | undefined) => {
       joinSent = true;
       joinToken = token;
-      if (!attempt.parked) {
+      if (!attempt.parked && !carries) {
         armConnectTimeout();
       }
       signaling.send(
@@ -935,7 +937,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         return;
       }
       if (!opened) {
-        // The client retries; the connect timeout bounds the wait.
+        // The client retries; the connect timeout bounds the wait (with "continue", the caller's own limit does).
         return;
       }
       without(resumeToken !== undefined);
@@ -1186,7 +1188,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           attempt.relayRefused = !message.turn;
           // A link's join after the accept waited for its sender (0146).
-          if (!request && attempt.parked) {
+          if (!request && (attempt.parked || carries)) {
             attempt.parked = false;
             armConnectTimeout();
           }

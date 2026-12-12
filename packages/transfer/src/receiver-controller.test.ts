@@ -1129,3 +1129,22 @@ test("endsGroup ends collecting only on an end every later pairing would meet", 
     assert.equal(endsGroup(end), false);
   }
 });
+
+test("in `continue` mode the connect timeout starts at `joined`, not while the socket never opens", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const link = createLink("https://fidant.test");
+  const state = { accepted: false, keeping: false };
+  const h = harness(t, { link: { linkId: link.linkId, secret: link.secret } }, carrying(state));
+  h.controller.start();
+  t.mock.timers.tick(120_000);
+  assert.deepEqual(h.ends, [], "an unreachable server ends nothing here: the caller's limit does");
+  h.socket().open();
+  await until(() => h.joins().length > 0, "the join");
+  t.mock.timers.tick(120_000);
+  assert.deepEqual(h.ends, [], "no timeout before `joined` either");
+  pair(h);
+  t.mock.timers.tick(29_999);
+  assert.deepEqual(h.ends, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "server" }]);
+});

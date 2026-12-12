@@ -202,7 +202,8 @@ export type ReceiverEvent =
    */
   | Extract<ReceiverEnd, { type: "saved" }>;
 
-/** From a drop after the accept until new bytes of the file (0133 point 3): the controller's `delays.giveUp`. */
+/** From a drop after the accept until new bytes of the file (0133 point 3): passed to the controller as `delays.giveUp`, so the
+ * "Trying to continue" text and the wait are one value (tests may override it through `delays`). */
 export const GIVE_UP_MS = 120_000;
 
 /**
@@ -478,7 +479,7 @@ function receive(
     accepted: () => accepted,
     keeping: () => kept !== undefined,
     rtc: options.rtc ?? NodeRTC,
-    ...(options.delays && { delays: options.delays }),
+    delays: { giveUp: GIVE_UP_MS, ...options.delays },
     ...(options.connect && { connect: options.connect }),
     ...(options.createPeer && { createPeer: options.createPeer }),
     onEvent(event) {
