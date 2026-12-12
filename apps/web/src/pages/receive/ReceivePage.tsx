@@ -253,6 +253,7 @@ import {
   recordAt,
   type TraceEvent,
 } from "../../lib/trace-log.ts";
+import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { Page, Problem } from "../../ui.tsx";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
@@ -433,14 +434,7 @@ export function ReceivePage({
           (view.s === "done" &&
             view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) ===
               true))));
-  useEffect(() => {
-    if (!downloading) {
-      return;
-    }
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    addEventListener("beforeunload", ask);
-    return () => removeEventListener("beforeunload", ask);
-  }, [downloading]);
+  useLeaveWarning(downloading);
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const [traces, addTrace] = useReducer(recordAt, "recipient", createTraceLog);

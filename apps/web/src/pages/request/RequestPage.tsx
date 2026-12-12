@@ -44,6 +44,7 @@ import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
+import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import {
   field,
   fieldError,
@@ -330,14 +331,7 @@ export function RequestPage({
   // receive page asks too while it waits or receives, or, once done, while it holds a file never
   // downloaded; this also covers its problem views, from which the same request can still wait again.
   const holds = open.length > 0 && !preview;
-  useEffect(() => {
-    if (!holds) {
-      return;
-    }
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    addEventListener("beforeunload", ask);
-    return () => removeEventListener("beforeunload", ask);
-  }, [holds]);
+  useLeaveWarning(holds);
 
   const onRemove = (key: number) => {
     const index = links.findIndex((link) => link.key === key);
