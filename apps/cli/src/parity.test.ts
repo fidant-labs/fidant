@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  ALL_CAPABILITIES as ALL_RECIPIENT_CAPABILITIES,
+  type ReceiverCapability,
+} from "@fidant/transfer/receiver-controller";
+import {
   ACTION_CAPABILITY,
   ALL_CAPABILITIES,
   type Capability,
   MESSAGE_CAPABILITY,
 } from "@fidant/transfer/sender-controller";
-import { GAPS, OTHER_GAPS } from "./parity.ts";
+import { GAPS, OTHER_GAPS, RECIPIENT_GAPS } from "./parity.ts";
+import { CLI_CAPABILITIES as CLI_RECIPIENT_CAPABILITIES } from "./receiver.ts";
 import { CLI_CAPABILITIES } from "./sender.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -158,10 +163,61 @@ test("a gap the CLI has closed leaves the list", () => {
 });
 
 test("every gap names its issue or why the CLI never needs it", () => {
-  for (const gap of [...Object.values(GAPS), ...OTHER_GAPS]) {
+  for (const gap of [...Object.values(GAPS), ...Object.values(RECIPIENT_GAPS), ...OTHER_GAPS]) {
     assert.ok(gap.issue === null || /^FID-\d+$/.test(gap.issue));
     assert.ok(gap.why.length > 10);
   }
+});
+
+// The recipients: the receive page, which also runs the request page's receiving, and the CLI's
+// receive and request, through the receiver controller.
+const RECEIVE_PAGE = "apps/web/src/pages/receive/ReceivePage.tsx";
+const CLI_RECEIVER = "apps/cli/src/receiver.ts";
+const recipients = [
+  { path: RECEIVE_PAGE, capabilities: "ALL_CAPABILITIES" },
+  { path: CLI_RECEIVER, capabilities: "CLI_CAPABILITIES" },
+];
+const cliRecipient = new Set<ReceiverCapability>(CLI_RECIPIENT_CAPABILITIES);
+
+for (const { path, capabilities } of recipients) {
+  test(`${path} receives through the controller with ${capabilities}`, () => {
+    const source = read(path);
+    assert.ok(
+      between(source, "createReceiverController({", "});").includes(
+        `capabilities: ${capabilities},`,
+      ),
+      `${path} makes its controller with capabilities: ${capabilities}.`,
+    );
+    assert.doesNotMatch(
+      source,
+      /\.send\(|\.subscribe\(|createRecipientPeer|deriveSignalKey|deriveRequestSecret|connectSignaling|encodeBase64url/,
+      `${path} sends no message, reads no server message, makes no peer and derives no key itself: the controller does.`,
+    );
+  });
+}
+
+test("everything the receive page does, the CLI does too or lists as a gap", () => {
+  const missing = ALL_RECIPIENT_CAPABILITIES.filter(
+    (capability) =>
+      !cliRecipient.has(capability) && !(`capability:${capability}` in RECIPIENT_GAPS),
+  );
+  assert.deepEqual(
+    missing,
+    [],
+    "The receive page does this and the CLI doesn't. Add it to CLI_CAPABILITIES in apps/cli/src/receiver.ts, or add a gap with its Linear issue to RECIPIENT_GAPS in apps/cli/src/parity.ts.",
+  );
+});
+
+test("a recipient gap the CLI has closed leaves the list", () => {
+  const keys = Object.keys(RECIPIENT_GAPS);
+  const unknown = keys.filter(
+    (key) =>
+      !key.startsWith("capability:") ||
+      !(ALL_RECIPIENT_CAPABILITIES as readonly string[]).includes(gapCapability(key)),
+  );
+  assert.deepEqual(unknown, [], "A recipient gap is keyed capability:<ReceiverCapability>.");
+  const closed = keys.filter((key) => cliRecipient.has(gapCapability(key) as ReceiverCapability));
+  assert.deepEqual(closed, [], "The CLI does this now: remove it from RECIPIENT_GAPS.");
 });
 
 test("only tests import the sender fakes", () => {
