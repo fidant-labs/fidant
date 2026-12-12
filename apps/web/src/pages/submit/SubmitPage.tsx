@@ -34,7 +34,7 @@ import { Button } from "#components/ui/button";
 import { LostServer } from "../../components/LostServer.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
-import { PageBar } from "../../components/PageBar.tsx";
+import { fileFacts, PageBar } from "../../components/PageBar.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
@@ -546,13 +546,7 @@ export function SubmitPage({
         traces={traces}
         facts={
           file && single?.kind !== "text"
-            ? [
-                ...(sentFiles.length === going.length
-                  ? [[t.common.size, t.format.bytes(file.size)] as const]
-                  : []),
-                [t.common.type, file.type || t.common.typeMissing],
-                ["SHA-256", hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending],
-              ]
+            ? fileFacts(t, file, sentFiles.length === going.length, hash)
             : []
         }
         visible={shown}

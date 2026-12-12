@@ -3,10 +3,28 @@
 // submit page's; the send page fills the shell itself, with what several links need.
 
 import type { ComponentChildren } from "preact";
+import type { Messages } from "../i18n/site-en.ts";
 import type { TraceLog } from "../lib/trace-log.ts";
+import type { Hash } from "../lib/use-prepared.ts";
 import { Icon } from "./icons.tsx";
 import { NotifyMe, type NotifyMeState } from "./NotifyMe.tsx";
 import { TraceDrawer } from "./TraceDrawer.tsx";
+
+type Facts = ReadonlyArray<readonly [string, ComponentChildren]>;
+
+/** A file's facts for the traces panel: its size, once known for all that goes, its type and its hash. */
+export function fileFacts(
+  t: Messages,
+  file: { size: number; type: string },
+  withSize: boolean,
+  hash: Hash,
+): Facts {
+  return [
+    ...(withSize ? [[t.common.size, t.format.bytes(file.size)] as const] : []),
+    [t.common.type, file.type || t.common.typeMissing],
+    ["SHA-256", hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending],
+  ];
+}
 
 export function BarShell({
   done,
@@ -22,7 +40,7 @@ export function BarShell({
   progress: number | undefined;
   traces: TraceLog;
   /** The file's facts for the traces panel. The file's name never shows there. */
-  facts: ReadonlyArray<readonly [string, ComponentChildren]>;
+  facts: Facts;
   visible: boolean;
   /** The row's text and what stands beside it. */
   children: ComponentChildren;
@@ -93,7 +111,7 @@ export function PageBar({
   progress: number;
   traces: TraceLog;
   /** The file's facts for the traces panel. The file's name never shows there. */
-  facts: ReadonlyArray<readonly [string, ComponentChildren]>;
+  facts: Facts;
   visible: boolean;
   notifyMe: NotifyMeState;
 }) {

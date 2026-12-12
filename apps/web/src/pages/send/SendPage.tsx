@@ -31,7 +31,7 @@ import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
-import { BarShell } from "../../components/PageBar.tsx";
+import { BarShell, fileFacts } from "../../components/PageBar.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
@@ -1059,17 +1059,7 @@ export function SendPage({
         // blocks the style attribute that sets the fill's width.
         progress={hasRecipients ? progress : undefined}
         traces={traces}
-        facts={
-          about && !text
-            ? [
-                ...(sentFiles.length === going.length
-                  ? [[t.common.size, t.format.bytes(about.size)] as const]
-                  : []),
-                [t.common.type, about.type || t.common.typeMissing],
-                ["SHA-256", hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending],
-              ]
-            : []
-        }
+        facts={about && !text ? fileFacts(t, about, sentFiles.length === going.length, hash) : []}
         visible={shown}
       >
         <SendBarRow
