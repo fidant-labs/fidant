@@ -394,7 +394,7 @@ export function ReceivePage({
 }) {
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
-  // It sits in the request's card (FID-775), so headingClass makes it one of the card's lines.
+  // It sits in the request's card (FID-775), so Heading gives it the look of one of the card's lines.
   const Heading: HeadingTag = request ? "h2" : "h1";
   const group = request?.onSubmission !== undefined;
   // Every request answer is a bundle (decision 0114). A form of several fields, or a group's, is

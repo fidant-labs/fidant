@@ -5,7 +5,7 @@
 
 import { useI18n } from "../../i18n/I18n.tsx";
 import { cliTextOf, technicalText } from "../../i18n/texts.ts";
-import { lede } from "../../ui.tsx";
+import { Lede } from "../../ui.tsx";
 import { sectionId, TextSections } from "../info/InfoPage.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 
@@ -20,7 +20,7 @@ export function CliDocs() {
     >
       <div class="max-w-2xl">
         <h1>{title}</h1>
-        <p class={lede}>{intro}</p>
+        <Lede>{intro}</Lede>
         <TextSections sections={sections} />
       </div>
     </DocsLayout>

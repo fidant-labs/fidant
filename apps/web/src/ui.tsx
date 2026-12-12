@@ -1,49 +1,136 @@
-// Small pieces shared by the pages: class names, links and navigation, the page column, short texts.
+// Small pieces shared by the pages: text blocks and headings, links and navigation, the page column, short texts.
 // Bigger ones are in src/components.
 
 // For its side effects: its option hooks apply on every page, not only those that load the traces
 // panel (docs/decisions/0005-shadcn-ui-on-preact.md, "Compat is global").
 import "preact/compat";
 import type { OpenPath } from "@fidant/transfer/peer";
-import type { AnchorHTMLAttributes, ComponentChildren } from "preact";
+import type { AnchorHTMLAttributes, ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components/icons.tsx";
 import { useI18n } from "./i18n/I18n.tsx";
 import { localizedPath } from "./i18n/language.ts";
 
-export const lede = "mt-2 mb-6 text-[1.05rem] text-muted-foreground";
+/** Attributes of an element `E`, with `class` as plain text that the component adds to its own. */
+type Props<Tag extends keyof JSX.IntrinsicElements> = Omit<JSX.IntrinsicElements[Tag], "class"> & {
+  class?: string | undefined;
+};
 
-export const field = "flex flex-col gap-2";
+const join = (base: string, extra: string | undefined) => (extra ? `${base} ${extra}` : base);
 
-/** Small muted text: a field's hint, or a note on the page. */
-export const hint = "text-[0.9rem] text-muted-foreground";
+/** The paragraph under a page's or a step's heading. */
+export function Lede({ class: extra, ...props }: Props<"p">) {
+  return <p {...props} class={join("mt-2 mb-6 text-[1.05rem] text-muted-foreground", extra)} />;
+}
 
-/** What is wrong with a field, under it. */
-export const fieldError = "m-0 text-destructive";
+/** A label, its control and the lines under it. */
+export function FormField({ class: extra, ...props }: Props<"div">) {
+  return <div {...props} class={join("flex flex-col gap-2", extra)} />;
+}
 
-/** The "Step 1 of 2" line over a step's heading, on the send, request and submit pages. */
-export const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
+/** Small muted text: a field's hint, or a note on the page. `error`: the note says what went wrong, in red. */
+export function Hint({ error, class: extra, ...props }: Props<"p"> & { error?: boolean }) {
+  return (
+    <p
+      {...props}
+      class={join(error ? "text-destructive" : "text-[0.9rem] text-muted-foreground", extra)}
+    />
+  );
+}
 
-/** The last step shown: tall enough to the page's end that a glide always brings its top to its scroll margin. */
-export const lastStep = "min-h-[calc(100dvh-4rem)]";
+/**
+ * What is wrong with a field, under it. For a live region that stays rendered while idle, pass
+ * `when={false}` and `otherwise`: then only the `otherwise` classes apply, without the error style.
+ */
+export function FieldError({
+  class: extra,
+  when = true,
+  otherwise,
+  ...props
+}: Props<"p"> & { when?: boolean | undefined; otherwise?: string | undefined }) {
+  return <p {...props} class={when ? join("m-0 text-destructive", extra) : otherwise} />;
+}
 
-/** The secret box's look and settings: what is typed is never spellchecked, completed, corrected, suggested on or translated. */
-export const secretBox = {
-  class:
-    "field-sizing-content max-h-[66dvh] min-h-[calc(6lh+1rem+2px)] w-full min-w-0 resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
-  rows: 6,
-  spellcheck: false,
-  translate: false,
-  autocomplete: "off",
-  writingsuggestions: "false",
-  // camelCase so Preact sets the attribute; the autocorrect property is a boolean in WebKit and Firefox.
-  autoCorrect: "off",
-  autocapitalize: "off",
-} as const;
+/**
+ * The "Step 1 of 2" line over a step's heading, on the send, request and submit pages, and the
+ * line with the sender's name over the receive page's heading.
+ */
+export function StepLabel({ class: extra, ...props }: Props<"p">) {
+  return (
+    <p
+      {...props}
+      class={join("m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground", extra)}
+    />
+  );
+}
 
-export const formRows = "flex flex-wrap items-end gap-x-2 gap-y-4";
+/**
+ * A step after the first on the send, request and submit pages, set off by a line. `last`: the
+ * last step shown, tall enough to the page's end that a glide always brings its top to its scroll margin.
+ */
+export function StepSection({
+  last,
+  class: extra,
+  ...props
+}: Props<"section"> & { last?: boolean }) {
+  return (
+    <section
+      {...props}
+      class={join(
+        `mt-12 scroll-mt-16 border-t border-border pt-8 ${last ? "min-h-[calc(100dvh-4rem)]" : ""}`,
+        extra,
+      )}
+    />
+  );
+}
 
-export const display = "font-display font-normal tracking-tight";
+/** The heading of a `StepSection`. */
+export function StepTitle({ class: extra, ...props }: Props<"h2">) {
+  return <h2 {...props} class={join("m-0 text-[1.75rem] font-bold", extra)} />;
+}
+
+/** A form's fields and its button on one row, wrapping on a narrow screen. */
+export function FormRows({ class: extra, ...props }: Props<"form">) {
+  return <form {...props} class={join("flex flex-wrap items-end gap-x-2 gap-y-4", extra)} />;
+}
+
+/** The box a secret is typed in: what is typed is never spellchecked, completed, corrected, suggested on or translated. */
+export function SecretBox(props: Omit<JSX.IntrinsicElements["textarea"], "class">) {
+  return (
+    <textarea
+      class="field-sizing-content max-h-[66dvh] min-h-[calc(6lh+1rem+2px)] w-full min-w-0 resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40"
+      rows={6}
+      spellcheck={false}
+      translate={false}
+      autocomplete="off"
+      writingsuggestions="false"
+      // camelCase so Preact sets the attribute; the autocorrect property is a boolean in WebKit and Firefox.
+      autoCorrect="off"
+      autocapitalize="off"
+      {...props}
+    />
+  );
+}
+
+/** A section's heading on the landing and app pages, in the display face. */
+export function SectionTitle({ class: extra, ...props }: Props<"h2">) {
+  return (
+    <h2
+      {...props}
+      class={join("font-display-title m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]", extra)}
+    />
+  );
+}
+
+/** A link in running text, underlined. */
+export function TextLink({
+  class: extra,
+  ...props
+}: Omit<Parameters<typeof Link>[0], "class"> & { class?: string | undefined }) {
+  return (
+    <Link {...props} class={join("rounded-sm font-medium underline underline-offset-4", extra)} />
+  );
+}
 
 export type Route =
   | "landing"
@@ -118,7 +205,10 @@ export function navigate(href: string) {
   scrollTo(0, 0);
 }
 
-/** A link that navigates inside the app; modified clicks (new tab, new window) keep the browser default. */
+/**
+ * A link that navigates inside the app. Modified clicks (new tab, new window), a `target`, and a
+ * link off the site or to a file outside the app keep the browser default.
+ */
 export function Link({
   href,
   to,
@@ -132,10 +222,12 @@ export function Link({
   const local = (path: string) => (path.startsWith("/") ? localizedPath(path, lang) : path);
   return (
     <a
-      {...props}
       href={local(href)}
+      {...props}
       onClick={(event) => {
         if (
+          props.target ||
+          !href.startsWith("/") ||
           event.button !== 0 ||
           event.metaKey ||
           event.ctrlKey ||
@@ -204,17 +296,25 @@ export function PathLine({ path }: { path: OpenPath }) {
     <div class="mt-2 text-[0.9rem]">
       <p class="m-0 font-medium">{label}</p>
       <p class="mt-1 mb-0 text-muted-foreground">
-        {explain}{" "}
-        <Link href={`/how/${kind}`} class="rounded-sm font-medium underline underline-offset-4">
-          {t.connection.more}
-        </Link>
+        {explain} <TextLink href={`/how/${kind}`}>{t.connection.more}</TextLink>
       </p>
     </div>
   );
 }
 
 /** A step's heading where it sits under a page's own h1: a size below the h1. */
-export const subHeading = "mt-0 mb-2 text-xl leading-tight font-bold wrap-anywhere";
+export function SubHeading({
+  level: Tag,
+  class: extra,
+  ...props
+}: Props<"h2"> & { level: "h2" | "h3" }) {
+  return (
+    <Tag
+      {...props}
+      class={join("mt-0 mb-2 text-xl leading-tight font-bold wrap-anywhere", extra)}
+    />
+  );
+}
 
 /**
  * What went wrong, as the step's heading with a body under it. Announced at once (role="alert"),
@@ -223,7 +323,7 @@ export const subHeading = "mt-0 mb-2 text-xl leading-tight font-bold wrap-anywhe
 export function Problem({
   title,
   body,
-  heading: Heading = "h1",
+  heading = "h1",
 }: {
   title: string;
   body: string;
@@ -236,8 +336,8 @@ export function Problem({
         <Icon name="alert" class="size-5" />
       </span>
       {/* The page heading: the receive page moves focus to it after each step. */}
-      <Heading class={Heading === "h2" ? subHeading : undefined}>{title}</Heading>
-      <p class={`${lede} mb-0`}>{body}</p>
+      {heading === "h2" ? <SubHeading level="h2">{title}</SubHeading> : <h1>{title}</h1>}
+      <Lede class="mb-0">{body}</Lede>
     </div>
   );
 }
@@ -298,12 +398,9 @@ export function useCopyNote() {
 /** A section's [text, href] link, on its own line. */
 export function SectionLink({ link: [text, href] }: { link: readonly [string, string] }) {
   // Same-site links navigate in place, so a send open in another page survives.
-  const Anchor = href.startsWith("/") ? Link : "a";
   return (
     <p>
-      <Anchor href={href} class="font-medium underline underline-offset-4">
-        {text}
-      </Anchor>
+      <TextLink href={href}>{text}</TextLink>
     </p>
   );
 }

@@ -23,7 +23,7 @@ import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { field, fieldError, hint } from "../../ui.tsx";
+import { FieldError, FormField, Hint } from "../../ui.tsx";
 import { formWhy, type Why } from "./form-why.ts";
 
 /** Why a label can't go, or "" when it can. */
@@ -230,7 +230,7 @@ export function FormBuilder({
               />
               {a.kinds[item.kind]}
             </legend>
-            <div class={field}>
+            <FormField>
               <Label htmlFor={`${id}-label-${item.key}`}>{a.label}</Label>
               <div class="flex items-center gap-1">
                 <Input
@@ -260,11 +260,9 @@ export function FormBuilder({
                 )}
               </div>
               {shown && (
-                <p id={`${id}-label-error-${item.key}`} class={fieldError}>
-                  {a.labelError[shown]}
-                </p>
+                <FieldError id={`${id}-label-error-${item.key}`}>{a.labelError[shown]}</FieldError>
               )}
-            </div>
+            </FormField>
             {item.kind === "choice" && (
               <>
                 <label class="mt-2 flex items-center gap-2 py-2">
@@ -324,9 +322,9 @@ export function FormBuilder({
                         )}
                       </div>
                       {error && (
-                        <p id={`${id}-option-error-${option.key}`} class={fieldError}>
+                        <FieldError id={`${id}-option-error-${option.key}`}>
                           {a.optionError[error]}
-                        </p>
+                        </FieldError>
                       )}
                     </div>
                   );
@@ -350,9 +348,9 @@ export function FormBuilder({
                   {a.addOption}
                 </Button>
                 {optionsFull && (
-                  <p id={`${id}-options-full-${item.key}`} class={`mt-2 m-0 ${hint}`}>
+                  <Hint id={`${id}-options-full-${item.key}`} class="mt-2 m-0">
                     {a.optionsFull}
-                  </p>
+                  </Hint>
                 )}
               </>
             )}
@@ -378,9 +376,9 @@ export function FormBuilder({
         ))}
       </div>
       {full && (
-        <p id={`${id}-full`} class={`mt-2 m-0 ${hint}`}>
+        <Hint id={`${id}-full`} class="mt-2 m-0">
           {a.full}
-        </p>
+        </Hint>
       )}
     </>
   );

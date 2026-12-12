@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { appIcon, Icon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { display, Link, SECRET_HREF } from "../../ui.tsx";
+import { Link, SECRET_HREF, SectionTitle } from "../../ui.tsx";
 
 // Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (`@fidant/transfer/link`).
 const EXAMPLE_ID = "q7Hc2mXa9pLr0VbN3tYw8g";
@@ -77,7 +77,9 @@ export function LandingPage() {
   const p = t.serverFacts;
   return (
     <main class="mx-auto max-w-4xl px-4 pt-32 pb-20 lg:pt-40">
-      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>{l.title}</h1>
+      <h1 class="font-display-title max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]">
+        {l.title}
+      </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{l.lede}</p>
       <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
         <Link href="/send" class={cn(buttonVariants({ size: "lg" }), "h-12 gap-2 px-6 text-base")}>
@@ -102,9 +104,7 @@ export function LandingPage() {
       </p>
 
       <section class="mt-24" aria-labelledby="post-heading">
-        <h2 id="post-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
-          {l.postHeading}
-        </h2>
+        <SectionTitle id="post-heading">{l.postHeading}</SectionTitle>
         {l.post.map((paragraph) => (
           <p key={paragraph} class="max-w-2xl text-[1.05rem]">
             {paragraph}
@@ -113,16 +113,12 @@ export function LandingPage() {
       </section>
 
       <section class="mt-24" aria-labelledby="link-heading">
-        <h2 id="link-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
-          {l.linkHeading}
-        </h2>
+        <SectionTitle id="link-heading">{l.linkHeading}</SectionTitle>
         <LinkAnatomy />
       </section>
 
       <section class="mt-24" aria-labelledby="apps-heading">
-        <h2 id="apps-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
-          {l.appsHeading}
-        </h2>
+        <SectionTitle id="apps-heading">{l.appsHeading}</SectionTitle>
         <ul class="m-0 grid list-none gap-4 p-0 sm:grid-cols-2">
           {l.apps.map(([title, body, href]) => (
             <li key={href}>
@@ -148,9 +144,7 @@ export function LandingPage() {
       </section>
 
       <section class="mt-24" aria-labelledby="steps-heading">
-        <h2 id="steps-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
-          {l.stepsHeading}
-        </h2>
+        <SectionTitle id="steps-heading">{l.stepsHeading}</SectionTitle>
         <ol class="m-0 list-none p-0">
           {l.steps.map(([title, body], i) => (
             <li key={title} class="grid grid-cols-[2.5rem_1fr] gap-x-2 border-t border-border py-5">
@@ -185,7 +179,7 @@ export function LandingPage() {
         </div>
         <h2
           id="try-heading"
-          class={`${display} mt-6 mb-0 text-[2rem] leading-tight sm:text-[2.6rem]`}
+          class="font-display-title mt-6 mb-0 text-[2rem] leading-tight sm:text-[2.6rem]"
         >
           {l.tryHeading}
         </h2>

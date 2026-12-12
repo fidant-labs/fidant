@@ -50,7 +50,16 @@ import { armSound, notify } from "../../lib/notify.ts";
 import type { SendReport } from "../../lib/send-lock.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
-import { fieldError, glideTo, hint, lastStep, lede, Page, stepLabel } from "../../ui.tsx";
+import {
+  FieldError,
+  glideTo,
+  Hint,
+  Lede,
+  Page,
+  StepLabel,
+  StepSection,
+  StepTitle,
+} from "../../ui.tsx";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";
@@ -849,7 +858,10 @@ export function SendPage({
           the browser's question about this device (FID-671). */}
       <p class="m-0" role="status">
         {fromCli === "waiting" && !file && !fileError && (
-          <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
+          // A span: Hint is a paragraph, and this sits in the status paragraph.
+          <span class="block px-4 pb-6 text-center text-[0.9rem] text-muted-foreground">
+            {t.send.fromCommand}
+          </span>
         )}
       </p>
     </FileDrop>
@@ -863,12 +875,12 @@ export function SendPage({
       }
     >
       <section id="choose" aria-labelledby="send-title">
-        <p class={stepLabel}>{t.send.step(1)}</p>
+        <StepLabel>{t.send.step(1)}</StepLabel>
         <h1 id="send-title" class="mt-0">
           {title}
         </h1>
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
-        <p class={lede}>{t.send.lede}</p>
+        <Lede>{t.send.lede}</Lede>
 
         {/* It locks with the item once a link exists, so it belongs to this step. */}
         <NameField
@@ -929,9 +941,9 @@ export function SendPage({
           </button>
         </div>
         {fileError && (
-          <p id="file-error" class={fieldError} role="alert">
+          <FieldError id="file-error" role="alert">
             {t.send.fileError[fileError]}
-          </p>
+          </FieldError>
         )}
         <Button
           type="button"
@@ -947,7 +959,7 @@ export function SendPage({
           // grid cell and the hidden one keeps its space, so neither moves the page (see SwapLabel).
           // Once a link has delivered, Send a new file or secret in the bottom bar is the way out instead.
           // Its first line sits in the gap above step 2, so the gap is as tall as step 2's above step 3.
-          <p class={`mt-2 -mb-[calc(0.5rem+1lh)] grid ${hint}`}>
+          <Hint class="mt-2 -mb-[calc(0.5rem+1lh)] grid">
             <span
               class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
@@ -963,24 +975,22 @@ export function SendPage({
                 {t.send.readFailed}
               </span>
             )}
-          </p>
+          </Hint>
         )}
       </section>
 
       {continued && (
-        <section
+        <StepSection
           id="recipients"
-          class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${hasRecipients && atLinks ? "" : lastStep}`}
+          last={!(hasRecipients && atLinks)}
           aria-labelledby="recipients-heading"
         >
-          <p class={stepLabel}>{t.send.step(2)}</p>
-          <h2 id="recipients-heading" class="m-0 text-[1.75rem] font-bold">
-            {peopleHeading}
-          </h2>
-          <p class={lede}>
+          <StepLabel>{t.send.step(2)}</StepLabel>
+          <StepTitle id="recipients-heading">{peopleHeading}</StepTitle>
+          <Lede>
             {forChat ? t.send.chat.lede(text ? "secret" : "file", forChat) : t.send.peopleLede}
-          </p>
-          {post && !forChat && <p class={lede}>{t.send.chat.closed}</p>}
+          </Lede>
+          {post && !forChat && <Lede>{t.send.chat.closed}</Lede>}
           <RecipientForm
             fields={fields}
             onChange={changeFields}
@@ -1010,20 +1020,14 @@ export function SendPage({
           >
             {t.send.continue}
           </Button>
-        </section>
+        </StepSection>
       )}
 
       {hasRecipients && (
-        <section
-          id="links"
-          class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${lastStep}`}
-          aria-labelledby="links-heading"
-        >
-          <p class={stepLabel}>{t.send.step(3)}</p>
-          <h2 id="links-heading" class="m-0 text-[1.75rem] font-bold">
-            {t.send.linksHeading}
-          </h2>
-          <p class={lede}>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</p>
+        <StepSection id="links" last aria-labelledby="links-heading">
+          <StepLabel>{t.send.step(3)}</StepLabel>
+          <StepTitle id="links-heading">{t.send.linksHeading}</StepTitle>
+          <Lede>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</Lede>
           <RecipientList
             recipients={sender.recipients}
             fileSize={fileSize}
@@ -1039,7 +1043,7 @@ export function SendPage({
             channelLinks={channelLinks}
             postLead={t.send.chat.lead(text ? "secret" : "file")}
           />
-        </section>
+        </StepSection>
       )}
 
       <p class="sr-only" role="status">

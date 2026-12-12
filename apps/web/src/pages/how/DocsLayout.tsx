@@ -8,14 +8,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { Link } from "../../ui.tsx";
+import { Link, TextLink } from "../../ui.tsx";
 import { currentSection } from "./current-section.ts";
 import { HerePath } from "./here.ts";
 import { DETAILS, DOCS, STEPS } from "./step-list.ts";
 
 export type Heading = { id: string; heading: string };
-
-const link = "rounded-sm font-medium underline underline-offset-4";
 
 /**
  * The id of the section the reader is in (see currentSection). One observer per section watches
@@ -213,9 +211,7 @@ export function DocsLayout({
             {previous ? (
               <p class="m-0">
                 <span class="block text-[0.85rem] text-muted-foreground">← {h.previous}</span>
-                <Link href={previous} class={link}>
-                  {label(previous)}
-                </Link>
+                <TextLink href={previous}>{label(previous)}</TextLink>
               </p>
             ) : (
               <span />
@@ -223,9 +219,7 @@ export function DocsLayout({
             {next && (
               <p class="m-0 text-right">
                 <span class="block text-[0.85rem] text-muted-foreground">{h.next} →</span>
-                <Link href={next} class={link}>
-                  {label(next)}
-                </Link>
+                <TextLink href={next}>{label(next)}</TextLink>
               </p>
             )}
           </nav>

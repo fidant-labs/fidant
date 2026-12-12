@@ -1,9 +1,7 @@
+import type { ComponentChildren, JSX } from "preact";
 import { Card, CardContent } from "#components/ui/card";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { lede, Page, SectionLink } from "../../ui.tsx";
-
-const section = "mt-10";
-const h2 = "mb-3 text-[1.25rem] font-bold";
+import { Lede, Page, SectionLink, TextLink } from "../../ui.tsx";
 
 // The privacy notice: short and plain, for people who aren't technical. The explaining lives on the
 // /how pages. Keep every sentence true of what the code does today: docs/how-fidant-works.md is the
@@ -28,32 +26,45 @@ export function Facts({ rows }: { rows: ReadonlyArray<readonly [string, string]>
   );
 }
 
+/** A titled part of the privacy page, and of the Slack docs page that shows its facts. */
+export function TextSection({
+  headingId,
+  heading,
+  class: extra = "",
+  children,
+  ...props
+}: Omit<JSX.IntrinsicElements["section"], "class"> & {
+  headingId: string;
+  heading: ComponentChildren;
+  class?: string;
+}) {
+  return (
+    <section {...props} class={`mt-10 ${extra}`} aria-labelledby={headingId}>
+      <h2 class="mb-3 text-[1.25rem] font-bold" id={headingId}>
+        {heading}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
 export function PrivacyPage() {
   const { t } = useI18n();
   const p = t.privacy;
   return (
     <Page>
       <h1>{p.title}</h1>
-      <p class={lede}>{p.lede}</p>
+      <Lede>{p.lede}</Lede>
 
-      <section class={section} aria-labelledby="never-heading">
-        <h2 class={h2} id="never-heading">
-          {p.neverHeading}
-        </h2>
+      <TextSection headingId="never-heading" heading={p.neverHeading}>
         <Facts rows={t.serverFacts.never} />
-      </section>
+      </TextSection>
 
-      <section class={section} aria-labelledby="sees-heading">
-        <h2 class={h2} id="sees-heading">
-          {p.seesHeading}
-        </h2>
+      <TextSection headingId="sees-heading" heading={p.seesHeading}>
         <Facts rows={t.serverFacts.sees} />
-      </section>
+      </TextSection>
 
-      <section class={section} aria-labelledby="keep-heading">
-        <h2 class={h2} id="keep-heading">
-          {p.keepHeading}
-        </h2>
+      <TextSection headingId="keep-heading" heading={p.keepHeading}>
         <p>{p.keep}</p>
         <Facts
           rows={Object.values(p.logFields).map(([what, why]) => [
@@ -64,42 +75,29 @@ export function PrivacyPage() {
         <p class="mt-4">{p.logRetention}</p>
         <p class="mt-4">{p.relayLog}</p>
         <p class="mt-4">{p.relayMail}</p>
-      </section>
+      </TextSection>
 
-      <section class={section} aria-labelledby="limits-heading">
-        <h2 class={h2} id="limits-heading">
-          {p.limitsHeading}
-        </h2>
+      <TextSection headingId="limits-heading" heading={p.limitsHeading}>
         <ul class="list-disc pl-6 [&>li]:my-2.5">
           {p.limits.map((limit) => (
             <li key={limit}>{limit}</li>
           ))}
         </ul>
         <SectionLink link={p.limitsLink} />
-      </section>
+      </TextSection>
 
-      <section class={section} aria-labelledby="check-heading">
-        <h2 class={h2} id="check-heading">
-          {p.checkHeading}
-        </h2>
+      <TextSection headingId="check-heading" heading={p.checkHeading}>
         <p>{p.check}</p>
         {p.checkLinks.map((link) => (
           <SectionLink key={link[1]} link={link} />
         ))}
-      </section>
+      </TextSection>
 
-      <section class={section} aria-labelledby="contact-heading">
-        <h2 class={h2} id="contact-heading">
-          {p.contactHeading}
-        </h2>
+      <TextSection headingId="contact-heading" heading={p.contactHeading}>
         <p>
-          {p.contact}{" "}
-          <a href="mailto:privacy@fidant.se" class="font-medium underline underline-offset-4">
-            privacy@fidant.se
-          </a>
-          .
+          {p.contact} <TextLink href="mailto:privacy@fidant.se">privacy@fidant.se</TextLink>.
         </p>
-      </section>
+      </TextSection>
     </Page>
   );
 }

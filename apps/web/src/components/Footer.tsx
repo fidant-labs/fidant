@@ -199,10 +199,18 @@ const FOOTER_LINKS: ReadonlyArray<
   ["security", "/security"],
 ];
 
+/** A muted link in the footer's list, underlined on hover. */
+function FooterLink(props: Parameters<typeof Link>[0]) {
+  return (
+    <Link
+      {...props}
+      class="rounded-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+    />
+  );
+}
+
 export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme): void }) {
   const { lang, t, setLang } = useI18n();
-  const link =
-    "rounded-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
   return (
     <footer class="border-t border-border text-[0.9rem]">
       <div class="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:flex-row sm:justify-between">
@@ -214,23 +222,23 @@ export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme):
           <ul class="m-0 grid list-none grid-cols-2 gap-x-10 gap-y-2 p-0">
             {FOOTER_LINKS.map(([page, href]) => (
               <li key={page}>
-                <Link href={href} class={link}>
+                <FooterLink href={href}>
                   {page === "how" || page === "secret" || page === "privacy"
                     ? t.menu[page]
                     : t.footer[page]}
-                </Link>
+                </FooterLink>
               </li>
             ))}
             <li>
-              <a href="https://github.com/fidant-labs/fidant" class={link}>
+              <FooterLink href="https://github.com/fidant-labs/fidant">
                 {t.footer.source}
-              </a>
+              </FooterLink>
             </li>
             <li>
-              {/* Not Link, which shows the not-found page for a file. A new tab keeps a half-built form or a shown secret. */}
-              <a href="/llms.txt" target="_blank" rel="noopener" class={link}>
+              {/* A new tab, which Link leaves to the browser: in place, it would show the not-found page for a file. A new tab keeps a half-built form or a shown secret. */}
+              <FooterLink href="/llms.txt" target="_blank" rel="noopener">
                 {t.footer.agents}
-              </a>
+              </FooterLink>
             </li>
           </ul>
         </nav>

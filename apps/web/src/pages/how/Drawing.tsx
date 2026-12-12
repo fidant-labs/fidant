@@ -9,7 +9,7 @@ import {
 } from "#components/icons";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { display, Link, useCopyNote } from "../../ui.tsx";
+import { Link, useCopyNote } from "../../ui.tsx";
 import { HerePath } from "./here.ts";
 import { termParts } from "./terms.ts";
 
@@ -532,7 +532,7 @@ export function DrawnSection({
     >
       {art && <Drawing id={art} />}
       <div>
-        <Heading id={id} class={`${display} m-0 mb-4 text-[1.75rem] sm:text-[2.1rem]`}>
+        <Heading id={id} class="font-display-title m-0 mb-4 text-[1.75rem] sm:text-[2.1rem]">
           {heading}
         </Heading>
         {children}

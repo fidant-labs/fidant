@@ -1,14 +1,14 @@
 // /apps/cli: the CLI's short page. How it works is at /how/cli (CliDocs.tsx).
 
 import { useI18n } from "../../i18n/I18n.tsx";
-import { lede, Page, SectionLink } from "../../ui.tsx";
+import { Lede, Page, SectionLink } from "../../ui.tsx";
 
 export function CliPage() {
   const c = useI18n().t.cli;
   return (
     <Page>
       <h1>{c.title}</h1>
-      <p class={lede}>{c.lede}</p>
+      <Lede>{c.lede}</Lede>
       {c.points.map(([heading, body]) => (
         <section key={heading} class="mt-8">
           <h2 class="mb-2 text-[1.15rem] font-bold">{heading}</h2>
