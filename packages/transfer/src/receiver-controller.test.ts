@@ -1,0 +1,569 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ClientMessage, ServerMessage } from "@fidant/protocol";
+import { createLink } from "./link.ts";
+import { type Peer, PeerError } from "./peer.ts";
+import {
+  certificateProblem,
+  createReceiverController,
+  endsGroup,
+  type ReceiverAttempt,
+  type ReceiverController,
+  type ReceiverControllerOptions,
+  type ReceiverEnd,
+  type ReceiverEvent,
+  type ReceiverRequest,
+} from "./receiver-controller.ts";
+import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
+import { type FakePeer, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
+
+const SERVERS = [
+  { urls: ["stun:turn.example:3478"] },
+  { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
+];
+
+/** One signaling socket per attempt, each a fake server of its own. */
+type Socket = ReturnType<typeof fakes>;
+
+type Harness = {
+  controller: ReceiverController;
+  sockets: Socket[];
+  /** Each peer's options, as the controller made it, and the peer it got. */
+  peers: { options: FakePeer; peer: Peer & { answered: boolean } }[];
+  events: ReceiverEvent[];
+  ends: ReceiverEnd[];
+  opened: ReceiverAttempt[];
+  grants: number;
+  /** The socket of the latest attempt. */
+  socket(): Socket;
+  /** Every `join` sent, on every socket, in order. */
+  joins(): Extract<ClientMessage, { t: "join" }>[];
+  /** Hands the latest socket a message from the server. */
+  receive(message: ServerMessage): void;
+};
+
+function harness(
+  t: { after: (fn: () => unknown) => void },
+  target: { link: NonNullable<ReceiverControllerOptions["link"]> } | { request: ReceiverRequest },
+  overrides: Partial<Omit<ReceiverControllerOptions, "link" | "request">> = {},
+): Harness {
+  const sockets: Socket[] = [];
+  const peers: Harness["peers"] = [];
+  const events: ReceiverEvent[] = [];
+  const ends: ReceiverEnd[] = [];
+  const opened: ReceiverAttempt[] = [];
+  const h: Harness = {
+    controller: undefined as unknown as ReceiverController,
+    sockets,
+    peers,
+    events,
+    ends,
+    opened,
+    grants: 0,
+    socket: () => sockets.at(-1) as Socket,
+    joins: () =>
+      sockets.flatMap((s) => s.sent.filter((m) => m.t === "join")) as Extract<
+        ClientMessage,
+        { t: "join" }
+      >[],
+    receive: (message) => h.socket().receive(message),
+  };
+  h.controller = createReceiverController({
+    ...target,
+    signalingUrl: "wss://fidant.test/signal",
+    connect: () => {
+      const socket = fakes();
+      sockets.push(socket);
+      return socket.seams.connect({ url: "wss://fidant.test/signal" });
+    },
+    createPeer: (options) => {
+      const socket = h.socket();
+      // The fake peer builds its connection through `rtc`, which the page never passes.
+      const peer = socket.seams.createPeer({ ...options, rtc: socket.seams.rtc });
+      peers.push({
+        options: socket.peers.at(-1) as FakePeer,
+        peer: peer as Harness["peers"][0]["peer"],
+      });
+      return peer;
+    },
+    certificate: async () => ({}) as RTCCertificate,
+    session: {
+      granted: () => h.grants > 0,
+      keepGrant: () => {
+        h.grants++;
+      },
+      token: () => undefined,
+      keepToken: () => {},
+    },
+    keeping: () => false,
+    onEvent: (event) => events.push(event),
+    onOpen: (_channel, _info, attempt) => opened.push(attempt),
+    onEnd: (end) => ends.push(end),
+    ...overrides,
+  });
+  t.after(() => {
+    h.controller.closeNow(false);
+    h.controller.close();
+  });
+  return h;
+}
+
+/** Lets pending promise callbacks and WebCrypto's key derivation run. */
+async function settle(turns = 20): Promise<void> {
+  for (let i = 0; i < turns; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/**
+ * Waits for async work (the certificate, WebCrypto derivation) a test asserts on; slow under load,
+ * so bounded by wall time. Tests under `t.mock.timers` fake only setTimeout, so Date.now and
+ * setImmediate stay real here.
+ */
+async function until(done: () => boolean, what: string): Promise<void> {
+  for (const end = Date.now() + 5000; Date.now() < end && !done(); ) {
+    await settle(1);
+  }
+  assert.ok(done(), `timed out waiting for ${what}`);
+}
+
+/**
+ * Starts an attempt's socket and waits for its first `join` (or `gate`), which follows the
+ * certificate and, for a link, the signal key's derivation. Every new attempt's socket is made
+ * synchronously, so the latest socket is already the one to open.
+ */
+async function openSocket(h: Harness): Promise<void> {
+  const socket = h.socket();
+  socket.open();
+  await until(() => socket.sent.length > 0, "the first join");
+}
+
+const lastJoin = (h: Harness) => {
+  const join = h.joins().at(-1);
+  assert.ok(join, "a join went out");
+  return join;
+};
+
+/** Answers the latest join with `joined`, as the server does when it pairs. */
+function pair(h: Harness, turn = false): void {
+  const { link, attempt } = lastJoin(h);
+  h.receive({ t: "joined", link, attempt, iceServers: SERVERS, turn });
+}
+
+async function sendLink(t: Parameters<typeof harness>[0], overrides = {}) {
+  const link = createLink("https://fidant.test");
+  const h = harness(t, { link: { linkId: link.linkId, secret: link.secret } }, overrides);
+  h.controller.start();
+  await openSocket(h);
+  return { h, linkId: link.linkId };
+}
+
+test("each attempt joins with a fresh attempt ID, and a dropped socket starts at most 4 more", async (t) => {
+  const { h } = await sendLink(t);
+  for (let drop = 1; drop <= 4; drop++) {
+    h.socket().drop();
+    await openSocket(h);
+    assert.equal(h.sockets.length, drop + 1, "a new socket per attempt");
+  }
+  const ids = h.joins().map((j) => j.attempt);
+  assert.equal(ids.length, 5);
+  assert.equal(new Set(ids).size, 5, "each join carries its own attempt ID");
+  // The fifth drop is one too many.
+  h.socket().drop();
+  await settle();
+  assert.equal(h.sockets.length, 5);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "server" }]);
+});
+
+test("no new attempt follows a dropped socket once the peer answered the offer", async (t) => {
+  const { h } = await sendLink(t);
+  pair(h);
+  const made = h.peers[0];
+  assert.ok(made, "a peer at `joined`");
+  made.peer.answered = true;
+  h.socket().drop();
+  await settle();
+  assert.equal(h.sockets.length, 1, "no new socket");
+  assert.equal(h.joins().length, 1);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+test("a late message of an older attempt changes nothing", async (t) => {
+  const { h } = await sendLink(t);
+  const old = h.socket();
+  const { link, attempt } = lastJoin(h);
+  h.socket().drop();
+  await openSocket(h);
+  const before = h.events.length;
+  old.receive({ t: "joined", link, attempt, iceServers: SERVERS, turn: true });
+  old.receive({ t: "refused", reason: "turn" });
+  old.receive({ t: "refused", reason: "unknown" });
+  old.receive({ t: "host-gone" });
+  old.receive({ t: "error", code: "bad-message" });
+  await settle();
+  assert.equal(h.peers.length, 0, "no peer for the old attempt");
+  assert.equal(h.sockets.length, 2, "no new attempt");
+  assert.equal(h.grants, 0);
+  assert.deepEqual(h.ends, []);
+  assert.deepEqual(h.events.slice(before), []);
+  // The current attempt still pairs.
+  pair(h);
+  assert.equal(h.peers.length, 1);
+});
+
+test("`starting` sends the same join again after 1 s, and `busy` ends a link's attempt", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await sendLink(t);
+  h.receive({ t: "refused", reason: "starting" });
+  t.mock.timers.tick(999);
+  assert.equal(h.joins().length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(h.joins().length, 2);
+  assert.deepEqual(h.joins()[1], h.joins()[0], "the same join, on the same socket");
+  assert.equal(h.sockets.length, 1);
+  h.receive({ t: "refused", reason: "busy" });
+  assert.deepEqual(h.ends, [{ type: "error", problem: "busy" }]);
+});
+
+test("a request's parked join asks again 5 s after `busy`", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const request = await createRequest("https://fidant.test");
+  const h = harness(t, {
+    request: {
+      linkId: request.linkId,
+      keys: request.keys,
+      accept: () => true,
+      onSenderKey: () => {},
+    },
+  });
+  h.controller.start();
+  await openSocket(h);
+  assert.equal(lastJoin(h).wait, true);
+  assert.deepEqual(h.events, [{ type: "waiting" }, { type: "socket-open" }]);
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(4999);
+  assert.equal(h.joins().length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(h.joins().length, 2);
+  assert.equal(h.sockets.length, 1);
+  assert.deepEqual(h.ends, []);
+});
+
+test("the connect timeout ends an attempt 30 s after its join: no `joined` is the server's fault", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await sendLink(t);
+  t.mock.timers.tick(29_999);
+  assert.deepEqual(h.ends, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "server" }]);
+});
+
+test("a request's sender key derives the secret and passes the pin before any peer exists", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const asked: { key: string; peers: number }[] = [];
+  const h: Harness = harness(t, {
+    request: {
+      linkId: request.linkId,
+      keys: request.keys,
+      accept: (key) => {
+        asked.push({ key, peers: h.peers.length });
+        return true;
+      },
+      onSenderKey: () => {},
+    },
+  });
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  assert.equal(h.peers.length, 0, "no peer before the key");
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  // The sender's first signal comes right behind its key, before the peer exists.
+  h.receive({ t: "relay", link: request.linkId, data: "offer" });
+  await until(() => h.peers.length > 0, "the peer after the sender key");
+  assert.deepEqual(asked, [{ key: sender.jobKey, peers: 0 }]);
+  assert.equal(h.peers.length, 1);
+  const attempt = h.controller.attempt;
+  assert.equal(attempt?.senderKey, sender.jobKey);
+  assert.equal(attempt?.secret, sender.link.secret, "both sides derive the same secret");
+  assert.deepEqual(h.ends, []);
+});
+
+test("a request's sender key the pin refuses, or no key at all, ends the pairing with no peer", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  for (const [data, accept, problem] of [
+    [sender.jobKey, false, "taken"],
+    ["not a key", true, "bad-key"],
+    // The request's own key.
+    [parsed.publicKey, true, "bad-key"],
+  ] as const) {
+    const h = harness(t, {
+      request: {
+        linkId: request.linkId,
+        keys: request.keys,
+        accept: () => accept,
+        onSenderKey: () => assert.fail("no key taken"),
+      },
+    });
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    h.receive({ t: "relay", link: request.linkId, data });
+    await until(() => h.ends.length > 0, `the end for ${problem}`);
+    assert.equal(h.peers.length, 0, problem);
+    assert.deepEqual(h.ends, [{ type: "error", problem }]);
+    assert.equal(h.socket().closes(), 1, "the socket closes, which ends the pairing");
+  }
+});
+
+test("a sender key whose attempt ended while it was derived makes no peer", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const h = harness(t, {
+    request: {
+      linkId: request.linkId,
+      keys: request.keys,
+      accept: () => assert.fail("no key taken"),
+      onSenderKey: () => {},
+    },
+  });
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  h.controller.start();
+  // ponytail: no observable shows the stale derivation finished, so wait long. A wait that
+  // ends too soon can only let this test pass, never fail it.
+  await settle(500);
+  assert.equal(h.peers.length, 0);
+  assert.deepEqual(h.ends, []);
+});
+
+test("`refused` with `turn` starts at most 4 attempts with our relay per start()", async (t) => {
+  const { h } = await sendLink(t);
+  for (let restart = 1; restart <= 4; restart++) {
+    pair(h, true);
+    h.receive({ t: "refused", reason: "turn" });
+    await openSocket(h);
+    assert.equal(h.sockets.length, restart + 1);
+  }
+  assert.ok(h.grants > 0, "the grant is kept");
+  pair(h, true);
+  assert.equal(h.peers.at(-1)?.options.relayFromStart, true, "the new attempt starts with TURN");
+  assert.equal(h.peers[0]?.options.relayFromStart, false, "the first one didn't");
+  h.receive({ t: "refused", reason: "turn" });
+  await settle();
+  assert.equal(h.sockets.length, 5, "the fifth is one too many");
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+
+  // Try again counts from 0.
+  h.controller.start();
+  await openSocket(h);
+  pair(h, true);
+  h.receive({ t: "refused", reason: "turn" });
+  await openSocket(h);
+  assert.equal(h.sockets.length, 7);
+});
+
+test("a stalled setup with our relay up waits for the sender with no timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await sendLink(t);
+  pair(h);
+  const { attempt } = lastJoin(h);
+  h.receive({ t: "turn-up", link: lastJoin(h).link, attempt });
+  h.peers[0]?.options.onSetupStalled?.();
+  assert.equal(h.events.at(-1)?.type, "relay-wait");
+  h.peers[0]?.options.onClose("connection-failed");
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(h.ends, [], "a dead peer is kept while the sender is asked");
+});
+
+test("a channel stuck on connecting joins again as a new attempt, at most 4 times", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await sendLink(t);
+  for (let rejoin = 1; rejoin <= 4; rejoin++) {
+    pair(h);
+    h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo());
+    const attempt = h.opened.at(-1);
+    assert.ok(attempt?.channelOpen);
+    attempt.stuck();
+    assert.ok(attempt.signal.aborted, "the transfer is aborted");
+    assert.equal(h.sockets.length, rejoin, "nothing starts before receiveFile hands back its part");
+    attempt.dropped();
+    await openSocket(h);
+    assert.equal(h.sockets.length, rejoin + 1);
+  }
+  pair(h);
+  h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo());
+  h.opened.at(-1)?.stuck();
+  t.mock.timers.tick(1000);
+  assert.equal(h.sockets.length, 5);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+test("a peer lost before the file waits 1 s for `host-gone`, which says the sender left", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await sendLink(t);
+  pair(h);
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  h.opened[0]?.dropped();
+  t.mock.timers.tick(999);
+  assert.deepEqual(h.ends, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+
+  h.controller.start();
+  await openSocket(h);
+  h.receive({ t: "host-gone" });
+  assert.deepEqual(h.ends.at(-1), { type: "error", problem: "left" });
+});
+
+test("an emailed link asks the gate, sends the code and joins with the token", async (t) => {
+  const link = createLink("https://fidant.test");
+  const mark = "MMMMMMMMMMMMMMMMMMMMMA";
+  const kept: (string | undefined)[] = [];
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret, mark } },
+    {
+      session: {
+        granted: () => false,
+        keepGrant: () => {},
+        token: () => undefined,
+        keepToken: (token) => kept.push(token),
+      },
+    },
+  );
+  h.controller.start();
+  await openSocket(h);
+  assert.deepEqual(h.socket().sent, [{ t: "gate", link: link.linkId, mark }]);
+  h.receive({ t: "gate", link: link.linkId, to: "a***@example.com" });
+  assert.deepEqual(h.events.at(-1), { type: "verify", to: "a***@example.com", asked: false });
+  h.controller.sendCode();
+  h.controller.code("123456");
+  const token = "TTTTTTTTTTTTTTTTTTTTTA";
+  h.receive({ t: "token", link: link.linkId, token });
+  assert.deepEqual(h.socket().sent.slice(1), [
+    { t: "send-code", link: link.linkId, mark },
+    { t: "code", link: link.linkId, code: "123456", mark },
+    { t: "join", link: link.linkId, attempt: lastJoin(h).attempt, token },
+  ]);
+  assert.deepEqual(kept, [token]);
+
+  // A gate with no address: the binding is gone.
+  h.controller.start();
+  await openSocket(h);
+  h.receive({ t: "gate", link: link.linkId, to: "" });
+  assert.deepEqual(h.ends, [{ type: "error", problem: "unbound" }]);
+});
+
+test("a resume token takes the attempt back on the next socket", async (t) => {
+  const { h, linkId } = await sendLink(t);
+  pair(h);
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  const { attempt } = lastJoin(h);
+  const token = "RRRRRRRRRRRRRRRRRRRRRA";
+  h.receive({ t: "resume", link: linkId, attempt, token });
+  h.socket().drop();
+  h.socket().open();
+  assert.deepEqual(h.socket().sent.at(-1), { t: "resume", link: linkId, attempt, token });
+  assert.equal(h.sockets.length, 1, "the same attempt, on its own client's new socket");
+  assert.deepEqual(h.ends, []);
+});
+
+test("close() lets a peer that lingers after RECEIPT finish; closeNow() closes it at once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const now of [false, true]) {
+    const { h } = await sendLink(t);
+    pair(h);
+    h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+    h.opened[0]?.end({ type: "received" }, true);
+    assert.deepEqual(h.ends, [{ type: "received" }]);
+    const fake = h.socket().peers[0];
+    assert.equal(fake?.closed, false, "the peer lingers");
+    if (now) {
+      h.controller.closeNow(false);
+      assert.equal(fake?.closed, true);
+    } else {
+      h.controller.close();
+      assert.equal(fake?.closed, false);
+      t.mock.timers.tick(5000);
+      assert.equal(fake?.closed, true);
+    }
+  }
+});
+
+test("a group's page holds its socket after a delivery, and one that never paired parks again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const calls: string[] = [];
+  const h = harness(t, {
+    request: {
+      linkId: request.linkId,
+      keys: request.keys,
+      group: {
+        onPaired: () => calls.push("paired"),
+        onEnded: () => calls.push("ended"),
+        onFailed: () => calls.push("failed"),
+      },
+    },
+  });
+  h.controller.start();
+  await openSocket(h);
+  assert.equal(lastJoin(h).group, true);
+  // Unpaired: the server's error parks it again after 5 s, as a fresh start.
+  h.receive({ t: "error", code: "not-on-link" });
+  assert.deepEqual(h.ends, [], "the card shows no end");
+  t.mock.timers.tick(5000);
+  await openSocket(h);
+  assert.equal(h.sockets.length, 2);
+
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => calls.length > 0, "the group's pairing");
+  assert.deepEqual(calls, ["paired"]);
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  h.opened[0]?.end({ type: "received" }, true);
+  assert.deepEqual(calls, ["paired", "ended"]);
+  assert.equal(h.socket().closes(), 0, "the socket waits for the sender to let go");
+  h.receive({ t: "host-gone" });
+  assert.equal(h.socket().closes(), 1);
+});
+
+test("certificateProblem says the browser can't connect only when it lacks what a connection needs", () => {
+  assert.equal(certificateProblem(new PeerError("unsupported", "no RTCPeerConnection")), "browser");
+  assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "connect");
+  assert.equal(certificateProblem(new DOMException("busy", "OperationError")), "connect");
+  assert.equal(certificateProblem(undefined), "connect");
+});
+
+test("endsGroup ends collecting only on an end every later pairing would meet", () => {
+  for (const end of [
+    { type: "error", problem: "old-server" },
+    { type: "error", problem: "browser" },
+    { type: "failed", reason: "outdated" },
+  ] as const) {
+    assert.equal(endsGroup(end), true);
+  }
+  for (const end of [
+    { type: "error", problem: "server" },
+    { type: "error", problem: "lost" },
+    { type: "error", problem: "connect" },
+    { type: "failed", reason: "peer-outdated" },
+    { type: "failed", reason: "mismatch" },
+    { type: "declined" },
+    { type: "received" },
+  ] as const) {
+    assert.equal(endsGroup(end), false);
+  }
+});

@@ -3170,7 +3170,7 @@ test("two senders submit to one group link at once while a third holds a pairing
   }
   await expect(submissions.filter({ hasText: `From ${names[1]} · not verified` })).toHaveCount(1);
   await expect(submissions).toHaveCount(1);
-  // Stops the requester's clock, which `install` alone leaves running, so LINGER_MS never ends
+  // Stops the requester's clock, which `install` alone leaves running, so `DELAYS.linger` (packages/transfer/src/receiver-controller.ts) never ends
   // the hold on B's delivered pairing below. Not sooner: the card parks in an effect, which needs it.
   await page.clock.pauseAt(Date.now() + 1000);
   await a.evaluate(() => (globalThis as { release?: () => void }).release?.());
@@ -3250,7 +3250,7 @@ test("two senders submit to one group link at once while a third holds a pairing
 });
 
 /**
- * Waits for `shown`, moving every page's faked clock on by one 5 s retry (BUSY_RETRY_MS,
+ * Waits for `shown`, moving every page's faked clock on by one 5 s retry (`DELAYS.busy` in packages/transfer/src/receiver-controller.ts,
  * REHOST_AFTER_MS) whenever it isn't there yet, for a requester page that parks again after an
  * ending before it paired and a sender that hosts again after `already-hosted`.
  */
