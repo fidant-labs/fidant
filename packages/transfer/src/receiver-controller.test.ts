@@ -4,6 +4,7 @@ import type { ClientMessage, ServerMessage } from "@fidant/protocol";
 import { BUNDLE_NAME, BUNDLE_TYPE, maxGroupBundleBytes } from "./bundle.ts";
 import { createLink } from "./link.ts";
 import type { Peer } from "./peer.ts";
+import { GROUP_OFFER_MS } from "./receive-file.ts";
 import {
   createReceiverController,
   type ReceiverAttempt,
@@ -694,4 +695,151 @@ test("a group's offer over its cap is declined before it is taken, and one under
     }
     assert.deepEqual(h.ends, [], "a group's card takes the end, not onEnd");
   }
+});
+
+/** A one-to-one request and a sender's key for it. */
+async function requestAndSender() {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  return { request, sender: await joinRequest(parsed) };
+}
+
+/**
+ * Pairs the latest parked join with `jobKey`, opens its channel, keeps it open `openMs`, then
+ * loses it before any offer and waits out the 1 s grace for `host-gone`.
+ */
+async function loseBeforeOffer(
+  t: { mock: { timers: { tick(ms: number): void } } },
+  h: Harness,
+  { linkId, jobKey, openMs = 0 }: { linkId: string; jobKey: string; openMs?: number },
+): Promise<void> {
+  await openSocket(h);
+  const before = h.peers.length;
+  pair(h);
+  h.receive({ t: "relay", link: linkId, data: jobKey });
+  await until(() => h.peers.length > before, "the peer after the sender key");
+  const channel = silentChannel();
+  h.peers.at(-1)?.options.onOpen(channel, openInfo());
+  t.mock.timers.tick(openMs);
+  channel.dispatchEvent(new Event("close"));
+  await settle();
+  t.mock.timers.tick(1000);
+}
+
+test("a one-to-one request's connection lost before the offer waits again, at most 4 times", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  const lose = () => loseBeforeOffer(t, h, { linkId: request.linkId, jobKey: sender.jobKey });
+  for (let loss = 1; loss <= 4; loss++) {
+    await lose();
+    assert.deepEqual(h.ends, [], "no end shows");
+    assert.equal(h.sockets.length, loss + 1, "a new attempt");
+    await openSocket(h);
+    assert.equal(lastJoin(h).wait, true, "which parks");
+  }
+  // The fifth is one too many.
+  await lose();
+  assert.equal(h.sockets.length, 5);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+test("a one-to-one request's channel open 10 s starts the count of new attempts over", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  const lose = (openMs = 0) =>
+    loseBeforeOffer(t, h, { linkId: request.linkId, jobKey: sender.jobKey, openMs });
+  for (let loss = 1; loss <= 4; loss++) {
+    await lose();
+  }
+  // A fifth loss would end the attempt, but this channel stayed open 10 s first.
+  await lose(10_000);
+  assert.deepEqual(h.ends, []);
+  assert.equal(h.sockets.length, 6);
+  // The count restarted at 1, so three more park and the fourth ends. Each stays open just under
+  // 10 s, counting the 1 s grace for `host-gone`, during which the steady timer still runs.
+  for (let loss = 1; loss <= 3; loss++) {
+    await lose(8_999);
+  }
+  assert.deepEqual(h.ends, []);
+  await lose(8_999);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+test("`host-gone` before a one-to-one request's file parks a new join", async (t) => {
+  const { request } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  const first = lastJoin(h).attempt;
+  h.receive({ t: "host-gone" });
+  assert.equal(h.sockets.length, 2, "a new attempt");
+  await openSocket(h);
+  assert.equal(lastJoin(h).wait, true, "which parks");
+  assert.notEqual(lastJoin(h).attempt, first);
+  assert.deepEqual(h.ends, []);
+});
+
+test("a parked join's dropped socket parks again after a backoff that doubles until `joined`", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // The backoff's jitter at its top, so each wait is the whole of it.
+  t.mock.method(Math, "random", () => 1);
+  const { request } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  const dropWaits = async (ms: number) => {
+    await openSocket(h);
+    const sockets = h.sockets.length;
+    h.socket().drop();
+    t.mock.timers.tick(ms - 1);
+    assert.equal(h.sockets.length, sockets, `nothing before ${ms} ms`);
+    t.mock.timers.tick(1);
+    assert.equal(h.sockets.length, sockets + 1, `a new attempt at ${ms} ms`);
+  };
+  await dropWaits(1000);
+  await dropWaits(2000);
+  await dropWaits(4000);
+  // `joined`, then `host-gone`, parks a new join with the backoff back at its start.
+  await openSocket(h);
+  pair(h);
+  h.receive({ t: "host-gone" });
+  await dropWaits(1000);
+  assert.deepEqual(h.ends, []);
+});
+
+test("a paired group's page whose sender sends no offer within 2 minutes ends the pairing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const calls: string[] = [];
+  const h = harness(t, {
+    request: {
+      linkId: request.linkId,
+      keys: request.keys,
+      fields: [{ kind: "text", label: "Note" }],
+      from: "",
+      group: {
+        onPaired: () => calls.push("paired"),
+        onEnded: () => calls.push("ended"),
+        onFailed: () => calls.push("failed"),
+      },
+    },
+  });
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => calls.length > 0, "the group's pairing");
+  // An open channel, so only the offer's limit can end it, not the connect timeout.
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  t.mock.timers.tick(GROUP_OFFER_MS - 1);
+  assert.deepEqual(calls, ["paired"]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(calls, ["paired", "ended"]);
+  assert.equal(h.controller.attempt?.ended, true);
+  assert.deepEqual(h.ends, []);
 });
