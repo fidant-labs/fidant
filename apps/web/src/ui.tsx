@@ -122,6 +122,24 @@ export function SectionTitle({ class: extra, ...props }: Props<"h2">) {
   );
 }
 
+/** A titled part of a text page: the privacy page, the info pages and the Slack and CLI docs. */
+export function TextSection({
+  headingId,
+  heading,
+  class: extra,
+  children,
+  ...props
+}: Props<"section"> & { headingId: string; heading: ComponentChildren }) {
+  return (
+    <section {...props} class={join("mt-10", extra)} aria-labelledby={headingId}>
+      <h2 class="mb-3 text-[1.25rem] font-bold" id={headingId}>
+        {heading}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
 /** A link in running text, underlined. */
 export function TextLink({
   class: extra,
