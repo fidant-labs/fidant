@@ -791,6 +791,259 @@ test("without email an emailed link's mark is ignored", async (t) => {
   ]);
 });
 
+// afterLoss "continue", as the CLI runs it (0131, 0133, 0146): `state` is the caller's accept and kept part.
+type CallerState = { accepted: boolean; keeping: boolean };
+
+function carrying(state: CallerState, delays: ReceiverControllerOptions["delays"] = {}) {
+  return {
+    ...CLI,
+    afterLoss: "continue" as const,
+    accepted: () => state.accepted,
+    keeping: () => state.keeping,
+    delays,
+  };
+}
+
+async function carryLink(t: Parameters<typeof harness>[0], state: CallerState) {
+  const link = createLink("https://fidant.test");
+  const h = harness(t, { link: { linkId: link.linkId, secret: link.secret } }, carrying(state));
+  h.controller.start();
+  h.socket().open();
+  return { h, linkId: link.linkId };
+}
+
+/** Pairs the latest join and waits for its peer, which the link's key derivation makes. */
+async function peerUp(h: Harness, turn = false) {
+  const before = h.peers.length;
+  pair(h, turn);
+  await until(() => h.peers.length > before, "a peer");
+  return h.peers.at(-1)?.options as FakePeer;
+}
+
+/** Pairs the latest join and opens its channel. */
+async function channelUp(h: Harness) {
+  const peer = await peerUp(h);
+  peer.onOpen(silentChannel(), openInfo());
+  return { peer, attempt: h.opened.at(-1) as ReceiverAttempt };
+}
+
+const lostPeer = (peer: FakePeer) => peer.onClose("connection-failed");
+
+test("continue: before the accept a connection that opened joins again at most 4 times in a row", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await carryLink(t, { accepted: false, keeping: false });
+  for (let drop = 1; drop <= 4; drop++) {
+    lostPeer((await channelUp(h)).peer);
+    // The wait for a `host-gone` that would say the sender left.
+    t.mock.timers.tick(1000);
+    assert.equal(h.sockets.length, drop + 1, "a new attempt");
+    h.socket().open();
+  }
+  assert.ok(
+    h.joins().every((j) => j.wait === undefined),
+    "plain joins before the accept",
+  );
+  lostPeer((await channelUp(h)).peer);
+  t.mock.timers.tick(1000);
+  assert.equal(h.sockets.length, 5);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+  assert.equal(h.events.filter((e) => e.type === "dropped").length, 0, "no file was under way");
+});
+
+test("continue: a link's first connection that never opened ends as connect, a request's as lost", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await carryLink(t, { accepted: false, keeping: false });
+  lostPeer(await peerUp(h));
+  t.mock.timers.tick(1000);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "connect" }]);
+  assert.equal(h.sockets.length, 1);
+
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const r = harness(
+    t,
+    {
+      request: {
+        linkId: request.linkId,
+        keys: request.keys,
+        accept: () => true,
+        onSenderKey: () => {},
+      },
+    },
+    carrying({ accepted: false, keeping: false }),
+  );
+  r.controller.start();
+  r.socket().open();
+  pair(r);
+  r.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => r.peers.length > 0, "the pairing");
+  r.receive({ t: "refused", reason: "drop" });
+  assert.deepEqual(r.ends, [{ type: "error", problem: "lost" }]);
+  assert.equal(r.sockets.length, 1);
+});
+
+test("continue: after the accept a drop waits for the kept part, then joins again with wait until giveUp", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const state = { accepted: false, keeping: false };
+  const { h, linkId } = await carryLink(t, state);
+  const { peer, attempt } = await channelUp(h);
+  state.accepted = true;
+  lostPeer(peer);
+  // receiveFile still holds the part: only its rejection, through dropped(), starts the next attempt.
+  assert.equal(attempt.signal.aborted, true);
+  assert.equal(h.sockets.length, 1);
+  state.keeping = true;
+  attempt.dropped();
+  assert.equal(h.sockets.length, 2, "at once after an open channel");
+  assert.deepEqual(
+    h.events.filter((e) => e.type === "dropped"),
+    [{ type: "dropped" }],
+  );
+  h.socket().open();
+  assert.deepEqual(lastJoin(h), {
+    t: "join",
+    link: linkId,
+    attempt: lastJoin(h).attempt,
+    wait: true,
+  });
+
+  // One that never opens is followed after the busy pause, and says no second `dropped`.
+  h.receive({ t: "host-gone" });
+  assert.equal(h.sockets.length, 2);
+  t.mock.timers.tick(5000);
+  assert.equal(h.sockets.length, 3);
+  h.socket().open();
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(5000);
+  assert.equal(h.sockets.length, 4, "busy from a sender that holds the old connection");
+  assert.equal(h.events.filter((e) => e.type === "dropped").length, 1);
+
+  // New bytes stop the limit; the next drop starts a full one.
+  const latest = h.controller.attempt as ReceiverAttempt;
+  assert.equal(latest.progressed(), true);
+  assert.equal(latest.progressed(), false);
+  h.socket().open();
+  lostPeer(await peerUp(h));
+  t.mock.timers.tick(5000);
+  assert.equal(h.events.filter((e) => e.type === "dropped").length, 2);
+  t.mock.timers.tick(120_000);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+  const sockets = h.sockets.length;
+  t.mock.timers.tick(10_000);
+  assert.equal(h.sockets.length, sockets, "no attempt after the limit");
+});
+
+test("continue: a link's refusals end the run, but busy after a drop joins again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const fresh = await carryLink(t, { accepted: false, keeping: false });
+  fresh.h.receive({ t: "refused", reason: "busy" });
+  assert.deepEqual(fresh.h.ends, [{ type: "error", problem: "busy" }]);
+
+  const state = { accepted: false, keeping: false };
+  const { h, linkId } = await carryLink(t, state);
+  lostPeer((await channelUp(h)).peer);
+  t.mock.timers.tick(1000);
+  h.socket().open();
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(5000);
+  assert.equal(h.sockets.length, 3);
+  h.socket().open();
+  // After the sender's first signal a refusal is a lost connection.
+  await peerUp(h);
+  h.receive({ t: "relay", link: linkId, data: "signal" });
+  h.receive({ t: "refused", reason: "used" });
+  assert.equal(h.sockets.length, 4);
+  h.socket().open();
+  state.accepted = true;
+  h.receive({ t: "refused", reason: "unknown" });
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+test("continue: a request's busy after a drop parks the same attempt again, and a fresh one's ends as server", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const target = {
+    request: {
+      linkId: request.linkId,
+      keys: request.keys,
+      accept: () => true,
+      onSenderKey: () => {},
+    },
+  };
+  const fresh = harness(t, target, carrying({ accepted: false, keeping: false }));
+  fresh.controller.start();
+  fresh.socket().open();
+  pair(fresh);
+  fresh.receive({ t: "refused", reason: "busy" });
+  assert.deepEqual(fresh.ends, [{ type: "error", problem: "server" }]);
+
+  const h = harness(t, target, carrying({ accepted: false, keeping: false }));
+  h.controller.start();
+  h.socket().open();
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => h.peers.length > 0, "the pairing");
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  lostPeer(h.peers[0]?.options as FakePeer);
+  t.mock.timers.tick(1000);
+  h.socket().open();
+  const { attempt } = lastJoin(h);
+  pair(h);
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(30_000);
+  assert.equal(h.sockets.length, 2, "the same attempt, and no connect timeout");
+  assert.deepEqual(
+    h.socket().sent.filter((m) => m.t === "join"),
+    [
+      { t: "join", link: request.linkId, attempt, wait: true },
+      { t: "join", link: request.linkId, attempt, wait: true },
+    ],
+  );
+  assert.deepEqual(h.ends, []);
+});
+
+test("continue: a group's paired run ends as lost where the page parks or asks", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const h = harness(
+    t,
+    {
+      request: {
+        linkId: request.linkId,
+        keys: request.keys,
+        group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+      },
+    },
+    carrying({ accepted: false, keeping: false }),
+  );
+  h.controller.start();
+  h.socket().open();
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => h.peers.length > 0, "the pairing");
+  h.receive({ t: "host-gone" });
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+  assert.equal(h.sockets.length, 1);
+});
+
+test("continue: a connection whose safety number we answered isn't followed by another after the accept", async (t) => {
+  const state = { accepted: false, keeping: true };
+  const { h } = await carryLink(t, state);
+  const { peer } = await channelUp(h);
+  Object.assign(h.peers[0]?.peer ?? {}, { answered: true, check: true });
+  state.accepted = true;
+  lostPeer(peer);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+  assert.equal(h.sockets.length, 1);
+});
+
 test("certificateProblem says the browser can't connect only when it lacks what a connection needs", () => {
   assert.equal(certificateProblem(new PeerError("unsupported", "no RTCPeerConnection")), "browser");
   assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "certificate");
