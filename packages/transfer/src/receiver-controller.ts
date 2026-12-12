@@ -1,4 +1,4 @@
-// The recipient's connection, which the receive page runs through (decision 0147): it runs the
+// The recipient's connection, which the receive page and the CLI run through (decision 0147): it runs the
 // attempts on one link or request. Each attempt gets a fresh attempt ID and its own socket on
 // `signalingUrl`. The controller sends every signaling message itself: an emailed link's `gate` and
 // code, `join`, `resume`. It answers the server's refusals, `host-gone`, `error` and a dropped
@@ -18,7 +18,8 @@
 // form, clear it.
 //
 // The caller keeps everything it shows and stores: views, words, pickers and sinks (the hooks
-// `receive` returns per attempt), traces (from `onEvent` and `onMessage`), and the tab's session
+// `receive` returns per attempt, where an end from `offer` declines it for good, as the CLI's
+// question and size limit do), traces (from `onEvent` and `onMessage`), and the tab's session
 // storage for the relay grant and the emailed link's token (`session`).
 //
 // The rules are the receive page's, as ReceivePage.tsx's header describes them; the pure ones are
@@ -246,10 +247,12 @@ export type ReceiverHooks = {
   /** With the sender's safety number on: whether the recipient says `number` matches. Without it, such an attempt ends with "check". */
   confirm?(number: string, signal: AbortSignal): Promise<boolean>;
   /**
-   * A sink takes the offer, undefined declines it; a one-to-one request then pins the sender.
-   * Called only while the attempt is current, and never for a group's offer over its cap.
+   * A sink takes the offer, and a one-to-one request then pins the sender; undefined declines it.
+   * An end declines it too, and the attempt ends so, whether DECLINE went out or the connection
+   * dropped first: the CLI's no to its question (0132) and its size limit (0136). Called only while
+   * the attempt is current, and never for a group's offer over its cap.
    */
-  offer(offer: FileOffer): Promise<Sink | undefined>;
+  offer(offer: FileOffer): Promise<Sink | undefined | ReceiverEnd>;
   /** The sender offered the kept part's file again, so it continues without `offer`; `bytes` already arrived. Only while current. */
   onResume(offer: FileOffer, bytes: number): void;
   /** File bytes received and verified so far. Only while current. */
@@ -273,8 +276,6 @@ export type ReceiverRequest = {
   | {
       /** Called with each pairing's sender key once the pin took it, and with undefined once the pin is cleared. */
       onSenderKey(key: string | undefined): void;
-      /** COMPAT (removed with the CLI's move onto `receive`): false refuses a key the pin took. */
-      accept?(key: string): boolean;
       /** FORM asks the sender to show the connection's safety number (decision 0120). */
       number?: boolean;
       /**
@@ -326,13 +327,12 @@ export type ReceiverControllerOptions = (
   afterLoss?: "ask" | "continue";
   /** With "continue": whether the recipient accepted an offer, so a loss no longer ends the run. */
   accepted?(): boolean;
-  /** COMPAT (removed with the CLI's move onto `receive`): whether the caller's own kept part waits. */
-  keeping?(): boolean;
-  /** COMPAT (removed with the CLI's move onto `receive`): the caller runs receiveFile itself. */
-  onOpen?(channel: RTCDataChannel, info: PeerOpenInfo, attempt: OpenedAttempt): void;
   onEvent(event: ReceiverEvent): void;
-  /** The data channel opened on the current attempt: what the caller does with it while receiveFile runs. */
-  receive(attempt: ReceiverAttempt): ReceiverHooks;
+  /**
+   * The data channel opened on the current attempt: what the caller does with it while
+   * receiveFile runs. `senderKey` is a request's sender key for this attempt.
+   */
+  receive(attempt: ReceiverAttempt, senderKey: string | undefined): ReceiverHooks;
   /** The attempt ended, as the caller should show it. Not called for a group's end that parks again or that `onEnded` takes. */
   onEnd(end: ReceiverEnd, attempt: ReceiverAttempt): void;
   /** Overrides some of the waits, for tests. */
@@ -351,6 +351,8 @@ export type ReceiverController = {
   readonly attempt: ReceiverAttempt | undefined;
   /** Whether a part a lost connection kept waits for the next attempt. */
   readonly keeping: boolean;
+  /** Whether a one-to-one request's pin holds a sender key. */
+  readonly pinned: boolean;
   /**
    * A one-to-one request pins `key`, unless a key is pinned already: the requester answered its
    * safety number (decision 0120). Once pinned, any other sender key ends its pairing unanswered.
@@ -409,8 +411,8 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   parked?: boolean;
   /** Set once the sender's offer arrived. */
   offered?: boolean;
-  /** A group's sender offered more than its form can hold, so the offer was declined. */
-  tooBig?: boolean;
+  /** The offer was declined so: over a group's cap, or by an end the caller's `offer` gave. */
+  declinedAs?: ReceiverEnd;
   /** How the attempt ended, once onEnd heard it. */
   ending?: ReceiverEnd;
   signaling: SignalingClient;
@@ -422,12 +424,7 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   /** The one close of the signaling client, once asked for. */
   socketClosed?: Promise<void>;
   peerClosed?: boolean;
-  /** COMPAT (removed with the CLI's move onto `receive`): receiveFile rejected with a lost connection. */
-  dropped(): void;
 };
-
-/** COMPAT (removed with the CLI's move onto `receive`): the attempt `onOpen` gets. */
-export type OpenedAttempt = Attempt;
 
 /** Whether a sink holds a bundle whose lone item is a text, which is never kept (decision 0111 point 1). */
 function isText(sink: Sink): boolean {
@@ -478,7 +475,6 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let pause: ReturnType<typeof setTimeout> | undefined;
   // The part a lost connection kept, for the next attempt's receiveFile to continue.
   let kept: Resumable | undefined;
-  const keeping = () => kept !== undefined || options.keeping?.() === true;
   const discard = () => {
     void kept?.sink.abort();
     kept = undefined;
@@ -489,6 +485,21 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     pinned = undefined;
     discard();
     oneToOne?.onSenderKey(undefined);
+  };
+
+  /** With "continue": ends the run with `end`, also between two attempts, where nothing holds it. */
+  const endRun = (end: ReceiverEnd) => {
+    const last = latest;
+    if (last && !last.ended) {
+      last.end(end);
+    } else {
+      clearTimeout(pause);
+      clearTimeout(giveUp);
+      giveUp = undefined;
+      if (last) {
+        options.onEnd(end, last);
+      }
+    }
   };
 
   const closePeer = (attempt: Attempt) => {
@@ -606,7 +617,6 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       timers: [],
       current: () => current(),
       end: (end, linger) => finish(end, linger, true),
-      dropped: () => dropped(),
       progressed: () => {
         const was = giveUp !== undefined;
         clearTimeout(giveUp);
@@ -620,6 +630,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     emit({ type: request ? "waiting" : "connecting" });
 
     const current = () => latest === attempt && !attempt.ended;
+    /**
+     * Whether the file is arriving. With "continue" only while the caller's accept holds, which
+     * its question takes back while it asks again after a drop (0133 point 4).
+     */
+    const taking = () => (carries ? attempt.channelOpen && accepted() : attempt.receiving);
 
     // Set before `join` is sent, so they are there when `joined` arrives.
     let signalKey: CryptoKey | undefined;
@@ -672,7 +687,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       return true;
     };
 
-    /** With "continue": what follows a lost connection (the CLI's `dropped()`). */
+    /** With "continue": what follows a lost connection. */
     const carryOn = () => {
       const took = accepted();
       const neverOpened = !took && !attempt.channelOpen && rejoins === 0;
@@ -688,25 +703,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       } else if (!took) {
         // Nothing has arrived, so the run waits for a sender again (0131).
         again("rejoin");
-      } else if (!keeping()) {
+      } else if (kept === undefined) {
         // receiveFile still holds the part: its rejection hands it back and calls dropped().
         abort.abort(new Error("connection lost"));
       } else {
         if (giveUp === undefined) {
-          giveUp = setTimeout(() => {
-            const last = latest;
-            if (last && !last.ended) {
-              last.end(LOST);
-            } else {
-              // Between two attempts: nothing holds the run.
-              clearTimeout(pause);
-              clearTimeout(giveUp);
-              giveUp = undefined;
-              if (last) {
-                options.onEnd(LOST, last);
-              }
-            }
-          }, delays.giveUp);
+          giveUp = setTimeout(() => endRun(LOST), delays.giveUp);
           emit({ type: "dropped" });
         }
         // A server can list a sender whose network is gone: an attempt that never opened is
@@ -870,7 +872,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     const armOfferLimit = () => {
       clearTimeout(offerTimer);
       offerTimer = setTimeout(() => {
-        if (!attempt.receiving) {
+        if (!taking()) {
           finish({ type: "failed", reason: "too-slow" });
         }
       }, delays.offer);
@@ -1040,15 +1042,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         // ICE connected after the waiting view went up: drop the waiting text.
         emit({ type: "connecting" });
       }
-      if (options.onOpen) {
-        options.onOpen(channel, info, attempt);
-        return;
-      }
       run(channel, info);
     };
     // The data channel opened: receiveFile runs the transfer, and its end ends the attempt.
     const run = (channel: RTCDataChannel, info: PeerOpenInfo) => {
-      const hooks = options.receive(attempt);
+      const hooks = options.receive(attempt, attempt.senderKey);
       // A safety number nobody compares would pass unchecked: end before receiveFile or the kept part (0147 check 3).
       if (info.check && !hooks.confirm) {
         finish({ type: "error", problem: "check" });
@@ -1060,6 +1058,14 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (resumable) {
         attempt.resuming = true;
       }
+      // DECLINE or RECEIPT: the page's peer lingers for delays.linger, the CLI's until the sender
+      // closes the channel, at most that long.
+      const linger: boolean | Promise<void> = carries
+        ? new Promise((resolve) => channel.addEventListener("close", () => resolve()))
+        : true;
+      // With "continue", what an attempt that is no longer current received still ends the run.
+      const settle = (end: ReceiverEnd, lingers: boolean | Promise<void> = false) =>
+        carries && latest !== attempt ? endRun(end) : finish(end, lingers);
       // A Safety-number request's page compares this connection's number (decision 0120).
       const { senderKey, signal } = attempt;
       if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
@@ -1110,10 +1116,14 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           // A group's submission arrives without a click, up to its cap (decisions 0108 point 2 and 0116).
           if (request && group && !takesOffer(request.fields, offer)) {
-            attempt.tooBig = true;
+            attempt.declinedAs = { type: "failed", reason: "too-big" };
             return Promise.resolve(undefined);
           }
           return hooks.offer(offer).then((sink) => {
+            if (sink && !("write" in sink)) {
+              attempt.declinedAs = sink;
+              return undefined;
+            }
             if (sink) {
               attempt.receiving = true;
               // The first take (the page's own under the cap, or Receive) pins this sender (0107, 0114, 0121).
@@ -1138,49 +1148,56 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       }).then(
         (result) => {
           if (result.type === "check-differs") {
-            finish({ type: "error", problem: "differs" });
-          } else if (attempt.tooBig) {
-            finish({ type: "failed", reason: "too-big" });
+            settle({ type: "error", problem: "differs" });
+          } else if (attempt.declinedAs) {
+            // The page's group closes its peer at once (FID-902).
+            settle(attempt.declinedAs, carries && linger);
           } else if (result.type === "declined") {
-            finish({ type: "declined" }, true);
+            settle({ type: "declined" }, linger);
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
             hooks.received?.(result);
-            finish({ type: "received" }, true);
+            settle({ type: "received" }, linger);
           }
         },
         (error: unknown) => {
           const part = error instanceof ReceiveError ? error.resumable : undefined;
-          // Not current(): a refusal or the grace timer can end the attempt as failed before this
-          // lands. A group's submission is never resumed (decision 0108 point 3), nor a text, which
-          // a bundle's manifest shows only after its META (decision 0111 point 1).
-          if (
-            part &&
-            latest === attempt &&
-            !group &&
-            !attempt.saidDiffers &&
-            !isText(part.sink) &&
-            (!attempt.ended || (attempt.ending !== undefined && keepsPart(attempt.ending)))
-          ) {
+          // With "continue", any part of a file the caller accepted, while the attempt is current.
+          // Otherwise not current(): a refusal or the grace timer can end the attempt as failed
+          // before this lands. A group's submission is never resumed (decision 0108 point 3), nor a
+          // text, which a bundle's manifest shows only after its META (decision 0111 point 1).
+          const keeps = carries
+            ? accepted() && current()
+            : latest === attempt &&
+              !group &&
+              !attempt.saidDiffers &&
+              (!attempt.ended || (attempt.ending !== undefined && keepsPart(attempt.ending)));
+          if (part && keeps && (carries || !isText(part.sink))) {
             kept = part;
           } else {
             void part?.sink.abort();
           }
           const reason = error instanceof ReceiveError ? error.reason : "connection";
-          // RECEIPT went out for a mismatch: linger so it reaches the sender.
-          if (reason === "checksum") {
-            finish({ type: "failed", reason: "checksum" }, true);
+          if (attempt.declinedAs) {
+            // Also when the connection was lost before DECLINE was out.
+            settle(attempt.declinedAs);
+          } else if (reason === "checksum") {
+            // RECEIPT went out for a mismatch: linger so it reaches the sender.
+            settle({ type: "failed", reason: "checksum" }, linger);
           } else if (reason === "mismatch") {
             // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
             if (current() && oneToOne) {
               unpin();
             }
-            finish({ type: "failed", reason: "mismatch" });
+            settle({ type: "failed", reason: "mismatch" });
           } else if (reason === "save") {
-            finish({ type: "error", problem: "save" });
+            settle({ type: "error", problem: "save" });
           } else if (reason === "invalid" || reason === "outdated" || reason === "peer-outdated") {
-            finish({ type: "failed", reason });
+            settle({ type: "failed", reason });
+          } else if (carries && keeps && !part) {
+            // Nothing to continue: END had arrived, or the last write failed.
+            finish(LOST, false, true);
           } else {
             // With the part kept above: a new attempt, when the attempt was joining again, continues it.
             dropped();
@@ -1283,7 +1300,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         return;
       }
       if (!own.group) {
-        if (!takesSender(pinned, key) || own.accept?.(key) === false) {
+        if (!takesSender(pinned, key)) {
           finish({ type: "error", problem: "taken" });
           return;
         }
@@ -1561,7 +1578,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
                 message.reason === "busy" ? delays.busy : delays.starting,
               ),
             );
-          } else if (oneToOne && message.reason === "busy" && !keeping()) {
+          } else if (oneToOne && message.reason === "busy" && kept === undefined) {
             // The sender hasn't noticed yet that the last connection dropped (decision 0131).
             attempt.timers.push(setTimeout(() => current() && again("same"), delays.busy));
           } else if (message.reason !== "starting") {
@@ -1576,7 +1593,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           // data channel, so trust the server. A request page waits for its sender again.
           switch (
             hostGoneAction({
-              receiving: attempt.receiving,
+              receiving: taking(),
               aborted: abort.signal.aborted,
               // A group's page ends the attempt, and finish() tells its card it ended.
               request: oneToOne !== undefined,
@@ -1639,6 +1656,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     },
     get keeping() {
       return kept !== undefined;
+    },
+    get pinned() {
+      return pinned !== undefined;
     },
     pin(key) {
       if (oneToOne) {

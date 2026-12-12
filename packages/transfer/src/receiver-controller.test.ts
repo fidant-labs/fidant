@@ -8,7 +8,6 @@ import { GROUP_OFFER_MS, type Sink } from "./receive-file.ts";
 import {
   ALL_CAPABILITIES,
   createReceiverController,
-  type OpenedAttempt,
   type ReceiverAttempt,
   type ReceiverController,
   type ReceiverControllerOptions,
@@ -972,6 +971,28 @@ test("a kept part is discarded once the recipient says the numbers differ, even 
   assert.deepEqual(resumed, []);
 });
 
+test("an end from `offer` declines the offer and ends the attempt so", async (t) => {
+  const link = createLink("https://fidant.test");
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      receive: () => ({
+        offer: async () => ({ type: "failed", reason: "too-big" }) as const,
+        onResume: () => {},
+        onProgress: () => {},
+      }),
+    },
+  );
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  const result = await sendBundle(h, { secret: link.secret, size: 100, request: false });
+  assert.deepEqual(result, { type: "declined" }, "the sender sees DECLINE");
+  await until(() => h.ends.length > 0, "the end");
+  assert.deepEqual(h.ends, [{ type: "failed", reason: "too-big" }]);
+});
+
 test("a lost connection keeps no part of a bundle whose manifest shows a lone text", async (t) => {
   const item = countingSink();
   const bundle = bundleOf([new File(["hi"], TEXT_NAME, { type: TEXT_TYPE })]);
@@ -1193,7 +1214,11 @@ test("without restarts a turn before the channel opens starts a new attempt, and
   const opened = h.opened.at(-1);
   h.receive({ t: "refused", reason: "turn" });
   assert.equal(h.sockets.length, 2, "no new attempt");
-  assert.equal((opened as OpenedAttempt | undefined)?.rejoining, undefined, "not joining again");
+  assert.equal(
+    (opened as { rejoining?: boolean } | undefined)?.rejoining,
+    undefined,
+    "not joining again",
+  );
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
 });
 
@@ -1210,25 +1235,32 @@ test("without email an emailed link's mark is ignored", async (t) => {
   ]);
 });
 
-// afterLoss "continue", as the CLI runs it (0131, 0133, 0146): `state` is the caller's accept and kept part.
-type CallerState = { accepted: boolean; keeping: boolean };
+// afterLoss "continue", as the CLI runs it (0131, 0133, 0146): `state` is the caller's accept.
+type CallerState = { accepted: boolean };
 
 function carrying(state: CallerState, delays: ReceiverControllerOptions["delays"] = {}) {
   return {
     ...CLI,
     afterLoss: "continue" as const,
     accepted: () => state.accepted,
-    keeping: () => state.keeping,
     delays,
   };
 }
 
-async function carryLink(t: Parameters<typeof harness>[0], state: CallerState) {
+async function carryLink(
+  t: Parameters<typeof harness>[0],
+  state: CallerState,
+  overrides: Partial<ReceiverControllerOptions> = {},
+) {
   const link = createLink("https://fidant.test");
-  const h = harness(t, { link: { linkId: link.linkId, secret: link.secret } }, carrying(state));
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    { ...carrying(state), ...overrides },
+  );
   h.controller.start();
   h.socket().open();
-  return { h, linkId: link.linkId };
+  return { h, linkId: link.linkId, secret: link.secret };
 }
 
 /** Pairs the latest join and waits for its peer, which the link's key derivation makes. */
@@ -1250,7 +1282,7 @@ const lostPeer = (peer: FakePeer) => peer.onClose("connection-failed");
 
 test("continue: before the accept a connection that opened joins again at most 4 times in a row", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { h } = await carryLink(t, { accepted: false, keeping: false });
+  const { h } = await carryLink(t, { accepted: false });
   for (let drop = 1; drop <= 4; drop++) {
     lostPeer((await channelUp(h)).peer);
     // The wait for a `host-gone` that would say the sender left.
@@ -1271,7 +1303,7 @@ test("continue: before the accept a connection that opened joins again at most 4
 
 test("continue: a link's first connection that never opened ends as connect, a request's as lost", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { h } = await carryLink(t, { accepted: false, keeping: false });
+  const { h } = await carryLink(t, { accepted: false });
   lostPeer(await peerUp(h));
   t.mock.timers.tick(1000);
   assert.deepEqual(h.ends, [{ type: "error", problem: "connect" }]);
@@ -1288,7 +1320,7 @@ test("continue: a link's first connection that never opened ends as connect, a r
         ...oneToOne(request),
       },
     },
-    carrying({ accepted: false, keeping: false }),
+    carrying({ accepted: false }),
   );
   r.controller.start();
   r.socket().open();
@@ -1301,17 +1333,38 @@ test("continue: a link's first connection that never opened ends as connect, a r
 });
 
 test("continue: after the accept a drop waits for the kept part, then joins again with wait until giveUp", async (t) => {
+  const state = { accepted: false };
+  const sink = countingSink();
+  const { h, linkId, secret } = await carryLink(t, state, {
+    receive: () => ({
+      // The caller's accept, as the CLI's claim says it.
+      offer: async () => {
+        state.accepted = true;
+        return sink;
+      },
+      onResume: () => {},
+      onProgress: () => {},
+    }),
+  });
+  const peer = await peerUp(h);
+  const attempt = h.controller.attempt as ReceiverAttempt;
+  // The bundle's bytes can't be read, so the sender fails right after ACCEPT, which the part follows.
+  await sendBundle(h, { secret, size: 100, request: false }).catch(() => {});
+  assert.equal(state.accepted, true);
+  // The attempt's connect and steady timers are real, armed before the mock, and the mock's
+  // clearTimeout ignores them: clear with the real one too, or a leaked timer holds the process open.
+  const realClear = clearTimeout;
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const state = { accepted: false, keeping: false };
-  const { h, linkId } = await carryLink(t, state);
-  const { peer, attempt } = await channelUp(h);
-  state.accepted = true;
+  const mockedClear = clearTimeout;
+  t.mock.method(globalThis, "clearTimeout", (id: Parameters<typeof clearTimeout>[0]) => {
+    realClear(id);
+    mockedClear(id);
+  });
   lostPeer(peer);
   // receiveFile still holds the part: only its rejection, through dropped(), starts the next attempt.
   assert.equal(attempt.signal.aborted, true);
   assert.equal(h.sockets.length, 1);
-  state.keeping = true;
-  (attempt as OpenedAttempt).dropped();
+  await until(() => h.controller.keeping, "the kept part");
   assert.equal(h.sockets.length, 2, "at once after an open channel");
   assert.deepEqual(
     h.events.filter((e) => e.type === "dropped"),
@@ -1353,11 +1406,11 @@ test("continue: after the accept a drop waits for the kept part, then joins agai
 
 test("continue: a link's refusals end the run, but busy after a drop joins again", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const fresh = await carryLink(t, { accepted: false, keeping: false });
+  const fresh = await carryLink(t, { accepted: false });
   fresh.h.receive({ t: "refused", reason: "busy" });
   assert.deepEqual(fresh.h.ends, [{ type: "error", problem: "busy" }]);
 
-  const state = { accepted: false, keeping: false };
+  const state = { accepted: false };
   const { h, linkId } = await carryLink(t, state);
   lostPeer((await channelUp(h)).peer);
   t.mock.timers.tick(1000);
@@ -1388,14 +1441,14 @@ test("continue: a request's busy after a drop parks the same attempt again, and 
       ...oneToOne(request),
     },
   };
-  const fresh = harness(t, target, carrying({ accepted: false, keeping: false }));
+  const fresh = harness(t, target, carrying({ accepted: false }));
   fresh.controller.start();
   fresh.socket().open();
   pair(fresh);
   fresh.receive({ t: "refused", reason: "busy" });
   assert.deepEqual(fresh.ends, [{ type: "error", problem: "server" }]);
 
-  const h = harness(t, target, carrying({ accepted: false, keeping: false }));
+  const h = harness(t, target, carrying({ accepted: false }));
   h.controller.start();
   h.socket().open();
   pair(h);
@@ -1436,7 +1489,7 @@ test("continue: a group's paired run ends as lost where the page parks or asks",
         group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
       },
     },
-    carrying({ accepted: false, keeping: false }),
+    carrying({ accepted: false }),
   );
   h.controller.start();
   h.socket().open();
@@ -1456,7 +1509,7 @@ test("continue: an attempt joins on its socket's first open only, and a new atte
     t,
     { link: { linkId: link.linkId, secret: link.secret } },
     {
-      ...carrying({ accepted: false, keeping: false }),
+      ...carrying({ accepted: false }),
       connect: () => shared.seams.connect({ url: "wss://fidant.test/signal" }),
     },
   );
@@ -1489,7 +1542,7 @@ test("continue: a group's delivered run holds no socket that already dropped for
         group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
       },
     },
-    carrying({ accepted: false, keeping: false }),
+    carrying({ accepted: false }),
   );
   h.controller.start();
   h.socket().open();
@@ -1507,7 +1560,7 @@ test("continue: a group's delivered run holds no socket that already dropped for
 });
 
 test("continue: a connection whose safety number we answered isn't followed by another after the accept", async (t) => {
-  const state = { accepted: false, keeping: true };
+  const state = { accepted: false };
   const { h } = await carryLink(t, state);
   const { peer } = await channelUp(h);
   Object.assign(h.peers[0]?.peer ?? {}, { answered: true, check: true });
@@ -1520,7 +1573,7 @@ test("continue: a connection whose safety number we answered isn't followed by a
 test("in `continue` mode the connect timeout starts at `joined`, not while the socket never opens", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const link = createLink("https://fidant.test");
-  const state = { accepted: false, keeping: false };
+  const state = { accepted: false };
   const h = harness(t, { link: { linkId: link.linkId, secret: link.secret } }, carrying(state));
   h.controller.start();
   t.mock.timers.tick(120_000);
