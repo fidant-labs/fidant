@@ -239,7 +239,7 @@ test("a request's parked join asks again 5 s after `busy`", async (t) => {
   h.controller.start();
   await openSocket(h);
   assert.equal(lastJoin(h).wait, true);
-  assert.deepEqual(h.events, [{ type: "waiting" }, { type: "socket-open" }]);
+  assert.deepEqual(h.events, [{ type: "waiting" }, { type: "socket-open" }, { type: "join" }]);
   h.receive({ t: "refused", reason: "busy" });
   t.mock.timers.tick(4999);
   assert.equal(h.joins().length, 1);
@@ -537,6 +537,120 @@ test("a group's page holds its socket after a delivery, and one that never paire
   assert.deepEqual(calls, ["paired", "ended"]);
   assert.equal(h.socket().closes(), 0, "the socket waits for the sender to let go");
   h.receive({ t: "host-gone" });
+  assert.equal(h.socket().closes(), 1);
+});
+
+test("`delays` overrides the waits, and `rtc` reaches each peer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const rtc = class {} as unknown as typeof RTCPeerConnection;
+  const given: unknown[] = [];
+  const { h } = await sendLink(t, {
+    delays: { connect: 100 },
+    rtc,
+    createPeer: ((options) => {
+      given.push(options.rtc);
+      const socket = h.socket();
+      return socket.seams.createPeer({ ...options, rtc: socket.seams.rtc });
+    }) satisfies ReceiverControllerOptions["createPeer"],
+  });
+  pair(h);
+  assert.deepEqual(given, [rtc]);
+  t.mock.timers.tick(99);
+  assert.deepEqual(h.ends, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+test("`join` is said once per attempt, at its first join, and `paired` when the peer is made", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await sendLink(t);
+  h.receive({ t: "refused", reason: "starting" });
+  t.mock.timers.tick(1000);
+  assert.equal(h.joins().length, 2);
+  pair(h);
+  const said = h.events.filter((e) => e.type === "join" || e.type === "paired");
+  assert.deepEqual(said, [{ type: "join" }, { type: "paired" }]);
+  h.socket().drop();
+  await settle();
+  h.controller.start();
+  await openSocket(h);
+  assert.equal(h.events.filter((e) => e.type === "join").length, 2, "one more for the new attempt");
+});
+
+test("a linger promise closes the peer before delays.linger", async (t) => {
+  const { h } = await sendLink(t);
+  pair(h);
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  let closeChannel: () => void = () => {};
+  h.opened[0]?.end(
+    { type: "received" },
+    new Promise((resolve) => {
+      closeChannel = resolve;
+    }),
+  );
+  const fake = h.socket().peers[0];
+  await settle();
+  assert.equal(fake?.closed, false, "the peer lingers");
+  closeChannel();
+  await settle();
+  assert.equal(fake?.closed, true);
+});
+
+test("close() resolves once the lingering peer and the socket closed, each socket close capped by closeWait", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await sendLink(t, { delays: { linger: 300, closeWait: 50 } });
+  const letGo = h.socket().holdClose();
+  pair(h);
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  h.opened[0]?.end({ type: "received" }, true);
+  let done = false;
+  void h.controller.close().then(() => {
+    done = true;
+  });
+  // The socket's close never answers: the cap ends its wait.
+  t.mock.timers.tick(50);
+  await settle();
+  assert.equal(done, false, "the peer still lingers");
+  t.mock.timers.tick(250);
+  await settle();
+  assert.equal(h.socket().peers[0]?.closed, true);
+  assert.equal(done, true);
+  letGo();
+});
+
+test("close() waits for a group's hold, and each attempt closes its socket exactly once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const h = harness(t, {
+    request: {
+      linkId: request.linkId,
+      keys: request.keys,
+      group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+    },
+  });
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => h.peers.length > 0, "the group's pairing");
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  h.opened[0]?.end({ type: "received" }, true);
+  let done = false;
+  void h.controller.close().then(() => {
+    done = true;
+  });
+  await settle();
+  assert.equal(done, false, "the socket holds the link");
+  h.receive({ t: "host-gone" });
+  // The peer's linger, and every later reason to close, close nothing twice.
+  t.mock.timers.tick(5000);
+  h.socket().drop();
+  h.controller.closeNow(false);
+  await settle();
+  assert.equal(done, true);
   assert.equal(h.socket().closes(), 1);
 });
 

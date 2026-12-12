@@ -77,6 +77,10 @@ const DELAYS = {
   linger: 5000,
   /** Before parking again after the socket dropped, by how often it did in a row. */
   repark: retryDelay,
+  /** From a drop after the accept until new bytes of the file (decision 0133 point 3). */
+  giveUp: 120_000,
+  /** For each signaling socket's close (CLOSE_WAIT_MS in the CLI's sender.ts). */
+  closeWait: 1000,
 };
 
 /** How many new attempts follow a socket that drops after opening, or a channel stuck on "connecting", before giving up. */
@@ -143,6 +147,10 @@ export type ReceiverEvent =
   | { type: "path"; path: OpenPath }
   /** The peer added the relay's TURN servers. */
   | { type: "relay-added" }
+  /** The attempt's first `join` went out. */
+  | { type: "join" }
+  /** A peer was made for the sender. */
+  | { type: "paired" }
   | { type: "socket-open" }
   | { type: "socket-closed"; code: number }
   | { type: "peer-closed" };
@@ -198,8 +206,11 @@ export type ReceiverAttempt = {
   saidDiffers?: boolean;
   /** Whether this is the latest attempt and it hasn't ended. */
   current(): boolean;
-  /** Ends the attempt, unless it isn't current. `linger` keeps the peer up for a moment, for DECLINE or RECEIPT. */
-  end(end: ReceiverEnd, linger?: boolean): void;
+  /**
+   * Ends the attempt, unless it isn't current. `linger` keeps the peer up for DECLINE or RECEIPT,
+   * for `delays.linger` or until the promise resolves, whichever comes first.
+   */
+  end(end: ReceiverEnd, linger?: boolean | Promise<void>): void;
   /** receiveFile rejected with a lost connection, its part kept: join again if the attempt was, else end once the sender's `host-gone` had its chance. */
   dropped(): void;
   /** A message arrived while the channel reads "connecting", so nothing can be sent (decision 0141). */
@@ -260,6 +271,10 @@ export type ReceiverControllerOptions = (
   onOpen(channel: RTCDataChannel, info: PeerOpenInfo, attempt: ReceiverAttempt): void;
   /** The attempt ended, as the caller should show it. Not called for a group's end that parks again or that `onEnded` takes. */
   onEnd(end: ReceiverEnd, attempt: ReceiverAttempt): void;
+  /** Overrides some of the waits, for tests. */
+  delays?: Partial<typeof DELAYS>;
+  /** The RTCPeerConnection each peer is built with, for hosts without the browser's own (the CLI). */
+  rtc?: typeof RTCPeerConnection;
   /** For tests. */
   connect?: typeof connectSignaling;
   createPeer?: typeof createRecipientPeer;
@@ -274,8 +289,12 @@ export type ReceiverController = {
   sendCode(): void;
   /** Sends the code the recipient entered: six digits. */
   code(digits: string): void;
-  /** On unmount: ends the attempt, but a peer that lingers after DECLINE or RECEIPT finishes. */
-  close(): void;
+  /**
+   * On unmount: ends the attempt, but a peer that lingers after DECLINE or RECEIPT finishes.
+   * Resolves once every socket, a group's hold included, and every lingering peer closed, each
+   * socket's close capped by `delays.closeWait`.
+   */
+  close(): Promise<void>;
   /**
    * On pagehide: closes the lingering peers and sockets and the current peer at once. Unless the
    * page may come back from the back-forward cache (`persisted`), also the current socket, so the
@@ -291,6 +310,9 @@ type Attempt = ReceiverAttempt & {
   /** Set when this page sends a code; only then may a `token` answer it. */
   codeSent?: boolean;
   timers: Array<ReturnType<typeof setTimeout>>;
+  /** The one close of the signaling client, once asked for. */
+  socketClosed?: Promise<void>;
+  peerClosed?: boolean;
 };
 
 /**
@@ -326,6 +348,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   const oneToOne = request && !request.group ? request : undefined;
   const makePeer = options.createPeer ?? createRecipientPeer;
   const connect = options.connect ?? connectSignaling;
+  const delays = { ...DELAYS, ...options.delays };
 
   let latest: Attempt | undefined;
   // A group's page paired once: it handles that one pairing (decision 0118 point 4).
@@ -334,53 +357,91 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let granted = false;
   // The recipient asked for an emailed link's code, so its step says so.
   let codeAsked = false;
-  // Attempts whose peer lingers after DECLINE or RECEIPT, and the socket a group's delivered or
-  // cut one holds, each with the timer that closes them. A group's page starts its next attempt
-  // meanwhile, so closeNow() closes these as well as the current one. close() leaves them to their
-  // timers, so RECEIPT still reaches the sender after Stop or the last submission.
-  const lingering = new Map<Attempt, ReturnType<typeof setTimeout>>();
+  // Ended attempts whose peer or socket hasn't closed yet: a peer that lingers after DECLINE or
+  // RECEIPT, and the socket a group's delivered or cut one holds, each with what cuts their wait
+  // short. A group's page starts its next attempt meanwhile, so closeNow() closes these as well as
+  // the current one. close() waits for them, so RECEIPT still reaches the sender after Stop or the
+  // last submission.
+  const lingering = new Map<Attempt, { now(): void; closed: Promise<unknown> }>();
 
   const closePeer = (attempt: Attempt) => {
-    if (attempt.peer) {
+    if (attempt.peer && !attempt.peerClosed) {
+      attempt.peerClosed = true;
       attempt.peer.close();
       emit({ type: "peer-closed" });
     }
   };
+  /** Closes the attempt's signaling client once, however often asked; resolves by `delays.closeWait` at the latest. */
+  const closeSocket = (attempt: Attempt): Promise<void> =>
+    (attempt.socketClosed ??= new Promise<void>((resolve) => {
+      const cap = setTimeout(resolve, delays.closeWait);
+      const closed = () => {
+        clearTimeout(cap);
+        resolve();
+      };
+      attempt.signaling.close().then(closed, closed);
+    }));
 
   /**
-   * Closes everything an attempt holds. `linger` keeps the peer up for a moment, and `hold`, only
-   * with `linger`, the socket until the sender lets go of the link (decision 0124).
+   * Closes everything an attempt holds. `linger` keeps the peer up for DECLINE or RECEIPT, and
+   * `hold`, only with `linger`, the socket until the sender lets go of the link (decision 0124),
+   * each for `delays.linger` at most.
    */
-  const release = (attempt: Attempt, linger = false, hold = false) => {
+  const release = (attempt: Attempt, linger: boolean | Promise<void> = false, hold = false) => {
     const { signaling } = attempt;
     attempt.ended = true;
     attempt.abort.abort(new Error("attempt ended"));
-    if (hold) {
-      signaling.subscribe((message) => {
-        if (message.t === "host-gone") {
-          void signaling.close();
+    for (const timer of attempt.timers) {
+      clearTimeout(timer);
+    }
+    // Each wait ends by its own event, delays.linger or closeNow(), whichever comes first.
+    const ends: (() => void)[] = [];
+    /** Runs `go` after delays.linger, or sooner through the function it returns. */
+    const wait = (go: () => void) => {
+      const timer = setTimeout(go, delays.linger);
+      const now = () => {
+        clearTimeout(timer);
+        go();
+      };
+      ends.push(now);
+      return now;
+    };
+    const socket = hold
+      ? new Promise<void>((resolve) => {
+          const go = wait(() => void closeSocket(attempt).then(resolve));
+          signaling.subscribe((message) => {
+            if (message.t === "host-gone") {
+              go();
+            }
+          });
+          // A socket that drops ends the hold: no reconnect.
+          signaling.onClose(go);
+        })
+      : closeSocket(attempt);
+    let peer: Promise<void> | undefined;
+    if (linger) {
+      peer = new Promise((resolve) => {
+        const go = wait(() => {
+          closePeer(attempt);
+          resolve();
+        });
+        if (linger !== true) {
+          void linger.then(go);
         }
       });
-      // A socket that drops ends the hold: no reconnect.
-      signaling.onClose(() => void signaling.close());
     } else {
-      signaling.close();
-    }
-    if (linger) {
-      lingering.set(
-        attempt,
-        setTimeout(() => {
-          lingering.delete(attempt);
-          void signaling.close();
-          closePeer(attempt);
-        }, DELAYS.linger),
-      );
-    } else {
-      for (const timer of attempt.timers) {
-        clearTimeout(timer);
-      }
       closePeer(attempt);
     }
+    const closed = Promise.all([socket, peer]);
+    lingering.set(attempt, {
+      now() {
+        for (const go of ends) {
+          go();
+        }
+      },
+      closed,
+    });
+    void closed.then(() => lingering.delete(attempt));
   };
 
   // `turnRestarts` counts the attempts started by `refused` with `turn` since the last start().
@@ -470,7 +531,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       return true;
     };
 
-    const finish = (end: ReceiverEnd, linger = false) => {
+    const finish = (end: ReceiverEnd, linger: boolean | Promise<void> = false) => {
       if (!current()) {
         return;
       }
@@ -504,7 +565,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             return;
           }
           emit({ type: "waiting" });
-          attempt.timers.push(setTimeout(() => latest === attempt && again("park"), DELAYS.busy));
+          attempt.timers.push(setTimeout(() => latest === attempt && again("park"), delays.busy));
           return;
         }
         group.onFailed();
@@ -535,7 +596,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           if (endsAttempt(attempt)) {
             finish(LOST);
           }
-        }, DELAYS.hostGoneGrace),
+        }, delays.hostGoneGrace),
       );
     };
     const dropped = () => {
@@ -576,7 +637,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         if (!attempt.channelOpen) {
           finish(attempt.peer ? LOST : SERVER);
         }
-      }, DELAYS.connect);
+      }, delays.connect);
       attempt.timers.push(connectTimer);
     };
     // A parked join waits for its sender with no time limit: the timeout starts at `joined`.
@@ -590,7 +651,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         if (!attempt.receiving) {
           finish({ type: "failed", reason: "too-slow" });
         }
-      }, DELAYS.offer);
+      }, delays.offer);
       attempt.timers.push(offerTimer);
     };
     // A group's page that paired parks again only for the same sender, such as after `refused` with
@@ -609,6 +670,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         join(undefined);
       }
     };
+    let saidJoin = false;
     const join = (token: string | undefined) => {
       joinSent = true;
       joinToken = token;
@@ -622,6 +684,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             ? { t: "join", link: linkId, attempt: id, wait: true, ...(group && { group: true }) }
             : { t: "join", link: linkId, attempt: id },
       );
+      if (!saidJoin) {
+        saidJoin = true;
+        emit({ type: "join" });
+      }
     };
     if (!request) {
       void deriveSignalKey(attempt.secret, linkId).then(
@@ -681,7 +747,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           // The transfer goes on without the server, which can no longer recover a dropped route.
           waiting = false;
           signalingClosed = true;
-          signaling.close();
+          void closeSocket(attempt);
           break;
         case "lost":
           // Before the channel opened, the answer gave anyone in the middle this connection's
@@ -695,13 +761,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           // `joined`: each park opens a new client, whose own backoff starts again from nothing,
           // so a server or proxy that keeps closing the socket would get a loop without a pause.
           signalingClosed = true;
-          signaling.close();
+          void closeSocket(attempt);
           attempt.timers.push(
             setTimeout(() => {
               if (current()) {
                 again("repark");
               }
-            }, DELAYS.repark(reparks)),
+            }, delays.repark(reparks)),
           );
           break;
         }
@@ -733,7 +799,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         attempt.timers.push(
           setTimeout(() => {
             rejoins = 0;
-          }, DELAYS.steady),
+          }, delays.steady),
         );
       }
       attempt.check = info.check;
@@ -760,6 +826,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         attempt: id,
         signalKey: key,
         certificate: made,
+        ...(options.rtc && { rtc: options.rtc }),
         iceServers: joined.iceServers,
         relayFromStart: withRelay,
         onSetupStalled: () => {
@@ -806,6 +873,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               : lost();
         },
       });
+      emit({ type: "paired" });
     };
     // A request's pairing (decision 0063): from `joined` until its first `relay`, the sender's key.
     let awaitingKey: JoinedMessage | undefined;
@@ -1044,12 +1112,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
                     join(joinToken);
                   }
                 },
-                message.reason === "busy" ? DELAYS.busy : DELAYS.starting,
+                message.reason === "busy" ? delays.busy : delays.starting,
               ),
             );
           } else if (oneToOne && message.reason === "busy" && !options.keeping()) {
             // The sender hasn't noticed yet that the last connection dropped (decision 0131).
-            attempt.timers.push(setTimeout(() => current() && again("same"), DELAYS.busy));
+            attempt.timers.push(setTimeout(() => current() && again("same"), delays.busy));
           } else if (message.reason !== "starting") {
             // retriesRefusal always takes `starting`.
             finish(message.reason === "drop" ? LOST : { type: "error", problem: message.reason });
@@ -1122,21 +1190,19 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (attempt && !attempt.ended) {
         release(attempt);
       }
+      return Promise.all([...lingering.values()].map(({ closed }) => closed)).then(() => {});
     },
     closeNow(persisted) {
-      for (const [old, timer] of lingering) {
-        clearTimeout(timer);
-        void old.signaling.close();
-        closePeer(old);
+      for (const { now } of lingering.values()) {
+        now();
       }
-      lingering.clear();
       const attempt = latest;
       // An ended one's peer is closed, or was lingering and closed above.
       if (attempt && !attempt.ended) {
         closePeer(attempt);
       }
-      if (!persisted) {
-        attempt?.signaling.close();
+      if (!persisted && attempt) {
+        void closeSocket(attempt);
       }
     },
   };
