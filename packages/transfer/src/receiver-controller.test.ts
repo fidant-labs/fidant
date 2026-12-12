@@ -1033,6 +1033,62 @@ test("continue: a group's paired run ends as lost where the page parks or asks",
   assert.equal(h.sockets.length, 1);
 });
 
+test("continue: an attempt joins on its socket's first open only, and a new attempt skips the message that began it", async (t) => {
+  const link = createLink("https://fidant.test");
+  // One client for every attempt, which hands each message to every attempt's handler.
+  const shared = fakes();
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      ...carrying({ accepted: false, keeping: false }),
+      connect: () => shared.seams.connect({ url: "wss://fidant.test/signal" }),
+    },
+  );
+  const joins = () => shared.sent.filter((m) => m.t === "join");
+  h.controller.start();
+  shared.open();
+  shared.open();
+  assert.equal(joins().length, 1);
+  // Starts one new attempt, which would otherwise take this `turn` as its own and start another.
+  shared.receive({ t: "refused", reason: "turn" });
+  shared.open();
+  assert.equal(joins().length, 2);
+  assert.notEqual(joins()[0]?.attempt, joins()[1]?.attempt);
+  assert.deepEqual(h.ends, []);
+});
+
+test("continue: a group's delivered run holds no socket that already dropped for good", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const h = harness(
+    t,
+    {
+      request: {
+        linkId: request.linkId,
+        keys: request.keys,
+        group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+      },
+    },
+    carrying({ accepted: false, keeping: false }),
+  );
+  h.controller.start();
+  h.socket().open();
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => h.peers.length > 0, "the pairing");
+  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
+  // Once the channel is open the transfer goes on without the server.
+  h.socket().drop();
+  (h.opened[0] as ReceiverAttempt).end({ type: "received" });
+  const closed = h.controller.close().then(() => "closed");
+  // The hold would wait delays.linger, 5 s, for a socket that can't say the sender let go.
+  assert.equal(await Promise.race([closed, settle().then(() => "held")]), "closed");
+  assert.deepEqual(h.ends, [{ type: "received" }]);
+});
+
 test("continue: a connection whose safety number we answered isn't followed by another after the accept", async (t) => {
   const state = { accepted: false, keeping: true };
   const { h } = await carryLink(t, state);

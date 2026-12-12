@@ -38,7 +38,13 @@
 // It logs nothing. The link's secret, the request's keys and the derived secret stay in the memory
 // of the page that made it.
 
-import type { CodeResult, JoinedMessage, RefusedReason, RefuseReason } from "@fidant/protocol";
+import type {
+  CodeResult,
+  JoinedMessage,
+  RefusedReason,
+  RefuseReason,
+  ServerMessage,
+} from "@fidant/protocol";
 import { encodeBase64url } from "./base64url.ts";
 import { deriveSignalKey } from "./keys.ts";
 import { LINK_ID_BYTES } from "./link.ts";
@@ -391,6 +397,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   const accepted = () => carries && options.accepted?.() === true;
 
   let latest: Attempt | undefined;
+  /** The server message an attempt's handler is handling now. */
+  let handling: ServerMessage | undefined;
   // A group's page paired once: it handles that one pairing (decision 0118 point 4).
   let paired = false;
   // The sender granted our relay for this link: kept through `start()`, and by `session` through a reload (FID-719).
@@ -533,6 +541,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       },
     };
     latest = attempt;
+    /** The message whose handling began this attempt, if any. */
+    const bornDuring = handling;
     emit({ type: request ? "waiting" : "connecting" });
 
     const current = () => latest === attempt && !attempt.ended;
@@ -664,9 +674,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         return;
       }
       // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
-      // the cut ends as "declined". While `waiting`, no socket holds the pairing, so nothing to hold.
+      // the cut ends as "declined". While `waiting`, no socket holds the pairing, so nothing to hold,
+      // and with "continue" neither once the socket dropped for good.
       const letsGo = end.type === "received" || end.type === "declined";
-      release(attempt, linger, group !== undefined && letsGo && !attempt.hostGone && !waiting);
+      const held = !waiting && !(carries && signalingClosed);
+      release(attempt, linger, group !== undefined && letsGo && !attempt.hostGone && held);
       if (carries) {
         // A group's run ends instead of parking: whoever collects parks a fresh one.
         clearTimeout(giveUp);
@@ -841,7 +853,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     signaling.onOpen(() => {
       // Before the `resume` or `join` below, which the log reads against this socket.
       emit({ type: "socket-open" });
-      if (!current()) {
+      // With "continue" a socket that dropped after opening ends the attempt or goes on without
+      // the server, so the attempt joins on its first open only.
+      if (!current() || (carries && opened)) {
         return;
       }
       opened = true;
@@ -1095,7 +1109,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         finish(took ? LOST : SERVER, false, true);
       }
     };
-    signaling.subscribe((message) => {
+    const handle = (message: ServerMessage) => {
       switch (message.t) {
         case "gate": {
           // Once the channel is open, a `gate` can only answer a repeated `join`, and the transfer goes on without it.
@@ -1367,6 +1381,20 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         }
         default:
           break;
+      }
+    };
+    signaling.subscribe((message) => {
+      // A client that hands each message to every attempt's handler, as the CLI's tests' fake
+      // does, would hand an attempt this message that began it.
+      if (message === bornDuring) {
+        return;
+      }
+      const outer = handling;
+      handling = message;
+      try {
+        handle(message);
+      } finally {
+        handling = outer;
       }
     });
   };
