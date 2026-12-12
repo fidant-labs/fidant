@@ -1,11 +1,12 @@
 // The recipient page: open a link, see what is offered, accept it, and save
-// the file, or show the text, once its checksum is verified. Each attempt's
-// connection (the socket, the gate, the join, resume, refusals, the sender's
-// key, the peer and the relay) runs in @fidant/transfer/receiver-controller
-// (decision 0147), which hands the open channel to the page; the page runs
-// receiveFile on it and shows every step, which ConnectSteps.tsx, FileSteps.tsx
-// and EndSteps.tsx draw. The rules below are both halves'; the counts and
-// waits are the controller's.
+// the file, or show the text, once its checksum is verified. Each attempt
+// (the socket, the gate, the join, resume, refusals, the sender's key, the
+// peer, the relay, receiveFile and the part a lost connection kept) runs in
+// @fidant/transfer/receiver-controller (decision 0147), which asks the page
+// for its pickers, sinks and views through the hooks `receive` returns; the
+// page shows every step, which ConnectSteps.tsx, FileSteps.tsx and
+// EndSteps.tsx draw. The rules below are both halves'; the counts, waits and
+// what an attempt keeps are the controller's.
 //
 // One attempt (see @fidant/transfer/peer and @fidant/transfer/receive-file):
 // - A browser without WebRTC ends the attempt as "browser" before anything
@@ -143,7 +144,7 @@
 // reaches the sender, which closes the channel itself. "Try again" starts a
 // fresh attempt with a new socket and a new peer, and hands it the part a lost connection kept (see
 // @fidant/transfer/receive-file), as does a new join after `refused` with `turn` or on a stuck channel. Only an attempt that ends on the failed view keeps it,
-// and not one that ended as "differed" (keepsPart in lib/receive-problem.ts).
+// and not one that ended as "differed" (keepsPart in @fidant/transfer/receive-guards).
 //
 // With `request`, the page waits on a request link instead (decisions 0063 and 0074). Its `join`
 // carries `wait`, which the server parks until a sender hosts the link, with no connect timeout
@@ -204,20 +205,16 @@ import {
 } from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { parseRecipientLocation } from "@fidant/transfer/link";
-import {
-  type OpenPath,
-  type PeerOpenInfo,
-  recipientCertificate,
-  webRtcAvailable,
-} from "@fidant/transfer/peer";
-import type { FileOffer, Resumable, Sink } from "@fidant/transfer/receive-file";
-import { ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
+import { type OpenPath, recipientCertificate, webRtcAvailable } from "@fidant/transfer/peer";
+import type { FileOffer, Sink } from "@fidant/transfer/receive-file";
+import { ReceiveError } from "@fidant/transfer/receive-file";
 import { takesOffer } from "@fidant/transfer/receive-guards";
 import {
   createReceiverController,
   type ReceiverAttempt,
   type ReceiverController,
   type ReceiverEnd,
+  type ReceiverHooks,
 } from "@fidant/transfer/receiver-controller";
 import type { RecipientStatus } from "@fidant/transfer/sender-state";
 import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
@@ -230,12 +227,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, toHex } from "../../lib/format.ts";
 import { notify } from "../../lib/notify.ts";
-import {
-  answersChoices,
-  keepsPart,
-  peerLostProblem,
-  refusedProblem,
-} from "../../lib/receive-problem.ts";
+import { answersChoices, peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
 import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
 import {
   BlobSink,
@@ -264,14 +256,10 @@ import type { DoneItem, HeadingTag, Offer, View } from "./view.ts";
  * by the attempt, so the page writes nothing of its own onto the controller's object.
  */
 type Own = {
-  /** A group request's sender offered a bundle larger than its texts can be, so the offer was declined. */
-  mismatch?: boolean;
   /** Set once the offer turned out to be a text, so later problems use text wording. */
   text?: boolean;
   /** Set while a sent bundle's item is unknown, so later problems use neutral wording (decision 0111). */
   bundle?: boolean | undefined;
-  /** The final view, set when the attempt ends. */
-  ending?: View;
   /** The view a received or declined end shows, set just before the attempt ends so. */
   result?: View;
   /**
@@ -463,7 +451,6 @@ export function ReceivePage({
     const attempt = attemptOf();
     return attempt && own(attempt);
   };
-  const keptRef = useRef<Resumable | undefined>(undefined);
   // A sent bundle's lone item, once its list arrived, so a resumed attempt shows it instead of the bundle.
   const itemRef = useRef<Offer | undefined>(undefined);
   // A sent bundle of several items, or one taken unasked into memory (`memory`): its sink, and once
@@ -474,11 +461,6 @@ export function ReceivePage({
   // The latest holdFile, for an offer that arrives between renders.
   const holdRef = useRef(holdFile);
   holdRef.current = holdFile;
-  const discardKept = () => {
-    const kept = keptRef.current;
-    keptRef.current = undefined;
-    void kept?.sink.abort();
-  };
 
   // Every attempt starts here. The controller ends the one before.
   const start = () => {
@@ -489,7 +471,6 @@ export function ReceivePage({
     // Before any socket opens: a browser without WebRTC never joins, so the sender's card stays
     // waiting and no attempt at the safety number is used up.
     if (!webRtcAvailable()) {
-      discardKept();
       setPicking(false);
       setPath(undefined);
       setView({ s: "failed", problem: "browser" });
@@ -503,8 +484,10 @@ export function ReceivePage({
     switch (end.type) {
       case "received":
       case "declined":
-        // The receiving half sets the view, with what arrived, before it ends the attempt so.
-        return own(attempt).result ?? { s: "declined" };
+        // A received end's view, with what arrived, is set by `received` before the attempt ends so.
+        return (
+          own(attempt).result ?? { s: "declined", ...(own(attempt).bundle && { bundle: true }) }
+        );
       case "stopped":
         return { s: "failed", problem: "stopped" };
       case "failed":
@@ -512,7 +495,8 @@ export function ReceivePage({
           ? { s: "refused", problem: "outdated" }
           : end.reason === "peer-outdated"
             ? { s: "refused", problem: "senderOutdated" }
-            : { s: "failed", problem: end.reason };
+            : // A group's offer over its cap can't answer its form either.
+              { s: "failed", problem: end.reason === "too-big" ? "mismatch" : end.reason };
       case "error":
         switch (end.problem) {
           case "lost":
@@ -534,7 +518,7 @@ export function ReceivePage({
           case "unknown":
           case "used":
           case "busy":
-            return refusedProblem(end.problem, keptRef.current !== undefined);
+            return refusedProblem(end.problem, controllerRef.current?.keeping === true);
           default:
             return { s: "failed", problem: end.problem };
         }
@@ -548,7 +532,13 @@ export function ReceivePage({
       ...(request
         ? {
             request: request.onSubmission
-              ? { linkId, keys: request.keys, group: request }
+              ? {
+                  linkId,
+                  keys: request.keys,
+                  fields: request.fields,
+                  from: request.from,
+                  group: request,
+                }
               : request,
           }
         : { link: from }),
@@ -566,7 +556,6 @@ export function ReceivePage({
         token: () => readToken(linkId),
         keepToken: (token) => storeToken(linkId, token),
       },
-      keeping: () => keptRef.current !== undefined,
       onEvent(event) {
         switch (event.type) {
           case "waiting":
@@ -610,14 +599,10 @@ export function ReceivePage({
             break;
         }
       },
-      onOpen,
+      receive,
       onEnd(end, attempt) {
         const next = viewOf(end, attempt);
         const state = own(attempt);
-        state.ending = next;
-        if (!keepsPart({ ended: attempt.ended, saidDiffers: attempt.saidDiffers, ...state })) {
-          discardKept();
-        }
         setView(
           next.s === "refused" || next.s === "failed"
             ? {
@@ -631,28 +616,11 @@ export function ReceivePage({
     });
   };
 
-  // The data channel opened: receiveFile runs the transfer, and its end ends the attempt.
-  const onOpen = (channel: RTCDataChannel, info: PeerOpenInfo, attempt: ReceiverAttempt) => {
+  // The data channel opened: the controller runs receiveFile, and these show and store what it hands over.
+  const receive = (attempt: ReceiverAttempt): ReceiverHooks => {
     const current = () => attempt.current();
     const state = own(attempt);
-    // receiveFile owns the kept part from here, so this attempt's own ending can't abort it while in use.
-    const resumable = keptRef.current;
-    keptRef.current = undefined;
-    if (resumable) {
-      attempt.resuming = true;
-    }
     state.stop = () => attempt.end({ type: "stopped" });
-    // A Safety-number request's page compares this connection's number (decision 0120).
-    const senderKey = attempt.senderKey;
-    if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
-      const { onNumber } = oneToOne;
-      const { signal } = attempt;
-      void info.checkNumber.then(
-        (number) => !signal.aborted && onNumber(senderKey, number),
-        () => {},
-      );
-      signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
-    }
     let offered: Offer | undefined;
     let items: BundleItem[] | undefined;
     let submitted: Submission["items"] | undefined;
@@ -773,44 +741,17 @@ export function ReceivePage({
         pick();
       });
     const startReceiving = (offer: Offer, bytes: number) => {
-      attempt.receiving = true;
       timeLeft = etaTracker(offer.size);
       setView({ s: "receiving", offer, bytes });
     };
-    const confirm = info.check
-      ? new Promise<boolean>((resolve) => {
+    return {
+      confirm: (number) =>
+        new Promise<boolean>((resolve) => {
           state.confirm = resolve;
-        })
-      : undefined;
-    if (confirm) {
-      setView({ s: "check", number: undefined });
-      void info.checkNumber.then((number) => {
-        if (current()) {
-          setView((v) => (v.s === "check" ? { ...v, number } : v));
-        }
-      });
-    }
-    // A message that arrives while readyState reads "connecting" means the channel can send
-    // nothing (decision 0141): the controller joins again, or ends the attempt.
-    channel.addEventListener(
-      "message",
-      () => {
-        if (channel.readyState === "connecting") {
-          attempt.stuck();
-        }
-      },
-      { signal: attempt.signal },
-    );
-    receiveFile({
-      channel,
-      maxMessageSize: info.maxMessageSize,
-      secret: attempt.secret,
-      attempt: attempt.id,
-      signal: attempt.signal,
-      ...(confirm && { confirm }),
-      ...(resumable && { resumable }),
-      ...(request && { fields: request.fields, group, from: request.from }),
-      ...(oneToOne?.number && { number: true }),
+          if (current()) {
+            setView({ s: "check", number });
+          }
+        }),
       // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
       // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.
       ...(request &&
@@ -838,22 +779,13 @@ export function ReceivePage({
             return true;
           },
         }),
-      onOffer(received) {
-        attempt.resuming = false;
-        attempt.offered = true;
+      // Only while the attempt is current, and on a group's link only under its cap.
+      offer(received) {
         itemRef.current = undefined;
         sentRef.current = undefined;
         return new Promise((resolve) => {
-          if (!current()) {
-            return;
-          }
           // A group's submission arrives without a click (decisions 0108 point 2 and 0116).
-          if (request && group) {
-            if (!takesOffer(request.fields, received)) {
-              state.mismatch = true;
-              resolve(undefined);
-              return;
-            }
+          if (group) {
             startReceiving(offerOf(received), 0);
             resolve(new BlobSink());
             return;
@@ -862,10 +794,6 @@ export function ReceivePage({
           state.decide = (sink) => {
             state.decide = undefined;
             if (sink) {
-              // The page's first take (its own under the cap, or Receive) pins this sender (0107, 0114, 0121).
-              if (attempt.senderKey !== undefined) {
-                oneToOne?.pin(attempt.senderKey);
-              }
               startReceiving(offer, 0);
             }
             resolve(sink);
@@ -883,40 +811,26 @@ export function ReceivePage({
         });
       },
       onResume(received, bytes) {
-        if (current()) {
-          const offer = offerOf(received);
-          const item = offer.bundle && itemRef.current;
-          if (item) {
-            offered = item;
-            state.bundle = undefined;
-          }
-          startReceiving(item || offer, Math.max(0, bytes - shift));
+        const offer = offerOf(received);
+        const item = offer.bundle && itemRef.current;
+        if (item) {
+          offered = item;
+          state.bundle = undefined;
         }
+        startReceiving(item || offer, Math.max(0, bytes - shift));
       },
       onProgress(bytes) {
-        if (!current()) {
-          return;
-        }
         const shown = Math.max(0, bytes - shift);
         const left = timeLeft?.(performance.now(), shown);
         setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
       },
-    }).then(
-      (result) => {
-        if (result.type === "check-differs") {
-          attempt.end({ type: "error", problem: "differs" });
-        } else if (state.mismatch) {
-          attempt.end({ type: "failed", reason: "mismatch" });
-        } else if (result.type === "declined") {
-          state.result = { s: "declined", ...(offered?.bundle && { bundle: true }) };
-          attempt.end({ type: "declined" }, true);
-        } else if (result.type === "received" && offered && submitted && request?.onSubmission) {
+      received(result) {
+        if (offered && submitted && request?.onSubmission) {
           // RECEIPT went out, so its sender heard "delivered": it counts even if the page
           // stopped or the peer dropped meanwhile.
           request.onSubmission({ from: offered.from, items: submitted });
           state.result = { s: "done", offer: offered, blob: undefined, sha256: "" };
-          attempt.end({ type: "received" }, true);
-        } else if (result.type === "received" && offered) {
+        } else if (offered) {
           const sha256 = toHex(result.sha256);
           const sent = offered.bundle || sentRef.current?.memory ? sentRef.current : undefined;
           const listed: DoneItem[] | undefined = sent?.entries
@@ -935,43 +849,9 @@ export function ReceivePage({
             ...(listed && { items: listed }),
             ...(sent?.folder && { folder: true }),
           };
-          attempt.end({ type: "received" }, true);
         }
       },
-      (error: unknown) => {
-        const kept = error instanceof ReceiveError ? error.resumable : undefined;
-        // Not current(): a refusal or the grace timer can end the attempt as failed before this lands.
-        // A group's submission is never resumed (decision 0108 point 3).
-        if (
-          kept &&
-          controllerRef.current?.attempt === attempt &&
-          keepsPart({ ended: attempt.ended, saidDiffers: attempt.saidDiffers, ...state }) &&
-          !group
-        ) {
-          keptRef.current = kept;
-        } else {
-          void kept?.sink.abort();
-        }
-        const reason = error instanceof ReceiveError ? error.reason : "connection";
-        // RECEIPT went out for a mismatch: linger so it reaches the sender.
-        if (reason === "checksum") {
-          attempt.end({ type: "failed", reason: "checksum" }, true);
-        } else if (reason === "mismatch") {
-          // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
-          if (current()) {
-            oneToOne?.unpin();
-          }
-          attempt.end({ type: "failed", reason: "mismatch" });
-        } else if (reason === "invalid" || reason === "save") {
-          attempt.end({ type: "failed", reason });
-        } else if (reason === "outdated" || reason === "peer-outdated") {
-          attempt.end({ type: "failed", reason });
-        } else {
-          // With the part kept above: a new attempt, when the attempt was joining again, continues it.
-          attempt.dropped();
-        }
-      },
-    );
+    };
   };
 
   // Runs on mount, and again when a dev preview starts or ends. The cleanup
@@ -1001,7 +881,6 @@ export function ReceivePage({
       removeEventListener("pagehide", onPageHide);
       // An ended attempt's timers check the controller's latest attempt, so they do nothing once it is closed.
       controllerRef.current?.close();
-      discardKept();
     };
   }, [preview === undefined]);
 
@@ -1126,10 +1005,6 @@ export function ReceivePage({
     if (view.s !== "check" || !attempt || !confirm || attempt.ended) {
       return;
     }
-    attempt.saidDiffers = !matches;
-    if (!matches) {
-      discardKept();
-    }
     confirm(matches);
     own(attempt).confirm = undefined;
     setView({ ...view, said: matches });
@@ -1176,7 +1051,7 @@ export function ReceivePage({
   const onWaitAgain = () => {
     // A new sender never continues another sender's file.
     oneToOne?.unpin();
-    discardKept();
+    controllerRef.current?.discard();
     startAgain();
   };
 

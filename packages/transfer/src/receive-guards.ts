@@ -295,3 +295,22 @@ export function takesOffer(
 ): boolean {
   return isBundle(offer) && offer.size <= maxGroupBundleBytes(fields);
 }
+
+/**
+ * Whether the part a lost connection kept outlives an attempt that ended so: only on an end whose
+ * Try again continues it, as the receive page shows each end on its failed view, never once the
+ * recipient said the numbers differ, nor on a page that needs a reload or a browser that can't
+ * connect.
+ */
+export function keepsPart(end: ReceiverEnd): boolean {
+  switch (end.type) {
+    case "stopped":
+      return true;
+    case "failed":
+      return end.reason !== "outdated" && end.reason !== "peer-outdated";
+    case "error":
+      return ["lost", "bad-key", "busy", "server", "taken", "connect"].includes(end.problem);
+    default:
+      return false;
+  }
+}

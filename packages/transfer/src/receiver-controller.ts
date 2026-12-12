@@ -6,11 +6,14 @@
 // makes the peer with this attempt's certificate, waits while the sender is asked for our relay
 // and starts the attempts a grant asks for, runs the connect and offer timers, joins again after
 // a stall, and keeps a peer up after DECLINE or RECEIPT, and a group's socket, until they may go.
-// It hands the open channel to the caller (`onOpen`), which runs receiveFile and tells it how
-// the attempt ended (`end`, `dropped`, `stuck`), and says why each attempt ended (`onEnd`).
+// Once the data channel opens it runs receiveFile on it: it hands over the part a lost connection
+// kept, wires a request's safety number, joins again on a channel stuck on "connecting", declines
+// a group's offer over its cap, maps receiveFile's result or error to the attempt's end, and keeps
+// the part a lost connection leaves for the next attempt, only on an end whose Try again continues
+// it (keepsPart). It says why each attempt ended (`onEnd`).
 //
-// The caller keeps everything it shows and stores: views, words, traces (from `onEvent` and
-// `onMessage`), the part a lost connection kept (`keeping`), and the tab's session
+// The caller keeps everything it shows and stores: views, words, pickers and sinks (the hooks
+// `receive` returns per attempt), traces (from `onEvent` and `onMessage`), and the tab's session
 // storage for the relay grant and the emailed link's token (`session`).
 //
 // The rules are the receive page's, as ReceivePage.tsx's header describes them; the pure ones are
@@ -22,10 +25,19 @@
 
 import type { CodeResult, JoinedMessage, RefuseReason } from "@fidant/protocol";
 import { encodeBase64url } from "./base64url.ts";
+import { type BundleEntry, BundleSink } from "./bundle.ts";
+import type { Field } from "./form.ts";
 import { deriveSignalKey } from "./keys.ts";
 import { LINK_ID_BYTES } from "./link.ts";
 import { createRecipientPeer, type OpenPath, type Peer, type PeerOpenInfo } from "./peer.ts";
-import { GROUP_OFFER_MS } from "./receive-file.ts";
+import {
+  type FileOffer,
+  GROUP_OFFER_MS,
+  ReceiveError,
+  type Resumable,
+  receiveFile,
+  type Sink,
+} from "./receive-file.ts";
 import {
   certificateProblem,
   createRestartWatch,
@@ -36,6 +48,7 @@ import {
   joinedAction,
   joinsAgain,
   keepsDeadPeer,
+  keepsPart,
   onSocketClose,
   onSocketOpen,
   relayFromStart,
@@ -43,6 +56,7 @@ import {
   resumeAction,
   retriesRefusal,
   takesGate,
+  takesOffer,
   takesRefusal,
   turnRefused,
   waitsForRelay,
@@ -54,6 +68,7 @@ import {
   type SignalingClient,
   type SignalingOptions,
 } from "./signaling-client.ts";
+import { isTextOffer } from "./text-secret.ts";
 
 /** Every wait, in milliseconds, with the names `fidant receive` (FID-884) gives them. */
 const DELAYS = {
@@ -117,7 +132,15 @@ export type ReceiverEnd =
   | { type: "stopped" }
   | {
       type: "failed";
-      reason: "checksum" | "invalid" | "mismatch" | "save" | "outdated" | "peer-outdated";
+      /** `too-big`: a group's sender offered more than its form can hold, so the offer was declined. */
+      reason:
+        | "checksum"
+        | "invalid"
+        | "mismatch"
+        | "too-big"
+        | "save"
+        | "outdated"
+        | "peer-outdated";
     }
   | { type: "error"; problem: ReceiverProblem };
 
@@ -140,63 +163,47 @@ export type ReceiverEvent =
   | { type: "socket-closed"; code: number }
   | { type: "peer-closed" };
 
-/**
- * One attempt, as the caller sees it. The controller sets every field but the four the caller's
- * receiving half sets while receiveFile runs, which the rules here read.
- */
+/** One attempt, as the caller sees it. The controller sets every field. */
 export type ReceiverAttempt = {
-  /** The attempt ID its `join` carries, fresh for each attempt. */
-  readonly id: string;
-  /** The link's secret, or on a request the one derived from this pairing's sender key. */
-  secret: string;
-  /** A request's sender key for this attempt, once `accept` took it. */
-  senderKey?: string;
   /** Aborts when the attempt ends, is lost, or joins again. */
   readonly signal: AbortSignal;
   /** Set once the data channel opened; signaling problems no longer matter then. */
-  channelOpen: boolean;
-  /** Set once a signal from the sender arrived, so the sender took this join. */
-  heardSender: boolean;
-  /** The server said the sender is gone while the file was arriving. */
-  hostGone: boolean;
+  readonly channelOpen: boolean;
   /** The sender refused our relay for this attempt, as the server's `joined` said. */
-  relayRefused: boolean;
+  readonly relayRefused: boolean;
   /** Nothing had connected RELAY_FALLBACK_MS after the answer, and the peer had no relay to add. */
-  stalled?: boolean;
-  /** The server said a relay is up that the sender could allow (`turn-up`). */
-  relayUp?: boolean;
-  /** Waiting for the sender to allow our relay: no connect timeout, and a lost peer changes nothing. */
-  asking?: boolean;
-  /** Set once the data channel opened with the safety number on. */
-  check?: boolean;
-  /**
-   * Joining again once the channel was open: the sender asked for it (`refused` with `turn`), or
-   * the channel is stuck on "connecting". The transfer is aborted, and `dropped()`, once
-   * receiveFile handed back the kept part, starts the new attempt.
-   */
-  rejoining?: boolean;
-  /** receiveFile rejected with a lost connection and the attempt waits for `host-gone`. */
-  receiveFailed?: boolean;
-  /** A request's join waits for its sender: from the `join` with `wait` until `joined` (decision 0074). */
-  parked?: boolean;
+  readonly stalled?: boolean;
   /** Set once the attempt ended. Later events are ignored. */
-  ended: boolean;
-  /** Set by the caller once the recipient accepted and the file started arriving. */
-  receiving: boolean;
-  /** Set by the caller once the sender's offer arrived. */
-  offered?: boolean;
-  /** Set by the caller once the channel opened with a part an earlier attempt kept, until a different offer discards it. */
-  resuming?: boolean;
-  /** Set by the caller once the recipient said the numbers differ. */
-  saidDiffers?: boolean;
+  readonly ended: boolean;
+  /** Set once the recipient accepted, or the kept part resumed, and the file started arriving. */
+  readonly receiving: boolean;
+  /** Set once the channel opened with a part an earlier attempt kept, until a different offer discards it. */
+  readonly resuming?: boolean;
+  /** Set once the recipient said the numbers differ. */
+  readonly saidDiffers?: boolean;
   /** Whether this is the latest attempt and it hasn't ended. */
   current(): boolean;
   /** Ends the attempt, unless it isn't current. `linger` keeps the peer up for a moment, for DECLINE or RECEIPT. */
   end(end: ReceiverEnd, linger?: boolean): void;
-  /** receiveFile rejected with a lost connection, its part kept: join again if the attempt was, else end once the sender's `host-gone` had its chance. */
-  dropped(): void;
-  /** A message arrived while the channel reads "connecting", so nothing can be sent (decision 0141). */
-  stuck(): void;
+};
+
+/** What the caller does with one attempt's open channel: its pickers, sinks and views. */
+export type ReceiverHooks = {
+  /** With the sender's safety number on: whether the recipient says `number` matches. */
+  confirm?(number: string, signal: AbortSignal): Promise<boolean>;
+  /**
+   * A sink takes the offer, undefined declines it; a one-to-one request then pins the sender.
+   * Called only while the attempt is current, and never for a group's offer over its cap.
+   */
+  offer(offer: FileOffer): Promise<Sink | undefined>;
+  /** The sender offered the kept part's file again, so it continues without `offer`; `bytes` already arrived. Only while current. */
+  onResume(offer: FileOffer, bytes: number): void;
+  /** File bytes received and verified so far. Only while current. */
+  onProgress(bytes: number): void;
+  /** A request's answer, before RECEIPT (receiveFile's `check`). Pass only when the answer arrives in memory. */
+  check?(blob: Blob): Promise<boolean>;
+  /** RECEIPT went out, even if the attempt ended meanwhile; it then ends as received. */
+  received?(result: { sha256: Uint8Array; blob: Blob | undefined }): void;
 };
 
 /** A request this page waits on (decisions 0063 and 0074). */
@@ -204,12 +211,27 @@ export type ReceiverRequest = {
   linkId: string;
   /** The request's own key pair; its public key is in the request link. */
   keys: CryptoKeyPair;
+  /** The form sent to each sender (decision 0107), as FORM on every attempt. */
+  fields: readonly Field[];
+  /** The requester's name, which FORM carries, "" without one (decision 0145). */
+  from: string;
 } & (
   | {
       /** Called with each pairing's sender key: true pairs with it, false ends the pairing unanswered (the pin, decision 0107). */
       accept(key: string): boolean;
       /** Called with a key once `accept` took it. */
       onSenderKey(key: string): void;
+      /** Called with the sender key each time a sink takes its offer; the first is pinned. */
+      pin(key: string): void;
+      /** Clears the pin: an answer that doesn't match the form lets the next sender in. */
+      unpin(): void;
+      /** FORM asks the sender to show the connection's safety number (decision 0120). */
+      number?: boolean;
+      /**
+       * With `number`: called with the sender key and the connection's safety number once the data
+       * channel opens, and with undefined once that connection ends.
+       */
+      onNumber?(key: string, number: string | undefined): void;
       group?: undefined;
     }
   | {
@@ -246,11 +268,9 @@ export type ReceiverControllerOptions = (
     token(): string | undefined;
     keepToken(token: string | undefined): void;
   };
-  /** Whether a part a lost connection kept waits for the next attempt. */
-  keeping(): boolean;
   onEvent(event: ReceiverEvent): void;
-  /** The data channel opened on the current attempt. */
-  onOpen(channel: RTCDataChannel, info: PeerOpenInfo, attempt: ReceiverAttempt): void;
+  /** The data channel opened on the current attempt: what the caller does with it while receiveFile runs. */
+  receive(attempt: ReceiverAttempt): ReceiverHooks;
   /** The attempt ended, as the caller should show it. Not called for a group's end that parks again or that `onEnded` takes. */
   onEnd(end: ReceiverEnd, attempt: ReceiverAttempt): void;
   /** For tests. */
@@ -263,11 +283,15 @@ export type ReceiverController = {
   start(): void;
   /** The latest attempt, ended or not, until close(). */
   readonly attempt: ReceiverAttempt | undefined;
+  /** Whether a part a lost connection kept waits for the next attempt. */
+  readonly keeping: boolean;
+  /** Discards that part: a new sender never continues another sender's file. */
+  discard(): void;
   /** Asks the server to email the code, on the current attempt's socket. */
   sendCode(): void;
   /** Sends the code the recipient entered: six digits. */
   code(digits: string): void;
-  /** On unmount: ends the attempt, but a peer that lingers after DECLINE or RECEIPT finishes. */
+  /** On unmount: ends the attempt and discards a kept part, but a peer that lingers after DECLINE or RECEIPT finishes. */
   close(): void;
   /**
    * On pagehide: closes the lingering peers and sockets and the current peer at once. Unless the
@@ -277,7 +301,40 @@ export type ReceiverController = {
   closeNow(persisted: boolean): void;
 };
 
-type Attempt = ReceiverAttempt & {
+/** One attempt, as the controller sees it: every field writable, and those the caller doesn't read. */
+type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & {
+  /** The attempt ID its `join` carries, fresh for each attempt. */
+  readonly id: string;
+  /** The link's secret, or on a request the one derived from this pairing's sender key. */
+  secret: string;
+  /** A request's sender key for this attempt, once `accept` took it. */
+  senderKey?: string;
+  /** Set once a signal from the sender arrived, so the sender took this join. */
+  heardSender: boolean;
+  /** The server said the sender is gone while the file was arriving. */
+  hostGone: boolean;
+  /** The server said a relay is up that the sender could allow (`turn-up`). */
+  relayUp?: boolean;
+  /** Waiting for the sender to allow our relay: no connect timeout, and a lost peer changes nothing. */
+  asking?: boolean;
+  /** Set once the data channel opened with the safety number on. */
+  check?: boolean;
+  /**
+   * Joining again once the channel was open: the sender asked for it (`refused` with `turn`), or
+   * the channel is stuck on "connecting". The transfer is aborted, and its rejection, once
+   * receiveFile handed back the kept part, starts the new attempt.
+   */
+  rejoining?: boolean;
+  /** receiveFile rejected with a lost connection and the attempt waits for `host-gone`. */
+  receiveFailed?: boolean;
+  /** A request's join waits for its sender: from the `join` with `wait` until `joined` (decision 0074). */
+  parked?: boolean;
+  /** Set once the sender's offer arrived. */
+  offered?: boolean;
+  /** A group's sender offered more than its form can hold, so the offer was declined. */
+  tooBig?: boolean;
+  /** How the attempt ended, once onEnd heard it. */
+  ending?: ReceiverEnd;
   signaling: SignalingClient;
   abort: AbortController;
   peer?: Peer;
@@ -285,6 +342,12 @@ type Attempt = ReceiverAttempt & {
   codeSent?: boolean;
   timers: Array<ReturnType<typeof setTimeout>>;
 };
+
+/** Whether a sink holds a bundle whose lone item is a text, which is never kept (decision 0111 point 1). */
+function isText(sink: Sink): boolean {
+  const entries = sink instanceof BundleSink ? sink.entries : undefined;
+  return entries?.length === 1 && isTextOffer(entries[0] as BundleEntry);
+}
 
 const LOST: ReceiverEnd = { type: "error", problem: "lost" };
 const SERVER: ReceiverEnd = { type: "error", problem: "server" };
@@ -311,6 +374,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   // meanwhile, so closeNow() closes these as well as the current one. close() leaves them to their
   // timers, so RECEIPT still reaches the sender after Stop or the last submission.
   const lingering = new Map<Attempt, ReturnType<typeof setTimeout>>();
+  // The part a lost connection kept, for the next attempt's receiveFile to continue.
+  let kept: Resumable | undefined;
+  const discard = () => {
+    void kept?.sink.abort();
+    kept = undefined;
+  };
 
   const closePeer = (attempt: Attempt) => {
     if (attempt.peer) {
@@ -388,8 +457,6 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       timers: [],
       current: () => current(),
       end: (end, linger) => finish(end, linger),
-      dropped: () => dropped(),
-      stuck: () => stuck(),
     };
     latest = attempt;
     emit({ type: request ? "waiting" : "connecting" });
@@ -481,7 +548,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         }
         group.onFailed();
       }
+      attempt.ending = end;
       options.onEnd(end, attempt);
+      if (attempt.saidDiffers || !keepsPart(end)) {
+        discard();
+      }
     };
     // The peer dropped, or never connected (ICE failed). If the sender's tab
     // closed, `host-gone` arrives within moments of the drop, before or after
@@ -713,7 +784,147 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         // ICE connected after the waiting view went up: drop the waiting text.
         emit({ type: "connecting" });
       }
-      options.onOpen(channel, info, attempt);
+      run(channel, info);
+    };
+    // The data channel opened: receiveFile runs the transfer, and its end ends the attempt.
+    const run = (channel: RTCDataChannel, info: PeerOpenInfo) => {
+      const hooks = options.receive(attempt);
+      // receiveFile owns the kept part from here, so this attempt's own ending can't abort it while in use.
+      const resumable = kept;
+      kept = undefined;
+      if (resumable) {
+        attempt.resuming = true;
+      }
+      // A Safety-number request's page compares this connection's number (decision 0120).
+      const { senderKey, signal } = attempt;
+      if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
+        const { onNumber } = oneToOne;
+        void info.checkNumber.then(
+          (number) => !signal.aborted && onNumber(senderKey, number),
+          () => {},
+        );
+        signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
+      }
+      const { confirm } = hooks;
+      const confirmed =
+        info.check && confirm
+          ? info.checkNumber
+              .then((number) => confirm(number, signal))
+              .then((matches) => {
+                attempt.saidDiffers = !matches;
+                return matches;
+              })
+          : undefined;
+      // A message that arrives while readyState reads "connecting" means the channel can send
+      // nothing (decision 0141): join again, or end the attempt.
+      channel.addEventListener(
+        "message",
+        () => {
+          if (channel.readyState === "connecting") {
+            stuck();
+          }
+        },
+        { signal },
+      );
+      receiveFile({
+        channel,
+        maxMessageSize: info.maxMessageSize,
+        secret: attempt.secret,
+        attempt: id,
+        signal,
+        ...(confirmed && { confirm: confirmed }),
+        ...(resumable && { resumable }),
+        ...(request && { fields: request.fields, group: group !== undefined, from: request.from }),
+        ...(oneToOne?.number && { number: true }),
+        ...(hooks.check && { check: hooks.check }),
+        onOffer(offer) {
+          attempt.resuming = false;
+          attempt.offered = true;
+          if (!current()) {
+            return new Promise(() => {});
+          }
+          // A group's submission arrives without a click, up to its cap (decisions 0108 point 2 and 0116).
+          if (request && group && !takesOffer(request.fields, offer)) {
+            attempt.tooBig = true;
+            return Promise.resolve(undefined);
+          }
+          return hooks.offer(offer).then((sink) => {
+            if (sink) {
+              attempt.receiving = true;
+              // The first take (the page's own under the cap, or Receive) pins this sender (0107, 0114, 0121).
+              if (oneToOne && attempt.senderKey !== undefined && !signal.aborted) {
+                oneToOne.pin(attempt.senderKey);
+              }
+            }
+            return sink;
+          });
+        },
+        onResume(offer, bytes) {
+          if (current()) {
+            attempt.receiving = true;
+            hooks.onResume(offer, bytes);
+          }
+        },
+        onProgress(bytes) {
+          if (current()) {
+            hooks.onProgress(bytes);
+          }
+        },
+      }).then(
+        (result) => {
+          if (result.type === "check-differs") {
+            finish({ type: "error", problem: "differs" });
+          } else if (attempt.tooBig) {
+            finish({ type: "failed", reason: "too-big" });
+          } else if (result.type === "declined") {
+            finish({ type: "declined" }, true);
+          } else {
+            // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
+            // ended meanwhile.
+            hooks.received?.(result);
+            finish({ type: "received" }, true);
+          }
+        },
+        (error: unknown) => {
+          const part = error instanceof ReceiveError ? error.resumable : undefined;
+          // Not current(): a refusal or the grace timer can end the attempt as failed before this
+          // lands. A group's submission is never resumed (decision 0108 point 3), nor a text, which
+          // a bundle's manifest shows only after its META (decision 0111 point 1).
+          if (
+            part &&
+            latest === attempt &&
+            !group &&
+            !attempt.saidDiffers &&
+            !isText(part.sink) &&
+            (!attempt.ended || (attempt.ending !== undefined && keepsPart(attempt.ending)))
+          ) {
+            kept = part;
+          } else {
+            void part?.sink.abort();
+          }
+          const reason = error instanceof ReceiveError ? error.reason : "connection";
+          // RECEIPT went out for a mismatch: linger so it reaches the sender.
+          if (reason === "checksum") {
+            finish({ type: "failed", reason: "checksum" }, true);
+          } else if (reason === "mismatch") {
+            // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
+            if (current()) {
+              oneToOne?.unpin();
+            }
+            finish({ type: "failed", reason: "mismatch" });
+          } else if (
+            reason === "invalid" ||
+            reason === "save" ||
+            reason === "outdated" ||
+            reason === "peer-outdated"
+          ) {
+            finish({ type: "failed", reason });
+          } else {
+            // With the part kept above: a new attempt, when the attempt was joining again, continues it.
+            dropped();
+          }
+        },
+      );
     };
     const pair = (joined: JoinedMessage, key: CryptoKey, made: RTCCertificate) => {
       const withRelay = relayFromStart({
@@ -1019,7 +1230,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
                 message.reason === "busy" ? DELAYS.busy : DELAYS.starting,
               ),
             );
-          } else if (oneToOne && message.reason === "busy" && !options.keeping()) {
+          } else if (oneToOne && message.reason === "busy" && kept === undefined) {
             // The sender hasn't noticed yet that the last connection dropped (decision 0131).
             attempt.timers.push(setTimeout(() => current() && again("same"), DELAYS.busy));
           } else if (message.reason !== "starting") {
@@ -1073,6 +1284,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     get attempt() {
       return latest;
     },
+    get keeping() {
+      return kept !== undefined;
+    },
+    discard,
     sendCode() {
       if (!latest || !mark) {
         return;
@@ -1094,6 +1309,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (attempt && !attempt.ended) {
         release(attempt);
       }
+      discard();
     },
     closeNow(persisted) {
       for (const [old, timer] of lingering) {

@@ -12,6 +12,7 @@ import {
   joinedAction,
   joinsAgain,
   keepsDeadPeer,
+  keepsPart,
   onSocketClose,
   onSocketOpen,
   relayFromStart,
@@ -295,4 +296,36 @@ test("takesOffer takes only a bundle no larger than its texts and files can be",
   const cap = maxTextBundleBytes(1) + MAX_GROUP_FILES_BYTES;
   assert.equal(takesOffer(file, { ...bundle, size: cap }), true);
   assert.equal(takesOffer(file, { ...bundle, size: cap + 1 }), false);
+});
+
+test("keepsPart keeps a part only on an end whose Try again continues it", () => {
+  for (const end of [
+    { type: "stopped" },
+    { type: "failed", reason: "checksum" },
+    { type: "failed", reason: "mismatch" },
+    { type: "failed", reason: "too-big" },
+    { type: "error", problem: "lost" },
+    { type: "error", problem: "bad-key" },
+    { type: "error", problem: "busy" },
+    { type: "error", problem: "server" },
+    { type: "error", problem: "taken" },
+    { type: "error", problem: "connect" },
+  ] as const) {
+    assert.equal(keepsPart(end), true, JSON.stringify(end));
+  }
+  for (const end of [
+    { type: "received" },
+    { type: "declined" },
+    { type: "failed", reason: "outdated" },
+    { type: "failed", reason: "peer-outdated" },
+    { type: "error", problem: "browser" },
+    { type: "error", problem: "differs" },
+    { type: "error", problem: "left" },
+    { type: "error", problem: "used" },
+    { type: "error", problem: "unknown" },
+    { type: "error", problem: "unbound" },
+    { type: "error", problem: "old-server" },
+  ] as const) {
+    assert.equal(keepsPart(end), false, JSON.stringify(end));
+  }
 });

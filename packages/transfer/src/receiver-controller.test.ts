@@ -93,9 +93,11 @@ function harness(
       token: () => undefined,
       keepToken: () => {},
     },
-    keeping: () => false,
     onEvent: (event) => events.push(event),
-    onOpen: (_channel, _info, attempt) => opened.push(attempt),
+    receive: (attempt) => {
+      opened.push(attempt);
+      return { offer: () => new Promise(() => {}), onResume: () => {}, onProgress: () => {} };
+    },
     onEnd: (end) => ends.push(end),
     ...overrides,
   });
@@ -134,6 +136,23 @@ async function openSocket(h: Harness): Promise<void> {
   const socket = h.socket();
   socket.open();
   await until(() => socket.sent.length > 0, "the first join");
+}
+
+/** A one-to-one request's side of ReceiverRequest: one text field, and `accept` takes every key. */
+const oneToOne = (request: { linkId: string; keys: CryptoKeyPair }) => ({
+  linkId: request.linkId,
+  keys: request.keys,
+  fields: [{ kind: "text" as const, label: "Note" }],
+  from: "",
+  accept: (_key: string) => true,
+  onSenderKey: () => {},
+  pin: () => {},
+  unpin: () => {},
+});
+
+/** An open data channel whose readyState stays "connecting", as Chromium can leave it (decision 0141). */
+function stuckChannel(): RTCDataChannel {
+  return Object.assign(silentChannel(), { readyState: "connecting" });
 }
 
 const lastJoin = (h: Harness) => {
@@ -227,12 +246,7 @@ test("a request's parked join asks again 5 s after `busy`", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const request = await createRequest("https://fidant.test");
   const h = harness(t, {
-    request: {
-      linkId: request.linkId,
-      keys: request.keys,
-      accept: () => true,
-      onSenderKey: () => {},
-    },
+    request: oneToOne(request),
   });
   h.controller.start();
   await openSocket(h);
@@ -264,13 +278,11 @@ test("a request's sender key derives the secret and passes the pin before any pe
   const asked: { key: string; peers: number }[] = [];
   const h: Harness = harness(t, {
     request: {
-      linkId: request.linkId,
-      keys: request.keys,
+      ...oneToOne(request),
       accept: (key) => {
         asked.push({ key, peers: h.peers.length });
         return true;
       },
-      onSenderKey: () => {},
     },
   });
   h.controller.start();
@@ -283,7 +295,8 @@ test("a request's sender key derives the secret and passes the pin before any pe
   await until(() => h.peers.length > 0, "the peer after the sender key");
   assert.deepEqual(asked, [{ key: sender.jobKey, peers: 0 }]);
   assert.equal(h.peers.length, 1);
-  const attempt = h.controller.attempt;
+  // Read off the controller's own attempt: what the page sees of it leaves the keys out.
+  const attempt = h.controller.attempt as { senderKey?: string; secret?: string } | undefined;
   assert.equal(attempt?.senderKey, sender.jobKey);
   assert.equal(attempt?.secret, sender.link.secret, "both sides derive the same secret");
   assert.deepEqual(h.ends, []);
@@ -302,8 +315,7 @@ test("a request's sender key the pin refuses, or no key at all, ends the pairing
   ] as const) {
     const h = harness(t, {
       request: {
-        linkId: request.linkId,
-        keys: request.keys,
+        ...oneToOne(request),
         accept: () => accept,
         onSenderKey: () => assert.fail("no key taken"),
       },
@@ -325,12 +337,7 @@ test("a sender key whose attempt ended while it was derived makes no peer", asyn
   assert.ok(parsed);
   const sender = await joinRequest(parsed);
   const h = harness(t, {
-    request: {
-      linkId: request.linkId,
-      keys: request.keys,
-      accept: () => assert.fail("no key taken"),
-      onSenderKey: () => {},
-    },
+    request: { ...oneToOne(request), accept: () => assert.fail("no key taken") },
   });
   h.controller.start();
   await openSocket(h);
@@ -388,19 +395,21 @@ test("a channel stuck on connecting joins again as a new attempt, at most 4 time
   const { h } = await sendLink(t);
   for (let rejoin = 1; rejoin <= 4; rejoin++) {
     pair(h);
-    h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo());
+    const channel = stuckChannel();
+    h.peers.at(-1)?.options.onOpen(channel, openInfo());
     const attempt = h.opened.at(-1);
     assert.ok(attempt?.channelOpen);
-    attempt.stuck();
+    channel.dispatchEvent(new MessageEvent("message", { data: new ArrayBuffer(1) }));
     assert.ok(attempt.signal.aborted, "the transfer is aborted");
     assert.equal(h.sockets.length, rejoin, "nothing starts before receiveFile hands back its part");
-    attempt.dropped();
+    await until(() => h.sockets.length > rejoin, "the new attempt after receiveFile's rejection");
     await openSocket(h);
-    assert.equal(h.sockets.length, rejoin + 1);
   }
   pair(h);
-  h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo());
-  h.opened.at(-1)?.stuck();
+  const channel = stuckChannel();
+  h.peers.at(-1)?.options.onOpen(channel, openInfo());
+  channel.dispatchEvent(new MessageEvent("message", { data: new ArrayBuffer(1) }));
+  await settle();
   t.mock.timers.tick(1000);
   assert.equal(h.sockets.length, 5);
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
@@ -410,8 +419,11 @@ test("a peer lost before the file waits 1 s for `host-gone`, which says the send
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { h } = await sendLink(t);
   pair(h);
-  h.peers[0]?.options.onOpen(silentChannel(), openInfo());
-  h.opened[0]?.dropped();
+  const channel = silentChannel();
+  h.peers[0]?.options.onOpen(channel, openInfo());
+  // receiveFile rejects once the channel closes, with nothing kept.
+  channel.dispatchEvent(new Event("close"));
+  await settle();
   t.mock.timers.tick(999);
   assert.deepEqual(h.ends, []);
   t.mock.timers.tick(1);
@@ -509,6 +521,8 @@ test("a group's page holds its socket after a delivery, and one that never paire
     request: {
       linkId: request.linkId,
       keys: request.keys,
+      fields: [{ kind: "text", label: "Note" }],
+      from: "",
       group: {
         onPaired: () => calls.push("paired"),
         onEnded: () => calls.push("ended"),

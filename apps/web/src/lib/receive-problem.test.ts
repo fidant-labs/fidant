@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "@fidant/transfer/form";
-import { answersChoices, keepsPart, peerLostProblem, refusedProblem } from "./receive-problem.ts";
+import { answersChoices, peerLostProblem, refusedProblem } from "./receive-problem.ts";
 
 test("peerLostProblem says couldn't connect until the channel opened", () => {
   const relayRefused = false;
@@ -58,31 +58,6 @@ test("refusedProblem offers Try again for a busy link only while a part is kept"
   assert.deepEqual(refusedProblem("busy", false), { s: "refused", problem: "busy" });
   assert.deepEqual(refusedProblem("used", true), { s: "refused", problem: "used" });
   assert.deepEqual(refusedProblem("unknown", true), { s: "refused", problem: "unknown" });
-});
-
-test("keepsPart keeps a part until the attempt ends, then only on a failure Try again continues", () => {
-  const ended = true;
-  assert.equal(keepsPart({ ended: false }), true);
-  assert.equal(keepsPart({ ended, ending: { s: "failed", problem: "lostReceiving" } }), true);
-  assert.equal(keepsPart({ ended, ending: { s: "failed", problem: "senderBusy" } }), true);
-  assert.equal(keepsPart({ ended, ending: { s: "failed", problem: "browser" } }), false);
-  assert.equal(keepsPart({ ended, ending: { s: "failed", problem: "differed" } }), false);
-  assert.equal(keepsPart({ ended, ending: { s: "refused", problem: "used" } }), false);
-  assert.equal(keepsPart({ ended, ending: { s: "declined" } }), false);
-  assert.equal(keepsPart({ ended }), false);
-});
-
-test("keepsPart keeps nothing once the recipient said the numbers differ", () => {
-  assert.equal(keepsPart({ ended: false, saidDiffers: true }), false);
-  const lost = { s: "failed", problem: "lostReceiving" } as const;
-  assert.equal(keepsPart({ ended: true, saidDiffers: true, ending: lost }), false);
-});
-
-test("keepsPart keeps nothing once a bundle's manifest shows a text", () => {
-  const lost = { s: "failed", problem: "lostReceiving" } as const;
-  assert.equal(keepsPart({ ended: false, text: true }), false);
-  assert.equal(keepsPart({ ended: true, text: true, ending: lost }), false);
-  assert.equal(keepsPart({ ended: true, text: false, ending: lost }), true);
 });
 
 test("peerLostProblem says the numbers differed once the recipient said so", () => {
