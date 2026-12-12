@@ -43,7 +43,7 @@ export type Transport = "udp" | "tcp";
 /**
  * Init script: keeps every peer connection's ICE URLs and states, and, once it connects, the type
  * and relay protocol of its selected local candidate (`relay/udp`, `host/` and so on). With a
- * `relay` transport it allows only relay candidates, from the TURN URLs for that transport, also
+ * `relay` transport it allows only relay candidates, from the `turn:` URLs for that transport, also
  * when the app adds the relay later through setConfiguration.
  */
 export function watchPeers(relay: Transport | null) {
@@ -60,7 +60,9 @@ export function watchPeers(relay: Transport | null) {
     const iceServers = (config.iceServers ?? [])
       .map((server) => ({
         ...server,
-        urls: [server.urls].flat().filter((url) => url.endsWith(`?transport=${relay}`)),
+        urls: [server.urls]
+          .flat()
+          .filter((url) => url.startsWith("turn:") && url.endsWith(`?transport=${relay}`)),
       }))
       .filter((server) => server.urls.length > 0);
     return relay ? { ...config, iceServers, iceTransportPolicy: "relay" } : config;

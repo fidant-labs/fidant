@@ -186,8 +186,17 @@ const notFound: RequestListener = (_req, res) => {
 const relayRoute = /^\/relay-(status|secret)(\/.*)?$/;
 const relayId = /^\/([a-z][a-z0-9]{1,15})$/;
 
-/** Answers /relay-status, /relay-secret/<id> and 404 below either, and passes the rest to `next`. */
-export function serveRelays(relays: Relays | undefined, next: RequestListener): RequestListener {
+const relayBodyCap = 4096;
+
+/**
+ * Answers /relay-status, /relay-secret/<id> and 404 below either, and passes the rest to `next`.
+ * /relay-secret/<id> answers as "What the server answers" in docs/decisions/0139-relay-proves-its-name.md.
+ */
+export function serveRelays(
+  relays: Relays | undefined,
+  next: RequestListener,
+  readMs = 10_000,
+): RequestListener {
   return (req, res) => {
     const pathname = URL.parse(req.url ?? "/", "https://localhost")?.pathname ?? "";
     const [, route, rest] = relayRoute.exec(pathname) ?? [];
@@ -196,23 +205,49 @@ export function serveRelays(relays: Relays | undefined, next: RequestListener): 
       return;
     }
     const headers = { "cache-control": "no-store", ...securityHeaders };
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.writeHead(405, { allow: "GET, HEAD", ...headers }).end();
+    const get = req.method === "GET" || req.method === "HEAD";
+    if (route === "status") {
+      if (!get) {
+        res.writeHead(405, { allow: "GET, HEAD", ...headers }).end();
+      } else if (rest === undefined) {
+        res.writeHead(200, { "content-type": "application/json", ...headers });
+        res.end(JSON.stringify(relays?.status() ?? []));
+      } else {
+        res.writeHead(404, headers).end();
+      }
       return;
     }
-    if (route === "status" && rest === undefined) {
-      res.writeHead(200, { "content-type": "application/json", ...headers });
-      res.end(JSON.stringify(relays?.status() ?? []));
-      return;
-    }
-    const id = route === "secret" ? relayId.exec(rest ?? "")?.[1] : undefined;
-    const sealed = id === undefined ? undefined : relays?.handOut(id);
-    if (sealed === undefined) {
+    const id = relayId.exec(rest ?? "")?.[1];
+    if (id === undefined || relays === undefined || !relays.listed(id)) {
       res.writeHead(404, headers).end();
       return;
     }
-    res.writeHead(200, { "content-type": "text/plain; charset=utf-8", ...headers });
-    res.end(`${sealed}\n`);
+    const sealed = relays.handOut(id);
+    if (req.method !== "POST" && !(get && sealed !== undefined)) {
+      const allow = sealed === undefined ? "POST" : "GET, HEAD, POST";
+      res.writeHead(405, { allow, ...headers }).end();
+      return;
+    }
+    if (req.method !== "POST") {
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8", ...headers });
+      res.end(`${sealed}\n`);
+      return;
+    }
+    readCapped(req, relayBodyCap, readMs)
+      .then((body) => {
+        if (body === undefined) {
+          res.writeHead(413, { connection: "close", ...headers }).end();
+          return;
+        }
+        const answer = relays.claim(id, body);
+        if (typeof answer === "number") {
+          res.writeHead(answer, headers).end();
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8", ...headers });
+        res.end(`${answer}\n`);
+      })
+      .catch(() => res.destroy());
   };
 }
 
