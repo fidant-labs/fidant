@@ -2,15 +2,13 @@ import { cn } from "cn";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { display, Link, SECRET_HREF } from "../../ui.tsx";
+import { Link, SECRET_HREF, TextLink } from "../../ui.tsx";
 import { CliDocs } from "./CliDocs.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
 import { SlackDocs } from "./SlackDocs.tsx";
 import { DETAILS, type DetailPage, DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
 import { Detail, detailHeadings } from "./steps.tsx";
-
-const link = "rounded-sm font-medium underline underline-offset-4";
 
 /** /how, one of its docs pages, or one step of /how with its technical detail when the path names one. */
 export function HowPage({ path }: { path: string }) {
@@ -40,7 +38,7 @@ function IntroPage() {
   const { intro } = technicalText(useI18n().lang).how;
   return (
     <DocsLayout href="/how" headings={intro.sections}>
-      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>
+      <h1 class="font-display-title max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]">
         {intro.title}
       </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{intro.lede}</p>
@@ -76,7 +74,9 @@ function DetailsPage({ page }: { page: DetailPage }) {
       headings={detailHeadings(page.detail, technical, lang)}
       contentRef={content}
     >
-      <h1 class={`${display} max-w-3xl text-[2.4rem] leading-[1.05] sm:text-[3.2rem]`}>{title}</h1>
+      <h1 class="font-display-title max-w-3xl text-[2.4rem] leading-[1.05] sm:text-[3.2rem]">
+        {title}
+      </h1>
       <p class="mt-6 max-w-2xl text-[1.1rem] text-muted-foreground">{lede}</p>
       <Detail blocks={page.detail} />
     </DocsLayout>
@@ -93,7 +93,7 @@ function GuidePage({ page }: { page: "send" | "request" }) {
   const guide = how[page];
   return (
     <DocsLayout href={`/how/${page}`} headings={guide.sections}>
-      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[3.4rem]`}>
+      <h1 class="font-display-title max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[3.4rem]">
         {guide.title}
       </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{guide.lede}</p>
@@ -107,13 +107,13 @@ function GuidePage({ page }: { page: "send" | "request" }) {
       {guide.sections.map(({ id, heading, body }) => (
         <DrawnSection key={id} id={id} heading={heading}>
           <Paragraphs body={body} />
-          {/* Not Link, which shows the not-found page for a file. */}
+          {/* A new tab, which Link leaves to the browser: in place it would show the not-found page for a file. */}
           {id === "reuse" && "templateFormat" in guide && (
             <p class="max-w-2xl">
               {guide.templateFormat}{" "}
-              <a href="/request-template.txt" target="_blank" rel="noopener" class={link}>
+              <TextLink href="/request-template.txt" target="_blank" rel="noopener">
                 /request-template.txt
-              </a>
+              </TextLink>
               .
             </p>
           )}
@@ -121,9 +121,9 @@ function GuidePage({ page }: { page: "send" | "request" }) {
       ))}
       {page === "request" && (
         <p class="mt-12 border-t border-border pt-8 text-[1.05rem]">
-          <Link href="/how/recipients#request" class={link}>
+          <TextLink href="/how/recipients#request">
             {how.readMoreIn(how.detailPages.recipients.title)}
-          </Link>
+          </TextLink>
         </p>
       )}
     </DocsLayout>
@@ -140,7 +140,9 @@ function Overview() {
       headings={STEPS.map(({ id }) => ({ id, heading: h.sections[id].heading }))}
       contentRef={content}
     >
-      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>{h.title}</h1>
+      <h1 class="font-display-title max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]">
+        {h.title}
+      </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{h.lede}</p>
       {STEPS.map(({ id, slug, art }) => {
         const { heading, body } = h.sections[id];
@@ -148,10 +150,10 @@ function Overview() {
           <DrawnSection key={id} id={id} art={art} heading={heading}>
             <Paragraphs body={body} />
             <p class="mb-0">
-              <Link href={`/how/${slug}`} class={link}>
+              <TextLink href={`/how/${slug}`}>
                 {h.readMore}
                 <span class="sr-only">: {heading}</span>
-              </Link>
+              </TextLink>
             </p>
           </DrawnSection>
         );
@@ -159,9 +161,7 @@ function Overview() {
       <div class="mt-12 border-t border-border pt-12">
         <p class="mt-0 max-w-2xl text-muted-foreground">{h.more}</p>
         <p class="mb-0">
-          <Link href="/privacy" class={link}>
-            {h.moreLink}
-          </Link>
+          <TextLink href="/privacy">{h.moreLink}</TextLink>
         </p>
       </div>
     </DocsLayout>
@@ -189,7 +189,7 @@ function StepPage({ step }: { step: Step }) {
         <div>
           <h1
             id="step-heading"
-            class={`${display} max-w-3xl text-[2.4rem] leading-[1.05] sm:text-[3.2rem]`}
+            class="font-display-title max-w-3xl text-[2.4rem] leading-[1.05] sm:text-[3.2rem]"
           >
             {heading}
           </h1>
@@ -204,9 +204,9 @@ function StepPage({ step }: { step: Step }) {
       {"more" in step && (
         <p class="mt-12 border-t border-border pt-8 text-[1.05rem]">
           {step.more.map((slug) => (
-            <Link key={slug} href={`/how/${slug}`} class={`${link} mr-6 inline-block`}>
+            <TextLink key={slug} href={`/how/${slug}`} class="mr-6 inline-block">
               {how.readMoreIn(how.detailPages[slug].title)}
-            </Link>
+            </TextLink>
           ))}
         </p>
       )}

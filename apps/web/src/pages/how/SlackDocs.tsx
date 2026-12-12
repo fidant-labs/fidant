@@ -4,14 +4,11 @@
 
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { lede, SectionLink } from "../../ui.tsx";
+import { Lede, SectionLink } from "../../ui.tsx";
 import { AddToSlack } from "../apps/AddToSlack.tsx";
-import { Facts } from "../privacy/PrivacyPage.tsx";
+import { Facts, TextSection } from "../privacy/PrivacyPage.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { FullText } from "./steps.tsx";
-
-const section = "mt-10 scroll-mt-4";
-const h2 = "mb-3 text-[1.25rem] font-bold";
 
 export function SlackDocs() {
   const { t, lang } = useI18n();
@@ -29,11 +26,13 @@ export function SlackDocs() {
     <DocsLayout href="/how/slack" headings={headings}>
       <div class="max-w-2xl">
         <h1>{title}</h1>
-        <p class={lede}>{intro}</p>
-        <section id="commands" class={section} aria-labelledby="commands-heading">
-          <h2 class={h2} id="commands-heading">
-            {s.commandsHeading}
-          </h2>
+        <Lede>{intro}</Lede>
+        <TextSection
+          id="commands"
+          headingId="commands-heading"
+          class="scroll-mt-4"
+          heading={s.commandsHeading}
+        >
           <ul class="list-disc pl-6 [&>li]:my-1.5">
             {s.commands.map(([command, what]) => (
               <li key={command}>
@@ -42,28 +41,24 @@ export function SlackDocs() {
             ))}
           </ul>
           <p>{s.warning}</p>
-        </section>
-        <section id="detail" class={section} aria-labelledby="detail-heading">
-          <h2 class={h2} id="detail-heading">
-            {detail.heading}
-          </h2>
+        </TextSection>
+        <TextSection
+          id="detail"
+          headingId="detail-heading"
+          class="scroll-mt-4"
+          heading={detail.heading}
+        >
           <FullText section={detail} />
-        </section>
-        <section id="sees" class={section} aria-labelledby="sees-heading">
-          <h2 class={h2} id="sees-heading">
-            {s.seesHeading}
-          </h2>
+        </TextSection>
+        <TextSection id="sees" headingId="sees-heading" class="scroll-mt-4" heading={s.seesHeading}>
           <Facts rows={t.serverFacts.slack} />
-        </section>
-        <section id="add" class={section} aria-labelledby="add-heading">
-          <h2 class={h2} id="add-heading">
-            {s.addHeading}
-          </h2>
+        </TextSection>
+        <TextSection id="add" headingId="add-heading" class="scroll-mt-4" heading={s.addHeading}>
           <p>{s.addBody}</p>
           <AddToSlack />
           <p class="text-[0.9rem] text-muted-foreground">{s.approval}</p>
           <SectionLink link={s.privacyLink} />
-        </section>
+        </TextSection>
       </div>
     </DocsLayout>
   );

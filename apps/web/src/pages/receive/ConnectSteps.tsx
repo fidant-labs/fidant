@@ -6,12 +6,13 @@ import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { CheckNumber, field, formRows, hint, lede } from "../../ui.tsx";
-import { fileBox, fromLabel, type HeadingTag, headingClass, stage, type View } from "./view.ts";
+import { CheckNumber, FormField, FormRows, Hint, Lede, StepLabel } from "../../ui.tsx";
+import { FileBox, Heading, Stage } from "./parts.tsx";
+import type { HeadingTag, View } from "./view.ts";
 
 export function ConnectingStep({
   view,
-  heading: Heading,
+  heading,
   fields,
 }: {
   view: Extract<View, { s: "connecting" }>;
@@ -23,12 +24,12 @@ export function ConnectingStep({
   return fields ? (
     // In the request's card: what it waits for, field by field.
     <>
-      <Heading class={headingClass[Heading]}>
+      <Heading level={heading}>
         {view.waiting ? t.receive.waiting.title : t.receive.connecting}
       </Heading>
-      <p class={`mt-1 mb-0 ${hint} empty:sr-only`} role="status">
+      <Hint class="mt-1 mb-0 empty:sr-only" role="status">
         {view.asking && t.receive.askingRelay}
-      </p>
+      </Hint>
       <ul class="m-0 mt-3 flex list-none flex-col gap-2 p-0">
         {fields.map((f, i) => (
           <li key={i} class="flex items-center gap-2 wrap-anywhere">
@@ -44,11 +45,11 @@ export function ConnectingStep({
   ) : (
     <>
       {/* The offer's line with the sender's name, hidden, keeping its place. */}
-      <p class={`${fromLabel} invisible`}>
+      <StepLabel class="invisible wrap-anywhere">
         {t.receive.from(t.common.sender)} · {t.receive.notVerified}
-      </p>
+      </StepLabel>
       <div class="mb-2">
-        <Heading class={`${headingClass[Heading]} m-0`}>
+        <Heading level={heading} class="m-0">
           {view.waiting ? t.receive.waiting.title : t.receive.connecting}
         </Heading>
         {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
@@ -57,7 +58,7 @@ export function ConnectingStep({
         </p>
       </div>
       {/* Where the offer will be, the same shape, so it arrives without the page jumping. Nothing to read. */}
-      <div class={`${fileBox} flex flex-col gap-4`} aria-hidden="true">
+      <FileBox aria-hidden="true">
         <span class="flex items-center gap-3">
           <span class="size-8 flex-none animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
           {/* Two lines of text high, like the file's name and type. */}
@@ -70,17 +71,17 @@ export function ConnectingStep({
             </span>
           </span>
         </span>
-        <span class={`${stage} border-t border-border pt-4`}>
+        <Stage ruled>
           <span class="h-10 w-40 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
-        </span>
-      </div>
+        </Stage>
+      </FileBox>
     </>
   );
 }
 
 export function VerifyStep({
   view,
-  heading: Heading,
+  heading,
   onSendCode,
   onCode,
 }: {
@@ -94,8 +95,8 @@ export function VerifyStep({
   const isError = !view.sending && view.result !== undefined && view.result !== "sent";
   return (
     <>
-      <Heading class={headingClass[Heading]}>{verify.title}</Heading>
-      <p class={lede}>{verify.body(view.to)}</p>
+      <Heading level={heading}>{verify.title}</Heading>
+      <Lede>{verify.body(view.to)}</Lede>
       <Button
         type="button"
         size="lg"
@@ -105,8 +106,8 @@ export function VerifyStep({
         {verify.send}
       </Button>
       {view.asked && (
-        <form class={`mt-6 ${formRows}`} onSubmit={onCode} noValidate>
-          <div class={field}>
+        <FormRows class="mt-6" onSubmit={onCode} noValidate>
+          <FormField>
             <Label htmlFor="code">{verify.codeLabel}</Label>
             <Input
               id="code"
@@ -120,26 +121,22 @@ export function VerifyStep({
               aria-invalid={view.result === "wrong" ? "true" : "false"}
               aria-describedby="code-note"
             />
-          </div>
+          </FormField>
           <Button type="submit" size="lg">
             {verify.submit}
           </Button>
-        </form>
+        </FormRows>
       )}
-      <p
-        id="code-note"
-        class={isError ? "mt-3 text-destructive" : `mt-3 ${hint}`}
-        aria-live="polite"
-      >
+      <Hint id="code-note" class="mt-3" error={isError} aria-live="polite">
         {view.sending ? verify.sending : view.result && verify.results[view.result]}
-      </p>
+      </Hint>
     </>
   );
 }
 
 export function CheckStep({
   view,
-  heading: Heading,
+  heading,
   onCheck,
 }: {
   view: Extract<View, { s: "check" }>;
@@ -150,8 +147,8 @@ export function CheckStep({
   const { check } = t.receive;
   return (
     <>
-      <Heading class={headingClass[Heading]}>{check.heading}</Heading>
-      <div class={`${fileBox} flex min-h-24 flex-col justify-center gap-4`}>
+      <Heading level={heading}>{check.heading}</Heading>
+      <FileBox class="min-h-24 justify-center">
         <CheckNumber number={view.number} />
         {view.number && view.said === undefined && (
           <>
@@ -166,12 +163,12 @@ export function CheckStep({
             </div>
           </>
         )}
-        <p class={`m-0 empty:sr-only ${hint}`} role="status">
+        <Hint class="m-0 empty:sr-only" role="status">
           {view.said && check.waiting}
-        </p>
-      </div>
-      <p class={hint}>{check.why}</p>
-      <p class={hint}>{check.expires}</p>
+        </Hint>
+      </FileBox>
+      <Hint>{check.why}</Hint>
+      <Hint>{check.expires}</Hint>
     </>
   );
 }

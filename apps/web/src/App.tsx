@@ -33,7 +33,7 @@ import type { SendPage, SendPreview } from "./pages/send/SendPage.tsx";
 import type { SubmitPage, SubmitPreview } from "./pages/submit/SubmitPage.tsx";
 import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
 import { applyTheme, type Theme } from "./theme.ts";
-import { Link, lede, Page, Problem, type Route } from "./ui.tsx";
+import { Lede, Link, Page, Problem, type Route } from "./ui.tsx";
 
 function InsecurePage() {
   const { t } = useI18n();
@@ -49,7 +49,7 @@ function NotFoundPage() {
   return (
     <Page>
       <h1>{t.notFound.title}</h1>
-      <p class={lede}>{t.notFound.body}</p>
+      <Lede>{t.notFound.body}</Lede>
       <p>
         <Link href="/" class="font-medium underline underline-offset-4">
           {t.notFound.home}

@@ -6,7 +6,7 @@ import { templateFragment } from "@fidant/transfer/form";
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { hint, SwapLabel, useCopyNote } from "../../ui.tsx";
+import { Hint, SwapLabel, useCopyNote } from "../../ui.tsx";
 import type { Draft } from "./FormBuilder.tsx";
 
 export function FormActions({
@@ -76,11 +76,11 @@ export function FormActions({
         </output>
       )}
       {/* Always there, so a screen reader announces why Continue is off. */}
-      <p id={`${id}-why`} class={`mt-2 empty:sr-only ${hint}`} role="status">
+      <Hint id={`${id}-why`} class="mt-2 empty:sr-only" role="status">
         {draft.why && a[draft.why]}
-      </p>
+      </Hint>
       {/* Not Link, which shows the not-found page for a file. A new tab keeps the form. */}
-      <p class={`mt-4 mb-0 ${hint}`}>
+      <Hint class="mt-4 mb-0">
         {a.templateFormat}{" "}
         <a
           href="/request-template.txt"
@@ -91,7 +91,7 @@ export function FormActions({
           /request-template.txt
         </a>
         .
-      </p>
+      </Hint>
     </>
   );
 }

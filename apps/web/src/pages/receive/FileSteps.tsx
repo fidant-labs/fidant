@@ -11,20 +11,10 @@ import { Direct, type DirectState } from "../../components/Direct.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile } from "../../lib/sink.ts";
-import { hint, PathLine } from "../../ui.tsx";
+import { Hint, PathLine, StepLabel } from "../../ui.tsx";
+import { FileBox, Heading, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
-import {
-  fileBox,
-  fromLabel,
-  type HeadingTag,
-  headingClass,
-  type Offer,
-  stage,
-  type View,
-} from "./view.ts";
-
-/** The emerald the bottom bar turns once the file has arrived, at 4.5:1 or more on the page in both themes. */
-const doneColor = "text-emerald-700 dark:text-emerald-400";
+import type { HeadingTag, Offer, View } from "./view.ts";
 
 type FileView = Extract<View, { offer: Offer }>;
 
@@ -43,7 +33,7 @@ type FileStepProps = {
 /** The frame each of the four steps fills with its part: who it comes from, the heading and how it travels. */
 function FileStep({
   view,
-  heading: Heading,
+  heading,
   fields,
   memory,
   emailed,
@@ -65,13 +55,13 @@ function FileStep({
           does, and says on every step that nobody checked it: anyone with the link's page can
           type any name. Kept, hidden, without a name, so the page is the same shape for every
           sender. */}
-      <p class={`${fromLabel} ${offer.from ? "" : "invisible"}`}>
+      <StepLabel class={`wrap-anywhere ${offer.from ? "" : "invisible"}`}>
         <span>{t.receive.from(offer.from || t.common.sender)}</span>
         <span aria-hidden="true"> · </span>
         <span>{t.receive.notVerified}</span>
-      </p>
+      </StepLabel>
       {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
-      <Heading class={headingClass[Heading]}>
+      <Heading level={heading}>
         {(fields && singleField(fields)?.label) ??
           (memory ? t.receive.bundle.title : t.receive.sent.title)}
         {status && <span class="sr-only">: {status}</span>}
@@ -87,13 +77,13 @@ function FileStep({
             state={state}
             via={path === "relay" ? t.connection.relay.place : undefined}
           />
-          <p class={hint}>
+          <Hint>
             {view.s === "offer" || view.s === "save"
               ? t.receive.offerCaption(offer.from)
               : view.s === "receiving"
                 ? t.receive.receivingCaption
                 : t.receive.doneCaption}
-          </p>
+          </Hint>
           <Encryption
             emailed={emailed}
             sha256={view.s === "done" && !offer.text ? view.sha256 : undefined}
@@ -150,7 +140,7 @@ function OfferBox({
   }
   return (
     <>
-      <div class={`${fields ? "mt-3" : fileBox} flex flex-col gap-4`}>
+      <FileBox inCard={fields !== undefined}>
         {/* In place of the file's name and type: a bundle's labels, or nothing once its items show. */}
         {head !== undefined
           ? head
@@ -173,13 +163,9 @@ function OfferBox({
                 </div>
               </div>
             )}
-        <div
-          class={`${stage} ${offer.text || head === false ? "" : "border-t border-border pt-4"}`}
-        >
-          {children}
-        </div>
-      </div>
-      {!fields && <p class={`-mt-2 ${hint} ${untilDone}`}>{t.receive.onceNotice}</p>}
+        <Stage ruled={!offer.text && head !== false}>{children}</Stage>
+      </FileBox>
+      {!fields && <Hint class={`-mt-2 ${untilDone}`}>{t.receive.onceNotice}</Hint>}
     </>
   );
 }
@@ -375,7 +361,7 @@ export function DoneStep({
               // RECEIPT already went out, so the link is spent: no Try again.
               onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
             />
-            <p class={hint}>{t.secret.notSaved}</p>
+            <Hint>{t.secret.notSaved}</Hint>
           </>
         )
       ) : (
@@ -383,7 +369,7 @@ export function DoneStep({
           {view.items ? (
             <div class="flex flex-col gap-4">
               <p class="m-0 flex items-start gap-2 font-medium">
-                <Icon name="check" class={`mt-0.5 size-5 flex-none ${doneColor}`} />
+                <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
                 {offer.bundle ? t.receive.sent.verified : t.receive.bundle.verified}
               </p>
               {view.items.map((item, i) => (
@@ -443,7 +429,7 @@ export function DoneStep({
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p class="m-0 flex items-start gap-2 font-medium">
-                  <Icon name="check" class={`mt-0.5 size-5 flex-none ${doneColor}`} />
+                  <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
                   {t.receive.verified}
                 </p>
                 <p class="mt-1 mb-0 pl-7 text-muted-foreground">

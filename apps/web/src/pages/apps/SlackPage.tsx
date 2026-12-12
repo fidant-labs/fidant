@@ -5,11 +5,9 @@
 import { cn } from "cn";
 import { Icon } from "#components/icons";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { display, Link, lede, Page, SectionLink } from "../../ui.tsx";
+import { Lede, Link, Page, SectionLink, SectionTitle } from "../../ui.tsx";
 import { Facts } from "../privacy/PrivacyPage.tsx";
 import { AddToSlack } from "./AddToSlack.tsx";
-
-const h2 = `${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`;
 
 export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackNotInstalled" }) {
   const { t } = useI18n();
@@ -18,7 +16,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
     return (
       <Page>
         <h1>{s.title}</h1>
-        <p class={lede}>{s.lede}</p>
+        <Lede>{s.lede}</Lede>
         {s.body.map((paragraph) => (
           <p key={paragraph}>{paragraph}</p>
         ))}
@@ -30,7 +28,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
     return (
       <Page>
         <h1>{s.title}</h1>
-        <p class={lede}>{s.lede}</p>
+        <Lede>{s.lede}</Lede>
         <p>{s.added}</p>
         <p>
           <Link href="/apps/slack" class="font-medium underline underline-offset-4">
@@ -46,7 +44,9 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       <p class="m-0 mb-4 text-[0.85rem] font-semibold tracking-wide text-muted-foreground uppercase">
         {s.eyebrow}
       </p>
-      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>{s.title}</h1>
+      <h1 class="font-display-title max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]">
+        {s.title}
+      </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{s.lede}</p>
       <div class="mt-8">
         <AddToSlack />
@@ -54,9 +54,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       <p class="mt-4 max-w-2xl text-[0.9rem] text-muted-foreground">{s.approval}</p>
 
       <section class="mt-24" aria-labelledby="leaves-heading">
-        <h2 id="leaves-heading" class={h2}>
-          {s.leavesHeading}
-        </h2>
+        <SectionTitle id="leaves-heading">{s.leavesHeading}</SectionTitle>
         <div class="grid gap-4 md:grid-cols-2">
           <Side
             heading={s.pastedHeading}
@@ -75,11 +73,9 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       </section>
 
       <section class="mt-24" aria-labelledby="incident-heading">
-        <h2 id="incident-heading" class={h2}>
-          {s.incidentHeading}
-        </h2>
+        <SectionTitle id="incident-heading">{s.incidentHeading}</SectionTitle>
         <p class="m-0 max-w-2xl border-t border-border pt-8 text-[1.1rem]">
-          <span class={`${display} mb-3 block text-[3.5rem] leading-none sm:text-[5rem]`}>
+          <span class="font-display-title mb-3 block text-[3.5rem] leading-none sm:text-[5rem]">
             {s.incidentFigure}
           </span>
           {s.incident}
@@ -98,9 +94,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       </section>
 
       <section class="mt-24" aria-labelledby="how-heading">
-        <h2 id="how-heading" class={h2}>
-          {s.stepsHeading}
-        </h2>
+        <SectionTitle id="how-heading">{s.stepsHeading}</SectionTitle>
         <ol class="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
           {s.steps.map(([title, body], i) => (
             <li key={title} class="rounded-2xl border border-border p-6">
@@ -123,9 +117,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       </section>
 
       <section class="mt-24" aria-labelledby="admin-heading">
-        <h2 id="admin-heading" class={h2}>
-          {s.adminHeading}
-        </h2>
+        <SectionTitle id="admin-heading">{s.adminHeading}</SectionTitle>
         <ul class="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
           {s.admin.map(([title, body], i) => (
             <li key={title} class="rounded-2xl border border-border p-6">
@@ -139,9 +131,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       </section>
 
       <section class="mt-24 max-w-2xl" aria-labelledby="sees-heading">
-        <h2 id="sees-heading" class={h2}>
-          {s.seesHeading}
-        </h2>
+        <SectionTitle id="sees-heading">{s.seesHeading}</SectionTitle>
         <Facts rows={t.serverFacts.slack} />
         <SectionLink link={s.privacyLink} />
       </section>
@@ -150,7 +140,10 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         class="mt-20 rounded-3xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14"
         aria-labelledby="add-heading"
       >
-        <h2 id="add-heading" class={`${display} m-0 text-[2rem] leading-tight sm:text-[2.6rem]`}>
+        <h2
+          id="add-heading"
+          class="font-display-title m-0 text-[2rem] leading-tight sm:text-[2.6rem]"
+        >
           {s.addHeading}
         </h2>
         <p class="mt-3 max-w-xl text-[1.1rem] opacity-80">{s.addBody}</p>

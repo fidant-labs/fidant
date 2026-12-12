@@ -4,8 +4,9 @@
 import { Button } from "#components/ui/button";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { hint, lede, Problem } from "../../ui.tsx";
-import { type HeadingTag, headingClass, type ProblemKey, type View } from "./view.ts";
+import { Hint, Lede, Problem } from "../../ui.tsx";
+import { Heading } from "./parts.tsx";
+import type { HeadingTag, ProblemKey, View } from "./view.ts";
 
 type ProblemText = { title: string; body: string; detail?: string };
 
@@ -32,7 +33,7 @@ function WaitAgain({ onClick }: { onClick(): void }) {
 
 export function DeclinedStep({
   view,
-  heading: Heading,
+  heading,
   onShowAgain,
 }: {
   view: Extract<View, { s: "declined" }>;
@@ -42,10 +43,10 @@ export function DeclinedStep({
   const { t } = useI18n();
   return (
     <>
-      <Heading class={headingClass[Heading]}>
+      <Heading level={heading}>
         {view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle}
       </Heading>
-      <p class={lede}>{t.receive.declinedBody}</p>
+      <Lede>{t.receive.declinedBody}</Lede>
       <Button type="button" size="lg" variant="outline" onClick={onShowAgain}>
         {view.bundle ? t.receive.sent.showAgain : t.receive.showAgain}
       </Button>
@@ -98,9 +99,9 @@ export function FailedStep({
         )
       )}
       {problem.detail && (
-        <p class={`mt-8 ${hint}`}>
+        <Hint class="mt-8">
           {t.receive.whatHappened}: {problem.detail}
-        </p>
+        </Hint>
       )}
     </>
   );

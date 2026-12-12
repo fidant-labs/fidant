@@ -5,7 +5,7 @@ import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
-import { field, fieldError, hint as hintClass } from "../ui.tsx";
+import { FieldError, FormField, Hint } from "../ui.tsx";
 
 export function NameField({
   id,
@@ -29,7 +29,7 @@ export function NameField({
 }) {
   const { t } = useI18n();
   return (
-    <div class={`${className} ${field}`}>
+    <FormField class={`${className}`}>
       <Label htmlFor={id}>
         {t.send.fromLabel} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
       </Label>
@@ -44,14 +44,10 @@ export function NameField({
         aria-invalid={error ? "true" : "false"}
         aria-describedby={error ? `${id}-error ${id}-hint` : `${id}-hint`}
       />
-      {error && (
-        <p id={`${id}-error`} class={fieldError}>
-          {error}
-        </p>
-      )}
-      <p id={`${id}-hint`} class={`m-0 ${hintClass}`}>
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+      <Hint id={`${id}-hint`} class="m-0">
         {hint}
-      </p>
-    </div>
+      </Hint>
+    </FormField>
   );
 }

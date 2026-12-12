@@ -1,5 +1,4 @@
-// The receive page's view, which its page component and its steps share, and the classes that more
-// than one step uses.
+// The receive page's view, which its page component and its steps share.
 
 import type { CodeResult } from "@fidant/protocol";
 import type { BundleItem } from "@fidant/transfer/bundle";
@@ -45,20 +44,5 @@ export type View =
  */
 export type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob; saved?: true };
 
-/** The sender's name above the heading, styled as the send page's step label. */
-export const fromLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere";
-/** The box the file sits in, as on the send page. */
-export const fileBox = "my-6 rounded-2xl border-2 border-border bg-card p-4";
-/**
- * The part of the file's box that changes from step to step: the buttons, the progress, the check.
- * Tall enough for each of them, so the box keeps its height and nothing below it moves.
- */
-export const stage = "flex min-h-24 flex-col justify-center sm:min-h-20";
-
 /** The level of a step's heading: h1, or h2 on a request, under the Request a file page's h1. */
 export type HeadingTag = "h1" | "h2";
-/** Each level's classes: an h2 is a line of the request's card (FID-775). */
-export const headingClass: Record<HeadingTag, string> = {
-  h1: "",
-  h2: "mt-3 mb-0 text-[1.05rem] font-semibold wrap-anywhere",
-};
