@@ -542,9 +542,9 @@ test("a group's page holds its socket after a delivery, and one that never paire
 
 test("certificateProblem says the browser can't connect only when it lacks what a connection needs", () => {
   assert.equal(certificateProblem(new PeerError("unsupported", "no RTCPeerConnection")), "browser");
-  assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "connect");
-  assert.equal(certificateProblem(new DOMException("busy", "OperationError")), "connect");
-  assert.equal(certificateProblem(undefined), "connect");
+  assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "certificate");
+  assert.equal(certificateProblem(new DOMException("busy", "OperationError")), "certificate");
+  assert.equal(certificateProblem(undefined), "certificate");
 });
 
 test("endsGroup ends collecting only on an end every later pairing would meet", () => {
@@ -558,7 +558,9 @@ test("endsGroup ends collecting only on an end every later pairing would meet", 
   for (const end of [
     { type: "error", problem: "server" },
     { type: "error", problem: "lost" },
-    { type: "error", problem: "connect" },
+    { type: "error", problem: "certificate" },
+    { type: "error", problem: "save" },
+    { type: "failed", reason: "too-slow" },
     { type: "failed", reason: "peer-outdated" },
     { type: "failed", reason: "mismatch" },
     { type: "declined" },

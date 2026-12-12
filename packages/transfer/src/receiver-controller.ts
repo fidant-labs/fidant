@@ -102,11 +102,13 @@ export type ReceiverProblem =
   /** The connection failed, dropped or never opened. */
   | "lost"
   /** This attempt's certificate couldn't be made, for a reason Try again may get past. */
-  | "connect"
+  | "certificate"
   /** This browser can't build a connection. */
   | "browser"
   /** The sender left. */
   | "left"
+  /** The recipient's own sink couldn't save what arrived. */
+  | "save"
   /** An emailed link's binding is gone, or a plain link is email-bound. */
   | "unbound"
   /** The rest are the sender's refusals: no such link, already delivered, or in use. */
@@ -121,7 +123,8 @@ export type ReceiverEnd =
   | { type: "stopped" }
   | {
       type: "failed";
-      reason: "checksum" | "invalid" | "mismatch" | "save" | "outdated" | "peer-outdated";
+      /** `too-slow`: a group's paired sender sent no offer in time (decision 0125). */
+      reason: "checksum" | "invalid" | "mismatch" | "too-slow" | "outdated" | "peer-outdated";
     }
   | { type: "error"; problem: ReceiverProblem };
 
@@ -295,8 +298,8 @@ type Attempt = ReceiverAttempt & {
  * can't build a connection gets "browser", since a retry fails the same way; any other failure is
  * the browser's own, and Try again may get past it.
  */
-export function certificateProblem(error: unknown): "browser" | "connect" {
-  return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
+export function certificateProblem(error: unknown): "browser" | "certificate" {
+  return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "certificate";
 }
 
 /**
@@ -585,7 +588,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       clearTimeout(offerTimer);
       offerTimer = setTimeout(() => {
         if (!attempt.receiving) {
-          finish(LOST);
+          finish({ type: "failed", reason: "too-slow" });
         }
       }, DELAYS.offer);
       attempt.timers.push(offerTimer);

@@ -498,11 +498,16 @@ export function ReceivePage({
           ? { s: "refused", problem: "outdated" }
           : end.reason === "peer-outdated"
             ? { s: "refused", problem: "senderOutdated" }
-            : { s: "failed", problem: end.reason };
+            : end.reason === "too-slow"
+              ? // Never reaches the page: only a paired group arms the offer limit, and its card ends it.
+                { s: "failed", problem: peerLostProblem(attempt) }
+              : { s: "failed", problem: end.reason };
       case "error":
         switch (end.problem) {
           case "lost":
             return { s: "failed", problem: peerLostProblem(attempt) };
+          case "certificate":
+            return { s: "failed", problem: "connect" };
           case "differs":
             return { s: "failed", problem: "differed" };
           case "left":
@@ -942,7 +947,9 @@ export function ReceivePage({
             oneToOne?.unpin();
           }
           attempt.end({ type: "failed", reason: "mismatch" });
-        } else if (reason === "invalid" || reason === "save") {
+        } else if (reason === "save") {
+          attempt.end({ type: "error", problem: "save" });
+        } else if (reason === "invalid") {
           attempt.end({ type: "failed", reason });
         } else if (reason === "outdated" || reason === "peer-outdated") {
           attempt.end({ type: "failed", reason });
