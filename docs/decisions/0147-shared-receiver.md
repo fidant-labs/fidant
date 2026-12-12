@@ -74,7 +74,7 @@ Option C, in steps: a receiver controller in `packages/transfer/src/receiver-con
 
 `createReceiverController(options)` runs the attempts on one link or request, as `sender-controller.ts` runs the senders'. Once the steps below are done, it owns the attempts and their IDs, their sockets, timers and counts, deriving the keys, making the peer, the pin, the part a lost connection kept, the peer that lingers after DECLINE or RECEIPT, the socket a group holds, and why each attempt ended. It sends every signaling message itself. It logs nothing, and the keys stay in the memory of the page or the CLI that made it, as today.
 
-The caller keeps its views and words, its pickers and sinks, the time left, focus, notifications and traces, `holdFile`, and anything stored: the page's session storage for the grant and the gate's token, and the CLI's folder. It passes `connect()`, which opens a new socket per attempt and lets the page add its trace hook, and may pass `rtc`, `createPeer` and `delays`.
+The caller keeps its views and words, its pickers and sinks, the time left, focus, notifications and traces, `holdFile`, and anything stored: the page's session storage for the grant and the gate's token, and the CLI's folder. It passes the signaling URL, on which the controller opens a new socket per attempt, and may pass `onMessage`, the page's trace hook. Tests pass their own `connect` and `createPeer`.
 
 Where the page and `fidant receive` mean the same thing, the controller takes the CLI's names and shapes: its events, the names and defaults of its `delays`, its link and request options and its reasons for an end. The CLI's API isn't final until FID-884 merges, so the CLI's move reads it again then.
 
@@ -86,7 +86,7 @@ Where the page and `fidant receive` mean the same thing, the controller takes th
 - `session`: reads and keeps the grant and the gate's token, so the controller never touches storage itself.
 - `confirm`, `offer` and `maxOffer`: the safety number, how an offer is taken (the page's cap of 0121, the CLI's question of 0132) and the largest offer.
 
-Code that only the CLI uses lands with the CLI's move, not before: "continue", a peer with TURN from the start, an attempt with no certificate. Until then those options don't exist.
+Code that only the CLI uses lands with the CLI's move, not before: "continue", a peer with TURN from the start, an attempt with no certificate. Until then those options don't exist, and the controller always runs what "restarts" and "email" name, as the page needs.
 
 ### What it checks, in this order
 
@@ -94,7 +94,7 @@ Code that only the CLI uses lands with the CLI's move, not before: "continue", a
 2. On a request, the sender's key derives the secret and passes the pin before any peer exists. A pinned key is never replaced by another.
 3. A sender's safety number with no `confirm` ends the attempt before `receiveFile` runs.
 4. A group's offer is checked against its cap before it is taken.
-5. Every new attempt the controller starts by itself goes through one function, which holds the rules of 0017, 0050, 0131, 0133 and 0141 on when one may follow. Only `start()` doesn't.
+5. Every new attempt the controller starts by itself goes through one function, which holds the counts and limits of 0050, 0131 and 0141. Only `start()` doesn't. Where 0017 allows no new connection without a person, the place that sees the loss decides, as on the page before the move.
 6. A `refused` with `turn` starts at most 4 new attempts per `start()`.
 7. The key confirmation in `peer.ts` doesn't change.
 
