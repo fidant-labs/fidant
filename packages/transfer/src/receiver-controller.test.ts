@@ -494,6 +494,7 @@ test("a channel stuck on connecting joins again as a new attempt, at most 4 time
     assert.equal(h.sockets.length, rejoin, "nothing starts before receiveFile hands back its part");
     await until(() => h.sockets.length > rejoin, "the new attempt after receiveFile's rejection");
     await openSocket(h);
+    assert.equal(h.sockets.length, rejoin + 1);
   }
   pair(h);
   const channel = stuckChannel();

@@ -73,7 +73,6 @@ import {
   type BundleEntry,
   BundleSink,
   MAX_ITEMS,
-  maxGroupBundleBytes,
   maxTextBundleBytes,
 } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
@@ -371,7 +370,7 @@ function receive(
   const asksText = fields[0]?.kind === "text";
   const linkId = link ? link.linkId : request.linkId;
   /** The largest bundle to accept: the files' own sizes come only with the manifest. */
-  const maxOffer = group ? maxGroupBundleBytes(fields) : maxSize + maxTextBundleBytes(0);
+  const maxOffer = maxSize + maxTextBundleBytes(0);
 
   /** An offer was accepted: from here on a lost connection doesn't end a one-person run (0133). */
   let accepted = false;
@@ -656,7 +655,8 @@ function receive(
           return undefined;
         }
         if (offer.size > maxOffer) {
-          // Before the question: nobody is asked about a file that is declined anyway.
+          // Before the question: nobody is asked about a file that is declined anyway. A group's cap
+          // is checked by the controller, which declines such an offer before this hook runs.
           return { type: "failed", reason: "too-big" };
         }
         const shownKey = await fingerprint;
