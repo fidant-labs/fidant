@@ -5,7 +5,7 @@
 import { Button } from "#components/ui/button";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
-import { subHeading } from "../../ui.tsx";
+import { SubHeading } from "../../ui.tsx";
 import { SaveLink } from "../receive/ReceivedItem.tsx";
 import type { Submission } from "../receive/ReceivePage.tsx";
 
@@ -37,9 +37,9 @@ export function Submissions({
   const latest = submissions.at(-1);
   return (
     <section aria-labelledby={`${id}-submissions`} class="mt-6">
-      <h3 id={`${id}-submissions`} class={subHeading}>
+      <SubHeading level="h3" id={`${id}-submissions`}>
         {a.heading}
-      </h3>
+      </SubHeading>
       <div class="flex flex-wrap items-center gap-3">
         <p class="m-0" role="status">
           {latest && <span class="sr-only">{a.latest(latest.from || t.common.sender)} </span>}

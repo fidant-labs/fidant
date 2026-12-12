@@ -43,15 +43,16 @@ import { armSound, notify } from "../../lib/notify.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
 import {
-  fieldError,
+  FieldError,
   glideTo,
-  hint,
+  Hint,
+  Lede,
   Link,
-  lastStep,
-  lede,
   Page,
   Problem,
-  stepLabel,
+  StepLabel,
+  StepSection,
+  StepTitle,
 } from "../../ui.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
 import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
@@ -368,23 +369,23 @@ export function SubmitPage({
   return (
     <Page full banner={lostServer && <LostServer>{t.submit.lostServer}</LostServer>}>
       <section aria-labelledby={id("title")}>
-        <p class={stepLabel}>{t.send.step(1, 2)}</p>
+        <StepLabel>{t.send.step(1, 2)}</StepLabel>
         {/* Takes focus after Remove. */}
         <h1 id={id("title")} class="mt-0" tabIndex={-1}>
           {t.submit.title}
         </h1>
-        <p class={lede}>{t.submit.lede}</p>
+        <Lede>{t.submit.lede}</Lede>
 
         {outdated && (
-          <p class={`my-8 ${fieldError}`} role="alert">
+          <FieldError class="my-8" role="alert">
             {t.submit.outdated}
-          </p>
+          </FieldError>
         )}
         {/* A later attempt brought another form: the page shows it only after a reload. */}
         {formChanged && (
-          <p class={`my-8 ${fieldError}`} role="alert">
+          <FieldError class="my-8" role="alert">
             {t.submit.formChanged}
-          </p>
+          </FieldError>
         )}
 
         {/* One polite region that stays mounted, so the form's arrival is announced without moving focus.
@@ -411,13 +412,13 @@ export function SubmitPage({
         {form && fillable && (
           <>
             {requester && (
-              <p class={`${stepLabel} wrap-anywhere`}>
+              <StepLabel class="wrap-anywhere">
                 <span>{t.submit.from(requester)}</span>
                 <span aria-hidden="true"> · </span>
                 <span>{t.receive.notVerified}</span>
-              </p>
+              </StepLabel>
             )}
-            {group && <p class={hint}>{t.submit.groupNote}</p>}
+            {group && <Hint>{t.submit.groupNote}</Hint>}
             {loneFile ? (
               <FileBox
                 id={id}
@@ -458,7 +459,7 @@ export function SubmitPage({
               {t.submit.submit}
             </Button>
             {/* One line that is always there, so its text doesn't move the page. */}
-            <p class={`mt-2 mb-0 min-h-[1lh] ${hint}`}>
+            <Hint class="mt-2 mb-0 min-h-[1lh]">
               {fileStatus === "failed" ? (
                 <span class="text-destructive" role="alert">
                   {t.send.readFailed}
@@ -472,7 +473,7 @@ export function SubmitPage({
                       : ""}
                 </span>
               )}
-            </p>
+            </Hint>
           </>
         )}
         {/* One place in the tree, before the form and under Submit after it, so its live region
@@ -484,34 +485,26 @@ export function SubmitPage({
             {/* Not when step 1 says to reload, which makes a new key. */}
             {!submitted && !blocked && <KeyCheck fingerprint={fingerprint} number={number} />}
             {scriptable && (
-              <p class={hint}>
+              <Hint>
                 {t.submit.script}{" "}
                 <Link href="/how/cli" class="font-medium underline underline-offset-4">
                   fidant submit
                 </Link>
                 .
-              </p>
+              </Hint>
             )}
           </>
         )}
       </section>
 
       {submitted && (
-        <section
-          id={id("status-step")}
-          class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${lastStep}`}
-          aria-labelledby={id("status-heading")}
-        >
-          <p class={stepLabel}>{t.send.step(2, 2)}</p>
-          <h2
-            id={id("status-heading")}
-            class="m-0 text-[1.75rem] font-bold outline-none"
-            tabIndex={-1}
-          >
+        <StepSection id={id("status-step")} last aria-labelledby={id("status-heading")}>
+          <StepLabel>{t.send.step(2, 2)}</StepLabel>
+          <StepTitle id={id("status-heading")} class="outline-none" tabIndex={-1}>
             {t.submit.statusHeading}
-          </h2>
+          </StepTitle>
           {/* Not once it stopped: nothing goes by itself then. */}
-          {recipient?.locked ? <div class="h-4" /> : <p class={lede}>{t.submit.statusLede}</p>}
+          {recipient?.locked ? <div class="h-4" /> : <Lede>{t.submit.statusLede}</Lede>}
           <SubmissionCard
             recipient={recipient}
             size={fileSize}
@@ -520,7 +513,7 @@ export function SubmitPage({
             onAllow={onAllow}
             onRemove={onRemove}
           />
-        </section>
+        </StepSection>
       )}
 
       <PageBar

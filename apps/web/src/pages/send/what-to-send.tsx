@@ -10,7 +10,7 @@ import { FileRow } from "../../components/FileRow.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
 import type { HandedFile } from "../../lib/local-file.ts";
-import { field, fieldError, hint, secretBox } from "../../ui.tsx";
+import { FieldError, FormField, Hint, SecretBox } from "../../ui.tsx";
 
 /** The added files, in the order they go, each with Remove until the first link. */
 export function AddedFiles({
@@ -74,25 +74,24 @@ export function SecretField({
 }) {
   const { t } = useI18n();
   return (
-    <div class={`my-8 ${field}`}>
+    <FormField class="my-8">
       <Label htmlFor="text">{t.secret.label}</Label>
-      <textarea
+      <SecretBox
         id="text"
-        {...secretBox}
         defaultValue={defaultValue}
         disabled={locked}
         onInput={(event) => onInput(event.currentTarget.value)}
         aria-invalid={tooLong ? "true" : "false"}
         aria-describedby={tooLong ? "text-error text-hint" : "text-hint"}
       />
-      <p id="text-hint" class={`m-0 ${hint}`}>
+      <Hint id="text-hint" class="m-0">
         {t.secret.hint(MAX_TEXT_LENGTH)}
-      </p>
+      </Hint>
       {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-      <p id="text-error" class={tooLong ? fieldError : "-mt-2 mb-0"}>
+      <FieldError id="text-error" class={tooLong ? undefined : "-mt-2 mb-0"}>
         {tooLong && `${t.secret.count(length, MAX_TEXT_LENGTH)} `}
         <span role="status">{tooLong && t.secret.tooLong}</span>
-      </p>
+      </FieldError>
       {!locked && (
         <Button
           type="button"
@@ -104,7 +103,7 @@ export function SecretField({
           {t.send.remove}
         </Button>
       )}
-    </div>
+    </FormField>
   );
 }
 

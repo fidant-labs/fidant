@@ -8,7 +8,7 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { field, fieldError, hint } from "../../ui.tsx";
+import { FieldError, FormField, Hint } from "../../ui.tsx";
 
 /** What the form holds. Every field but the name keeps its value between adds. */
 export type LinkFields = {
@@ -69,9 +69,9 @@ export function LinkForm({
           ))}
         </div>
       </fieldset>
-      {fields.group && <p class={`mt-2 mb-0 ${hint}`}>{a.groupNote}</p>}
+      {fields.group && <Hint class="mt-2 mb-0">{a.groupNote}</Hint>}
       {fields.group && (
-        <div class={`mt-6 ${field}`}>
+        <FormField class="mt-6">
           <Label id={`${id}-max-label`} htmlFor={`${id}-max`}>
             {a.max}
           </Label>
@@ -94,14 +94,12 @@ export function LinkForm({
             <span id={`${id}-max-unit`}>{a.maxUnit}</span>
           </div>
           {fields.maxError && (
-            <p id={`${id}-max-error`} class={fieldError}>
-              {a.maxError(MAX_SUBMISSIONS)}
-            </p>
+            <FieldError id={`${id}-max-error`}>{a.maxError(MAX_SUBMISSIONS)}</FieldError>
           )}
-          <p id={`${id}-max-hint`} class={`m-0 ${hint}`}>
+          <Hint id={`${id}-max-hint`} class="m-0">
             {a.maxHint}
-          </p>
-        </div>
+          </Hint>
+        </FormField>
       )}
       {/* The send page's toggle (decision 0034), for a one-person link only (decision 0120). */}
       {!fields.group && (
@@ -115,11 +113,11 @@ export function LinkForm({
         />
       )}
       {!fields.group && fields.verify === "check" && (
-        <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${hint}`}>
+        <Hint id={`${id}-number-hint`} class="mt-2 mb-0">
           {a.numberHint}
-        </p>
+        </Hint>
       )}
-      <div class={`mt-6 ${field}`}>
+      <FormField class="mt-6">
         <Label htmlFor={`${id}-name`}>
           {a.name} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
         </Label>
@@ -136,14 +134,12 @@ export function LinkForm({
           aria-describedby={`${fields.nameError ? `${id}-name-error ` : ""}${id}-name-hint`}
         />
         {fields.nameError && (
-          <p id={`${id}-name-error`} class={fieldError}>
-            {t.send.nameError[fields.nameError]}
-          </p>
+          <FieldError id={`${id}-name-error`}>{t.send.nameError[fields.nameError]}</FieldError>
         )}
-        <p id={`${id}-name-hint`} class={`m-0 ${hint}`}>
+        <Hint id={`${id}-name-hint`} class="m-0">
           {a.nameHint}
-        </p>
-      </div>
+        </Hint>
+      </FormField>
       <Button
         type="submit"
         className="mt-6"
@@ -153,9 +149,9 @@ export function LinkForm({
         {a.addLink}
       </Button>
       {/* Always there, so a screen reader announces why Add link turned off. */}
-      <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${hint}`} role="status">
+      <Hint id={`${id}-create-why`} class="mt-2 empty:sr-only" role="status">
         {why}
-      </p>
+      </Hint>
     </form>
   );
 }

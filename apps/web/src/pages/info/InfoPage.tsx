@@ -5,7 +5,7 @@ import { cn } from "cn";
 import { appIcon } from "#components/icons";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Sections } from "../../i18n/site-en.ts";
-import { lede, Page, SectionLink } from "../../ui.tsx";
+import { Lede, Page, SectionLink } from "../../ui.tsx";
 
 export function InfoPage({ page }: { page: "about" | "terms" | "security" | "apps" }) {
   const { t } = useI18n();
@@ -31,7 +31,7 @@ export function TextPage({
   return (
     <Page>
       <h1>{title}</h1>
-      <p class={lede}>{intro}</p>
+      <Lede>{intro}</Lede>
       <TextSections sections={sections} withAppIcons={withAppIcons} />
     </Page>
   );

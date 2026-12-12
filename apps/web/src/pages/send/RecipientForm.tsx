@@ -9,7 +9,7 @@ import { Label } from "#components/ui/label";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { field, fieldError, formRows, hint, Link } from "../../ui.tsx";
+import { FieldError, FormField, FormRows, Hint, Link } from "../../ui.tsx";
 
 /** What the recipient form holds between renders, apart from the typed name and address. */
 export type RecipientFields = {
@@ -49,8 +49,7 @@ export function RecipientForm({
   const { t } = useI18n();
   return (
     <>
-      <form
-        class={formRows}
+      <FormRows
         onSubmit={onSubmit}
         // A held Enter that started on the last Remove button lands here and would submit an empty name.
         onKeyDown={(event) => {
@@ -69,7 +68,7 @@ export function RecipientForm({
           onChange={(linkKind) => onChange({ linkKind })}
         />
         {!forChat && (
-          <div class={`basis-full ${field}`}>
+          <FormField class="basis-full">
             <Label htmlFor="recipient-name">{t.send.recipientLabel}</Label>
             <Input
               id="recipient-name"
@@ -89,14 +88,12 @@ export function RecipientForm({
               }
             />
             {fields.nameError && (
-              <p id="name-error" class={fieldError}>
-                {t.send.nameError[fields.nameError]}
-              </p>
+              <FieldError id="name-error">{t.send.nameError[fields.nameError]}</FieldError>
             )}
-          </div>
+          </FormField>
         )}
         {mail && !forChat && (
-          <div class={`basis-full ${field}`}>
+          <FormField class="basis-full">
             {/* Off by default: the safe way is to pass the link on yourself. */}
             <Label className="items-start leading-snug font-normal">
               <input
@@ -139,14 +136,10 @@ export function RecipientForm({
                   aria-invalid={fields.emailError ? "true" : "false"}
                   aria-describedby={fields.emailError ? "email-error email-notice" : "email-notice"}
                 />
-                {fields.emailError && (
-                  <p id="email-error" class={fieldError}>
-                    {t.send.emailError}
-                  </p>
-                )}
+                {fields.emailError && <FieldError id="email-error">{t.send.emailError}</FieldError>}
               </>
             )}
-          </div>
+          </FormField>
         )}
         <div class="flex basis-full flex-wrap gap-2">
           <Button
@@ -166,17 +159,13 @@ export function RecipientForm({
                   : t.send.add}
           </Button>
         </div>
-      </form>
+      </FormRows>
       {!off && fields.linkKind === "check" && (
-        <p id="check-hint" class={`mb-0 ${hint}`}>
+        <Hint id="check-hint" class="mb-0">
           {t.send.check.hint(text ? "secret" : "file")}
-        </p>
+        </Hint>
       )}
-      {problem && (
-        <p id="recipient-hint" class={hint}>
-          {problem}
-        </p>
-      )}
+      {problem && <Hint id="recipient-hint">{problem}</Hint>}
     </>
   );
 }
@@ -209,9 +198,9 @@ export function ConnectionOptions({
           <Label htmlFor="allow-relay" className="leading-snug">
             {t.send.allowRelay}
           </Label>
-          <p id="allow-relay-description" class={`m-0 leading-snug ${hint}`}>
+          <Hint id="allow-relay-description" class="m-0 leading-snug">
             {t.send.allowRelayHint(text ? "secret" : "file")}
-          </p>
+          </Hint>
         </div>
       </div>
     </details>

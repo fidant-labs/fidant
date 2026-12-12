@@ -10,6 +10,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -52,6 +53,8 @@
   --accent: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
   --accent-foreground: light-dark(oklch(0.205 0 0), oklch(0.985 0 0));
   --destructive: light-dark(oklch(0.577 0.245 27.325), oklch(0.704 0.191 22.216));
+  /* Tailwind's emerald-700 and emerald-400: 4.5:1 or more on the page in both themes. */
+  --success: light-dark(oklch(50.8% 0.118 165.612), oklch(76.5% 0.177 163.223));
   --border: light-dark(oklch(0.922 0 0), oklch(1 0 0 / 10%));
   /* 3:1 against the page and card backgrounds (WCAG 1.4.11). */
   --input: light-dark(oklch(0.6 0 0), oklch(1 0 0 / 40%));
@@ -65,6 +68,13 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+}
+
+/* The serif face of the big headings on the landing, /how and app pages. */
+@utility font-display-title {
+  font-family: var(--font-display);
+  font-weight: var(--font-weight-normal);
+  letter-spacing: var(--tracking-tight);
 }
 
 @custom-variant dark {
