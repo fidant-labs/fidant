@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -213,20 +214,28 @@ test("fidant receive reads a link from a file, and says why when stdin can't be 
   const dir = await mkdtemp(join(tmpdir(), "fidant-main-receive-"));
   try {
     await writeFile(join(dir, "link.txt"), `${url}\n`);
-    const from = (redirect: string) =>
-      new Promise<string>((resolve) => {
-        const argv = [process.execPath, main, "receive", ...UNREACHABLE];
-        execFile(
-          "sh",
-          ["-c", `"$@" ${redirect}`, "sh", ...argv],
-          { cwd: dir, timeout: 5000 },
-          (error, _stdout, stderr) =>
-            resolve(`${(error as { code?: number } | null)?.code}: ${stderr}`),
-        );
-      });
-    assert.match(await from("< link.txt"), /^1: fidant: (Can't reach|Nothing answers at) /);
+    // stdin is the file itself, opened as a shell's < or 0> would.
+    const from = async (name: string, flags: "r" | "w") => {
+      const file = await open(join(dir, name), flags);
+      try {
+        const child = spawn(process.execPath, [main, "receive", ...UNREACHABLE], {
+          cwd: dir,
+          timeout: 5000,
+          stdio: [file.fd, "ignore", "pipe"],
+        });
+        let stderr = "";
+        child.stderr?.on("data", (data: Buffer) => {
+          stderr += data;
+        });
+        const [code] = await once(child, "close");
+        return `${code}: ${stderr}`;
+      } finally {
+        await file.close();
+      }
+    };
+    assert.match(await from("link.txt", "r"), /^1: fidant: (Can't reach|Nothing answers at) /);
     // Open for writing only.
-    assert.match(await from("0> out.txt"), /^2: fidant: can't read the link: .*\(EBADF\)\n$/);
+    assert.match(await from("out.txt", "w"), /^2: fidant: can't read the link: .*\(EBADF\)\n$/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

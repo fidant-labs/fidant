@@ -1,8 +1,8 @@
 // The CLI's recipient for a request link it made (fidant request, 0106): it parks a `join` with
 // `wait` on the request's link, pairs with a sender, sends it the request's form, receives one
 // file per field or, with SECRET_FORM, one secret, and saves them in the folder or, without a
-// folder, hands the secret over from memory (0143). The request page's attempt loop
-// (apps/web/src/pages/receive/ReceivePage.tsx) is the model, with the same shared guards
+// folder, hands the secret over from memory (0143). The page's attempt loop
+// (packages/transfer/src/receiver-controller.ts) is the model, with the same shared guards
 // (receive-guards.ts, request-pin.ts), and these differences:
 //
 // - The relay: node-datachannel can't take a restart-offer, so when `joined` says `turn` the peer
@@ -89,6 +89,7 @@ import {
 import {
   errorProblem,
   hostGoneAction,
+  keepsDeadPeer,
   onSocketClose,
   relayRoute,
   retriesRefusal,
@@ -287,10 +288,10 @@ function fileCounter(bundle: number, entries: readonly BundleEntry[]) {
   };
 }
 
-/** How many new attempts a `refused` with `turn` may start before the accept (the page's MAX_TURN_RESTARTS). */
+/** How many new attempts a `refused` with `turn` may start before the accept (MAX_TURN_RESTARTS in receiver-controller.ts). */
 const MAX_TURN_RESTARTS = 4;
 
-/** How many connections in a row may be lost before the accept and park the run again (the page's MAX_REJOINS). */
+/** How many connections in a row may be lost before the accept and park the run again (MAX_REJOINS in receiver-controller.ts). */
 const MAX_REJOINS = 4;
 
 export type ReceiverOptions = {
@@ -625,8 +626,8 @@ function receive(
     // then parks again, uncounted, or ends a group's run. A submit page closes its connection before
     // it lets go of the link, so a socket closed at once has the server pair it with the next join.
     const lost = () => {
-      // Kept as the page's keepsDeadPeer does; --wait and the other timers bound it.
-      if (!live() || (a.asking && !a.channelOpen)) {
+      // --wait and the other timers bound how long a dead peer is kept.
+      if (!live() || keepsDeadPeer(a)) {
         return;
       }
       if (accepted) {
