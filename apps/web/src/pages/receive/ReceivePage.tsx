@@ -512,6 +512,9 @@ export function ReceivePage({
             return { s: "refused", problem: "oldServer" };
           case "bad-key":
             return { s: "failed", problem: "badSender" };
+          case "check":
+            // Unreachable: the page always passes confirm.
+            return { s: "failed", problem: "connect" };
           case "unknown":
           case "used":
           case "busy":

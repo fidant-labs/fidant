@@ -122,6 +122,8 @@ export type ReceiverProblem =
   | "connect"
   /** This browser can't build a connection. */
   | "browser"
+  /** The sender's safety number is on, and the hooks have no `confirm` to compare it (decision 0147). */
+  | "check"
   /** The sender left. */
   | "left"
   /** An emailed link's binding is gone, or a plain link is email-bound. */
@@ -195,7 +197,7 @@ export type ReceiverAttempt = {
 
 /** What the caller does with one attempt's open channel: its pickers, sinks and views. */
 export type ReceiverHooks = {
-  /** With the sender's safety number on: whether the recipient says `number` matches. */
+  /** With the sender's safety number on: whether the recipient says `number` matches. Without it, such an attempt ends with "check". */
   confirm?(number: string, signal: AbortSignal): Promise<boolean>;
   /**
    * A sink takes the offer, undefined declines it; a one-to-one request then pins the sender.
@@ -804,6 +806,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     // The data channel opened: receiveFile runs the transfer, and its end ends the attempt.
     const run = (channel: RTCDataChannel, info: PeerOpenInfo) => {
       const hooks = options.receive(attempt);
+      // A safety number nobody compares would pass unchecked: end before receiveFile or the kept part (0147 check 3).
+      if (info.check && !hooks.confirm) {
+        finish({ type: "error", problem: "check" });
+        return;
+      }
       // receiveFile owns the kept part from here, so this attempt's own ending can't abort it while in use.
       const resumable = kept;
       kept = undefined;

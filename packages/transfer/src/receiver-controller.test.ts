@@ -13,7 +13,7 @@ import {
   type ReceiverRequest,
 } from "./receiver-controller.ts";
 import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
-import { type FakePeer, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
+import { channelPair, type FakePeer, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
 const SERVERS = [
   { urls: ["stun:turn.example:3478"] },
@@ -549,4 +549,44 @@ test("a group's page holds its socket after a delivery, and one that never paire
   assert.equal(h.socket().closes(), 0, "the socket waits for the sender to let go");
   h.receive({ t: "host-gone" });
   assert.equal(h.socket().closes(), 1);
+});
+
+test("a safety number with no confirm ends the attempt before receiveFile runs; with one, confirm gets the number", async (t) => {
+  for (const withConfirm of [false, true]) {
+    const offers: unknown[] = [];
+    const numbers: string[] = [];
+    const { h } = await sendLink(t, {
+      receive: () => ({
+        offer: (offer: unknown) => {
+          offers.push(offer);
+          return new Promise(() => {});
+        },
+        onResume: () => {},
+        onProgress: () => {},
+        ...(withConfirm && {
+          confirm: (number: string) => {
+            numbers.push(number);
+            return new Promise<boolean>(() => {});
+          },
+        }),
+      }),
+    });
+    pair(h);
+    const { sender, recipient } = channelPair();
+    const heard: unknown[] = [];
+    sender.addEventListener("message", (event) => heard.push(event));
+    h.peers[0]?.options.onOpen(
+      recipient as unknown as RTCDataChannel,
+      openInfo("direct", 65536, "12345"),
+    );
+    await settle();
+    assert.deepEqual(heard, [], "nothing went out on the channel");
+    assert.deepEqual(offers, []);
+    if (withConfirm) {
+      assert.deepEqual(h.ends, []);
+      assert.deepEqual(numbers, ["12345"]);
+    } else {
+      assert.deepEqual(h.ends, [{ type: "error", problem: "check" }]);
+    }
+  }
 });
