@@ -210,6 +210,7 @@ import type { FileOffer, Sink } from "@fidant/transfer/receive-file";
 import { ReceiveError } from "@fidant/transfer/receive-file";
 import { takesOffer } from "@fidant/transfer/receive-guards";
 import {
+  ALL_CAPABILITIES,
   createReceiverController,
   type ReceiverAttempt,
   type ReceiverController,
@@ -486,12 +487,17 @@ export function ReceivePage({
           ? { s: "refused", problem: "outdated" }
           : end.reason === "peer-outdated"
             ? { s: "refused", problem: "senderOutdated" }
-            : // A group's offer over its cap can't answer its form either.
-              { s: "failed", problem: end.reason === "too-big" ? "mismatch" : end.reason };
+            : end.reason === "too-slow"
+              ? // Never reaches the page: only a paired group arms the offer limit, and its card ends it.
+                { s: "failed", problem: peerLostProblem(attempt) }
+              : // A group's offer over its cap can't answer its form either.
+                { s: "failed", problem: end.reason === "too-big" ? "mismatch" : end.reason };
       case "error":
         switch (end.problem) {
           case "lost":
             return { s: "failed", problem: peerLostProblem(attempt) };
+          case "certificate":
+            return { s: "failed", problem: "connect" };
           case "differs":
             return { s: "failed", problem: "differed" };
           case "left":
@@ -550,6 +556,7 @@ export function ReceivePage({
         token: () => readToken(linkId),
         keepToken: (token) => storeToken(linkId, token),
       },
+      capabilities: ALL_CAPABILITIES,
       onEvent(event) {
         switch (event.type) {
           case "waiting":

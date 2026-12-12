@@ -10,13 +10,18 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components/icons.tsx";
 import { useI18n } from "./i18n/I18n.tsx";
 import { localizedPath } from "./i18n/language.ts";
+import { browserHandles } from "./link-click.ts";
 
 /** Attributes of an element `E`, with `class` as plain text that the component adds to its own. */
-type Props<Tag extends keyof JSX.IntrinsicElements> = Omit<JSX.IntrinsicElements[Tag], "class"> & {
+export type Props<Tag extends keyof JSX.IntrinsicElements> = Omit<
+  JSX.IntrinsicElements[Tag],
+  "class"
+> & {
   class?: string | undefined;
 };
 
-const join = (base: string, extra: string | undefined) => (extra ? `${base} ${extra}` : base);
+export const join = (base: string, extra: string | undefined) =>
+  extra ? `${base} ${extra}` : base;
 
 /** The paragraph under a page's or a step's heading. */
 export function Lede({ class: extra, ...props }: Props<"p">) {
@@ -119,6 +124,24 @@ export function SectionTitle({ class: extra, ...props }: Props<"h2">) {
       {...props}
       class={join("font-display-title m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]", extra)}
     />
+  );
+}
+
+/** A titled part of a text page: the privacy page, the info pages and the Slack and CLI docs. */
+export function TextSection({
+  headingId,
+  heading,
+  class: extra,
+  children,
+  ...props
+}: Props<"section"> & { headingId: string; heading: ComponentChildren }) {
+  return (
+    <section {...props} class={join("mt-10", extra)} aria-labelledby={headingId}>
+      <h2 class="mb-3 text-[1.25rem] font-bold" id={headingId}>
+        {heading}
+      </h2>
+      {children}
+    </section>
   );
 }
 
@@ -225,15 +248,7 @@ export function Link({
       href={local(href)}
       {...props}
       onClick={(event) => {
-        if (
-          props.target ||
-          !href.startsWith("/") ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
+        if (browserHandles(href, props.target, event)) {
           return;
         }
         event.preventDefault();

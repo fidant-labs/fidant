@@ -267,8 +267,8 @@ export function relayRoute(attempt: {
  * can't build a connection gets "browser", since a retry fails the same way; any other failure is
  * the browser's own, and Try again may get past it.
  */
-export function certificateProblem(error: unknown): "browser" | "connect" {
-  return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
+export function certificateProblem(error: unknown): "browser" | "certificate" {
+  return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "certificate";
 }
 
 /**
@@ -309,7 +309,9 @@ export function keepsPart(end: ReceiverEnd): boolean {
     case "failed":
       return end.reason !== "outdated" && end.reason !== "peer-outdated";
     case "error":
-      return ["lost", "bad-key", "busy", "server", "taken", "connect"].includes(end.problem);
+      return ["lost", "bad-key", "busy", "server", "taken", "certificate", "save"].includes(
+        end.problem,
+      );
     default:
       return false;
   }

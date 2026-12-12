@@ -5,7 +5,7 @@
 import { cn } from "cn";
 import { Icon } from "#components/icons";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { Lede, Link, Page, SectionLink, SectionTitle } from "../../ui.tsx";
+import { Lede, Page, SectionLink, SectionTitle, TextLink } from "../../ui.tsx";
 import { Facts } from "../privacy/PrivacyPage.tsx";
 import { AddToSlack } from "./AddToSlack.tsx";
 
@@ -31,9 +31,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         <Lede>{s.lede}</Lede>
         <p>{s.added}</p>
         <p>
-          <Link href="/apps/slack" class="font-medium underline underline-offset-4">
-            {s.again}
-          </Link>
+          <TextLink href="/apps/slack">{s.again}</TextLink>
         </p>
       </Page>
     );

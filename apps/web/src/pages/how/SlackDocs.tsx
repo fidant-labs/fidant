@@ -4,9 +4,9 @@
 
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { Lede, SectionLink } from "../../ui.tsx";
+import { Lede, SectionLink, TextSection } from "../../ui.tsx";
 import { AddToSlack } from "../apps/AddToSlack.tsx";
-import { Facts, TextSection } from "../privacy/PrivacyPage.tsx";
+import { Facts } from "../privacy/PrivacyPage.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { FullText } from "./steps.tsx";
 

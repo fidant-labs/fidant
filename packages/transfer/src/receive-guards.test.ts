@@ -250,9 +250,9 @@ test("relayFromStart only after a grant, on this attempt or earlier on the page"
 
 test("certificateProblem says the browser can't connect only when it lacks what a connection needs", () => {
   assert.equal(certificateProblem(new PeerError("unsupported", "no RTCPeerConnection")), "browser");
-  assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "connect");
-  assert.equal(certificateProblem(new DOMException("busy", "OperationError")), "connect");
-  assert.equal(certificateProblem(undefined), "connect");
+  assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "certificate");
+  assert.equal(certificateProblem(new DOMException("busy", "OperationError")), "certificate");
+  assert.equal(certificateProblem(undefined), "certificate");
 });
 
 test("endsGroup ends collecting only on an end every later pairing would meet", () => {
@@ -266,7 +266,9 @@ test("endsGroup ends collecting only on an end every later pairing would meet", 
   for (const end of [
     { type: "error", problem: "server" },
     { type: "error", problem: "lost" },
-    { type: "error", problem: "connect" },
+    { type: "error", problem: "certificate" },
+    { type: "error", problem: "save" },
+    { type: "failed", reason: "too-slow" },
     { type: "failed", reason: "peer-outdated" },
     { type: "failed", reason: "mismatch" },
     { type: "declined" },
@@ -309,7 +311,8 @@ test("keepsPart keeps a part only on an end whose Try again continues it", () =>
     { type: "error", problem: "busy" },
     { type: "error", problem: "server" },
     { type: "error", problem: "taken" },
-    { type: "error", problem: "connect" },
+    { type: "error", problem: "certificate" },
+    { type: "error", problem: "save" },
   ] as const) {
     assert.equal(keepsPart(end), true, JSON.stringify(end));
   }
@@ -325,6 +328,7 @@ test("keepsPart keeps a part only on an end whose Try again continues it", () =>
     { type: "error", problem: "unknown" },
     { type: "error", problem: "unbound" },
     { type: "error", problem: "old-server" },
+    { type: "error", problem: "connect" },
   ] as const) {
     assert.equal(keepsPart(end), false, JSON.stringify(end));
   }

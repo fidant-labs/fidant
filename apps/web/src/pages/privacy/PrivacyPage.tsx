@@ -1,7 +1,6 @@
-import type { ComponentChildren, JSX } from "preact";
 import { Card, CardContent } from "#components/ui/card";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { Lede, Page, SectionLink, TextLink } from "../../ui.tsx";
+import { Lede, Page, SectionLink, TextLink, TextSection } from "../../ui.tsx";
 
 // The privacy notice: short and plain, for people who aren't technical. The explaining lives on the
 // /how pages. Keep every sentence true of what the code does today: docs/how-fidant-works.md is the
@@ -23,28 +22,6 @@ export function Facts({ rows }: { rows: ReadonlyArray<readonly [string, string]>
         </dl>
       </CardContent>
     </Card>
-  );
-}
-
-/** A titled part of the privacy page, and of the Slack docs page that shows its facts. */
-export function TextSection({
-  headingId,
-  heading,
-  class: extra = "",
-  children,
-  ...props
-}: Omit<JSX.IntrinsicElements["section"], "class"> & {
-  headingId: string;
-  heading: ComponentChildren;
-  class?: string;
-}) {
-  return (
-    <section {...props} class={`mt-10 ${extra}`} aria-labelledby={headingId}>
-      <h2 class="mb-3 text-[1.25rem] font-bold" id={headingId}>
-        {heading}
-      </h2>
-      {children}
-    </section>
   );
 }
 

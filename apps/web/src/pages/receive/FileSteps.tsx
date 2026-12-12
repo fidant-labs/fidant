@@ -12,7 +12,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile } from "../../lib/sink.ts";
 import { Hint, PathLine, StepLabel } from "../../ui.tsx";
-import { FileBox, Heading, Stage } from "./parts.tsx";
+import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import type { HeadingTag, Offer, View } from "./view.ts";
 
@@ -140,7 +140,7 @@ function OfferBox({
   }
   return (
     <>
-      <FileBox inCard={fields !== undefined}>
+      <ReceiveBox inCard={fields !== undefined}>
         {/* In place of the file's name and type: a bundle's labels, or nothing once its items show. */}
         {head !== undefined
           ? head
@@ -164,7 +164,7 @@ function OfferBox({
               </div>
             )}
         <Stage ruled={!offer.text && head !== false}>{children}</Stage>
-      </FileBox>
+      </ReceiveBox>
       {!fields && <Hint class={`-mt-2 ${untilDone}`}>{t.receive.onceNotice}</Hint>}
     </>
   );
