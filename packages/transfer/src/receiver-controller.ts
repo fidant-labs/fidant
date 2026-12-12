@@ -2,7 +2,7 @@
 // attempts on one link or request. Each attempt gets a fresh attempt ID and its own socket on
 // `signalingUrl`. The controller sends every signaling message itself: an emailed link's `gate` and
 // code, `join`, `resume`. It answers the server's refusals, `host-gone`, `error` and a dropped
-// socket, takes a request's sender key (derive, then `accept`, the pin) before any peer exists,
+// socket, takes a request's sender key (derive, then the pin) before any peer exists,
 // makes the peer with this attempt's certificate, waits while the sender is asked for our relay
 // and starts the attempts a grant asks for, runs the connect and offer timers, joins again after
 // a stall, and keeps a peer up after DECLINE or RECEIPT, and a group's socket, until they may go.
@@ -11,6 +11,11 @@
 // a group's offer over its cap, maps receiveFile's result or error to the attempt's end, and keeps
 // the part a lost connection leaves for the next attempt, only on an end whose Try again continues
 // it (keepsPart). It says why each attempt ended (`onEnd`).
+//
+// A one-to-one request's pin (request-pin.ts, decision 0107) is the controller's: the first take
+// pins its sender key, and so does the caller's `pin` once the requester answered that key's
+// safety number (0120). `unpin`, on Wait for a new sender, and an answer that doesn't match the
+// form, clear it.
 //
 // The caller keeps everything it shows and stores: views, words, pickers and sinks (the hooks
 // `receive` returns per attempt), traces (from `onEvent` and `onMessage`), and the tab's session
@@ -62,6 +67,7 @@ import {
   waitsForRelay,
 } from "./receive-guards.ts";
 import { deriveRequestSecret, parseJobKey } from "./request.ts";
+import { takesSender } from "./request-pin.ts";
 import {
   connectSignaling,
   retryDelay,
@@ -106,7 +112,7 @@ export type ReceiverProblem =
   | "server"
   /** The sender's key wasn't a key, or was the request's own. */
   | "bad-key"
-  /** `accept` refused the sender's key (the pin). */
+  /** The pin refused the sender's key. */
   | "taken"
   /** The recipient said the safety numbers differ. */
   | "differs"
@@ -217,14 +223,8 @@ export type ReceiverRequest = {
   from: string;
 } & (
   | {
-      /** Called with each pairing's sender key: true pairs with it, false ends the pairing unanswered (the pin, decision 0107). */
-      accept(key: string): boolean;
-      /** Called with a key once `accept` took it. */
-      onSenderKey(key: string): void;
-      /** Called with the sender key each time a sink takes its offer; the first is pinned. */
-      pin(key: string): void;
-      /** Clears the pin: an answer that doesn't match the form lets the next sender in. */
-      unpin(): void;
+      /** Called with each pairing's sender key once the pin took it, and with undefined once the pin is cleared. */
+      onSenderKey(key: string | undefined): void;
       /** FORM asks the sender to show the connection's safety number (decision 0120). */
       number?: boolean;
       /**
@@ -285,8 +285,16 @@ export type ReceiverController = {
   readonly attempt: ReceiverAttempt | undefined;
   /** Whether a part a lost connection kept waits for the next attempt. */
   readonly keeping: boolean;
-  /** Discards that part: a new sender never continues another sender's file. */
-  discard(): void;
+  /**
+   * A one-to-one request pins `key`, unless a key is pinned already: the requester answered its
+   * safety number (decision 0120). Once pinned, any other sender key ends its pairing unanswered.
+   */
+  pin(key: string): void;
+  /**
+   * Clears the pin and discards a kept part, since a new sender never continues another sender's
+   * file: Wait for a new sender.
+   */
+  unpin(): void;
   /** Asks the server to email the code, on the current attempt's socket. */
   sendCode(): void;
   /** Sends the code the recipient entered: six digits. */
@@ -307,7 +315,7 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   readonly id: string;
   /** The link's secret, or on a request the one derived from this pairing's sender key. */
   secret: string;
-  /** A request's sender key for this attempt, once `accept` took it. */
+  /** A request's sender key for this attempt, once the pin took it. */
   senderKey?: string;
   /** Set once a signal from the sender arrived, so the sender took this join. */
   heardSender: boolean;
@@ -379,6 +387,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   const discard = () => {
     void kept?.sink.abort();
     kept = undefined;
+  };
+  // A one-to-one request's pin: the only sender key it pairs with once set (decision 0107).
+  let pinned: string | undefined;
+  const unpin = () => {
+    pinned = undefined;
+    discard();
+    oneToOne?.onSenderKey(undefined);
   };
 
   const closePeer = (attempt: Attempt) => {
@@ -853,7 +868,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               attempt.receiving = true;
               // The first take (the page's own under the cap, or Receive) pins this sender (0107, 0114, 0121).
               if (oneToOne && attempt.senderKey !== undefined && !signal.aborted) {
-                oneToOne.pin(attempt.senderKey);
+                pinned ??= attempt.senderKey;
               }
             }
             return sink;
@@ -908,8 +923,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             finish({ type: "failed", reason: "checksum" }, true);
           } else if (reason === "mismatch") {
             // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
-            if (current()) {
-              oneToOne?.unpin();
+            if (current() && oneToOne) {
+              unpin();
             }
             finish({ type: "failed", reason: "mismatch" });
           } else if (
@@ -1015,7 +1030,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         return;
       }
       if (!own.group) {
-        if (!own.accept(key)) {
+        if (!takesSender(pinned, key)) {
           finish({ type: "error", problem: "taken" });
           return;
         }
@@ -1287,7 +1302,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     get keeping() {
       return kept !== undefined;
     },
-    discard,
+    pin(key) {
+      if (oneToOne) {
+        pinned ??= key;
+      }
+    },
+    unpin,
     sendCode() {
       if (!latest || !mark) {
         return;

@@ -138,16 +138,13 @@ async function openSocket(h: Harness): Promise<void> {
   await until(() => socket.sent.length > 0, "the first join");
 }
 
-/** A one-to-one request's side of ReceiverRequest: one text field, and `accept` takes every key. */
+/** A one-to-one request's side of ReceiverRequest: one text field. */
 const oneToOne = (request: { linkId: string; keys: CryptoKeyPair }) => ({
   linkId: request.linkId,
   keys: request.keys,
   fields: [{ kind: "text" as const, label: "Note" }],
   from: "",
-  accept: (_key: string) => true,
-  onSenderKey: () => {},
-  pin: () => {},
-  unpin: () => {},
+  onSenderKey: (_key: string | undefined) => {},
 });
 
 /** An open data channel whose readyState stays "connecting", as Chromium can leave it (decision 0141). */
@@ -275,16 +272,16 @@ test("a request's sender key derives the secret and passes the pin before any pe
   const parsed = parseRequestLink(request.url);
   assert.ok(parsed);
   const sender = await joinRequest(parsed);
-  const asked: { key: string; peers: number }[] = [];
+  const asked: { key: string | undefined; peers: number }[] = [];
   const h: Harness = harness(t, {
     request: {
       ...oneToOne(request),
-      accept: (key) => {
-        asked.push({ key, peers: h.peers.length });
-        return true;
-      },
+      onSenderKey: (key) => asked.push({ key, peers: h.peers.length }),
     },
   });
+  // Another sender's pin, cleared: unpin lets the next key in and says no key is current.
+  h.controller.pin("another sender");
+  h.controller.unpin();
   h.controller.start();
   await openSocket(h);
   pair(h);
@@ -293,7 +290,10 @@ test("a request's sender key derives the secret and passes the pin before any pe
   // The sender's first signal comes right behind its key, before the peer exists.
   h.receive({ t: "relay", link: request.linkId, data: "offer" });
   await until(() => h.peers.length > 0, "the peer after the sender key");
-  assert.deepEqual(asked, [{ key: sender.jobKey, peers: 0 }]);
+  assert.deepEqual(asked, [
+    { key: undefined, peers: 0 },
+    { key: sender.jobKey, peers: 0 },
+  ]);
   assert.equal(h.peers.length, 1);
   // Read off the controller's own attempt: what the page sees of it leaves the keys out.
   const attempt = h.controller.attempt as { senderKey?: string; secret?: string } | undefined;
@@ -307,19 +307,18 @@ test("a request's sender key the pin refuses, or no key at all, ends the pairing
   const parsed = parseRequestLink(request.url);
   assert.ok(parsed);
   const sender = await joinRequest(parsed);
-  for (const [data, accept, problem] of [
-    [sender.jobKey, false, "taken"],
-    ["not a key", true, "bad-key"],
+  for (const [data, pinned, problem] of [
+    [sender.jobKey, true, "taken"],
+    ["not a key", false, "bad-key"],
     // The request's own key.
-    [parsed.publicKey, true, "bad-key"],
+    [parsed.publicKey, false, "bad-key"],
   ] as const) {
     const h = harness(t, {
-      request: {
-        ...oneToOne(request),
-        accept: () => accept,
-        onSenderKey: () => assert.fail("no key taken"),
-      },
+      request: { ...oneToOne(request), onSenderKey: () => assert.fail("no key taken") },
     });
+    if (pinned) {
+      h.controller.pin("another sender");
+    }
     h.controller.start();
     await openSocket(h);
     pair(h);
@@ -337,7 +336,7 @@ test("a sender key whose attempt ended while it was derived makes no peer", asyn
   assert.ok(parsed);
   const sender = await joinRequest(parsed);
   const h = harness(t, {
-    request: { ...oneToOne(request), accept: () => assert.fail("no key taken") },
+    request: { ...oneToOne(request), onSenderKey: () => assert.fail("no key taken") },
   });
   h.controller.start();
   await openSocket(h);

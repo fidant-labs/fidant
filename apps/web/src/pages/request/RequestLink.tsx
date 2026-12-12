@@ -7,12 +7,13 @@
 //   memory, so closing or reloading the tab, or the card going, ends it.
 // - The card shows the link as text with a Copy button, not as a link: following it would leave
 //   the page and lose the request.
-// - The card owns the pin (@fidant/transfer/request-pin, decision 0107): the sender key of the
-//   pairing whose answer the page first accepts, by itself for one under the cap (decision 0121)
-//   or when the recipient presses Receive for a larger one, is the only one it pairs with from then
-//   on, across rejoins and takeovers; any other is refused unanswered, until the
-//   recipient asks to wait for a new sender, which clears it. Before that, every pairing's key is
-//   taken. The pin lives only in memory.
+// - The receive page's controller holds the pin (@fidant/transfer/request-pin, decision 0107): the
+//   sender key of the pairing whose answer the page first accepts, by itself for one under the cap
+//   (decision 0121) or when the recipient presses Receive for a larger one, or whose safety number
+//   the requester answered (decision 0120), is the only one it pairs with from then on, across
+//   rejoins and takeovers; any other is refused unanswered, until the recipient asks to wait for a
+//   new sender, which clears it. Before that, every pairing's key is taken. The pin lives only in
+//   memory. The card hears the current sender key through `onSenderKey`.
 // - The optional fingerprint field compares what the recipient pastes with the fingerprint of the
 //   current sender's key, the pinned one once there is a pin, and while it is typed but isn't the
 //   whole right one, the page takes nothing and Receive stays off.
@@ -51,7 +52,6 @@ import {
   holdsFile,
   type NumberCheck,
   numberMatched,
-  takesSender,
 } from "@fidant/transfer/request-pin";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
@@ -159,7 +159,6 @@ export function RequestLink({
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");
-  const pinned = useRef<string | undefined>(undefined);
   const [senderKey, setSenderKey] = useState<string | undefined>(undefined);
   // Keyed to the sender key it was computed from, so a fingerprint never outlives its key.
   const [computed, setComputed] = useState<{ key: string; fingerprint: string } | undefined>();
@@ -204,7 +203,7 @@ export function RequestLink({
   );
 
   // A receive page starts with the request it was mounted with, so it must not change under it:
-  // the pin is a ref, the rest are state setters, which never change, and a group's are kept by key.
+  // its callbacks are state setters, which never change, and a group's are kept by key.
   const request = useMemo<ReceiveRequest | undefined>(() => {
     if (!made || group) {
       return undefined;
@@ -216,15 +215,7 @@ export function RequestLink({
       from,
       number: check,
       onNumber: (key, number) => onNumber(linkKey, key, number),
-      accept: (key) => takesSender(pinned.current, key),
       onSenderKey: setSenderKey,
-      pin(key) {
-        pinned.current ??= key;
-      },
-      unpin() {
-        pinned.current = undefined;
-        setSenderKey(undefined);
-      },
     };
   }, [made, group, check, fields, from, onNumber, linkKey]);
   const groupRequest = (key: number): ReceiveRequest | undefined => {
@@ -291,13 +282,8 @@ export function RequestLink({
   const comparable =
     mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
 
-  // Answering the number pins its sender key, so only Wait for a new sender lets another in (0120).
+  // Answering the number pins its sender key (the receive page's `pin`).
   const answered = check && numbers?.said !== undefined ? numbers.key : undefined;
-  useEffect(() => {
-    if (answered !== undefined) {
-      pinned.current ??= answered;
-    }
-  }, [answered]);
 
   const fullBy = groupFull(submissions, tabFull ? Infinity : tabFiles, max);
   const full = fullBy !== "";
@@ -420,6 +406,7 @@ export function RequestLink({
                 key={key}
                 request={group ? groupRequest(key) : request}
                 holdFile={holdFile}
+                pin={answered}
                 preview={receivePreview}
                 onStatus={setStatus}
                 shown={shown}

@@ -158,7 +158,7 @@
 // A server from before 0074 answers `wait` with `bad-message`, which ends the page. On each
 // pairing the sender's first `relay` is its public key: the page derives the link secret from it
 // and only then makes its peer, so the signals after it wait. A key that isn't valid, is the
-// page's own or `accept` refuses (the pin) ends the attempt with no answer and no candidates.
+// page's own or the pin refuses ends the attempt with no answer and no candidates.
 //
 // Every request answer is a bundle (decision 0114), and its offer lists the form's labels. A
 // one-to-one request of one field takes it as a sent bundle: the page's first take (its own under
@@ -281,7 +281,7 @@ type Own = {
 
 /**
  * A request this page waits on (decisions 0063 and 0074), from the Request a file page, which
- * owns the request, the pin on its sender's key and the fingerprint field. Without it, the page
+ * owns the request and the fingerprint field. Without it, the page
  * opens the recipient link in the address bar.
  */
 export type ReceiveRequest = {
@@ -294,19 +294,13 @@ export type ReceiveRequest = {
   from: string;
 } & (OneToOneRequest | GroupRequest);
 
-/** A one-to-one request's page owns the pin on its sender's key (decision 0107). */
+/** A one-to-one request's receiver controller holds the pin on its sender's key (decision 0107). */
 type OneToOneRequest = {
   /**
-   * Called with each pairing's sender key, once it is a valid key other than the page's own.
-   * True pairs with it; false refuses it, and the pairing ends unanswered (decision 0107).
+   * Called with each pairing's sender key once the pin took it, for the fingerprint check, and
+   * with undefined once the pin is cleared: Wait for a new sender, or an answer that doesn't match the form.
    */
-  accept(key: string): boolean;
-  /** Called with a key once `accept` took it, for the fingerprint check. */
-  onSenderKey(key: string): void;
-  /** Called with the sender key each time the page takes an offer (its own or Receive); the first is pinned. */
-  pin(key: string): void;
-  /** Clears the pin, when the recipient asks to wait for a new sender, after a refused one or once the pinned one left. */
-  unpin(): void;
+  onSenderKey(key: string | undefined): void;
   /** FORM asks the sender to show the connection's safety number (decision 0120). */
   number?: boolean;
   /**
@@ -364,6 +358,7 @@ export function ReceivePage({
   shown,
   request,
   holdFile = false,
+  pin,
 }: {
   /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
   onStatus(status: TransferStatus): void;
@@ -378,6 +373,8 @@ export function ReceivePage({
    * number isn't confirmed.
    */
   holdFile?: boolean;
+  /** A one-to-one request's sender key whose safety number the requester answered, which pins it (decision 0120). */
+  pin?: string | undefined;
 }) {
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
@@ -883,6 +880,12 @@ export function ReceivePage({
       controllerRef.current?.close();
     };
   }, [preview === undefined]);
+  // Answering the number pins its sender key, so only Wait for a new sender lets another in (0120).
+  useEffect(() => {
+    if (pin !== undefined) {
+      controllerRef.current?.pin(pin);
+    }
+  }, [pin]);
 
   useEffect(() => {
     if (!preview) {
@@ -1050,8 +1053,7 @@ export function ReceivePage({
 
   const onWaitAgain = () => {
     // A new sender never continues another sender's file.
-    oneToOne?.unpin();
-    controllerRef.current?.discard();
+    controllerRef.current?.unpin();
     startAgain();
   };
 
