@@ -18,7 +18,7 @@
 
 import { isAddress, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
 import { MAX_ITEMS } from "@fidant/transfer/bundle";
-import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
+import { fileProblem } from "@fidant/transfer/frames";
 import type { FileSource } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
 import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
@@ -31,12 +31,13 @@ import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
-import { BarShell } from "../../components/PageBar.tsx";
+import { BarShell, fileFacts } from "../../components/PageBar.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
+import { fromProblem } from "../../lib/from-problem.ts";
 import {
   blocksLoopback,
   type HandedFile,
@@ -537,11 +538,7 @@ export function SendPage({
     const typed = from.trim();
     // What goes and, on a link, each item in it.
     const items = [file, ...filesRef.current, textFile(secretTextRef.current)];
-    const problem = hasForbiddenCharacters(typed)
-      ? "unsafe"
-      : items.some((item) => item && !metaFits(item, typed))
-        ? "tooLong"
-        : "";
+    const problem = fromProblem(typed, items);
     setFromError(problem);
     if (problem) {
       document.getElementById("from")?.focus();
@@ -1062,17 +1059,7 @@ export function SendPage({
         // blocks the style attribute that sets the fill's width.
         progress={hasRecipients ? progress : undefined}
         traces={traces}
-        facts={
-          about && !text
-            ? [
-                ...(sentFiles.length === going.length
-                  ? [[t.common.size, t.format.bytes(about.size)] as const]
-                  : []),
-                [t.common.type, about.type || t.common.typeMissing],
-                ["SHA-256", hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending],
-              ]
-            : []
-        }
+        facts={about && !text ? fileFacts(t, about, sentFiles.length === going.length, hash) : []}
         visible={shown}
       >
         <SendBarRow
