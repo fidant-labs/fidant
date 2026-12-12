@@ -15,7 +15,7 @@ import { FileRow } from "../../components/FileRow.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { formatBytes } from "../../lib/format.ts";
-import { field, fieldError, hint, secretBox } from "../../ui.tsx";
+import { FieldError, FormField, Hint, SecretBox } from "../../ui.tsx";
 import { type Filled, fieldProblem, fill } from "./form-fill.ts";
 
 export function FormFill({
@@ -70,9 +70,9 @@ export function FormFill({
             >
               <legend class="mb-1 p-0 text-sm font-medium">{f.label}</legend>
               {f.multi && (
-                <p id={hintId} class={`m-0 ${hint}`}>
+                <Hint id={hintId} class="m-0">
                   {t.submit.pickSeveral}
-                </p>
+                </Hint>
               )}
               {f.options.map((option) => (
                 <label key={option} class="flex items-start gap-2 py-2">
@@ -94,12 +94,11 @@ export function FormFill({
         const hintId = f.kind === "text" ? `${key}-hint` : "";
         return (
           // The form can't change while the page shows it, so the index is a stable key.
-          <div key={i} class={field}>
+          <FormField key={i}>
             <Label htmlFor={key}>{f.label}</Label>
             {f.kind === "text" ? (
-              <textarea
+              <SecretBox
                 id={key}
-                {...secretBox}
                 disabled={disabled}
                 required
                 onInput={(event) => change(i, event.currentTarget.value)}
@@ -118,13 +117,13 @@ export function FormFill({
               />
             )}
             {hintId && (
-              <p id={hintId} class={`m-0 ${hint}`}>
+              <Hint id={hintId} class="m-0">
                 {t.secret.hint(MAX_TEXT_LENGTH)}
-              </p>
+              </Hint>
             )}
             {/* Always rendered so the problem is announced; a text's count stays outside the
                 status so each key isn't read out. */}
-            <p id={`${key}-error`} class={problem ? fieldError : "sr-only"}>
+            <FieldError id={`${key}-error`} when={!!problem} otherwise="sr-only">
               {problem === "textTooLong" &&
                 typeof value === "string" &&
                 `${t.secret.count(value.length, MAX_TEXT_LENGTH)} `}
@@ -133,14 +132,14 @@ export function FormFill({
                   ? t.secret.tooLong
                   : problem && t.send.fileError[problem]}
               </span>
-            </p>
-          </div>
+            </FieldError>
+          </FormField>
         );
       })}
       {tooBig && (
-        <p class={fieldError} role="alert">
+        <FieldError role="alert">
           {tooBig === "tooBig" ? t.submit.tooBig : t.send.fileError.groupTooBig}
-        </p>
+        </FieldError>
       )}
     </div>
   );
@@ -188,9 +187,9 @@ export function FileBox({
         {file && t.send.fileChosen(file.name, formatBytes(file.size, lang))}
       </p>
       {error && (
-        <p id={id("file-error")} class={`mt-2 ${fieldError}`}>
+        <FieldError id={id("file-error")} class="mt-2">
           {t.send.fileError[error]}
-        </p>
+        </FieldError>
       )}
     </div>
   );

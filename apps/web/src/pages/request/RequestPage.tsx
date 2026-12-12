@@ -46,15 +46,16 @@ import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import {
-  field,
-  fieldError,
+  FieldError,
+  FormField,
   glideTo,
-  hint,
-  lastStep,
-  lede,
+  Hint,
+  Lede,
   Page,
   Problem,
-  stepLabel,
+  StepLabel,
+  StepSection,
+  StepTitle,
 } from "../../ui.tsx";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { FormActions } from "./FormActions.tsx";
@@ -62,9 +63,6 @@ import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx"
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, RequestLink } from "./RequestLink.tsx";
-
-const stepSection = "mt-12 scroll-mt-16 border-t border-border pt-8";
-const stepHeading = "m-0 text-[1.75rem] font-bold";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -390,14 +388,14 @@ export function RequestPage({
   return (
     <Page tall>
       <section aria-labelledby={`${id}-title`}>
-        <p class={stepLabel}>{step(1)}</p>
+        <StepLabel>{step(1)}</StepLabel>
         <h1 id={`${id}-title`} class="mt-0">
           {a.title}
         </h1>
-        <p class={lede}>{a.lede}</p>
+        <Lede>{a.lede}</Lede>
         {/* Not components/NameField.tsx: with this page too, that would be one more script for each of
             the three pages to load. */}
-        <div class={`my-8 ${field}`}>
+        <FormField class="my-8">
           <Label htmlFor={`${id}-from`}>
             {t.send.fromLabel}{" "}
             <span class="font-normal text-muted-foreground">{t.send.optional}</span>
@@ -417,21 +415,21 @@ export function RequestPage({
             aria-describedby={`${fromError ? `${id}-from-error ` : ""}${id}-from-hint`}
           />
           {fromError && (
-            <p id={`${id}-from-error`} class={fieldError}>
+            <FieldError id={`${id}-from-error`}>
               {fromError === "unsafe" ? t.send.fromError.unsafe : a.form.fromTooLong}
-            </p>
+            </FieldError>
           )}
-          <p id={`${id}-from-hint`} class={`m-0 ${hint}`}>
+          <Hint id={`${id}-from-hint`} class="m-0">
             {a.form.fromHint}
-          </p>
-        </div>
+          </Hint>
+        </FormField>
         <h2 ref={formHeading} class="mt-0 mb-2 text-base font-semibold">
           {a.form.heading}
         </h2>
         {template && !form && (
-          <p class={`mt-0 mb-2 ${template === "invalid" ? "text-destructive" : hint}`}>
+          <Hint class="mt-0 mb-2" error={template === "invalid"}>
             {template === "invalid" ? a.form.badTemplate : a.form.fromTemplate}
-          </p>
+          </Hint>
         )}
         <FormBuilder
           key={count}
@@ -453,14 +451,11 @@ export function RequestPage({
         />
       </section>
       {continued && (
-        <section
-          class={`${stepSection} ${links.length > 0 ? "" : lastStep}`}
-          aria-labelledby={`${id}-create`}
-        >
-          <p class={stepLabel}>{step(2)}</p>
-          <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
+        <StepSection last={links.length === 0} aria-labelledby={`${id}-create`}>
+          <StepLabel>{step(2)}</StepLabel>
+          <StepTitle ref={createHeading} id={`${id}-create`}>
             {a.form.createHeading}
-          </h2>
+          </StepTitle>
           <LinkForm
             id={id}
             fields={linkFields}
@@ -486,14 +481,14 @@ export function RequestPage({
           >
             {t.send.continue}
           </Button>
-        </section>
+        </StepSection>
       )}
       {links.length > 0 && form && (
-        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-links`}>
-          <p class={stepLabel}>{step(3)}</p>
-          <h2 ref={linksHeading} id={`${id}-links`} class={stepHeading}>
+        <StepSection last aria-labelledby={`${id}-links`}>
+          <StepLabel>{step(3)}</StepLabel>
+          <StepTitle ref={linksHeading} id={`${id}-links`}>
             {a.linksHeading}
-          </h2>
+          </StepTitle>
           <ul class="m-0 mt-4 grid list-none gap-3 p-0" aria-labelledby={`${id}-links`}>
             {links.map((link) => (
               <RequestLink
@@ -524,11 +519,11 @@ export function RequestPage({
               {links.every((link) => link.group) ? a.group.again : a.askAgain}
             </Button>
           ) : (
-            <p class={`mt-3 mb-0 ${hint}`}>
+            <Hint class="mt-3 mb-0">
               {open.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
-            </p>
+            </Hint>
           )}
-        </section>
+        </StepSection>
       )}
       <CheckDialog
         items={links.flatMap((link) => {

@@ -62,14 +62,11 @@ import { Label } from "#components/ui/label";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
-import { field, hint, SwapLabel, useCopyNote } from "../../ui.tsx";
+import { FormField, Hint, SwapLabel, useCopyNote } from "../../ui.tsx";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 import { Submissions } from "./Submissions.tsx";
-
-/** The emerald of a match, at 4.5:1 or more on the page in both themes, as the receive page's done line. */
-const matchColor = "text-emerald-700 dark:text-emerald-400";
 
 /** The dev panel's request: a fixed example link, with no keys, that never joins. */
 const PREVIEW_REQUEST: Request = {
@@ -417,14 +414,14 @@ export function RequestLink({
             <p
               data-status={checkId(linkKey)}
               tabIndex={-1}
-              class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? matchColor : "text-muted-foreground"}`}
+              class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? "text-success" : "text-muted-foreground"}`}
               aria-live="polite"
             >
               {numberText}
             </p>
           )}
           {done && (
-            <p id={`${id}-ended`} class={`mt-3 mb-0 ${hint}`}>
+            <Hint id={`${id}-ended`} class="mt-3 mb-0">
               {group
                 ? fullBy === "count"
                   ? a.group.full(max)
@@ -432,13 +429,13 @@ export function RequestLink({
                     ? a.group.fullTab(formatBytes(MAX_GROUP_TAB_BYTES, lang))
                     : a.group.stopped
                 : a.used}
-            </p>
+            </Hint>
           )}
           {/* Always there on a group card, so a screen reader announces when it waits for room. */}
           {group && (
-            <p class={`mt-3 mb-0 ${hint} empty:sr-only`} role="status">
+            <Hint class="mt-3 mb-0 empty:sr-only" role="status">
               {noRoom && a.group.noRoom}
-            </p>
+            </Hint>
           )}
           {/* Copy and Remove at the card's lower right, as on the send page. */}
           <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
@@ -487,7 +484,7 @@ export function RequestLink({
           </div>
           {/* A group request has no fingerprint field (decision 0108). */}
           {!group && (
-            <div class={`mt-6 ${field}`}>
+            <FormField class="mt-6">
               <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
               <Input
                 id={`${id}-fingerprint`}
@@ -503,18 +500,18 @@ export function RequestLink({
                 aria-invalid={result === "no-match" ? "true" : "false"}
                 aria-describedby={`${id}-help ${id}-result`}
               />
-              <p id={`${id}-help`} class={`m-0 ${hint}`}>
+              <Hint id={`${id}-help`} class="m-0">
                 {a.fingerprint.help}
-              </p>
+              </Hint>
               {/* Always there, so a screen reader announces each result as it changes. */}
               <p
                 id={`${id}-result`}
-                class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? matchColor : "text-muted-foreground"}`}
+                class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? "text-success" : "text-muted-foreground"}`}
                 aria-live="polite"
               >
                 {resultText}
               </p>
-            </div>
+            </FormField>
           )}
           {group && (
             <Submissions
