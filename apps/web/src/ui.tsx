@@ -12,11 +12,15 @@ import { useI18n } from "./i18n/I18n.tsx";
 import { localizedPath } from "./i18n/language.ts";
 
 /** Attributes of an element `E`, with `class` as plain text that the component adds to its own. */
-type Props<Tag extends keyof JSX.IntrinsicElements> = Omit<JSX.IntrinsicElements[Tag], "class"> & {
+export type Props<Tag extends keyof JSX.IntrinsicElements> = Omit<
+  JSX.IntrinsicElements[Tag],
+  "class"
+> & {
   class?: string | undefined;
 };
 
-const join = (base: string, extra: string | undefined) => (extra ? `${base} ${extra}` : base);
+export const join = (base: string, extra: string | undefined) =>
+  extra ? `${base} ${extra}` : base;
 
 /** The paragraph under a page's or a step's heading. */
 export function Lede({ class: extra, ...props }: Props<"p">) {
