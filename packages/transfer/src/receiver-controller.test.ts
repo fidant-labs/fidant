@@ -115,6 +115,14 @@ async function settle(turns = 20): Promise<void> {
   }
 }
 
+/** Waits for async work (WebCrypto derivation) a test asserts on; slow under load, so bounded generously. */
+async function until(done: () => boolean, what: string): Promise<void> {
+  for (const end = Date.now() + 5000; Date.now() < end && !done(); ) {
+    await settle(1);
+  }
+  assert.ok(done(), `timed out waiting for ${what}`);
+}
+
 /** Starts an attempt's socket and waits for its first `join` (or `gate`). */
 async function openSocket(h: Harness): Promise<void> {
   h.socket().open();
@@ -267,7 +275,7 @@ test("a request's sender key derives the secret and passes the pin before any pe
   h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
   // The sender's first signal comes right behind its key, before the peer exists.
   h.receive({ t: "relay", link: request.linkId, data: "offer" });
-  await settle();
+  await until(() => h.peers.length > 0, "the peer after the sender key");
   assert.deepEqual(asked, [{ key: sender.jobKey, peers: 0 }]);
   assert.equal(h.peers.length, 1);
   const attempt = h.controller.attempt;
@@ -299,7 +307,7 @@ test("a request's sender key the pin refuses, or no key at all, ends the pairing
     await openSocket(h);
     pair(h);
     h.receive({ t: "relay", link: request.linkId, data });
-    await settle();
+    await until(() => h.ends.length > 0, `the end for ${problem}`);
     assert.equal(h.peers.length, 0, problem);
     assert.deepEqual(h.ends, [{ type: "error", problem }]);
     assert.equal(h.socket().closes(), 1, "the socket closes, which ends the pairing");
@@ -324,7 +332,9 @@ test("a sender key whose attempt ended while it was derived makes no peer", asyn
   pair(h);
   h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
   h.controller.start();
-  await settle();
+  // ponytail: no observable shows the stale derivation finished, so wait long. A wait that
+  // ends too soon can only let this test pass, never fail it.
+  await settle(500);
   assert.equal(h.peers.length, 0);
   assert.deepEqual(h.ends, []);
 });
@@ -513,7 +523,7 @@ test("a group's page holds its socket after a delivery, and one that never paire
 
   pair(h);
   h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
-  await settle();
+  await until(() => calls.length > 0, "the group's pairing");
   assert.deepEqual(calls, ["paired"]);
   h.peers[0]?.options.onOpen(silentChannel(), openInfo());
   h.opened[0]?.end({ type: "received" }, true);
