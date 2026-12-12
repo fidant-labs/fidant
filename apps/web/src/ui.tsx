@@ -38,9 +38,17 @@ export function Hint({ error, class: extra, ...props }: Props<"p"> & { error?: b
   );
 }
 
-/** What is wrong with a field, under it. */
-export function FieldError({ class: extra, ...props }: Props<"p">) {
-  return <p {...props} class={join("m-0 text-destructive", extra)} />;
+/**
+ * What is wrong with a field, under it. For a live region that stays rendered while idle, pass
+ * `when={false}` and `otherwise`: then only the `otherwise` classes apply, without the error style.
+ */
+export function FieldError({
+  class: extra,
+  when = true,
+  otherwise,
+  ...props
+}: Props<"p"> & { when?: boolean | undefined; otherwise?: string | undefined }) {
+  return <p {...props} class={when ? join("m-0 text-destructive", extra) : otherwise} />;
 }
 
 /**
@@ -214,8 +222,8 @@ export function Link({
   const local = (path: string) => (path.startsWith("/") ? localizedPath(path, lang) : path);
   return (
     <a
-      {...props}
       href={local(href)}
+      {...props}
       onClick={(event) => {
         if (
           props.target ||

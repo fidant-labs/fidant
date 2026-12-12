@@ -123,7 +123,7 @@ export function FormFill({
             )}
             {/* Always rendered so the problem is announced; a text's count stays outside the
                 status so each key isn't read out. */}
-            <FieldError id={`${key}-error`} class={problem ? undefined : "sr-only"}>
+            <FieldError id={`${key}-error`} when={!!problem} otherwise="sr-only">
               {problem === "textTooLong" &&
                 typeof value === "string" &&
                 `${t.secret.count(value.length, MAX_TEXT_LENGTH)} `}

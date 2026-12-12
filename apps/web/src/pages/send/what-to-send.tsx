@@ -88,7 +88,7 @@ export function SecretField({
         {t.secret.hint(MAX_TEXT_LENGTH)}
       </Hint>
       {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-      <FieldError id="text-error" class={tooLong ? undefined : "-mt-2 mb-0"}>
+      <FieldError id="text-error" when={tooLong} otherwise="-mt-2 mb-0">
         {tooLong && `${t.secret.count(length, MAX_TEXT_LENGTH)} `}
         <span role="status">{tooLong && t.secret.tooLong}</span>
       </FieldError>
