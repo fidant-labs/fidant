@@ -212,6 +212,7 @@ import {
 } from "@fidant/transfer/peer";
 import type { FileOffer, Resumable, Sink } from "@fidant/transfer/receive-file";
 import { ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
+import { takesOffer } from "@fidant/transfer/receive-guards";
 import {
   createReceiverController,
   type ReceiverAttempt,
@@ -234,7 +235,6 @@ import {
   keepsPart,
   peerLostProblem,
   refusedProblem,
-  takesOffer,
 } from "../../lib/receive-problem.ts";
 import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
 import {

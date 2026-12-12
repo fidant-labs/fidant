@@ -2,11 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
 import { createLink } from "./link.ts";
-import { type Peer, PeerError } from "./peer.ts";
+import type { Peer } from "./peer.ts";
 import {
-  certificateProblem,
   createReceiverController,
-  endsGroup,
   type ReceiverAttempt,
   type ReceiverController,
   type ReceiverControllerOptions,
@@ -538,32 +536,4 @@ test("a group's page holds its socket after a delivery, and one that never paire
   assert.equal(h.socket().closes(), 0, "the socket waits for the sender to let go");
   h.receive({ t: "host-gone" });
   assert.equal(h.socket().closes(), 1);
-});
-
-test("certificateProblem says the browser can't connect only when it lacks what a connection needs", () => {
-  assert.equal(certificateProblem(new PeerError("unsupported", "no RTCPeerConnection")), "browser");
-  assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "connect");
-  assert.equal(certificateProblem(new DOMException("busy", "OperationError")), "connect");
-  assert.equal(certificateProblem(undefined), "connect");
-});
-
-test("endsGroup ends collecting only on an end every later pairing would meet", () => {
-  for (const end of [
-    { type: "error", problem: "old-server" },
-    { type: "error", problem: "browser" },
-    { type: "failed", reason: "outdated" },
-  ] as const) {
-    assert.equal(endsGroup(end), true);
-  }
-  for (const end of [
-    { type: "error", problem: "server" },
-    { type: "error", problem: "lost" },
-    { type: "error", problem: "connect" },
-    { type: "failed", reason: "peer-outdated" },
-    { type: "failed", reason: "mismatch" },
-    { type: "declined" },
-    { type: "received" },
-  ] as const) {
-    assert.equal(endsGroup(end), false);
-  }
 });

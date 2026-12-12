@@ -24,17 +24,13 @@ import type { CodeResult, JoinedMessage, RefuseReason } from "@fidant/protocol";
 import { encodeBase64url } from "./base64url.ts";
 import { deriveSignalKey } from "./keys.ts";
 import { LINK_ID_BYTES } from "./link.ts";
-import {
-  createRecipientPeer,
-  type OpenPath,
-  type Peer,
-  PeerError,
-  type PeerOpenInfo,
-} from "./peer.ts";
+import { createRecipientPeer, type OpenPath, type Peer, type PeerOpenInfo } from "./peer.ts";
 import { GROUP_OFFER_MS } from "./receive-file.ts";
 import {
+  certificateProblem,
   createRestartWatch,
   endsAttempt,
+  endsGroup,
   errorProblem,
   hostGoneAction,
   joinedAction,
@@ -289,27 +285,6 @@ type Attempt = ReceiverAttempt & {
   codeSent?: boolean;
   timers: Array<ReturnType<typeof setTimeout>>;
 };
-
-/**
- * What the recipient shows when its certificate couldn't be made before it joins. A browser that
- * can't build a connection gets "browser", since a retry fails the same way; any other failure is
- * the browser's own, and Try again may get past it.
- */
-export function certificateProblem(error: unknown): "browser" | "connect" {
-  return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
-}
-
-/**
- * Whether an end stops a group request's collecting (decision 0108 point 3): only one that every
- * later pairing would meet too, a server from before 0074, a browser that can't connect or a page
- * that needs a reload. Any other parks an unpaired page again after the busy delay.
- */
-export function endsGroup(end: ReceiverEnd): boolean {
-  return (
-    (end.type === "error" && (end.problem === "old-server" || end.problem === "browser")) ||
-    (end.type === "failed" && end.reason === "outdated")
-  );
-}
 
 const LOST: ReceiverEnd = { type: "error", problem: "lost" };
 const SERVER: ReceiverEnd = { type: "error", problem: "server" };
