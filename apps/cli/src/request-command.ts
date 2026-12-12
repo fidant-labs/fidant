@@ -7,7 +7,7 @@
 // to stderr, every string from the sender, and every label, through printable(). --wait times only
 // the wait for a sender to be accepted, never a transfer under way, nor the wait for its sender to
 // come back after a drop, which stderr says with how long it lasts (0133). With `prompt` it asks on
-// the terminal (check-prompt.ts) whether each connection's safety number matches (--check, 0126) and
+// the terminal (terminal-run.ts) whether each connection's safety number matches (--check, 0126) and
 // whether to save each offer's files (0132), and each question starts a full --wait window.
 //
 // With --group (0128) it collects files from many senders on the link (collector.ts): stdout gets
@@ -18,10 +18,9 @@ import type { Field } from "@fidant/transfer/form";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { createRequest } from "@fidant/transfer/request";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
-import { askKey, type CheckPromptOptions } from "./check-prompt.ts";
+import type { CheckPromptOptions } from "./check-prompt.ts";
 import { collectRequest, type Report } from "./collector.ts";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
-import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { printable, showable } from "./printable.ts";
 import {
@@ -34,6 +33,7 @@ import {
 } from "./receiver.ts";
 import type { SendIO } from "./send-command.ts";
 import { formatBytes } from "./send-words.ts";
+import { terminalRun } from "./terminal-run.ts";
 
 const processIO: SendIO = {
   out: (line) => console.log(line),
@@ -51,9 +51,11 @@ export const OLD_SERVER = "The server can't hold requests yet.";
 const COMPARE = "Compare it with the one the sender's fidant submit or request page shows.";
 const fingerprintLine = (fingerprint: string) => `Sender's key fingerprint: ${fingerprint}`;
 
+type Thing = "file" | "files" | "secret";
+
 /** What the run asks for, and what it does with it, in the words its messages use. */
 type Words = {
-  thing: "file" | "files" | "secret";
+  thing: Thing;
   /** What a `too-big` offer was over. */
   cap: string;
   verb: "save" | "show";
@@ -104,7 +106,11 @@ export async function runRequest(options: {
   const { out, err } = options.io ?? processIO;
   const log = (line: string) => err.write(`${printable(line)}\n`);
   const { prompt, secret = false } = options;
-  const events = options.events ?? process;
+  const { state, stopWait, ended, askOn, askNumber } = terminalRun({
+    waitMs: options.waitMs,
+    err,
+    events: options.events ?? process,
+  });
   const { receive = receiveRequest } = options;
   const upgrade = options.upgrade ?? upgradeHow(installKind());
   const request = await (options.create ?? createRequest)(options.origin);
@@ -140,15 +146,10 @@ export async function runRequest(options: {
   };
 
   let waited = false;
-  let signalled: keyof typeof SIGNAL_EXIT | undefined;
-  let timedOut = false;
   /** Whether the last safety number was confirmed; undefined before the first question. */
   let confirmed: boolean | undefined;
   /** Whether it has asked about a file. */
   let offered = false;
-  /** The last question's connection ended before an answer. */
-  let unanswered = false;
-  let timer: IdleTimer | undefined;
   /** Each new attempt, and each of a group's receivers, parks again; once is enough to say. */
   const waiting = (...lines: string[]) => {
     if (!waited) {
@@ -156,56 +157,8 @@ export async function runRequest(options: {
       lines.forEach(log);
     }
   };
-  /** Waits for `run` to end: `timeUp` is called when --wait runs out, and stop() on a signal. */
-  const ended = async <T>(
-    run: { done: Promise<T>; stop(): Promise<T> },
-    timeUp: () => void,
-  ): Promise<T> => {
-    timer = idleTimer(options.waitMs, () => {
-      timedOut = true;
-      timeUp();
-    });
-    // A signal stops the run, which closes its sockets with 1000 and removes every unsaved file.
-    // `on`, not `once`: a repeat while it winds down must not reach the default action, which would
-    // kill the process and leave the partial file. The finally block removes the listeners.
-    const onSignal = (signal: NodeJS.Signals) => {
-      signalled ??= signal as keyof typeof SIGNAL_EXIT;
-      void run.stop();
-    };
-    for (const signal of Object.keys(SIGNAL_EXIT)) {
-      events.on(signal, onSignal);
-    }
-    try {
-      return await run.done;
-    } finally {
-      timer.stop();
-      for (const signal of Object.keys(SIGNAL_EXIT)) {
-        events.off(signal, onSignal);
-      }
-    }
-  };
-  /**
-   * Delivers one checked answer. Each path and label is the requester's own, so stdout gets it as
-   * given, for a script to read. All in one go, so that no other submission's line comes between
-   * them. A secret to show goes to stdout alone, since stderr may be a log.
-   */
-  const deliver = (say: (line: string) => void, end: Extract<ReceiverEnd, { type: "saved" }>) => {
-    say("Checksum matched.");
-    if ("paths" in end) {
-      for (const [i, path] of end.paths.entries()) {
-        say(`Saved ${path}`);
-        out(labels ? `${labels[i]}\t${path}` : path);
-      }
-      return;
-    }
-    const { text, exact } = showable(end.secret);
-    out(text);
-    if (!exact) {
-      say(
-        "Some characters of the secret can't be shown. To save it exactly, run fidant request again with a folder.",
-      );
-    }
-  };
+  const deliverTo = (say: (line: string) => void, end: Extract<ReceiverEnd, { type: "saved" }>) =>
+    deliver(end, { out, say, labels, again: "run fidant request again with a folder" });
 
   if (options.group) {
     let submissions = 0;
@@ -230,7 +183,7 @@ export async function runRequest(options: {
         onEnd(end) {
           switch (end.type) {
             case "saved":
-              deliver(say, end);
+              deliverTo(say, end);
               break;
             case "failed":
               say(failedMessage(end.reason, upgrade, words));
@@ -267,8 +220,8 @@ export async function runRequest(options: {
         `${words.verb === "show" ? "Showed" : "Saved"} ${count} ${count === 1 ? kind : `${kind}s`}.`,
       );
     }
-    if (signalled) {
-      return SIGNAL_EXIT[signalled];
+    if (state.signalled) {
+      return SIGNAL_EXIT[state.signalled];
     }
     if (problem) {
       // Its receiver's end said why.
@@ -279,7 +232,7 @@ export async function runRequest(options: {
       log(`No ${secret ? "secret" : "file"} was ${words.done} in time.`);
       return EXIT.timeout;
     }
-    if (!timedOut) {
+    if (!state.timedOut) {
       const what = `${labels ? "submissions" : "files"}, and 512 MiB in all`;
       // Secrets never come near the 512 MiB.
       log(`The link is full: it takes at most ${MAX_SUBMISSIONS} ${secret ? "secrets" : what}.`);
@@ -287,49 +240,22 @@ export async function runRequest(options: {
     return EXIT.delivered;
   }
 
-  /** Asks on the prompt's terminal, for a full --wait window. `unreadable`: what to say when it can't. */
-  const askOn = async (
-    keys: CheckPromptOptions["stdin"],
-    shown: string,
-    question: string,
-    unreadable: string,
-    signal: AbortSignal,
-  ) => {
-    timer?.update(true);
-    const answer = await askKey(shown, question, signal, {
-      stdin: keys,
-      stderr: err,
-      events,
-      exit: (code) => process.exit(code),
-      // Both stop the receiver at once, which aborts `signal`, so neither reads as `n`.
-      onQuit() {
-        signalled ??= "SIGINT";
-        void receiver.stop();
-      },
-      onUnreadable() {
-        log(unreadable);
-        void receiver.stop();
-      },
-    });
-    unanswered = !answer && signal.aborted;
-    return answer;
-  };
   const print = reporter(log, words, labels);
   const receiver = receive({
     ...common,
     onEvent: (event: ReceiverEvent) => {
       if (event.type === "waiting") {
-        if (unanswered) {
+        if (state.unanswered) {
           // Said here, not when the question closes: only a sender who left or whose connection
           // dropped brings the run back here, while Ctrl-C, a signal and --wait end it.
-          unanswered = false;
+          state.unanswered = false;
           waited = false;
           log("The sender disconnected before you answered.");
         }
         waiting("Send this link to the sender. Waiting for a sender…");
       } else if (event.type === "sender-key") {
         // The accept: from here on the transfer is under way (0114 point 7).
-        timer?.stop();
+        stopWait();
         if (prompt?.file) {
           // The question showed the fingerprint already.
           return;
@@ -343,13 +269,7 @@ export async function runRequest(options: {
     ...(prompt?.check && {
       confirm: async (number: string, signal: AbortSignal) => {
         confirmed = false;
-        confirmed = await askOn(
-          prompt.keys,
-          `Safety number: ${printable(number)}`,
-          "Press y if the sender sees the same number, n if it differs.",
-          "The terminal can't be read, so the safety number can't be confirmed.",
-          signal,
-        );
+        confirmed = await askNumber(prompt.keys, number, signal);
         return confirmed;
       },
     }),
@@ -372,7 +292,7 @@ export async function runRequest(options: {
   const end = await ended(receiver, () => void receiver.stop());
   switch (end.type) {
     case "saved":
-      deliver(log, end);
+      deliverTo(log, end);
       return EXIT.delivered;
     case "failed":
       log(failedMessage(end.reason, upgrade, words));
@@ -386,14 +306,51 @@ export async function runRequest(options: {
       log(errorMessages(words)[end.problem]);
       return EXIT.error;
     case "stopped":
-      if (signalled) {
-        return SIGNAL_EXIT[signalled];
+      if (state.signalled) {
+        return SIGNAL_EXIT[state.signalled];
       }
-      if (timedOut) {
+      if (state.timedOut) {
         log(timeoutMessage(confirmed, offered, words));
         return EXIT.timeout;
       }
       return EXIT.error;
+  }
+}
+
+/**
+ * Delivers one checked answer. Each path and label is this machine's own, so stdout gets it as
+ * given, for a script to read. All in one go, so that no other submission's line comes between
+ * them. A secret to show goes to stdout alone, since stderr may be a log. `again`: how to get a
+ * secret saved that can't be shown exactly.
+ */
+export function deliver(
+  end: Extract<ReceiverEnd, { type: "saved" }>,
+  {
+    out,
+    say,
+    labels,
+    again,
+  }: {
+    out: SendIO["out"];
+    say: (line: string) => void;
+    labels?: readonly string[] | undefined;
+    again: string;
+  },
+): void {
+  say("Checksum matched.");
+  if ("paths" in end) {
+    for (const [i, path] of end.paths.entries()) {
+      say(`Saved ${path}`);
+      out(labels ? `${labels[i]}\t${path}` : path);
+    }
+  }
+  if (!("secret" in end)) {
+    return;
+  }
+  const { text, exact } = showable(end.secret);
+  out(text);
+  if (!exact) {
+    say(`Some characters of the secret can't be shown. To save it exactly, ${again}.`);
   }
 }
 
@@ -417,11 +374,12 @@ function timeoutMessage(
 
 /**
  * Prints one submission's events through `log`, each file with its label if given; the run itself says
- * `waiting`. Of a secret it says neither the size nor the sender's name for it (0143 point 6).
+ * `waiting`. Of a secret it says neither the size nor the sender's name for it (0143 point 6). `thing`
+ * is "transfer" for fidant receive, which learns what comes only from the offer (0146).
  */
-function reporter(
+export function reporter(
   log: (line: string) => void,
-  { thing }: Words,
+  { thing }: { thing: Thing | "transfer" },
   labels?: readonly string[],
 ): (event: ReceiverEvent) => void {
   let shown = -1;
@@ -469,9 +427,11 @@ function reporter(
         }
         if (event.unmarked) {
           log(
-            thing === "files"
-              ? "macOS's quarantine mark couldn't be set on every file, so macOS won't check them all when you first open them."
-              : "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.",
+            thing === "transfer"
+              ? "macOS's quarantine mark couldn't be set on everything that was saved, so macOS won't check it all when you first open it."
+              : event.files.length > 1
+                ? "macOS's quarantine mark couldn't be set on every file, so macOS won't check them all when you first open them."
+                : "macOS's quarantine mark couldn't be set on this file, so macOS won't check it when you first open it.",
           );
         }
         break;
@@ -516,6 +476,16 @@ function failedMessage(
   }
 }
 
+/** The problems that end only a run on a send link (fidant receive, 0146). */
+export const LINK_PROBLEMS = {
+  unknown:
+    "This link isn't active: it works only while the sender stays connected. Ask them for a new link.",
+  used: "This link has already been used. Ask the sender for a new link.",
+  busy: "This link is busy: it is open somewhere else, or was opened too often in a short time.",
+  connect: "Couldn't connect to the sender.",
+  left: "The sender is no longer connected. Ask them for a new link.",
+};
+
 const errorMessages = ({
   thing,
   done,
@@ -537,6 +507,7 @@ const errorMessages = ({
       secret: `The secret couldn't be saved as ${TEXT_NAME}`,
     }[thing]
   }: the folder doesn't take that name, or has 100 files with it.`,
+  ...LINK_PROBLEMS,
 });
 
 /** The same for one submission of a group, whose link goes on, or stops for good with `save`. */

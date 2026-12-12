@@ -1,8 +1,8 @@
 // The CLI's recipient for a request link it made (fidant request, 0106): it parks a `join` with
 // `wait` on the request's link, pairs with a sender, sends it the request's form, receives one
 // file per field or, with SECRET_FORM, one secret, and saves them in the folder or, without a
-// folder, hands the secret over from memory (0143). The request page's attempt loop
-// (apps/web/src/pages/receive/ReceivePage.tsx) is the model, with the same shared guards
+// folder, hands the secret over from memory (0143). The page's attempt loop
+// (packages/transfer/src/receiver-controller.ts) is the model, with the same shared guards
 // (receive-guards.ts, request-pin.ts), and these differences:
 //
 // - The relay: node-datachannel can't take a restart-offer, so when `joined` says `turn` the peer
@@ -17,7 +17,8 @@
 //   so a dropped socket after the channel opened leaves the transfer to go on without the server.
 // - The safety number (0126) is asked about only with `confirm`, which holds the answer to the
 //   offer until the requester says it matches; numbers that differ end the run, since there is no
-//   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends it too.
+//   "Wait for a new sender". The sender's own check (0017), which a request never uses, ends a
+//   request's run too.
 // - With `ask` (0132) each offer that `maxSize` doesn't decline waits, before ACCEPT, until the
 //   requester takes its files. A no sends DECLINE and ends the run. An answer that continues after a
 //   drop is not asked about again (0133).
@@ -44,22 +45,39 @@
 //   until the sender lets go of the link, for at most 5 s, so the server doesn't hand that sender the
 //   parked run's join (0124 point 6, 0125 point 4).
 //
+// With `receiveLink` it is the recipient of a send link instead (fidant receive, 0146), with these
+// differences from a request's run for one person:
+//
+// - The link holds the secret. So the peer is made at `joined`, and there is no sender's key, no pin
+//   and no form.
+// - The `join` has `wait` only after the accept, so before it a dead link is answered at once.
+//   `unknown`, `used`, a first `busy` and the sender's `host-gone` then end the run (`refusedLink`).
+// - The bundle may hold any 1 to 10 items. A secret among them is saved, or with `showSecret` handed
+//   over from memory, and no event says its name or size: totals and progress count only the files.
+// - The safety number is the sender's choice (0017): the offer of a connection says whether it is on.
+//   `confirm` then answers it before the sender tells anything of the files, and the answer goes to
+//   the sender in a CHECK frame. Without `confirm` the run ends as `check`.
+// - With the number on, each connection is one more guess for someone in the middle, who knows this
+//   side's number once it has answered (`guessable`). From then on every loss ends the run, also
+//   after the accept; only a `refused` with `turn` before the channel opens starts another (0146 point 8).
+//
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
 // each item's name and size and the offer's `from`, which the command prints through printable().
-// The request's keys and the derived secret stay in this process's memory.
+// The request's keys, the link's secret and the derived secret stay in this process's memory.
 
-import type { JoinedMessage } from "@fidant/protocol";
+import type { JoinedMessage, RefusedReason } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
 import {
   type BundleEntry,
   BundleSink,
+  MAX_ITEMS,
   maxGroupBundleBytes,
   maxTextBundleBytes,
 } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
-import { LINK_ID_BYTES } from "@fidant/transfer/link";
-import { createRecipientPeer, type Peer } from "@fidant/transfer/peer";
+import { LINK_ID_BYTES, type Link } from "@fidant/transfer/link";
+import { createRecipientPeer, type Peer, type PeerOpenInfo } from "@fidant/transfer/peer";
 import {
   type FileOffer,
   GROUP_OFFER_MS,
@@ -71,6 +89,7 @@ import {
 import {
   errorProblem,
   hostGoneAction,
+  keepsDeadPeer,
   onSocketClose,
   relayRoute,
   retriesRefusal,
@@ -102,9 +121,9 @@ export type ReceiverProblem =
   | "bad-key"
   /** Another sender's key after the pin, which only `confirm` takes before the accept. */
   | "taken"
-  /** The requester said the safety numbers differ (0126). */
+  /** The requester said the safety numbers differ (0126), or with a send link either side did. */
   | "differs"
-  /** The sender had its own safety number check on (0017), which a request never uses. */
+  /** The sender had its own safety number on (0017): for a send link with no `confirm`, and any request. */
   | "check"
   /** The connection failed or dropped, and after the accept nothing new came in time (0133). */
   | "lost"
@@ -114,13 +133,25 @@ export type ReceiverProblem =
    * The folder takes no file under the sender's name: every "(n)" is taken, or the file system refuses
    * it. A group's secret ends as `save` then: its name is ours, so every later one would fail too.
    */
-  | "name";
+  | "name"
+  /** The rest are a send link's, before the accept. The server knows no sender for it, or the sender removed it. */
+  | "unknown"
+  /** The sender already delivered on the link. */
+  | "used"
+  /** Another recipient has the link open. */
+  | "busy"
+  /** The first connection never opened. */
+  | "connect"
+  /** The sender left. */
+  | "left";
 
 export type ReceiverEnd =
   /** The checksum matched and the files, or the secret, are at `paths`, one per field in the form's order: exit 0. */
   | { type: "saved"; paths: string[] }
   /** The checksum matched, and with no `folder` this is the secret: exit 0. */
   | { type: "saved"; secret: Uint8Array }
+  /** Both at once, the files' paths in the sender's order: only from a send link with `showSecret`. */
+  | { type: "saved"; paths: string[]; secret: Uint8Array }
   /**
    * receiveFile failed on the sender's data, a reply that doesn't hold what each field asks for, or
    * a version, or the files were over `maxSize` or a group's offer over its cap (`too-big`, 0136), or
@@ -145,21 +176,24 @@ export type ReceiverEnd =
   | { type: "stopped" };
 
 export type ReceiverEvent =
-  /** A `join` with `wait` went out: the request waits for a sender. */
+  /** A `join` went out: the request waits for a sender, or a send link's run for the server's answer. */
   | { type: "waiting" }
-  /** A sender's key arrived and works: a group's next `join` can park. Said again after a turn restart. */
+  /** The peer is made. For a request, a sender's key arrived and works: a group's next `join` can park. Said again after a turn restart. */
   | { type: "paired" }
   /**
    * The accepted sender's key, said at the accept, and again when `ask` takes another offer after a
    * drop, which stops --wait again. `fingerprint` is keyFingerprint's 22 characters.
    */
   | { type: "sender-key"; fingerprint: string }
+  /** The same moments with a send link, whose sender has no key. */
+  | { type: "accepted" }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
   /**
    * The manifest named the files, one per field in the form's order, and their sinks are claimed;
    * the first starts arriving. `size` is their total. Names, sizes and from are the sender's. A
-   * secret's name and size are never shown (0143 point 6). `unmarked`: macOS's quarantine mark
+   * secret's name and size are never shown (0143 point 6): with a send link they are left out here,
+   * so `files` can be empty. `unmarked`: macOS's quarantine mark
    * couldn't be set on at least one of them (0136).
    */
   | {
@@ -169,7 +203,7 @@ export type ReceiverEvent =
       from: string;
       unmarked?: true;
     }
-  /** The files' bytes so far, all together, the bundle's header left out. Never said of a secret. */
+  /** The files' bytes so far, all together, the bundle's header and any secret left out. Never said without a file. */
   | { type: "progress"; bytes: number }
   /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0133). */
   | { type: "dropped" }
@@ -239,10 +273,25 @@ function refusesName(cause: unknown): boolean {
   return code === undefined || NAME_CODES.has(code);
 }
 
-/** How many new attempts a `refused` with `turn` may start before the accept (the page's MAX_TURN_RESTARTS). */
+const sizeOf = (entries: readonly BundleEntry[]) =>
+  entries.reduce((sum, entry) => sum + entry.size, 0);
+
+/** Counts the files' own bytes among a bundle's first `bytes`: neither its header nor a secret's. */
+function fileCounter(bundle: number, entries: readonly BundleEntry[]) {
+  const header = bundle - sizeOf(entries);
+  const at = entries.findIndex(isTextOffer);
+  const before = at < 0 ? Infinity : sizeOf(entries.slice(0, at));
+  const secret = entries[at]?.size ?? 0;
+  return (bytes: number) => {
+    const items = Math.max(0, bytes - header);
+    return items - Math.min(secret, Math.max(0, items - before));
+  };
+}
+
+/** How many new attempts a `refused` with `turn` may start before the accept (MAX_TURN_RESTARTS in receiver-controller.ts). */
 const MAX_TURN_RESTARTS = 4;
 
-/** How many connections in a row may be lost before the accept and park the run again (the page's MAX_REJOINS). */
+/** How many connections in a row may be lost before the accept and park the run again (MAX_REJOINS in receiver-controller.ts). */
 const MAX_REJOINS = 4;
 
 export type ReceiverOptions = {
@@ -288,6 +337,26 @@ export type ReceiverOptions = {
   delays?: Partial<typeof DELAYS>;
 };
 
+export type LinkOptions = Omit<
+  ReceiverOptions,
+  "request" | "folder" | "fields" | "group" | "maxSize" | "confirm" | "from"
+> & {
+  /**
+   * Asks the recipient whether the sender sees the same safety `number`. Called when a channel
+   * opens whose sender turned the number on (0017). Nothing of the offer is known before this
+   * resolves true and the sender said so too; false tells the sender that they differ and ends the
+   * run. `signal` and the answer are as for a request's. Leave it out when nobody can answer: such
+   * a sender then ends the run as `check`.
+   */
+  confirm?: ReceiverOptions["confirm"];
+  /** From a send link that the caller checked. */
+  link: Pick<Link, "linkId" | "secret">;
+  /** Where the files go: an existing folder the caller checked. */
+  folder: string;
+  /** Hold a secret in memory and hand it over in the end, instead of saving it in `folder`. */
+  showSecret?: boolean;
+};
+
 export type Receiver = {
   /** Resolves once the run ended, its socket closed (or CLOSE_WAIT passed) and every file of an unsaved answer is gone. */
   done: Promise<ReceiverEnd>;
@@ -309,6 +378,8 @@ type Attempt = {
   /** The socket dropped once the channel was open, and stays closed. */
   offline: boolean;
   relayUp: boolean;
+  /** The sender is asked to allow our relay (`relay-wait`), so a dead peer is kept until it answers. */
+  asking: boolean;
   awaitingKey?: JoinedMessage | undefined;
   pairing?: Promise<void>;
   peer?: Peer;
@@ -318,10 +389,27 @@ type Attempt = {
   fingerprint?: string;
 };
 
-export function receiveRequest(options: ReceiverOptions): Receiver {
+/** Receives on a request link it made. */
+export const receiveRequest = (options: ReceiverOptions): Receiver => receive(options);
+
+/** Receives on a send link (0146). `ask` gets no fingerprint: "". */
+export const receiveLink = (options: LinkOptions): Receiver => receive(options);
+
+function receive(
+  options:
+    | (ReceiverOptions & { link?: undefined; showSecret?: undefined })
+    | (LinkOptions & {
+        request?: undefined;
+        fields?: undefined;
+        group?: undefined;
+        maxSize?: undefined;
+        from?: undefined;
+      }),
+): Receiver {
+  const { link, request } = options;
   const {
-    request,
     folder,
+    showSecret = false,
     fields = REQUEST_FORM,
     onEvent,
     confirm,
@@ -329,7 +417,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     maxSize = Infinity,
   } = options;
   const asksText = fields[0]?.kind === "text";
-  const { linkId } = request;
+  const linkId = link ? link.linkId : request.linkId;
   /** The largest bundle to accept: the files' own sizes come only with the manifest. */
   const maxOffer = group ? maxGroupBundleBytes(fields) : maxSize + maxTextBundleBytes(0);
   const connect = options.connect ?? connectSignaling;
@@ -349,6 +437,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   let kept: Resumable | undefined;
   /** Runs from a drop until new bytes arrive. */
   let giveUp: ReturnType<typeof setTimeout> | undefined;
+  /** A send link's recipient said the numbers differ: whatever ends the run now, that is why. */
+  let saidDiffers = false;
   let ended = false;
   let current: Attempt | undefined;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -363,8 +453,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   const discards: (() => Promise<void>)[] = [];
   /** The end once the checksum matched; set when the sinks are made, which a new attempt goes on with. */
   let saved: (() => Extract<ReceiverEnd, { type: "saved" }>) | undefined;
-  /** The bundle's bytes before the files: its header, known once the manifest is in. */
-  let header: number | undefined;
+  /** The files' own bytes among the bundle's first `bytes`, known once the manifest is in, if it names a file. */
+  let fileBytes: ((bytes: number) => number) | undefined;
   let saveProblem: "save" | "name" = "save";
   /** An offer or its manifest was over the limit, which ends the run. */
   let tooBig = false;
@@ -434,18 +524,21 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       )
       .then(() => resolveDone(result));
   };
-  const error = (problem: ReceiverProblem) => end({ type: "error", problem });
+  const error = (problem: ReceiverProblem) =>
+    end({ type: "error", problem: saidDiffers ? "differs" : problem });
 
   const start = (turnRestarts: number, reparks: number) => {
     if (ended) {
       return;
     }
+    /** Whether the `join` waits for a sender that isn't there. */
+    const waits = !link || accepted;
     const a: Attempt = {
       id: encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES))),
       signaling: connect({ url: options.signalingUrl }),
       abort: new AbortController(),
       timers: [],
-      parked: true,
+      parked: waits,
       opened: false,
       channelOpen: false,
       receiving: false,
@@ -453,6 +546,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       hostGone: false,
       offline: false,
       relayUp: false,
+      asking: false,
     };
     current = a;
     const live = () => current === a && !ended;
@@ -470,10 +564,15 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         t: "join",
         link: linkId,
         attempt: a.id,
-        wait: true,
+        ...(waits && { wait: true as const }),
         ...(group && { group }),
       });
     };
+    /**
+     * Our answer gave anyone in the middle this connection's safety number, so a new connection
+     * would be another guess: the recipient has to start it (0017), with a new run.
+     */
+    const guessable = () => !!link && !!a.peer?.answered && a.peer.check;
     let connectTimer: ReturnType<typeof setTimeout> | undefined;
     // Without it, a sender whose signals never arrive leaves the run waiting for good.
     const armConnect = () => {
@@ -494,13 +593,15 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       armConnect();
     }
     /**
-     * A lost connection: starts a new attempt, or ends the run in a group, or before the accept on
-     * a first connection that never opened or one drop too many. After a drop, a connection that
-     * doesn't open counts as another: the server can list a sender whose network is gone for a minute.
+     * A lost connection: starts a new attempt, or ends the run in a group, on a `guessable`
+     * connection, or before the accept on a first connection that never opened or one drop too many.
+     * After a drop, a connection that doesn't open counts as another: the server can list a sender
+     * whose network is gone for a minute.
      */
     const dropped = () => {
-      if (group || (!accepted && (!(a.channelOpen || rejoins > 0) || rejoins >= MAX_REJOINS))) {
-        error("lost");
+      const neverOpened = !accepted && !a.channelOpen && rejoins === 0;
+      if (group || guessable() || neverOpened || (!accepted && rejoins >= MAX_REJOINS)) {
+        error(link && neverOpened ? "connect" : "lost");
         return;
       }
       if (!accepted) {
@@ -525,7 +626,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     // then parks again, uncounted, or ends a group's run. A submit page closes its connection before
     // it lets go of the link, so a socket closed at once has the server pair it with the next join.
     const lost = () => {
-      if (!live()) {
+      // --wait and the other timers bound how long a dead peer is kept.
+      if (!live() || keepsDeadPeer(a)) {
         return;
       }
       if (accepted) {
@@ -536,7 +638,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       later(delays.hostGoneGrace, dropped);
     };
 
-    /** Whether the requester said `number` matches, which pins this attempt's sender; false once the attempt ended. */
+    /**
+     * Whether the person said `number` matches, which pins a request's sender; false once the
+     * attempt ended. Numbers that differ end a request's run here, and a send link's once
+     * receiveFile has told the sender.
+     */
     const matches = async (
       number: Promise<string>,
       ask: NonNullable<typeof confirm>,
@@ -550,6 +656,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       }
       if (same) {
         pinned = a.senderKey;
+      } else if (link) {
+        saidDiffers = true;
       } else {
         // Aborts the signal before the offer's answer is due, so no DECLINE goes out.
         error("differs");
@@ -559,8 +667,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
 
     const onOpen = (
       channel: RTCDataChannel,
-      maxMessageSize: number,
-      checkNumber: Promise<string>,
+      { maxMessageSize, check, checkNumber }: PeerOpenInfo,
     ) => {
       a.channelOpen = true;
       a.receiving = accepted;
@@ -568,8 +675,10 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       later(delays.steady, () => {
         rejoins = 0;
       });
-      // A set pin is this sender's key (takesSender), so its number already matched.
-      const matched = confirm && !pinned ? matches(checkNumber, confirm) : undefined;
+      // A set pin is this sender's key (takesSender), so its number already matched. A send link
+      // has no pin, and its sender says whether there is a number.
+      const asks = link ? check : !pinned;
+      const matched = confirm && asks ? matches(checkNumber, confirm) : undefined;
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
         new Promise<void>((resolve) => {
@@ -584,37 +693,48 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           });
         });
       /**
-       * Claims the files the manifest names, or the memory for a secret with no folder; a reply that
+       * Claims the files the manifest names, or the memory for a secret to hand over; a reply that
        * doesn't fit the form, or whose files are over maxSize, fails before any is made.
        */
       const open = async (offer: FileOffer, entries: BundleEntry[]) => {
         // More items than fields never get here: BundleSink's `maxItems`.
-        if (entries.length < fields.length || entries.some((e) => isTextOffer(e) !== asksText)) {
+        if (
+          !link &&
+          (entries.length < fields.length || entries.some((e) => isTextOffer(e) !== asksText))
+        ) {
           throw new ReceiveError("mismatch", "the reply doesn't hold what each field asks for");
         }
-        const size = entries.reduce((sum, entry) => sum + entry.size, 0);
+        const told = link ? entries.filter((entry) => !isTextOffer(entry)) : entries;
+        const size = sizeOf(told);
         if (size > maxSize) {
           tooBig = true;
           throw new ReceiveError("mismatch", "the files are over maxSize");
         }
-        const files = entries.map((entry) => ({ name: entry.name, size: entry.size }));
-        if (folder === undefined) {
-          const held = memorySink();
-          discards.push(held.discard);
-          saved = () => ({ type: "saved", secret: held.secret() });
-          onEvent({ type: "offer", files, size, from: offer.from });
-          return [held.sink];
-        }
+        const files = told.map((entry) => ({ name: entry.name, size: entry.size }));
         const made: Awaited<ReturnType<typeof createFileSink>>[] = [];
-        for (const { name } of entries) {
+        const sinks: Sink[] = [];
+        let held: ReturnType<typeof memorySink> | undefined;
+        for (const entry of entries) {
+          const isSecret = isTextOffer(entry);
+          if (folder === undefined || (isSecret && showSecret)) {
+            held = memorySink();
+            discards.push(held.discard);
+            sinks.push(held.sink);
+            continue;
+          }
           if (ended) {
             // Each mark takes a moment, and the files made so far are removed anyway.
             throw new ReceiveError("connection", "the run ended");
           }
           try {
-            const file = await createFileSink(folder, asksText ? TEXT_NAME : name, options.mark);
+            const file = await createFileSink(
+              folder,
+              isSecret ? TEXT_NAME : entry.name,
+              options.mark,
+            );
             discards.push(file.discard);
             made.push(file);
+            sinks.push(file.sink);
           } catch (cause) {
             saveProblem = refusesName(cause) && !(group && asksText) ? "name" : "save";
             throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
@@ -623,10 +743,17 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           }
         }
         const paths = made.map((file) => file.path);
-        saved = () => ({ type: "saved", paths });
-        if (!asksText) {
+        const shown = held;
+        saved = () => {
+          if (!shown) {
+            return { type: "saved", paths };
+          }
+          const secret = shown.secret();
+          return paths.length > 0 ? { type: "saved", paths, secret } : { type: "saved", secret };
+        };
+        if (!asksText && files.length > 0) {
           // Progress, which starts with this, would tell a secret's length.
-          header = offer.size - size;
+          fileBytes = fileCounter(offer.size, entries);
         }
         // The run can end while a mark is being set, and the files are then removed.
         if (!ended) {
@@ -639,15 +766,17 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             ...(unmarked && { unmarked }),
           });
         }
-        return made.map((file) => file.sink);
+        return sinks;
       };
       const claim = (offer: FileOffer) => {
         // The accept: this attempt's sender is pinned (0107), if a match didn't already.
         pinned = a.senderKey;
-        header = undefined;
+        fileBytes = undefined;
         // Said for the sender whose files are saved, and for no one before. Another offer of the
         // pinned sender after a drop comes here again, and says it again only if `ask` took it.
-        if (a.fingerprint && !accepted) {
+        if (link && !accepted) {
+          onEvent({ type: "accepted" });
+        } else if (a.fingerprint && !accepted) {
           onEvent({ type: "sender-key", fingerprint: a.fingerprint });
         }
         // A host-gone from now on must not park the run again, which would lose the command's
@@ -656,7 +785,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         accepted = true;
         return new BundleSink({
           size: offer.size,
-          maxItems: fields.length,
+          maxItems: link ? MAX_ITEMS : fields.length,
           open: (entries) => {
             const opened = open(offer, entries);
             settling.push(opened.catch(() => {}));
@@ -675,10 +804,14 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         secret: a.secret ?? "",
         attempt: a.id,
         signal: a.abort.signal,
-        fields,
-        number: !!confirm,
-        group,
-        ...(options.from && { from: options.from }),
+        ...(!link && {
+          fields,
+          number: !!confirm,
+          group,
+          ...(options.from && { from: options.from }),
+        }),
+        // The sender waits for our CHECK, and sends nothing of the files before it.
+        ...(link && matched && { confirm: matched }),
         onOffer: async (offer) => {
           const { signal } = a.abort;
           if (matched && (!(await matched) || signal.aborted)) {
@@ -726,8 +859,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
               onEvent({ type: "resumed" });
             }
           }
-          if (header !== undefined) {
-            onEvent({ type: "progress", bytes: Math.max(0, bytes - header) });
+          if (fileBytes) {
+            onEvent({ type: "progress", bytes: fileBytes(bytes) });
           }
         },
       });
@@ -746,7 +879,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             // After the accept, only a sender that stalled is declined (0125).
             end({ type: "failed", reason: tooBig ? "too-big" : "too-slow" }, linger());
           } else {
-            error("check");
+            // Either side said that the numbers differ, and the other side heard it.
+            error("differs");
           }
         },
         (failure: unknown) => {
@@ -779,46 +913,56 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       );
     };
 
-    const pairWith = async (joined: JoinedMessage, data: string) => {
+    /** A request's secret from the key its sender sends first, or undefined when that isn't one to take. */
+    const deriveFromKey = async (data: string, { keys }: Pick<Request, "keys">) => {
       const key = parseJobKey(data);
-      let derived: { secret: string; signalKey: CryptoKey; fingerprint: string } | undefined;
+      if (!key) {
+        return undefined;
+      }
       try {
-        if (key) {
-          const secret = await deriveRequestSecret(request.keys, "recipient", linkId, key);
-          const signalKey = await deriveSignalKey(secret, linkId);
-          derived = { secret, signalKey, fingerprint: await keyFingerprint(key) };
-        }
+        const secret = await deriveRequestSecret(keys, "recipient", linkId, key);
+        return { key, secret, fingerprint: await keyFingerprint(key) };
       } catch {
         // Not a point on the curve, or the request's own key.
+        return undefined;
       }
+    };
+    /** Makes the peer, from the link's secret or from `data`, a request's first `relay`. */
+    const pairWith = async (joined: JoinedMessage, data = "") => {
+      const derived = link ? undefined : await deriveFromKey(data, request);
+      const secret = link?.secret ?? derived?.secret;
+      const signalKey = secret === undefined ? undefined : await deriveSignalKey(secret, linkId);
       if (!live()) {
         return;
       }
       // Ending closes the socket: the sender gets no answer and no ICE candidate.
-      if (!key || !derived) {
+      if (secret === undefined || !signalKey) {
         error("bad-key");
         return;
       }
-      if (!takesSender(pinned, key)) {
-        error("taken");
-        return;
+      if (derived) {
+        if (!takesSender(pinned, derived.key)) {
+          error("taken");
+          return;
+        }
+        a.senderKey = derived.key;
+        a.fingerprint = derived.fingerprint;
       }
-      a.senderKey = key;
-      a.fingerprint = derived.fingerprint;
-      a.secret = derived.secret;
+      a.secret = secret;
       a.peer = createPeer({
         signaling: a.signaling,
         linkId,
         attempt: a.id,
-        signalKey: derived.signalKey,
+        signalKey,
         iceServers: joined.iceServers,
         // It can't take the restart-offer that would add the relay later (rtc.ts).
         relayFromStart: joined.turn,
         rtc,
         onSetupStalled: () => {
           if (live() && a.relayUp && !a.channelOpen) {
-            // Asking the sender has no deadline but the command's --wait.
+            // The ask has no deadline of its own; --wait, a group's offer timer or giveUp bounds it.
             clearTimeout(connectTimer);
+            a.asking = true;
             onEvent({ type: "relay-wait" });
           }
         },
@@ -826,11 +970,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           if (!live()) {
             return;
           }
-          if (info.check) {
+          if (info.check && !(link && confirm)) {
             error("check");
             return;
           }
-          onOpen(channel, info.maxMessageSize, info.checkNumber);
+          onOpen(channel, info);
         },
         onClose: (reason) => {
           if (!live()) {
@@ -853,6 +997,19 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         });
       }
       onEvent({ type: "paired" });
+    };
+
+    /** What a send link's refusal does before the sender's first signal, `turn` and `drop` aside, which every run takes the same way. */
+    const refusedLink = (reason: Exclude<RefusedReason, "turn" | "drop">) => {
+      if (reason === "starting") {
+        later(delays.starting, join);
+      } else if (reason === "busy" && (accepted || rejoins > 0)) {
+        // The server or the sender still holds the connection that was lost. The peer was made at
+        // `joined`, so the next `join` is a new attempt's.
+        again(turnRestarts, 0, delays.busy);
+      } else {
+        error(accepted ? "lost" : reason);
+      }
     };
 
     a.signaling.onOpen(() => {
@@ -901,7 +1058,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             !a.pairing
           ) {
             a.parked = false;
-            a.awaitingKey = message;
+            if (link) {
+              a.pairing = pairWith(message);
+            } else {
+              a.awaitingKey = message;
+            }
             armConnect();
           }
           break;
@@ -933,8 +1094,12 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             }
           } else if (!takesRefusal(a, message.reason)) {
             // The answer to a `join` that crossed the transfer, which goes on.
-          } else if (message.reason === "drop") {
+          } else if (message.reason === "drop" || (link && a.heardSender)) {
+            // A sender signals only a join it took, so a send link's later refusal is no answer to
+            // the `join`: whatever it says, the connection is lost.
             dropped();
+          } else if (link) {
+            refusedLink(message.reason);
           } else if (a.heardSender || spent()) {
             error("lost");
           } else if ((accepted || rejoins > 0) && message.reason === "busy") {
@@ -963,6 +1128,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             case "repark":
               if (accepted) {
                 dropped();
+              } else if (link) {
+                error("left");
               } else {
                 again(turnRestarts, 0);
               }
