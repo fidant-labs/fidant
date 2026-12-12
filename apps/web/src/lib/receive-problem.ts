@@ -1,7 +1,6 @@
 import type { RefuseReason } from "@fidant/protocol";
 import { isBundle, maxGroupBundleBytes } from "@fidant/transfer/bundle";
 import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
-import { PeerError } from "@fidant/transfer/peer";
 import { decodeText } from "@fidant/transfer/text-secret";
 import type { Messages } from "../i18n/site-en.ts";
 
@@ -64,15 +63,6 @@ export function keepsPart(attempt: {
 }
 
 /**
- * What the recipient shows when its certificate couldn't be made before it joins. A browser that
- * can't build a connection gets "browser", with no Try again, since a retry fails the same way;
- * any other failure is the browser's own, and Try again may get past it.
- */
-export function certificateProblem(error: unknown): "browser" | "connect" {
-  return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
-}
-
-/**
  * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
  * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
  */
@@ -100,13 +90,4 @@ export function takesOffer(
   offer: { name: string; type: string; size: number },
 ): boolean {
   return isBundle(offer) && offer.size <= maxGroupBundleBytes(fields);
-}
-
-/**
- * Whether a problem ends a group request's collecting (decision 0108 point 3): only one that every
- * later pairing would meet too, a server from before 0074, a browser that can't connect or a page
- * that needs a reload. Any other parks the page again after BUSY_RETRY_MS.
- */
-export function endsGroup(problem: keyof Messages["receive"]["problems"]): boolean {
-  return problem === "oldServer" || problem === "browser" || problem === "outdated";
 }

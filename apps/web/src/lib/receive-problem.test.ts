@@ -7,12 +7,9 @@ import {
   maxTextBundleBytes,
 } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
-import { PeerError } from "@fidant/transfer/peer";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import {
   answersChoices,
-  certificateProblem,
-  endsGroup,
   keepsPart,
   peerLostProblem,
   refusedProblem,
@@ -107,13 +104,6 @@ test("peerLostProblem says the numbers differed once the recipient said so", () 
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: false }), "lostReceiving");
 });
 
-test("certificateProblem says the browser can't connect only when it lacks what a connection needs", () => {
-  assert.equal(certificateProblem(new PeerError("unsupported", "no RTCPeerConnection")), "browser");
-  assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "connect");
-  assert.equal(certificateProblem(new DOMException("busy", "OperationError")), "connect");
-  assert.equal(certificateProblem(undefined), "connect");
-});
-
 test("takesOffer takes only a bundle no larger than its texts and files can be", () => {
   const one = [{ kind: "text" as const, label: "Dish" }];
   const two = [...one, { kind: "text" as const, label: "Drink" }];
@@ -134,15 +124,6 @@ test("takesOffer takes only a bundle no larger than its texts and files can be",
   const cap = maxTextBundleBytes(1) + MAX_GROUP_FILES_BYTES;
   assert.equal(takesOffer(file, { ...bundle, size: cap }), true);
   assert.equal(takesOffer(file, { ...bundle, size: cap + 1 }), false);
-});
-
-test("endsGroup ends collecting only on a problem every later pairing would meet", () => {
-  for (const problem of ["oldServer", "browser", "outdated"] as const) {
-    assert.equal(endsGroup(problem), true);
-  }
-  for (const problem of ["used", "busy", "offline", "lost", "mismatch", "server"] as const) {
-    assert.equal(endsGroup(problem), false);
-  }
 });
 
 test("answersChoices refuses a choice answer its field doesn't allow, and checks only choices", async () => {

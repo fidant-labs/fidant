@@ -43,7 +43,7 @@ export function groupFull(
 /**
  * A group card's receive pages by key: each pairing in flight, then the parked one while
  * groupWaits allows under the link's limit of `max` submissions, with `others` the other group links' files and reservations. Once a page
- * `failed` with a problem every later pairing would meet (endsGroup), it stays, showing the
+ * `failed` with a problem every later pairing would meet (endsGroup in receiver-controller.ts), it stays, showing the
  * problem, and nothing parks again.
  */
 export function groupPages(
