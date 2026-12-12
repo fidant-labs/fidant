@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components/icons.tsx";
 import { useI18n } from "./i18n/I18n.tsx";
 import { localizedPath } from "./i18n/language.ts";
+import { browserHandles } from "./link-click.ts";
 
 /** Attributes of an element `E`, with `class` as plain text that the component adds to its own. */
 export type Props<Tag extends keyof JSX.IntrinsicElements> = Omit<
@@ -247,15 +248,7 @@ export function Link({
       href={local(href)}
       {...props}
       onClick={(event) => {
-        if (
-          props.target ||
-          !href.startsWith("/") ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
+        if (browserHandles(href, props.target, event)) {
           return;
         }
         event.preventDefault();
