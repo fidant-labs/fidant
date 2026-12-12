@@ -115,7 +115,11 @@ async function settle(turns = 20): Promise<void> {
   }
 }
 
-/** Waits for async work (WebCrypto derivation) a test asserts on; slow under load, so bounded generously. */
+/**
+ * Waits for async work (the certificate, WebCrypto derivation) a test asserts on; slow under load,
+ * so bounded by wall time. Tests under `t.mock.timers` fake only setTimeout, so Date.now and
+ * setImmediate stay real here.
+ */
 async function until(done: () => boolean, what: string): Promise<void> {
   for (const end = Date.now() + 5000; Date.now() < end && !done(); ) {
     await settle(1);
@@ -123,12 +127,15 @@ async function until(done: () => boolean, what: string): Promise<void> {
   assert.ok(done(), `timed out waiting for ${what}`);
 }
 
-/** Starts an attempt's socket and waits for its first `join` (or `gate`). */
+/**
+ * Starts an attempt's socket and waits for its first `join` (or `gate`), which follows the
+ * certificate and, for a link, the signal key's derivation. Every new attempt's socket is made
+ * synchronously, so the latest socket is already the one to open.
+ */
 async function openSocket(h: Harness): Promise<void> {
-  h.socket().open();
-  for (let i = 0; i < 200 && h.socket().sent.length === 0; i++) {
-    await settle(1);
-  }
+  const socket = h.socket();
+  socket.open();
+  await until(() => socket.sent.length > 0, "the first join");
 }
 
 const lastJoin = (h: Harness) => {
