@@ -19,7 +19,7 @@
 
 import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
-import { fileProblem, hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
+import { fileProblem } from "@fidant/transfer/frames";
 import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
 import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
@@ -38,6 +38,7 @@ import { PageBar } from "../../components/PageBar.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
+import { fromProblem } from "../../lib/from-problem.ts";
 import { armSound, notify } from "../../lib/notify.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
@@ -295,11 +296,7 @@ export function SubmitPage({
       return;
     }
     const name = from.trim();
-    const problem = hasForbiddenCharacters(name)
-      ? "unsafe"
-      : file && !metaFits(file, name)
-        ? "tooLong"
-        : "";
+    const problem = fromProblem(name, [file]);
     setFromError(problem);
     if (problem) {
       document.getElementById(id("from"))?.focus();
