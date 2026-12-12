@@ -334,6 +334,42 @@ test.describe("safety number", () => {
     expect(joins, "joins").toBe(1);
   });
 
+  // Our server forwards `refused`, so it can forge the CLI's ask to join again once the channel is
+  // open. A new connection would need a new number, which only the recipient's Try again starts.
+  test("a recipient page ignores a relay refusal once its channel is open", async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const file = makeFile(leaks, canary, 100_001);
+    const sender = await openSender(demo, file);
+    const name = makeName(leaks, canary, "Anna");
+    const link = await addRecipient(leaks, sender, name, true);
+    const recipient = await demo.open("recipient");
+    let joins = 0;
+    let forge: (() => void) | undefined;
+    await recipient.routeWebSocket("/signal", (ws) => {
+      const server = ws.connectToServer();
+      forge = () => ws.send(JSON.stringify({ t: "refused", reason: "turn" }));
+      ws.onMessage((text) => {
+        joins += (JSON.parse(text.toString()) as Signal).t === "join" ? 1 : 0;
+        server.send(text);
+      });
+      server.onMessage((text) => ws.send(text));
+    });
+    await recipient.goto(link);
+    await sameNumber(sender, name, recipient);
+    forge?.();
+
+    await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
+    await recipient.getByRole("button", { name: "They said it matches" }).click();
+    await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible();
+    const bytes = await download(recipient, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    await expect(delivered(sender, name)).toBeAttached();
+    expect(joins, "joins").toBe(1);
+  });
+
   test("a recipient page ignores a token it didn't ask for", async ({ demo, leaks, canary }) => {
     test.skip(!process.env.FIDANT_E2E_MAILPIT, "needs Mailpit");
     const sender = await openSender(demo, makeFile(leaks, canary, 10));

@@ -65,6 +65,7 @@ import {
   signalLogs,
   startCli,
   startMenu,
+  startReceive,
   startRequest,
   turnIp,
   winningJournald,
@@ -763,9 +764,10 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
 });
 
 // The CLI (apps/cli, decision 0041) as the sender, in cli-a1 at a1's address, and a
-// recipient's browser in site B; in the last test the CLI requests and that browser submits. The CLI is a Node process, not a browser, so the harness
-// records neither its sockets nor its connection: the leak checks see what reaches the server, its
-// logs and coturn, and the page's recorded traffic, with the file and a send link's key watched.
+// recipient's browser in site B; in the last tests that browser submits or sends, and the CLI
+// receives. The CLI is a Node process, not a browser, so the harness records neither its sockets
+// nor its connection: the leak checks see what reaches the server, its logs and coturn, and the
+// page's recorded traffic, with the file and a send link's key watched.
 test.describe("the CLI", () => {
   test.use({ remoteBrowsers: { recipient: remoteBrowsers.b1, sender: remoteBrowsers.b1 } });
 
@@ -1270,6 +1272,83 @@ test.describe("the CLI", () => {
       await cli.stop();
     }
   });
+
+  // The CLI as the recipient of a page's link (decision 0146 point 11). router-b is symmetric, so
+  // the two have no direct route, which the stalled attempt of the second row shows.
+  for (const { title, ask } of [
+    { title: "receives through the relay that the sender allowed up front", ask: false },
+    { title: "receives through the relay once the sender is asked and allows it", ask: true },
+  ]) {
+    test(title, async ({ actor, leaks, canary }) => {
+      test.setTimeout(120_000);
+      await expect.poll(someRelayUp, { timeout: 30_000, intervals: [1_000] }).toBe(true);
+      const stdoutStart = await sizeOf(serverStdoutLog);
+      const coturnStart = await sizeOf(coturnLog);
+      const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
+      const name = makeName(leaks, canary, "Anna");
+      let cli: Awaited<ReturnType<typeof startReceive>> | undefined;
+      let secret = "";
+      // The routers are shared across the run, so router-b goes back to its compose default.
+      try {
+        await routerMode("router-b", "symmetric");
+        const { context, page } = await actor("sender");
+        await recordPeerConnections(context);
+        await page.goto("/send");
+        await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+        if (!ask) {
+          await allowRelay(page);
+        }
+        await page.getByLabel("Who is it for?").fill(name);
+        await page.getByRole("button", { name: "Add recipient", exact: true }).click();
+        const link =
+          (await page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+        secret = new URL(link).hash.slice(1);
+        leaks.watchKey("link secret", secret);
+
+        cli = await startReceive("a1", link);
+        if (ask) {
+          await page
+            .getByRole("button", { name: `Allow our relay for ${name}`, exact: true })
+            .click({ timeout: 45_000 });
+        }
+        const ended = await cli.exited;
+        expect(ended.code, withoutKey(ended.stderr, secret, [file.name])).toBe(0);
+        expect(ended.stderr.includes("Waiting for the sender to allow our relay…")).toBe(ask);
+        expect(sha256Hex(await readFile(join(cli.folder, file.name)))).toBe(sha256Hex(file.bytes));
+        await expect(deliveredRow(page, name)).toBeAttached();
+
+        // Every attempt's path, as the sender's page reported it: none was direct.
+        await expect
+          .poll(() => reportedPaths(stdoutStart))
+          .toEqual([
+            ...(ask ? ['{"event":"path","path":"failed"}'] : []),
+            '{"event":"path","path":"relay"}',
+          ]);
+        expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
+        await expect.poll(() => pathOf(page)).toMatch(/relay/);
+        await watchIcePasswords(leaks, "sender", page);
+      } catch (error) {
+        maskError(error, secret, [file.name]);
+        const ended = await cli?.stop();
+        if (ended) {
+          console.error(
+            `The CLI's output:\n${withoutKey(`${ended.stdout}${ended.stderr}`, secret, [file.name])}`,
+          );
+        }
+        throw error;
+      } finally {
+        try {
+          const ended = await cli?.stop();
+          if (ended) {
+            // The CLI shows its user the file's name; the link's key belongs in neither stream.
+            leaks.capture(cliOutputCaptures("cli", ended, [], [file.name]));
+          }
+        } finally {
+          await routerMode("router-b", "cone");
+        }
+      }
+    });
+  }
 });
 
 // Decision 0033: site B's public address changes mid-transfer, so b1's signaling socket and its

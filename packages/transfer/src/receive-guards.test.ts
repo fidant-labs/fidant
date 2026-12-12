@@ -7,13 +7,17 @@ import {
   hostGoneAction,
   joinedAction,
   joinsAgain,
+  keepsDeadPeer,
   onSocketClose,
   onSocketOpen,
+  relayFromStart,
   relayRoute,
   resumeAction,
   retriesRefusal,
   takesGate,
   takesRefusal,
+  turnRefused,
+  waitsForRelay,
 } from "./receive-guards.ts";
 
 test("joinsAgain joins again only for a live attempt the sender's socket still holds", () => {
@@ -192,4 +196,47 @@ test("relayRoute reads the first relay of a pairing as the key and queues the re
   assert.equal(relayRoute({ awaitingKey: true, pairing: false }), "key");
   assert.equal(relayRoute({ awaitingKey: false, pairing: true }), "queue");
   assert.equal(relayRoute({ awaitingKey: false, pairing: false }), "peer");
+});
+
+test("waitsForRelay only when a relay is up and the channel never opened", () => {
+  assert.equal(waitsForRelay({ relayUp: true, channelOpen: false }), true);
+  assert.equal(waitsForRelay({ relayUp: true, channelOpen: true }), false);
+  assert.equal(waitsForRelay({ channelOpen: false }), false);
+});
+
+test("turnRefused restarts a bounded number of times before the channel opens", () => {
+  for (const restarts of [0, 3]) {
+    assert.equal(turnRefused({ channelOpen: false }, restarts, 4), "restart");
+  }
+  assert.equal(turnRefused({ channelOpen: false }, 4, 4), "fail");
+  // The safety number doesn't change it before the channel opens.
+  assert.equal(turnRefused({ channelOpen: false, check: true }, 0, 4), "restart");
+});
+
+test("turnRefused joins again once the channel is open, within the same bound", () => {
+  for (const restarts of [0, 3]) {
+    assert.equal(turnRefused({ channelOpen: true }, restarts, 4), "rejoin");
+    assert.equal(turnRefused({ channelOpen: true, check: false }, restarts, 4), "rejoin");
+  }
+  assert.equal(turnRefused({ channelOpen: true }, 4, 4), "fail");
+});
+
+test("turnRefused never joins again with the safety number on or while already joining again", () => {
+  for (const restarts of [0, 4]) {
+    assert.equal(turnRefused({ channelOpen: true, check: true }, restarts, 4), "ignore");
+    assert.equal(turnRefused({ channelOpen: true, rejoining: true }, restarts, 4), "ignore");
+  }
+});
+
+test("keepsDeadPeer holds only while asking and the channel never opened", () => {
+  assert.equal(keepsDeadPeer({ asking: true, channelOpen: false }), true);
+  assert.equal(keepsDeadPeer({ asking: true, channelOpen: true }), false);
+  assert.equal(keepsDeadPeer({ channelOpen: false }), false);
+});
+
+test("relayFromStart only after a grant, on this attempt or earlier on the page", () => {
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 0, granted: false }), false);
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 1, granted: false }), true);
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 0, granted: true }), true);
+  assert.equal(relayFromStart({ turn: false, turnRestarts: 1, granted: true }), false);
 });

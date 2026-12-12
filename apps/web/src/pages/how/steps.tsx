@@ -1,0 +1,200 @@
+// The technical detail of each /how step in step-list.ts: the reader's version of
+// docs/how-fidant-works.md, split over the pages at /how/<slug>.
+// Keep every sentence true of what the code does today.
+
+import { Fragment } from "preact";
+import type { Technical } from "../../i18n/en.ts";
+import { useI18n } from "../../i18n/I18n.tsx";
+import type { Lang } from "../../i18n/language.ts";
+import type { Section } from "../../i18n/site-en.ts";
+import { glossaryText, protectText, technicalText, tracesText } from "../../i18n/texts.ts";
+import { SectionLink } from "../../ui.tsx";
+import { DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
+import type { Block } from "./step-list.ts";
+import { TraceExplorer } from "./TraceExplorer.tsx";
+
+/**
+ * A table that never scrolls sideways: from md up its columns share the width, below md each row
+ * becomes a card with the column's name above each value. The first column holds the row headers.
+ */
+function Table({
+  caption,
+  columns,
+  rows,
+}: {
+  caption: string;
+  columns: readonly string[];
+  rows: ReadonlyArray<readonly string[]>;
+}) {
+  return (
+    <table class="mt-6 w-full border-collapse text-left text-[0.92rem] md:table-fixed">
+      <caption class="sr-only">{caption}</caption>
+      <thead class="max-md:sr-only">
+        <tr class="border-b-2 border-foreground">
+          {columns.map((column, i) => (
+            <th
+              key={column}
+              scope="col"
+              class={`py-2 pr-4 align-bottom font-semibold ${i === 0 && columns.length > 2 ? "md:w-[22%]" : ""}`}
+            >
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([head, ...cells]) => (
+          <tr key={head} class="border-b border-border align-top max-md:block max-md:py-4">
+            <th scope="row" class="py-3 pr-4 font-semibold max-md:block max-md:py-0">
+              {head}
+            </th>
+            {cells.map((cell, i) => (
+              <td
+                key={i}
+                data-label={columns[i + 1]}
+                class="py-3 pr-4 max-md:block max-md:py-0 max-md:pt-2 max-md:before:block max-md:before:text-[0.8rem] max-md:before:font-semibold max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]"
+              >
+                <Terms text={cell} />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Paragraphs where a frame's name ("INIT: ...") becomes a bold term above its explanation. */
+function Frames({ body }: { body: readonly string[] }) {
+  const terms = body.map((paragraph) => /^([A-Z]+(?: [a-z]+ [A-Z]+)?): (.+)$/.exec(paragraph));
+  return (
+    <>
+      <Paragraphs body={body.filter((_, i) => !terms[i])} />
+      <dl class="max-w-2xl">
+        {terms.map(
+          (term) =>
+            term && (
+              <div key={term[1]} class="mt-4">
+                <dt class="font-bold">{term[1]}</dt>
+                <dd class="m-0">
+                  <Terms
+                    text={(term[2] ?? "").charAt(0).toUpperCase() + (term[2] ?? "").slice(1)}
+                  />
+                </dd>
+              </div>
+            ),
+        )}
+      </dl>
+    </>
+  );
+}
+
+/** The id and heading of each section that Detail renders for a step or Details page, in page order, for the menu. */
+export function detailHeadings(
+  blocks: ReadonlyArray<Block>,
+  technical: Technical,
+  lang: Lang,
+): ReadonlyArray<{ id: string; heading: string }> {
+  return blocks.flatMap((block) => {
+    if ("explorer" in block) {
+      return [{ id: "explorer", heading: tracesText(lang).explorer.heading }];
+    }
+    if ("glossary" in block) {
+      return Object.entries(glossaryText(lang)).map(([id, [term]]) => ({
+        id,
+        heading: term ?? id,
+      }));
+    }
+    if ("table" in block) {
+      return [
+        {
+          id: block.table,
+          heading: protectText(lang).heading,
+        },
+      ];
+    }
+    return [{ id: block.section, heading: technical.sections[block.section].heading }];
+  });
+}
+
+/** A section's full text, with its sub-headings where it has them. */
+export function FullText({
+  section: { body, link, subheads, items },
+  frames = false,
+}: {
+  section: Section;
+  frames?: boolean;
+}) {
+  return (
+    <>
+      {items && (
+        <ul class="max-w-2xl list-disc pl-6 [&>li]:my-1.5">
+          {items.map((item) => (
+            <li key={item}>
+              <Terms text={item} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {frames ? (
+        <Frames body={body} />
+      ) : subheads ? (
+        body.map((paragraph, i) => (
+          <Fragment key={paragraph}>
+            {subheads[i] && <h3 class="mt-6 mb-0 text-[1.05rem] font-bold">{subheads[i]}</h3>}
+            <p class="max-w-2xl">
+              <Terms text={paragraph} />
+            </p>
+          </Fragment>
+        ))
+      ) : (
+        <Paragraphs body={body} />
+      )}
+      {link && <SectionLink link={link} />}
+    </>
+  );
+}
+
+/** The blocks of one /how step or Details page. */
+export function Detail({ blocks }: { blocks: ReadonlyArray<Block> }) {
+  const { lang } = useI18n();
+  const technical = technicalText(lang);
+  const { sections } = technical;
+  return blocks.map((block) => {
+    if ("explorer" in block) {
+      return <TraceExplorer key="explorer" />;
+    }
+    if ("glossary" in block) {
+      return Object.entries(glossaryText(lang)).map(([id, [term, body]]) => (
+        <section key={id} id={id} aria-labelledby={`${id}-heading`} class="mt-8 scroll-mt-4">
+          <Heading id={id} class="m-0 mb-1 text-[1.15rem] font-bold">
+            {term}
+          </Heading>
+          <p class="mt-0 max-w-2xl">
+            <Terms text={body ?? ""} skip={id} />
+          </p>
+        </section>
+      ));
+    }
+    if ("table" in block) {
+      const table = protectText(lang);
+      return (
+        <DrawnSection key={block.table} id={block.table} heading={table.heading}>
+          <Paragraphs body={table.body} />
+          <Table caption={table.heading} columns={table.columns} rows={table.rows} />
+        </DrawnSection>
+      );
+    }
+    const section: Section = sections[block.section];
+    return (
+      <DrawnSection
+        key={block.section}
+        id={block.section}
+        art={block.art}
+        heading={section.heading}
+      >
+        <FullText section={section} frames={block.section === "frames"} />
+      </DrawnSection>
+    );
+  });
+}

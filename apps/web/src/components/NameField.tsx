@@ -1,5 +1,5 @@
 // The optional "Your name" field of whoever sends, on the send and submit pages. The Request a file
-// page has its own (request/RequestPage.tsx says why).
+// page has its own (pages/request/RequestPage.tsx says why).
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { Input } from "#components/ui/input";

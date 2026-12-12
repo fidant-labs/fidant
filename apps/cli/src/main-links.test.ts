@@ -7,7 +7,7 @@ import { IN_STEP_FILE, STEP_FILES } from "./link-output.ts";
 import { main, NEEDS_FLAG, run, runIntoFile, UNREACHABLE } from "./run-main.ts";
 
 test("every help ends with the documentation link, lists no exit codes and fits in 80 columns", async () => {
-  for (const command of [[], ["send"], ["submit"], ["request"], ["browser"]]) {
+  for (const command of [[], ["send"], ["receive"], ["request"], ["submit"], ["browser"]]) {
     const { stdout } = await run([...command, "--help"]);
     assert.ok(stdout.endsWith("\n\nDocumentation:\n  https://fidant.se/how\n"), command.join(" "));
     assert.doesNotMatch(stdout, /Exit status/, command.join(" "));
@@ -62,7 +62,7 @@ test("FIDANT_TEST_* settings are ignored by fidant browser", async () => {
 });
 
 test("--help names no test setting", async () => {
-  for (const command of [[], ["send"], ["submit"], ["request"], ["browser"]]) {
+  for (const command of [[], ["send"], ["receive"], ["request"], ["submit"], ["browser"]]) {
     const { stdout } = await run([...command, "--help"]);
     assert.match(stdout, /^(Sends a file[\s\S]*\n)?Usage: fidant /, command.join(" "));
     assert.doesNotMatch(stdout, /FIDANT_TEST|STALL_MS|SETUP_TIMEOUT/i, command.join(" "));

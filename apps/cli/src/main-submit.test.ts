@@ -34,7 +34,7 @@ test("fidant submit refuses a link that isn't a request link for --origin, befor
   const { url, linkId, publicKey } = await createRequest("https://127.0.0.1:9");
   for (const [link, problem] of [
     ["", /fidant submit takes a request link/],
-    [`https://127.0.0.1:9/r/${linkId}#${publicKey}`, /fidant submit takes a request link/],
+    [`https://127.0.0.1:9/r/${linkId}#${publicKey}`, /looks like a send link/],
     [`https://127.0.0.1:9/a/${linkId}#${publicKey}`, /fidant submit takes a request link/],
     [`https://127.0.0.1:9/s/${linkId}#${publicKey.slice(1)}`, /fidant submit takes a request link/],
     // Not an uncompressed point: its first byte isn't 0x04.

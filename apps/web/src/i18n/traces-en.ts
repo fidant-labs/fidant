@@ -1,5 +1,5 @@
 // The /how/traces explorer: the part of the technical text that only that page loads.
-import type { Line } from "../how/traces.ts";
+import type { Line } from "../pages/how/traces.ts";
 
 /** A place on the /how/traces explorer and the traces it keeps. */
 export type Place = { name: string; kept: string; never: string; lines: readonly Line[] };
@@ -33,7 +33,7 @@ export const traces = {
     never: "Never",
     notUsed: "Not part of this path.",
     link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-    commandLink: ["The CLI's traces", "/how/cli#part-10"] as readonly [string, string],
+    commandLink: ["The CLI's traces", "/how/cli#part-11"] as readonly [string, string],
     places: {
       sender: {
         name: "Your browser",
