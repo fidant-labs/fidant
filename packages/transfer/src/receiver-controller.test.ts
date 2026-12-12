@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
-import { BUNDLE_NAME, BUNDLE_TYPE, maxGroupBundleBytes } from "./bundle.ts";
+import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
 import { createLink } from "./link.ts";
 import type { Peer } from "./peer.ts";
-import { GROUP_OFFER_MS } from "./receive-file.ts";
+import { GROUP_OFFER_MS, type Sink } from "./receive-file.ts";
 import {
   createReceiverController,
   type ReceiverAttempt,
@@ -17,6 +17,7 @@ import {
 import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import { type SendResult, sendFile } from "./send-file.ts";
 import { channelPair, type FakePeer, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
+import { TEXT_NAME, TEXT_TYPE } from "./text-secret.ts";
 
 const SERVERS = [
   { urls: ["stun:turn.example:3478"] },
@@ -172,11 +173,17 @@ function pair(h: Harness, turn = false): void {
  * sendFile, on the latest join's attempt and `secret`: a bundle of `size` bytes whose bytes are
  * never read, so only an offer the recipient takes would need them. With `request`, as a request's
  * sender, which answers the requester's FORM. Resolves with what sendFile resolves with. The pair
- * delivers on setTimeout, so a test under `t.mock.timers` ticks it along.
+ * delivers on setTimeout, so a test under `t.mock.timers` ticks it along. With `check`, the
+ * connection has the safety number on, and the sender says it matches.
  */
 function sendBundle(
   h: Harness,
-  { secret, size, request }: { secret: string; size: number; request: boolean },
+  {
+    secret,
+    size,
+    request,
+    check,
+  }: { secret: string; size: number; request: boolean; check?: string },
 ): Promise<SendResult> {
   const { sender, recipient } = channelPair();
   const payload = {
@@ -198,9 +205,12 @@ function sendBundle(
     signal: new AbortController().signal,
     onAccepted: () => {},
     onProgress: () => {},
+    ...(check !== undefined && { confirm: Promise.resolve(true) }),
     ...(request ? { form: async () => payload } : payload),
   });
-  h.peers.at(-1)?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo());
+  h.peers
+    .at(-1)
+    ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo("direct", 65536, check));
   return result;
 }
 
@@ -842,4 +852,109 @@ test("a paired group's page whose sender sends no offer within 2 minutes ends th
   assert.deepEqual(calls, ["paired", "ended"]);
   assert.equal(h.controller.attempt?.ended, true);
   assert.deepEqual(h.ends, []);
+});
+
+/** A sink that counts its aborts. */
+function countingSink(): Sink & { aborts: number } {
+  const sink = {
+    aborts: 0,
+    write: async () => {},
+    close: async () => undefined,
+    abort: async () => {
+      sink.aborts++;
+    },
+  };
+  return sink;
+}
+
+/**
+ * Starts a link's attempt whose recipient takes the offer with `sink`, then loses the connection
+ * once the sender heard ACCEPT: receiveFile rejects with the part. The harness's later attempts
+ * record each resume's bytes in `resumed` and answer a safety number with `confirm`.
+ */
+async function loseTakenOffer(
+  t: Parameters<typeof harness>[0],
+  sink: Sink,
+  confirm = async () => true,
+) {
+  const link = createLink("https://fidant.test");
+  const resumed: number[] = [];
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      receive: () => ({
+        offer: async () => sink,
+        onResume: (_offer, bytes) => resumed.push(bytes),
+        onProgress: () => {},
+        confirm,
+      }),
+    },
+  );
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  // The bundle's bytes can't be read, so the sender fails right after ACCEPT, which the part follows.
+  await sendBundle(h, { secret: link.secret, size: 100, request: false }).catch(() => {});
+  h.peers.at(-1)?.options.onClose("connection-failed");
+  return { h, secret: link.secret, resumed };
+}
+
+test("a part a lost connection kept resumes on the next attempt", async (t) => {
+  const sink = countingSink();
+  const { h, secret, resumed } = await loseTakenOffer(t, sink);
+  await until(() => h.controller.keeping, "the kept part");
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  void sendBundle(h, { secret, size: 100, request: false }).catch(() => {});
+  await until(() => resumed.length > 0, "the resume");
+  assert.deepEqual(resumed, [0]);
+  assert.equal(sink.aborts, 0);
+});
+
+test("a kept part is discarded once the recipient says the numbers differ, even after the loss", async (t) => {
+  const sink = countingSink();
+  let answer: ((matches: boolean) => void) | undefined;
+  const confirm = () =>
+    new Promise<boolean>((resolve) => {
+      answer = resolve;
+    });
+  const { h, secret, resumed } = await loseTakenOffer(t, sink, confirm);
+  await until(() => h.controller.keeping, "the kept part");
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  void sendBundle(h, { secret, size: 100, request: false, check: "12345" }).catch(() => {});
+  await until(() => answer !== undefined, "the safety number's question");
+  // The attempts' 30 s connect timers are real, armed before the mock, and the mock's clearTimeout
+  // ignores them: clear with the real one too, or the leaked timer holds the process open.
+  const realClear = clearTimeout;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const mockedClear = clearTimeout;
+  t.mock.method(globalThis, "clearTimeout", (id: Parameters<typeof clearTimeout>[0]) => {
+    realClear(id);
+    mockedClear(id);
+  });
+  // Lost while the recipient compares: receiveFile hands the part back, and the controller keeps it.
+  h.peers.at(-1)?.options.onClose("connection-failed");
+  await until(() => h.controller.keeping, "the part kept again");
+  answer?.(false);
+  await settle();
+  t.mock.timers.tick(1000);
+  assert.deepEqual(h.ends.at(-1), { type: "error", problem: "lost" });
+  assert.equal(h.controller.keeping, false);
+  assert.equal(sink.aborts, 1);
+  assert.deepEqual(resumed, []);
+});
+
+test("a lost connection keeps no part of a bundle whose manifest shows a lone text", async (t) => {
+  const item = countingSink();
+  const bundle = bundleOf([new File(["hi"], TEXT_NAME, { type: TEXT_TYPE })]);
+  const sink = new BundleSink({ size: bundle.size, maxItems: 1, open: async () => [item] });
+  // The manifest arrived before the connection was lost.
+  await sink.write(new Uint8Array(await bundle.arrayBuffer()));
+  const { h } = await loseTakenOffer(t, sink);
+  await until(() => item.aborts > 0, "the part's abort");
+  assert.equal(h.controller.keeping, false);
 });
