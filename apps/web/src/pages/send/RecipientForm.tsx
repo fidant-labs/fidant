@@ -9,7 +9,7 @@ import { Label } from "#components/ui/label";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { FieldError, FormField, FormRows, Hint, Link } from "../../ui.tsx";
+import { FieldError, FormField, FormRows, Hint, TextLink } from "../../ui.tsx";
 
 /** What the recipient form holds between renders, apart from the typed name and address. */
 export type RecipientFields = {
@@ -118,9 +118,7 @@ export function RecipientForm({
                 <Alert role="note" id="email-notice">
                   <AlertDescription>
                     {text ? t.secret.emailNotice : t.send.emailNotice}{" "}
-                    <Link href="/how/link" class="font-medium underline underline-offset-4">
-                      {t.send.emailMore}
-                    </Link>
+                    <TextLink href="/how/link">{t.send.emailMore}</TextLink>
                   </AlertDescription>
                 </Alert>
                 <Label htmlFor="recipient-email">{t.send.emailLabel}</Label>

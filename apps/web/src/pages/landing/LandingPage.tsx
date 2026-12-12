@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { appIcon, Icon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { Link, SECRET_HREF, SectionTitle } from "../../ui.tsx";
+import { Link, SECRET_HREF, SectionTitle, TextLink } from "../../ui.tsx";
 
 // Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (`@fidant/transfer/link`).
 const EXAMPLE_ID = "q7Hc2mXa9pLr0VbN3tYw8g";
@@ -91,16 +91,11 @@ export function LandingPage() {
         >
           {t.menu.secret}
         </Link>
-        <Link href="/how" class="rounded-sm font-medium underline underline-offset-4">
-          {l.how}
-        </Link>
+        <TextLink href="/how">{l.how}</TextLink>
       </div>
       <p class="mt-4 text-[0.9rem] text-muted-foreground">{l.noAccount}</p>
       <p class="mt-6 mb-0 max-w-2xl">
-        {l.request}{" "}
-        <Link href="/request" class="rounded-sm font-medium underline underline-offset-4">
-          {l.requestLink}
-        </Link>
+        {l.request} <TextLink href="/request">{l.requestLink}</TextLink>
       </p>
 
       <section class="mt-24" aria-labelledby="post-heading">
@@ -194,9 +189,7 @@ export function LandingPage() {
           >
             {l.tryCta} <Icon name="arrow" class="size-4" />
           </Link>
-          <Link href={SECRET_HREF} class="rounded-sm font-medium underline underline-offset-4">
-            {l.trySecret}
-          </Link>
+          <TextLink href={SECRET_HREF}>{l.trySecret}</TextLink>
         </div>
         <p class="mt-6 mb-0 text-[0.9rem] opacity-70">{l.noAccount}</p>
       </section>

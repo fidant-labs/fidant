@@ -1,11 +1,10 @@
 // About, Terms, Security and Apps: plain text pages whose content lives in i18n under the same key.
 // Keep every sentence true of what the code does today, like the privacy page.
 
-import { cn } from "cn";
 import { appIcon } from "#components/icons";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Sections } from "../../i18n/site-en.ts";
-import { Lede, Page, SectionLink } from "../../ui.tsx";
+import { Lede, Page, SectionLink, TextSection } from "../../ui.tsx";
 
 export function InfoPage({ page }: { page: "about" | "terms" | "security" | "apps" }) {
   const { t } = useI18n();
@@ -51,16 +50,27 @@ export function TextSections({
   return sections.map(({ heading, body, link }, i) => {
     const icon = withAppIcons && link ? appIcon(link[1], "size-7 shrink-0") : null;
     return (
-      <section key={heading} id={sectionId(i)} class="mt-10 scroll-mt-4">
-        <h2 class={cn("mb-3 text-[1.25rem] font-bold", icon && "flex items-center gap-3")}>
-          {icon}
-          {heading}
-        </h2>
+      <TextSection
+        key={heading}
+        id={sectionId(i)}
+        headingId={`${sectionId(i)}-heading`}
+        class="scroll-mt-4"
+        heading={
+          icon ? (
+            <span class="flex items-center gap-3">
+              {icon}
+              {heading}
+            </span>
+          ) : (
+            heading
+          )
+        }
+      >
         {body.map((paragraph) => (
           <p key={paragraph}>{paragraph}</p>
         ))}
         {link && <SectionLink link={link} />}
-      </section>
+      </TextSection>
     );
   });
 }

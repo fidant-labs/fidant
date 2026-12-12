@@ -47,12 +47,12 @@ import {
   glideTo,
   Hint,
   Lede,
-  Link,
   Page,
   Problem,
   StepLabel,
   StepSection,
   StepTitle,
+  TextLink,
 } from "../../ui.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
 import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
@@ -486,11 +486,7 @@ export function SubmitPage({
             {!submitted && !blocked && <KeyCheck fingerprint={fingerprint} number={number} />}
             {scriptable && (
               <Hint>
-                {t.submit.script}{" "}
-                <Link href="/how/cli" class="font-medium underline underline-offset-4">
-                  fidant submit
-                </Link>
-                .
+                {t.submit.script} <TextLink href="/how/cli">fidant submit</TextLink>.
               </Hint>
             )}
           </>
