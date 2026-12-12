@@ -213,6 +213,7 @@ import {
 import type { FileOffer, Resumable, Sink } from "@fidant/transfer/receive-file";
 import { ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
 import {
+  ALL_CAPABILITIES,
   createReceiverController,
   type ReceiverAttempt,
   type ReceiverController,
@@ -558,6 +559,7 @@ export function ReceivePage({
         keepToken: (token) => storeToken(linkId, token),
       },
       keeping: () => keptRef.current !== undefined,
+      capabilities: ALL_CAPABILITIES,
       onEvent(event) {
         switch (event.type) {
           case "waiting":

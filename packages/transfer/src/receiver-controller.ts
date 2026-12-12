@@ -17,6 +17,15 @@
 // in receive-guards.ts. Every new attempt it starts by itself goes through `again`, which holds
 // the counts and their caps (MAX_REJOINS, MAX_TURN_RESTARTS); only `start()` starts one without it.
 //
+// `capabilities` says what the recipient can do beyond the basic transfer. "restarts": its peer
+// can restart ICE, so a stall sends the same `join` again (0031), the server's resume tokens are
+// kept (0033), a grant decides the relay from the start, and the sender's `turn` once the channel
+// is open joins again as a new attempt (0050). Without it (the CLI, whose node-datachannel can't
+// restart ICE) none of that: the relay is used from the start exactly when `joined` says `turn`,
+// and a `turn` once the channel is open is a lost connection. "email": an emailed link's `mark`
+// is taken. Without a `certificate` (the CLI), the attempt joins as soon as its socket opens and
+// derives a link's key at `joined`.
+//
 // It logs nothing. The link's secret, the request's keys and the derived secret stay in the memory
 // of the page that made it.
 
@@ -255,10 +264,14 @@ export type ReceiverControllerOptions = (
   signalingUrl: string;
   /** Sees each message each attempt's client sends and receives, for the page's traces. */
   onMessage?: SignalingOptions["onMessage"];
-  /** Makes this attempt's certificate, before it joins, so a browser that can't connect never joins. */
-  certificate(): Promise<RTCCertificate>;
+  capabilities: readonly ReceiverCapability[];
+  /**
+   * Makes this attempt's certificate, before it joins, so a browser that can't connect never joins.
+   * Without it the attempt joins once its socket opens, and the peer makes its own certificate.
+   */
+  certificate?: () => Promise<RTCCertificate>;
   /** The tab's memory of the sender's grant of our relay, and of the emailed link's token. */
-  session: {
+  session?: {
     granted(): boolean;
     keepGrant(): void;
     token(): string | undefined;
@@ -336,13 +349,18 @@ export function endsGroup(end: ReceiverEnd): boolean {
   );
 }
 
+/** What a recipient can do beyond the basic transfer. */
+export const ALL_CAPABILITIES = ["restarts", "email"] as const;
+export type ReceiverCapability = (typeof ALL_CAPABILITIES)[number];
+
 const LOST: ReceiverEnd = { type: "error", problem: "lost" };
 const SERVER: ReceiverEnd = { type: "error", problem: "server" };
 
 export function createReceiverController(options: ReceiverControllerOptions): ReceiverController {
   const { request, session, onEvent: emit } = options;
   const linkId = (options.link ?? options.request).linkId;
-  const mark = options.link?.mark;
+  const restarts = options.capabilities.includes("restarts");
+  const mark = options.capabilities.includes("email") ? options.link?.mark : undefined;
   const group = request?.group;
   // A one-to-one request's link is the page's own: no new one to ask the sender for.
   const oneToOne = request && !request.group ? request : undefined;
@@ -661,7 +679,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     }
 
     const ask = () => {
-      if (!opened || (!signalKey && !request) || !certificate || !current()) {
+      // Without a certificate to make, a link's key is derived at `joined`.
+      if (
+        !opened ||
+        (options.certificate && ((!signalKey && !request) || !certificate)) ||
+        !current()
+      ) {
         return;
       }
       if (mark) {
@@ -689,7 +712,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         emit({ type: "join" });
       }
     };
-    if (!request) {
+    if (!request && options.certificate) {
       void deriveSignalKey(attempt.secret, linkId).then(
         (key) => {
           signalKey = key;
@@ -699,7 +722,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       );
     }
     // finish() and ask() do nothing once a newer attempt started or this one ended.
-    void options.certificate().then(
+    void options.certificate?.().then(
       (made) => {
         certificate = made;
         ask();
@@ -809,23 +832,26 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       }
       options.onOpen(channel, info, attempt);
     };
-    const pair = (joined: JoinedMessage, key: CryptoKey, made: RTCCertificate) => {
-      const withRelay = relayFromStart({
-        turn: joined.turn,
-        turnRestarts,
-        granted: granted || session.granted(),
-      });
+    const pair = (joined: JoinedMessage, key: CryptoKey, made: RTCCertificate | undefined) => {
+      // A peer that can't restart ICE can't add the relay later, so it takes it whenever offered.
+      const withRelay = restarts
+        ? relayFromStart({
+            turn: joined.turn,
+            turnRestarts,
+            granted: granted || session?.granted() === true,
+          })
+        : joined.turn;
       // TURN on an attempt a `turn` started can only come from a grant.
-      if (withRelay) {
+      if (withRelay && restarts) {
         granted = true;
-        session.keepGrant();
+        session?.keepGrant();
       }
       attempt.peer = makePeer({
         signaling,
         linkId,
         attempt: id,
         signalKey: key,
-        certificate: made,
+        ...(made && { certificate: made }),
         ...(options.rtc && { rtc: options.rtc }),
         iceServers: joined.iceServers,
         relayFromStart: withRelay,
@@ -848,6 +874,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         // False tells the peer that no `join` goes now or later (decision 0039).
         onStalled: () => {
           if (
+            !restarts ||
             signalingClosed ||
             !joinsAgain({
               current: current(),
@@ -890,7 +917,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       } catch {
         // Not a point on the curve, or the page's own key.
       }
-      if (!current() || !certificate) {
+      if (!current() || (options.certificate && !certificate)) {
         return;
       }
       // finish() closes the socket, which ends the pairing: the sender gets no answer and no
@@ -936,7 +963,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           if (joinSent) {
             joinSent = false;
-            session.keepToken(undefined);
+            session?.keepToken(undefined);
             if (mark) {
               ask();
             } else {
@@ -946,11 +973,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           // Someone else may host this link ID now, without the code that guards the emailed one.
           if (!message.to) {
-            session.keepToken(undefined);
+            session?.keepToken(undefined);
             finish({ type: "error", problem: "unbound" });
             break;
           }
-          const token = session.token();
+          const token = session?.token();
           if (token) {
             join(token);
             break;
@@ -976,7 +1003,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             break;
           }
           attempt.codeSent = false;
-          session.keepToken(message.token);
+          session?.keepToken(message.token);
           codeAsked = false;
           emit({ type: "connecting" });
           join(message.token);
@@ -988,7 +1015,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             hasPeer:
               attempt.peer !== undefined || awaitingKey !== undefined || pairing !== undefined,
           });
-          if (action === "ignore" || !certificate) {
+          if (action === "ignore" || (options.certificate && !certificate)) {
             break;
           }
           if (action === "rejoin") {
@@ -1005,6 +1032,18 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             emit({ type: "connecting" });
           } else if (signalKey) {
             pair(message, signalKey, certificate);
+          } else if (!options.certificate) {
+            // The relays that arrive meanwhile wait for the peer (relayRoute's "queue").
+            const joined = message;
+            pairing = deriveSignalKey(attempt.secret, linkId).then(
+              (key) => {
+                signalKey = key;
+                if (current()) {
+                  pair(joined, key, undefined);
+                }
+              },
+              () => finish(SERVER),
+            );
           }
           break;
         }
@@ -1014,6 +1053,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           break;
         case "resume": {
+          // Without restarts no token is kept, and no `resume` goes out.
+          if (!restarts) {
+            break;
+          }
           // A token arrives when the connection opened and answers each `resume`; none refuses one.
           const action = resumeAction({
             current: current(),
@@ -1065,12 +1108,17 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           // credentials. After, the sender can't restart ICE and asks for a new join. Checked
           // first, because the sender has signaled by then.
           if (message.reason === "turn") {
+            // Without restarts nothing can join again once the channel is open: the connection is lost.
+            if (!restarts && attempt.channelOpen) {
+              finish(LOST);
+              break;
+            }
             const next = current()
               ? turnRefused(attempt, turnRestarts, MAX_TURN_RESTARTS)
               : "ignore";
             if (next === "restart") {
               granted = true;
-              session.keepGrant();
+              session?.keepGrant();
               again("turn");
             } else if (next === "rejoin") {
               attempt.rejoining = true;

@@ -4,6 +4,7 @@ import type { ClientMessage, ServerMessage } from "@fidant/protocol";
 import { createLink } from "./link.ts";
 import { type Peer, PeerError } from "./peer.ts";
 import {
+  ALL_CAPABILITIES,
   certificateProblem,
   createReceiverController,
   endsGroup,
@@ -34,6 +35,8 @@ type Harness = {
   ends: ReceiverEnd[];
   opened: ReceiverAttempt[];
   grants: number;
+  /** Each relay handed to a peer, in order. */
+  relays: string[];
   /** The socket of the latest attempt. */
   socket(): Socket;
   /** Every `join` sent, on every socket, in order. */
@@ -45,7 +48,13 @@ type Harness = {
 function harness(
   t: { after: (fn: () => unknown) => void },
   target: { link: NonNullable<ReceiverControllerOptions["link"]> } | { request: ReceiverRequest },
-  overrides: Partial<Omit<ReceiverControllerOptions, "link" | "request">> = {},
+  // `certificate: undefined` or `session: undefined` runs without one, as the CLI does.
+  overrides: Partial<
+    Omit<ReceiverControllerOptions, "link" | "request" | "certificate" | "session">
+  > & {
+    certificate?: ReceiverControllerOptions["certificate"] | undefined;
+    session?: ReceiverControllerOptions["session"] | undefined;
+  } = {},
 ): Harness {
   const sockets: Socket[] = [];
   const peers: Harness["peers"] = [];
@@ -60,6 +69,7 @@ function harness(
     ends,
     opened,
     grants: 0,
+    relays: [],
     socket: () => sockets.at(-1) as Socket,
     joins: () =>
       sockets.flatMap((s) => s.sent.filter((m) => m.t === "join")) as Extract<
@@ -68,6 +78,7 @@ function harness(
       >[],
     receive: (message) => h.socket().receive(message),
   };
+  const { certificate, session, ...rest } = overrides;
   h.controller = createReceiverController({
     ...target,
     signalingUrl: "wss://fidant.test/signal",
@@ -80,26 +91,38 @@ function harness(
       const socket = h.socket();
       // The fake peer builds its connection through `rtc`, which the page never passes.
       const peer = socket.seams.createPeer({ ...options, rtc: socket.seams.rtc });
+      const handle = peer.handleRelay;
+      peer.handleRelay = (data) => {
+        h.relays.push(data);
+        return handle(data);
+      };
       peers.push({
         options: socket.peers.at(-1) as FakePeer,
         peer: peer as Harness["peers"][0]["peer"],
       });
       return peer;
     },
-    certificate: async () => ({}) as RTCCertificate,
-    session: {
-      granted: () => h.grants > 0,
-      keepGrant: () => {
-        h.grants++;
-      },
-      token: () => undefined,
-      keepToken: () => {},
-    },
+    ...("certificate" in overrides
+      ? certificate && { certificate }
+      : { certificate: async () => ({}) as RTCCertificate }),
+    ...("session" in overrides
+      ? session && { session }
+      : {
+          session: {
+            granted: () => h.grants > 0,
+            keepGrant: () => {
+              h.grants++;
+            },
+            token: () => undefined,
+            keepToken: () => {},
+          },
+        }),
     keeping: () => false,
+    capabilities: ALL_CAPABILITIES,
     onEvent: (event) => events.push(event),
     onOpen: (_channel, _info, attempt) => opened.push(attempt),
     onEnd: (end) => ends.push(end),
-    ...overrides,
+    ...rest,
   });
   t.after(() => {
     h.controller.closeNow(false);
@@ -652,6 +675,120 @@ test("close() waits for a group's hold, and each attempt closes its socket exact
   await settle();
   assert.equal(done, true);
   assert.equal(h.socket().closes(), 1);
+});
+
+// What the CLI's recipient runs (FID-905): no capability, no certificate and no session.
+const CLI = { capabilities: [], certificate: undefined, session: undefined } as const;
+
+async function cliLink(t: Parameters<typeof harness>[0]) {
+  const link = createLink("https://fidant.test");
+  const h = harness(t, { link: { linkId: link.linkId, secret: link.secret } }, CLI);
+  h.controller.start();
+  return { h, linkId: link.linkId };
+}
+
+test("without a certificate a link joins at the socket's open and pairs once its key is derived at `joined`", async (t) => {
+  const { h, linkId } = await cliLink(t);
+  h.socket().open();
+  // Synchronously, with no key derived yet.
+  assert.deepEqual(h.socket().sent, [{ t: "join", link: linkId, attempt: lastJoin(h).attempt }]);
+  pair(h);
+  h.receive({ t: "relay", link: linkId, data: "first" });
+  h.receive({ t: "relay", link: linkId, data: "second" });
+  assert.equal(h.peers.length, 0, "no peer before the key is derived");
+  await until(() => h.relays.length === 2, "the queued relays");
+  assert.equal(h.peers.length, 1);
+  assert.equal(h.peers[0]?.options.certificate, undefined, "the peer makes its own certificate");
+  assert.deepEqual(h.relays, ["first", "second"]);
+});
+
+test("a request without a certificate parks its join at the socket's open", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const sender = await joinRequest(parsed);
+  const h = harness(
+    t,
+    {
+      request: {
+        linkId: request.linkId,
+        keys: request.keys,
+        accept: () => true,
+        onSenderKey: () => {},
+      },
+    },
+    CLI,
+  );
+  h.controller.start();
+  h.socket().open();
+  assert.deepEqual(h.joins(), [
+    { t: "join", link: request.linkId, attempt: lastJoin(h).attempt, wait: true },
+  ]);
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => h.peers.length > 0, "the pairing");
+  assert.equal(h.peers[0]?.options.certificate, undefined);
+});
+
+test("without restarts a stall joins no more and a resume token is neither kept nor sent", async (t) => {
+  const { h, linkId } = await cliLink(t);
+  h.socket().open();
+  pair(h);
+  await until(() => h.peers.length > 0, "the peer");
+  const peer = h.peers[0]?.options;
+  assert.equal(peer?.onStalled?.(), false, "no join goes now or later");
+  peer?.onOpen(silentChannel(), openInfo());
+  const { attempt } = lastJoin(h);
+  h.receive({ t: "resume", link: linkId, attempt, token: "RRRRRRRRRRRRRRRRRRRRRA" });
+  h.socket().drop();
+  h.socket().open();
+  assert.equal(h.joins().length, 1);
+  assert.ok(!h.socket().sent.some((m) => m.t === "resume"), "no resume");
+});
+
+test("without restarts the relay is used from the start exactly when `joined` says turn", async (t) => {
+  const { h } = await cliLink(t);
+  h.socket().open();
+  pair(h, true);
+  await until(() => h.peers.length > 0, "the peer");
+  assert.equal(h.peers[0]?.options.relayFromStart, true, "no grant needed");
+
+  const other = await cliLink(t);
+  other.h.socket().open();
+  pair(other.h, false);
+  await until(() => other.h.peers.length > 0, "the peer");
+  assert.equal(other.h.peers[0]?.options.relayFromStart, false);
+});
+
+test("without restarts a turn before the channel opens starts a new attempt, and one after is a loss", async (t) => {
+  const { h } = await cliLink(t);
+  h.socket().open();
+  pair(h);
+  await until(() => h.peers.length > 0, "the peer");
+  h.receive({ t: "refused", reason: "turn" });
+  assert.equal(h.sockets.length, 2, "a new attempt");
+  h.socket().open();
+  pair(h, true);
+  await until(() => h.peers.length > 1, "the second peer");
+  h.peers[1]?.options.onOpen(silentChannel(), openInfo());
+  const opened = h.opened.at(-1);
+  h.receive({ t: "refused", reason: "turn" });
+  assert.equal(h.sockets.length, 2, "no new attempt");
+  assert.equal(opened?.rejoining, undefined, "not joining again");
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+test("without email an emailed link's mark is ignored", async (t) => {
+  const link = createLink("https://fidant.test");
+  const mark = "MMMMMMMMMMMMMMMMMMMMMA";
+  const h = harness(t, { link: { linkId: link.linkId, secret: link.secret, mark } }, CLI);
+  h.controller.start();
+  h.socket().open();
+  h.controller.sendCode();
+  h.controller.code("123456");
+  assert.deepEqual(h.socket().sent, [
+    { t: "join", link: link.linkId, attempt: lastJoin(h).attempt },
+  ]);
 });
 
 test("certificateProblem says the browser can't connect only when it lacks what a connection needs", () => {
