@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
+import { BUNDLE_NAME, BUNDLE_TYPE, maxGroupBundleBytes } from "./bundle.ts";
 import { createLink } from "./link.ts";
 import type { Peer } from "./peer.ts";
 import {
@@ -13,6 +14,7 @@ import {
   type ReceiverRequest,
 } from "./receiver-controller.ts";
 import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
+import { type SendResult, sendFile } from "./send-file.ts";
 import { channelPair, type FakePeer, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
 const SERVERS = [
@@ -164,6 +166,55 @@ function pair(h: Harness, turn = false): void {
   h.receive({ t: "joined", link, attempt, iceServers: SERVERS, turn });
 }
 
+/**
+ * Opens the latest peer's channel and sends from the sender's end of a channelPair with the real
+ * sendFile, on the latest join's attempt and `secret`: a bundle of `size` bytes whose bytes are
+ * never read, so only an offer the recipient takes would need them. With `request`, as a request's
+ * sender, which answers the requester's FORM. Resolves with what sendFile resolves with. The pair
+ * delivers on setTimeout, so a test under `t.mock.timers` ticks it along.
+ */
+function sendBundle(
+  h: Harness,
+  { secret, size, request }: { secret: string; size: number; request: boolean },
+): Promise<SendResult> {
+  const { sender, recipient } = channelPair();
+  const payload = {
+    file: {
+      name: BUNDLE_NAME,
+      type: BUNDLE_TYPE,
+      size,
+      slice: () => ({ arrayBuffer: () => Promise.reject(new Error("the offer was taken")) }),
+    },
+    from: "",
+    sha256: Promise.resolve(new Uint8Array(32)),
+  };
+  const { attempt } = lastJoin(h);
+  const result = sendFile({
+    channel: sender as unknown as RTCDataChannel,
+    maxMessageSize: 65536,
+    secret,
+    attempt,
+    signal: new AbortController().signal,
+    onAccepted: () => {},
+    onProgress: () => {},
+    ...(request ? { form: async () => payload } : payload),
+  });
+  h.peers.at(-1)?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo());
+  return result;
+}
+
+/** A receive hook that records each offer and leaves it unanswered. */
+function offers(list: { size: number }[]): ReceiverControllerOptions["receive"] {
+  return () => ({
+    offer: (offer) => {
+      list.push(offer);
+      return new Promise(() => {});
+    },
+    onResume: () => {},
+    onProgress: () => {},
+  });
+}
+
 async function sendLink(t: Parameters<typeof harness>[0], overrides = {}) {
   const link = createLink("https://fidant.test");
   const h = harness(t, { link: { linkId: link.linkId, secret: link.secret } }, overrides);
@@ -273,12 +324,17 @@ test("a request's sender key derives the secret and passes the pin before any pe
   assert.ok(parsed);
   const sender = await joinRequest(parsed);
   const asked: { key: string | undefined; peers: number }[] = [];
-  const h: Harness = harness(t, {
-    request: {
-      ...oneToOne(request),
-      onSenderKey: (key) => asked.push({ key, peers: h.peers.length }),
+  const offered: { size: number }[] = [];
+  const h: Harness = harness(
+    t,
+    {
+      request: {
+        ...oneToOne(request),
+        onSenderKey: (key) => asked.push({ key, peers: h.peers.length }),
+      },
     },
-  });
+    { receive: offers(offered) },
+  );
   // Another sender's pin, cleared: unpin lets the next key in and says no key is current.
   h.controller.pin("another sender");
   h.controller.unpin();
@@ -295,10 +351,11 @@ test("a request's sender key derives the secret and passes the pin before any pe
     { key: sender.jobKey, peers: 0 },
   ]);
   assert.equal(h.peers.length, 1);
-  // Read off the controller's own attempt: what the page sees of it leaves the keys out.
-  const attempt = h.controller.attempt as { senderKey?: string; secret?: string } | undefined;
-  assert.equal(attempt?.senderKey, sender.jobKey);
-  assert.equal(attempt?.secret, sender.link.secret, "both sides derive the same secret");
+  // An offer arrives only if both sides derived the same secret: every frame after INIT is
+  // encrypted with a key from it.
+  void sendBundle(h, { secret: sender.link.secret, size: 100, request: true });
+  await until(() => offered.length > 0, "the sender's offer");
+  assert.equal(offered[0]?.size, 100);
   assert.deepEqual(h.ends, []);
 });
 
@@ -588,5 +645,53 @@ test("a safety number with no confirm ends the attempt before receiveFile runs; 
     } else {
       assert.deepEqual(h.ends, [{ type: "error", problem: "check" }]);
     }
+  }
+});
+
+test("a group's offer over its cap is declined before it is taken, and one under it reaches offer", async (t) => {
+  const fields = [{ kind: "text" as const, label: "Note" }];
+  const cap = maxGroupBundleBytes(fields);
+  for (const size of [cap + 1, cap]) {
+    const request = await createRequest("https://fidant.test");
+    const parsed = parseRequestLink(request.url);
+    assert.ok(parsed);
+    const sender = await joinRequest(parsed);
+    const calls: string[] = [];
+    const offered: { size: number }[] = [];
+    const h = harness(
+      t,
+      {
+        request: {
+          linkId: request.linkId,
+          keys: request.keys,
+          fields,
+          from: "",
+          group: {
+            onPaired: () => calls.push("paired"),
+            onEnded: () => calls.push("ended"),
+            onFailed: () => calls.push("failed"),
+          },
+        },
+      },
+      { receive: offers(offered) },
+    );
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+    await until(() => h.peers.length > 0, "the peer after the sender key");
+    const result = sendBundle(h, { secret: sender.link.secret, size, request: true });
+    if (size > cap) {
+      await until(() => offered.length > 0 || calls.length > 1, "the group's end");
+      assert.deepEqual(offered, [], "offer never sees it");
+      assert.deepEqual(calls, ["paired", "ended"]);
+      assert.deepEqual(await result, { type: "declined" }, "the sender sees DECLINE");
+      assert.equal(h.controller.attempt?.ended, true);
+    } else {
+      await until(() => offered.length > 0, "the offer under the cap");
+      assert.equal(offered[0]?.size, cap);
+      assert.deepEqual(calls, ["paired"]);
+    }
+    assert.deepEqual(h.ends, [], "a group's card takes the end, not onEnd");
   }
 });
