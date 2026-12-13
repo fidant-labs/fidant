@@ -4,8 +4,11 @@
 
 import { cn } from "cn";
 import { Icon } from "#components/icons";
+import { SectionTitle } from "../../components/headings.tsx";
+import { SectionLink, TextLink } from "../../components/Link.tsx";
+import { Page } from "../../components/layout.tsx";
+import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { Lede, Page, SectionLink, SectionTitle, TextLink } from "../../ui.tsx";
 import { Facts } from "../privacy/PrivacyPage.tsx";
 import { AddToSlack } from "./AddToSlack.tsx";
 

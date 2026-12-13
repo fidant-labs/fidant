@@ -4,9 +4,10 @@ import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang } from "../i18n/language.ts";
+import { SECRET_HREF } from "../lib/routes.ts";
 import type { Theme } from "../theme.ts";
-import { Link, SECRET_HREF } from "../ui.tsx";
 import { Icon, type IconName } from "./icons.tsx";
+import { Link } from "./Link.tsx";
 
 const LANGS: readonly Lang[] = ["sv", "en"];
 const THEME_ICONS: Record<Theme, IconName> = { system: "computer", light: "sun", dark: "moon" };

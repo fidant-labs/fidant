@@ -5,7 +5,8 @@ import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
-import { FieldError, FormField, Hint } from "../ui.tsx";
+import { FormField } from "./form.tsx";
+import { FieldError, Hint } from "./text.tsx";
 
 export function NameField({
   id,

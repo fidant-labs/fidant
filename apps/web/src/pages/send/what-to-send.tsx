@@ -7,10 +7,11 @@ import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Label } from "#components/ui/label";
 import { FileRow } from "../../components/FileRow.tsx";
+import { FormField, SecretBox } from "../../components/form.tsx";
+import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
 import type { HandedFile } from "../../lib/local-file.ts";
-import { FieldError, FormField, Hint, SecretBox } from "../../ui.tsx";
 
 /** The added files, in the order they go, each with Remove until the first link. */
 export function AddedFiles({

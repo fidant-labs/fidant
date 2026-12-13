@@ -7,9 +7,10 @@ import {
   ArtLockedFile as LockedFile,
   ArtServer as Server,
 } from "#components/icons";
+import { useCopyNote } from "../../components/copy.tsx";
+import { Link } from "../../components/Link.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { Link, useCopyNote } from "../../ui.tsx";
 import { HerePath } from "./here.ts";
 import { termParts } from "./terms.ts";
 

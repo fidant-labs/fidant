@@ -3,9 +3,9 @@
 // keeps the submissions and moves the focus between Stop collecting and Keep collecting.
 
 import { Button } from "#components/ui/button";
+import { SubHeading } from "../../components/headings.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
-import { SubHeading } from "../../ui.tsx";
 import { SaveLink } from "../receive/ReceivedItem.tsx";
 import type { Submission } from "../receive/ReceivePage.tsx";
 

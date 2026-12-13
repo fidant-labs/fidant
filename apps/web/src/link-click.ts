@@ -1,4 +1,4 @@
-// Link's rule for which clicks it leaves to the browser (ui.tsx). Apart from ui.tsx so a test can load it.
+// Link's rule for which clicks it leaves to the browser (components/Link.tsx). Apart from Link.tsx so a test can load it.
 
 type Click = Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 

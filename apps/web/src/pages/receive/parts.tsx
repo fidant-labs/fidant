@@ -1,7 +1,7 @@
 // The pieces of the receive page that more than one step uses.
 
 import type { ComponentChildren } from "preact";
-import { join, type Props } from "../../ui.tsx";
+import { join, type Props } from "../../components/props.ts";
 import type { HeadingTag } from "./view.ts";
 
 /** A step's heading. An h2 is a line of the request's card (FID-775), so it has the card's look, not a page heading's. */

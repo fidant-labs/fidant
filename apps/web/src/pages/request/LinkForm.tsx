@@ -6,9 +6,10 @@ import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FormField } from "../../components/form.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
+import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { FieldError, FormField, Hint } from "../../ui.tsx";
 
 /** What the form holds. Every field but the name keeps its value between adds. */
 export type LinkFields = {

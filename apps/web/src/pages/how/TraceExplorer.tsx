@@ -1,9 +1,9 @@
 // The /how/traces explorer: the reader picks a path and sees every place a trace of it is kept.
 
 import { useState } from "preact/hooks";
+import { SectionLink } from "../../components/Link.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { tracesText } from "../../i18n/texts.ts";
-import { SectionLink } from "../../ui.tsx";
 import { DrawnSection, Paragraphs } from "./Drawing.tsx";
 import { CHOICES, type Choice, tracesFor } from "./traces.ts";
 

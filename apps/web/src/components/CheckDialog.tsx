@@ -7,7 +7,7 @@
 
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
-import { CheckNumber } from "../ui.tsx";
+import { CheckNumber } from "./CheckNumber.tsx";
 
 // How long a dialog shows a check before its answer buttons work: a click or tap already on its way
 // to the previous check's button must not answer this one.

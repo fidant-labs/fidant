@@ -2,9 +2,9 @@
 // and failed.
 
 import { Button } from "#components/ui/button";
+import { Hint, Lede, Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { Hint, Lede, Problem } from "../../ui.tsx";
 import { Heading } from "./parts.tsx";
 import type { HeadingTag, ProblemKey, View } from "./view.ts";
 

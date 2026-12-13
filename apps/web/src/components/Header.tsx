@@ -2,8 +2,9 @@
 
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
-import { Link, type Route } from "../ui.tsx";
+import type { Route } from "../lib/routes.ts";
 import { LiveDot } from "./icons.tsx";
+import { Link } from "./Link.tsx";
 
 const MENU: ReadonlyArray<readonly ["send" | "request" | "how" | "privacy", string]> = [
   ["send", "/send"],

@@ -5,8 +5,10 @@ import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { CheckNumber } from "../../components/CheckNumber.tsx";
+import { FormField, FormRows } from "../../components/form.tsx";
+import { Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { CheckNumber, FormField, FormRows, Hint, Lede, StepLabel } from "../../ui.tsx";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import type { HeadingTag, View } from "./view.ts";
 

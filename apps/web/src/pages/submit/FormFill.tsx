@@ -12,10 +12,11 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FileDrop } from "../../components/FileDrop.tsx";
 import { FileRow } from "../../components/FileRow.tsx";
+import { FormField, SecretBox } from "../../components/form.tsx";
+import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { formatBytes } from "../../lib/format.ts";
-import { FieldError, FormField, Hint, SecretBox } from "../../ui.tsx";
 import { type Filled, fieldProblem, fill } from "./form-fill.ts";
 
 export function FormFill({

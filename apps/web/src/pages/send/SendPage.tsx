@@ -27,11 +27,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { FileDrop } from "../../components/FileDrop.tsx";
+import { StepTitle } from "../../components/headings.tsx";
 import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
+import { Page, StepSection } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { BarShell, fileFacts } from "../../components/PageBar.tsx";
+import { FieldError, Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
@@ -46,20 +49,11 @@ import {
   takesHandoff,
   unreachable,
 } from "../../lib/local-file.ts";
+import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
 import type { SendReport } from "../../lib/send-lock.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
-import {
-  FieldError,
-  glideTo,
-  Hint,
-  Lede,
-  Page,
-  StepLabel,
-  StepSection,
-  StepTitle,
-} from "../../ui.tsx";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";

@@ -5,8 +5,10 @@
 import { templateFragment } from "@fidant/transfer/form";
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
+import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
+import { TextLink } from "../../components/Link.tsx";
+import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { Hint, SwapLabel, TextLink, useCopyNote } from "../../ui.tsx";
 import type { Draft } from "./FormBuilder.tsx";
 
 export function FormActions({
