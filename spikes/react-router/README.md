@@ -6,6 +6,8 @@ it stays on Preact, and what that costs in script size. Nothing here ships. It
 imports apps/web's landing and Slack pages unchanged and renders them in small
 variants, one per router.
 
+Results, answers and the recommendation: [findings.md](findings.md).
+
 Each variant has its own `<variant>.html` and builds into `dist/<variant>/`:
 
 - `none`: the control. Picks the page by `location.pathname`, with no router and
