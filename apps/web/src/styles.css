@@ -102,6 +102,12 @@
        section a link jumps to. Its own scroll-margin adds to this. */
     scroll-padding-top: calc(4rem + 1px);
   }
+  /* Below lg the docs pages' menu bar (DocsLayout, h-12 and a 1px border) sticks under the header. */
+  @media (max-width: 63.99rem) {
+    html:has([data-docs-bar]) {
+      scroll-padding-top: calc(7rem + 2px);
+    }
+  }
   /* Scrolling in a modal dialog, or over its backdrop, never scrolls the page behind it, and the
      page keeps its place. modern-web-guidance prefers overscroll-behavior on the dialog and its
      backdrop, but tried in Playwright that held only in Chromium: Firefox and WebKit still

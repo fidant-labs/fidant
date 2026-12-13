@@ -181,6 +181,14 @@ export function DocsLayout({
     </div>
   );
 
+  const menu = (
+    <>
+      {group(h.menu.start, DOCS.start)}
+      {group(h.menu.apps, DOCS.apps)}
+      {group(h.menu.depth, DOCS.depth)}
+      {group(h.menu.details, DOCS.details)}
+    </>
+  );
   const nav = useOpenEntryOffset(href);
 
   const order = [...DOCS.start, ...DOCS.apps, ...DOCS.depth, ...DOCS.details];
@@ -189,16 +197,44 @@ export function DocsLayout({
   const next = at >= 0 ? order[at + 1] : undefined;
 
   return (
-    <main class="mx-auto max-w-6xl px-4 pt-28 pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:pt-36">
+    <main class="mx-auto max-w-6xl px-4 pt-[calc(4rem+1px)] pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:pt-36">
+      {/* Below lg the menu folds into a bar that names the open page, so the text comes first. It
+          folds only the list of pages, never page text. Keyed by page, so a new page starts it
+          closed; choosing a heading on this page closes it too. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: it listens for clicks on its links, which Enter on a link fires too. */}
+      <details
+        key={href}
+        data-docs-bar
+        class="group sticky top-[calc(4rem+1px)] z-40 -mx-4 mb-10 border-b border-border bg-background/90 px-4 backdrop-blur-xl lg:hidden"
+        onClick={(event) => {
+          if ((event.target as Element).closest("a")) {
+            event.currentTarget.open = false;
+          }
+        }}
+      >
+        <summary class="flex cursor-pointer list-none items-center gap-2 h-12 text-[0.95rem] [&::-webkit-details-marker]:hidden">
+          <span class="shrink-0 text-muted-foreground">{h.menu.label}</span>
+          <span aria-hidden="true" class="text-muted-foreground">
+            ·
+          </span>
+          <span class="min-w-0 truncate font-medium">{label(href)}</span>
+          <span aria-hidden="true" class="ml-auto transition-transform group-open:rotate-180">
+            ▾
+          </span>
+        </summary>
+        <nav
+          aria-label={h.menu.label}
+          class="max-h-[calc(100dvh-8rem)] overflow-y-auto pt-2 pb-6 text-[0.95rem]"
+        >
+          {menu}
+        </nav>
+      </details>
       <nav
         ref={nav}
         aria-label={h.menu.label}
-        class="mb-10 text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:mb-0 lg:self-start"
+        class="hidden text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:block lg:self-start"
       >
-        {group(h.menu.start, DOCS.start)}
-        {group(h.menu.apps, DOCS.apps)}
-        {group(h.menu.depth, DOCS.depth)}
-        {group(h.menu.details, DOCS.details)}
+        {menu}
       </nav>
       <div ref={contentRef ?? null} class="min-w-0">
         <div ref={start} aria-hidden="true" />
