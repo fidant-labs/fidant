@@ -72,6 +72,7 @@
 import {
   type BundleEntry,
   BundleSink,
+  entriesAnswer,
   MAX_ITEMS,
   maxTextBundleBytes,
 } from "@fidant/transfer/bundle";
@@ -545,11 +546,9 @@ function receive(
      * doesn't fit the form, or whose files are over maxSize, fails before any is made.
      */
     const open = async (offer: FileOffer, entries: BundleEntry[]) => {
-      // More items than fields never get here: BundleSink's `maxItems`.
-      if (
-        !link &&
-        (entries.length < fields.length || entries.some((e) => isTextOffer(e) !== asksText))
-      ) {
+      // The receive page's rule (entriesAnswer). No form here asks for a choice yet, whose picks
+      // answersChoices would check in memory (FID-834).
+      if (!link && !entriesAnswer(fields, entries)) {
         throw new ReceiveError("mismatch", "the reply doesn't hold what each field asks for");
       }
       const told = link ? entries.filter((entry) => !isTextOffer(entry)) : entries;

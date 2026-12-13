@@ -196,6 +196,7 @@
 
 import { isLinkId } from "@fidant/protocol";
 import {
+  answersChoices,
   type BundleEntry,
   type BundleItem,
   BundleSink,
@@ -230,7 +231,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, toHex } from "../../lib/format.ts";
 import { notify } from "../../lib/notify.ts";
-import { answersChoices, peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
+import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
 import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
 import {
   BlobSink,

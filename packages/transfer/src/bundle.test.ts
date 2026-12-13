@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  answersChoices,
   BUNDLE_NAME,
   BUNDLE_TYPE,
   type BundleEntry,
@@ -351,4 +352,19 @@ test("isBundle takes only a bundle's fixed name and type", () => {
   assert.equal(isBundle({ name: "a.pdf", type: BUNDLE_TYPE }), false);
   assert.equal(isBundle({ name: BUNDLE_NAME, type: "application/pdf" }), false);
   assert.equal(isBundle({ name: TEXT_NAME, type: TEXT_TYPE }), false);
+});
+
+test("answersChoices refuses a choice answer its field doesn't allow, and checks only choices", async () => {
+  const one: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M", "L"] };
+  const several: Field = { ...one, label: "Extras", multi: true };
+  const note: Field = { kind: "text", label: "Note" };
+  const text = (s: string) => new Blob([s]);
+  assert.equal(await answersChoices([one], [text("M")]), true);
+  assert.equal(await answersChoices([one], [text("S\nM")]), false);
+  assert.equal(await answersChoices([one], [text("XL")]), false);
+  assert.equal(await answersChoices([one], [text("")]), false);
+  assert.equal(await answersChoices([one], []), false);
+  assert.equal(await answersChoices([note, several], [text("anything"), text("S\nL")]), true);
+  assert.equal(await answersChoices([note, several], [text("anything"), text("L\nS")]), false);
+  assert.equal(await answersChoices([note], [text("S\nS\nS")]), true);
 });
