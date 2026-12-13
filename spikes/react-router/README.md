@@ -53,6 +53,30 @@ exits non-zero only when it crashes.
 `pnpm check` at the root lints and typechecks this package; it has no `build`
 or `test` script, so it builds nothing there.
 
+## Measure
+
+```sh
+pnpm --filter @fidant/spike-react-router measure
+```
+
+`measure.ts` builds each variant twice, as shipped into `dist/<variant>/` and
+with `SPLIT=1` into `dist/<variant>-split/`, where `vite.config.ts` puts the
+router (React Router or preact-iso) and preact/compat with the shim in chunks
+of their own. It serves each shipped build with `vite preview`, with
+`Accept-Encoding` stripped because `vite preview` gzips otherwise, and runs
+Lighthouse (the `lighthouse` package that `@lhci/cli` 0.16.1 uses, on
+Playwright's Chromium) on `/`, `/apps/slack` and `/sv`. It reads
+`resource-summary:script:size`, the number `apps/web/lighthouserc.json`
+budgets, and fails when a script's size in Lighthouse differs from its file on
+disk or its transfer looks compressed. It then builds apps/web, serves it with
+apps/server on port 8444, as `pnpm lighthouse` does (the port must be free),
+reads the same number for `/`, `/about`, `/apps/slack` and `/sv`, and projects
+each router's delta over the control onto those pages against the
+182000-byte budget, today and after FID-899 drops compat from apps/web. It
+writes `results/<date>-sizes.json`, with raw, gzip (level 9) and brotli
+(quality 11) sizes of each fetched script and of the split chunks, and prints
+the tables. It takes about three minutes.
+
 ## Notes on React Router and compat
 
 Seen on 2026-12-13 with preact 11.2.0, preact/compat as in that preact, and Vite 8.4.1.

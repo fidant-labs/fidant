@@ -207,6 +207,9 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      lighthouse:
+        specifier: 13.6.0
+        version: 13.6.0(ajv@8.20.0)(proxy-agent@8.0.3)
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)

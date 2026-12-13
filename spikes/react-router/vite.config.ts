@@ -1,5 +1,7 @@
 // Builds one variant per mode: `vite build --mode <variant>` bundles <variant>.html into
 // dist/<variant>/index.html, so `vite preview --mode <variant>` serves it with its SPA fallback.
+// With SPLIT=1 (measure.ts only) it builds into dist/<variant>-split/ with the router and compat in
+// chunks of their own, so their size can be read off the files.
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -12,6 +14,7 @@ export default defineConfig(({ mode }) => {
   if (!existsSync(entry)) {
     throw new Error(`No ${mode}.html: pass --mode with a variant that has one`);
   }
+  const split = process.env.SPLIT === "1";
   return {
     root,
     publicDir: false,
@@ -38,9 +41,26 @@ export default defineConfig(({ mode }) => {
     // So the prerender's React Router gets the aliases above, not Node's `react`.
     ssr: { noExternal: ["react-router"] },
     build: {
-      outDir: resolve(root, "dist", mode),
+      outDir: resolve(root, "dist", split ? `${mode}-split` : mode),
       emptyOutDir: true,
-      rolldownOptions: { input: entry },
+      rolldownOptions: {
+        input: entry,
+        ...(split && {
+          output: {
+            codeSplitting: {
+              // Only the matched modules: by default a group also takes everything they import, preact too.
+              includeDependenciesRecursively: false,
+              groups: [
+                { name: "router", test: /node_modules[\\/](react-router|preact-iso)[\\/]/ },
+                {
+                  name: "compat",
+                  test: /[\\/]preact[\\/]compat[\\/]|[\\/]src[\\/]rr[\\/]react\.js$/,
+                },
+              ],
+            },
+          },
+        }),
+      },
     },
     plugins: [
       {
