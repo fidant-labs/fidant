@@ -34,6 +34,22 @@ pnpm --filter @fidant/spike-react-router bundle --mode iso
 pnpm --filter @fidant/spike-react-router exec vite preview --mode rr
 ```
 
+## Check
+
+```sh
+pnpm --filter @fidant/spike-react-router check
+pnpm --filter @fidant/spike-react-router check --build
+```
+
+`check.ts` builds each variant whose `dist/` is missing (every one with
+`--build`), serves it with `vite preview` and runs its checks in Chromium,
+Firefox and WebKit with Playwright's locally installed browsers (an engine
+that won't launch is recorded as skipped). It writes one row per variant,
+engine and check to `results/<date>-check.json`, with the versions, and prints
+them as a table. The control, `none`, runs only the scroll and Forward checks,
+with page loads in place of links. A failed check is a finding: the command
+exits non-zero only when it crashes.
+
 `pnpm check` at the root lints and typechecks this package; it has no `build`
 or `test` script, so it builds nothing there.
 

@@ -1,0 +1,457 @@
+{
+  "date": "2026-12-13",
+  "versions": {
+    "react-router": "8.5.4",
+    "preact": "11.2.0",
+    "preact-iso": "2.12.2",
+    "@playwright/test": "1.65.2",
+    "browsers": {
+      "chromium": "159.0.8154.6",
+      "firefox": "159.0",
+      "webkit": "27.2"
+    }
+  },
+  "results": [
+    {
+      "variant": "none",
+      "engine": "chromium",
+      "check": "backScroll",
+      "pass": false,
+      "detail": "start 1500, on Slack 0, after Back 0"
+    },
+    {
+      "variant": "none",
+      "engine": "chromium",
+      "check": "backScrollSlack",
+      "pass": false,
+      "detail": "start 800, on / 0, after Back 0"
+    },
+    {
+      "variant": "none",
+      "engine": "chromium",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "none",
+      "engine": "firefox",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "none",
+      "engine": "firefox",
+      "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "none",
+      "engine": "firefox",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "none",
+      "engine": "webkit",
+      "check": "backScroll",
+      "pass": false,
+      "detail": "start 1500, on Slack 0, after Back 0"
+    },
+    {
+      "variant": "none",
+      "engine": "webkit",
+      "check": "backScrollSlack",
+      "pass": false,
+      "detail": "start 800, on / 0, after Back 0"
+    },
+    {
+      "variant": "none",
+      "engine": "webkit",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "lazy",
+      "pass": true,
+      "detail": "chunk on /: false, after click: true"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "kept",
+      "pass": true,
+      "detail": "mounted and hidden on Slack: true, ticks 9 -> 20 over 1 s on Slack"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "langBack",
+      "pass": true,
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "failNotKept",
+      "pass": true,
+      "detail": "reloads 1, at /apps/slack"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "failKept",
+      "pass": true,
+      "detail": "reloads 0, kept visible true, at /send"
+    },
+    {
+      "variant": "rr",
+      "engine": "chromium",
+      "check": "prerender",
+      "pass": true,
+      "detail": "h1 in served html: true, h1 nodes replaced: 0, console errors: none"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "lazy",
+      "pass": true,
+      "detail": "chunk on /: false, after click: true"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "kept",
+      "pass": true,
+      "detail": "mounted and hidden on Slack: true, ticks 10 -> 20 over 1 s on Slack"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "langBack",
+      "pass": true,
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "failNotKept",
+      "pass": true,
+      "detail": "reloads 1, at /apps/slack"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "failKept",
+      "pass": true,
+      "detail": "reloads 0, kept visible true, at /send"
+    },
+    {
+      "variant": "rr",
+      "engine": "firefox",
+      "check": "prerender",
+      "pass": true,
+      "detail": "h1 in served html: true, h1 nodes replaced: 0, console errors: none"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "lazy",
+      "pass": true,
+      "detail": "chunk on /: false, after click: true"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "kept",
+      "pass": true,
+      "detail": "mounted and hidden on Slack: true, ticks 10 -> 20 over 1 s on Slack"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "langBack",
+      "pass": true,
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "failNotKept",
+      "pass": true,
+      "detail": "reloads 1, at /apps/slack"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "failKept",
+      "pass": true,
+      "detail": "reloads 0, kept visible true, at /send"
+    },
+    {
+      "variant": "rr",
+      "engine": "webkit",
+      "check": "prerender",
+      "pass": true,
+      "detail": "h1 in served html: true, h1 nodes replaced: 0, console errors: none"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "lazy",
+      "pass": true,
+      "detail": "chunk on /: false, after click: true"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "kept",
+      "pass": true,
+      "detail": "mounted and hidden on Slack: true, ticks 9 -> 20 over 1 s on Slack"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "langBack",
+      "pass": true,
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "failNotKept",
+      "pass": true,
+      "detail": "reloads 1, at /apps/slack"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "failKept",
+      "pass": true,
+      "detail": "reloads 0, kept visible true, at /send"
+    },
+    {
+      "variant": "iso",
+      "engine": "chromium",
+      "check": "prerender",
+      "pass": true,
+      "detail": "h1 in served html: true, h1 nodes replaced: 0, console errors: none"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "lazy",
+      "pass": true,
+      "detail": "chunk on /: false, after click: true"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "kept",
+      "pass": true,
+      "detail": "mounted and hidden on Slack: true, ticks 10 -> 20 over 1 s on Slack"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "langBack",
+      "pass": true,
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "failNotKept",
+      "pass": true,
+      "detail": "reloads 1, at /apps/slack"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "failKept",
+      "pass": true,
+      "detail": "reloads 0, kept visible true, at /send"
+    },
+    {
+      "variant": "iso",
+      "engine": "firefox",
+      "check": "prerender",
+      "pass": true,
+      "detail": "h1 in served html: true, h1 nodes replaced: 0, console errors: none"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "lazy",
+      "pass": true,
+      "detail": "chunk on /: false, after click: true"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "kept",
+      "pass": true,
+      "detail": "mounted and hidden on Slack: true, ticks 9 -> 20 over 1 s on Slack"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "langBack",
+      "pass": true,
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "failNotKept",
+      "pass": true,
+      "detail": "reloads 1, at /apps/slack"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "failKept",
+      "pass": true,
+      "detail": "reloads 0, kept visible true, at /send"
+    },
+    {
+      "variant": "iso",
+      "engine": "webkit",
+      "check": "prerender",
+      "pass": true,
+      "detail": "h1 in served html: true, h1 nodes replaced: 0, console errors: none"
+    }
+  ]
+}
