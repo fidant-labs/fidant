@@ -1,8 +1,7 @@
 // The traces in the bar at the bottom of the send, receive and submit pages: the button, and the panel or drawer it opens.
 
 import { cn } from "cn";
-import type { ComponentChildren } from "preact";
-import { createPortal } from "preact/compat";
+import { type ComponentChildren, createPortal } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge } from "#components/ui/badge";
 import { buttonVariants } from "#components/ui/button";
