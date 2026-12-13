@@ -15,7 +15,7 @@ This record amends 0005 (`0005-shadcn-ui-on-preact.md`) and 0059 (`0059-native-m
   - `onChange` becomes `onInput` only on text inputs and text areas; every `onChange` on an element is on a checkbox, a radio, a file input or a fieldset, where both behave alike.
   - `onFocus` and `onBlur` become `focusin` and `focusout`; the one `onBlur` is on an input itself.
   - Camel-case SVG attributes such as `strokeWidth` become dashed; the client writes them dashed already.
-  - Numbers in a `style` object get `px`; every `style` the client sets is a string.
+  - Numbers in a `style` object get `px`; the two `style` objects the client sets, in `LinkSteps` and `PageBar`, hold `%` strings.
   - `className` is copied to `class`. Preact sets `className` as a DOM property on HTML elements and as `class` on SVG ones, and no caller passes `class` to a shadcn component, which reads only `className` (0005).
   - Compat's other rules (`defaultValue` with a `value`, `download={true}`, `translate="no"`, `<select>` values, `onDoubleClick`, class components' `ref` and `defaultProps`) meet no code here.
 - The prerendered pages built with and without compat differ only in the order of attributes, such as `class` on the SVG logo and `checked` on the radios of `/how/traces`.
