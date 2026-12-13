@@ -7,7 +7,7 @@ import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FormField, FormRows } from "../../components/form.tsx";
-import { Link } from "../../components/Link.tsx";
+import { TextLink } from "../../components/Link.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -120,9 +120,7 @@ export function RecipientForm({
                 <Alert role="note" id="email-notice">
                   <AlertDescription>
                     {text ? t.secret.emailNotice : t.send.emailNotice}{" "}
-                    <Link href="/how/link" class="font-medium underline underline-offset-4">
-                      {t.send.emailMore}
-                    </Link>
+                    <TextLink href="/how/link">{t.send.emailMore}</TextLink>
                   </AlertDescription>
                 </Alert>
                 <Label htmlFor="recipient-email">{t.send.emailLabel}</Label>

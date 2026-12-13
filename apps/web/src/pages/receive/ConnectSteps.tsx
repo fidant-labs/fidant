@@ -9,7 +9,7 @@ import { CheckNumber } from "../../components/CheckNumber.tsx";
 import { FormField, FormRows } from "../../components/form.tsx";
 import { Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { FileBox, Heading, Stage } from "./parts.tsx";
+import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import type { HeadingTag, View } from "./view.ts";
 
 export function ConnectingStep({
@@ -60,7 +60,7 @@ export function ConnectingStep({
         </p>
       </div>
       {/* Where the offer will be, the same shape, so it arrives without the page jumping. Nothing to read. */}
-      <FileBox aria-hidden="true">
+      <ReceiveBox aria-hidden="true">
         <span class="flex items-center gap-3">
           <span class="size-8 flex-none animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
           {/* Two lines of text high, like the file's name and type. */}
@@ -76,7 +76,7 @@ export function ConnectingStep({
         <Stage ruled>
           <span class="h-10 w-40 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
         </Stage>
-      </FileBox>
+      </ReceiveBox>
     </>
   );
 }
@@ -150,7 +150,7 @@ export function CheckStep({
   return (
     <>
       <Heading level={heading}>{check.heading}</Heading>
-      <FileBox class="min-h-24 justify-center">
+      <ReceiveBox class="min-h-24 justify-center">
         <CheckNumber number={view.number} />
         {view.number && view.said === undefined && (
           <>
@@ -168,7 +168,7 @@ export function CheckStep({
         <Hint class="m-0 empty:sr-only" role="status">
           {view.said && check.waiting}
         </Hint>
-      </FileBox>
+      </ReceiveBox>
       <Hint>{check.why}</Hint>
       <Hint>{check.expires}</Hint>
     </>

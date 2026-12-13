@@ -4,6 +4,7 @@ import type { AnchorHTMLAttributes } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
 import { localizedPath } from "../i18n/language.ts";
 import { navigate } from "../lib/navigate.ts";
+import { browserHandles } from "../link-click.ts";
 import { join } from "./props.ts";
 
 /**
@@ -26,15 +27,7 @@ export function Link({
       href={local(href)}
       {...props}
       onClick={(event) => {
-        if (
-          props.target ||
-          !href.startsWith("/") ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
+        if (browserHandles(href, props.target, event)) {
           return;
         }
         event.preventDefault();

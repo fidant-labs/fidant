@@ -32,7 +32,7 @@ import {
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { StepTitle } from "../../components/headings.tsx";
-import { Link } from "../../components/Link.tsx";
+import { TextLink } from "../../components/Link.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
 import { Page, StepSection } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
@@ -479,11 +479,7 @@ export function SubmitPage({
             {!submitted && !blocked && <KeyCheck fingerprint={fingerprint} number={number} />}
             {scriptable && (
               <Hint>
-                {t.submit.script}{" "}
-                <Link href="/how/cli" class="font-medium underline underline-offset-4">
-                  fidant submit
-                </Link>
-                .
+                {t.submit.script} <TextLink href="/how/cli">fidant submit</TextLink>.
               </Hint>
             )}
           </>

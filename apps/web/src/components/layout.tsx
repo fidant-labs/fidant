@@ -1,4 +1,4 @@
-// The page's column, and the steps set off in it.
+// The page's column, and the sections set off in it: a step's, and a text page's.
 
 import type { ComponentChildren } from "preact";
 import { join, type Props } from "./props.ts";
@@ -47,5 +47,23 @@ export function StepSection({
         extra,
       )}
     />
+  );
+}
+
+/** A titled part of a text page: the privacy page, the info pages and the Slack and CLI docs. */
+export function TextSection({
+  headingId,
+  heading,
+  class: extra,
+  children,
+  ...props
+}: Props<"section"> & { headingId: string; heading: ComponentChildren }) {
+  return (
+    <section {...props} class={join("mt-10", extra)} aria-labelledby={headingId}>
+      <h2 class="mb-3 text-[1.25rem] font-bold" id={headingId}>
+        {heading}
+      </h2>
+      {children}
+    </section>
   );
 }

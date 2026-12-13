@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { appIcon, Icon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { SectionTitle } from "../../components/headings.tsx";
-import { Link } from "../../components/Link.tsx";
+import { Link, TextLink } from "../../components/Link.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { SECRET_HREF } from "../../lib/routes.ts";
 
@@ -93,16 +93,11 @@ export function LandingPage() {
         >
           {t.menu.secret}
         </Link>
-        <Link href="/how" class="rounded-sm font-medium underline underline-offset-4">
-          {l.how}
-        </Link>
+        <TextLink href="/how">{l.how}</TextLink>
       </div>
       <p class="mt-4 text-[0.9rem] text-muted-foreground">{l.noAccount}</p>
       <p class="mt-6 mb-0 max-w-2xl">
-        {l.request}{" "}
-        <Link href="/request" class="rounded-sm font-medium underline underline-offset-4">
-          {l.requestLink}
-        </Link>
+        {l.request} <TextLink href="/request">{l.requestLink}</TextLink>
       </p>
 
       <section class="mt-24" aria-labelledby="post-heading">
@@ -196,9 +191,7 @@ export function LandingPage() {
           >
             {l.tryCta} <Icon name="arrow" class="size-4" />
           </Link>
-          <Link href={SECRET_HREF} class="rounded-sm font-medium underline underline-offset-4">
-            {l.trySecret}
-          </Link>
+          <TextLink href={SECRET_HREF}>{l.trySecret}</TextLink>
         </div>
         <p class="mt-6 mb-0 text-[0.9rem] opacity-70">{l.noAccount}</p>
       </section>

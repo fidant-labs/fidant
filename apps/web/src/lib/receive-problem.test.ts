@@ -1,20 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  BUNDLE_NAME,
-  BUNDLE_TYPE,
-  MAX_GROUP_FILES_BYTES,
-  maxTextBundleBytes,
-} from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
-import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
-import {
-  answersChoices,
-  keepsPart,
-  peerLostProblem,
-  refusedProblem,
-  takesOffer,
-} from "./receive-problem.ts";
+import { answersChoices, peerLostProblem, refusedProblem } from "./receive-problem.ts";
 
 test("peerLostProblem says couldn't connect until the channel opened", () => {
   const relayRefused = false;
@@ -73,57 +60,10 @@ test("refusedProblem offers Try again for a busy link only while a part is kept"
   assert.deepEqual(refusedProblem("unknown", true), { s: "refused", problem: "unknown" });
 });
 
-test("keepsPart keeps a part until the attempt ends, then only on a failure Try again continues", () => {
-  const ended = true;
-  assert.equal(keepsPart({ ended: false }), true);
-  assert.equal(keepsPart({ ended, ending: { s: "failed", problem: "lostReceiving" } }), true);
-  assert.equal(keepsPart({ ended, ending: { s: "failed", problem: "senderBusy" } }), true);
-  assert.equal(keepsPart({ ended, ending: { s: "failed", problem: "browser" } }), false);
-  assert.equal(keepsPart({ ended, ending: { s: "failed", problem: "differed" } }), false);
-  assert.equal(keepsPart({ ended, ending: { s: "refused", problem: "used" } }), false);
-  assert.equal(keepsPart({ ended, ending: { s: "declined" } }), false);
-  assert.equal(keepsPart({ ended }), false);
-});
-
-test("keepsPart keeps nothing once the recipient said the numbers differ", () => {
-  assert.equal(keepsPart({ ended: false, saidDiffers: true }), false);
-  const lost = { s: "failed", problem: "lostReceiving" } as const;
-  assert.equal(keepsPart({ ended: true, saidDiffers: true, ending: lost }), false);
-});
-
-test("keepsPart keeps nothing once a bundle's manifest shows a text", () => {
-  const lost = { s: "failed", problem: "lostReceiving" } as const;
-  assert.equal(keepsPart({ ended: false, text: true }), false);
-  assert.equal(keepsPart({ ended: true, text: true, ending: lost }), false);
-  assert.equal(keepsPart({ ended: true, text: false, ending: lost }), true);
-});
-
 test("peerLostProblem says the numbers differed once the recipient said so", () => {
   const attempt = { channelOpen: true, receiving: false, resuming: true, relayRefused: false };
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: true }), "differed");
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: false }), "lostReceiving");
-});
-
-test("takesOffer takes only a bundle no larger than its texts and files can be", () => {
-  const one = [{ kind: "text" as const, label: "Dish" }];
-  const two = [...one, { kind: "text" as const, label: "Drink" }];
-  const bundle = { name: BUNDLE_NAME, type: BUNDLE_TYPE };
-  // A plain text answer no longer counts (decision 0114 point 5).
-  assert.equal(takesOffer(one, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), false);
-  assert.equal(takesOffer(one, { ...bundle, size: maxTextBundleBytes(1) }), true);
-  assert.equal(takesOffer(one, { ...bundle, size: maxTextBundleBytes(1) + 1 }), false);
-  assert.equal(takesOffer(two, { ...bundle, size: 2 * MAX_TEXT_BYTES }), true);
-  assert.equal(takesOffer(two, { ...bundle, size: 2 ** 30 }), false);
-  // A file field adds MAX_GROUP_FILES_BYTES (decision 0116 point 2).
-  const photo = [...one, { kind: "file" as const, label: "Photo" }];
-  const most = maxTextBundleBytes(2) + MAX_GROUP_FILES_BYTES;
-  assert.equal(takesOffer(photo, { ...bundle, size: most }), true);
-  assert.equal(takesOffer(photo, { ...bundle, size: most + 1 }), false);
-  // A one-person form of one file field takes the same cap (decision 0121 point 1).
-  const file = [{ kind: "file" as const, label: "Contract" }];
-  const cap = maxTextBundleBytes(1) + MAX_GROUP_FILES_BYTES;
-  assert.equal(takesOffer(file, { ...bundle, size: cap }), true);
-  assert.equal(takesOffer(file, { ...bundle, size: cap + 1 }), false);
 });
 
 test("answersChoices refuses a choice answer its field doesn't allow, and checks only choices", async () => {

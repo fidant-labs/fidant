@@ -7,7 +7,7 @@ import { LiveDot } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { Footer } from "./components/Footer.tsx";
 import { Header, LocalhostBar } from "./components/Header.tsx";
-import { Link } from "./components/Link.tsx";
+import { Link, TextLink } from "./components/Link.tsx";
 import { Page } from "./components/layout.tsx";
 import { Lede, Problem } from "./components/text.tsx";
 import { useI18n } from "./i18n/I18n.tsx";
@@ -57,9 +57,7 @@ function NotFoundPage() {
       <h1>{t.notFound.title}</h1>
       <Lede>{t.notFound.body}</Lede>
       <p>
-        <Link href="/" class="font-medium underline underline-offset-4">
-          {t.notFound.home}
-        </Link>
+        <TextLink href="/">{t.notFound.home}</TextLink>
       </p>
     </Page>
   );

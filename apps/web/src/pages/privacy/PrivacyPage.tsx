@@ -1,7 +1,6 @@
-import type { ComponentChildren, JSX } from "preact";
 import { Card, CardContent } from "#components/ui/card";
 import { SectionLink, TextLink } from "../../components/Link.tsx";
-import { Page } from "../../components/layout.tsx";
+import { Page, TextSection } from "../../components/layout.tsx";
 import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 
@@ -25,28 +24,6 @@ export function Facts({ rows }: { rows: ReadonlyArray<readonly [string, string]>
         </dl>
       </CardContent>
     </Card>
-  );
-}
-
-/** A titled part of the privacy page, and of the Slack docs page that shows its facts. */
-export function TextSection({
-  headingId,
-  heading,
-  class: extra = "",
-  children,
-  ...props
-}: Omit<JSX.IntrinsicElements["section"], "class"> & {
-  headingId: string;
-  heading: ComponentChildren;
-  class?: string;
-}) {
-  return (
-    <section {...props} class={`mt-10 ${extra}`} aria-labelledby={headingId}>
-      <h2 class="mb-3 text-[1.25rem] font-bold" id={headingId}>
-        {heading}
-      </h2>
-      {children}
-    </section>
   );
 }
 
