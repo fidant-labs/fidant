@@ -19,12 +19,18 @@ Each variant has its own `<variant>.html` and builds into `dist/<variant>/`:
   so the pages stay unchanged. The build prerenders `/` and `/apps/slack`
   (`src/rr/prerender.tsx`) into `index.html` and `apps/slack.html`, and the
   client hydrates them.
+- `iso`: preact-iso 2.12.2 (`src/iso/`), no compat. `LocationProvider` and
+  `Router` with the same English and Swedish routes, the Slack page in a `lazy`
+  component, the same kept page outside the `Router`, and apps/web's own `Link`,
+  unchanged. The build prerenders the same two pages with preact-iso's
+  `prerender` (`src/iso/prerender.tsx`), and preact-iso's `hydrate` hydrates them.
 
 ## Build
 
 ```sh
 pnpm --filter @fidant/spike-react-router bundle --mode none
 pnpm --filter @fidant/spike-react-router bundle --mode rr
+pnpm --filter @fidant/spike-react-router bundle --mode iso
 pnpm --filter @fidant/spike-react-router exec vite preview --mode rr
 ```
 
@@ -70,3 +76,39 @@ Seen on 2026-12-13 with preact 11.2.0, preact/compat as in that preact, and Vite
   client resolves the matched route's `lazy` before it hydrates.
 - Rolldown warns that the module-level `"use client"` in React Router's
   `index.js` may not be preserved; harmless here.
+
+## Notes on preact-iso
+
+Seen on 2026-12-13 with preact-iso 2.12.2 (peers `preact >=10 || >=11.0.0-0`
+and `preact-render-to-string >=6.4.0`), no shim and no compat.
+
+- apps/web's `Link` works unchanged: its `navigate()` pushes the entry and
+  dispatches `popstate`, which `LocationProvider` listens to. But
+  `LocationProvider` also handles every click on a same-origin `<a>` on the
+  window, without checking `defaultPrevented`, so each click pushed a second
+  entry, with the link's `href` rather than its `to`, and Back stayed on the
+  same page. `scope={/(?!)/}`, a pattern no `href` matches, turns that handler off.
+- Back restores scroll with no code: preact-iso scrolls to the top only after
+  a push of its own, and the browser's own restoration (`history.scrollRestoration`
+  is `auto`) puts back the scroll of an entry whose page has rendered by then,
+  which a page whose code has loaded once does. FID-692's fix
+  (`scrollRestoration = "manual"`, scrollY saved in `history.state`, restored
+  after render) would sit in `Router`'s `onRouteChange`, which runs once the
+  new route has rendered; it would matter for a page whose code is still loading.
+- The language switch needs only a `popstate` listener added before
+  `LocationProvider`'s, which moves an entry made before a switch to the current
+  language's address, as App.tsx's `onPop` does. After the switch preact-iso's
+  `url` stays the old language's, because `setLang` calls `history.replaceState`;
+  the English and Swedish routes render the same components, so nothing shows it.
+- preact-iso's `ErrorBoundary` never sees a page whose code failed to load:
+  `lazy` and `Router` wait on the rejected promise with `then` alone, so
+  `onError` doesn't run, the old page stays under the new address and the
+  rejection goes unhandled. The variant handles the failure in the `lazy` load
+  itself. It must not reload when the first page load fails, or each reload
+  fails again; the check found that loop. A failed load stays failed until a
+  reload, since `lazy` keeps its promise.
+- The prerender is `locationStub(path)` and `prerender(<App />)`, which awaits
+  the lazy route, and needs no `ssr.noExternal`. Its html ends in
+  `<script type="isodata">`, a data block that runs nothing, which tells
+  `hydrate` to hydrate rather than render. A suspended lazy route hydrates
+  without replacing the prerendered markup.

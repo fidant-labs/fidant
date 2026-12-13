@@ -185,6 +185,9 @@ importers:
       preact:
         specifier: ^11.2.0
         version: 11.2.0(preact-render-to-string@6.8.3)
+      preact-iso:
+        specifier: 2.12.2
+        version: 2.12.2(preact-render-to-string@6.8.3)(preact@11.2.0)
       preact-render-to-string:
         specifier: ^6.8.3
         version: 6.8.3(preact@11.2.0)
@@ -2647,6 +2650,12 @@ packages:
   powershell-utils@0.2.1:
     resolution: {integrity: sha512-C+y9x90UElAddDZmV4qOx9W53B61PO7cIqWz2dQsWlwswuq4mr8NEwytdGKboYbQlGZ3awrkTeNvcZiZNHnQ8A==}
     engines: {node: '>=20'}
+
+  preact-iso@2.12.2:
+    resolution: {integrity: sha512-qit+qSMiZ41K0EQkLNa3MSxnWVCm5yXvy9m3CcGf/zF1QhVJzSwVCbpiz52VSbWpg8v8nYNIYDrXJZPNFpM1uw==}
+    peerDependencies:
+      preact: '>=10 || >= 11.0.0-0'
+      preact-render-to-string: '>=6.4.0'
 
   preact-render-to-string@6.8.3:
     resolution: {integrity: sha512-yg04edGH7f5yfBUV4uyL2brzPB3e26AimLO5WNfUtwoCv8LBJ7Z+dElG8P5v+o8UqMUM6kZhnn4I/HEXNyP0ZQ==}
@@ -5414,6 +5423,11 @@ snapshots:
       source-map-js: 1.3.0
 
   powershell-utils@0.2.1: {}
+
+  preact-iso@2.12.2(preact-render-to-string@6.8.3)(preact@11.2.0):
+    dependencies:
+      preact: 11.2.0(preact-render-to-string@6.8.3)
+      preact-render-to-string: 6.8.3(preact@11.2.0)
 
   preact-render-to-string@6.8.3(preact@11.2.0):
     dependencies:
