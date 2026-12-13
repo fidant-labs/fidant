@@ -8,6 +8,7 @@ import {
   BundleSink,
   bundleOf,
   bundleSource,
+  entriesAnswer,
   isBundle,
   MAX_GROUP_FILES_BYTES,
   MAX_ITEMS,
@@ -367,4 +368,24 @@ test("answersChoices refuses a choice answer its field doesn't allow, and checks
   assert.equal(await answersChoices([note, several], [text("anything"), text("S\nL")]), true);
   assert.equal(await answersChoices([note, several], [text("anything"), text("L\nS")]), false);
   assert.equal(await answersChoices([note], [text("S\nS\nS")]), true);
+});
+
+test("entriesAnswer takes one entry per field, a text for a text or choice and a safe file for a file", () => {
+  const form: Field[] = [
+    { kind: "file", label: "File" },
+    { kind: "text", label: "Note" },
+    { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+  ];
+  const text = { name: TEXT_NAME, type: TEXT_TYPE, size: 2 };
+  const file = { name: "a.pdf", type: "application/pdf", size: 3 };
+  assert.equal(entriesAnswer(form, [file, text, text]), true);
+  assert.equal(entriesAnswer(form, [file, text]), false, "too few");
+  assert.equal(entriesAnswer(form, [file, text, text, text]), false, "too many");
+  assert.equal(entriesAnswer(form, [text, text, text]), false, "a text for a file");
+  assert.equal(entriesAnswer(form, [file, text, file]), false, "a file for a choice");
+  assert.equal(
+    entriesAnswer(form, [{ ...file, name: "a\u202eb.pdf" }, text, text]),
+    false,
+    "unsafe name",
+  );
 });

@@ -200,11 +200,12 @@ import {
   type BundleEntry,
   type BundleItem,
   BundleSink,
+  entriesAnswer,
   isBundle,
   MAX_ITEMS,
   readBundle,
 } from "@fidant/transfer/bundle";
-import { type Field, singleField } from "@fidant/transfer/form";
+import type { Field } from "@fidant/transfer/form";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { type OpenPath, recipientCertificate, webRtcAvailable } from "@fidant/transfer/peer";
 import type { FileOffer, Sink } from "@fidant/transfer/receive-file";
@@ -661,10 +662,9 @@ export function ReceivePage({
         const one = entries.length === 1;
         const files = entries.filter((entry) => !isTextOffer(entry));
         const entry = entries[0] as BundleEntry;
-        // A one-field request's item must be its field's kind, a text for a text or choice field,
-        // checked before anything is written (decision 0114 point 4).
-        const field = request && singleField(request.fields);
-        if (field && (field.kind !== "file") !== isTextOffer(entry)) {
+        // A request's items must answer its form, as the CLI's do (entriesAnswer): a text for a text
+        // or choice field, checked before anything is written (decision 0114 point 4).
+        if (request && !entriesAnswer(request.fields, entries)) {
           reject(new ReceiveError("mismatch", "the reply doesn't match what was asked for"));
           return;
         }
