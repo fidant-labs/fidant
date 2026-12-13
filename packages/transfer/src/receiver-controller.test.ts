@@ -794,13 +794,13 @@ test("a one-to-one request's channel open 10 s starts the count of new attempts 
   await lose(10_000);
   assert.deepEqual(h.ends, []);
   assert.equal(h.sockets.length, 6);
-  // The count restarted at 1, so three more park and the fourth ends. Each stays open just under
-  // 10 s, counting the 1 s grace for `host-gone`, during which the steady timer still runs.
+  // The count restarted at 1, so three more park and the fourth ends. Each is lost at 9.5 s, and
+  // the steady timer stops with it, though the 1 s grace for `host-gone` ends past 10 s.
   for (let loss = 1; loss <= 3; loss++) {
-    await lose(8_999);
+    await lose(9_500);
   }
   assert.deepEqual(h.ends, []);
-  await lose(8_999);
+  await lose(9_500);
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
 });
 
