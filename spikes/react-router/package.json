@@ -11,6 +11,10 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
-    "preact": "^11.2.0"
+    "preact": "^11.2.0",
+    "preact-render-to-string": "^6.8.3",
+    "react": "npm:@preact/compat@18.3.2",
+    "react-dom": "npm:@preact/compat@18.3.2",
+    "react-router": "8.5.4"
   }
 }
