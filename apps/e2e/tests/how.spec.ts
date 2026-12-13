@@ -304,6 +304,10 @@ test.describe("in Swedish", () => {
   test("the Swedish header fits all four links at 768 px", async ({ page }) => {
     await expectNoOverflow(page, 768);
   });
+
+  test("on a phone or tablet the Swedish docs menu is a bar", async ({ page }) => {
+    await expectMenuBar(page, "Dokumentation", "Länken", /\/sv\/hur\/lanken$/);
+  });
 });
 
 test("opening /how/overview#relay shows the relay step below the header", async ({ page }) => {
@@ -369,6 +373,45 @@ test("a drawing below the fold waits, and each one plays once scrolled into view
       })
       .toBe(true);
   }
+});
+
+/**
+ * Below 1024 px the docs menu folds into a bar under the header, so a page's heading is in the
+ * first screen. The bar opens from the keyboard, fits 320 px, and closes once a page is chosen.
+ */
+async function expectMenuBar(page: Page, label: string, linkName: string, linkPath: RegExp) {
+  for (const [width, height] of [
+    [375, 667],
+    [768, 1024],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/how/keys");
+    const box = await page.locator("main h1").boundingBox();
+    expect((box?.y ?? Infinity) + (box?.height ?? 0)).toBeLessThanOrEqual(height);
+  }
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/how/keys");
+  const bar = page.locator("details[data-docs-bar]");
+  const summary = bar.locator("summary");
+  await expect(summary).toContainText(label);
+  const fits = await summary.evaluate((element) => element.getBoundingClientRect().right);
+  expect(fits).toBeLessThanOrEqual(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  const menu = page.getByRole("navigation", { name: label });
+  await expect(menu).toBeHidden();
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await menu.getByRole("link", { name: linkName, exact: true }).click();
+  await expect(page).toHaveURL(linkPath);
+  await expect(bar).not.toHaveAttribute("open");
+  await expect(menu).toBeHidden();
+}
+
+test("on a phone or tablet the docs menu is a bar, so the text comes first", async ({ page }) => {
+  await expectMenuBar(page, "Documentation", "Link", /\/how\/link$/);
 });
 
 test("the page fits a phone screen", async ({ page }) => {
