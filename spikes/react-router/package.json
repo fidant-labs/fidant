@@ -1,0 +1,16 @@
+{
+  "name": "@fidant/spike-react-router",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bundle": "vite build",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "vite": "^8.4.1"
+  },
+  "dependencies": {
+    "preact": "^11.2.0"
+  }
+}

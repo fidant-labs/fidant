@@ -180,6 +180,19 @@ importers:
         specifier: ^26.6.11
         version: 26.6.11
 
+  spikes/react-router:
+    dependencies:
+      preact:
+        specifier: ^11.2.0
+        version: 11.2.0(preact-render-to-string@6.8.3)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)
+
   spikes/split-key:
     dependencies:
       '@fidant/transfer':
