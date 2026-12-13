@@ -5,8 +5,10 @@ import { cn } from "cn";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { appIcon, Icon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
+import { SectionTitle } from "../../components/headings.tsx";
+import { Link } from "../../components/Link.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { Link, SECRET_HREF, SectionTitle } from "../../ui.tsx";
+import { SECRET_HREF } from "../../lib/routes.ts";
 
 // Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (`@fidant/transfer/link`).
 const EXAMPLE_ID = "q7Hc2mXa9pLr0VbN3tYw8g";

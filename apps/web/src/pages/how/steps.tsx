@@ -3,12 +3,12 @@
 // Keep every sentence true of what the code does today.
 
 import { Fragment } from "preact";
+import { SectionLink } from "../../components/Link.tsx";
 import type { Technical } from "../../i18n/en.ts";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Lang } from "../../i18n/language.ts";
 import type { Section } from "../../i18n/site-en.ts";
 import { glossaryText, protectText, technicalText, tracesText } from "../../i18n/texts.ts";
-import { SectionLink } from "../../ui.tsx";
 import { DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
 import type { Block } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";

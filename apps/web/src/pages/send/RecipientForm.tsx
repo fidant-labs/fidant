@@ -6,10 +6,12 @@ import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { FormField, FormRows } from "../../components/form.tsx";
+import { Link } from "../../components/Link.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
+import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { FieldError, FormField, FormRows, Hint, Link } from "../../ui.tsx";
 
 /** What the recipient form holds between renders, apart from the typed name and address. */
 export type RecipientFields = {

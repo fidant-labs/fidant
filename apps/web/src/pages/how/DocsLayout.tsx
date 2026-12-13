@@ -6,9 +6,9 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
+import { Link, TextLink } from "../../components/Link.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { Link, TextLink } from "../../ui.tsx";
 import { currentSection } from "./current-section.ts";
 import { HerePath } from "./here.ts";
 import { DETAILS, DOCS, STEPS } from "./step-list.ts";

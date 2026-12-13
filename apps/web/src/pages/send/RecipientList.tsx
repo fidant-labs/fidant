@@ -33,11 +33,12 @@ import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
+import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { LinkSteps as Steps } from "../../components/LinkSteps.tsx";
+import { PathNote } from "../../components/path.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { formatProgress } from "../../lib/format.ts";
-import { PathNote, SwapLabel, useCopyNote } from "../../ui.tsx";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 

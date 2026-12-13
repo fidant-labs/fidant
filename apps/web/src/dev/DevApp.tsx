@@ -8,8 +8,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "../App.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { barePath, localizedPath } from "../i18n/language.ts";
+import { navigate } from "../lib/navigate.ts";
 import type { Theme } from "../theme.ts";
-import { navigate } from "../ui.tsx";
 import { type DevState, STATES } from "./states.ts";
 
 const STATE_KEY = "dev-state";

@@ -31,29 +31,22 @@ import {
 } from "@fidant/transfer/sender-state";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
+import { StepTitle } from "../../components/headings.tsx";
+import { Link } from "../../components/Link.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
+import { Page, StepSection } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { fileFacts, PageBar } from "../../components/PageBar.tsx";
+import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
+import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
-import {
-  FieldError,
-  glideTo,
-  Hint,
-  Lede,
-  Link,
-  Page,
-  Problem,
-  StepLabel,
-  StepSection,
-  StepTitle,
-} from "../../ui.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
 import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
 

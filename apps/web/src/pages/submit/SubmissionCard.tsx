@@ -15,11 +15,12 @@ import {
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
+import { CheckNumber } from "../../components/CheckNumber.tsx";
 import { LinkSteps } from "../../components/LinkSteps.tsx";
+import { PathNote } from "../../components/path.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { formatProgress } from "../../lib/format.ts";
-import { CheckNumber, PathNote } from "../../ui.tsx";
 
 type Submit = Messages["submit"];
 

@@ -1,8 +1,9 @@
 import { cn } from "cn";
 import { buttonVariants } from "#components/ui/button";
+import { Link, TextLink } from "../../components/Link.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { Link, SECRET_HREF, TextLink } from "../../ui.tsx";
+import { SECRET_HREF } from "../../lib/routes.ts";
 import { CliDocs } from "./CliDocs.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";

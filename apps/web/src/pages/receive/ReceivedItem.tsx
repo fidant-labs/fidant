@@ -5,8 +5,8 @@ import { decodeText } from "@fidant/transfer/text-secret";
 import { cn } from "cn";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, buttonVariants } from "#components/ui/button";
+import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { SwapLabel, useCopyNote } from "../../ui.tsx";
 
 /** A received text, as plain text outside any form field so session restore has none of it to save, with a button that copies it. */
 export function ShownText({

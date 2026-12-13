@@ -41,22 +41,15 @@ import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
+import { FormField } from "../../components/form.tsx";
+import { StepTitle } from "../../components/headings.tsx";
+import { Page, StepSection } from "../../components/layout.tsx";
+import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
+import { glideTo } from "../../lib/navigate.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
-import {
-  FieldError,
-  FormField,
-  glideTo,
-  Hint,
-  Lede,
-  Page,
-  Problem,
-  StepLabel,
-  StepSection,
-  StepTitle,
-} from "../../ui.tsx";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";

@@ -3,9 +3,11 @@
 
 import { cn } from "cn";
 import { appIcon } from "#components/icons";
+import { SectionLink } from "../../components/Link.tsx";
+import { Page } from "../../components/layout.tsx";
+import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Sections } from "../../i18n/site-en.ts";
-import { Lede, Page, SectionLink } from "../../ui.tsx";
 
 export function InfoPage({ page }: { page: "about" | "terms" | "security" | "apps" }) {
   const { t } = useI18n();

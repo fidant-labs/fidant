@@ -1,7 +1,9 @@
 import type { ComponentChildren, JSX } from "preact";
 import { Card, CardContent } from "#components/ui/card";
+import { SectionLink, TextLink } from "../../components/Link.tsx";
+import { Page } from "../../components/layout.tsx";
+import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { Lede, Page, SectionLink, TextLink } from "../../ui.tsx";
 
 // The privacy notice: short and plain, for people who aren't technical. The explaining lives on the
 // /how pages. Keep every sentence true of what the code does today: docs/how-fidant-works.md is the

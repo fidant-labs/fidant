@@ -1,15 +1,22 @@
+// For its side effects: its option hooks apply on every page, not only those that load the traces
+// panel (docs/decisions/0005-shadcn-ui-on-preact.md, "Compat is global").
+import "preact/compat";
 import { HANDOFF_PAGE } from "@fidant/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LiveDot } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { Footer } from "./components/Footer.tsx";
 import { Header, LocalhostBar } from "./components/Header.tsx";
+import { Link } from "./components/Link.tsx";
+import { Page } from "./components/layout.tsx";
+import { Lede, Problem } from "./components/text.tsx";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
 import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
+import type { Route } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
   builtTargetKeys,
@@ -33,7 +40,6 @@ import type { SendPage, SendPreview } from "./pages/send/SendPage.tsx";
 import type { SubmitPage, SubmitPreview } from "./pages/submit/SubmitPage.tsx";
 import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
 import { applyTheme, type Theme } from "./theme.ts";
-import { Lede, Link, Page, Problem, type Route } from "./ui.tsx";
 
 function InsecurePage() {
   const { t } = useI18n();

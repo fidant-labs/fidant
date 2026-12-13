@@ -223,8 +223,10 @@ import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
 import { Fragment, type VNode } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { LinkSteps } from "../../components/LinkSteps.tsx";
+import { Page } from "../../components/layout.tsx";
 import { type NotifyMeState, useNotifyMe } from "../../components/NotifyMe.tsx";
 import { PageBar } from "../../components/PageBar.tsx";
+import { Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, toHex } from "../../lib/format.ts";
@@ -254,7 +256,6 @@ import {
   type TraceEvent,
 } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
-import { Page, Problem } from "../../ui.tsx";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
