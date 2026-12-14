@@ -1,6 +1,8 @@
 // Prints one line per Lighthouse run: page, performance score and the metrics it is made of, so
 // a failed run's log shows which metric dropped. Reports are never uploaded (FID-135).
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 
 const METRICS = [
@@ -42,8 +44,29 @@ export function runLines(reports: Report[]): string[] {
     .map(runLine);
 }
 
+// Runs `pnpm lighthouse`: three passes over every page, the per-run lines, then the assertions.
+// Each pass runs each page once (`numberOfRuns: 1`) instead of `numberOfRuns: 3` in one pass,
+// which runs a page three times back to back: a slow moment on the runner then hits all three
+// runs of that page and fails it. Spread over three passes, it hits at most one run per page.
 if (import.meta.main) {
-  const dir = process.argv[2] ?? ".lighthouseci";
+  // lhci would start its server on top of whatever already holds the port and score that instead.
+  const inUse = await new Promise<boolean>((resolve) =>
+    connect(8444, "localhost")
+      .on("connect", function (this: Socket) {
+        this.destroy();
+        resolve(true);
+      })
+      .on("error", () => resolve(false)),
+  );
+  if (inUse) {
+    console.error("Port 8444 is in use. Stop what holds it before running Lighthouse.");
+    process.exit(1);
+  }
+  const lhci = (...args: string[]) => execFileSync("lhci", args, { stdio: "inherit" });
+  lhci("collect");
+  lhci("collect", "--additive");
+  lhci("collect", "--additive");
+  const dir = ".lighthouseci";
   const reports = readdirSync(dir)
     .filter((name) => name.startsWith("lhr-") && name.endsWith(".json"))
     .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as Report);
@@ -51,4 +74,5 @@ if (import.meta.main) {
   for (const line of runLines(reports)) {
     console.log(`  ${line}`);
   }
+  lhci("assert");
 }
