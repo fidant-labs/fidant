@@ -372,6 +372,9 @@ async function record(
   recorders.set(name, recorder);
   await recorder.attach(context);
   await context.addInitScript(logPeerFailures);
+  // Headless WebKit and Firefox play sound, unlike Playwright's Chromium: without AudioContext
+  // the send page's beep stays silent. A spec that checks the beeps adds its fake after this.
+  await context.addInitScript(() => Reflect.deleteProperty(window, "AudioContext"));
 }
 
 /** Runs in the page through addInitScript, so it may use nothing from this module: logs why a peer connection call failed, every error the page builds and its cause, what a data channel refused, how often a channel opened and gained a message listener, and who closed a peer or channel after which frames, which the app keeps out of its console. */
