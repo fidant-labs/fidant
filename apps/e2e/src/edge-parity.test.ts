@@ -260,7 +260,7 @@ test("other methods get CloudFront's 403, where the server answers 405", async (
 });
 
 test("the function passes /relay-secret/ exactly when the server hands out a secret", async () => {
-  const relays = { handOut: (id: string) => `sealed-${id}`, status: () => [] };
+  const relays = { listed: () => true, handOut: (id: string) => `sealed-${id}`, status: () => [] };
   const listener = serveRelays(relays as never, (_req, res) => res.writeHead(418).end());
   const server = createServer(listener);
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));

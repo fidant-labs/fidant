@@ -306,6 +306,10 @@ export const traces = {
             "While it renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. They come from Let's Encrypt's checks and internet scanners, never from the browsers in a transfer, and are deleted within about five weeks.",
           ],
           ["", "Its own current and previous secret, which hold no trace of your transfer."],
+          [
+            "",
+            "The private key of its certificate, which it serves its secure connections with and which can also get it its secret from our server. It holds no trace of your transfer.",
+          ],
         ],
       },
       relayCap: {

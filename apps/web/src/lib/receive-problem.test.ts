@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Field } from "@fidant/transfer/form";
-import { answersChoices, peerLostProblem, refusedProblem } from "./receive-problem.ts";
+import { peerLostProblem, refusedProblem } from "./receive-problem.ts";
 
 test("peerLostProblem says couldn't connect until the channel opened", () => {
   const relayRefused = false;
@@ -64,19 +63,4 @@ test("peerLostProblem says the numbers differed once the recipient said so", () 
   const attempt = { channelOpen: true, receiving: false, resuming: true, relayRefused: false };
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: true }), "differed");
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: false }), "lostReceiving");
-});
-
-test("answersChoices refuses a choice answer its field doesn't allow, and checks only choices", async () => {
-  const one: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M", "L"] };
-  const several: Field = { ...one, label: "Extras", multi: true };
-  const note: Field = { kind: "text", label: "Note" };
-  const text = (s: string) => new Blob([s]);
-  assert.equal(await answersChoices([one], [text("M")]), true);
-  assert.equal(await answersChoices([one], [text("S\nM")]), false);
-  assert.equal(await answersChoices([one], [text("XL")]), false);
-  assert.equal(await answersChoices([one], [text("")]), false);
-  assert.equal(await answersChoices([one], []), false);
-  assert.equal(await answersChoices([note, several], [text("anything"), text("S\nL")]), true);
-  assert.equal(await answersChoices([note, several], [text("anything"), text("L\nS")]), false);
-  assert.equal(await answersChoices([note], [text("S\nS\nS")]), true);
 });

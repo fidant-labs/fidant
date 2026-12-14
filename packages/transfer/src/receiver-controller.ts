@@ -653,6 +653,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     let signalingClosed = false;
     /** The channel got stuck on "connecting", so the new attempt counts as a rejoin, not a turn restart. */
     let stuckJoin = false;
+    // Runs from the channel's open until the attempt is released or its channel is lost.
+    let steadyTimer: ReturnType<typeof setTimeout> | undefined;
     /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
     const restart = createRestartWatch();
 
@@ -789,6 +791,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     // closed, `host-gone` arrives within moments of the drop, before or after
     // it; wait for it so the end says why.
     const lost = () => {
+      // A channel lost before 10 s isn't steady, even when the grace for `host-gone` ends after them.
+      clearTimeout(steadyTimer);
       // While asking, the dead peer is kept until the sender answers or goes away. While joining
       // again, receiveFile's rejection starts the new attempt.
       if (!current() || keepsDeadPeer(attempt) || attempt.rejoining) {
@@ -1031,11 +1035,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       }
       attempt.channelOpen = true;
       if (oneToOne || carries) {
-        attempt.timers.push(
-          setTimeout(() => {
-            rejoins = 0;
-          }, delays.steady),
-        );
+        steadyTimer = setTimeout(() => {
+          rejoins = 0;
+        }, delays.steady);
+        attempt.timers.push(steadyTimer);
       }
       attempt.check = info.check;
       if (attempt.asking) {
