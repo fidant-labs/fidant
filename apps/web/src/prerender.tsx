@@ -1,10 +1,10 @@
 // Renders the public pages at build time (see vite.config.ts), with no browser around.
 
 import { SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE } from "@fidant/protocol";
-import { renderToString } from "preact-render-to-string";
+import prerender, { locationStub } from "preact-iso/prerender";
 import { App, loadRoute, pageDescription, pageTitle } from "./App.tsx";
 import { I18nProvider } from "./i18n/I18n.tsx";
-import type { Lang } from "./i18n/language.ts";
+import { type Lang, localizedPath } from "./i18n/language.ts";
 import { loadLanguage, loadSiteParts, loadTechnical, siteText } from "./i18n/texts.ts";
 import { DETAILS, STEPS } from "./pages/how/step-list.ts";
 
@@ -48,16 +48,21 @@ export const PAGES: readonly string[] = [
 /** Any path no page has: it renders the not-found page. */
 export const NOT_FOUND = "/404";
 
-export function renderPage(
+/** Sets the global `location` to the page's address, so render one page at a time. */
+export async function renderPage(
   path: string,
   lang: Lang,
-): { markup: string; title: string; description: string } {
+): Promise<{ markup: string; title: string; description: string }> {
   const t = siteText(lang);
-  const markup = renderToString(
+  // The live site's host, so the landing page's example link names it and no localhost bar shows.
+  locationStub(`https://fidant.se${localizedPath(path, lang)}`);
+  const { html } = await prerender(
     <I18nProvider initial={lang}>
       <App secure theme="system" prerender={path} />
     </I18nProvider>,
   );
+  // ponytail: only preact-iso's hydrate reads this marker, and main.tsx renders instead.
+  const markup = html.replace(/<script type="isodata"><\/script>$/, "");
   if (markup.includes(' style="')) {
     throw new Error(`renderPage: ${path} renders a style attribute, which the CSP blocks`);
   }
