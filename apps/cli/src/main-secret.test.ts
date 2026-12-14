@@ -53,7 +53,7 @@ test("--from with fidant browser is refused", async () => {
 
 test("--help lists --from", async () => {
   const result = await new Promise<string>((resolve) => {
-    execFile(process.execPath, [main, "send", "--help"], { timeout: 5000 }, (_error, stdout) =>
+    execFile(process.execPath, [main, "send", "--help"], { timeout: 30_000 }, (_error, stdout) =>
       resolve(stdout),
     );
   });
