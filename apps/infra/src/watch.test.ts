@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { App, Stack } from "aws-cdk-lib";
 import { addStacks } from "./app.ts";
+import { relayOutput, relays } from "./config.ts";
 import { ownStacks, usedServices, watches as watchesFor } from "./watch.ts";
 import { samples as samplesFor } from "./watch-samples.ts";
 
@@ -10,6 +11,9 @@ const orgId = "o-abcdefghij";
 const members = ["222222222222", "333333333333"];
 const watches = watchesFor(members);
 const samples = samplesFor(members);
+const relayOutputs = JSON.stringify(
+  Object.fromEntries(relays.map(({ id }) => [relayOutput(id), "13.53.0.1"])),
+);
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
 
@@ -276,6 +280,7 @@ test("the new stack watches know each account's own stacks by Region: those addS
       CDK_DEFAULT_ACCOUNT: account,
       FIDANT_DNS_ACCOUNT: members[0],
       FIDANT_POC_ACCOUNT: members[1],
+      FIDANT_RELAY_OUTPUTS: relayOutputs,
       ...more,
     });
     const byRegion: Record<string, string[]> = {};
@@ -412,6 +417,7 @@ function memberServices() {
       CDK_DEFAULT_ACCOUNT: account,
       FIDANT_DNS_ACCOUNT: members[0],
       FIDANT_POC_ACCOUNT: members[1],
+      FIDANT_RELAY_OUTPUTS: relayOutputs,
     });
     for (const stack of app.synth().stacks) {
       for (const resource of Object.values(stack.template.Resources) as Resource[]) {
