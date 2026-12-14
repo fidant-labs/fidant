@@ -85,8 +85,8 @@ export class BoxStack extends Stack {
     (fn.role?.node.defaultChild as iam.CfnRole).roleName = relayCapRoleName;
     fn.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ["lightsail:GetInstanceMetricData"],
-        // Lightsail has no resource-level permissions for this action, so it only matches "*".
+        actions: ["lightsail:GetInstanceMetricData", "lightsail:GetInstances"],
+        // Lightsail has no resource-level permissions for these actions, so they only match "*".
         resources: ["*"],
       }),
     );

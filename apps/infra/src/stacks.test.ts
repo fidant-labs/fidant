@@ -2129,7 +2129,7 @@ test("every box the relay cap counts is a micro_3_0 bundle, which the 2 TB pool 
   }
 });
 
-test("the relay cap may only read instance metrics, set the relay box's ports, and keep its state", () => {
+test("the relay cap may only read instance metrics, list the boxes, set the relay box's ports, and keep its state", () => {
   const box = appBox();
   const [relayId] = instanceNamed(box, "^fidant-relay-sto-");
   const policies = Object.values(box.findResources("AWS::IAM::Policy")).filter((policy) =>
@@ -2139,7 +2139,7 @@ test("the relay cap may only read instance metrics, set the relay box's ports, a
   const statements = policies[0]?.Properties.PolicyDocument.Statement;
   assert.equal(statements.length, 3);
   assert.deepEqual(statements[0], {
-    Action: "lightsail:GetInstanceMetricData",
+    Action: ["lightsail:GetInstanceMetricData", "lightsail:GetInstances"],
     Effect: "Allow",
     Resource: "*",
   });
@@ -2850,6 +2850,7 @@ test("the cap's Lambda code loads the way Lambda loads it: no package.json, no s
     const stub = [
       "LightsailClient",
       "GetInstanceMetricDataCommand",
+      "GetInstancesCommand",
       "PutInstancePublicPortsCommand",
       "SSMClient",
       "GetParameterCommand",
