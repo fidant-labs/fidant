@@ -193,7 +193,8 @@ test("a language that fails to load leaves the page as it was", async ({ page })
 });
 
 test("a page whose script fails to load opens as a full page load instead", async ({ page }) => {
-  await page.route(/\/assets\/HowPage-[\w-]{8}\.js$/, (route) => route.abort());
+  const how = /\/assets\/HowPage-[\w-]{8}\.js$/;
+  await page.route(how, (route) => route.abort());
   await page.goto("/privacy");
   await started(page);
   await page.evaluate(() => Object.assign(window, { notReloaded: true }));
@@ -202,6 +203,13 @@ test("a page whose script fails to load opens as a full page load instead", asyn
   // The page the server sent, which shows even though its script still can't load.
   await expect(page.locator("main h1")).toHaveText("What Fidant is");
   expect(await page.evaluate(() => "notReloaded" in window)).toBe(false);
+  // It says so, and Try again loads it once the script can.
+  const notice = page.getByRole("alert").filter({ hasText: "This page couldn't load." });
+  await expect(notice).toBeVisible();
+  await page.unroute(how);
+  await notice.getByRole("button", { name: "Try again" }).click();
+  await started(page);
+  await expect(notice).toBeHidden();
 });
 
 test("a page whose script fails to load leaves a kept page and its address alone", async ({

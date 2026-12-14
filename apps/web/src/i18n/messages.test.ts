@@ -74,6 +74,15 @@ test("index.html's noscript text is the English noscript message", () => {
   assert.ok(noscript.includes(`>${en.noscript}</p>`));
 });
 
+test("index.html's load-failed notice is the English loadFailed message", () => {
+  const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.ok(
+    html.includes(
+      `>${en.loadFailed.text} <button type="button" class="cursor-pointer underline">${en.loadFailed.retry}</button></p>`,
+    ),
+  );
+});
+
 // Emailed links are off until verified transfers (FID-376), so the public pages say nothing about them.
 // The send and receive strings stay, because they render only while mail is on.
 test("the public pages don't mention emailed links", () => {

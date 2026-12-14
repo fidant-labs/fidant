@@ -48,6 +48,10 @@ export const en = {
   },
   noscript:
     "The encryption runs in your browser, so Fidant needs JavaScript. Turn it on to send or receive a file.",
+  loadFailed: {
+    text: "This page couldn't load. Check your connection and try again.",
+    retry: "Try again",
+  },
   openTransfer: {
     send: "A file or secret you send is still on its way from this tab.",
     receive: "A transfer to you is still open in this tab.",

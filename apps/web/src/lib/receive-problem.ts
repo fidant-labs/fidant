@@ -1,6 +1,4 @@
 import type { RefuseReason } from "@fidant/protocol";
-import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
-import { decodeText } from "@fidant/transfer/text-secret";
 
 /**
  * What the recipient shows when the peer dropped, the sender gave up on the attempt or the channel
@@ -38,21 +36,4 @@ export function refusedProblem(
   return reason === "busy" && keeping
     ? { s: "failed", problem: "senderBusy" }
     : { s: "refused", problem: reason };
-}
-
-/**
- * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
- * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
- */
-export async function answersChoices(
-  fields: readonly Field[],
-  blobs: readonly Blob[],
-): Promise<boolean> {
-  for (const [i, field] of fields.entries()) {
-    const blob = blobs[i];
-    if (field.kind === "choice" && !(blob && isChoiceAnswer(field, await decodeText(blob)))) {
-      return false;
-    }
-  }
-  return true;
 }
