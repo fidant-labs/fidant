@@ -221,6 +221,10 @@ export const traces: TracesText = {
             "",
             "Om du började med ett av våra Slack-kommandon: Slacks anrop, med det som skrevs efter kommandot. Om någon lade till vår Slack-app från fidant.se: adressen som Slack skickar tillbaka deras webbläsare till, med engångskoden.",
           ],
+          [
+            "",
+            "Varje minut vårt reläs begäran om sin hemlighet, med reläets adress och publika nyckel, och vår servers svar, som bara reläet kan öppna. Inget av dem innehåller något spår av din överföring.",
+          ],
         ],
       },
       log: {
@@ -309,7 +313,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Den privata nyckeln till sitt certifikat, som den skyddar sina krypterade anslutningar med och som också kan ge den dess hemlighet från vår server. Den innehåller inga spår av din överföring.",
+            "Den privata nyckeln till sitt certifikat, som den skyddar sina krypterade anslutningar med och som ger den dess hemlighet från vår server. Den innehåller inga spår av din överföring.",
           ],
         ],
       },
