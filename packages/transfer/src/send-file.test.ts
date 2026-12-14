@@ -104,19 +104,25 @@ function fakeChannel(
   let reader: FrameReader | undefined;
   let writer: FrameWriter | undefined;
   const verifier = new ReceiveVerifier();
+  let replies: Promise<void> = Promise.resolve();
 
   const reply = async (kind: RecipientKind, body: Uint8Array) => {
     if (!writer) {
       throw new Error("no writer");
     }
-    const frame = await writer.encrypt(kind, body);
-    const to = granted;
-    setTimeout(() => {
-      if (kind === RecipientKind.CREDIT) {
-        delivered = to;
-      }
-      target.dispatchEvent(new MessageEvent("message", { data: frame.buffer }));
+    // Concurrent encrypts can finish out of order, so frames go out in seq order.
+    const encrypting = writer.encrypt(kind, body);
+    replies = replies.then(async () => {
+      const frame = await encrypting;
+      const to = granted;
+      setTimeout(() => {
+        if (kind === RecipientKind.CREDIT) {
+          delivered = to;
+        }
+        target.dispatchEvent(new MessageEvent("message", { data: frame.buffer }));
+      });
     });
+    await replies;
   };
   const grant = async (to: number) => {
     granted = to;
