@@ -299,14 +299,14 @@ export async function runOnce(
     await runCap(deps, config, now);
   } finally {
     const status = await fetchStatus(config.statusUrl);
+    for (const line of statusLines(config.relays, status, now)) {
+      deps.log(line);
+    }
     const names = await deps.boxNames().catch((error) => {
       deps.log(`relay box count failed: ${error?.name}`);
       return undefined;
     });
-    for (const line of [
-      ...statusLines(config.relays, status, now),
-      ...boxLines(config.relays, names, now),
-    ]) {
+    for (const line of boxLines(config.relays, names, now)) {
       deps.log(line);
     }
   }

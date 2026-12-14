@@ -672,9 +672,31 @@ test("a failed box listing logs no count and neither stops the status nor hides 
     log: (line) => lines.push(line),
   });
   await assert.rejects(runOnce(deps, config, now, status), /ssm down/);
-  assert.equal(lines[0], "relay box count failed: AccessDeniedException");
   assert.deepEqual(
-    lines.slice(1).map((line) => Object.keys(JSON.parse(line)).at(-1)),
+    lines.slice(0, 2).map((line) => Object.keys(JSON.parse(line)).at(-1)),
+    ["RelayStatusOk", "RelayUp"],
+  );
+  assert.equal(lines[2], "relay box count failed: AccessDeniedException");
+});
+
+test("the status points are logged before the box listing finishes", async () => {
+  const lines: string[] = [];
+  const status = async () => [{ id: "sto", up: true }];
+  let listingStarted: () => void = () => {};
+  const started = new Promise<void>((resolve) => {
+    listingStarted = resolve;
+  });
+  const { deps } = fake({
+    boxNames: () => {
+      listingStarted();
+      return new Promise<string[]>(() => {});
+    },
+    log: (line) => lines.push(line),
+  });
+  void runOnce(deps, config, now, status);
+  await started;
+  assert.deepEqual(
+    lines.slice(-2).map((line) => Object.keys(JSON.parse(line)).at(-1)),
     ["RelayStatusOk", "RelayUp"],
   );
 });

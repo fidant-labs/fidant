@@ -2862,6 +2862,79 @@ test("the mail pause turns off sending for fidant-mail and nothing else", async 
   assert.deepEqual(sent, [{ ConfigurationSetName: "fidant-mail", SendingEnabled: false }]);
 });
 
+test("the cap's box listing follows the next page token across pages", () => {
+  const folder = new URL("./relay-cap/", import.meta.url);
+  const asset = mkdtempSync(join(tmpdir(), "relay-cap-"));
+  try {
+    for (const file of readdirSync(folder).filter((name) => !name.endsWith(".test.ts"))) {
+      copyFileSync(new URL(file, folder), join(asset, file));
+    }
+    const lightsail = `
+export const requests = [];
+export class GetInstancesCommand { constructor(input) { this.input = input; } }
+export class GetInstanceMetricDataCommand {}
+export class PutInstancePublicPortsCommand {}
+export class LightsailClient {
+  async send(command) {
+    if (!(command instanceof GetInstancesCommand)) return { metricData: [] };
+    requests.push(command.input.pageToken);
+    return command.input.pageToken
+      ? { instances: [{ name: "fidant-relay-sto-b" }] }
+      : { instances: [{ name: "fidant-relay-sto-a" }], nextPageToken: "page-2" };
+  }
+}`;
+    const ssm = `
+export class GetParameterCommand {}
+export class PutParameterCommand {}
+export class SSMClient {
+  async send(command) {
+    if (command instanceof GetParameterCommand) throw Object.assign(new Error("none"), { name: "ParameterNotFound" });
+    return {};
+  }
+}`;
+    const sdks: [string, string][] = [
+      ["client-lightsail", lightsail],
+      ["client-ssm", ssm],
+    ];
+    for (const [sdk, source] of sdks) {
+      const dir = join(asset, "node_modules", "@aws-sdk", sdk);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "package.json"), '{"type":"module","exports":"./index.js"}');
+      writeFileSync(join(dir, "index.js"), source);
+    }
+    const script = `
+const lines = [];
+console.log = (line) => lines.push(line);
+globalThis.fetch = async () => { throw new Error("offline"); };
+Object.assign(process.env, {
+  BOXES: JSON.stringify([{ box: "fidant-relay-sto-a", openPorts: [{ fromPort: 1, toPort: 1, protocol: "tcp" }], cappedPorts: [{ fromPort: 1, toPort: 1, protocol: "tcp" }] }]),
+  ALLOWANCE_BYTES: "1000", BUDGET_USD: "1", USD_PER_GB: "1", RELAYS: '["sto"]', STATUS_URL: "https://example.test/status",
+});
+const { handler } = await import("./index.mjs");
+const { requests } = await import("@aws-sdk/client-lightsail");
+await handler();
+process.stdout.write(JSON.stringify({ requests, lines }));`;
+    const run = spawnSync(
+      process.execPath,
+      ["--no-experimental-detect-module", "--input-type=module", "-e", script],
+      { cwd: asset, encoding: "utf8" },
+    );
+    const out = JSON.parse(run.stdout);
+    assert.deepEqual(
+      out.requests,
+      [undefined, "page-2"].map((token) => token ?? null),
+      run.stderr,
+    );
+    const counts = (out.lines as string[])
+      .map((line) => JSON.parse(line))
+      .filter((line) => "RelayBoxes" in line)
+      .map((line) => line.RelayBoxes);
+    assert.deepEqual(counts, [2]);
+  } finally {
+    rmSync(asset, { recursive: true, force: true });
+  }
+});
+
 test("the cap's Lambda code loads the way Lambda loads it: no package.json, no syntax detection", () => {
   const folder = new URL("./relay-cap/", import.meta.url);
   const asset = mkdtempSync(join(tmpdir(), "relay-cap-"));
