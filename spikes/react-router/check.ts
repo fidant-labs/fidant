@@ -15,6 +15,7 @@ import {
   webkit,
 } from "@playwright/test";
 import { preview } from "vite";
+import { sv } from "../../apps/web/src/i18n/site-sv.ts";
 
 const root = import.meta.dirname;
 const variants = ["none", "rr", "iso"] as const;
@@ -108,7 +109,10 @@ const checks: Record<string, { variants: readonly Variant[]; run: Check }> = {
       await page.goBack();
       await page.waitForURL(`${base}/`);
       const back = await settledScroll(page, start);
-      return [Math.abs(back - start) <= 2, `start ${start}, on Slack ${there}, after Back ${back}`];
+      return [
+        start > 0 && there === 0 && Math.abs(back - start) <= 2,
+        `start ${start}, on Slack ${there}, after Back ${back}`,
+      ];
     },
   },
   backScrollSlack: {
@@ -123,7 +127,7 @@ const checks: Record<string, { variants: readonly Variant[]; run: Check }> = {
       await page.waitForURL(`${base}/apps/slack`);
       const back = await settledScroll(page, start);
       return [
-        start > 0 && Math.abs(back - start) <= 2,
+        start > 0 && there === 0 && Math.abs(back - start) <= 2,
         `start ${start}, on / ${there}, after Back ${back}`,
       ];
     },
@@ -136,6 +140,8 @@ const checks: Record<string, { variants: readonly Variant[]; run: Check }> = {
       await follow(page, variant, base, 'main a[href="/apps/slack"]', "/apps/slack");
       await page.goBack();
       await page.waitForURL(`${base}/`);
+      await page.locator("main h1", { hasText: "Slack" }).waitFor({ state: "detached" });
+      await page.locator("main h1").first().waitFor();
       await page.goForward();
       await page.waitForURL(`${base}/apps/slack`);
       const h1 = await page
@@ -181,14 +187,18 @@ const checks: Record<string, { variants: readonly Variant[]; run: Check }> = {
       await page.waitForURL(`${base}/sv/appar/slack`);
       await page.goBack();
       await page.waitForURL(`${base}/sv`);
-      // Real wait: Back's popstate handlers and the re-render have no page timer to advance.
-      await page.waitForTimeout(300);
+      // The Swedish landing page's heading, not the Slack page's, must render.
+      const h1 = await page
+        .locator("main h1", { hasText: sv.landing.title })
+        .first()
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
       const path = new URL(page.url()).pathname;
       const lang = await page.evaluate(() => document.documentElement.lang);
       const home = await page.locator('nav a[href="/sv"]').count();
       return [
-        path === "/sv" && lang === "sv" && home === 1,
-        `after Back: ${path}, lang ${lang}, nav links Swedish: ${home === 1}`,
+        h1 !== null && path === "/sv" && lang === "sv" && home === 1,
+        `after Back: ${path}, lang ${lang}, nav links Swedish: ${home === 1}, Swedish landing h1: ${h1 !== null}`,
       ];
     },
   },

@@ -146,11 +146,16 @@ try {
     bundle(variant, true);
     const assets = resolve(root, "dist", `${variant}-split`, "assets");
     split[variant] = {};
-    for (const chunk of ["router", "compat"]) {
+    for (const chunk of variant === "rr"
+      ? ["router", "compat"]
+      : variant === "iso"
+        ? ["router"]
+        : []) {
       const file = readdirSync(assets).find((f) => f.startsWith(`${chunk}-`));
-      if (file) {
-        split[variant][chunk] = sizes(readFileSync(resolve(assets, file)));
+      if (!file) {
+        throw new Error(`${variant}-split has no ${chunk} chunk`);
       }
+      split[variant][chunk] = sizes(readFileSync(resolve(assets, file)));
     }
 
     const server = await preview({
@@ -217,27 +222,21 @@ try {
     server.kill();
   }
 
-  // A router's cost on a page: its variant's Lighthouse bytes minus the control's. apps/web ships
-  // preact/compat today, so today's cost leaves out the compat chunk; after FID-899 drops compat
-  // from apps/web, React Router brings it back and the full delta counts. Every page takes
-  // /apps/slack's delta: the routed variants load the Slack page lazily, so on / and /sv they drop
-  // its code, which apps/web's main script still holds. On /apps/slack both sides hold it.
-  const compat = split.rr.compat?.raw ?? 0;
+  // A router's cost on a page: its variant's Lighthouse bytes minus the control's. apps/web no
+  // longer ships preact/compat (FID-899), so the full delta counts. Every page takes /apps/slack's
+  // delta: the routed variants load the Slack page lazily, so on / and /sv they drop its code, which
+  // apps/web's main script still holds. On /apps/slack both sides hold it.
   const delta = (variant: Variant, page: string) =>
     bytes(measured[variant], page) - bytes(measured.none, page);
   const routerPage = "/apps/slack";
   const projection = webPages.map((page) => {
     const baseline = bytes(web, page);
-    const rr = delta("rr", routerPage);
-    const iso = delta("iso", routerPage);
     return {
       page,
       deltaFrom: routerPage,
       baseline,
-      rrToday: baseline + rr - compat,
-      rrAfterFid899: baseline + rr,
-      isoToday: baseline + iso,
-      isoAfterFid899: baseline + iso,
+      rr: baseline + delta("rr", routerPage),
+      iso: baseline + delta("iso", routerPage),
       budget,
     };
   });
@@ -261,7 +260,7 @@ try {
       "lighthouse = resource-summary:script:size, the number apps/web/lighthouserc.json budgets: transferred bytes, response headers included. Each script's resourceSize is checked equal to its file on disk.",
       "raw/gzip/brotli: node:zlib, gzip level 9 and brotli quality 11, of the files each page fetched.",
       "router and compat: the same variant built with SPLIT=1 (vite.config.ts codeSplitting groups, includeDependenciesRecursively false), so react-router or preact-iso, and preact/compat with the useOptimistic shim, each land in a chunk of their own.",
-      "Projection: apps/web's Lighthouse bytes plus (variant - none) on /apps/slack, for every page: the routed variants load the Slack page lazily, so their delta on / and /sv is smaller by that chunk, which apps/web's main script holds. Today apps/web already ships preact/compat, so rr's delta less the compat chunk's raw bytes; after FID-899 drops compat, the full delta.",
+      "Projection: apps/web's Lighthouse bytes plus (variant - none) on /apps/slack, for every page: the routed variants load the Slack page lazily, so their delta on / and /sv is smaller by that chunk, which apps/web's main script holds. apps/web no longer ships preact/compat (FID-899), so the full delta counts, compat included.",
     ],
     budget,
     variants: measured,

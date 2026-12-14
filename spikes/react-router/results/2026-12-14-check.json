@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-13",
+  "date": "2026-12-14",
   "versions": {
     "react-router": "8.5.4",
     "preact": "11.2.0",
@@ -23,53 +23,53 @@
       "variant": "none",
       "engine": "chromium",
       "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "none",
+      "engine": "chromium",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "none",
+      "engine": "firefox",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "none",
+      "engine": "firefox",
+      "check": "backScrollSlack",
+      "pass": true,
+      "detail": "start 800, on / 0, after Back 800"
+    },
+    {
+      "variant": "none",
+      "engine": "firefox",
+      "check": "forward",
+      "pass": true,
+      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
+    },
+    {
+      "variant": "none",
+      "engine": "webkit",
+      "check": "backScroll",
+      "pass": true,
+      "detail": "start 1500, on Slack 0, after Back 1500"
+    },
+    {
+      "variant": "none",
+      "engine": "webkit",
+      "check": "backScrollSlack",
       "pass": false,
       "detail": "start 800, on / 0, after Back 0"
     },
     {
       "variant": "none",
-      "engine": "chromium",
-      "check": "forward",
-      "pass": true,
-      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
-    },
-    {
-      "variant": "none",
-      "engine": "firefox",
-      "check": "backScroll",
-      "pass": true,
-      "detail": "start 1500, on Slack 0, after Back 1500"
-    },
-    {
-      "variant": "none",
-      "engine": "firefox",
-      "check": "backScrollSlack",
-      "pass": true,
-      "detail": "start 800, on / 0, after Back 800"
-    },
-    {
-      "variant": "none",
-      "engine": "firefox",
-      "check": "forward",
-      "pass": true,
-      "detail": "h1 after Forward: Stop leaving passwords in Slack., scrollY 0"
-    },
-    {
-      "variant": "none",
-      "engine": "webkit",
-      "check": "backScroll",
-      "pass": false,
-      "detail": "start 1500, on Slack 0, after Back 0"
-    },
-    {
-      "variant": "none",
-      "engine": "webkit",
-      "check": "backScrollSlack",
-      "pass": false,
-      "detail": "start 800, on / 0, after Back 0"
-    },
-    {
-      "variant": "none",
       "engine": "webkit",
       "check": "forward",
       "pass": true,
@@ -108,14 +108,14 @@
       "engine": "chromium",
       "check": "kept",
       "pass": true,
-      "detail": "mounted and hidden on Slack: true, ticks 9 -> 20 over 1 s on Slack"
+      "detail": "mounted and hidden on Slack: true, ticks 9 -> 19 over 1 s on Slack"
     },
     {
       "variant": "rr",
       "engine": "chromium",
       "check": "langBack",
       "pass": true,
-      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true, Swedish landing h1: true"
     },
     {
       "variant": "rr",
@@ -178,7 +178,7 @@
       "engine": "firefox",
       "check": "langBack",
       "pass": true,
-      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true, Swedish landing h1: true"
     },
     {
       "variant": "rr",
@@ -241,7 +241,7 @@
       "engine": "webkit",
       "check": "langBack",
       "pass": true,
-      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true, Swedish landing h1: true"
     },
     {
       "variant": "rr",
@@ -297,14 +297,14 @@
       "engine": "chromium",
       "check": "kept",
       "pass": true,
-      "detail": "mounted and hidden on Slack: true, ticks 9 -> 20 over 1 s on Slack"
+      "detail": "mounted and hidden on Slack: true, ticks 10 -> 20 over 1 s on Slack"
     },
     {
       "variant": "iso",
       "engine": "chromium",
       "check": "langBack",
       "pass": true,
-      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true, Swedish landing h1: true"
     },
     {
       "variant": "iso",
@@ -367,7 +367,7 @@
       "engine": "firefox",
       "check": "langBack",
       "pass": true,
-      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true, Swedish landing h1: true"
     },
     {
       "variant": "iso",
@@ -423,14 +423,14 @@
       "engine": "webkit",
       "check": "kept",
       "pass": true,
-      "detail": "mounted and hidden on Slack: true, ticks 9 -> 20 over 1 s on Slack"
+      "detail": "mounted and hidden on Slack: true, ticks 10 -> 20 over 1 s on Slack"
     },
     {
       "variant": "iso",
       "engine": "webkit",
       "check": "langBack",
       "pass": true,
-      "detail": "after Back: /sv, lang sv, nav links Swedish: true"
+      "detail": "after Back: /sv, lang sv, nav links Swedish: true, Swedish landing h1: true"
     },
     {
       "variant": "iso",

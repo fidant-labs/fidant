@@ -1,9 +1,9 @@
 # React Router on Preact spike findings (FID-693)
 
-- Date: 2026-12-13
+- Date: 2026-12-14
 - Linear: FID-693
 - Code and how to run it: `README.md` in this directory
-- Raw results: `results/2026-12-13-check.json` (behaviour) and `results/2026-12-13-sizes.json` (script sizes)
+- Raw results: `results/2026-12-14-check.json` (behaviour) and `results/2026-12-14-sizes.json` (script sizes)
 
 These findings recommend. They change no shipped code: `apps/` and `packages/` are unchanged. `docs/decisions/0151-web-client-router.md` decides: preact-iso. Follow-ups lists the issues that would carry out the recommendation.
 
@@ -29,7 +29,7 @@ Yes, with a shim or on the maintenance line, and only with our own `Link`.
 - **8.5.4 (latest) fails the build.** It imports `useOptimistic`, a React 19 hook that compat lacks:
   `[MISSING_EXPORT] "useOptimistic" is not exported by ".../preact/compat/dist/compat.mjs"`, from `react-router/dist/production/lib/components.js:21`.
 - **A 3-line shim makes it work.** `src/rr/react.js` re-exports compat and adds `useOptimistic = (state) => [state, noop]`. RouterProvider calls the hook on every render but sets optimistic state only with its `useTransitions` prop, which stays off.
-- **7.18.7 works with no shim**, but it is the maintenance line. Its router code is 91.96 kB raw (30.81 kB gzip) against 8.5.4's 96.56 kB (32.10 kB gzip), split out by hand (README).
+- **7.18.7 works with no shim**, but it is the maintenance line. `measure.ts` didn't measure its size; a hand split earlier is not in the results, so no number is given.
 - **Install and build warnings.** `pnpm peers check` reports `react` and `react-dom` 18.3.2 as unmet (wanted >=19.2.7); the install passes. Rolldown warns that React Router's module-level `"use client"` may not be preserved; harmless.
 - **The prerender needs `ssr.noExternal: ["react-router"]`**, so Node's import of React Router gets the aliases and the shim.
 - **React Router's `<Link>` can't be used.** It renders its `to` as the `href`, which would put a key into the DOM. `src/rr/Link.tsx` renders a plain `<a>` and calls `useNavigate()`.
@@ -39,7 +39,7 @@ Yes, with a shim or on the maintenance line, and only with our own `Link`.
 
 ### Q2. How much does it add to each page's scripts?
 
-`results/2026-12-13-sizes.json`. Lighthouse script bytes, uncompressed, as the budget counts them.
+`results/2026-12-14-sizes.json`. Lighthouse script bytes, uncompressed, as the budget counts them. They include each response's headers, so the glue figures below do too.
 
 | Page          |    none |      rr |     iso | rr − none | iso − none |
 | ------------- | ------: | ------: | ------: | --------: | ---------: |
@@ -51,26 +51,26 @@ The router alone, from the `SPLIT=1` builds, in bytes:
 
 | Chunk                       |    Raw |   Gzip | Brotli |
 | --------------------------- | -----: | -----: | -----: |
-| React Router 8.5.4          | 96 561 | 31 714 | 28 129 |
-| preact/compat with the shim |  4 070 |  1 930 |  1 753 |
-| preact-iso                  |  4 118 |  2 033 |  1 811 |
+| React Router 8.5.4          | 96 561 | 31 713 | 28 116 |
+| preact/compat with the shim |  4 070 |  1 930 |  1 750 |
+| preact-iso                  |  4 118 |  2 032 |  1 809 |
 
-Projected onto apps/web, budget 182 000 bytes. Every page gets the `/apps/slack` delta. That is the like-for-like one: the routed variants load the Slack page lazily, while `none` and apps/web hold it in the main script, so the `/` and `/sv` deltas miss that chunk. apps/web ships compat today, so "rr today" is the delta less the compat chunk; after FID-899 drops compat, rr pays all of it. preact-iso needs no compat, so it is the same before and after.
+Projected onto apps/web at this commit, which ships no compat since FID-899, against the 182 000-byte budget: apps/web's Lighthouse bytes plus the router's `/apps/slack` delta, for every page. That is the like-for-like delta: the routed variants load the Slack page lazily, while `none` and apps/web hold it in the main script, so the `/` and `/sv` deltas miss that chunk. rr's delta includes the compat chunk, since apps/web no longer has it.
 
-| Page          | apps/web | rr today | rr after FID-899 |     iso |
-| ------------- | -------: | -------: | ---------------: | ------: |
-| `/`           |  122 946 |  223 598 |          227 668 | 130 584 |
-| `/about`      |  145 013 |  245 665 |          249 735 | 152 651 |
-| `/apps/slack` |  145 013 |  245 665 |          249 735 | 152 651 |
-| `/sv`         |  124 014 |  224 666 |          228 736 | 131 652 |
+| Page          | apps/web (baseline) |      rr |     iso |
+| ------------- | ------------------: | ------: | ------: |
+| `/`           |             119 923 | 224 645 | 127 561 |
+| `/about`      |             141 990 | 246 712 | 149 628 |
+| `/apps/slack` |             141 990 | 246 712 | 149 628 |
+| `/sv`         |             120 991 | 225 713 | 128 629 |
 
-React Router puts every measured page 42–68 kB over the budget (41 598 bytes on `/` today, 67 735 on `/about` after FID-899). preact-iso keeps every one at least 29 kB under (29 349 bytes on `/about`).
+React Router puts every measured page 42–65 kB over the budget (42 645 bytes on `/`, 64 712 on `/about`). preact-iso keeps every one at least 32 kB under (32 372 bytes on `/about`).
 
 The deltas include the spike's own glue (layout, kept page, error handling, rr's `Link`): the `/apps/slack` delta less the router chunks leaves 4 091 bytes for rr and 3 520 for iso. So the projection is a little high for both, by far less than either one's distance from the budget.
 
 ### Q3. Can these keep working on top of it?
 
-Every check passed for rr and iso in Chromium, Firefox and WebKit (`results/2026-12-13-check.json`).
+Every check passed for rr and iso in Chromium, Firefox and WebKit (`results/2026-12-14-check.json`). The control `none` failed the scroll check in Chromium for `backScroll` and in WebKit for `backScrollSlack`; see Q4.
 
 | Keeps working                 | Check                     | rr                                                                         | iso                                                                     |
 | ----------------------------- | ------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -82,7 +82,7 @@ Every check passed for rr and iso in Chromium, Firefox and WebKit (`results/2026
 
 - **Kept page.** In both, the fake transfer page mounts once `/send` opens and keeps ticking while the Slack page shows. In rr the error element sits on a pathless route under the layout; on the root route it would unmount the kept page.
 - **Links.** Today `Link` keeps same-site clicks in-app, and the "back to transfer" pill's `Link` has a `to` that differs from its `href`, so the key stays out of the DOM. Both routers keep that, but only with our own `Link`. preact-iso's `LocationProvider` also handles every same-origin click itself, without checking `defaultPrevented`, so each click pushed a second entry, with the `href` rather than the `to`, and Back stayed put. `scope={/(?!)/}`, a pattern no `href` matches, turns that off.
-- **Languages.** Both pass: after a switch to Swedish and Back, the address is `/sv`, the page is Swedish and so are the nav links. In iso, the router's own `url` stays the old language's after `setLang`, but the English and Swedish routes render the same components, so nothing shows it.
+- **Languages.** Both pass `langBack`, which asserts that after a switch to Swedish and Back the address is `/sv`, `<html lang>` is `sv`, the nav links are Swedish and the page's `main h1` is the Swedish landing page's title. In iso, the router's own `url` stays the old language's after `setLang`, but the English and Swedish routes render the same components, so nothing shows it.
 - **Prerender.** Both serve the `h1` in the html and hydrate without replacing it, with no console error.
 - **Failed load.** Both reload once when nothing is kept and stay on the kept page when one is. iso took more: its `ErrorBoundary` never sees a page whose code failed to load, because `lazy` and `Router` wait on the rejected promise with `then` alone, so the variant handles it in `lazy`. And it must not reload when the very first page load fails, or each reload fails again; the check found that loop.
 - **Open caveat.** `failNotKept` checks only that the page reloads once. The reloaded page likely stays blank while the chunk keeps failing. That is from reading the code, not checked.
@@ -97,11 +97,11 @@ The scroll checks bear on that choice:
 
 | Variant | Back restores scroll (`backScroll`, `backScrollSlack`) |
 | ------- | ------------------------------------------------------ |
-| none    | Firefox only; Chromium and WebKit land at 0            |
+| none    | Unreliable: see below                                  |
 | rr      | All three engines                                      |
 | iso     | All three engines                                      |
 
-The control does full page loads and renders only after a top-level `await`, with no prerender, so Chromium and WebKit lose the scroll on Back. preact-iso restores it with no scroll code at all: a route whose code has loaded once re-renders synchronously on `popstate`, so the browser's own `scrollRestoration = "auto"` lands on a page of the right height.
+The control does full page loads and renders only after a top-level `await`, with no prerender, so the browser's restore can land before the page has its height. It was unreliable across two runs: on 2026-12-13 Chromium and WebKit landed at 0 on both checks and Firefox restored both; on 2026-12-14 (the results file kept) Firefox restored both, Chromium lost `backScroll` only and WebKit lost `backScrollSlack` only. That is a race, not a rule. preact-iso restores it with no scroll code at all: a route whose code has loaded once re-renders synchronously on `popstate`, so the browser's own `scrollRestoration = "auto"` lands on a page of the right height.
 
 Hypothesis for FID-692, not checked in apps/web: App.tsx's `onPop` renders only after `loadRoute(...).then(setPlace)` (around line 390), a later task than the browser's restore, so the restore lands before the page it belongs to has rendered. If that holds, rendering synchronously when the route's code is already loaded may fix most of FID-692 without saving `scrollY`.
 
@@ -109,8 +109,8 @@ Hypothesis for FID-692, not checked in apps/web: App.tsx's `onPop` renders only 
 
 Don't adopt React Router.
 
-- It puts every measured page 42–68 kB over the 182 000-byte budget.
-- It brings compat back after FID-899 removes it, which record 0148 says needs a record of its own.
+- It puts every measured page 42–65 kB over the 182 000-byte budget.
+- It brings compat back, which FID-899 removed from apps/web and which record 0148 says needs a record of its own.
 - It needs the `useOptimistic` shim on 8.x, or the maintenance line 7.x.
 - `Link` and `navigate()` get rewritten anyway, and the language switch needs a workaround.
 

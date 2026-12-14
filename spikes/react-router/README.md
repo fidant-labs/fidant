@@ -74,7 +74,7 @@ disk or its transfer looks compressed. It then builds apps/web, serves it with
 apps/server on port 8444, as `pnpm lighthouse` does (the port must be free),
 reads the same number for `/`, `/about`, `/apps/slack` and `/sv`, and projects
 each router's delta over the control onto those pages against the
-182000-byte budget, today and after FID-899 drops compat from apps/web. It
+182000-byte budget (apps/web no longer ships compat, FID-899). It
 writes `results/<date>-sizes.json`, with raw, gzip (level 9) and brotli
 (quality 11) sizes of each fetched script and of the split chunks, and prints
 the tables. It takes about three minutes.
@@ -93,8 +93,8 @@ Seen on 2026-12-13 with preact 11.2.0, preact/compat as in that preact, and Vite
   builds, and by hand in Chromium the lazy Slack chunk, scroll on Back, the kept
   page, the language switch with Back, hydration and a failed load all work.
 - React Router 7.18.7 (the maintenance line, peers `react >=18`) builds and
-  passes the same checks with no shim. Its router code is 91.96 kB (30.81 kB
-  gzip) against 8.5.4's 96.56 kB (32.10 kB gzip), split out by hand. The
+  passes the same checks with no shim. `measure.ts` didn't measure its size, so
+  none is given. The
   variant keeps 8.5.4 with the shim, the line that gets fixes; 7 is the fallback.
 - pnpm installs React 19 for React Router's peer unless the package names
   `react` itself, so `react` and `react-dom` are `npm:@preact/compat@18.3.2`, as in

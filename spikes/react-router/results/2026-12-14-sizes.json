@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-13",
+  "date": "2026-12-14",
   "versions": {
     "preact": "11.2.0",
     "preact-iso": "2.12.2",
@@ -15,7 +15,7 @@
     "lighthouse = resource-summary:script:size, the number apps/web/lighthouserc.json budgets: transferred bytes, response headers included. Each script's resourceSize is checked equal to its file on disk.",
     "raw/gzip/brotli: node:zlib, gzip level 9 and brotli quality 11, of the files each page fetched.",
     "router and compat: the same variant built with SPLIT=1 (vite.config.ts codeSplitting groups, includeDependenciesRecursively false), so react-router or preact-iso, and preact/compat with the useOptimistic shim, each land in a chunk of their own.",
-    "Projection: apps/web's Lighthouse bytes plus (variant - none) on /apps/slack, for every page: the routed variants load the Slack page lazily, so their delta on / and /sv is smaller by that chunk, which apps/web's main script holds. Today apps/web already ships preact/compat, so rr's delta less the compat chunk's raw bytes; after FID-899 drops compat, the full delta."
+    "Projection: apps/web's Lighthouse bytes plus (variant - none) on /apps/slack, for every page: the routed variants load the Slack page lazily, so their delta on / and /sv is smaller by that chunk, which apps/web's main script holds. apps/web no longer ships preact/compat (FID-899), so the full delta counts, compat included."
   ],
   "budget": 182000,
   "variants": {
@@ -23,10 +23,10 @@
       "/": {
         "lighthouse": 80812,
         "files": {
-          "/assets/none-DKi3JtEr.js": {
+          "/assets/none-3W2UKg1K.js": {
             "raw": 67159,
-            "gzip": 25143,
-            "brotli": 22358
+            "gzip": 25144,
+            "brotli": 22403
           },
           "/assets/site-en-DKbdJWyA.js": {
             "raw": 13001,
@@ -36,17 +36,17 @@
         },
         "total": {
           "raw": 80160,
-          "gzip": 30002,
-          "brotli": 26464
+          "gzip": 30003,
+          "brotli": 26509
         }
       },
       "/apps/slack": {
         "lighthouse": 102752,
         "files": {
-          "/assets/none-DKi3JtEr.js": {
+          "/assets/none-3W2UKg1K.js": {
             "raw": 67159,
-            "gzip": 25143,
-            "brotli": 22358
+            "gzip": 25144,
+            "brotli": 22403
           },
           "/assets/site-en-DKbdJWyA.js": {
             "raw": 13001,
@@ -61,17 +61,17 @@
         },
         "total": {
           "raw": 101774,
-          "gzip": 37665,
-          "brotli": 32867
+          "gzip": 37666,
+          "brotli": 32912
         }
       },
       "/sv": {
         "lighthouse": 81880,
         "files": {
-          "/assets/none-DKi3JtEr.js": {
+          "/assets/none-3W2UKg1K.js": {
             "raw": 67159,
-            "gzip": 25143,
-            "brotli": 22358
+            "gzip": 25144,
+            "brotli": 22403
           },
           "/assets/site-sv-Ce-dwlt7.js": {
             "raw": 14069,
@@ -81,8 +81,8 @@
         },
         "total": {
           "raw": 81228,
-          "gzip": 30255,
-          "brotli": 27084
+          "gzip": 30256,
+          "brotli": 27129
         }
       }
     },
@@ -90,15 +90,15 @@
       "/": {
         "lighthouse": 179390,
         "files": {
-          "/assets/rr-BMIrfIT1.js": {
+          "/assets/rr-0dEVjJZ0.js": {
             "raw": 30894,
             "gzip": 11332,
-            "brotli": 10212
+            "brotli": 10215
           },
-          "/assets/Link-CiS__RfK.js": {
+          "/assets/Link-YG82dzWb.js": {
             "raw": 134515,
             "gzip": 48068,
-            "brotli": 42766
+            "brotli": 42740
           },
           "/assets/site-en-DKbdJWyA.js": {
             "raw": 13001,
@@ -109,31 +109,31 @@
         "total": {
           "raw": 178410,
           "gzip": 64259,
-          "brotli": 57084
+          "brotli": 57061
         }
       },
       "/apps/slack": {
         "lighthouse": 207474,
         "files": {
-          "/assets/rr-BMIrfIT1.js": {
+          "/assets/rr-0dEVjJZ0.js": {
             "raw": 30894,
             "gzip": 11332,
-            "brotli": 10212
+            "brotli": 10215
           },
-          "/assets/Link-CiS__RfK.js": {
+          "/assets/Link-YG82dzWb.js": {
             "raw": 134515,
             "gzip": 48068,
-            "brotli": 42766
+            "brotli": 42740
           },
           "/assets/site-en-DKbdJWyA.js": {
             "raw": 13001,
             "gzip": 4859,
             "brotli": 4106
           },
-          "/assets/SlackPage-BXR-MM7k.js": {
+          "/assets/SlackPage-DyWVI7cP.js": {
             "raw": 5820,
             "gzip": 1830,
-            "brotli": 1670
+            "brotli": 1660
           },
           "/assets/site-info-en-I6PhKtN0.js": {
             "raw": 21614,
@@ -144,21 +144,21 @@
         "total": {
           "raw": 205844,
           "gzip": 73752,
-          "brotli": 65157
+          "brotli": 65124
         }
       },
       "/sv": {
         "lighthouse": 180458,
         "files": {
-          "/assets/rr-BMIrfIT1.js": {
+          "/assets/rr-0dEVjJZ0.js": {
             "raw": 30894,
             "gzip": 11332,
-            "brotli": 10212
+            "brotli": 10215
           },
-          "/assets/Link-CiS__RfK.js": {
+          "/assets/Link-YG82dzWb.js": {
             "raw": 134515,
             "gzip": 48068,
-            "brotli": 42766
+            "brotli": 42740
           },
           "/assets/site-sv-Ce-dwlt7.js": {
             "raw": 14069,
@@ -169,7 +169,7 @@
         "total": {
           "raw": 179478,
           "gzip": 64512,
-          "brotli": 57704
+          "brotli": 57681
         }
       }
     },
@@ -177,15 +177,15 @@
       "/": {
         "lighthouse": 82311,
         "files": {
-          "/assets/iso-Bxksky5Z.js": {
+          "/assets/iso-Dn7P2QW0.js": {
             "raw": 12049,
-            "gzip": 4805,
-            "brotli": 4308
+            "gzip": 4806,
+            "brotli": 4309
           },
-          "/assets/headings-BlW9-HYT.js": {
+          "/assets/headings-BPZcQITj.js": {
             "raw": 56283,
             "gzip": 22382,
-            "brotli": 19926
+            "brotli": 19942
           },
           "/assets/site-en-DKbdJWyA.js": {
             "raw": 13001,
@@ -195,32 +195,32 @@
         },
         "total": {
           "raw": 81333,
-          "gzip": 32046,
-          "brotli": 28340
+          "gzip": 32047,
+          "brotli": 28357
         }
       },
       "/apps/slack": {
         "lighthouse": 110390,
         "files": {
-          "/assets/iso-Bxksky5Z.js": {
+          "/assets/iso-Dn7P2QW0.js": {
             "raw": 12049,
-            "gzip": 4805,
-            "brotli": 4308
+            "gzip": 4806,
+            "brotli": 4309
           },
-          "/assets/headings-BlW9-HYT.js": {
+          "/assets/headings-BPZcQITj.js": {
             "raw": 56283,
             "gzip": 22382,
-            "brotli": 19926
+            "brotli": 19942
           },
           "/assets/site-en-DKbdJWyA.js": {
             "raw": 13001,
             "gzip": 4859,
             "brotli": 4106
           },
-          "/assets/SlackPage-cP88qHZQ.js": {
+          "/assets/SlackPage-B-MzGGJV.js": {
             "raw": 5815,
             "gzip": 1837,
-            "brotli": 1659
+            "brotli": 1657
           },
           "/assets/site-info-en-I6PhKtN0.js": {
             "raw": 21614,
@@ -230,22 +230,22 @@
         },
         "total": {
           "raw": 108762,
-          "gzip": 41546,
-          "brotli": 36402
+          "gzip": 41547,
+          "brotli": 36417
         }
       },
       "/sv": {
         "lighthouse": 83379,
         "files": {
-          "/assets/iso-Bxksky5Z.js": {
+          "/assets/iso-Dn7P2QW0.js": {
             "raw": 12049,
-            "gzip": 4805,
-            "brotli": 4308
+            "gzip": 4806,
+            "brotli": 4309
           },
-          "/assets/headings-BlW9-HYT.js": {
+          "/assets/headings-BPZcQITj.js": {
             "raw": 56283,
             "gzip": 22382,
-            "brotli": 19926
+            "brotli": 19942
           },
           "/assets/site-sv-Ce-dwlt7.js": {
             "raw": 14069,
@@ -255,8 +255,8 @@
         },
         "total": {
           "raw": 82401,
-          "gzip": 32299,
-          "brotli": 28960
+          "gzip": 32300,
+          "brotli": 28977
         }
       }
     }
@@ -266,20 +266,20 @@
     "rr": {
       "router": {
         "raw": 96561,
-        "gzip": 31714,
-        "brotli": 28129
+        "gzip": 31713,
+        "brotli": 28116
       },
       "compat": {
         "raw": 4070,
         "gzip": 1930,
-        "brotli": 1753
+        "brotli": 1750
       }
     },
     "iso": {
       "router": {
         "raw": 4118,
-        "gzip": 2033,
-        "brotli": 1811
+        "gzip": 2032,
+        "brotli": 1809
       }
     }
   },
@@ -297,37 +297,32 @@
   },
   "web": {
     "/": {
-      "lighthouse": 122946,
+      "lighthouse": 119923,
       "files": {
         "/assets/prepaint-D4hU_Xq3.js": {
           "raw": 951,
           "gzip": 498,
           "brotli": 376
         },
-        "/assets/index-DuD9sJvl.js": {
-          "raw": 28509,
-          "gzip": 9661,
-          "brotli": 8750
+        "/assets/index-DMzz1Isf.js": {
+          "raw": 28504,
+          "gzip": 9668,
+          "brotli": 8758
         },
-        "/assets/text-Bj2nQJmy.js": {
-          "raw": 65220,
-          "gzip": 25772,
-          "brotli": 22803
+        "/assets/text-CMqOXN-f.js": {
+          "raw": 65094,
+          "gzip": 25749,
+          "brotli": 22818
         },
-        "/assets/base64url-KgIUUOsj.js": {
-          "raw": 3662,
-          "gzip": 1843,
-          "brotli": 1640
-        },
-        "/assets/card-CMaxWUCJ.js": {
+        "/assets/card-BoByxiTQ.js": {
           "raw": 620,
-          "gzip": 338,
-          "brotli": 286
+          "gzip": 337,
+          "brotli": 287
         },
-        "/assets/InfoPage-ap12e9Nw.js": {
-          "raw": 5394,
-          "gzip": 1961,
-          "brotli": 1751
+        "/assets/InfoPage-COIaXtFE.js": {
+          "raw": 5395,
+          "gzip": 1960,
+          "brotli": 1748
         },
         "/assets/chat-BAd7Y9bv.js": {
           "raw": 298,
@@ -339,6 +334,11 @@
           "gzip": 702,
           "brotli": 613
         },
+        "/assets/base64url-CoUFB4Pp.js": {
+          "raw": 769,
+          "gzip": 447,
+          "brotli": 416
+        },
         "/assets/site-en-DKbdJWyA.js": {
           "raw": 13001,
           "gzip": 4859,
@@ -346,43 +346,38 @@
         }
       },
       "total": {
-        "raw": 118874,
-        "gzip": 45857,
-        "brotli": 40521
+        "raw": 115851,
+        "gzip": 44443,
+        "brotli": 39318
       }
     },
     "/about": {
-      "lighthouse": 145013,
+      "lighthouse": 141990,
       "files": {
         "/assets/prepaint-D4hU_Xq3.js": {
           "raw": 951,
           "gzip": 498,
           "brotli": 376
         },
-        "/assets/index-DuD9sJvl.js": {
-          "raw": 28509,
-          "gzip": 9661,
-          "brotli": 8750
+        "/assets/index-DMzz1Isf.js": {
+          "raw": 28504,
+          "gzip": 9668,
+          "brotli": 8758
         },
-        "/assets/text-Bj2nQJmy.js": {
-          "raw": 65220,
-          "gzip": 25772,
-          "brotli": 22803
+        "/assets/text-CMqOXN-f.js": {
+          "raw": 65094,
+          "gzip": 25749,
+          "brotli": 22818
         },
-        "/assets/base64url-KgIUUOsj.js": {
-          "raw": 3662,
-          "gzip": 1843,
-          "brotli": 1640
-        },
-        "/assets/card-CMaxWUCJ.js": {
+        "/assets/card-BoByxiTQ.js": {
           "raw": 620,
-          "gzip": 338,
-          "brotli": 286
+          "gzip": 337,
+          "brotli": 287
         },
-        "/assets/InfoPage-ap12e9Nw.js": {
-          "raw": 5394,
-          "gzip": 1961,
-          "brotli": 1751
+        "/assets/InfoPage-COIaXtFE.js": {
+          "raw": 5395,
+          "gzip": 1960,
+          "brotli": 1748
         },
         "/assets/chat-BAd7Y9bv.js": {
           "raw": 298,
@@ -393,6 +388,11 @@
           "raw": 1219,
           "gzip": 702,
           "brotli": 613
+        },
+        "/assets/base64url-CoUFB4Pp.js": {
+          "raw": 769,
+          "gzip": 447,
+          "brotli": 416
         },
         "/assets/site-en-DKbdJWyA.js": {
           "raw": 13001,
@@ -406,43 +406,38 @@
         }
       },
       "total": {
-        "raw": 140488,
-        "gzip": 53520,
-        "brotli": 46924
+        "raw": 137465,
+        "gzip": 52106,
+        "brotli": 45721
       }
     },
     "/apps/slack": {
-      "lighthouse": 145013,
+      "lighthouse": 141990,
       "files": {
         "/assets/prepaint-D4hU_Xq3.js": {
           "raw": 951,
           "gzip": 498,
           "brotli": 376
         },
-        "/assets/index-DuD9sJvl.js": {
-          "raw": 28509,
-          "gzip": 9661,
-          "brotli": 8750
+        "/assets/index-DMzz1Isf.js": {
+          "raw": 28504,
+          "gzip": 9668,
+          "brotli": 8758
         },
-        "/assets/text-Bj2nQJmy.js": {
-          "raw": 65220,
-          "gzip": 25772,
-          "brotli": 22803
+        "/assets/text-CMqOXN-f.js": {
+          "raw": 65094,
+          "gzip": 25749,
+          "brotli": 22818
         },
-        "/assets/base64url-KgIUUOsj.js": {
-          "raw": 3662,
-          "gzip": 1843,
-          "brotli": 1640
-        },
-        "/assets/card-CMaxWUCJ.js": {
+        "/assets/card-BoByxiTQ.js": {
           "raw": 620,
-          "gzip": 338,
-          "brotli": 286
+          "gzip": 337,
+          "brotli": 287
         },
-        "/assets/InfoPage-ap12e9Nw.js": {
-          "raw": 5394,
-          "gzip": 1961,
-          "brotli": 1751
+        "/assets/InfoPage-COIaXtFE.js": {
+          "raw": 5395,
+          "gzip": 1960,
+          "brotli": 1748
         },
         "/assets/chat-BAd7Y9bv.js": {
           "raw": 298,
@@ -453,6 +448,11 @@
           "raw": 1219,
           "gzip": 702,
           "brotli": 613
+        },
+        "/assets/base64url-CoUFB4Pp.js": {
+          "raw": 769,
+          "gzip": 447,
+          "brotli": 416
         },
         "/assets/site-en-DKbdJWyA.js": {
           "raw": 13001,
@@ -466,13 +466,13 @@
         }
       },
       "total": {
-        "raw": 140488,
-        "gzip": 53520,
-        "brotli": 46924
+        "raw": 137465,
+        "gzip": 52106,
+        "brotli": 45721
       }
     },
     "/sv": {
-      "lighthouse": 124014,
+      "lighthouse": 120991,
       "files": {
         "/assets/prepaint-D4hU_Xq3.js": {
           "raw": 951,
@@ -484,30 +484,25 @@
           "gzip": 5112,
           "brotli": 4726
         },
-        "/assets/index-DuD9sJvl.js": {
-          "raw": 28509,
-          "gzip": 9661,
-          "brotli": 8750
+        "/assets/index-DMzz1Isf.js": {
+          "raw": 28504,
+          "gzip": 9668,
+          "brotli": 8758
         },
-        "/assets/text-Bj2nQJmy.js": {
-          "raw": 65220,
-          "gzip": 25772,
-          "brotli": 22803
+        "/assets/text-CMqOXN-f.js": {
+          "raw": 65094,
+          "gzip": 25749,
+          "brotli": 22818
         },
-        "/assets/base64url-KgIUUOsj.js": {
-          "raw": 3662,
-          "gzip": 1843,
-          "brotli": 1640
-        },
-        "/assets/card-CMaxWUCJ.js": {
+        "/assets/card-BoByxiTQ.js": {
           "raw": 620,
-          "gzip": 338,
-          "brotli": 286
+          "gzip": 337,
+          "brotli": 287
         },
-        "/assets/InfoPage-ap12e9Nw.js": {
-          "raw": 5394,
-          "gzip": 1961,
-          "brotli": 1751
+        "/assets/InfoPage-COIaXtFE.js": {
+          "raw": 5395,
+          "gzip": 1960,
+          "brotli": 1748
         },
         "/assets/chat-BAd7Y9bv.js": {
           "raw": 298,
@@ -518,12 +513,17 @@
           "raw": 1219,
           "gzip": 702,
           "brotli": 613
+        },
+        "/assets/base64url-CoUFB4Pp.js": {
+          "raw": 769,
+          "gzip": 447,
+          "brotli": 416
         }
       },
       "total": {
-        "raw": 119942,
-        "gzip": 46110,
-        "brotli": 41141
+        "raw": 116919,
+        "gzip": 44696,
+        "brotli": 39938
       }
     }
   },
@@ -531,41 +531,33 @@
     {
       "page": "/",
       "deltaFrom": "/apps/slack",
-      "baseline": 122946,
-      "rrToday": 223598,
-      "rrAfterFid899": 227668,
-      "isoToday": 130584,
-      "isoAfterFid899": 130584,
+      "baseline": 119923,
+      "rr": 224645,
+      "iso": 127561,
       "budget": 182000
     },
     {
       "page": "/about",
       "deltaFrom": "/apps/slack",
-      "baseline": 145013,
-      "rrToday": 245665,
-      "rrAfterFid899": 249735,
-      "isoToday": 152651,
-      "isoAfterFid899": 152651,
+      "baseline": 141990,
+      "rr": 246712,
+      "iso": 149628,
       "budget": 182000
     },
     {
       "page": "/apps/slack",
       "deltaFrom": "/apps/slack",
-      "baseline": 145013,
-      "rrToday": 245665,
-      "rrAfterFid899": 249735,
-      "isoToday": 152651,
-      "isoAfterFid899": 152651,
+      "baseline": 141990,
+      "rr": 246712,
+      "iso": 149628,
       "budget": 182000
     },
     {
       "page": "/sv",
       "deltaFrom": "/apps/slack",
-      "baseline": 124014,
-      "rrToday": 224666,
-      "rrAfterFid899": 228736,
-      "isoToday": 131652,
-      "isoAfterFid899": 131652,
+      "baseline": 120991,
+      "rr": 225713,
+      "iso": 128629,
       "budget": 182000
     }
   ]

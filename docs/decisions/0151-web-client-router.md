@@ -26,11 +26,11 @@
 
 ## Options considered
 
-The page totals below project each router's measured cost onto apps/web's own pages (findings, Q2). apps/web's `/about` holds 145 013 bytes of script today.
+The page totals below project each router's measured cost onto apps/web's own pages (findings, Q2). apps/web's `/about` holds 141 990 bytes of script.
 
 ### A. React Router 8 on `@preact/compat`
 
-- **Measured.** 8.5.4 fails the build: it imports `useOptimistic`, which compat lacks. A 3-line shim makes it work. Lazy routes, `<ScrollRestoration>` and the prerender work, and every check passed in all three engines. The router is 96 561 bytes raw (31 714 gzip). It puts every measured page 42–68 kB over the 182 000-byte budget: `/about` would hold 245 665 bytes with compat already in apps/web, as it was when measured, and 249 735 without it, as since 0148.
+- **Measured.** 8.5.4 fails the build: it imports `useOptimistic`, which compat lacks. A 3-line shim makes it work. Lazy routes, `<ScrollRestoration>` and the prerender work, and every check passed in all three engines. The router is 96 561 bytes raw (31 713 gzip). It puts every measured page 42–65 kB over the 182 000-byte budget: `/about` would hold 246 712 bytes on apps/web's 141 990, which ships no compat since 0148.
 - **For.** A widely used router. Scroll restoration, lazy routes and a data API come with it.
 - **Against.**
   - Every measured page goes over budget.
@@ -43,13 +43,13 @@ The page totals below project each router's measured cost onto apps/web's own pa
 
 ### B. React Router 7 on `@preact/compat`
 
-- **Measured.** 7.18.7 works with no shim. Its router is 91.96 kB raw (30.81 kB gzip), about 4.6 kB less than 8.5.4.
+- **Measured.** 7.18.7 works with no shim. Its size was not measured by `measure.ts`, so no number is given.
 - **For.** As A, without the shim.
-- **Against.** As A, apart from the shim: every page still goes over budget. And 7.x is the maintenance line, so we would start on a version that is on its way out.
+- **Against.** As A, apart from the shim. Its size was not measured, but to fit the budget on `/about` its router would have to be about 65 kB smaller than 8.5.4's 96 561 bytes, which a release one major version older is unlikely to be. And 7.x is the maintenance line, so we would start on a version that is on its way out.
 
 ### C. preact-iso
 
-- **Measured.** preact-iso 2.12.2 is 4 118 bytes raw (2 033 gzip) and needs no compat. Lazy routes and the prerender are built in. Every check passed in all three engines, Back restoring scroll among them, with no scroll code of ours. Every measured page stays at least 29 kB under the budget: `/about` would hold 152 651 bytes.
+- **Measured.** preact-iso 2.12.2 is 4 118 bytes raw (2 032 gzip) and needs no compat. Lazy routes and the prerender are built in. Every check passed in all three engines, Back restoring scroll among them, with no scroll code of ours. Every measured page stays at least 32 kB under the budget: `/about` would hold 149 628 bytes.
 - **For.**
   - Small, and plain Preact, so the AGENTS.md convention and 0148 hold as they are.
   - Fixes FID-692 as a side effect: a route whose code has loaded renders at once on `popstate`, so the browser's own restore lands on a page of the right height.
@@ -62,7 +62,7 @@ The page totals below project each router's measured cost onto apps/web's own pa
 
 ### D. Keep the hand-made routing and fix FID-692 by hand
 
-- **Measured.** Nothing in apps/web. The spike's control, with full page loads and no prerender, lost the scroll on Back in Chromium and WebKit.
+- **Measured.** Nothing in apps/web. The spike's control, with full page loads and no prerender, lost the scroll on Back unreliably: in two runs Chromium and WebKit lost it on some checks, and Firefox kept it.
 - **For.** No new dependency, and App.tsx stays as it is. FID-692 describes the fix: set `history.scrollRestoration = "manual"`, save `scrollY` in the current entry before `navigate()` pushes, and scroll to it after `setPlace` renders, or to a `#hash` target.
 - **Against.**
   - Scroll code of our own, on top of the routing we already own.
@@ -70,7 +70,7 @@ The page totals below project each router's measured cost onto apps/web's own pa
 
 ## Decision
 
-C: the web client routes with preact-iso. React Router, 8 or 7, is not adopted: it puts every page over the script budget and brings compat back. FID-915 moves App.tsx's routing to preact-iso and adds the routing to AGENTS.md's "Preact 11 with Vite" convention. This record stays Proposed until that pull request sets it to Accepted.
+C: the web client routes with preact-iso. React Router is not adopted: 8.5.4 puts every measured page over the script budget, 7.x is unlikely to be small enough to fit (B), and either brings compat back. FID-915 moves App.tsx's routing to preact-iso and adds the routing to AGENTS.md's "Preact 11 with Vite" convention. This record stays Proposed until that pull request sets it to Accepted.
 
 What preact-iso replaces: route matching, loading each page's code, prerender, and the `popstate` handling in `onPop`. What stays our code:
 
@@ -81,7 +81,7 @@ What preact-iso replaces: route matching, loading each page's code, prerender, a
 
 ## Consequences
 
-- preact-iso adds about 4 kB of script to every page. `/about`, the largest measured page under the 182 000-byte budget, would hold about 152 651 bytes.
+- preact-iso adds about 4 kB of script to every page. `/about`, the largest measured page under the 182 000-byte budget, would hold about 149 628 bytes.
 - FID-692 is expected to close with FID-915, since Back restored scroll in all three engines with preact-iso. FID-915 checks it in the e2e suite; until then FID-692 stays open.
 - No React library comes back with this decision, so 0148 holds: a library that imports `react` still needs a record of its own.
 - preact-iso's click handling and `ErrorBoundary` behave as the spike found in 2.12.2. A later version that changes either one is checked against the spike's `check.ts` before it is taken.
