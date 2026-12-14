@@ -1,7 +1,7 @@
-# 0149: A router for the web client
+# 0151: A router for the web client
 
 - Status: Proposed
-- Date: 2026-12-13
+- Date: 2026-12-14
 - Linear: FID-693
 - Features: pages
 
@@ -20,7 +20,7 @@
   - **Prerender.** `apps/web/src/prerender.tsx` renders the public pages at build time.
 - **Scroll is lost on Back (FID-692).** Scroll down the landing page, follow a link, press Back: the landing page comes back near the top. `onPop` renders only after `loadRoute` resolves, which is too late for the browser's own scroll restoration.
 - **The convention.** AGENTS.md says: "`apps/web` is Preact 11 with Vite, not React or Next.js." A router that needs `react` changes what that line means in practice.
-- **Compat.** 0005 runs React libraries on Preact through `preact/compat`, which is global: its option hooks change every element. 0148 (FID-899, open, may change) drops compat from `apps/web` and says that a library that imports `react` needs a new record before it brings compat back.
+- **Compat.** 0005 runs React libraries on Preact through `preact/compat`, which is global: its option hooks change every element. 0148 (FID-899) drops compat from `apps/web` and says that a library that imports `react` needs a new record before it brings compat back.
 - **Script budgets.** `apps/web/lighthouserc.json` allows 182 000 bytes of script per page, uncompressed, and 300 000 on `/how`, `/send` and `/apps/cli`.
 - **The spike.** FID-693's spike, `spikes/react-router/`, routed apps/web's own landing and Slack pages with each router, checked the behaviour above in Chromium, Firefox and WebKit, and measured script sizes with Lighthouse. `spikes/react-router/findings.md` has every number below and how it was measured.
 
@@ -30,7 +30,7 @@ The page totals below project each router's measured cost onto apps/web's own pa
 
 ### A. React Router 8 on `@preact/compat`
 
-- **Measured.** 8.5.4 fails the build: it imports `useOptimistic`, which compat lacks. A 3-line shim makes it work. Lazy routes, `<ScrollRestoration>` and the prerender work, and every check passed in all three engines. The router is 96 561 bytes raw (31 714 gzip). It puts every measured page 42–68 kB over the 182 000-byte budget: `/about` would hold 245 665 bytes today and 249 735 after FID-899.
+- **Measured.** 8.5.4 fails the build: it imports `useOptimistic`, which compat lacks. A 3-line shim makes it work. Lazy routes, `<ScrollRestoration>` and the prerender work, and every check passed in all three engines. The router is 96 561 bytes raw (31 714 gzip). It puts every measured page 42–68 kB over the 182 000-byte budget: `/about` would hold 245 665 bytes with compat already in apps/web, as it was when measured, and 249 735 without it, as since 0148.
 - **For.** A widely used router. Scroll restoration, lazy routes and a data API come with it.
 - **Against.**
   - Every measured page goes over budget.
@@ -38,7 +38,7 @@ The page totals below project each router's measured cost onto apps/web's own pa
   - React Router's `<Link>` renders `to` as the `href`, which would put a key into the DOM, so we keep our own `Link` over `useNavigate()`.
   - `navigate()` and every caller have to go through the router, or `<ScrollRestoration>` gives every entry the same key.
   - The language switch changes the address behind the router's back, so the layout has to navigate again on each switch.
-  - It brings compat back after 0148 removes it, with its global changes to every element.
+  - It brings back compat, which 0148 removed, with its global changes to every element.
   - Kept pages, the language rule and failed-load handling stay our code.
 
 ### B. React Router 7 on `@preact/compat`
@@ -67,3 +67,23 @@ The page totals below project each router's measured cost onto apps/web's own pa
 - **Against.**
   - Scroll code of our own, on top of the routing we already own.
   - The findings suggest a smaller fix that is not checked in apps/web: render at once in `onPop` when the route's code has already loaded, so the browser's own restore works, as it does with preact-iso.
+
+## Decision
+
+C: the web client routes with preact-iso. React Router, 8 or 7, is not adopted: it puts every page over the script budget and brings compat back. FID-915 moves App.tsx's routing to preact-iso and adds the routing to AGENTS.md's "Preact 11 with Vite" convention. This record stays Proposed until that pull request sets it to Accepted.
+
+What preact-iso replaces: route matching, loading each page's code, prerender, and the `popstate` handling in `onPop`. What stays our code:
+
+- apps/web's `Link`, with `LocationProvider scope={/(?!)/}` so preact-iso doesn't push a second entry for each click.
+- Kept pages: the send, receive, submit and request pages stay mounted and `hidden` outside the router.
+- The language rule: Back to an entry made before a switch moves it to the current language's address.
+- Failed loads, in the `lazy` load and not in an `ErrorBoundary`: reload unless a kept page may hold a transfer, and never when the first page load fails.
+
+## Consequences
+
+- preact-iso adds about 4 kB of script to every page. `/about`, the largest measured page under the 182 000-byte budget, would hold about 152 651 bytes.
+- FID-692 is expected to close with FID-915, since Back restored scroll in all three engines with preact-iso. FID-915 checks it in the e2e suite; until then FID-692 stays open.
+- No React library comes back with this decision, so 0148 holds: a library that imports `react` still needs a record of its own.
+- preact-iso's click handling and `ErrorBoundary` behave as the spike found in 2.12.2. A later version that changes either one is checked against the spike's `check.ts` before it is taken.
+- FID-916 checks what apps/web shows when a page's code still fails after the reload, which the spike found likely blank in both routers.
+- `spikes/react-router/` stays as the record of the measurements. Nothing in it ships.

@@ -5,7 +5,7 @@
 - Code and how to run it: `README.md` in this directory
 - Raw results: `results/2026-12-13-check.json` (behaviour) and `results/2026-12-13-sizes.json` (script sizes)
 
-These findings recommend. They change no shipped code: `apps/` and `packages/` are unchanged. The decision record in `docs/decisions/`, written next, decides. Follow-ups lists the issues that would carry out the recommendation.
+These findings recommend. They change no shipped code: `apps/` and `packages/` are unchanged. `docs/decisions/0151-web-client-router.md` decides: preact-iso. Follow-ups lists the issues that would carry out the recommendation.
 
 ## How it was measured
 
@@ -118,6 +118,6 @@ If we adopt a router, preact-iso is the one worth adopting: about 4 kB, no compa
 
 ## Follow-ups
 
-- To be filed: migrate apps/web's routing to preact-iso, if the record adopts it.
+- FID-915: move apps/web's routing to preact-iso, as record 0151 decides.
 - FID-692 (existing) stays the scroll bug; test the hypothesis above there first.
-- To be filed: a reload whose page code still fails likely leaves a blank page; check apps/web too.
+- FID-916: a reload whose page code still fails likely leaves a blank page; check apps/web too.
