@@ -982,7 +982,7 @@ async function refuseWithTurn(h: Harness): Promise<void> {
 
 /** Waits past every shortened delay, with the socket open, and checks that no further `join` went out. */
 async function joinsNoMore(h: Run, count: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => realSetTimeout(resolve, 20));
   h.open();
   assert.equal(joins(h).length, count, "no new join");
 }
@@ -1098,6 +1098,7 @@ test("a group's join after a turn refusal that nobody answers ends instead of st
   await pair(h);
   await refuseWithTurn(h);
   t.mock.timers.tick(connect);
+  t.mock.timers.tick(DELAYS.busy);
   t.mock.timers.reset();
   assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
   await joinsNoMore(h, 2);
@@ -1798,11 +1799,12 @@ test("before the accept, busy from the sender is retried only after a drop", asy
   for (const before of [2, 3]) {
     joinedThenBusy(h);
     t.mock.timers.tick(DELAYS.busy);
-    assert.equal(joins(h).length, before + 1);
+    await rejoins(h, before);
     assert.equal(lastAttempt(h), attempt, "the same attempt");
   }
   // The connect timeout of the refused pairing must not end the wait.
   t.mock.timers.tick(connect);
+  t.mock.timers.tick(DELAYS.busy);
   t.mock.timers.reset();
   assert.equal(joins(h).length, 4);
   send(await pair(h), [new File(["hello there"], "report.txt")]);
@@ -1850,6 +1852,7 @@ test("after a drop, a sender the server still lists but that sends no key is wai
     const attempt = lastAttempt(h);
     h.receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn: false });
     t.mock.timers.tick(connect);
+    t.mock.timers.tick(DELAYS.busy);
     t.mock.timers.reset();
   });
   send(await pair(h), [new File(["hello there"], "report.txt")]);
@@ -2831,11 +2834,18 @@ for (const [what, fail] of [
   ["the sender refused with drop", (h: Run) => refusal(h, "drop")],
   ["nothing came in time", () => {}],
 ] as const) {
-  test(`a send link's connection that never opened ends as connect when ${what}`, async () => {
-    const h = await startLink({ delays: { connect: 200 } });
+  test(`a send link's connection that never opened ends as connect when ${what}`, async (t) => {
+    const connect = 60_000;
+    const h = await startLink({ delays: { connect } });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     await pairLink(h);
     fail(h);
+    if (what === "nothing came in time") {
+      t.mock.timers.tick(connect);
+    }
+    t.mock.timers.tick(DELAYS.busy);
     assert.deepEqual(await h.receiver.done, { type: "error", problem: "connect" });
+    t.mock.timers.reset();
     await joinsNoMore(h, 1);
   });
 }
@@ -3145,16 +3155,21 @@ for (const [what, lose] of [
     (reason) => [`it is refused with ${reason}`, (h: Run) => refusal(h, reason)] as const,
   ),
 ] as const) {
-  test(`with the safety number on, a connection we answered is not followed by another when ${what}`, async () => {
-    const { h, questions } = await startChecked(
-      what === "nothing comes in time" ? { delays: { connect: 200 } } : {},
-    );
+  test(`with the safety number on, a connection we answered is not followed by another when ${what}`, async (t) => {
+    const connect = 60_000;
+    const { h, questions } = await startChecked({ delays: { connect } });
     // A drop with the number off lets the run try again, and so would this loss.
     openOnly(await pairLink(h));
     await leave(h, peerCloses);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     await pairChecked(h);
     lose(h);
+    if (what === "nothing comes in time") {
+      t.mock.timers.tick(connect);
+    }
+    t.mock.timers.tick(DELAYS.busy);
     assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+    t.mock.timers.reset();
     await joinsNoMore(h, 2);
     assert.equal(questions.length, 0);
   });
