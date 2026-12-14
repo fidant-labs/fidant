@@ -2308,7 +2308,26 @@ test.describe("the relay box", () => {
           | openssl x509 >/tmp/app.pem`,
       );
 
-    test("takes its secret from the server's hand-out, which then finds it up", async () => {
+    // A check whose read fails, as while coturn restarts, drops the certificate key the server
+    // kept, so wait until the relay's own body gets 200 again. Needs pinServerCertificate.
+    const serverHoldsCertificateKey = () =>
+      expect
+        .poll(
+          () =>
+            inRelay(
+              "sh",
+              "-c",
+              `{ { printf 'fidant-relay-key v1\\nsto\\n'; cat /etc/fidant-relay/relay.pub; } \
+                | openssl dgst -sha256 -sign /etc/fidant-relay/tls/turn.key | openssl base64 -A; \
+                echo; cat /etc/fidant-relay/relay.pub; } \
+                | curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert /tmp/app.pem \
+                  --data-binary @- https://${serverIp}/relay-secret/sto`,
+            ),
+          { timeout: 30_000, intervals: [1_000] },
+        )
+        .toBe("200");
+
+    test("posts its key signed with its certificate's key for its secret, and the server then finds it up", async () => {
       test.setTimeout(240_000);
       const master = await readFile(
         join(process.env.FIDANT_E2E_COTURN_DIR ?? "", "relay-master"),
@@ -2325,8 +2344,16 @@ test.describe("the relay box", () => {
       const marker = randomBytes(8).toString("hex");
       try {
         await pinServerCertificate();
+        await serverHoldsCertificateKey();
         expect(await inRelay("cat", "/var/lib/fidant-relay/current")).toBe(`${secret}\n`);
         expect(await status()).toContainEqual({ id: "sto", up: false });
+        // The list gives sto no publicKey, so only the POST hands it out.
+        expect(
+          await inRelay(
+            ..."curl -s -o /dev/null -w %{http_code} --cacert /tmp/app.pem".split(" "),
+            `https://${serverIp}/relay-secret/sto`,
+          ),
+        ).toBe("405");
 
         // As the timer runs it, plus a line from the same unit that shows its output is journaled.
         await inRelay(
@@ -2421,6 +2448,7 @@ test.describe("the relay box", () => {
         // The runbook in one shell, under dash and bash: the new secret arrives between the steps.
         for (const shell of ["sh", "bash"]) {
           await leak();
+          await serverHoldsCertificateKey();
           const pid = await coturnPid();
           expect(await inRelay(shell, "-c", [save, fetch, gate].join("\n")), shell).toBe(
             "saved\nrestarted\n",
@@ -2433,6 +2461,7 @@ test.describe("the relay box", () => {
 
         // Step 1 after the new secret arrived saves the new one, which the gate refuses.
         await leak();
+        await serverHoldsCertificateKey();
         const pid = await coturnPid();
         expect(await inRelay("sh", "-c", [fetch, save, gate].join("\n"))).toBe(
           "saved\ncurrent unchanged\n",
