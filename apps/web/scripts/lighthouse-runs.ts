@@ -1,6 +1,7 @@
-// Prints one line per Lighthouse run: page, performance score and the metrics it is made of, so
-// a failed run's log shows which metric dropped. Reports are never uploaded (FID-135).
-import { execFileSync } from "node:child_process";
+// `pnpm lighthouse` in full when run as a script (see the end of this file). Prints one line per
+// Lighthouse run: page, performance score and the metrics it is made of, so a failed run's log
+// shows which metric dropped. Reports are never uploaded (FID-135).
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
@@ -62,7 +63,16 @@ if (import.meta.main) {
     console.error("Port 8444 is in use. Stop what holds it before running Lighthouse.");
     process.exit(1);
   }
-  const lhci = (...args: string[]) => execFileSync("lhci", args, { stdio: "inherit" });
+  // Stops with lhci's own exit code, as the old `&&` chain did, instead of a stack trace.
+  const lhci = (...args: string[]) => {
+    const run = spawnSync("lhci", args, { stdio: "inherit" });
+    if (run.error) {
+      console.error(`lhci ${args.join(" ")}: ${run.error.message}`);
+    }
+    if (run.status !== 0) {
+      process.exit(run.status ?? 1);
+    }
+  };
   lhci("collect");
   lhci("collect", "--additive");
   lhci("collect", "--additive");
