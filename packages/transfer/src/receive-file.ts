@@ -109,6 +109,12 @@ export const GROUP_STALL_MS = 60_000;
 /** ...counted in verified CHUNK bytes, padding included. The time starts again each time they have arrived. */
 export const GROUP_STALL_BYTES = 1024 * 1024;
 
+/** Runs `fire` after `ms`, unless the function it returns is called first. */
+export const startLimit = (ms: number, fire: () => void): (() => void) => {
+  const timer = setTimeout(fire, ms);
+  return () => clearTimeout(timer);
+};
+
 /** The part of RTCDataChannel that receiving uses, so tests can pass a fake. */
 export type ReceiveChannel = Pick<
   FrameChannel,
