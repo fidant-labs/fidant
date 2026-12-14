@@ -1,9 +1,8 @@
 import { render } from "preact";
-import { App, loadRoute } from "./App.tsx";
+import { App, viewOf } from "./App.tsx";
 import { I18nProvider } from "./i18n/I18n.tsx";
-import { barePath, startLanguage } from "./i18n/language.ts";
+import { barePath, type Lang, localizedPath, startLanguage } from "./i18n/language.ts";
 import { loadLanguage } from "./i18n/texts.ts";
-import { routeOf } from "./lib/routes.ts";
 import { applyTheme, initialTheme } from "./theme.ts";
 
 /** Encryption needs Web Crypto, which browsers only offer on HTTPS or localhost. */
@@ -31,6 +30,15 @@ function ignoreStrayDrop(event: DragEvent) {
 window.addEventListener("dragover", ignoreStrayDrop);
 window.addEventListener("drop", ignoreStrayDrop);
 
+// Back or Forward to an entry made before a language switch shows the page in the current language.
+// Added before the app's listeners, so the Router reads the fixed address.
+addEventListener("popstate", () => {
+  const current = localizedPath(location.pathname, document.documentElement.lang as Lang);
+  if (current !== location.pathname) {
+    history.replaceState(history.state, "", current + location.search + location.hash);
+  }
+});
+
 // A stored light or dark choice; with none, the CSS already follows the system.
 applyTheme(initialTheme());
 
@@ -40,9 +48,9 @@ if (root && !document.documentElement.hidden) {
   // The dev panel (src/dev) wraps the app in the dev server only: a build drops this import.
   const Root = import.meta.env.DEV ? (await import("./dev/DevApp.tsx")).DevApp : App;
   const lang = startLanguage(location.pathname);
-  // Loaded first, so render reuses the elements of the page the server sent, correcting any that differ.
-  const path = barePath(location.pathname);
-  await Promise.all([loadLanguage(lang), loadRoute(routeOf(path), lang, path)]);
+  // Loaded first, so render reuses the elements of the page the server sent, correcting any that
+  // differ (preact-iso's hydrate wouldn't correct them).
+  await Promise.all([loadLanguage(lang), viewOf(barePath(location.pathname)).preload()]);
   render(
     <I18nProvider initial={lang}>
       <Root secure={hasSecureCrypto()} theme={initialTheme()} />

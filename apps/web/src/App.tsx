@@ -1,4 +1,6 @@
+import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
 import { LiveDot } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { Footer } from "./components/Footer.tsx";
@@ -7,12 +9,13 @@ import { Link, TextLink } from "./components/Link.tsx";
 import { Page } from "./components/layout.tsx";
 import { Lede, Problem } from "./components/text.tsx";
 import { useI18n } from "./i18n/I18n.tsx";
-import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
+import { barePath, type Lang, localizedPath, startLanguage } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
 import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
-import { type Route, routeOf } from "./lib/routes.ts";
+import { navigate } from "./lib/navigate.ts";
+import { ROUTES, type Route as RouteName, routeOf } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
   builtTargetKeys,
@@ -24,17 +27,16 @@ import {
 } from "./lib/slack-target.ts";
 import { CliPage } from "./pages/apps/CliPage.tsx";
 import { SlackPage } from "./pages/apps/SlackPage.tsx";
-import type { HowPage } from "./pages/how/HowPage.tsx";
 import { DETAILS, DOC_PAGE, howStep } from "./pages/how/step-list.ts";
 import { InfoPage } from "./pages/info/InfoPage.tsx";
 import { LandingPage } from "./pages/landing/LandingPage.tsx";
 import { PrivacyPage } from "./pages/privacy/PrivacyPage.tsx";
-import type { ReceivePage, ReceivePreview } from "./pages/receive/ReceivePage.tsx";
-import type { RequestPage, RequestPreview } from "./pages/request/RequestPage.tsx";
+import type { ReceivePreview } from "./pages/receive/ReceivePage.tsx";
+import type { RequestPreview } from "./pages/request/RequestPage.tsx";
 import type { ChatPost } from "./pages/send/RecipientList.tsx";
-import type { SendPage, SendPreview } from "./pages/send/SendPage.tsx";
-import type { SubmitPage, SubmitPreview } from "./pages/submit/SubmitPage.tsx";
-import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
+import type { SendPreview } from "./pages/send/SendPage.tsx";
+import type { SubmitPreview } from "./pages/submit/SubmitPage.tsx";
+import { pageUrl, siteParts, technicalParts, usesTechnicalText } from "./site-files.ts";
 import { applyTheme, type Theme } from "./theme.ts";
 
 function InsecurePage() {
@@ -117,63 +119,97 @@ export function pageDescription(t: Messages, path: string, lang: Lang): string {
   return route === "how" ? technicalText(lang).how.lede : t[route].lede;
 }
 
-/** The pages whose code is not in the main script, once loadRoute has loaded it. */
-const pages: {
-  send?: typeof SendPage;
-  submit?: typeof SubmitPage;
-  receive?: typeof ReceivePage;
-  request?: typeof RequestPage;
-  how?: typeof HowPage;
-} = {};
+// The pages whose code is not in the main script, each in its own chunk.
+const Send = lazy(() => import("./pages/send/SendPage.tsx").then((m) => m.SendPage));
+const Submit = lazy(() => import("./pages/submit/SubmitPage.tsx").then((m) => m.SubmitPage));
+const Receive = lazy(() => import("./pages/receive/ReceivePage.tsx").then((m) => m.ReceivePage));
+const Requester = lazy(() => import("./pages/request/RequestPage.tsx").then((m) => m.RequestPage));
+const How = lazy(() => import("./pages/how/HowPage.tsx").then((m) => m.HowPage));
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and its text that not every page loads. Without a path, all of that text. */
-export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<void> {
-  // The transfer pages' and the info pages' text come only with them (siteParts).
+const CODE: Partial<Record<RouteName, { preload: () => Promise<unknown> }>> = {
+  send: Send,
+  submit: Submit,
+  receive: Receive,
+  request: Requester,
+  how: How,
+};
+
+/** Loads the code of a page, by its English path, if the main script doesn't hold it, and the text in the address's language that not every page loads. */
+export async function loadRoute(path: string): Promise<void> {
+  const lang = startLanguage(location.pathname);
+  // The transfer pages' and the info pages' text come only with them (siteParts); the CLI's, the
+  // explorer's, the glossary's and the protection table's text only with their own /how page.
   await Promise.all([
-    loadSiteParts(lang, path === "" ? undefined : siteParts(path)),
-    loadCode(route, lang, path),
+    loadSiteParts(lang, siteParts(path)),
+    usesTechnicalText(path) && loadTechnical(lang, technicalParts(path)),
+    CODE[routeOf(path)]?.preload(),
   ]);
 }
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. */
-async function loadCode(route: Route, lang: Lang, path: string): Promise<void> {
-  if (route === "send") {
-    pages.send ??= (await import("./pages/send/SendPage.tsx")).SendPage;
-  } else if (route === "submit") {
-    pages.submit ??= (await import("./pages/submit/SubmitPage.tsx")).SubmitPage;
-  } else if (route === "receive") {
-    pages.receive ??= (await import("./pages/receive/ReceivePage.tsx")).ReceivePage;
-  } else if (route === "request") {
-    pages.request ??= (await import("./pages/request/RequestPage.tsx")).RequestPage;
-  } else if (route === "how") {
-    // The CLI's, the explorer's, the glossary's and the protection table's text come only with their own page. Without a path, with all.
-    const parts = path === "" ? undefined : technicalParts(path);
-    const [how] = await Promise.all([
-      import("./pages/how/HowPage.tsx"),
-      loadTechnical(lang, parts),
-    ]);
-    pages.how ??= how.HowPage;
+// The transfer pages render in Layout, outside the Router, so they stay mounted.
+const Kept = () => null;
+
+/** What the Router shows for a page, by English path, once loadRoute has loaded it. */
+function pageOf(path: string): FunctionComponent {
+  const route = routeOf(path);
+  switch (route) {
+    case "landing":
+      return LandingPage;
+    case "privacy":
+      return PrivacyPage;
+    case "how":
+      return () => <How path={path} />;
+    case "cli":
+      return CliPage;
+    case "about":
+    case "terms":
+    case "security":
+    case "apps":
+      return () => <InfoPage page={route} />;
+    case "slack":
+    case "slackInstalled":
+    case "slackNotInstalled":
+      return () => <SlackPage page={route} />;
+    case "notFound":
+      return NotFoundPage;
+    default:
+      return Kept;
   }
+}
+
+type View = FunctionComponent & { preload: () => Promise<unknown> };
+
+/** One view per page, shared by its English and Swedish address, so a language switch or Back across one doesn't remount it. */
+const views = new Map<string, View>();
+
+/** The view of an English path: its page, shown once loadRoute has loaded it. Every receive link shares one, every request link one, and every path no page has one. */
+export function viewOf(path: string): View {
+  const route = routeOf(path);
+  const key =
+    route === "receive"
+      ? "/r/"
+      : route === "submit"
+        ? "/s/"
+        : route === "notFound"
+          ? "/404"
+          : path.replace(/(.)\/$/, "$1");
+  let view = views.get(key);
+  if (!view) {
+    const page = pageOf(key);
+    view = lazy<FunctionComponent>(() => loadRoute(key).then(() => page));
+    views.set(key, view);
+  }
+  return view;
 }
 
 type Place = { path: string; hash: string };
 
-/**
- * Navigation never reloads a page that holds a transfer (see `navigate`). The send, receive,
- * submit and request pages hold a transfer only in memory, so once opened they stay mounted, hidden
- * while another page shows.
- */
-export function App({
-  secure,
-  theme: startTheme,
-  prerender,
-  preview,
-}: {
+type AppProps = {
   /** Web Crypto is available, so the send and receive pages can run. */
   secure: boolean;
   theme: Theme;
-  /** Rendered at build time for this path: the send forms stay inert until the app takes over. */
-  prerender?: string;
+  /** Rendered at build time: the send forms stay inert until the app takes over. */
+  prerender?: boolean;
   /** The state each transfer page is put in. Only the dev panel (src/dev) passes it. */
   preview?: {
     send?: SendPreview;
@@ -181,32 +217,51 @@ export function App({
     request?: RequestPreview;
     submit?: SubmitPreview;
   };
-}) {
+};
+
+// ponytail: a scope that matches no href turns off preact-iso's own click handler; our Link already
+// navigates (navigate()), and the handler would push a second entry, with `href` instead of `to`.
+const NO_LINKS = /(?!)/;
+
+export function App(props: AppProps) {
+  return (
+    <LocationProvider scope={NO_LINKS}>
+      <Layout {...props} />
+    </LocationProvider>
+  );
+}
+
+/**
+ * Navigation never reloads a page that holds a transfer (see `navigate`). The send, receive,
+ * submit and request pages hold a transfer only in memory, so once opened they stay mounted, hidden
+ * while another page shows.
+ */
+function Layout({ secure, theme: startTheme, prerender = false, preview }: AppProps) {
   const { t, lang } = useI18n();
+  const { path: here } = useLocation();
   // The path, not just the route, so moving between /how steps renders the new step. On /how pages
   // the fragment too, so a link to an entry on the same page scrolls to it; on the send page only
   // `#secret`, which opens the secret box (0110); elsewhere the fragment can be a decryption key,
   // so it stays out.
   // A new object on every navigation, so following a link to the anchor already in the address
-  // still scrolls to it.
-  const where = (): Place => {
+  // still scrolls to it. Back or Forward (a trusted event; `navigate` dispatches an untrusted one
+  // for a link) never opens the secret box, so a file picked since stays (0110).
+  const where = (trusted: boolean): Place => {
     const path = barePath(location.pathname);
     const route = routeOf(path);
     const hash =
       route === "how"
         ? location.hash
-        : route === "send" && sendFragment(location.hash).item === "secret"
+        : route === "send" && !trusted && sendFragment(location.hash).item === "secret"
           ? "#secret"
           : "";
     return { path, hash };
   };
-  const [place, setPlace] = useState<Place>(() =>
-    prerender === undefined ? where() : { path: prerender, hash: "" },
-  );
+  const [place, setPlace] = useState<Place>(() => where(false));
   // Read once at load, apart from `where`, which keeps fragments out: it holds after the address drops it.
   const [chat] = useState(() => {
     const loaded = routeOf(place.path);
-    return prerender === undefined && loaded === "send" ? sendFragment(location.hash).chat : "";
+    return !prerender && loaded === "send" ? sendFragment(location.hash).chat : "";
   });
   // One target and its five posts (decision 0032).
   const [target, setTarget] = useState<SlackTarget | undefined>(undefined);
@@ -247,9 +302,7 @@ export function App({
     applyTheme(next);
     setTheme(next);
   };
-  const kept = useRef(new Set<Route>());
-  // Counts moves, so a load that finishes after a later move doesn't override it.
-  const pops = useRef(0);
+  const kept = useRef(new Set<RouteName>());
   const shown = useRef("");
   // The send page is the only writer of its report (lib/send-lock.ts): App never sets a status.
   const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
@@ -279,9 +332,8 @@ export function App({
     }
     let at = place;
     if (route !== "send") {
-      history.pushState(null, "", localizedPath("/send", lang) + chat);
-      at = where();
-      pops.current++;
+      navigate(localizedPath("/send", lang) + chat);
+      at = where(false);
       setPlace(at);
     }
     setNewSend((last) => ({ count: last.count + 1, at }));
@@ -325,37 +377,24 @@ export function App({
     at.pathname = localizedPath(at.pathname, lang);
     shown.current = at.href;
   }, [lang]);
+  // Whether the last move was Back or Forward.
+  const lastTrusted = useRef(false);
   useLayoutEffect(() => {
-    // Back or forward to an entry made before a language switch shows the page in the current language.
+    // The Router sees only the path, so a move that keeps it (a fragment, a link to the page shown)
+    // makes the new place here; the language rule is in main.tsx.
     const onPop = (event: PopStateEvent) => {
-      const current = localizedPath(location.pathname, lang);
-      if (current !== location.pathname) {
-        history.replaceState(history.state, "", current + location.search + location.hash);
-      }
-      // The page shown stays until the next one's code loads, or the address loads in full or is restored; the last move wins.
-      // Back or Forward (a trusted event; `navigate` dispatches an untrusted one for a link) never
-      // opens the secret box, so a file picked since stays (0110).
-      const at = where();
-      const next = event.isTrusted && routeOf(at.path) === "send" ? { ...at, hash: "" } : at;
-      const pop = ++pops.current;
-      loadRoute(routeOf(next.path), lang, next.path).then(
-        () => pop === pops.current && setPlace(next),
-        () => {
-          if (pop !== pops.current) {
-            return;
-          }
-          // A kept page may hold a transfer or a shown secret that a reload would drop; without Web Crypto none mounts.
-          if (!secure || kept.current.size === 0) {
-            location.reload();
-          } else {
-            history.replaceState(history.state, "", shown.current);
-          }
-        },
-      );
+      lastTrusted.current = event.isTrusted;
+      const at = where(event.isTrusted);
+      setPlace((last) => (last.path === at.path ? at : last));
     };
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
-  }, [lang, secure]);
+  }, []);
+  // The page shown stays until the Router shows the next one, once its code and text have loaded.
+  const onRouteChange = () => {
+    const at = where(lastTrusted.current);
+    setPlace((last) => (last.path === at.path ? last : at));
+  };
 
   useEffect(() => {
     document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path, lang);
@@ -404,7 +443,6 @@ export function App({
   if (route === "submit" && !submitUrl.current) {
     submitUrl.current = location.pathname + location.hash;
   }
-  const { send: Send, submit: Submit, receive: Receive, request: Requester, how: How } = pages;
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
@@ -414,20 +452,20 @@ export function App({
           it (styles.css), so on a wide enough screen the column stays where it was. */}
       <div class="flex-1 lg:flex">
         <div class="min-w-0 lg:flex-1">
-          {route === "landing" && <LandingPage />}
-          {/* The privacy page uses no crypto, so it opens even without a secure connection. */}
-          {route === "privacy" && <PrivacyPage />}
-          {route === "how" && How && <How path={path} />}
-          {route === "cli" && <CliPage />}
-          {(route === "about" || route === "terms" || route === "security" || route === "apps") && (
-            <InfoPage page={route} />
-          )}
-          {(route === "slack" || route === "slackInstalled" || route === "slackNotInstalled") && (
-            <SlackPage page={route} />
-          )}
-          {route === "notFound" && <NotFoundPage />}
+          {/* Only the transfer pages need crypto, so the others, privacy included, open even without a secure connection. */}
+          <Router onRouteChange={onRouteChange}>
+            {[
+              ...(["en", "sv"] as const).flatMap((to) =>
+                Object.keys(ROUTES).map((page) => (
+                  <Route path={localizedPath(page, to)} component={viewOf(page)} />
+                )),
+              ),
+              // Receive and request links, and paths no page has.
+              <Route default component={viewOf(barePath(here))} />,
+            ]}
+          </Router>
           {insecureShown && <InsecurePage />}
-          {secure && kept.current.has("receive") && Receive && (
+          {secure && kept.current.has("receive") && (
             <div id="receive" hidden={route !== "receive"}>
               <Receive
                 onStatus={setReceiveStatus}
@@ -436,8 +474,8 @@ export function App({
               />
             </div>
           )}
-          {secure && kept.current.has("request") && Requester && (
-            <div hidden={route !== "request"} inert={prerender !== undefined}>
+          {secure && kept.current.has("request") && (
+            <div hidden={route !== "request"} inert={prerender}>
               <Requester
                 onStatus={setRequestStatus}
                 preview={preview?.request}
@@ -445,7 +483,7 @@ export function App({
               />
             </div>
           )}
-          {secure && kept.current.has("submit") && Submit && (
+          {secure && kept.current.has("submit") && (
             <div hidden={route !== "submit"}>
               <Submit
                 request={submitUrl.current}
@@ -455,8 +493,8 @@ export function App({
               />
             </div>
           )}
-          {secure && kept.current.has("send") && Send && (
-            <div hidden={route !== "send"} inert={prerender !== undefined}>
+          {secure && kept.current.has("send") && (
+            <div hidden={route !== "send"} inert={prerender}>
               <Send
                 secret={place.hash === "#secret" ? place : undefined}
                 chat={chat}
