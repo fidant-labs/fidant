@@ -104,19 +104,25 @@ function fakeChannel(
   let reader: FrameReader | undefined;
   let writer: FrameWriter | undefined;
   const verifier = new ReceiveVerifier();
+  let replies: Promise<void> = Promise.resolve();
 
   const reply = async (kind: RecipientKind, body: Uint8Array) => {
-    if (!writer) {
+    const current = writer;
+    if (!current) {
       throw new Error("no writer");
     }
-    const frame = await writer.encrypt(kind, body);
-    const to = granted;
-    setTimeout(() => {
-      if (kind === RecipientKind.CREDIT) {
-        delivered = to;
-      }
-      target.dispatchEvent(new MessageEvent("message", { data: frame.buffer }));
+    // A writer's encrypts must not overlap (frames.ts), or frames can go out of seq order.
+    replies = replies.then(async () => {
+      const frame = await current.encrypt(kind, body);
+      const to = granted;
+      setTimeout(() => {
+        if (kind === RecipientKind.CREDIT) {
+          delivered = to;
+        }
+        target.dispatchEvent(new MessageEvent("message", { data: frame.buffer }));
+      });
     });
+    await replies;
   };
   const grant = async (to: number) => {
     granted = to;
