@@ -48,6 +48,10 @@ export const en = {
   },
   noscript:
     "The encryption runs in your browser, so Fidant needs JavaScript. Turn it on to send or receive a file.",
+  loadFailed: {
+    text: "This page couldn't load. Check your connection and try again.",
+    retry: "Try again",
+  },
   openTransfer: {
     send: "A file or secret you send is still on its way from this tab.",
     receive: "A transfer to you is still open in this tab.",
@@ -68,7 +72,7 @@ export const en = {
   },
   landing: {
     title: "Send a file only the recipient can open.",
-    lede: "Fidant encrypts the file in your browser before it goes to the person you choose. It is never stored along the way, and only someone with the link can open it.",
+    lede: "Like handing someone a locked box in person. Your browser encrypts the file before it leaves your computer, and only someone with the link can open it.",
     cta: "Send a file",
     how: "Read how it works",
     noAccount: "No account. No upload.",
@@ -76,10 +80,16 @@ export const en = {
     request:
       "A request collects files, texts or choices from one person or a group, such as a lunch order, a poll or a sign-up.",
     requestLink: "Make a request",
+    postHeading: "No post office in between",
+    post: [
+      "Many file services keep your file on a server until someone collects it, like a parcel at the post office.",
+      "With Fidant, the box stays with you until the recipient is there to take it, and it is never stored along the way. The key goes separately, in the link you send them.",
+    ],
     linkHeading: "The whole trick is in the link",
     linkId:
-      "Link ID. Our server uses it to connect the two browsers. The CDN that delivers our pages sees it too.",
-    linkKey: "Key. Browsers never send what comes after # to any server when they open the link.",
+      "Link ID, like a number on the box. Our server uses it to connect the two browsers. The CDN that delivers our pages sees it too.",
+    linkKey:
+      "The key to the box. Browsers never send what comes after # to any server when they open the link.",
     stepsHeading: "What happens",
     steps: [
       ["Choose a file", "It stays on your computer. Nothing is uploaded."],
@@ -93,9 +103,9 @@ export const en = {
     neverHeading: "Our server never gets",
     seesHeading: "Our server and the CDN see",
     relayNote:
-      "If the two browsers can't connect directly, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. The relay then sees roughly how big the file is, and can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
+      "If the two browsers can't connect directly, the sender can allow our relay, which works like a courier without the key. If the relay is available, the file then passes through it instead, still encrypted, and the relay sees roughly how big it is. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
     caveat:
-      "The catch: since the file isn't stored along the way, keep your tab open until it has arrived.",
+      "The catch: there is no post office to hold the box, so keep your tab open until it has arrived.",
     tryHeading: "Try it on yourself",
     tryBody:
       "Send a file to yourself, open the link on your phone and watch it arrive. It takes about a minute.",
@@ -220,7 +230,7 @@ export const en = {
       ],
       [
         "A request for a file",
-        "If you request a file on the Request a file page, our server holds each of your page's requests until a sender connects to its link, for as long as the page is open: for each link, the link ID, a random attempt ID and how many links wait from your IP address. Our log notes each time a link starts to wait, with the first few characters of the link ID. On a group request, under those same characters, it also shows when each sender's page connects and when each submission comes, so we could count them. The sender's public key passes through our server unencrypted. It is no secret and can't unlock anything. The label of what you ask for never reaches our server: it goes to the sender encrypted.",
+        "If you request a file on the Request a file page, our server holds each of your page's requests until a sender connects to its link, for as long as the page is open: for each link, the link ID, a random attempt ID and how many links wait from your IP address. Our log notes each time a link starts to wait, with the first few characters of the link ID. On a group request, under those same characters, it also shows when each sender's page connects and when each submission comes, so we could count them. The sender's public key passes through our server unencrypted. It is no secret and can't unlock anything. The labels of what you ask for, and your name if you give it, never reach our server: they go to the sender encrypted.",
       ],
       slackFacts.command,
       slackFacts.install,

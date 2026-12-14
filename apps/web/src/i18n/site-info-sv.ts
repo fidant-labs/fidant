@@ -81,7 +81,7 @@ export const info: InfoText = {
       {
         heading: "Dina filer är dina",
         body: [
-          "Filerna går från avsändarens dator till mottagarens webbläsare, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, och vi sparar den aldrig (utom i ett sådant mejl, tills 30 dagar efter att det kommit, varefter Amazon S3 tar bort det), så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
+          "Filerna går från avsändarens dator till mottagarens enhet, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, och vi sparar den aldrig (utom i ett sådant mejl, tills 30 dagar efter att det kommit, varefter Amazon S3 tar bort det), så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
           "Använd inte Fidant till något olagligt.",
         ],
       },
@@ -100,7 +100,7 @@ export const info: InfoText = {
   },
   apps: {
     title: "Appar",
-    lede: "Förutom fidant.se i webbläsaren kan du börja skicka från Slack eller skicka från en terminal på din egen dator.",
+    lede: "Förutom fidant.se i webbläsaren kan du börja skicka från Slack, eller skicka och ta emot i en terminal på din egen dator.",
     sections: [
       {
         heading: "Slack",
@@ -112,7 +112,7 @@ export const info: InfoText = {
       {
         heading: "CLI:t",
         body: [
-          "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kryptering som skicka-sidan. Mottagaren öppnar länken i sin webbläsare som vanligt.",
+          "fidant skickar och tar emot filer och hemligheter i en terminal på din egen dator, med samma kryptering som webbappen. Mottagarna kan öppna en länk i webbläsaren eller i CLI:t.",
         ],
         link: ["CLI:t", "/apps/cli"],
       },
@@ -120,7 +120,7 @@ export const info: InfoText = {
   },
   cli: {
     title: "CLI:t",
-    lede: "Skicka en fil eller en hemlighet direkt från terminalen, krypterad på din egen dator.",
+    lede: "Skicka och ta emot filer och hemligheter direkt i terminalen, krypterade hela vägen.",
     points: [
       [
         "Skicka där du jobbar",
@@ -128,7 +128,11 @@ export const info: InfoText = {
       ],
       [
         "Samma länkar som webbappen",
-        "CLI:t kör samma kod som Skicka-sidan, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt.",
+        "CLI:t kör samma kod som Skicka-sidan, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt, eller i CLI:t.",
+      ],
+      [
+        "Ta emot utan webbläsare",
+        "fidant receive frågar efter länken du har fått och sparar filerna i en mapp du väljer. Det visar en hemlighet bara i en terminal när du inte anger någon mapp. Annars sparar det den som secret.txt. Länken innehåller nyckeln, så klistra in den när CLI:t frågar eller skicka in den via en pipe: pbpaste | fidant receive.",
       ],
       [
         "Gjort för skript också",
@@ -161,8 +165,8 @@ export const info: InfoText = {
         heading: "Det här skyddar den inte mot",
         body: [
           "Den som får tag på en länk kan öppna filen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
-          "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
-          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan tar emot varje avsändare som ansluter, utan att fråga dig, tills den har tagit emot ett svar, så var och en av dem får veta din IP-adress, att sidan är öppen och etiketterna och alternativen i det du bad om, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln, eller kontrollnumret på en länk som ber om ett, är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar. Sidan tar emot det första svaret med upp till 32 MiB filer utan att fråga dig, från den som skickar det, utom när du klistrade in ett fingeravtryck innan avsändaren svarade och det inte stämmer, eller när länken ber om ett kontrollnummer som du inte har bekräftat och inget inklistrat fingeravtryck stämmer, och behåller det i fliken tills du trycker på Ladda ner. En gruppförfrågan, som samlar in texter, val och filer från alla som har länken, har inget fingeravtryck: alla som har länken kan skicka in så ofta de vill, och varje avsändare som ansluter får veta detsamma, varje gång.",
+          "Avsändarens namn skrivs av avsändaren och kontrolleras inte, och inte heller namnet som någon anger i en förfrågan.",
+          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan tar emot varje avsändare som ansluter, utan att fråga dig, tills den har tagit emot ett svar, så var och en av dem får veta din IP-adress, att sidan är öppen, etiketterna och alternativen i det du bad om och ditt namn, om du har angett det, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln, eller kontrollnumret på en länk som ber om ett, är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar. Sidan tar emot det första svaret med upp till 32 MiB filer utan att fråga dig, från den som skickar det, utom när du klistrade in ett fingeravtryck innan avsändaren svarade och det inte stämmer, eller när länken ber om ett kontrollnummer som du inte har bekräftat och inget inklistrat fingeravtryck stämmer, och behåller det i fliken tills du trycker på Ladda ner. En gruppförfrågan, som samlar in texter, val och filer från alla som har länken, har inget fingeravtryck: alla som har länken kan skicka in så ofta de vill, och varje avsändare som ansluter får veta detsamma, varje gång.",
           "De två webbläsarna ser varandras IP-adress, precis som i ett videosamtal. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop, även när filen går direkt. När filen går via reläet ser det också ungefär hur stor filen är.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
@@ -177,7 +181,7 @@ export const info: InfoText = {
       {
         heading: "CLI:t",
         body: [
-          "Den här sidan gäller webbappen. CLI:t skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
+          "Den här sidan gäller webbappen. CLI:t skickar och tar emot i en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
         link: ["CLI:t", "/how/cli"],
       },
@@ -314,7 +318,7 @@ export const info: InfoText = {
     limitsHeading: "Det här kan vi inte skydda dig mot",
     limits: [
       "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
-      "Om du ber om en fil på sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig, och varje avsändare som ansluter innan sidan har tagit emot ett svar får veta din IP-adress, att din sida är öppen och etiketterna och alternativen i det du bad om, vem den än är. Sidan tar emot det första svaret med upp till 32 MiB filer utan att fråga dig, utom när ett fingeravtryck eller kontrollnummer som du kontrollerar håller kvar det, och behåller det i fliken tills du trycker på Ladda ner. Vid en gruppförfrågan kan alla som har länken skicka in så ofta de vill, och varje avsändare som ansluter får veta detsamma, varje gång.",
+      "Om du ber om en fil på sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig, och varje avsändare som ansluter innan sidan har tagit emot ett svar får veta din IP-adress, att din sida är öppen, etiketterna och alternativen i det du bad om och ditt namn, om du har angett det, vem den än är. Sidan tar emot det första svaret med upp till 32 MiB filer utan att fråga dig, utom när ett fingeravtryck eller kontrollnummer som du kontrollerar håller kvar det, och behåller det i fliken tills du trycker på Ladda ner. Vid en gruppförfrågan kan alla som har länken skicka in så ofta de vill, och varje avsändare som ansluter får veta detsamma, varje gång.",
       "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
       "Den andra webbläsaren ser din IP-adress, precis som i ett videosamtal. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida eller till en förfrågningslänks sida. Så vår server får veta vem som skickar till vem, men inte vad.",
       "Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser varje IP-adress och kan oftast se vilka två som hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser båda IP-adresserna, när överföringen sker och ungefär hur stor filen är.",

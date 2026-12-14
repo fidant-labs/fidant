@@ -21,7 +21,7 @@
 //
 //   recipient            connectionState "disconnected", "failed" straight from
 //                        "connected", or "failed" while a deadline runs
-//                        → onStalled()   (any other "failed" with none closes)
+//                        → onStalled()   (any other "failed" with none closes, but see below)
 //   recipient → server   the same join again   (the page, from onStalled)
 //   server → both        joined, with new ICE servers → the page calls rejoined(iceServers)
 //   sender → recipient   relay seal_s({kind:"restart-offer", sdp})   after restartIce()
@@ -53,6 +53,10 @@
 // TURN socket that closes, decision 0039): it asks as on "disconnected" and
 // starts the deadline itself, so the deadline counts from its own "failed".
 // The sender still closes at once there: its other side may be gone.
+// Before the channel opened, a peer with TURN servers doesn't close on "failed"
+// either: a relay refuses a private address at once, and when that was the only
+// candidate pair so far, the browser says "failed" within milliseconds, before
+// the sender's restart-offer or the next candidate that would connect (FID-869).
 //
 // The version marker (peer-signal.ts) is an `ice` signal whose empty candidate has the username
 // fragment "fidant-v<FRAME_VERSION>". The sender reads the recipient's before the
@@ -142,7 +146,7 @@ export type PeerCloseReason =
 export type OpenPath = Exclude<ConnectionPath, "failed">;
 
 export type PeerOpenInfo = {
-  /** Largest message the channel accepts, in bytes. Check frames with assertFrameFits. */
+  /** Largest message the channel accepts, in bytes. Check frames with assertFrameFits (frames.ts). */
   maxMessageSize: number;
   /**
    * How the browsers reached each other, from the selected candidate pair.
@@ -208,11 +212,12 @@ export type PeerOptions = {
    * Recipient only: the connection went "disconnected", "failed" straight
    * from "connected", or "failed" while a recovery deadline runs, after the
    * channel opened, and the peer stays open. Any other "failed" with no
-   * deadline closes the peer instead. Send the same `join` again. Called once
-   * per such state change, never on a timer: each join is a pairing on the
-   * server. Return false when no join goes now or later: on a straight
-   * "failed" the peer then closes with "connection-failed". The return value
-   * counts only there.
+   * deadline closes the peer instead, except before the channel opens on a
+   * peer with TURN servers. Send the same `join` again. Called once per such
+   * state change, never on a timer: each join is a pairing on the server.
+   * Return false when no join goes now or later: on a straight "failed" the
+   * peer then closes with "connection-failed". The return value counts only
+   * there.
    */
   onStalled?(): boolean | undefined;
   /**
@@ -242,6 +247,8 @@ export type Peer = {
   handleRelay(data: string): Promise<void>;
   /** Recipient only: the answer went out, so this connection's safety number is fixed. */
   readonly answered: boolean;
+  /** Whether the safety number is on, before the channel opens too. A recipient knows it once it has answered. */
+  readonly check: boolean;
   /**
    * A repeated `joined` for this attempt arrived, with its ICE servers. Does
    * nothing before the channel opened, or on a recipient that never called
@@ -252,13 +259,6 @@ export type Peer = {
   /** Closes the channel and the connection. Safe to call more than once. */
   close(): void;
 };
-
-/** Throws if a frame of `byteLength` bytes is larger than the channel accepts. */
-export function assertFrameFits(maxMessageSize: number, byteLength: number): void {
-  if (byteLength > maxMessageSize) {
-    throw new Error(`frame of ${byteLength} bytes exceeds max message size ${maxMessageSize}`);
-  }
-}
 
 /** The SCTP max message size for a connection, with a safe fallback. */
 export function maxMessageSizeOf(pc: RTCPeerConnection): number {
@@ -975,6 +975,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           } else {
             startDeadline(false);
           }
+        } else if (state === "failed" && withTurn && !opened && !pathUp()) {
+          // Not final: it only means no candidate pair is left so far, and the relay or a candidate
+          // that can use it may still come. The page's setup or connect timeout bounds the wait.
+          // With ICE connected, it is DTLS that failed, which nothing mends.
         } else if (state === "failed" && recoveryTimer === undefined) {
           // No repeated joined in this drop: the other page is gone.
           fail("connection-failed");
@@ -1046,6 +1050,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     },
     get answered() {
       return answered;
+    },
+    get check() {
+      return check;
     },
     rejoined,
     close() {

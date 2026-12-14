@@ -1,14 +1,15 @@
 export const primaryDomain = "fidant.se";
 export const mailDomain = `notify.${primaryDomain}`;
 export const mailRegion = "eu-north-1";
-export const requestDomain = `relay.${primaryDomain}`;
+export const relayDomain = `relay.${primaryDomain}`;
+export const requestDomain = relayDomain;
 export const requestAddress = `limit@${requestDomain}`;
 export const zoneNames = ["fidant.se", "fidant.eu", "fidant.org"];
 export const siteNames = zoneNames.flatMap((zone) => [zone, `www.${zone}`]);
 export const relays: readonly { id: string }[] = [{ id: "sto" }];
 
 export function relayName(id: string): string {
-  return `${id}.relay.${primaryDomain}`;
+  return `${id}.${relayDomain}`;
 }
 
 export const signals: readonly { id: string }[] = [{ id: "sto" }];

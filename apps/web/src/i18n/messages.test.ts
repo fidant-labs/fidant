@@ -74,6 +74,15 @@ test("index.html's noscript text is the English noscript message", () => {
   assert.ok(noscript.includes(`>${en.noscript}</p>`));
 });
 
+test("index.html's load-failed notice is the English loadFailed message", () => {
+  const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.ok(
+    html.includes(
+      `>${en.loadFailed.text} <button type="button" class="cursor-pointer underline">${en.loadFailed.retry}</button></p>`,
+    ),
+  );
+});
+
 // Emailed links are off until verified transfers (FID-376), so the public pages say nothing about them.
 // The send and receive strings stay, because they render only while mail is on.
 test("the public pages don't mention emailed links", () => {
@@ -107,6 +116,29 @@ test("the public pages don't mention emailed links", () => {
 
 // /how/cli is where the CLI's requests and options are described (docs/how-fidant-works.md,
 // "Sending from the CLI"), in both languages.
+test("the /how/cli text gives the link to fidant receive only on stdin or at a prompt", () => {
+  for (const [cli, page] of [
+    [enCli, enInfo.cli],
+    [svCli, svInfo.cli],
+  ]) {
+    assert.match(JSON.stringify(page), /pbpaste \| fidant receive/);
+    const text = JSON.stringify(cli);
+    assert.match(text, /pbpaste \| fidant receive/);
+    assert.match(text, /fidant receive < link\.txt/);
+    assert.doesNotMatch(text, /\becho\b|fidant receive https/);
+  }
+});
+
+test("the traces explorer links to the CLI's section on traces, in both languages", () => {
+  for (const [cli, traces, heading] of [
+    [enCli, enTraces, "Traces on your computer"],
+    [svCli, svTraces, "Spår på din dator"],
+  ] as const) {
+    const part = cli.sections.findIndex((section) => section.heading === heading) + 1;
+    assert.match(JSON.stringify(traces), new RegExp(`"/how/cli#part-${part}"`));
+  }
+});
+
 test("the /how/cli text names the CLI's requests and options", () => {
   for (const cli of [enCli, svCli]) {
     const text = JSON.stringify(cli);

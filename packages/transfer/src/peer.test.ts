@@ -5,7 +5,6 @@ import { FRAME_VERSION } from "./frames.ts";
 import { deriveSignalKey, openSignal, sealSignal } from "./keys.ts";
 import { createLink } from "./link.ts";
 import {
-  assertFrameFits,
   connectionPath,
   createRecipientPeer,
   createSenderPeer,
@@ -28,12 +27,6 @@ const candidate = {
   sdpMLineIndex: 0,
   usernameFragment: "abcd",
 };
-
-test("assertFrameFits throws only for frames over the limit", () => {
-  assertFrameFits(65536, 65536);
-  assertFrameFits(Number.POSITIVE_INFINITY, 1 << 30);
-  assert.throws(() => assertFrameFits(65536, 65537));
-});
 
 function statsWith(local: string, remote: string, selected = true): Map<string, object> {
   return new Map<string, object>([
@@ -381,6 +374,7 @@ test("the recipient answers an offer, keeps its check flag and refuses a commitm
   assert.equal(h.peer.answered, false);
   await h.relay({ kind: "offer", sdp: fakeSdp(`a=fingerprint:sha-256 ${SENDER_FP}`), check: true });
   assert.equal(h.peer.answered, true);
+  assert.equal(h.peer.check, true, "known before the channel opens");
   const [, answer] = (await h.signals(2)) as Array<{ kind: string }>;
   assert.equal(answer?.kind, "answer");
   const pc = FakePeerConnection.last as unknown as {
@@ -811,6 +805,40 @@ test("a recipient that started with the relay answers a restart-offer without ad
   assert.equal(adds, 1);
   assert.deepEqual(h.stalls, []);
   assert.deepEqual(h.closes, []);
+});
+
+test("with TURN, a failed ICE before the channel opens is not final, before or after the restart", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const recipient = await answeredRecipient();
+  setState(recipient.pc, "failed");
+  await recipient.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
+  assert.deepEqual(await kinds(recipient, 3), ["commit", "answer", "restart-answer"]);
+  setState(recipient.pc, "failed");
+  assert.deepEqual(recipient.closes, []);
+
+  const sender = await answeredSender();
+  setState(sender.pc, "failed");
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
+  assert.deepEqual(await kinds(sender, 2), ["offer", "restart-offer"]);
+  setState(sender.pc, "failed");
+  assert.deepEqual(sender.closes, []);
+});
+
+test("with TURN, a connection that fails with ICE connected closes the peer", async () => {
+  for (const side of ["s", "r"] as const) {
+    const h = await answeredSides[side]();
+    h.pc.iceConnectionState = "connected";
+    setState(h.pc, "failed");
+    assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+  }
+});
+
+test("without TURN, a failed ICE before the channel opens closes the peer", async () => {
+  for (const side of ["s", "r"] as const) {
+    const h = await answeredSides[side](stunServers);
+    setState(h.pc, "failed");
+    assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+  }
 });
 
 test("the sender adds the relay and restarts ICE once ICE has tried 3 s without it", async (t) => {

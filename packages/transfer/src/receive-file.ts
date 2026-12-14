@@ -61,6 +61,7 @@ import { isBundle } from "./bundle.ts";
 import { sendWhenOpen, whenOpen } from "./channel-open.ts";
 import { encodeFields, type Field } from "./form.ts";
 import {
+  assertFrameFits,
   ChecksumMismatchError,
   decodeInit,
   decodeMeta,
@@ -78,7 +79,6 @@ import {
 } from "./frames.ts";
 import { createInbox } from "./inbox.ts";
 import { deriveFileKey } from "./keys.ts";
-import { assertFrameFits } from "./peer.ts";
 import {
   abortable,
   anySignal,
@@ -108,6 +108,12 @@ export const GROUP_OFFER_MS = 120_000;
 export const GROUP_STALL_MS = 60_000;
 /** ...counted in verified CHUNK bytes, padding included. The time starts again each time they have arrived. */
 export const GROUP_STALL_BYTES = 1024 * 1024;
+
+/** Runs `fire` after `ms`, unless the function it returns is called first. */
+export const startLimit = (ms: number, fire: () => void): (() => void) => {
+  const timer = setTimeout(fire, ms);
+  return () => clearTimeout(timer);
+};
 
 /** The part of RTCDataChannel that receiving uses, so tests can pass a fake. */
 export type ReceiveChannel = Pick<
@@ -152,6 +158,8 @@ export type ReceiveFileOptions = {
   group?: boolean;
   /** With `fields`: FORM asks the submitter to show the connection's safety number (0120). */
   number?: boolean;
+  /** With `fields`: the requester's name, which FORM carries when it isn't empty (0145). */
+  from?: string;
   /**
    * The sender offers a file. Resolve with a Sink to accept or undefined to
    * decline. Leaving it pending is fine: the transfer waits.
@@ -172,6 +180,8 @@ export type ReceiveFileOptions = {
    * fails with "mismatch".
    */
   check?(blob: Blob): Promise<boolean>;
+  /** Arms a group's GROUP_STALL_MS and returns what stops it. For tests. */
+  limit?: typeof startLimit;
 };
 
 export type ReceiveFailure =
@@ -243,7 +253,8 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
   let part = options.resumable;
   let saidDiffers = false;
   let lastWrite: Promise<void> = Promise.resolve();
-  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  const limit = options.limit ?? startLimit;
+  let stopStall: (() => void) | undefined;
 
   // A channel that won't open again is a lost connection, not bad data from the
   // sender: aborting makes classify() say so, which keeps a part for "Try again".
@@ -295,7 +306,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
       await send(
         await writer.encrypt(
           RecipientKind.FORM,
-          encodeFields(options.fields, options.group, options.number),
+          encodeFields(options.fields, options.group, options.number, options.from),
         ),
       );
     }
@@ -372,13 +383,13 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
     let cut: (() => void) | undefined;
     let mark = 0;
     const restartStall = () => {
-      clearTimeout(stallTimer);
+      stopStall?.();
       stalled = false;
       mark = verifier.offset;
-      stallTimer = setTimeout(() => {
+      stopStall = limit(GROUP_STALL_MS, () => {
         stalled = true;
         cut?.();
-      }, GROUP_STALL_MS);
+      });
     };
     if (options.group) {
       restartStall();
@@ -476,7 +487,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
     if (part) {
       await part.sink.abort().catch(() => {});
     }
-    clearTimeout(stallTimer);
+    stopStall?.();
     channel.removeEventListener("close", onClose);
     inbox.stop();
     abort.abort();

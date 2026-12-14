@@ -44,6 +44,10 @@ export const sv: BaseMessages = {
   },
   noscript:
     "Krypteringen sker i din webbläsare, så Fidant behöver JavaScript. Slå på det för att skicka eller ta emot en fil.",
+  loadFailed: {
+    text: "Sidan kunde inte laddas. Kontrollera anslutningen och försök igen.",
+    retry: "Försök igen",
+  },
   openTransfer: {
     send: "En fil eller hemlighet du skickar är fortfarande på väg från den här fliken.",
     receive: "En överföring till dig är fortfarande öppen i den här fliken.",
@@ -64,18 +68,23 @@ export const sv: BaseMessages = {
   },
   landing: {
     title: "Skicka en fil som bara mottagaren kan öppna.",
-    lede: "Fidant krypterar filen i din webbläsare innan den går till personen du väljer. Filen sparas aldrig på vägen, och bara den som har länken kan öppna den.",
+    lede: "Som att lämna över en låst låda personligen. Din webbläsare krypterar filen innan den lämnar din dator, och bara den som har länken kan öppna den.",
     cta: "Skicka en fil",
     how: "Läs hur det fungerar",
     noAccount: "Inget konto. Ingen uppladdning.",
     request:
       "En förfrågan samlar in filer, texter eller val från en person eller en grupp, till exempel en lunchbeställning, en omröstning eller en anmälan.",
     requestLink: "Gör en förfrågan",
+    postHeading: "Inget postkontor emellan",
+    post: [
+      "Många filtjänster låter filen ligga på en server tills någon hämtar den, som ett paket på postkontoret.",
+      "Med Fidant står lådan kvar hos dig tills mottagaren är där och kan ta emot den, och den sparas aldrig på vägen. Nyckeln skickar du separat, i länken.",
+    ],
     linkHeading: "Hela knepet sitter i länken",
     linkId:
-      "Länk-ID. Vår server använder det för att koppla ihop de två webbläsarna. CDN:et som levererar våra sidor ser det också.",
+      "Länk-ID, som ett nummer på lådan. Vår server använder det för att koppla ihop de två webbläsarna. CDN:et som levererar våra sidor ser det också.",
     linkKey:
-      "Nyckel. Webbläsare skickar aldrig det som står efter # till någon server när de öppnar länken.",
+      "Nyckeln till lådan. Webbläsare skickar aldrig det som står efter # till någon server när de öppnar länken.",
     stepsHeading: "Så går det till",
     steps: [
       ["Välj en fil", "Den stannar på din dator. Inget laddas upp."],
@@ -89,9 +98,9 @@ export const sv: BaseMessages = {
     neverHeading: "Vår server får aldrig",
     seesHeading: "Vår server och CDN:et ser",
     relayNote:
-      "Om de två webbläsarna inte kan ansluta direkt kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då via det i stället, fortfarande krypterad. Reläet ser då ungefär hur stor filen är, men kan inte låsa upp den. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
+      "Om de två webbläsarna inte kan ansluta direkt kan avsändaren tillåta vårt relä, som fungerar som ett bud utan nyckel. Om reläet är tillgängligt går filen då via det i stället, fortfarande krypterad, och reläet ser ungefär hur stor den är. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
     caveat:
-      "Haken: eftersom filen inte sparas på vägen måste fliken vara öppen tills den har kommit fram.",
+      "Haken: det finns inget postkontor som förvarar lådan, så fliken måste vara öppen tills den har kommit fram.",
     tryHeading: "Prova på dig själv",
     tryBody:
       "Skicka en fil till dig själv, öppna länken på mobilen och se den komma fram. Det tar ungefär en minut.",
@@ -217,7 +226,7 @@ export const sv: BaseMessages = {
       ],
       [
         "En förfrågan om en fil",
-        "Om du ber om en fil på sidan Be om en fil håller vår server kvar var och en av din sidas förfrågningar tills en avsändare ansluter till dess länk, så länge sidan är öppen: för varje länk länk-ID:t, ett slumpat försöks-ID och hur många länkar som väntar från din IP-adress. Vår logg noterar varje gång en länk börjar vänta, med de första tecknen i länk-ID:t. Vid en gruppförfrågan visar den också, under samma tecken, när varje avsändares sida ansluter och när varje svar kommer, så vi skulle kunna räkna dem. Avsändarens publika nyckel passerar vår server okrypterad. Den är ingen hemlighet och kan inte låsa upp något. Etiketten på det du ber om når aldrig vår server: den går krypterad till avsändaren.",
+        "Om du ber om en fil på sidan Be om en fil håller vår server kvar var och en av din sidas förfrågningar tills en avsändare ansluter till dess länk, så länge sidan är öppen: för varje länk länk-ID:t, ett slumpat försöks-ID och hur många länkar som väntar från din IP-adress. Vår logg noterar varje gång en länk börjar vänta, med de första tecknen i länk-ID:t. Vid en gruppförfrågan visar den också, under samma tecken, när varje avsändares sida ansluter och när varje svar kommer, så vi skulle kunna räkna dem. Avsändarens publika nyckel passerar vår server okrypterad. Den är ingen hemlighet och kan inte låsa upp något. Etiketterna på det du ber om, och ditt namn om du anger det, når aldrig vår server: de går krypterade till avsändaren.",
       ],
       slackFacts.command,
       slackFacts.install,

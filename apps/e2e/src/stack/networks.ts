@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { createHash, generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -387,8 +387,32 @@ export async function startRequest(
   return { ...cli, folder };
 }
 
-/** Runs `fidant <argv>` in the site's CLI container, with `dir` mounted at `inside` (`cliDir`). */
-function runCli(site: "a1", dir: string, inside: string, argv: readonly string[]): CliRun {
+/**
+ * Runs `fidant receive --origin <the link's origin> <folder>` (apps/cli) in cli-a1 with the link on
+ * stdin, as `startRequest` runs a request. It prints no link.
+ */
+export async function startReceive(
+  site: "a1",
+  link: string,
+): Promise<Omit<CliRun, "link"> & { folder: string }> {
+  const { dir, inside } = await cliDir();
+  const folder = join(dir, "in");
+  await mkdir(folder);
+  const argv = ["receive", "--origin", new URL(link).origin, `${inside}/in`];
+  return { ...runCli(site, dir, inside, argv, `${link}\n`), folder };
+}
+
+/**
+ * Runs `fidant <argv>` in the site's CLI container, with `dir` mounted at `inside` (`cliDir`) and
+ * `input` as all of its stdin.
+ */
+function runCli(
+  site: "a1",
+  dir: string,
+  inside: string,
+  argv: readonly string[],
+  input = "",
+): CliRun {
   const service = `cli-${site}`;
   const child = spawn(
     "docker",
@@ -401,8 +425,11 @@ function runCli(site: "a1", dir: string, inside: string, argv: readonly string[]
       ...["sh", "-c", 'echo $$ > "$0/pid" && exec "$@"', inside],
       ...["node", "apps/cli/src/main.ts", ...argv],
     ],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    { stdio: ["pipe", "pipe", "pipe"] },
   );
+  // A CLI that ends without reading its stdin is reported through `exited`.
+  child.stdin.on("error", () => {});
+  child.stdin.end(input);
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (data: Buffer) => {
@@ -652,21 +679,18 @@ async function startNetworks(): Promise<RunningService> {
   const masterFile = join(dir, "relay-master");
   await writeFile(masterFile, `${master}\n`, { mode: 0o600 });
   const secret = relaySecret(master, "net");
-  // net's key only lets the list parse: nothing fetches net's hand-out.
-  const netKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
-    .publicKey.export({ type: "spki", format: "pem" })
-    .toString();
+  // The server's check reads a relay's certificate at the name of its first turn: UDP URL and
+  // the port of its turns: URL. The browsers resolve names through --host-resolver-rules for TCP
+  // only, so each relay also lists a turn: UDP URL by address.
+  const turnUrls = [
+    `stun:${turnIp}:3478`,
+    `turn:${turnHost}:3478?transport=udp`,
+    `turn:${turnIp}:3478?transport=udp`,
+    `turns:${turnHost}:443?transport=tcp`,
+  ];
   // Before any compose command, which all load signal's env file and need its relay list mounted.
-  await writeFile(
-    join(dir, "signal-relays.json"),
-    JSON.stringify([
-      {
-        id: "net",
-        urls: [`stun:${turnIp}:3478`, `turn:${turnIp}:3478?transport=udp`],
-        publicKey: netKey,
-      },
-    ]),
-  );
+  // signal reaches no relay from the lb network, so its net is down whatever the list says.
+  await writeFile(join(dir, "signal-relays.json"), JSON.stringify([{ id: "net", urls: turnUrls }]));
   await writeFile(join(dir, "signal.env"), `RELAY_MASTER=${master}\n`, { mode: 0o600 });
   // The config dir is mounted read-only, so coturn keeps its state in the container's /tmp.
   // Production's peer denials stay, 10/8 among them: the public network has no route to the private
@@ -742,12 +766,6 @@ async function startNetworks(): Promise<RunningService> {
     cleanUp();
   };
 
-  const turnUrls = [
-    `stun:${turnIp}:3478`,
-    `turn:${turnIp}:3478?transport=udp`,
-    // By name, as in production, so Chrome sends SNI.
-    `turns:${turnHost}:443?transport=tcp`,
-  ];
   const relaysFile = join(dir, "relays.json");
   try {
     // Left over from a run of this checkout that was killed: global setup's waitForOtherRun has
@@ -759,12 +777,15 @@ async function startNetworks(): Promise<RunningService> {
       run("docker", [...compose, "up", "-d", "--wait", "--wait-timeout", "120"]),
     );
     const relays = [
-      { id: "net", urls: turnUrls, publicKey: netKey },
+      { id: "net", urls: turnUrls },
       {
         id: "sto",
-        // By address: the server resolves no test names, and its check needs a turn: UDP URL.
-        urls: [`stun:${relayIp}:3478`, `turn:${relayIp}:3478?transport=udp`],
-        publicKey: await inRelay("cat", "/etc/fidant-relay/relay.pub"),
+        urls: [
+          `stun:${relayIp}:3478`,
+          `turn:${relayHost}:3478?transport=udp`,
+          `turn:${relayIp}:3478?transport=udp`,
+          `turns:${relayHost}:443?transport=tcp`,
+        ],
       },
     ];
     await writeFile(relaysFile, JSON.stringify(relays));
@@ -780,6 +801,8 @@ async function startNetworks(): Promise<RunningService> {
     env: {
       RELAYS_FILE: relaysFile,
       RELAY_MASTER_FILE: masterFile,
+      // The run's certificate, which coturn and the relay box serve, for the server's TLS read.
+      NODE_EXTRA_CA_CERTS: join(dir, "turn.crt"),
       // Test knob: check the relays every 5 s (a check of a relay that doesn't answer takes 5 s more),
       // so a paused relay counts as down within half a minute.
       RELAY_CHECK_MS: "5000",
@@ -842,7 +865,7 @@ export const dockerServer: Service = {
       host: serverIp,
       command: (certDir) => {
         const user = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
-        // Holds the relay list and the relay master, which the server reads.
+        // Holds the relay list, the relay master and the run's certificate, which the server reads.
         const secretDir = dirname(env.RELAY_MASTER_FILE ?? "");
         // --init: as PID 1 the server would ignore any signal it has no handler for, such as
         // SIGTERM before it listens, so tini takes PID 1 and forwards docker's signals to it.
@@ -870,6 +893,11 @@ export const dockerServer: Service = {
           `${certDir}:${certDir}`,
           "-v",
           `${secretDir}:${secretDir}:ro`,
+          // The relays' names, which the server's check reads their certificates at.
+          "--add-host",
+          `${turnHost}:${turnIp}`,
+          "--add-host",
+          `${relayHost}:${relayIp}`,
           "-w",
           repo,
           "-e",
@@ -882,6 +910,8 @@ export const dockerServer: Service = {
           "RELAY_MASTER_FILE",
           "-e",
           "RELAY_CHECK_MS",
+          "-e",
+          "NODE_EXTRA_CA_CERTS",
           serverImage,
           "node",
         ];

@@ -1,4 +1,4 @@
-import { constants, createHash, privateDecrypt } from "node:crypto";
+import { constants, createHash, generateKeyPairSync, privateDecrypt, sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
@@ -40,7 +40,7 @@ test.skip(!process.env.FIDANT_E2E_RELAYS_FILE, "coturn not found; brew install c
 test.beforeAll(({ playwright }) => relayUp(playwright));
 
 const loopbackRelay =
-  "Firefox pairs the local coturn's 127.0.0.1 relay candidates with no LAN candidate and ends ICE at once, before the sender falls back to the relay";
+  "Firefox pairs the local coturn's 127.0.0.1 relay candidates with no LAN candidate and ends ICE at once, and adding the sender's relay doesn't bring it back";
 
 const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
@@ -194,27 +194,33 @@ test("the relay list: the wrong secret is down, each relay gets its own sealed s
   ]);
 
   const master = (await readFile(process.env.FIDANT_E2E_RELAY_MASTER_FILE ?? "", "utf8")).trim();
-  const keys = dirname(process.env.FIDANT_E2E_RELAYS_FILE ?? "");
+  // Both relays are on the local coturn, so the server's certificate read keeps its key for each.
+  const certKey = await readFile(
+    join(dirname(process.env.FIDANT_E2E_RELAYS_FILE ?? ""), "turn.key"),
+  );
+  const relayKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = relayKey.publicKey.export({ type: "spki", format: "pem" }).toString();
   const secrets: Record<string, string> = { master };
   for (const id of ["bad", "loc"]) {
-    const response = await request.get(`/relay-secret/${id}`);
+    const statement = Buffer.from(`fidant-relay-key v1\n${id}\n${pem}`);
+    const response = await request.post(`/relay-secret/${id}`, {
+      headers: { "content-type": "text/plain" },
+      data: `${sign("sha256", statement, certKey).toString("base64")}\n${pem}`,
+    });
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toBe("text/plain; charset=utf-8");
     expect(response.headers()["cache-control"]).toBe("no-store");
     const body = await response.text();
     expect(/^[A-Za-z0-9+/]+={0,2}\n$/.test(body), `${id}'s hand-out is base64 and LF`).toBe(true);
     const opened = privateDecrypt(
-      {
-        key: await readFile(join(keys, `${id}.key`)),
-        padding: constants.RSA_PKCS1_OAEP_PADDING,
-        oaepHash: "sha256",
-      },
+      { key: relayKey.privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
       Buffer.from(body, "base64"),
     ).toString();
     secrets[id] = relaySecret(master, id);
     expect(opened === secrets[id], `${id}'s hand-out opens to ${id}'s secret`).toBe(true);
   }
-  expect((await request.get("/relay-secret/nope")).status()).toBe(404);
+  expect((await request.get("/relay-secret/loc")).status()).toBe(405);
+  expect((await request.post("/relay-secret/nope")).status()).toBe(404);
 
   // Neither route logs, so an upgrade on a wrong path writes a line that proves the log is current.
   const stdoutStart = await sizeOf(serverStdoutLog);
@@ -299,6 +305,24 @@ async function asked(
   return { file, sender, recipient, allow, linkId, hosts };
 }
 
+/**
+ * Init script: withholds the page's server-reflexive candidates, so its only address is a private
+ * one, which the relay refuses. A recipient that can use only the relay then has no pair left.
+ */
+function onlyPrivateAddress() {
+  const Native = globalThis.RTCPeerConnection;
+  globalThis.RTCPeerConnection = class extends Native {
+    constructor(config?: RTCConfiguration) {
+      super(config);
+      this.addEventListener("icecandidate", (event) => {
+        if (event.candidate?.candidate.includes(" typ srflx")) {
+          event.stopImmediatePropagation();
+        }
+      });
+    }
+  };
+}
+
 test("a sender who is asked and allows the relay: no credentials before, the relay after", async ({
   actor,
   observed,
@@ -314,6 +338,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     observed,
     leaks,
     canary,
+    (page) => page.addInitScript(onlyPrivateAddress),
   );
 
   // The alerts: one beep now, two a minute later, three five minutes after the ask, with fixed text.
@@ -336,11 +361,8 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     const states = await peerList(page, "peerStates");
     expect(states?.length, "peer connections made").toBeGreaterThan(0);
     expect(states).not.toContain("connected");
-    const urls = await peerList(page, "iceUrls");
-    expect(
-      urls?.every((url) => url.startsWith("stun:")),
-      `only stun: URLs, got ${urls}`,
-    ).toBe(true);
+    // loc lists no stun: URL (apps/e2e/src/stack/coturn.ts), so the pages get no ICE server.
+    expect(await peerList(page, "iceUrls")).toEqual([]);
   }
 
   // No relay credentials, before the grant below legitimately hands them out.
@@ -349,12 +371,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     expect(joined.length, `joined frames for ${name}`).toBeGreaterThan(0);
     for (const message of joined) {
       expect(message.turn).toBe(false);
-      const urls = (message.iceServers as RTCIceServer[]).flatMap((server) => [server.urls].flat());
-      expect(urls.length, "the stun: URL").toBeGreaterThan(0);
-      expect(
-        urls.every((url) => url.startsWith("stun:")),
-        `only stun: URLs, got ${urls}`,
-      ).toBe(true);
+      expect(message.iceServers).toEqual([]);
       expect(JSON.stringify(message)).not.toMatch(/username|credential/);
     }
   }
@@ -372,7 +389,14 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   );
   const refusal = sent.findIndex((message) => message.t === "refuse" && message.reason === "turn");
   expect(refusal).toBeGreaterThan(sent.findIndex((message) => "turnLinks" in message));
-  // The recipient's page joins again by itself: nothing is pressed there before Download.
+  // The recipient's page joins again by itself: nothing is pressed there before Download. Its ICE
+  // fails at once, since the relay refuses the sender's only address, and the page waits for the
+  // sender to add its relay, 3 s after the answer on its faked clock (FID-869). WebKit doesn't
+  // report that failure.
+  if (browserName === "chromium") {
+    await expect.poll(() => peerList(recipient, "peerStates")).toContain("failed");
+  }
+  await sender.clock.fastForward(3000);
   const download = takeButton(recipient);
   await expect(download).toBeVisible({ timeout: 30_000 });
   const downloading = recipient.waitForEvent("download", { timeout: 60_000 });

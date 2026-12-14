@@ -82,7 +82,7 @@ export const info = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go from the sender's computer to the recipient's browser, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go from the sender's computer to the recipient's device, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
@@ -101,7 +101,7 @@ export const info = {
   },
   apps: {
     title: "Apps",
-    lede: "Besides fidant.se in your browser, you can start a send from Slack or send from a terminal on your own computer.",
+    lede: "Besides fidant.se in your browser, you can start a send from Slack, or send and receive in a terminal on your own computer.",
     sections: [
       {
         heading: "Slack",
@@ -113,7 +113,7 @@ export const info = {
       {
         heading: "The CLI",
         body: [
-          "fidant sends a file or a secret from a terminal on your own computer, with the same encryption as the send page. The recipient opens the link in their browser as usual.",
+          "fidant sends and receives files and secrets in a terminal on your own computer, with the same encryption as the web app. Recipients can open a link in their browser or in the CLI.",
         ],
         link: ["The CLI", "/apps/cli"],
       },
@@ -121,7 +121,7 @@ export const info = {
   },
   cli: {
     title: "The CLI",
-    lede: "Send a file or a secret straight from your terminal, encrypted on your own computer.",
+    lede: "Send and receive files and secrets straight in your terminal, encrypted the whole way.",
     points: [
       [
         "Send from where you work",
@@ -129,7 +129,11 @@ export const info = {
       ],
       [
         "The same links as the web app",
-        "It runs the same code as the send page, with the same links, keys and encryption. Recipients open their link in the browser as usual.",
+        "It runs the same code as the send page, with the same links, keys and encryption. Recipients open their link in the browser as usual, or in the CLI.",
+      ],
+      [
+        "Receive without a browser",
+        "fidant receive asks for the link you got and saves the files in a folder you choose. It shows a secret only in a terminal when you name no folder. Otherwise it saves it as secret.txt. The link holds the key, so paste it at the prompt or pipe it in: pbpaste | fidant receive.",
       ],
       [
         "Made for scripts too",
@@ -162,8 +166,8 @@ export const info = {
         heading: "What it doesn't protect against",
         body: [
           "Anyone who gets hold of a link can open the file. Send each link only to the person it is for, over a channel you trust.",
-          "The sender's name is typed by the sender and not verified.",
-          "On the Request a file page, anyone who has your request link can send you a file of their own. The page accepts every sender that connects, without asking you, until it takes a reply, so each of them learns your IP address, that the page is open and the labels and options of what you asked for, whoever it is. A hostile server can take the expected sender's place the same way. The optional key fingerprint, or the safety number on a link that asks for one, is the only way to tell whether the sender is the one you expect. Neither can read the file the expected sender sends. The page takes the first reply with up to 32 MiB of files without asking you, from whoever sends it, unless you pasted a key fingerprint before the sender replied and it doesn't match, or the link asks for a safety number you haven't confirmed and no pasted fingerprint matches, and keeps it in the tab until you press Download. A group request, which collects texts, choices and files from anyone with the link, has no fingerprint: anyone with the link can submit as often as they like, and every sender that connects learns the same, each time.",
+          "The sender's name is typed by the sender and not verified, and neither is the name someone gives when they request something.",
+          "On the Request a file page, anyone who has your request link can send you a file of their own. The page accepts every sender that connects, without asking you, until it takes a reply, so each of them learns your IP address, that the page is open, the labels and options of what you asked for and any name you gave, whoever it is. A hostile server can take the expected sender's place the same way. The optional key fingerprint, or the safety number on a link that asks for one, is the only way to tell whether the sender is the one you expect. Neither can read the file the expected sender sends. The page takes the first reply with up to 32 MiB of files without asking you, from whoever sends it, unless you pasted a key fingerprint before the sender replied and it doesn't match, or the link asks for a safety number you haven't confirmed and no pasted fingerprint matches, and keeps it in the tab until you press Download. A group request, which collects texts, choices and files from anyone with the link, has no fingerprint: anyone with the link can submit as often as they like, and every sender that connects learns the same, each time.",
           "The two browsers see each other's IP address, the same as on a video call. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together, even when the file goes directly. When the file goes through the relay, it also sees roughly how big the file is.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
@@ -178,7 +182,7 @@ export const info = {
       {
         heading: "The CLI",
         body: [
-          "This page covers the web app. The CLI sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
+          "This page covers the web app. The CLI sends and receives in a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
         ],
         link: ["The CLI", "/how/cli"],
       },
@@ -317,7 +321,7 @@ export const info = {
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
-      "If you request a file on the Request a file page, anyone who has your request link can send you a file of their own, and every sender that connects before the page takes a reply learns your IP address, that your page is open and the labels and options of what you asked for, whoever it is. The page takes the first reply with up to 32 MiB of files without asking you, unless a key fingerprint or safety number you check holds it, and keeps it in the tab until you press Download. On a group request, anyone with the link can submit as often as they like, and every sender that connects learns the same, each time.",
+      "If you request a file on the Request a file page, anyone who has your request link can send you a file of their own, and every sender that connects before the page takes a reply learns your IP address, that your page is open, the labels and options of what you asked for and any name you gave, whoever it is. The page takes the first reply with up to 32 MiB of files without asking you, unless a key fingerprint or safety number you check holds it, and keeps it in the tab until you press Download. On a group request, anyone with the link can submit as often as they like, and every sender that connects learns the same, each time.",
       "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
       "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what.",
       "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",

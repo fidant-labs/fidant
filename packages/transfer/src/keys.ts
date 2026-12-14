@@ -29,9 +29,8 @@
 // fingerprint of a connection that is already closed, so no data channel opens,
 // and simply dropping messages has the same effect.
 
-import { isLinkId, MAX_RELAY_DATA } from "@fidant/protocol";
+import { isLinkId, isLinkSecret, MAX_RELAY_DATA } from "@fidant/protocol";
 import { decodeBase64url, encodeBase64url } from "./base64url.ts";
-import { isSecret } from "./link.ts";
 
 /** Who sent a message or frame: "s" the sender, "r" the recipient. */
 export type Direction = "s" | "r";
@@ -46,7 +45,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 export const MAX_SIGNAL_PAYLOAD = Math.floor((MAX_RELAY_DATA * 3) / 4) - IV_BYTES - TAG_BYTES;
 
 async function deriveKey(secret: string, salt: Uint8Array<ArrayBuffer>, info: string) {
-  const ikm = isSecret(secret) ? decodeBase64url(secret) : undefined;
+  const ikm = isLinkSecret(secret) ? decodeBase64url(secret) : undefined;
   if (!ikm) {
     throw new Error("invalid link secret");
   }

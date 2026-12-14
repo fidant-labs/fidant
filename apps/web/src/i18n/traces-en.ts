@@ -1,5 +1,5 @@
 // The /how/traces explorer: the part of the technical text that only that page loads.
-import type { Line } from "../how/traces.ts";
+import type { Line } from "../pages/how/traces.ts";
 
 /** A place on the /how/traces explorer and the traces it keeps. */
 export type Place = { name: string; kept: string; never: string; lines: readonly Line[] };
@@ -33,7 +33,7 @@ export const traces = {
     never: "Never",
     notUsed: "Not part of this path.",
     link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-    commandLink: ["The CLI's traces", "/how/cli#part-10"] as readonly [string, string],
+    commandLink: ["The CLI's traces", "/how/cli#part-11"] as readonly [string, string],
     places: {
       sender: {
         name: "Your browser",
@@ -50,11 +50,11 @@ export const traces = {
           ],
           [
             "",
-            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint, under Submit and on the submission's card after, and, when the request asks for it, the safety number of each connection, and what the request asks for, with its labels and options, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint, under Submit and on the submission's card after, and, when the request asks for it, the safety number of each connection, and what the request asks for, with its labels and options and any name the requester gave, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
             "",
-            "If you opened a request link in your browser, on its own page (/s/ and the link ID): the request link, probably in the browser's history, like any address. It holds the link ID and the requester's public key, and no secret, and never what the request asks for. Nothing here tests whether the history keeps it. What the request asks for, with its labels and options, arrives encrypted from the requester's page once it connects, and stays only in this tab's memory, until you close it.",
+            "If you opened a request link in your browser, on its own page (/s/ and the link ID): the request link, probably in the browser's history, like any address. It holds the link ID and the requester's public key, and no secret, and never what the request asks for. Nothing here tests whether the history keeps it. What the request asks for, with its labels and options and any name the requester gave, arrives encrypted from the requester's page once it connects, and stays only in this tab's memory, until you close it.",
           ],
           [
             "",
@@ -227,6 +227,10 @@ export const traces = {
             "",
             "If you started from one of our Slack commands: Slack's request, with whatever was typed after the command. If someone added our Slack app from fidant.se: the address Slack sends their browser back to, with its one-time code.",
           ],
+          [
+            "",
+            "Every minute, our relay's request for its secret, with the relay's address and public key, and our server's answer, which only the relay can open. Neither holds a trace of your transfer.",
+          ],
         ],
       },
       log: {
@@ -306,6 +310,10 @@ export const traces = {
             "While it renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. They come from Let's Encrypt's checks and internet scanners, never from the browsers in a transfer, and are deleted within about five weeks.",
           ],
           ["", "Its own current and previous secret, which hold no trace of your transfer."],
+          [
+            "",
+            "The private key of its certificate, which it serves its secure connections with and which gets it its secret from our server. It holds no trace of your transfer.",
+          ],
         ],
       },
       relayCap: {
@@ -388,11 +396,11 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, the sender's public key and its fingerprint, on a link with a safety number the current connection's number and their answer for that sender and, when it asks for several files, texts and choices or the page took the reply without their click, everything the sender sent, or, on a group request, every submission's texts and files with the sender's name, only in the tab's memory, until the tab closes or reloads, they remove the link or they make a new request. A file the page took without their click, or a group's file, reaches their disk only when they press Download, and then lands where the browser saves downloads. A request link or template link they copied stays on their clipboard. The page's address, /request, holds no link ID or key. If they opened it from a template link, the address bar and the browser's history also hold the template's labels and options and, if it is for a group, that choice, after #t=. Wherever they keep or share a template link, such as a bookmark, a note or a chat, anyone who reads it can read all of that, but it holds no key and can't open a request.",
+            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, any name they gave, the sender's public key and its fingerprint, on a link with a safety number the current connection's number and their answer for that sender and, when it asks for several files, texts and choices or the page took the reply without their click, everything the sender sent, or, on a group request, every submission's texts and files with the sender's name, only in the tab's memory, until the tab closes or reloads, they remove the link or they make a new request. Their name stays until the tab closes or reloads. A file the page took without their click, or a group's file, reaches their disk only when they press Download, and then lands where the browser saves downloads. A request link or template link they copied stays on their clipboard. The page's address, /request, holds no link ID or key. If they opened it from a template link, the address bar and the browser's history also hold the template's labels and options and, if it is for a group, that choice, after #t=. Wherever they keep or share a template link, such as a bookmark, a note or a chat, anyone who reads it can read all of that, but it holds neither their name nor a key and can't open a request.",
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open and the request's labels and options, whoever it is. Until the page takes a reply, by itself for one with up to 32 MiB of files or when they press Receive, so does every sender that connects after it. On a group request, every sender that connects learns this, each time.",
+            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open, the request's labels and options and any name they gave, whoever it is. Until the page takes a reply, by itself for one with up to 32 MiB of files or when they press Receive, so does every sender that connects after it. On a group request, every sender that connects learns this, each time.",
           ],
           ["", "Their theme and language choice, in the browser's local storage, until cleared."],
         ],
@@ -407,7 +415,7 @@ export const traces = {
           ["secret", "Not the secret's length: every secret is the same size on the wire."],
           [
             "",
-            "If the recipient requested the file on the Request a file page: one encrypted message of a fixed size from their page each time a sender connects, which shows that it is a request and nothing of its labels or options.",
+            "If the recipient requested the file on the Request a file page: one encrypted message of a fixed size from their page each time a sender connects, which shows that it is a request and nothing of its labels or options or whether they gave a name.",
           ],
         ],
       },

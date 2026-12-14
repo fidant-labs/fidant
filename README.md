@@ -54,7 +54,7 @@ A link works once: after a confirmed delivery, opening it again shows "This link
 It never sees keys, file content, file names, sizes or types, with two exceptions. While email is on (it is off, see `docs/decisions/0030-email-off-until-verified-transfers.md`), it sees the key of a link it emails, and with that key it could get that link's file, name, size and type by putting itself between the browsers or opening the link itself, unless the sender compares the safety number with the recipient (see `docs/how-fidant-works.md`, "The safety number"). Second, it sees whatever someone types by mistake after one of our Slack commands (see `docs/how-fidant-works.md`). The three points below hold for everything else:
 
 - Each link's secret is in the URL fragment (the part after `#`). Browsers don't send the fragment to the server.
-- In a transfer, the file, its name, size and type travel only over the encrypted connection between the sender's browser, or the CLI, and the recipient's browser. `fidant browser` first hands the file to the sender's own browser over 127.0.0.1.
+- In a transfer, the file, its name, size and type travel only over the encrypted connection between the sender's browser or CLI and the recipient's browser or CLI. `fidant browser` first hands the file to the sender's own browser over 127.0.0.1.
 - On that connection, file sizes are padded, so the network sees only a rounded size.
 
 Server stdout is one JSON object per line, with allowlisted fields only: the event name, the first six characters of a link ID, a count of links, a message length in bytes, a reason or error code, the connection path (direct, stun, relay or failed), and the port. Messages for humans go to stderr.

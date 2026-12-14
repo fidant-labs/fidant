@@ -6,10 +6,10 @@
 // menu's words (send-words.ts), as a sentence. With --to names on a terminal, + adds a recipient
 // while it runs (add-keys.ts, 0080). With fidant submit (0063) it prints nothing on stdout: it sends on
 // the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page,
-// then, on a terminal only, the label and kind of each field the request asks for, and why it can't
-// fill the request's form when it can't (sender.ts, 0107, 0129). A label is class M (0001): stderr
-// that isn't a terminal is most likely a CI job's log (0063), so there it prints nothing about the
-// labels. With `typed`, a person then types each of the form's texts at a hidden prompt under its
+// then, on a terminal only, the name the requester gave, as not verified (0145), and the label and
+// kind of each field the request asks for, and why it can't fill the request's form when it can't
+// (sender.ts, 0107, 0129). A label is class M (0001), and the name is held to its rule: stderr that
+// isn't a terminal is most likely a CI job's log (0063), so there it prints neither. With `typed`, a person then types each of the form's texts at a hidden prompt under its
 // label (secret-input.ts), and with `pickOn` the numbers of the options to pick, at a prompt under
 // the field's numbered options that echoes them (pick.ts, 0130). Status lines go above the open
 // one. Progress and sizes are hidden once a pick or a typed text is in the answer.
@@ -319,6 +319,8 @@ export async function runSend(
       }),
       ...(err.isTTY && {
         // Over the rewritten progress line, if one is shown; the next progress draws it again.
+        onRequester: (name: string) =>
+          err.write(`\r\x1b[KRequest from ${printable(name)} (not verified)\n`),
         onLabel: (label: string) =>
           err.write(`\r\x1b[KThe request asks for: ${printable(label)}\n`),
       }),

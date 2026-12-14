@@ -1,12 +1,15 @@
-// What the send page does that this CLI does not, yet. The two are senders
+// What the pages do that this CLI does not, yet. The two are senders
 // on the same core (packages/transfer), and they stay on par: a change to how
 // files are sent lands in both, or adds a gap here with the Linear issue that
 // closes it (AGENTS.md, "Feature parity"). Both run the sender controller
 // (packages/transfer/src/sender-controller.ts): the page with every capability
-// (ALL_CAPABILITIES), the CLI with CLI_CAPABILITIES (sender.ts).
-// parity.test.ts checks that neither sends or dispatches anything beside it, and
-// fails when the CLI lacks a capability that no gap here names, and when a
-// gap listed here is closed.
+// (ALL_CAPABILITIES), the CLI with CLI_CAPABILITIES (sender.ts). As recipients,
+// the receive and request pages and the CLI's receive and request run the
+// receiver controller (packages/transfer/src/receiver-controller.ts) the same
+// way: the page with its ALL_CAPABILITIES, the CLI with CLI_CAPABILITIES
+// (receiver.ts). parity.test.ts checks that none of them sends or dispatches
+// anything beside its controller, and fails when the CLI lacks a capability
+// that no gap here names, and when a gap listed here is closed.
 
 export type Gap = {
   /** The Linear issue that closes the gap, or null when the CLI never needs it. */
@@ -27,6 +30,18 @@ export const GAPS: Readonly<Record<string, Gap>> = {
   },
 };
 
+/** Keyed "capability:<ReceiverCapability>", from packages/transfer/src/receiver-controller.ts. */
+export const RECIPIENT_GAPS: Readonly<Record<string, Gap>> = {
+  "capability:email": {
+    issue: "FID-380",
+    why: "fidant receive takes no emailed link, which needs a code sent to the recipient; the receive page asks for it. Email is off (0030).",
+  },
+  "capability:restarts": {
+    issue: "FID-718",
+    why: "A lost connection can't be recovered by an ICE restart, which node-datachannel can't take: with the safety number on it ends fidant receive, and with --group it ends the submission in fidant request. The receive and request pages recover it inside the same pairing.",
+  },
+};
+
 /**
  * Gaps the reading of the code can't see. Listed for people; each names its issue. With them, what
  * the Request a file page does as a recipient that fidant request doesn't yet (0106).
@@ -35,10 +50,6 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
     issue: "FID-673",
     why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
-  },
-  {
-    issue: "FID-718",
-    why: "With --group, a lost connection ends the submission in fidant request; the request page can recover it inside the same pairing by an ICE restart, which node-datachannel can't take.",
   },
   {
     issue: "FID-834",

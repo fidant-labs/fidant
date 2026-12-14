@@ -342,19 +342,23 @@ harness(
       await expect(
         page.getByRole("note").filter({ hasText: "Sending the link yourself avoids all of this." }),
       ).toBeVisible();
-      // Having opted in, the sender can't add a recipient without an address.
+      const add = page.getByRole("button", {
+        name: "Add recipient and email link with safety number",
+        exact: true,
+      });
+      // Each error goes as soon as the sender types in its field.
+      await add.click();
+      await expect(page.getByText("Enter a name.")).toBeVisible();
       await page.getByLabel("Who is it for?").fill("Anna");
-      await page
-        .getByRole("button", {
-          name: "Add recipient and email link with safety number",
-          exact: true,
-        })
-        .click();
-      await expect(
-        page.getByText("Enter a valid email address, like name@example.com."),
-      ).toBeVisible();
+      await expect(page.getByText("Enter a name.")).toHaveCount(0);
+      // Having opted in, the sender can't add a recipient without an address.
+      await add.click();
+      const addressError = page.getByText("Enter a valid email address, like name@example.com.");
+      await expect(addressError).toBeVisible();
       await expect(page.getByLabel("Their email address")).toBeFocused();
       await expect(page.getByLabel("Link for Anna", { exact: true })).toHaveCount(0);
+      await page.getByLabel("Their email address").fill("a");
+      await expect(addressError).toHaveCount(0);
     }
   },
 );

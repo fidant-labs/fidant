@@ -121,6 +121,9 @@ test("the agent section links the template doc and the CLI's pages", () => {
   assert.match(section, /--print-links > links\.tsv/);
   assert.match(section, /Don't read the links yourself/);
   assert.match(section, /fidant request --group --wait/);
+  // A send link holds its key, so it reaches the CLI from a file, never through the chat (0146).
+  assert.match(section, /fidant receive <folder> < link\.txt/);
+  assert.match(section, /not to write it in the chat/);
   // A folder keeps a requested secret out of the agent's transcript (0143).
   assert.match(section, /fidant request --secret <folder>/);
   assert.match(section, /Don't read the file: pass its path/);

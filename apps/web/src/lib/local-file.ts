@@ -10,9 +10,11 @@
 // can be in memory whole for a moment), and never builds a Blob from it or stores it in the browser's profile
 // (decision 0085). A transfer's chunks come from a window of up to 4 MiB, at most 8 windows at once
 // (decision 0103). The token in the address works once (decision 0042).
-// When the person picks another file, adds a link or starts a new send before the page took the
-// file, the page tells the CLI with the session token, so it stops at once instead of
-// waiting (decision 0052). Once the page took the file it lets go by aborting the hold.
+// Once the hold is open the page asks the person whether to take the file, with its name and size,
+// and reads nothing of it until they do (decision 0099). When they choose another, pick a file, add
+// a secret or a link or start a new send before that, the page tells the CLI with the session
+// token, so it stops at once instead of waiting (decision 0052). Once the page took the file it
+// lets go by aborting the hold.
 
 import {
   formatHandoffRange,
@@ -115,8 +117,9 @@ export function startLocalHandoff(
   // and every range read.
   const closing = new AbortController();
   const holding = new AbortController();
-  // The session token, kept while the page opens the hold and holds the file, or until the drop
-  // request is sent (decisions 0052, 0085). The handle outlives the handoff, so every end clears it.
+  // The session token, kept while the page opens the hold, asks about the file and holds it, or
+  // until the drop request is sent (decisions 0052, 0085). The handle outlives the handoff, so
+  // every end clears it.
   let session: string | undefined;
   let dropped = false;
   let closed = false;
@@ -385,9 +388,9 @@ export const blocksLoopback = (vendor: string = navigator.vendor): boolean =>
   vendor.startsWith("Apple");
 
 /**
- * Whether a handed-over file may become the chosen file. Not once the person has acted: a file
- * they picked, a link they added or a new send they started wins, and a late handoff never
- * replaces a file that links already use.
+ * Whether the page may ask about a handed-over file (decision 0099). Not once the person has
+ * acted: a file they picked, a link they added or a new send they started wins, and a late handoff
+ * never replaces a file that links already use.
  */
 export function takesHandoff(state: {
   aborted: boolean;

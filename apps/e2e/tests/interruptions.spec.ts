@@ -22,6 +22,7 @@ import {
   openTraces,
   recipientRow,
 } from "../src/fixtures.ts";
+import type { Signal } from "../src/interpose.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
@@ -234,6 +235,35 @@ harness("a recipient who can't reach the server is told so", async ({ actor, lea
   // The page never reached the server, so no trace names it.
   await expect(await openTraces(recipient)).not.toContainText(/\bServer,/);
 });
+
+harness(
+  "a recipient whose socket drops before the channel opens joins again 4 times, then gives up",
+  async ({ actor, leaks, canary }) => {
+    const { page: recipient } = await actor("recipient");
+    const secret = canaryKey(canary.fork("dropping secret")).text;
+    leaks.watchKey("dropping link secret", secret);
+    const linkId = canary.fork("dropping link id").bytes(16).toString("base64url");
+    // No server behind the socket: each `join` loses its socket at once.
+    const joins: string[] = [];
+    await recipient.routeWebSocket("/signal", (ws) => {
+      ws.onMessage((text) => {
+        const message = JSON.parse(text.toString()) as Signal;
+        if (message.t === "join") {
+          joins.push(message.attempt ?? "");
+          void ws.close({ code: 1006 });
+        }
+      });
+    });
+    await recipient.goto(`/r/${linkId}#${secret}`);
+    await expect(
+      recipient.getByRole("heading", { name: "Couldn't reach the server" }),
+    ).toBeVisible();
+    await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
+    // The first attempt and 4 more, each a new attempt on its own socket.
+    expect(joins.length, "joins").toBe(5);
+    expect(new Set(joins).size, "distinct attempts").toBe(5);
+  },
+);
 
 test("a waiting recipient sees when the sender goes offline", async ({ demo, leaks, canary }) => {
   const file = makeFile(leaks, canary, 100_001);
@@ -602,6 +632,85 @@ for (const dialog of [false, true]) {
     expect(downloads, "browser downloads").toBe(dialog ? 0 : 1);
   });
 }
+
+test("a Try again refused as busy keeps the part, and the next one sends only the rest", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const CHUNK = 2;
+  const CREDIT = 19;
+  // Sized as in the test above: exactly 128 CHUNKs of 48 KiB with the bundle's header.
+  const { name: fileName, mime } = canaryFile(canary.fork("file"), { size: 0 });
+  const head = 4 + Buffer.byteLength(JSON.stringify([[fileName, mime, 6 * MiB]]));
+  const file = makeFile(leaks, canary, 6 * MiB - head);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+
+  const recipient = await demo.open("recipient");
+  await recipient.addInitScript(breakableSender);
+  // The first new attempt's `join` is refused as busy, as when the sender hasn't seen the drop yet.
+  // A repeated `join` of the first attempt passes.
+  const attempts: string[] = [];
+  await recipient.routeWebSocket("/signal", (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((text) => {
+      const message = JSON.parse(text.toString()) as Signal;
+      if (message.t === "join" && !attempts.includes(message.attempt ?? "")) {
+        attempts.push(message.attempt ?? "");
+        if (attempts.length === 2) {
+          ws.send(JSON.stringify({ t: "refused", reason: "busy" }));
+          return;
+        }
+      }
+      server.send(text);
+    });
+    server.onMessage((text) => ws.send(text));
+  });
+  const set = (page: Page, values: Record<string, unknown>) =>
+    page.evaluate((v) => {
+      Object.assign(globalThis, v);
+    }, values);
+  const sent = (page: Page, kind: number) =>
+    page.evaluate((k) => (globalThis as { sent?: Record<number, number> }).sent?.[k] ?? 0, kind);
+  const tryAgain = recipient.getByRole("button", { name: "Try again" });
+
+  await recipient.goto(link);
+  await set(sender, { stallAt: 64 });
+  const saving = recipient.waitForEvent("download", { timeout: 60_000 });
+  await takeButton(recipient).click();
+  await expect.poll(() => sent(recipient, CREDIT), { timeout: 30_000 }).toBe(2);
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(
+    recipient.getByText("Try again. The download continues where it stopped if it can."),
+  ).toBeVisible();
+
+  await tryAgain.click();
+  await expect(recipient.getByRole("heading", { name: "This link is busy" })).toBeVisible();
+  await expect(
+    recipient.getByText(
+      "The sender may not have noticed that the connection dropped, or the link is open in another tab. Close any other tab with this link, wait a moment and try again. The download continues where it stopped if it can.",
+    ),
+  ).toBeVisible();
+  expect(attempts.length, "attempts").toBe(2);
+
+  await expect(
+    recipientRow(sender, name).getByText(
+      `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
+    ),
+  ).toBeVisible();
+  await set(sender, { stalled: false });
+  await tryAgain.click();
+  await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(delivered(sender, name)).toBeAttached();
+  // Sending the whole file again would make it 192.
+  expect(await sent(sender, CHUNK)).toBe(128);
+  const bytes = await readFile(await (await saving).path());
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+});
 
 test("a recipient who leaves mid-download shows the sender's card as interrupted", async ({
   demo,

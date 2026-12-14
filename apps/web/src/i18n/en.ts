@@ -17,13 +17,13 @@ export const en = {
           "The Request a file page turns the link around. The recipient's page makes a request link of the form https://fidant.se/s/<link ID>#<public key> and waits on it, and whoever has the link, such as a CI job, sends it what the request asks for, up to 10 files, texts and choices, with fidant submit or on the request link's own page. Opening a request link in a browser, on /s/<link ID>, shows the link ID to the CDN, and the browser's history probably keeps the link, which holds no secret.",
           "The page makes a key pair of its own, whose private key the browser won't let it read out. The part after # is only the public key, so the request link holds no secret. The sender makes its own key pair and sends its public key to the page through our server, unencrypted, before any other setup message. Each side then works out the same secret from its own private key and the other's public key, with ECDH and HKDF-SHA-256, and from there the transfer runs as with any link. Our server passes the sender's public key on, but can't work out the secret from the two public keys.",
           "Our server holds each of the page's requests until a sender connects to its link, with no time limit, while the page's connection is open. Meanwhile it keeps the link ID, a random attempt ID and how many links wait from that IP address, and it logs one line that a link waits, with the first 6 characters of the link ID. One form can have several links, up to 8 waiting at a time, each its own request with its own key pair. Our server then sees several link IDs waiting from one IP address at the same time, and can tell they likely belong to one person. Removing a link ends its wait, and the link no longer works. The requests live only in the tab: closing or reloading it ends them, and so does the browser putting the tab to sleep in the background.",
-          "Before the page makes the link, you say what you ask for: up to 10 files, texts and choices from a list of options you write, each under a label the sender will see. The labels and options aren't in the request link and never pass through our server. Each time a sender connects, the page sends it the labels and options inside the encrypted connection, in a message of a fixed size, so the networks and our relay can't tell how many there are or how long they are. A request link opened in a browser connects as soon as it opens, and shows the fields to fill once the labels have arrived. Every reply travels as one encrypted file with a short list in front of it, as when a file is sent. Several files and texts, a reply with up to 32 MiB of files, and a group's submissions, stay in your page's memory, which checks them against what you asked for before it tells the sender they arrived. A larger reply of a single file or text goes where it would on a send, once the list has shown that it is the kind you asked for. A choice's answer travels as a text of the options picked, and your page checks it against the options you wrote before it tells the sender it arrived. If the sender replies with something else, such as a file when you asked for a text, or an option you didn't offer, the page turns it away and keeps nothing. To ask for the same things again, the page copies the form as a template link, which you keep or share: /request#t= followed by the labels and options and, if you picked A group, that choice. It holds no key and can't open a request, browsers never send the part after #, and anyone who reads the link reads your labels and options and whether it is for a group.",
-          "The page accepts the first sender that connects, without asking you, so that sender learns your IP addresses from the connection setup, that the page is open and your labels and options, whoever it is. Anyone who can read the request link can connect first, read your labels and options and send you a file of their own. The page also takes the first reply with up to 32 MiB of files into its memory without asking you, unless a fingerprint or safety number you check holds it, and lists each file with a Download button and shows each text. A file reaches your disk only when you press Download, and until you do, the page asks before you close the tab. A larger reply waits for you to press Receive or Decline.",
-          "Once the page takes a reply, by itself or when you press Receive, or you answer the safety number on a link that asks for one, it pairs only with that sender's key. Before that, a sender that connects and leaves, such as a request link opened by mistake, holds nothing up, and the next sender to connect gets your labels and options too. After that, the page turns another key away and says another sender connected. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in. If the page turns a reply away, any sender can connect again.",
+          "Before the page makes the link, you say what you ask for: up to 10 files, texts and choices from a list of options you write, each under a label the sender will see. You can also give your name, which the sender sees marked as not verified. The name, labels and options aren't in the request link and never pass through our server. Each time a sender connects, the page sends it the name, labels and options inside the encrypted connection, in a message of a fixed size, so the networks and our relay can't tell how many labels and options there are, how long they are or whether you gave a name. A request link opened in a browser connects as soon as it opens, and shows the fields to fill once the labels have arrived. Every reply travels as one encrypted file with a short list in front of it, as when a file is sent. Several files and texts, a reply with up to 32 MiB of files, and a group's submissions, stay in your page's memory, which checks them against what you asked for before it tells the sender they arrived. A larger reply of a single file or text goes where it would on a send, once the list has shown that it is the kind you asked for. A choice's answer travels as a text of the options picked, and your page checks it against the options you wrote before it tells the sender it arrived. If the sender replies with something else, such as a file when you asked for a text, or an option you didn't offer, the page turns it away and keeps nothing. To ask for the same things again, the page copies the form as a template link, which you keep or share: /request#t= followed by the labels and options and, if you picked A group, that choice. It holds no key and can't open a request, browsers never send the part after #, and anyone who reads the link reads your labels and options and whether it is for a group, but not your name.",
+          "The page accepts the first sender that connects, without asking you, so that sender learns your IP addresses from the connection setup, that the page is open, your labels and options and any name you gave, whoever it is. Anyone who can read the request link can connect first, read your labels, options and name, and send you a file of their own. The page also takes the first reply with up to 32 MiB of files into its memory without asking you, unless a fingerprint or safety number you check holds it, and lists each file with a Download button and shows each text. A file reaches your disk only when you press Download, and until you do, the page asks before you close the tab. A larger reply waits for you to press Receive or Decline.",
+          "Once the page takes a reply, by itself or when you press Receive, or you answer the safety number on a link that asks for one, it pairs only with that sender's key. Before that, a sender that connects and leaves, such as a request link opened by mistake, holds nothing up, and the next sender to connect gets your labels and options and any name you gave too. After that, the page turns another key away and says another sender connected. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in. If the page turns a reply away, any sender can connect again.",
           "A sender shows a fingerprint of its key, 22 characters long: fidant submit prints it, and the request link's page shows it under Submit, and on the submission's card after. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, the page holds the reply and Receive stays off. Once it matches, the page takes a reply with up to 32 MiB of files, and so it does once you clear the field, unless the link asks for a safety number you haven't confirmed. In the same cases, Receive turns on for a larger one. Paste it before the sender replies. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
           "For a link for one person, you can also pick Safety number when you add it, as on the send page. The sender then sees six digits made from that exact connection: the request link's page shows them under Submit, and on the submission's card after, and fidant submit prints them. Your page shows its own six digits in a dialog and asks whether the sender sees the same. If someone sat in between, the numbers would differ. Until you say they match, or the pasted fingerprint matches, the page takes nothing that sender sends, not even a reply with up to 32 MiB of files, and Receive and Download stay off. Your answer holds for that sender's key, so the same sender connecting again isn't asked again. A new sender is turned away until you press Wait for a new sender, and is then asked. The sender can't check you this way: if the request link was swapped before it reached them, their file goes to whoever swapped it, and you only see that the numbers differ.",
           "The name the sender gives itself isn't verified. Once what you asked for has arrived, the page stops waiting, and the request link no longer works.",
-          "For each link, you also pick who submits: one person, as above, or a group. A group request is for things like a lunch order or signed forms from a class: anyone with the link can submit, as often as they like. The page takes each submission without asking you, with up to 32 MiB of files in it, and lists it with the name the sender typed, marked as not verified: each text as plain text, and each file by its name and size with a Download button. A file stays in the page's memory and reaches your disk only when you press Download. The page takes up to 4 senders at once, and waits for more until you press Stop collecting, it has as many submissions as you picked for the link, at most 100, the tab's group links hold more than 480 MiB of files together, which stops all of them, or the tab closes. It has no key fingerprint and doesn't keep to one sender, so every sender that connects learns your IP addresses and your labels and options, each time. A group's request link opened in a browser lets go of the link while the person who opened it fills in the form, and connects again when they press Submit. A fifth sender waits until one of the 4 is done. A sender that connects has 2 minutes to start sending, and after that each minute must bring 1 MiB or the end of the submission. Otherwise the page stops it, and its place is free again. The page tells our server that the link is a group's, so it can pair several senders with it at once. Its log shows, under the same first 6 characters of the link ID, when each submit page opened and when each submission came, so our server can count them and see how many overlap. Link IDs and times aren't secret.",
+          "For each link, you also pick who submits: one person, as above, or a group. A group request is for things like a lunch order or signed forms from a class: anyone with the link can submit, as often as they like. The page takes each submission without asking you, with up to 32 MiB of files in it, and lists it with the name the sender typed, marked as not verified: each text as plain text, and each file by its name and size with a Download button. A file stays in the page's memory and reaches your disk only when you press Download. The page takes up to 4 senders at once, and waits for more until you press Stop collecting, it has as many submissions as you picked for the link, at most 100, the tab's group links hold more than 480 MiB of files together, which stops all of them, or the tab closes. It has no key fingerprint and doesn't keep to one sender, so every sender that connects learns your IP addresses, your labels and options and any name you gave, each time. A group's request link opened in a browser lets go of the link while the person who opened it fills in the form, and connects again when they press Submit. A fifth sender waits until one of the 4 is done. A sender that connects has 2 minutes to start sending, and after that each minute must bring 1 MiB or the end of the submission. Otherwise the page stops it, and its place is free again. The page tells our server that the link is a group's, so it can pair several senders with it at once. Its log shows, under the same first 6 characters of the link ID, when each submit page opened and when each submission came, so our server can count them and see how many overlap. Link IDs and times aren't secret.",
         ],
       },
       connFind: {
@@ -234,7 +234,7 @@ export const en = {
       encLocks: {
         heading: "The two locks",
         items: [
-          "Fidant's own lock: your browser encrypts the file with a key from the link, and only a browser with the link can decrypt it.",
+          "Fidant's own lock: your browser encrypts the file with a key from the link, and only someone with the link can decrypt it.",
           "The connection's lock: WebRTC, the technology browsers use for video calls, encrypts the connection between the two browsers too.",
           "Fidant doesn't rely on the connection's lock alone, so the file stays locked even through our relay.",
         ],
@@ -368,7 +368,7 @@ export const en = {
           "When the sender chooses what to send, up to 10 files and at most one secret, their browser puts a short list in front of them, with each one's name, type and size, and computes the SHA-256 checksum of the list and the items together. Both pages show that checksum, so it differs from what a checksum tool gives for a saved file. A reply to a request gets the list too, with one entry for each file or text.",
           "INIT: the sender sends the transfer ID. It is the only frame not encrypted. Changing it changes the file key, so the next frame fails to decrypt. Replaying it in a later attempt doesn't work either, because the recipient's new attempt ID changes the key.",
           "CHECK: with the safety number on, each side's answer, encrypted, once the person on that side has compared the numbers: matches or differs. META waits for both answers.",
-          "FORM: only on a request, what the requester's page asks for, up to 10 files, texts and choices, each with its label, each choice with its options, and whether it is a group request, encrypted and padded to a fixed size, so the number and length of the labels and options, and whether it is a group's, don't show. The page sends it on every attempt, and the sender sends META only after it.",
+          "FORM: only on a request, what the requester's page asks for, up to 10 files, texts and choices, each with its label, each choice with its options, the requester's name if they gave one, and whether it is a group request, encrypted and padded to a fixed size, so the number and length of the labels and options, whether there is a name, and whether it is a group's, don't show. The page sends it on every attempt, and the sender sends META only after it.",
           "META: the name, size and type and the sender's typed name, encrypted. Since a list always comes first, the name and type say only that, so the recipient sees the sender's typed name and the size, and chooses Receive or Decline.",
           "ACCEPT or DECLINE: the recipient's answer, encrypted. ACCEPT also says where to start: at the beginning, or after the part of the file a dropped connection left with the recipient. It proves that the recipient has the key. No file data is sent before it. On a group request, the requester's page also sends DECLINE after ACCEPT, to stop a submission that stalls.",
           "CREDIT: how many chunks the sender may send, encrypted. The recipient grants 128 at a time and more as it writes them, so a slow recipient never has more than about 6 MiB waiting. A sender that gets further ahead than that is stopped.",
@@ -408,7 +408,7 @@ export const en = {
           "When no direct route works, which is common on mobile data and office networks, the traffic can go through our TURN relay in Stockholm. The relay is off unless the sender allows it. The browsers add the relay only if the sender allowed it before that connection started, the relay is available and nothing has connected 3 seconds after the recipient answers. The one exception: when the sender allows the relay for one link after it couldn't connect directly, the recipient's browser adds the relay from the start of the new connection. A page opened before we began adding the relay this way still reserves relay addresses from the start, until it is reloaded.",
           "To add the relay, the browsers start the connection setup again, with a new offer and answer, encrypted just like the first. A direct route can still win after that. So a connection that needs the relay starts about 3 seconds later. A direct route that is still connecting 3 seconds after the recipient answers, for example on a network that loses many packets, may end up on the relay when the sender allowed it.",
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
-          "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, through the CDN and the load balancer, sealed so that only the relay can open it.",
+          "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, through the load balancer, sealed to a key that the relay signs with its certificate's key, so that only the relay can open it. Our server hands it out to any key signed that way, so whoever controls the relay's name, its address or that certificate's key can get it too. The secret lets its holder use the relay, not read your files.",
           "Browsers reach the relay over UDP, or over TLS on port 443 where a network allows only web traffic. The relay forwards only over UDP, and only from its own address. It refuses to forward to other machines on private or internal networks, with one accepted exception: the relay's own box (see decision 0007). It also limits how many relayed connections run at once.",
           "Once the estimated cost of the month's traffic through our relay and, until we deleted the box, our old app box reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
         ],
@@ -478,8 +478,8 @@ export const en = {
         body: [
           "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. Send each link only to the person it is for, over a channel you trust.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
-          "The sender's name is typed by the sender and not verified.",
-          "A request link from the Request a file page holds no key, but anyone who reads it can send you a file of their own, and every sender that connects before the page takes a reply learns your IP addresses, that the page is open and the labels and options of what you asked for. The page takes the first reply with up to 32 MiB of files without asking you, from whoever sends it, unless you pasted a key fingerprint before the sender replied and it doesn't match, or the link asks for a safety number you haven't confirmed and no pasted fingerprint matches. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint, or the safety number on a link that asks for one, shows whether the sender is the one you expect. On a group request, which has no fingerprint, anyone with the link can submit as often as they like, and every sender that connects learns the same, each time.",
+          "The sender's name is typed by the sender and not verified, and neither is the name someone gives when they request something.",
+          "A request link from the Request a file page holds no key, but anyone who reads it can send you a file of their own, and every sender that connects before the page takes a reply learns your IP addresses, that the page is open, the labels and options of what you asked for and any name you gave. The page takes the first reply with up to 32 MiB of files without asking you, from whoever sends it, unless you pasted a key fingerprint before the sender replied and it doesn't match, or the link asks for a safety number you haven't confirmed and no pasted fingerprint matches. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint, or the safety number on a link that asks for one, shows whether the sender is the one you expect. On a group request, which has no fingerprint, anyone with the link can submit as often as they like, and every sender that connects learns the same, each time.",
           "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what.",
           "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
           "When the recipient copies a shared secret, it goes to the device's clipboard, where clipboard history, clipboard sync to other devices and other apps can read it. Once a shared secret has been shown, Fidant can't reach it: it can't take it back or delete it.",
@@ -500,13 +500,13 @@ export const en = {
     } satisfies Record<string, Section>,
     how: {
       title: "How it works",
-      lede: "What happens to your file, step by step. In short: it is locked on your computer, and only someone with the link can unlock it.",
+      lede: "What happens to your file, step by step. In short: your browser locks it in a box, and the key to the box is in the link you share.",
       sections: {
         stays: {
           heading: "Your file stays on your computer",
           body: [
-            "You choose a file in your browser. It is not uploaded anywhere.",
-            "Your browser locks it before it leaves your computer.",
+            "When you post a parcel, you hand it in at the post office. Here you hand nothing in: the file you choose isn't uploaded anywhere.",
+            "Your browser locks it in a box before it leaves your computer.",
           ],
         },
         secret: {
@@ -519,7 +519,7 @@ export const en = {
         link: {
           heading: "You get a link with the key inside",
           body: [
-            "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
+            "The file travels in a locked box, and the link is how you give someone the key. Each person gets their own link, and each link works once. You send it yourself, for example by email or chat.",
             "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
             "Anyone with the link can open the file. Send each link only to the person it is for.",
           ],
@@ -527,7 +527,7 @@ export const en = {
         open: {
           heading: "They open the link while your page is open",
           body: [
-            "The file isn't stored along the way, so your page must stay open until they have it.",
+            "Sending a file is like handing over a locked box in person. There is no post office to hold it: the file isn't stored along the way, so your page must stay open until they have it.",
             "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
             "They see the file's size and choose whether to receive it. Only then do they see its name.",
           ],
@@ -535,7 +535,7 @@ export const en = {
         direct: {
           heading: "The file goes straight to them, locked",
           body: [
-            "When the networks allow it, the file goes straight from your computer to theirs. It stays locked the whole way.",
+            "When the networks allow it, the file goes straight from your computer to theirs, like a locked box you hand over in person. It stays locked the whole way.",
             "Their browser unlocks it and checks that it is exactly the file you sent.",
             "Like on a video call, each device can see the other's internet address.",
           ],
@@ -543,10 +543,10 @@ export const en = {
         relay: {
           heading: "Sometimes it goes through our relay",
           body: [
-            "Some networks can't connect directly to each other. This is common on mobile data and office networks.",
-            "Then the sender can allow our relay. If the relay is available, the file goes through it instead, still locked.",
-            "The relay can't open the file and doesn't keep it.",
-            "It sees the internet address of each device and roughly how big the file is.",
+            "You can't always hand the file over yourself. Some networks can't connect directly to each other, which is common on mobile data and office networks.",
+            "Then the sender can allow our relay, which works like a courier carrying a locked box without having the key. If the relay is available, the file goes through it instead, still locked.",
+            "The relay can't open the box and doesn't keep it.",
+            "Like a courier, it sees both addresses, here the internet address of each device, and roughly how big the file is.",
           ],
         },
         never: {
@@ -559,8 +559,8 @@ export const en = {
         encryption: {
           heading: "It is locked twice",
           body: [
-            "Your browser locks the file with a key that comes from the link. Without the link, nobody can unlock it.",
-            "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
+            "Your browser locks the file in a box, with a key that comes from the link. Without the link, nobody can unlock it.",
+            "The connection between the two browsers is locked as well. So on its way, the file is in a locked box inside another locked box.",
           ],
         },
         protection: {
@@ -596,20 +596,21 @@ export const en = {
       /** /how: what Fidant is, for someone who has just heard of it. */
       intro: {
         title: "What Fidant is",
-        lede: "Fidant sends a file or a secret from your browser straight to the person you choose, encrypted the whole way. No account, and nothing is uploaded.",
+        lede: "Fidant sends a file or a secret straight to the person you choose, like handing over a locked box in person. No account, and nothing is uploaded.",
         sections: [
           {
             id: "direct",
             heading: "Straight from you to them",
             body: [
-              "The file goes from your browser to the recipient's browser. It isn't stored along the way, not by us and not by anyone else.",
+              "There is no post office in between that holds on to the box. The file goes from your browser to the recipient's browser and isn't stored along the way, not by us and not by anyone else.",
             ],
           },
           {
             id: "link",
             heading: "Only the link opens it",
             body: [
-              "Your browser encrypts the file before it leaves your computer. The key is in the link you share, after the # sign, and browsers never send that part to any server when they open the link.",
+              "Your browser locks the box before it leaves your computer. The key is in the link you share.",
+              "The lock is encryption: your browser encrypts the file, and it stays encrypted the whole way. The key comes after the # sign in the link, and browsers never send that part to any server when they open the link.",
             ],
           },
           {
@@ -623,7 +624,7 @@ export const en = {
             id: "know",
             heading: "Good to know",
             body: [
-              "Since nothing is stored, keep your tab open until the file has arrived. Each recipient gets their own link, which works once.",
+              "You hand the box over yourself, so keep your tab open until the file has arrived. Each recipient gets their own link, which works once.",
               "Fidant is an open-source proof of concept, with no ads, no accounts and no tracking. Anyone can read the code.",
             ],
           },
@@ -631,7 +632,7 @@ export const en = {
         send: "Send a file",
         secret: "Share a secret",
       },
-      /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
+      /** The Details pages (DETAILS in pages/how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
         tech: {
           title: "The words, explained",
@@ -690,7 +691,7 @@ export const en = {
         },
         cli: {
           title: "The CLI",
-          lede: "fidant sends a file or a secret from a terminal on your own computer, or from a CI job you run, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+          lede: "fidant sends and receives files and secrets in a terminal on your own computer, or in a CI job you run, with the same encryption as the web app. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },
       /** /how/request: how to request a file on the Request a file page (/request). */
@@ -705,7 +706,7 @@ export const en = {
             id: "make",
             heading: "Make a request link",
             body: [
-              "Open Request a file. Add what you ask for, up to 10 files, texts and choices from a list of options, and give each a label the sender will see, then press Continue. In the next step, pick who submits and, if you like, a name only you see, then press Add link: the page makes that request link and waits on it. Add a link for each person or group you ask, up to 8 waiting at a time, then press Continue to see them. Remove ends a link's wait, and the link no longer works.",
+              "Open Request a file. If you like, give your name, which the sender sees marked as not verified. Add what you ask for, up to 10 files, texts and choices from a list of options, and give each a label the sender will see, then press Continue. In the next step, pick who submits and, if you like, a name for the link that only you see, then press Add link: the page makes that request link and waits on it. Add a link for each person or group you ask, up to 8 waiting at a time, then press Continue to see them. Remove ends a link's wait, and the link no longer works.",
               "The part after the # sign holds only a public key, so the request link holds no secret.",
             ],
           },
@@ -714,7 +715,7 @@ export const en = {
             heading: "Give it to the sender",
             body: [
               "Send the request link to whoever should send you the file.",
-              "Anyone who has the link can send you a file of their own, and every sender that connects before the page takes a reply sees your labels and options and learns your IP addresses and that your page is open. The page takes a reply with up to 32 MiB of files without your click, unless a fingerprint or safety number you check holds it, and keeps it in the tab until you press Download. A larger reply still needs your click on Receive.",
+              "Anyone who has the link can send you a file of their own, and every sender that connects before the page takes a reply sees your labels and options and any name you gave, and learns your IP addresses and that your page is open. The page takes a reply with up to 32 MiB of files without your click, unless a fingerprint or safety number you check holds it, and keeps it in the tab until you press Download. A larger reply still needs your click on Receive.",
             ],
           },
           {
@@ -748,7 +749,7 @@ export const en = {
             heading: "Reuse a form",
             body: [
               "To ask for the same things again, press Copy template link under the form. Keep the link as a bookmark or a note, or share it with your team. Opening it fills in the form again, and picks A group if you had picked it when you copied the link.",
-              "The template link holds your labels and options and, if you picked A group, that choice, so anyone who reads it can read all of that. It holds no key and can't open a request.",
+              "The template link holds your labels and options and, if you picked A group, that choice, so anyone who reads it can read all of that. It holds neither your name nor a key, and can't open a request.",
               "Anyone can write a template link, so check the fields, and what is picked under Who submits, before you make a request link.",
             ],
           },
@@ -778,7 +779,7 @@ export const en = {
             heading: "Share the link, and keep the tab open",
             body: [
               "Send each link yourself, for example by email or chat, and only to the person it is for: anyone with the link can open it.",
-              "When they open it, the file goes straight from your browser to theirs. It isn't stored along the way, so keep your tab open until it has arrived.",
+              "When they open it, the file goes straight from your browser to theirs. There is no post office in between: the file isn't stored along the way, so keep your tab open until it has arrived.",
             ],
           },
           {

@@ -1,17 +1,19 @@
 import { HANDOFF_PAGE } from "@fidant/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { LiveDot } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
-import { CliPage } from "./cli/CliPage.tsx";
-import type { HowPage } from "./how/HowPage.tsx";
-import { DETAILS, DOC_PAGE, howStep } from "./how/step-list.ts";
+import { Footer } from "./components/Footer.tsx";
+import { Header, LocalhostBar } from "./components/Header.tsx";
+import { Link, TextLink } from "./components/Link.tsx";
+import { Page } from "./components/layout.tsx";
+import { Lede, Problem } from "./components/text.tsx";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
 import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
-import { InfoPage } from "./info/InfoPage.tsx";
-import { LandingPage } from "./landing/LandingPage.tsx";
 import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
+import type { Route } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
   builtTargetKeys,
@@ -21,26 +23,20 @@ import {
   slackPostText,
   slackTarget,
 } from "./lib/slack-target.ts";
-import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
-import type { ReceivePage, ReceivePreview } from "./receive/ReceivePage.tsx";
-import type { RequestPage, RequestPreview } from "./request/RequestPage.tsx";
-import type { ChatPost } from "./send/RecipientList.tsx";
-import type { SendPage, SendPreview } from "./send/SendPage.tsx";
+import { CliPage } from "./pages/apps/CliPage.tsx";
+import { SlackPage } from "./pages/apps/SlackPage.tsx";
+import type { HowPage } from "./pages/how/HowPage.tsx";
+import { DETAILS, DOC_PAGE, howStep } from "./pages/how/step-list.ts";
+import { InfoPage } from "./pages/info/InfoPage.tsx";
+import { LandingPage } from "./pages/landing/LandingPage.tsx";
+import { PrivacyPage } from "./pages/privacy/PrivacyPage.tsx";
+import type { ReceivePage, ReceivePreview } from "./pages/receive/ReceivePage.tsx";
+import type { RequestPage, RequestPreview } from "./pages/request/RequestPage.tsx";
+import type { ChatPost } from "./pages/send/RecipientList.tsx";
+import type { SendPage, SendPreview } from "./pages/send/SendPage.tsx";
+import type { SubmitPage, SubmitPreview } from "./pages/submit/SubmitPage.tsx";
 import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
-import { SlackPage } from "./slack/SlackPage.tsx";
-import type { SubmitPage, SubmitPreview } from "./submit/SubmitPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
-import {
-  Footer,
-  Header,
-  Link,
-  LiveDot,
-  LocalhostBar,
-  lede,
-  Page,
-  Problem,
-  type Route,
-} from "./ui.tsx";
 
 function InsecurePage() {
   const { t } = useI18n();
@@ -56,11 +52,9 @@ function NotFoundPage() {
   return (
     <Page>
       <h1>{t.notFound.title}</h1>
-      <p class={lede}>{t.notFound.body}</p>
+      <Lede>{t.notFound.body}</Lede>
       <p>
-        <Link href="/" class="font-medium underline underline-offset-4">
-          {t.notFound.home}
-        </Link>
+        <TextLink href="/">{t.notFound.home}</TextLink>
       </p>
     </Page>
   );
@@ -190,17 +184,20 @@ export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<vo
 /** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. */
 async function loadCode(route: Route, lang: Lang, path: string): Promise<void> {
   if (route === "send") {
-    pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
+    pages.send ??= (await import("./pages/send/SendPage.tsx")).SendPage;
   } else if (route === "submit") {
-    pages.submit ??= (await import("./submit/SubmitPage.tsx")).SubmitPage;
+    pages.submit ??= (await import("./pages/submit/SubmitPage.tsx")).SubmitPage;
   } else if (route === "receive") {
-    pages.receive ??= (await import("./receive/ReceivePage.tsx")).ReceivePage;
+    pages.receive ??= (await import("./pages/receive/ReceivePage.tsx")).ReceivePage;
   } else if (route === "request") {
-    pages.request ??= (await import("./request/RequestPage.tsx")).RequestPage;
+    pages.request ??= (await import("./pages/request/RequestPage.tsx")).RequestPage;
   } else if (route === "how") {
     // The CLI's, the explorer's, the glossary's and the protection table's text come only with their own page. Without a path, with all.
     const parts = path === "" ? undefined : technicalParts(path);
-    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang, parts)]);
+    const [how] = await Promise.all([
+      import("./pages/how/HowPage.tsx"),
+      loadTechnical(lang, parts),
+    ]);
     pages.how ??= how.HowPage;
   }
 }

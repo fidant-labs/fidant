@@ -1030,6 +1030,33 @@ test("fidant submit prints nothing about the label when stderr isn't a terminal,
   assert.deepEqual(run.out, []);
 });
 
+test("fidant submit prints the requester's name before the labels on a terminal only, made printable", async (t) => {
+  const fields: Field[] = [{ kind: "file", label: "Photo" }];
+  for (const isTTY of [true, false]) {
+    const run = await submitting(t, undefined, isTTY);
+    await offerForm(run, encodeFields(fields, false, false, "Anna\u200b"));
+    assert.equal(await run.code, EXIT.declined);
+    if (isTTY) {
+      assert.ok(
+        run.err.text.includes(
+          "\r\x1b[KRequest from Anna? (not verified)\n\r\x1b[KThe request asks for: Photo (file)\n",
+        ),
+      );
+    } else {
+      assert.doesNotMatch(run.err.text, /Anna|Request from/);
+    }
+    assert.deepEqual(run.out, [], "never on stdout");
+    t.mock.timers.reset();
+  }
+});
+
+test("fidant submit prints no name when the form has none", async (t) => {
+  const run = await submitting(t, undefined, true);
+  await offerForm(run, FILE_FORM);
+  assert.equal(await run.code, EXIT.declined);
+  assert.doesNotMatch(run.err.text, /Request from/);
+});
+
 test("fidant submit prints the safety number on stderr when the form asks, terminal or not (0120)", async (t) => {
   for (const isTTY of [false, true]) {
     const run = await submitting(t, undefined, isTTY);
@@ -1256,6 +1283,7 @@ async function typing(
     group = false,
     rawFails = false,
     columns = 80,
+    from = "",
   } = {},
 ) {
   const keys = fakeKeys(rawFails);
@@ -1277,7 +1305,7 @@ async function typing(
   /** Opens attempt `attempt`, whose page sends the form, then declines the offer. */
   const open = async (attempt = ATTEMPT, form = fields, number?: string) => {
     const peer = await run.f.join(run.linkId, attempt);
-    const body = encodeFields(form, group, number !== undefined);
+    const body = encodeFields(form, group, number !== undefined, from);
     peer.onOpen?.(
       acceptingChannel(run.answer.link.secret, attempt, 0, 0, "decline", undefined, body),
       { ...openInfo(), checkNumber: Promise.resolve(number ?? "") },
@@ -1624,6 +1652,24 @@ test("fidant submit asks for texts and picks in the form's order, explains a bad
   assert.ok(run.restored());
   assert.deepEqual(run.out, []);
 });
+
+for (const field of [{ kind: "text", label: "Code" }, LUNCH] as const) {
+  test(`the requester's name comes before the prompt for a ${field.kind}, and not again on a later attempt`, async (t) => {
+    const run = await typing(t, { fields: [field], from: "Anna" });
+    const named = "Request from Anna (not verified)\n";
+    const first = await run.open();
+    const label = field.kind === "text" ? field.label : field;
+    await run.prompted(label);
+    const prompt = typeof label === "string" ? fieldPrompt(label) : pickPrompt(label);
+    assert.ok(run.err.text.includes(named));
+    assert.ok(run.err.text.indexOf(named) < run.err.text.indexOf(prompt));
+    first.onClose?.("channel-closed");
+    await run.open(ATTEMPT_2);
+    await run.type("1\r");
+    assert.equal(await run.code, EXIT.declined);
+    assert.equal(run.err.text.split(named).length, 2, "printed once");
+  });
+}
 
 test("a status line while a pick is typed goes above the question's prompt and the digits typed, over every row they take", async (t) => {
   const columns = 20;

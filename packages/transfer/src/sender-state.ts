@@ -76,7 +76,7 @@
 //   recipient's peer for it is gone on this side and starting a new one would
 //   only time out, and for a `check` recipient cost one of its CHECK_ATTEMPTS.
 //   The reducer remembers only the last ended attempt (`ended`); a new attempt
-//   always joins with a new random ID (see ReceivePage), so it starts as usual.
+//   always joins with a new random ID (see receiver-controller.ts), so it starts as usual.
 // - A sender that can't restart ICE (the CLI, whose WebRTC library
 //   has no ICE restart) says so with `restarts: false` on `joined`. Such a join
 //   again once the channel opened ends the attempt as a drop would: back to

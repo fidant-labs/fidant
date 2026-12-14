@@ -17,7 +17,7 @@ import {
   templateFragment,
   UnknownFieldKindError,
 } from "./form.ts";
-import { FORM_PADDED_BYTES, padJson } from "./frames.ts";
+import { FORM_PADDED_BYTES, MAX_FROM_LENGTH, padJson } from "./frames.ts";
 
 function body(value: unknown): Uint8Array {
   const out = padJson(value, FORM_PADDED_BYTES);
@@ -37,11 +37,17 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
   ] satisfies Field[]) {
     const encoded = encodeFields([field]);
     assert.equal(encoded.length, FORM_PADDED_BYTES);
-    assert.deepEqual(decodeFields(encoded), { fields: [field], group: false, number: false });
+    assert.deepEqual(decodeFields(encoded), {
+      fields: [field],
+      group: false,
+      number: false,
+      from: "",
+    });
     assert.deepEqual(decodeFields(encodeFields([field], false, true)), {
       fields: [field],
       group: false,
       number: true,
+      from: "",
     });
   }
   const text: Field[] = [{ kind: "text", label: "Lunch" }];
@@ -49,6 +55,7 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
     fields: text,
     group: true,
     number: false,
+    from: "",
   });
 });
 
@@ -61,6 +68,7 @@ test("a group request may ask for files", () => {
     fields: withFile,
     group: true,
     number: false,
+    from: "",
   });
 });
 
@@ -80,6 +88,34 @@ test("FORM has a number key only when the requester compares the number (0120)",
       (e: unknown) => e instanceof Error && !(e instanceof UnknownFieldKindError),
       JSON.stringify(number),
     );
+  }
+});
+
+test("FORM has a from key only when the requester gave a name (0145)", () => {
+  const fields: Field[] = [{ kind: "file", label: "Photo" }];
+  const tuples = [["file", "Photo"]];
+  // Without it, the body is byte for byte the FORM from before 0145.
+  assert.deepEqual(encodeFields(fields, false, false, ""), fieldsBody(tuples));
+  assert.deepEqual(
+    encodeFields(fields, false, true, "Anna"),
+    body({ group: false, number: true, from: "Anna", fields: tuples }),
+  );
+  for (const from of ["Anna", "å".repeat(MAX_FROM_LENGTH)]) {
+    for (const group of [false, true]) {
+      const encoded = encodeFields(fields, group, false, from);
+      assert.equal(encoded.length, FORM_PADDED_BYTES);
+      assert.deepEqual(decodeFields(encoded), { fields, group, number: false, from });
+    }
+  }
+  for (const from of ["x".repeat(MAX_FROM_LENGTH + 1), "An\nna", "a\u202eb", 5, null, ["Anna"]]) {
+    const name = JSON.stringify(from);
+    assert.throws(() => encodeFields(fields, false, false, from as string), /invalid form/, name);
+    assert.throws(
+      () => decodeFields(body({ group: false, from, fields: tuples })),
+      /invalid form/,
+      name,
+    );
+    assert.equal(formFits(fields, from as string), false, name);
   }
 });
 
@@ -153,7 +189,7 @@ test("the worst form of MAX_FIELDS fields fits FORM_PADDED_BYTES", () => {
     ]) {
       assert.deepEqual(
         decodeFields(encodeFields(fields, group, number)),
-        { fields, group, number },
+        { fields, group, number, from: "" },
         char,
       );
     }
@@ -169,6 +205,7 @@ test("decodeFields takes more fields than MAX_FIELDS, for the caller to refuse",
     fields,
     group: false,
     number: false,
+    from: "",
   });
 });
 
@@ -204,11 +241,12 @@ test("a choice field round-trips as [kind, label, multi, options], in a group to
   ];
   const encoded = encodeFields(fields);
   assert.equal(encoded.length, FORM_PADDED_BYTES);
-  assert.deepEqual(decodeFields(encoded), { fields, group: false, number: false });
+  assert.deepEqual(decodeFields(encoded), { fields, group: false, number: false, from: "" });
   assert.deepEqual(decodeFields(encodeFields(fields, true)), {
     fields,
     group: true,
     number: false,
+    from: "",
   });
   assert.deepEqual(decodeFields(fieldsBody([["choice", "Size", false, ["S", "M", "L"]]])).fields, [
     size,
@@ -292,6 +330,17 @@ test("formFits measures the longest FORM, one person's with number (0120)", () =
   assert.throws(() => encodeFields(fields, false, true), /does not fit/);
   assert.equal(formFits(fields), false);
   assert.equal(formFits([{ ...fields[0], options: options.slice(0, -1) } as Field]), true);
+});
+
+test("formFits counts the requester's name (0145)", () => {
+  const labels = (char: string): Field[] =>
+    Array.from({ length: MAX_FIELDS }, () => ({
+      kind: "text",
+      label: char.repeat(MAX_LABEL_LENGTH),
+    }));
+  assert.equal(formFits(labels("å"), "å".repeat(MAX_FROM_LENGTH)), true);
+  assert.equal(formFits(labels("€")), true);
+  assert.equal(formFits(labels("€"), "€".repeat(MAX_FROM_LENGTH)), false);
 });
 
 test("isChoiceAnswer takes the field's options, one per line, in its order", () => {

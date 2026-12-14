@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import type * as React from "react";
+import type { ComponentProps } from "preact";
 
 // shadcn's Badge (radix-nova).
 
@@ -25,7 +25,7 @@ function Badge({
   className,
   variant,
   ...props
-}: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+}: ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
   return (
     <span data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />
   );

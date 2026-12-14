@@ -3,14 +3,15 @@
 //
 // FORM body: exactly FORM_PADDED_BYTES bytes, META's layout (padJson): the
 // JSON's byte length as a u16 big-endian, the UTF-8 JSON
-// {"group": boolean, "number"?: true, "fields": [[kind, label], ...]}, then zeros, so frame sizes
-// show nothing of the labels, their number or the kind of request. A choice
+// {"group": boolean, "number"?: true, "from"?: string, "fields": [[kind, label], ...]}, then zeros,
+// so frame sizes show nothing of the labels, their number, the name or the kind of request. A choice
 // field is ["choice", label, multi, [option, ...]] (0115). A group request
 // (docs/decisions/0108-group-requests.md) takes any field kind, files capped per
 // submission (0116, maxGroupBundleBytes in bundle.ts). `number`, only when true, asks the
 // submitter to show the connection's safety number (docs/decisions/0120-request-safety-number.md).
+// `from`, only when the requester gave one, is their name (docs/decisions/0145-requester-name.md).
 
-import { FORM_PADDED_BYTES, hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
+import { FORM_PADDED_BYTES, hasForbiddenCharacters, isFrom, padJson, unpadJson } from "./frames.ts";
 
 const FIELD_KINDS = ["file", "text", "choice"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
@@ -21,7 +22,8 @@ export type Field =
 
 /**
  * The worst form of file and text fields, 10 labels of MAX_LABEL_LENGTH 3-byte characters, fits
- * FORM_PADDED_BYTES (0109). Options can overflow it, so a form with choices is checked with formFits.
+ * FORM_PADDED_BYTES (0109). Options or the requester's name can overflow it, so a form with either is
+ * checked with formFits.
  */
 export const MAX_FIELDS = 10;
 export const MAX_LABEL_LENGTH = 60;
@@ -82,24 +84,27 @@ function tuple(f: Field): unknown[] {
 
 /**
  * A decoded FORM: the fields, whether anyone with the link may submit, as often as they like (0108),
- * and whether the requester compares the safety number (0120).
+ * whether the requester compares the safety number (0120), and the requester's name, "" without one
+ * (0145). Nothing verifies who wrote it.
  */
-export type Form = { fields: Field[]; group: boolean; number: boolean };
+export type Form = { fields: Field[]; group: boolean; number: boolean; from: string };
 
 /**
- * Encodes a FORM body. Throws if a field is invalid or the form doesn't fit. `number` is written
- * only when true, so any other FORM stays byte for byte as before 0120.
+ * Encodes a FORM body. Throws if a field or the name is invalid or the form doesn't fit. `number` is
+ * written only when true and `from` only when not empty, so any other FORM stays byte for byte as
+ * before 0120 and 0145.
  */
 export function encodeFields(
   fields: readonly Field[],
   group = false,
   number = false,
+  from = "",
 ): Uint8Array<ArrayBuffer> {
-  if (!validFields(fields)) {
+  if (!validFields(fields) || !isFrom(from)) {
     throw new Error("invalid form");
   }
   const body = padJson(
-    { group, ...(number && { number }), fields: fields.map(tuple) },
+    { group, ...(number && { number }), ...(from && { from }), fields: fields.map(tuple) },
     FORM_PADDED_BYTES,
   );
   if (!body) {
@@ -109,12 +114,12 @@ export function encodeFields(
 }
 
 /**
- * Whether encodeFields takes the form of any link: every field valid, and all of it within
- * FORM_PADDED_BYTES as the longest FORM, one person's with `number` (0120 point 3).
+ * Whether encodeFields takes the form of any link: every field and the name valid, and all of it
+ * within FORM_PADDED_BYTES as the longest FORM, one person's with `number` and the name (0145 point 4).
  */
-export function formFits(fields: readonly Field[]): boolean {
+export function formFits(fields: readonly Field[], from = ""): boolean {
   try {
-    encodeFields(fields, false, true);
+    encodeFields(fields, false, true, from);
     return true;
   } catch {
     return false;
@@ -135,10 +140,12 @@ export function decodeFields(body: Uint8Array): Form {
   }
   const group: unknown = Object.hasOwn(form, "group") ? Reflect.get(form, "group") : undefined;
   const number: unknown = Object.hasOwn(form, "number") ? Reflect.get(form, "number") : false;
+  const from: unknown = Object.hasOwn(form, "from") ? Reflect.get(form, "from") : "";
   const value: unknown = Object.hasOwn(form, "fields") ? Reflect.get(form, "fields") : undefined;
   if (
     typeof group !== "boolean" ||
     typeof number !== "boolean" ||
+    !isFrom(from) ||
     !Array.isArray(value) ||
     value.length === 0
   ) {
@@ -173,7 +180,7 @@ export function decodeFields(body: Uint8Array): Form {
       throw new Error("invalid form");
     }
   }
-  return { fields, group, number };
+  return { fields, group, number, from };
 }
 
 /** The form's only field, or undefined when it has more than one. */
@@ -202,7 +209,7 @@ export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string):
 export const MAX_TEMPLATE_LENGTH = 8192;
 
 /** What a template link carries: the fields, and whether step 2 starts on A group (0119, 0123). */
-export type Template = Omit<Form, "number">;
+export type Template = Omit<Form, "number" | "from">;
 
 /**
  * A template link's fragment, `#t=` and the template as percent-encoded JSON (0119 points 3 and 10).

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import type { WebSocketRoute } from "@playwright/test";
 import {
   type Actor,
   breakableRoute,
+  breakableSender,
   type CuttableSignal,
   canaryFile,
   chooseFile,
@@ -15,7 +17,7 @@ import {
 } from "../src/fixtures.ts";
 import { readPeerConnections, recordPeerConnections } from "../src/ice.ts";
 import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
-import { takeButton } from "../src/transfer.ts";
+import { addRecipient, type Demo, makeFile, openSender, takeButton } from "../src/transfer.ts";
 
 // Decision 0033: a page whose signaling socket drops mid-transfer, while the server still holds
 // the old socket open, connects again, takes its side of the attempt back with its resume token,
@@ -259,3 +261,82 @@ for (const { lost, stallFirst } of variants) {
     }
   });
 }
+
+// A server that doesn't know the token, such as one that restarted, answers `resume` without one.
+// The transfer needs the server only to recover a dropped route, so it goes on without it.
+test("a recipient page whose resume is refused mid-download finishes without the server", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+}) => {
+  const demo: Demo = { open: async (name) => (await actor(name)).page };
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+
+  const recipient = await demo.open("recipient");
+  // The click's activation lapses while the sender holds the file, so no save dialog: a download.
+  await recipient.addInitScript(() => {
+    delete (globalThis as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+  });
+  // The first socket passes through until it is cut; on the next, the page's `resume` is refused.
+  let first: { page: WebSocketRoute; server: WebSocketRoute } | undefined;
+  const later: string[] = [];
+  let closed = false;
+  await recipient.routeWebSocket("/signal", (ws) => {
+    if (!first) {
+      const server = ws.connectToServer();
+      first = { page: ws, server };
+      ws.onMessage((message) => server.send(message));
+      server.onMessage((message) => ws.send(message));
+      return;
+    }
+    ws.onClose(() => {
+      closed = true;
+    });
+    ws.onMessage((text) => {
+      const message = JSON.parse(text.toString()) as Message;
+      later.push(message.t);
+      if (message.t === "resume") {
+        ws.send(JSON.stringify({ t: "resume", link: message.link, attempt: message.attempt }));
+      }
+    });
+  });
+  await recipient.goto(link);
+  await expect(takeButton(recipient)).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        ofType(await frames(observed, "recipient", "frame-received"), "resume").filter(
+          (message) => typeof message.token === "string",
+        ).length,
+    )
+    .toBe(1);
+
+  // The sender holds what it sends, so the file is still on its way when the socket goes.
+  await sender.evaluate(() => {
+    (globalThis as { held?: boolean }).held = true;
+  });
+  const downloading = recipient.waitForEvent("download", { timeout: 30_000 });
+  await takeButton(recipient).click();
+  await expect(recipient.getByRole("heading", { name: "Downloading…" })).toBeVisible();
+  const cut = first;
+  if (!cut) {
+    throw new Error("the recipient opened no /signal socket");
+  }
+  // A handler of its own stops Playwright from passing the close on to the server.
+  cut.page.onClose(() => {});
+  cut.server.onClose(() => {});
+  await cut.page.close({ code: 1006 });
+
+  // The page closes the socket whose `resume` was refused and asks nothing more on it.
+  await expect.poll(() => closed).toBe(true);
+  expect(later, "sent on the new socket").toEqual(["resume"]);
+  await sender.evaluate(() => (globalThis as { release?: () => void }).release?.());
+  await expect(recipient.getByText(verifiedText)).toBeVisible({ timeout: 20_000 });
+  const download = await downloading;
+  expect(sha256Hex(await readFile(await download.path()))).toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, name)).toBeAttached();
+});

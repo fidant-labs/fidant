@@ -111,6 +111,8 @@ export function pageHtml(html: string, page: PageHead): string {
   out = replaceOnce(out, `<title>Fidant</title>`, `<title>${attribute(page.title)}</title>`);
   out = replaceOnce(out, english, tags.join("\n    "));
   out = replaceOnce(out, `>${MESSAGES.en.noscript}<`, `>${attribute(t.noscript)}<`);
+  out = replaceOnce(out, `>${MESSAGES.en.loadFailed.text} <`, `>${attribute(t.loadFailed.text)} <`);
+  out = replaceOnce(out, `>${MESSAGES.en.loadFailed.retry}<`, `>${attribute(t.loadFailed.retry)}<`);
   if (page.script) {
     const sv = page.script.sv === undefined ? "" : ` data-sv="${attribute(page.script.sv)}"`;
     const later =

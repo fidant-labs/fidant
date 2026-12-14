@@ -15,13 +15,13 @@ export const sv: { technical: Technical } = {
           "Sidan Be om en fil vänder på länken. Mottagarens sida gör en förfrågningslänk av formen https://fidant.se/s/<länk-ID>#<publik nyckel> och väntar på den, och den som har länken, till exempel ett CI-jobb, skickar det förfrågan ber om till den, upp till 10 filer, texter och val, med fidant submit eller på förfrågningslänkens egen sida. Om du öppnar en förfrågningslänk i en webbläsare, på /s/<länk-ID>, ser CDN:et länk-ID:t, och länken, som inte innehåller någon hemlighet, blir troligen kvar i webbläsarens historik.",
           "Sidan gör ett eget nyckelpar, vars privata nyckel webbläsaren inte låter den läsa ut. Delen efter # är bara den publika nyckeln, så förfrågningslänken innehåller ingen hemlighet. Avsändaren gör ett eget nyckelpar och skickar sin publika nyckel till sidan via vår server, okrypterad, före alla andra uppkopplingsmeddelanden. Sedan räknar båda sidor fram samma hemlighet ur sin egen privata nyckel och den andras publika, med ECDH och HKDF-SHA-256, och därifrån går överföringen som med vilken länk som helst. Vår server skickar vidare avsändarens publika nyckel, men kan inte räkna fram hemligheten ur de två publika nycklarna.",
           "Vår server håller kvar var och en av sidans förfrågningar tills en avsändare ansluter till dess länk, utan tidsgräns, så länge sidans anslutning är öppen. Under tiden sparar den länk-ID:t, ett slumpat försöks-ID och hur många länkar som väntar från den IP-adressen, och den loggar en rad om att en länk väntar, med de 6 första tecknen i länk-ID:t. Ett formulär kan ha flera länkar, upp till 8 som väntar samtidigt, var och en en egen förfrågan med ett eget nyckelpar. Vår server ser då flera länk-ID:n som väntar från en IP-adress samtidigt, och kan se att de troligen hör till en person. Tar du bort en länk slutar den vänta, och länken fungerar inte längre. Förfrågningarna finns bara i fliken: stänger eller laddar du om den tar de slut, och likaså om webbläsaren söver fliken i bakgrunden.",
-          "Innan sidan gör länken anger du vad du ber om: upp till 10 filer, texter och val ur en lista med alternativ som du skriver, var och en med en etikett som avsändaren ser. Etiketterna och alternativen finns inte i förfrågningslänken och passerar aldrig vår server. Varje gång en avsändare ansluter skickar sidan etiketterna och alternativen till den inne i den krypterade anslutningen, i ett meddelande av fast storlek, så att näten och vårt relä inte kan se hur många de är eller hur långa de är. En förfrågningslänk som öppnas i en webbläsare ansluter så fort den öppnas och visar fälten att fylla i när etiketterna har kommit fram. Varje svar skickas som en krypterad fil med en kort lista före sig, som när en fil skickas. Flera filer och texter, ett svar med upp till 32 MiB filer, och en grupps svar, stannar i din sidas minne, och sidan kontrollerar dem mot det du bad om innan den talar om för avsändaren att de har kommit fram. Ett större svar med en enda fil eller text hamnar där den skulle ha hamnat vid en vanlig sändning, när listan har visat att den är av det slag du bad om. Svaret på ett val skickas som en text med de valda alternativen, och din sida kontrollerar det mot alternativen du skrev innan den talar om för avsändaren att det har kommit fram. Om avsändaren svarar med något annat, till exempel en fil när du bad om en text, eller ett alternativ som du inte erbjöd, släpper sidan inte in svaret och behåller ingenting. För att be om samma saker igen kopierar sidan formuläret som en mallänk, som du sparar eller delar: /request#t= följt av etiketterna och alternativen och, om du har valt En grupp, det valet. Den innehåller ingen nyckel och kan inte öppna en förfrågan, webbläsare skickar aldrig delen efter #, och alla som läser länken kan läsa dina etiketter och alternativ och se om den är för en grupp.",
-          "Sidan tar emot den första avsändare som ansluter, utan att fråga dig, så den avsändaren får veta dina IP-adresser från uppkopplingen, att sidan är öppen och dina etiketter och alternativ, vem den än är. Den som kan läsa förfrågningslänken kan ansluta först, läsa dina etiketter och alternativ och skicka en egen fil till dig. Sidan tar också emot det första svaret med upp till 32 MiB filer till sitt minne utan att fråga dig, utom när ett fingeravtryck eller kontrollnummer som du kontrollerar håller kvar det, och listar varje fil med en knapp, Ladda ner, och visar varje text. En fil hamnar på din disk först när du trycker på Ladda ner, och tills dess frågar sidan innan du stänger fliken. Ett större svar väntar på att du trycker på Ta emot eller Tacka nej.",
-          "När sidan tar emot ett svar, av sig själv eller när du trycker på Ta emot, eller du svarar på kontrollnumret på en länk som ber om det, kopplar den bara ihop sig med den avsändarens nyckel. Innan dess hindrar en avsändare som ansluter och försvinner, till exempel en förfrågningslänk som öppnats av misstag, ingenting, och nästa avsändare som ansluter får också dina etiketter och alternativ. Därefter släpper sidan inte in en annan nyckel och säger att en annan avsändare anslöt. Om jobbet som skickar filen till dig kördes igen, med en ny nyckel, släpper Vänta på en ny avsändare in det. Om sidan inte släpper in ett svar kan vilken avsändare som helst ansluta igen.",
+          "Innan sidan gör länken anger du vad du ber om: upp till 10 filer, texter och val ur en lista med alternativ som du skriver, var och en med en etikett som avsändaren ser. Du kan också ange ditt namn, som avsändaren ser markerat som inte verifierat. Namnet, etiketterna och alternativen finns inte i förfrågningslänken och passerar aldrig vår server. Varje gång en avsändare ansluter skickar sidan namnet, etiketterna och alternativen till den inne i den krypterade anslutningen, i ett meddelande av fast storlek, så att näten och vårt relä inte kan se hur många etiketterna och alternativen är, hur långa de är eller om du har angett ett namn. En förfrågningslänk som öppnas i en webbläsare ansluter så fort den öppnas och visar fälten att fylla i när etiketterna har kommit fram. Varje svar skickas som en krypterad fil med en kort lista före sig, som när en fil skickas. Flera filer och texter, ett svar med upp till 32 MiB filer, och en grupps svar, stannar i din sidas minne, och sidan kontrollerar dem mot det du bad om innan den talar om för avsändaren att de har kommit fram. Ett större svar med en enda fil eller text hamnar där den skulle ha hamnat vid en vanlig sändning, när listan har visat att den är av det slag du bad om. Svaret på ett val skickas som en text med de valda alternativen, och din sida kontrollerar det mot alternativen du skrev innan den talar om för avsändaren att det har kommit fram. Om avsändaren svarar med något annat, till exempel en fil när du bad om en text, eller ett alternativ som du inte erbjöd, släpper sidan inte in svaret och behåller ingenting. För att be om samma saker igen kopierar sidan formuläret som en mallänk, som du sparar eller delar: /request#t= följt av etiketterna och alternativen och, om du har valt En grupp, det valet. Den innehåller ingen nyckel och kan inte öppna en förfrågan, webbläsare skickar aldrig delen efter #, och alla som läser länken kan läsa dina etiketter och alternativ och se om den är för en grupp, men inte läsa ditt namn.",
+          "Sidan tar emot den första avsändare som ansluter, utan att fråga dig, så den avsändaren får veta dina IP-adresser från uppkopplingen, att sidan är öppen, dina etiketter och alternativ och ditt namn, om du har angett det, vem den än är. Den som kan läsa förfrågningslänken kan ansluta först, läsa dina etiketter och alternativ och ditt namn och skicka en egen fil till dig. Sidan tar också emot det första svaret med upp till 32 MiB filer till sitt minne utan att fråga dig, utom när ett fingeravtryck eller kontrollnummer som du kontrollerar håller kvar det, och listar varje fil med en knapp, Ladda ner, och visar varje text. En fil hamnar på din disk först när du trycker på Ladda ner, och tills dess frågar sidan innan du stänger fliken. Ett större svar väntar på att du trycker på Ta emot eller Tacka nej.",
+          "När sidan tar emot ett svar, av sig själv eller när du trycker på Ta emot, eller du svarar på kontrollnumret på en länk som ber om det, kopplar den bara ihop sig med den avsändarens nyckel. Innan dess hindrar en avsändare som ansluter och försvinner, till exempel en förfrågningslänk som öppnats av misstag, ingenting, och nästa avsändare som ansluter får också dina etiketter och alternativ och ditt namn, om du har angett det. Därefter släpper sidan inte in en annan nyckel och säger att en annan avsändare anslöt. Om jobbet som skickar filen till dig kördes igen, med en ny nyckel, släpper Vänta på en ny avsändare in det. Om sidan inte släpper in ett svar kan vilken avsändare som helst ansluta igen.",
           "En avsändare visar ett fingeravtryck av sin nyckel, 22 tecken långt: fidant submit skriver ut det, och förfrågningslänkens sida visar det under Skicka in, och därefter på kortet för det avsändaren skickar in. Klistra in det på sidan, så säger sidan om avsändaren den är ansluten till är just det jobbet. Så länge det inte stämmer, eller bara en del av det finns där, håller sidan svaret och Ta emot är avstängt. När det stämmer tar sidan emot ett svar med upp till 32 MiB filer, och det gör den också när du tömmer fältet, utom när länken ber om ett kontrollnummer som du inte har bekräftat. I samma fall slås Ta emot på för ett större. Klistra in det innan avsändaren svarar. Utan fingeravtrycket skulle en fientlig server, eller någon som läst förfrågningslänken, kunna ta jobbets plats utan att det syns. Inte ens då skulle de kunna läsa jobbets fil, eftersom jobbets hemlighet beror på båda publika nycklarna.",
           "För en länk till en person kan du också välja Kontrollnummer när du lägger till den, som på skicka-sidan. Avsändaren ser då sex siffror från just den anslutningen: förfrågningslänkens sida visar dem under Skicka in, och därefter på kortet för det avsändaren skickar in, och fidant submit skriver ut dem. Din sida visar sina egna sex siffror i en dialogruta och frågar om avsändaren ser samma. Om någon satt emellan skulle numren skilja sig. Tills du säger att de stämmer, eller det inklistrade fingeravtrycket stämmer, tar sidan inte emot något som den avsändaren skickar, inte ens ett svar med upp till 32 MiB filer, och Ta emot och Ladda ner är avstängda. Ditt svar gäller den avsändarens nyckel, så samma avsändare får inte frågan igen när den ansluter på nytt. En ny avsändare släpps inte in förrän du trycker på Vänta på en ny avsändare, och får då frågan. Avsändaren kan inte kontrollera dig på det här sättet: om förfrågningslänken byttes ut innan den nådde dem går deras fil till den som bytte ut den, och du ser bara att numren skiljer sig.",
           "Namnet som avsändaren ger sig själv kontrolleras inte. När det du bad om har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
-          "För varje länk väljer du också vem som skickar in: en person, som ovan, eller en grupp. En gruppförfrågan passar till exempel för en lunchbeställning eller underskrivna blanketter från en klass: alla som har länken kan skicka in, så ofta de vill. Sidan tar emot varje svar utan att fråga dig, med upp till 32 MiB filer i det, och listar det med namnet som avsändaren skrev, markerat som inte kontrollerat: varje text som vanlig text, och varje fil med namn och storlek och en knapp, Ladda ner. En fil stannar i sidans minne och hamnar på din disk först när du trycker på Ladda ner. Sidan tar emot upp till 4 avsändare samtidigt och väntar på fler tills du trycker på Sluta samla in, den har fått så många svar som du valde för länken, högst 100, flikens grupplänkar tillsammans har mer än 480 MiB filer, vilket stoppar dem alla, eller fliken stängs. Den har inget nyckelfingeravtryck och håller sig inte till en avsändare, så varje avsändare som ansluter får veta dina IP-adresser och dina etiketter och alternativ, varje gång. En förfrågningslänk till en grupp som öppnas i en webbläsare släpper länken medan den som öppnat den fyller i formuläret och ansluter igen när hen trycker på Skicka in. En femte avsändare väntar tills någon av de fyra är klar. En avsändare som ansluter har 2 minuter på sig att börja skicka, och sedan måste varje minut ge 1 MiB eller slutet av svaret. Annars stoppar sidan det, och platsen blir ledig igen. Sidan talar om för vår server att länken är till en grupp, så att den kan koppla ihop flera avsändare med den samtidigt. Serverns logg visar, under samma 6 första tecken i länk-ID:t, när varje sida för att skicka in öppnades och när varje svar kom, så vår server kan räkna dem och se hur många som skickar samtidigt. Länk-ID:n och tidpunkter är inte hemliga.",
+          "För varje länk väljer du också vem som skickar in: en person, som ovan, eller en grupp. En gruppförfrågan passar till exempel för en lunchbeställning eller underskrivna blanketter från en klass: alla som har länken kan skicka in, så ofta de vill. Sidan tar emot varje svar utan att fråga dig, med upp till 32 MiB filer i det, och listar det med namnet som avsändaren skrev, markerat som inte kontrollerat: varje text som vanlig text, och varje fil med namn och storlek och en knapp, Ladda ner. En fil stannar i sidans minne och hamnar på din disk först när du trycker på Ladda ner. Sidan tar emot upp till 4 avsändare samtidigt och väntar på fler tills du trycker på Sluta samla in, den har fått så många svar som du valde för länken, högst 100, flikens grupplänkar tillsammans har mer än 480 MiB filer, vilket stoppar dem alla, eller fliken stängs. Den har inget nyckelfingeravtryck och håller sig inte till en avsändare, så varje avsändare som ansluter får veta dina IP-adresser, dina etiketter och alternativ och ditt namn, om du har angett det, varje gång. En förfrågningslänk till en grupp som öppnas i en webbläsare släpper länken medan den som öppnat den fyller i formuläret och ansluter igen när hen trycker på Skicka in. En femte avsändare väntar tills någon av de fyra är klar. En avsändare som ansluter har 2 minuter på sig att börja skicka, och sedan måste varje minut ge 1 MiB eller slutet av svaret. Annars stoppar sidan det, och platsen blir ledig igen. Sidan talar om för vår server att länken är till en grupp, så att den kan koppla ihop flera avsändare med den samtidigt. Serverns logg visar, under samma 6 första tecken i länk-ID:t, när varje sida för att skicka in öppnades och när varje svar kom, så vår server kan räkna dem och se hur många som skickar samtidigt. Länk-ID:n och tidpunkter är inte hemliga.",
         ],
       },
       connFind: {
@@ -232,7 +232,7 @@ export const sv: { technical: Technical } = {
       encLocks: {
         heading: "De två låsen",
         items: [
-          "Fidants eget lås: din webbläsare krypterar filen med en nyckel från länken, och bara en webbläsare med länken kan dekryptera den.",
+          "Fidants eget lås: din webbläsare krypterar filen med en nyckel från länken, och bara den som har länken kan dekryptera den.",
           "Anslutningens lås: WebRTC, tekniken webbläsare använder för videosamtal, krypterar också anslutningen mellan de två webbläsarna.",
           "Fidant litar inte bara på anslutningens lås, så filen är låst även genom vårt relä.",
         ],
@@ -366,7 +366,7 @@ export const sv: { technical: Technical } = {
           "När avsändaren väljer vad som ska skickas, upp till 10 filer och högst en hemlighet, lägger webbläsaren en kort lista före dem, med namn, typ och storlek för var och en, och räknar ut SHA-256-kontrollsumman för listan och det som skickas tillsammans. Båda sidorna visar den kontrollsumman, så den skiljer sig från vad ett kontrollsummeverktyg ger för en sparad fil. Ett svar på en förfrågan får också listan, med en rad för varje fil eller text.",
           "INIT: avsändaren skickar överförings-ID:t. Det är den enda ramen som inte krypteras. Om den ändras blir filnyckeln en annan, och nästa ram går inte att dekryptera. Att spela upp den igen i ett senare försök fungerar inte heller, eftersom mottagarens nya försöks-ID ger en annan nyckel.",
           "CHECK: med kontrollnumret på, varje sidas svar, krypterat, när personen på den sidan har jämfört numren: stämmer eller skiljer sig. META väntar på båda svaren.",
-          "FORM: bara vid en förfrågan, det som sidan hos den som bad om filen ber om, upp till 10 filer, texter och val, var och en med sin etikett, varje val med sina alternativ, och om det är en gruppförfrågan, krypterat och utfyllt till en fast storlek, så att inte antalet och längden på etiketterna och alternativen, och inte heller om det är en gruppförfrågan, syns. Sidan skickar det vid varje försök, och avsändaren skickar META först efter det.",
+          "FORM: bara vid en förfrågan, det som sidan hos den som bad om filen ber om, upp till 10 filer, texter och val, var och en med sin etikett, varje val med sina alternativ, namnet på den som bad om filen, om hen har angett det, och om det är en gruppförfrågan, krypterat och utfyllt till en fast storlek, så att inte antalet och längden på etiketterna och alternativen, och inte heller om det finns ett namn eller om det är en gruppförfrågan, syns. Sidan skickar det vid varje försök, och avsändaren skickar META först efter det.",
           "META: namn, storlek och typ och det namn avsändaren skrev, krypterat. Eftersom en lista alltid kommer först säger namnet och typen bara det, så mottagaren ser namnet som avsändaren skrev och storleken och väljer Ta emot eller Tacka nej.",
           "ACCEPT eller DECLINE: mottagarens svar, krypterat. ACCEPT anger också var avsändaren ska börja: från början, eller efter det som hann komma fram innan en anslutning bröts. ACCEPT visar dessutom att mottagaren har nyckeln. Inga fildata skickas före det. Vid en gruppförfrågan skickar sidan hos den som bad om filen också DECLINE efter ACCEPT, för att stoppa ett svar som har stannat av.",
           "CREDIT: hur många delar avsändaren får skicka, krypterat. Mottagaren ger 128 i taget och fler allteftersom de skrivs, så en långsam mottagare har aldrig mer än ungefär 6 MiB som väntar. En avsändare som kommer längre före än så stoppas.",
@@ -406,7 +406,7 @@ export const sv: { technical: Technical } = {
           "När ingen direkt väg fungerar, vilket är vanligt på mobildata och kontorsnätverk, kan trafiken gå via vårt TURN-relä i Stockholm. Reläet är avstängt tills avsändaren tillåter det. Webbläsarna lägger till reläet bara om avsändaren tillät det innan den anslutningen började, om reläet är tillgängligt och om ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat. Ett undantag: när avsändaren tillåter reläet för en länk som inte kunde ansluta direkt lägger mottagarens webbläsare till reläet redan från början av den nya anslutningen. En sida som öppnades innan vi började lägga till reläet på det här sättet reserverar fortfarande reläadresser från början, tills den laddas om.",
           "För att lägga till reläet börjar webbläsarna koppla upp på nytt, med ett nytt erbjudande och svar, krypterade precis som de första. En direkt väg kan fortfarande vinna efter det. En anslutning som behöver reläet kommer alltså i gång ungefär 3 sekunder senare. En direkt väg som ännu inte är uppkopplad 3 sekunder efter att mottagaren har svarat, till exempel på ett nätverk som tappar många paket, kan hamna på reläet när avsändaren har tillåtit det.",
           "Reläet för vidare krypterade paket. Det kan inte dekryptera dem och sparar dem inte.",
-          "För att använda reläet behöver en webbläsare inloggningsuppgifter, som vår server skapar bara medan avsändaren tillåter reläet: varje gång den kopplar ihop två sidor, och på nytt varje gång en mottagares sida frågar igen efter en bruten väg, och bara ger till de två ihopkopplade sidorna. Med dem kan en reläanslutning starta i 5 minuter, och den kan sedan pågå längre. Vår server kontrollerar varje minut att reläet kan föra vidare trafik och erbjuder det när en kontroll lyckas. Servern slutar erbjuda det efter två misslyckade kontroller i rad. Reläet får hemligheten bakom inloggningsuppgifterna från vår server, via CDN:et och lastbalanseraren, förseglad så att bara reläet kan öppna den.",
+          "För att använda reläet behöver en webbläsare inloggningsuppgifter, som vår server skapar bara medan avsändaren tillåter reläet: varje gång den kopplar ihop två sidor, och på nytt varje gång en mottagares sida frågar igen efter en bruten väg, och bara ger till de två ihopkopplade sidorna. Med dem kan en reläanslutning starta i 5 minuter, och den kan sedan pågå längre. Vår server kontrollerar varje minut att reläet kan föra vidare trafik och erbjuder det när en kontroll lyckas. Servern slutar erbjuda det efter två misslyckade kontroller i rad. Reläet får hemligheten bakom inloggningsuppgifterna från vår server, via lastbalanseraren, förseglad till en nyckel som reläet signerar med sitt certifikats nyckel, så att bara reläet kan öppna den. Vår server lämnar ut den till varje nyckel som är signerad på det sättet, så den som styr reläets namn, dess adress eller certifikatets nyckel kan också få den. Hemligheten låter den som har den använda reläet, inte läsa dina filer.",
           "Webbläsare når reläet över UDP, eller över TLS på port 443 där ett nätverk bara släpper igenom webbtrafik. Reläet skickar bara vidare över UDP, och bara från sin egen adress. Det vägrar skicka till andra datorer på privata eller interna nätverk, med ett godtaget undantag: reläets egen server (se beslut 0007). Det begränsar också hur många anslutningar som går via det samtidigt.",
           "När den uppskattade kostnaden för månadens trafik genom vårt relä och, tills vi tog bort den, vår gamla appmaskin når vår budget, stängs reläet och vår STUN-tjänst av. De förblir avstängda till månadens slut, om vi inte slår på dem igen tidigare, till exempel genom att höja budgeten. Till dess kan en ny överföring bara ansluta där den klarar sig utan dem, till exempel på samma lokala nätverk, och misslyckas ofta annars.",
         ],
@@ -476,8 +476,8 @@ export const sv: { technical: Technical } = {
         body: [
           "Länken är nyckeln. Den som får tag på en länk kan öppna filen eller den delade hemligheten bakom den tills länken har använts. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
-          "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
-          "En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel, men den som läser den kan skicka en egen fil till dig, och varje avsändare som ansluter innan sidan har tagit emot ett svar får veta dina IP-adresser, att sidan är öppen och etiketterna och alternativen i det du bad om. Sidan tar emot det första svaret med upp till 32 MiB filer utan att fråga dig, från den som skickar det, utom när du klistrade in ett fingeravtryck innan avsändaren svarade och det inte stämmer, eller när länken ber om ett kontrollnummer som du inte har bekräftat och inget inklistrat fingeravtryck stämmer. En fientlig server kan göra detsamma genom att byta ut avsändarens nyckel. Bara det valfria fingeravtrycket för nyckeln, eller kontrollnumret på en länk som ber om ett, visar om avsändaren är den du väntar dig. Vid en gruppförfrågan, som saknar fingeravtryck, kan alla som har länken skicka in så ofta de vill, och varje avsändare som ansluter får veta detsamma, varje gång.",
+          "Avsändarens namn skrivs av avsändaren och kontrolleras inte, och inte heller namnet som någon anger i en förfrågan.",
+          "En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel, men den som läser den kan skicka en egen fil till dig, och varje avsändare som ansluter innan sidan har tagit emot ett svar får veta dina IP-adresser, att sidan är öppen, etiketterna och alternativen i det du bad om och ditt namn, om du har angett det. Sidan tar emot det första svaret med upp till 32 MiB filer utan att fråga dig, från den som skickar det, utom när du klistrade in ett fingeravtryck innan avsändaren svarade och det inte stämmer, eller när länken ber om ett kontrollnummer som du inte har bekräftat och inget inklistrat fingeravtryck stämmer. En fientlig server kan göra detsamma genom att byta ut avsändarens nyckel. Bara det valfria fingeravtrycket för nyckeln, eller kontrollnumret på en länk som ber om ett, visar om avsändaren är den du väntar dig. Vid en gruppförfrågan, som saknar fingeravtryck, kan alla som har länken skicka in så ofta de vill, och varje avsändare som ansluter får veta detsamma, varje gång.",
           "Den andra webbläsaren ser din IP-adress. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser också när överföringen sker och ungefär hur stor filen är. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. Om en överförings anslutning bryts och mottagarens sida frågar vår server igen ser servern det också, och när. Om en sidas anslutning till vår server bryts och sidan tar tillbaka sin plats ser servern att den nya IP-adressen hör till samma överföring. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida eller till en förfrågningslänks sida. Så vår server får veta vem som skickar till vem, men inte vad.",
           "Skadlig kod på någon av datorerna kan läsa filen innan den krypteras eller efter att den dekrypterats.",
           "När mottagaren kopierar en delad hemlighet hamnar den i enhetens urklipp, där urklippshistorik, synkning av urklippet till andra enheter och andra appar kan läsa den. När en delad hemlighet väl har visats kan Fidant inte nå den: den går varken att ta tillbaka eller radera.",
@@ -498,13 +498,13 @@ export const sv: { technical: Technical } = {
     } satisfies Record<string, Section>,
     how: {
       title: "Så fungerar det",
-      lede: "Vad som händer med din fil, steg för steg. Kort sagt: den låses på din dator. Bara den som har länken kan låsa upp den.",
+      lede: "Vad som händer med din fil, steg för steg. Kort sagt: din webbläsare låser in den i en låda, och nyckeln till lådan finns i länken du delar.",
       sections: {
         stays: {
           heading: "Din fil stannar på din dator",
           body: [
-            "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
-            "Webbläsaren låser filen innan den lämnar din dator.",
+            "Ett paket lämnar du in på postkontoret. Här lämnar du inte in något: filen du väljer laddas inte upp någonstans.",
+            "Webbläsaren låser in den i en låda innan den lämnar din dator.",
           ],
         },
         secret: {
@@ -517,7 +517,7 @@ export const sv: { technical: Technical } = {
         link: {
           heading: "Du får en länk med nyckeln i",
           body: [
-            "Du får en länk per person. Varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
+            "Filen skickas i en låst låda, och med länken ger du någon nyckeln. Varje person får en egen länk, och varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
             "Nyckeln som låser upp filen är delen efter tecknet #. Webbläsare skickar aldrig den delen till oss. Därför ser vi aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
             "Alla som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
           ],
@@ -525,7 +525,7 @@ export const sv: { technical: Technical } = {
         open: {
           heading: "De öppnar länken medan din sida är öppen",
           body: [
-            "Filen sparas inte på vägen, så din sida måste vara öppen tills de har fått den.",
+            "Att skicka en fil är som att lämna över en låst låda personligen. Det finns inget postkontor som förvarar den: filen sparas inte på vägen, så din sida måste vara öppen tills de har fått den.",
             "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en telefonist som kopplar ett samtal. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
             "De ser filens storlek och väljer om de vill ta emot den. Först då ser de vad den heter.",
           ],
@@ -533,7 +533,7 @@ export const sv: { technical: Technical } = {
         direct: {
           heading: "Filen går direkt till dem, låst",
           body: [
-            "När nätverken tillåter det går filen direkt från din dator till deras. Den är låst hela vägen.",
+            "När nätverken tillåter det går filen direkt från din dator till deras, som en låst låda du lämnar över personligen. Den är låst hela vägen.",
             "Deras webbläsare låser upp den och kontrollerar att det är exakt den fil du skickade.",
             "Precis som i ett videosamtal kan varje enhet se den andras internetadress.",
           ],
@@ -541,10 +541,10 @@ export const sv: { technical: Technical } = {
         relay: {
           heading: "Ibland går den via vårt relä",
           body: [
-            "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och på kontorsnätverk.",
-            "Då kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
-            "Reläet kan inte öppna filen och sparar den inte.",
-            "Det ser varje enhets internetadress och ungefär hur stor filen är.",
+            "Det går inte alltid att lämna över filen själv. Vissa nätverk kan inte ansluta direkt till varandra, vilket är vanligt på mobildata och på kontorsnätverk.",
+            "Då kan avsändaren tillåta vårt relä, som fungerar som ett bud som bär en låst låda utan att ha nyckeln. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
+            "Reläet kan inte öppna lådan och behåller den inte.",
+            "Precis som ett bud ser det båda adresserna, här varje enhets internetadress, och ungefär hur stor filen är.",
           ],
         },
         never: {
@@ -557,8 +557,8 @@ export const sv: { technical: Technical } = {
         encryption: {
           heading: "Den låses två gånger",
           body: [
-            "Din webbläsare låser filen med en nyckel som kommer från länken. Utan länken kan ingen låsa upp den.",
-            "Anslutningen mellan de två webbläsarna är också låst, så filen är låst två gånger på vägen.",
+            "Din webbläsare låser in filen i en låda, med en nyckel som kommer från länken. Utan länken kan ingen låsa upp den.",
+            "Anslutningen mellan de två webbläsarna är också låst. På vägen ligger filen alltså i en låst låda inuti en annan låst låda.",
           ],
         },
         protection: {
@@ -591,20 +591,21 @@ export const sv: { technical: Technical } = {
       },
       intro: {
         title: "Vad Fidant är",
-        lede: "Fidant skickar en fil eller en hemlighet från din webbläsare direkt till den du väljer, krypterad hela vägen. Inget konto, och inget laddas upp.",
+        lede: "Fidant skickar en fil eller en hemlighet direkt till den du väljer, som när du lämnar över en låst låda personligen. Inget konto, och inget laddas upp.",
         sections: [
           {
             id: "direct",
             heading: "Direkt från dig till dem",
             body: [
-              "Filen går från din webbläsare till mottagarens webbläsare. Den sparas inte på vägen, varken hos oss eller hos någon annan.",
+              "Det finns inget postkontor emellan som behåller lådan. Filen går från din webbläsare till mottagarens webbläsare och sparas inte på vägen, varken hos oss eller hos någon annan.",
             ],
           },
           {
             id: "link",
             heading: "Bara länken öppnar den",
             body: [
-              "Din webbläsare krypterar filen innan den lämnar din dator. Nyckeln finns i länken du delar, efter tecknet #, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
+              "Din webbläsare låser lådan innan den lämnar din dator. Nyckeln finns i länken du delar.",
+              "Låset är kryptering: din webbläsare krypterar filen, och den är krypterad hela vägen. Nyckeln står efter tecknet # i länken, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
             ],
           },
           {
@@ -618,7 +619,7 @@ export const sv: { technical: Technical } = {
             id: "know",
             heading: "Bra att veta",
             body: [
-              "Eftersom inget sparas måste fliken vara öppen tills filen har kommit fram. Varje mottagare får en egen länk som fungerar en gång.",
+              "Du lämnar över lådan själv, så fliken måste vara öppen tills filen har kommit fram. Varje mottagare får en egen länk som fungerar en gång.",
               "Fidant är ett konceptbevis med öppen källkod, utan annonser, konton och spårning. Vem som helst kan läsa koden.",
             ],
           },
@@ -683,7 +684,7 @@ export const sv: { technical: Technical } = {
         },
         cli: {
           title: "CLI:t",
-          lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, eller från ett CI-jobb du kör, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+          lede: "fidant skickar och tar emot filer och hemligheter i en terminal på din egen dator, eller i ett CI-jobb du kör, med samma kryptering som webbappen. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
         },
       },
       /** /how/request: how to request a file on the Request a file page (/request). */
@@ -697,7 +698,7 @@ export const sv: { technical: Technical } = {
             id: "make",
             heading: "Gör en förfrågningslänk",
             body: [
-              "Öppna Be om en fil. Lägg till det du ber om, upp till 10 filer, texter och val ur en lista med alternativ, och ge var och en en etikett som avsändaren ser, och tryck på Fortsätt. I nästa steg väljer du vem som skickar in och, om du vill, ett namn som bara du ser, och trycker på Lägg till länk: sidan gör den förfrågningslänken och väntar på den. Lägg till en länk för varje person eller grupp du frågar, upp till 8 som väntar samtidigt, och tryck sedan på Fortsätt för att se dem. Ta bort avslutar en länks väntan, och länken fungerar inte längre.",
+              "Öppna Be om en fil. Ange ditt namn om du vill: avsändaren ser det markerat som inte verifierat. Lägg till det du ber om, upp till 10 filer, texter och val ur en lista med alternativ, och ge var och en en etikett som avsändaren ser, och tryck på Fortsätt. I nästa steg väljer du vem som skickar in och, om du vill, ett namn på länken som bara du ser, och trycker på Lägg till länk: sidan gör den förfrågningslänken och väntar på den. Lägg till en länk för varje person eller grupp du frågar, upp till 8 som väntar samtidigt, och tryck sedan på Fortsätt för att se dem. Ta bort avslutar en länks väntan, och länken fungerar inte längre.",
               "Delen efter tecknet # innehåller bara en publik nyckel, så förfrågningslänken innehåller ingen hemlighet.",
             ],
           },
@@ -706,7 +707,7 @@ export const sv: { technical: Technical } = {
             heading: "Ge den till avsändaren",
             body: [
               "Skicka förfrågningslänken till den som ska skicka filen till dig.",
-              "Den som har länken kan skicka en egen fil till dig, och varje avsändare som ansluter innan sidan har tagit emot ett svar ser dina etiketter och alternativ och får veta dina IP-adresser och att din sida är öppen. Sidan tar emot ett svar med upp till 32 MiB filer utan ditt klick, utom när ett fingeravtryck eller kontrollnummer som du kontrollerar håller kvar det, och behåller det i fliken tills du trycker på Ladda ner. Ett större svar kräver fortfarande ditt klick på Ta emot.",
+              "Den som har länken kan skicka en egen fil till dig, och varje avsändare som ansluter innan sidan har tagit emot ett svar ser dina etiketter och alternativ och ditt namn, om du har angett det, och får veta dina IP-adresser och att din sida är öppen. Sidan tar emot ett svar med upp till 32 MiB filer utan ditt klick, utom när ett fingeravtryck eller kontrollnummer som du kontrollerar håller kvar det, och behåller det i fliken tills du trycker på Ladda ner. Ett större svar kräver fortfarande ditt klick på Ta emot.",
             ],
           },
           {
@@ -740,7 +741,7 @@ export const sv: { technical: Technical } = {
             heading: "Återanvänd ett formulär",
             body: [
               "Tryck på Kopiera mallänk under formuläret för att be om samma saker igen. Spara länken som ett bokmärke eller en anteckning, eller dela den med ditt team. När du öppnar den fylls formuläret i igen, och En grupp är vald om du hade valt det när du kopierade länken.",
-              "Mallänken innehåller dina etiketter och alternativ och, om du har valt En grupp, det valet, så alla som läser den kan läsa dem. Den innehåller ingen nyckel och kan inte öppna en förfrågan.",
+              "Mallänken innehåller dina etiketter och alternativ och, om du har valt En grupp, det valet, så alla som läser den kan läsa dem. Den innehåller varken ditt namn eller någon nyckel och kan inte öppna en förfrågan.",
               "Vem som helst kan skriva en mallänk, så kontrollera fälten, och vad som är valt under Vem som skickar in, innan du skapar en förfrågningslänk.",
             ],
           },
@@ -769,7 +770,7 @@ export const sv: { technical: Technical } = {
             heading: "Dela länken och låt fliken vara öppen",
             body: [
               "Skicka varje länk själv, till exempel via mejl eller chatt, och bara till den den är till: alla som har länken kan öppna den.",
-              "När de öppnar den går filen direkt från din webbläsare till deras. Den sparas inte på vägen, så låt fliken vara öppen tills den har kommit fram.",
+              "När de öppnar den går filen direkt från din webbläsare till deras. Det finns inget postkontor emellan: filen sparas inte på vägen, så låt fliken vara öppen tills den har kommit fram.",
             ],
           },
           {

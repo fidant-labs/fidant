@@ -3,10 +3,10 @@
 import { SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE } from "@fidant/protocol";
 import { renderToString } from "preact-render-to-string";
 import { App, loadRoute, pageDescription, pageTitle } from "./App.tsx";
-import { DETAILS, STEPS } from "./how/step-list.ts";
 import { I18nProvider } from "./i18n/I18n.tsx";
 import type { Lang } from "./i18n/language.ts";
 import { loadLanguage, loadSiteParts, loadTechnical, siteText } from "./i18n/texts.ts";
+import { DETAILS, STEPS } from "./pages/how/step-list.ts";
 
 await Promise.all(
   (["en", "sv"] as const).flatMap((lang) => [

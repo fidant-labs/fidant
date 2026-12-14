@@ -175,9 +175,10 @@ export type SenderControllerOptions = {
   /** The payload, read when a channel opens. Without one the attempt ends as a drop. */
   payload(): SenderPayload | undefined;
   /**
-   * For a request link (`add` with `request`): called with the requester's FORM fields, and
-   * whether the request is a group's (0108), once they arrive, in place of `payload()`, and
-   * resolves with what answers them. A text answer sets `minChunkBytes: MAX_TEXT_BYTES` itself.
+   * For a request link (`add` with `request`): called with the requester's FORM fields,
+   * whether the request is a group's (0108) and the requester's unverified name, "" without one
+   * (0145), once they arrive on each attempt, in place of `payload()`, and resolves with
+   * what answers them. A text answer sets `minChunkBytes: MAX_TEXT_BYTES` itself.
    * `signal` aborts when the attempt ends. A FORM with a field kind this release doesn't know fails the recipient with
    * SENDER_OUTDATED. Without it a request link is sent `payload()` as any other.
    */
@@ -186,6 +187,7 @@ export type SenderControllerOptions = {
     fields: Field[],
     signal: AbortSignal,
     group: boolean,
+    from: string,
   ): Promise<SendPayload>;
   relay: RelayPolicy;
   asks: boolean;
@@ -484,7 +486,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
         dispatch({ type: "channel-open", linkId });
         const answer = onForm
           ? {
-              form: (fields: Field[], signal: AbortSignal, group: boolean, number: boolean) => {
+              form: (
+                fields: Field[],
+                signal: AbortSignal,
+                group: boolean,
+                number: boolean,
+                from: string,
+              ) => {
                 // The requester compares it, so no click and no deadline here (0120 point 4).
                 if (number && !info.check) {
                   void info.checkNumber.then((checkNumber) => {
@@ -493,7 +501,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
                     }
                   });
                 }
-                return onForm(linkId, fields, signal, group);
+                return onForm(linkId, fields, signal, group, from);
               },
             }
           : payload && {

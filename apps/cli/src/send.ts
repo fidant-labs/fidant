@@ -76,6 +76,8 @@ export type SendOptions = SenderInput & {
    * pick, or a text that was asked for: the size would narrow the pick down (0130 point 10).
    */
   onProgress?(name: string, sent: number, size: number): void;
+  /** With `target`: the requester's name, once, if the form has one (sender.ts's onRequester). */
+  onRequester?(name: string): void;
   /** With `target`: each field's label and kind, once (sender.ts's onLabel). */
   onLabel?(label: string): void;
   /**
@@ -262,6 +264,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         }
         refusedAt = Date.now();
       },
+      ...(options.onRequester && { onRequester: options.onRequester }),
       ...(options.onLabel && { onLabel: options.onLabel }),
       ...(askText && { askText: paused(askText) }),
       ...(askPick && { askPick: paused(askPick) }),

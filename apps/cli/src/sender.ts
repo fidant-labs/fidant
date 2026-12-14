@@ -75,6 +75,8 @@
 // asks for nothing twice. A group's link is let go while anything is asked for and hosted again
 // after, as on the submit page (0108). A choice's answer goes as a text does, so a lone one keeps
 // to one padded CHUNK, whose size says nothing of the pick (0115 point 5).
+// The requester's name, if the form has one, goes to `onRequester` once, before anything is asked
+// for, under the same rule as a label (0145 point 6).
 // Each field's label and kind go to `onLabel` once, a text's label to `askText` and a choice to
 // `askPick`, never to `log`: labels and options are the requester's own text, held to class M's
 // rule (0107 point 13, 0115 point 10). Nor does a pick, which is content. A group request takes at
@@ -145,6 +147,12 @@ export type SenderOptions = SenderInput & {
    * is logged. The attempt sends nothing until it ends: the caller ends the run.
    */
   onFormProblem?(linkId: string): void;
+  /**
+   * Called once with the name the requester gave, if any, before any `onLabel`, `askText` or
+   * `askPick`, and before a form is refused too. Not verified, not printable as given, and never
+   * for a log, as a label (0145 point 9).
+   */
+  onRequester?(name: string): void;
   /**
    * Called once per field of a request's form, in order and before a form is refused too, unless
    * it has more than MAX_FIELDS, with its label and kind, like "Contract (file)": the requester's
@@ -457,10 +465,14 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     fields: Field[],
     signal: AbortSignal,
     group: boolean,
+    requester: string,
   ): Promise<SendPayload> => {
     if (!form) {
       form = fields;
       formGroup = group;
+      if (requester) {
+        options.onRequester?.(requester);
+      }
       // Before a refusal too, so a person sees which file goes where, but not for a form over the
       // cap, which no one fills here.
       if (fields.length <= MAX_FIELDS) {

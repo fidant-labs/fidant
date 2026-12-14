@@ -309,6 +309,12 @@ export const transfer = {
     removeSecret: "Remove secret",
     fromCommand:
       "Getting the file from the CLI… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
+    handed: {
+      title: "Take this file from the CLI?",
+      body: "A program on this computer handed it over. Take it only if you just ran fidant browser for it. This page can't tell if that program is the CLI.",
+      take: "Take the file",
+      other: "Choose another file",
+    },
     preparing: "Getting the file ready…",
     readFailed: "Couldn't read the file. Choose it again.",
     lostLink: "The file can't be sent any more, so this link no longer works.",
@@ -761,6 +767,10 @@ export const transfer = {
     },
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
+      /** Under `send.fromLabel`, the requester's own name (decision 0145). */
+      fromHint: "Shown to whoever opens your request link, marked as not verified.",
+      fromTooLong:
+        "Your name and the form are too long together. Shorten your name, a label or an option.",
       heading: "What to ask for",
       /** Under the heading when the page opened from a template link, /request#t=… (decision 0119). */
       fromTemplate: "These fields come from a template link. Check them before you create a link.",
@@ -851,6 +861,8 @@ export const transfer = {
     lede: "Someone asked you for this with a request link. What you submit goes encrypted from this browser straight to their open page, and is never stored along the way.",
     script: "From a script or a CI job, use",
     fromHint: "Shown to the person who asked.",
+    /** Over the form, with `receive.notVerified` after it, when the requester gave a name. */
+    from: (name: string) => `Request from ${name}`,
     /** The status line of step 1 when the requester's form arrives. Nothing moves, so it is only said. */
     formReady: "The form is ready.",
     outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
