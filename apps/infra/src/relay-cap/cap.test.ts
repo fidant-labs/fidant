@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  boxLines,
   type CapConfig,
   type CapDeps,
   configFromEnv,
@@ -342,6 +343,10 @@ function fake(over: Partial<CapDeps> & { bytes?: number; state?: string } = {}) 
       calls.push("putPorts");
       args.putPorts.push(a);
     },
+    async boxNames() {
+      calls.push("boxNames");
+      return ["fidant-relay-sto-0950a1aa"];
+    },
     log() {
       calls.push("log");
     },
@@ -619,7 +624,81 @@ test("the cap runs before the status is fetched, and a failing cap still logs th
     log: (line) => lines.push(line),
   });
   await assert.rejects(runOnce(broken.deps, runConfig, new Date(), status), /ssm down/);
-  assert.equal(lines.length, 1);
+  assert.equal(lines.length, 2);
+});
+
+test("each relay's boxes are counted by name, other relays' and other boxes left out", () => {
+  const names = [
+    "fidant-relay-sto-0950a1aa",
+    "fidant-relay-sto-5349646e",
+    "fidant-relay-sto-2-0950a1aa",
+    "fidant-relay-osl-1234abcd",
+    "fidant-app-0fca6d40",
+  ];
+  assert.deepEqual(
+    boxLines(["sto", "osl", "fra"], names, now).map((line) => JSON.parse(line)),
+    [
+      ["sto", 2],
+      ["osl", 1],
+      ["fra", 0],
+    ].map(([id, count]) => ({
+      _aws: {
+        Timestamp: now.getTime(),
+        CloudWatchMetrics: [
+          {
+            Namespace: "Fidant",
+            Dimensions: [["Relay"]],
+            Metrics: [{ Name: "RelayBoxes", Unit: "Count" }],
+          },
+        ],
+      },
+      Relay: id,
+      RelayBoxes: count,
+    })),
+  );
+  assert.deepEqual(boxLines(["sto"], undefined, now), []);
+});
+
+test("a failed box listing logs no count and neither stops the status nor hides a cap error", async () => {
+  const lines: string[] = [];
+  const status = async () => [{ id: "sto", up: true }];
+  const { deps } = fake({
+    async readState() {
+      throw new Error("ssm down");
+    },
+    async boxNames() {
+      throw Object.assign(new Error("denied"), { name: "AccessDeniedException" });
+    },
+    log: (line) => lines.push(line),
+  });
+  await assert.rejects(runOnce(deps, config, now, status), /ssm down/);
+  assert.deepEqual(
+    lines.slice(0, 2).map((line) => Object.keys(JSON.parse(line)).at(-1)),
+    ["RelayStatusOk", "RelayUp"],
+  );
+  assert.equal(lines[2], "relay box count failed: AccessDeniedException");
+});
+
+test("the status points are logged before the box listing finishes", async () => {
+  const lines: string[] = [];
+  const status = async () => [{ id: "sto", up: true }];
+  let listingStarted: () => void = () => {};
+  const started = new Promise<void>((resolve) => {
+    listingStarted = resolve;
+  });
+  const { deps } = fake({
+    boxNames: () => {
+      listingStarted();
+      return new Promise<string[]>(() => {});
+    },
+    log: (line) => lines.push(line),
+  });
+  void runOnce(deps, config, now, status);
+  await started;
+  assert.deepEqual(
+    lines.slice(-2).map((line) => Object.keys(JSON.parse(line)).at(-1)),
+    ["RelayStatusOk", "RelayUp"],
+  );
 });
 
 test("a run on an old-shape state saves only the new shape", async () => {

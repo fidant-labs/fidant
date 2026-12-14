@@ -16,7 +16,6 @@ import { readCertKey, turnAllocates } from "./turn-check.ts";
 export type Relay = {
   id: string;
   urls: string[];
-  publicKey?: string;
   /** The relay's name, which its certificate must hold: the host of its first turn: UDP URL. */
   host: string;
   port: number;
@@ -52,10 +51,10 @@ function parseRelay(value: unknown, position: number): Relay {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`${relay} must be an object.`);
   }
-  if (!["id,urls", "id,publicKey,urls"].includes(Object.keys(value).sort().join())) {
-    throw new Error(`${relay} must have id and urls, may have publicKey, and nothing else.`);
+  if (Object.keys(value).sort().join() !== "id,urls") {
+    throw new Error(`${relay} must have id and urls and nothing else.`);
   }
-  const { id, urls, publicKey } = value as Record<string, unknown>;
+  const { id, urls } = value as Record<string, unknown>;
   if (typeof id !== "string" || !/^[a-z][a-z0-9]{1,15}$/.test(id)) {
     throw new Error(
       `${relay} needs an id of 2 to 16 lowercase letters and digits, first a letter.`,
@@ -90,15 +89,9 @@ function parseRelay(value: unknown, position: number): Relay {
       `${relay} needs its first turns: URL to be turns:<name>:<port>?transport=tcp, on the name of its first turn: UDP URL.`,
     );
   }
-  if (publicKey !== undefined && (typeof publicKey !== "string" || !isRelayKey(publicKey))) {
-    throw new Error(
-      `${relay} has a publicKey that is not an RSA key of 2048 to 4096 bits with exponent 65537, in SPKI PEM.`,
-    );
-  }
   return {
     id,
     urls: urls as string[],
-    ...(publicKey === undefined ? {} : { publicKey }),
     host,
     port: Number(port),
     tlsPort: Number(tlsPort),
@@ -241,20 +234,13 @@ export function startRelays(
   } = {},
 ) {
   const down: RelayState = { up: false, failures: 0 };
-  const entries = relays.map((relay) => {
-    const secret = relaySecret(master, relay.id);
-    const sealed =
-      relay.publicKey === undefined ? undefined : sealRelaySecret(relay.publicKey, secret);
-    const certKey = undefined as KeyObject | undefined;
-    return {
-      relay,
-      ice: { urls: relay.urls, secret },
-      sealed,
-      certKey,
-      state: down,
-      checking: false,
-    };
-  });
+  const entries = relays.map((relay) => ({
+    relay,
+    ice: { urls: relay.urls, secret: relaySecret(master, relay.id) },
+    certKey: undefined as KeyObject | undefined,
+    state: down,
+    checking: false,
+  }));
   const checkAll = () => {
     for (const entry of entries) {
       if (entry.checking) {
@@ -288,8 +274,6 @@ export function startRelays(
     up: () => entries.some((entry) => entry.state.up),
     status: () => entries.map(({ relay, state }) => ({ id: relay.id, up: state.up })),
     listed: (id: string) => entries.some((entry) => entry.relay.id === id),
-    /** The GET hand-out, for a relay that lists publicKey. */
-    handOut: (id: string) => entries.find((entry) => entry.relay.id === id)?.sealed,
     /**
      * The answer to a POST body for relay `id` (docs/decisions/0139-relay-proves-its-name.md): 400,
      * 403, or the relay's secret sealed to the posted key. Throws when verifying or sealing fails.

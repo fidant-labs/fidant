@@ -1,4 +1,4 @@
-import { constants, createHash, privateDecrypt } from "node:crypto";
+import { constants, createHash, generateKeyPairSync, privateDecrypt, sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
@@ -194,27 +194,33 @@ test("the relay list: the wrong secret is down, each relay gets its own sealed s
   ]);
 
   const master = (await readFile(process.env.FIDANT_E2E_RELAY_MASTER_FILE ?? "", "utf8")).trim();
-  const keys = dirname(process.env.FIDANT_E2E_RELAYS_FILE ?? "");
+  // Both relays are on the local coturn, so the server's certificate read keeps its key for each.
+  const certKey = await readFile(
+    join(dirname(process.env.FIDANT_E2E_RELAYS_FILE ?? ""), "turn.key"),
+  );
+  const relayKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = relayKey.publicKey.export({ type: "spki", format: "pem" }).toString();
   const secrets: Record<string, string> = { master };
   for (const id of ["bad", "loc"]) {
-    const response = await request.get(`/relay-secret/${id}`);
+    const statement = Buffer.from(`fidant-relay-key v1\n${id}\n${pem}`);
+    const response = await request.post(`/relay-secret/${id}`, {
+      headers: { "content-type": "text/plain" },
+      data: `${sign("sha256", statement, certKey).toString("base64")}\n${pem}`,
+    });
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toBe("text/plain; charset=utf-8");
     expect(response.headers()["cache-control"]).toBe("no-store");
     const body = await response.text();
     expect(/^[A-Za-z0-9+/]+={0,2}\n$/.test(body), `${id}'s hand-out is base64 and LF`).toBe(true);
     const opened = privateDecrypt(
-      {
-        key: await readFile(join(keys, `${id}.key`)),
-        padding: constants.RSA_PKCS1_OAEP_PADDING,
-        oaepHash: "sha256",
-      },
+      { key: relayKey.privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
       Buffer.from(body, "base64"),
     ).toString();
     secrets[id] = relaySecret(master, id);
     expect(opened === secrets[id], `${id}'s hand-out opens to ${id}'s secret`).toBe(true);
   }
-  expect((await request.get("/relay-secret/nope")).status()).toBe(404);
+  expect((await request.get("/relay-secret/loc")).status()).toBe(405);
+  expect((await request.post("/relay-secret/nope")).status()).toBe(404);
 
   // Neither route logs, so an upgrade on a wrong path writes a line that proves the log is current.
   const stdoutStart = await sizeOf(serverStdoutLog);

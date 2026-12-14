@@ -63,7 +63,7 @@ function eventOf(eventType: string, extra: object) {
 }
 
 /** The function's viewer-request answer: a generated response, or the request it forwards. */
-export function viewerRequest(request: Target): Generated | Forwarded {
+function viewerRequest(request: Target): Generated | Forwarded {
   return handler(eventOf("viewer-request", { request: viewerEvent(request) }));
 }
 

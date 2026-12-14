@@ -176,6 +176,7 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         event("ecs.amazonaws.com", "UpdateService"),
         event("ec2.amazonaws.com", "DeleteLaunchTemplate"),
         event("lightsail.amazonaws.com", "GetInstanceMetricData", { readOnly: true }),
+        event("lightsail.amazonaws.com", "GetInstances", { readOnly: true }),
       ],
     },
     // API operation names of API Gateway, Systems Manager and CloudFormation; event sources inferred.

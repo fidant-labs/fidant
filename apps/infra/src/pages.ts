@@ -10,8 +10,6 @@ import type { Construct } from "constructs";
 import {
   euPagesBucket,
   primaryDomain,
-  signalName,
-  signals,
   siteDistributionId,
   siteDistributionOutput,
   zoneNames,
@@ -89,19 +87,6 @@ export class PagesStack extends Stack {
               cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
               functionAssociations: [viewerRequest],
             },
-        ...(site && {
-          additionalBehaviors: {
-            "/relay-secret/*": {
-              origin: new origins.HttpOrigin(signalName(signals[0]?.id ?? ""), {
-                protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
-              }),
-              viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-              allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
-              cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-              functionAssociations: [viewerRequest],
-            },
-          },
-        }),
       });
       new pricingplanmanager.CfnSubscription(this, `${name}Plan`, {
         planFamily: "CloudFront",

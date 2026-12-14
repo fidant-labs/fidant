@@ -1790,6 +1790,34 @@ test.describe("the relay box", () => {
       MaxRetentionSec: "29day",
       MaxFileSec: "1day",
     });
+
+    // A later file that undoes one of its values stops install.sh right after journald's restart.
+    // reset-failed clears systemd's start limit, which four restarts in a few seconds reach.
+    const override = "/etc/systemd/journald.conf.d/zzz-fidant-e2e.conf";
+    try {
+      for (const setting of ["ForwardToSyslog=yes", "MaxRetentionSec=1week", "MaxFileSec=1week"]) {
+        await inRelay("sh", "-c", `printf '[Journal]\\n%s\\n' ${setting} >${override}`);
+        expect(
+          await inRelay(
+            "sh",
+            "-c",
+            `systemctl reset-failed systemd-journald; set -a; . /relay-config/env; \
+              sh /relay/install.sh >/tmp/install.log 2>&1; \
+              echo "exit $?"; grep '^fidant-relay:' /tmp/install.log`,
+          ),
+          setting,
+        ).toBe(
+          "exit 1\nfidant-relay: journald's last ForwardToSyslog, MaxRetentionSec and MaxFileSec must be no, 29day and 1day\n",
+        );
+      }
+    } finally {
+      await inRelay(
+        "sh",
+        "-c",
+        `rm -f ${override} /tmp/install.log && systemctl reset-failed systemd-journald \
+          && systemctl restart systemd-journald`,
+      );
+    }
   });
 
   test("keeps certbot's log for 29 days like the journal", async () => {
@@ -2012,6 +2040,18 @@ test.describe("the relay box", () => {
         );
         await expect.poll(() => inRelay("ss", "-lnu")).toMatch(/:3478\b/);
         expect(await served()).toBe("");
+        const held = "sha256sum /var/lib/fidant-relay/current 2>&1";
+        const before = await inRelay("sh", "-c", held);
+        expect(
+          await inRelay(
+            "sh",
+            "-c",
+            `mkdir /tmp/stub && printf '#!/bin/sh\\ntouch /tmp/stub/called\\n' >/tmp/stub/curl \
+              && chmod +x /tmp/stub/curl && PATH=/tmp/stub:$PATH /usr/local/bin/fidant-relay-secret; \
+              echo "exit $?"; [ -e /tmp/stub/called ] && echo posted || echo silent`,
+          ),
+        ).toBe("exit 0\nsilent\n");
+        expect(await inRelay("sh", "-c", held)).toBe(before);
         const running = await coturnPid();
         // As certbot leaves it when the hook never ran: live/ links to the files.
         await inRelay(
@@ -2037,7 +2077,7 @@ test.describe("the relay box", () => {
           "sh",
           "-c",
           `for f in turn.crt turn.key; do [ -e ${saved}/$f ] && mv ${saved}/$f ${tls}/; done; \
-            rm -rf /etc/letsencrypt/live ${saved}; systemctl restart coturn`,
+            rm -rf /etc/letsencrypt/live /tmp/stub ${saved}; systemctl restart coturn`,
         );
       }
     });
@@ -2280,7 +2320,26 @@ test.describe("the relay box", () => {
           | openssl x509 >/tmp/app.pem`,
       );
 
-    test("takes its secret from the server's hand-out, which then finds it up", async () => {
+    // A check whose read fails, as while coturn restarts, drops the certificate key the server
+    // kept, so wait until the relay's own body gets 200 again. Needs pinServerCertificate.
+    const serverHoldsCertificateKey = () =>
+      expect
+        .poll(
+          () =>
+            inRelay(
+              "sh",
+              "-c",
+              `{ { printf 'fidant-relay-key v1\\nsto\\n'; cat /etc/fidant-relay/relay.pub; } \
+                | openssl dgst -sha256 -sign /etc/fidant-relay/tls/turn.key | openssl base64 -A; \
+                echo; cat /etc/fidant-relay/relay.pub; } \
+                | curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert /tmp/app.pem \
+                  --data-binary @- https://${serverIp}/relay-secret/sto`,
+            ),
+          { timeout: 30_000, intervals: [1_000] },
+        )
+        .toBe("200");
+
+    test("posts its key signed with its certificate's key for its secret, and the server then finds it up", async () => {
       test.setTimeout(240_000);
       const master = await readFile(
         join(process.env.FIDANT_E2E_COTURN_DIR ?? "", "relay-master"),
@@ -2297,8 +2356,16 @@ test.describe("the relay box", () => {
       const marker = randomBytes(8).toString("hex");
       try {
         await pinServerCertificate();
+        await serverHoldsCertificateKey();
         expect(await inRelay("cat", "/var/lib/fidant-relay/current")).toBe(`${secret}\n`);
         expect(await status()).toContainEqual({ id: "sto", up: false });
+        // The list gives sto no publicKey, so only the POST hands it out.
+        expect(
+          await inRelay(
+            ..."curl -s -o /dev/null -w %{http_code} --cacert /tmp/app.pem".split(" "),
+            `https://${serverIp}/relay-secret/sto`,
+          ),
+        ).toBe("405");
 
         // As the timer runs it, plus a line from the same unit that shows its output is journaled.
         await inRelay(
@@ -2393,6 +2460,7 @@ test.describe("the relay box", () => {
         // The runbook in one shell, under dash and bash: the new secret arrives between the steps.
         for (const shell of ["sh", "bash"]) {
           await leak();
+          await serverHoldsCertificateKey();
           const pid = await coturnPid();
           expect(await inRelay(shell, "-c", [save, fetch, gate].join("\n")), shell).toBe(
             "saved\nrestarted\n",
@@ -2405,6 +2473,7 @@ test.describe("the relay box", () => {
 
         // Step 1 after the new secret arrived saves the new one, which the gate refuses.
         await leak();
+        await serverHoldsCertificateKey();
         const pid = await coturnPid();
         expect(await inRelay("sh", "-c", [fetch, save, gate].join("\n"))).toBe(
           "saved\ncurrent unchanged\n",
@@ -2673,7 +2742,7 @@ test.describe("pages from the edge function", () => {
     }
 
     expect(await sender.page.evaluate(() => fetch("/signal").then((r) => r.status))).toBe(404);
-    const answer = (format: string, path: string, ...curl: string[]) =>
+    const status = (path: string, ...curl: string[]) =>
       inRelay(
         "curl",
         "-sk",
@@ -2685,15 +2754,10 @@ test.describe("pages from the edge function", () => {
         "-o",
         "/dev/null",
         "-w",
-        format,
+        "%{http_code}",
         `${pagesOrigin}${path}`,
       );
-    const status = (path: string, ...curl: string[]) => answer("%{http_code}", path, ...curl);
-    const guarded = (path: string) => answer("%{http_code} %{size_download}", path);
-    expect(await status("/relay-secret/net")).toBe("200");
-    expect(await status("/relay-secret/sto")).toBe("404");
-    expect(await guarded("/relay-secret/%2e%2e/relay-status")).toBe("404 0");
-    expect(await guarded("//relay-secret/net")).toBe("404 0");
+    expect(await status("/relay-secret/net")).toBe("404");
     expect(await status("/relay-secret/net", "-X", "POST")).toBe("403");
 
     let lines: string[] = [];
