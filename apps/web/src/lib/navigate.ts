@@ -39,7 +39,9 @@ export function glideTo(el: HTMLElement) {
 
 /**
  * Changes the page without reloading it, so a transfer held in memory survives. A link that
- * leads to the address already shown makes no new history entry, so Back never stays put.
+ * leads to the address already shown makes no new history entry, so Back never stays put. The
+ * untrusted popstate moves preact-iso's LocationProvider and the Router in App.tsx, which reads it
+ * as no push, so the scroll to the top is here.
  */
 export function navigate(href: string) {
   const target = new URL(href, location.href).href;

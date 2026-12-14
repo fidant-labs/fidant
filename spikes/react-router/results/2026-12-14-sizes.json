@@ -1,0 +1,564 @@
+{
+  "date": "2026-12-14",
+  "versions": {
+    "preact": "11.2.0",
+    "preact-iso": "2.12.2",
+    "react-router": "8.5.4",
+    "@preact/compat (react alias)": "18.3.2",
+    "vite": "8.4.1",
+    "lighthouse": "13.6.0",
+    "chromium": "159.0.8154.6"
+  },
+  "method": [
+    "Lighthouse (node API) on Playwright's Chromium, audits resource-summary and network-requests, no throttling.",
+    "Spike variants served by `vite preview` with Accept-Encoding stripped, so nothing is compressed; apps/web built at this commit and served by apps/server on https://localhost:8444, which compresses nothing.",
+    "lighthouse = resource-summary:script:size, the number apps/web/lighthouserc.json budgets: transferred bytes, response headers included. Each script's resourceSize is checked equal to its file on disk.",
+    "raw/gzip/brotli: node:zlib, gzip level 9 and brotli quality 11, of the files each page fetched.",
+    "router and compat: the same variant built with SPLIT=1 (vite.config.ts codeSplitting groups, includeDependenciesRecursively false), so react-router or preact-iso, and preact/compat with the useOptimistic shim, each land in a chunk of their own.",
+    "Projection: apps/web's Lighthouse bytes plus (variant - none) on /apps/slack, for every page: the routed variants load the Slack page lazily, so their delta on / and /sv is smaller by that chunk, which apps/web's main script holds. apps/web no longer ships preact/compat (FID-899), so the full delta counts, compat included."
+  ],
+  "budget": 182000,
+  "variants": {
+    "none": {
+      "/": {
+        "lighthouse": 80812,
+        "files": {
+          "/assets/none-3W2UKg1K.js": {
+            "raw": 67159,
+            "gzip": 25144,
+            "brotli": 22403
+          },
+          "/assets/site-en-DKbdJWyA.js": {
+            "raw": 13001,
+            "gzip": 4859,
+            "brotli": 4106
+          }
+        },
+        "total": {
+          "raw": 80160,
+          "gzip": 30003,
+          "brotli": 26509
+        }
+      },
+      "/apps/slack": {
+        "lighthouse": 102752,
+        "files": {
+          "/assets/none-3W2UKg1K.js": {
+            "raw": 67159,
+            "gzip": 25144,
+            "brotli": 22403
+          },
+          "/assets/site-en-DKbdJWyA.js": {
+            "raw": 13001,
+            "gzip": 4859,
+            "brotli": 4106
+          },
+          "/assets/site-info-en-I6PhKtN0.js": {
+            "raw": 21614,
+            "gzip": 7663,
+            "brotli": 6403
+          }
+        },
+        "total": {
+          "raw": 101774,
+          "gzip": 37666,
+          "brotli": 32912
+        }
+      },
+      "/sv": {
+        "lighthouse": 81880,
+        "files": {
+          "/assets/none-3W2UKg1K.js": {
+            "raw": 67159,
+            "gzip": 25144,
+            "brotli": 22403
+          },
+          "/assets/site-sv-Ce-dwlt7.js": {
+            "raw": 14069,
+            "gzip": 5112,
+            "brotli": 4726
+          }
+        },
+        "total": {
+          "raw": 81228,
+          "gzip": 30256,
+          "brotli": 27129
+        }
+      }
+    },
+    "rr": {
+      "/": {
+        "lighthouse": 179390,
+        "files": {
+          "/assets/rr-0dEVjJZ0.js": {
+            "raw": 30894,
+            "gzip": 11332,
+            "brotli": 10215
+          },
+          "/assets/Link-YG82dzWb.js": {
+            "raw": 134515,
+            "gzip": 48068,
+            "brotli": 42740
+          },
+          "/assets/site-en-DKbdJWyA.js": {
+            "raw": 13001,
+            "gzip": 4859,
+            "brotli": 4106
+          }
+        },
+        "total": {
+          "raw": 178410,
+          "gzip": 64259,
+          "brotli": 57061
+        }
+      },
+      "/apps/slack": {
+        "lighthouse": 207474,
+        "files": {
+          "/assets/rr-0dEVjJZ0.js": {
+            "raw": 30894,
+            "gzip": 11332,
+            "brotli": 10215
+          },
+          "/assets/Link-YG82dzWb.js": {
+            "raw": 134515,
+            "gzip": 48068,
+            "brotli": 42740
+          },
+          "/assets/site-en-DKbdJWyA.js": {
+            "raw": 13001,
+            "gzip": 4859,
+            "brotli": 4106
+          },
+          "/assets/SlackPage-DyWVI7cP.js": {
+            "raw": 5820,
+            "gzip": 1830,
+            "brotli": 1660
+          },
+          "/assets/site-info-en-I6PhKtN0.js": {
+            "raw": 21614,
+            "gzip": 7663,
+            "brotli": 6403
+          }
+        },
+        "total": {
+          "raw": 205844,
+          "gzip": 73752,
+          "brotli": 65124
+        }
+      },
+      "/sv": {
+        "lighthouse": 180458,
+        "files": {
+          "/assets/rr-0dEVjJZ0.js": {
+            "raw": 30894,
+            "gzip": 11332,
+            "brotli": 10215
+          },
+          "/assets/Link-YG82dzWb.js": {
+            "raw": 134515,
+            "gzip": 48068,
+            "brotli": 42740
+          },
+          "/assets/site-sv-Ce-dwlt7.js": {
+            "raw": 14069,
+            "gzip": 5112,
+            "brotli": 4726
+          }
+        },
+        "total": {
+          "raw": 179478,
+          "gzip": 64512,
+          "brotli": 57681
+        }
+      }
+    },
+    "iso": {
+      "/": {
+        "lighthouse": 82311,
+        "files": {
+          "/assets/iso-Dn7P2QW0.js": {
+            "raw": 12049,
+            "gzip": 4806,
+            "brotli": 4309
+          },
+          "/assets/headings-BPZcQITj.js": {
+            "raw": 56283,
+            "gzip": 22382,
+            "brotli": 19942
+          },
+          "/assets/site-en-DKbdJWyA.js": {
+            "raw": 13001,
+            "gzip": 4859,
+            "brotli": 4106
+          }
+        },
+        "total": {
+          "raw": 81333,
+          "gzip": 32047,
+          "brotli": 28357
+        }
+      },
+      "/apps/slack": {
+        "lighthouse": 110390,
+        "files": {
+          "/assets/iso-Dn7P2QW0.js": {
+            "raw": 12049,
+            "gzip": 4806,
+            "brotli": 4309
+          },
+          "/assets/headings-BPZcQITj.js": {
+            "raw": 56283,
+            "gzip": 22382,
+            "brotli": 19942
+          },
+          "/assets/site-en-DKbdJWyA.js": {
+            "raw": 13001,
+            "gzip": 4859,
+            "brotli": 4106
+          },
+          "/assets/SlackPage-B-MzGGJV.js": {
+            "raw": 5815,
+            "gzip": 1837,
+            "brotli": 1657
+          },
+          "/assets/site-info-en-I6PhKtN0.js": {
+            "raw": 21614,
+            "gzip": 7663,
+            "brotli": 6403
+          }
+        },
+        "total": {
+          "raw": 108762,
+          "gzip": 41547,
+          "brotli": 36417
+        }
+      },
+      "/sv": {
+        "lighthouse": 83379,
+        "files": {
+          "/assets/iso-Dn7P2QW0.js": {
+            "raw": 12049,
+            "gzip": 4806,
+            "brotli": 4309
+          },
+          "/assets/headings-BPZcQITj.js": {
+            "raw": 56283,
+            "gzip": 22382,
+            "brotli": 19942
+          },
+          "/assets/site-sv-Ce-dwlt7.js": {
+            "raw": 14069,
+            "gzip": 5112,
+            "brotli": 4726
+          }
+        },
+        "total": {
+          "raw": 82401,
+          "gzip": 32300,
+          "brotli": 28977
+        }
+      }
+    }
+  },
+  "split": {
+    "none": {},
+    "rr": {
+      "router": {
+        "raw": 96561,
+        "gzip": 31713,
+        "brotli": 28116
+      },
+      "compat": {
+        "raw": 4070,
+        "gzip": 1930,
+        "brotli": 1750
+      }
+    },
+    "iso": {
+      "router": {
+        "raw": 4118,
+        "gzip": 2032,
+        "brotli": 1809
+      }
+    }
+  },
+  "deltas": {
+    "rr": {
+      "/": 98578,
+      "/apps/slack": 104722,
+      "/sv": 98578
+    },
+    "iso": {
+      "/": 1499,
+      "/apps/slack": 7638,
+      "/sv": 1499
+    }
+  },
+  "web": {
+    "/": {
+      "lighthouse": 119923,
+      "files": {
+        "/assets/prepaint-D4hU_Xq3.js": {
+          "raw": 951,
+          "gzip": 498,
+          "brotli": 376
+        },
+        "/assets/index-DMzz1Isf.js": {
+          "raw": 28504,
+          "gzip": 9668,
+          "brotli": 8758
+        },
+        "/assets/text-CMqOXN-f.js": {
+          "raw": 65094,
+          "gzip": 25749,
+          "brotli": 22818
+        },
+        "/assets/card-BoByxiTQ.js": {
+          "raw": 620,
+          "gzip": 337,
+          "brotli": 287
+        },
+        "/assets/InfoPage-COIaXtFE.js": {
+          "raw": 5395,
+          "gzip": 1960,
+          "brotli": 1748
+        },
+        "/assets/chat-BAd7Y9bv.js": {
+          "raw": 298,
+          "gzip": 223,
+          "brotli": 196
+        },
+        "/assets/favicon-BBjWa5iw.js": {
+          "raw": 1219,
+          "gzip": 702,
+          "brotli": 613
+        },
+        "/assets/base64url-CoUFB4Pp.js": {
+          "raw": 769,
+          "gzip": 447,
+          "brotli": 416
+        },
+        "/assets/site-en-DKbdJWyA.js": {
+          "raw": 13001,
+          "gzip": 4859,
+          "brotli": 4106
+        }
+      },
+      "total": {
+        "raw": 115851,
+        "gzip": 44443,
+        "brotli": 39318
+      }
+    },
+    "/about": {
+      "lighthouse": 141990,
+      "files": {
+        "/assets/prepaint-D4hU_Xq3.js": {
+          "raw": 951,
+          "gzip": 498,
+          "brotli": 376
+        },
+        "/assets/index-DMzz1Isf.js": {
+          "raw": 28504,
+          "gzip": 9668,
+          "brotli": 8758
+        },
+        "/assets/text-CMqOXN-f.js": {
+          "raw": 65094,
+          "gzip": 25749,
+          "brotli": 22818
+        },
+        "/assets/card-BoByxiTQ.js": {
+          "raw": 620,
+          "gzip": 337,
+          "brotli": 287
+        },
+        "/assets/InfoPage-COIaXtFE.js": {
+          "raw": 5395,
+          "gzip": 1960,
+          "brotli": 1748
+        },
+        "/assets/chat-BAd7Y9bv.js": {
+          "raw": 298,
+          "gzip": 223,
+          "brotli": 196
+        },
+        "/assets/favicon-BBjWa5iw.js": {
+          "raw": 1219,
+          "gzip": 702,
+          "brotli": 613
+        },
+        "/assets/base64url-CoUFB4Pp.js": {
+          "raw": 769,
+          "gzip": 447,
+          "brotli": 416
+        },
+        "/assets/site-en-DKbdJWyA.js": {
+          "raw": 13001,
+          "gzip": 4859,
+          "brotli": 4106
+        },
+        "/assets/site-info-en-I6PhKtN0.js": {
+          "raw": 21614,
+          "gzip": 7663,
+          "brotli": 6403
+        }
+      },
+      "total": {
+        "raw": 137465,
+        "gzip": 52106,
+        "brotli": 45721
+      }
+    },
+    "/apps/slack": {
+      "lighthouse": 141990,
+      "files": {
+        "/assets/prepaint-D4hU_Xq3.js": {
+          "raw": 951,
+          "gzip": 498,
+          "brotli": 376
+        },
+        "/assets/index-DMzz1Isf.js": {
+          "raw": 28504,
+          "gzip": 9668,
+          "brotli": 8758
+        },
+        "/assets/text-CMqOXN-f.js": {
+          "raw": 65094,
+          "gzip": 25749,
+          "brotli": 22818
+        },
+        "/assets/card-BoByxiTQ.js": {
+          "raw": 620,
+          "gzip": 337,
+          "brotli": 287
+        },
+        "/assets/InfoPage-COIaXtFE.js": {
+          "raw": 5395,
+          "gzip": 1960,
+          "brotli": 1748
+        },
+        "/assets/chat-BAd7Y9bv.js": {
+          "raw": 298,
+          "gzip": 223,
+          "brotli": 196
+        },
+        "/assets/favicon-BBjWa5iw.js": {
+          "raw": 1219,
+          "gzip": 702,
+          "brotli": 613
+        },
+        "/assets/base64url-CoUFB4Pp.js": {
+          "raw": 769,
+          "gzip": 447,
+          "brotli": 416
+        },
+        "/assets/site-en-DKbdJWyA.js": {
+          "raw": 13001,
+          "gzip": 4859,
+          "brotli": 4106
+        },
+        "/assets/site-info-en-I6PhKtN0.js": {
+          "raw": 21614,
+          "gzip": 7663,
+          "brotli": 6403
+        }
+      },
+      "total": {
+        "raw": 137465,
+        "gzip": 52106,
+        "brotli": 45721
+      }
+    },
+    "/sv": {
+      "lighthouse": 120991,
+      "files": {
+        "/assets/prepaint-D4hU_Xq3.js": {
+          "raw": 951,
+          "gzip": 498,
+          "brotli": 376
+        },
+        "/assets/site-sv-Ce-dwlt7.js": {
+          "raw": 14069,
+          "gzip": 5112,
+          "brotli": 4726
+        },
+        "/assets/index-DMzz1Isf.js": {
+          "raw": 28504,
+          "gzip": 9668,
+          "brotli": 8758
+        },
+        "/assets/text-CMqOXN-f.js": {
+          "raw": 65094,
+          "gzip": 25749,
+          "brotli": 22818
+        },
+        "/assets/card-BoByxiTQ.js": {
+          "raw": 620,
+          "gzip": 337,
+          "brotli": 287
+        },
+        "/assets/InfoPage-COIaXtFE.js": {
+          "raw": 5395,
+          "gzip": 1960,
+          "brotli": 1748
+        },
+        "/assets/chat-BAd7Y9bv.js": {
+          "raw": 298,
+          "gzip": 223,
+          "brotli": 196
+        },
+        "/assets/favicon-BBjWa5iw.js": {
+          "raw": 1219,
+          "gzip": 702,
+          "brotli": 613
+        },
+        "/assets/base64url-CoUFB4Pp.js": {
+          "raw": 769,
+          "gzip": 447,
+          "brotli": 416
+        }
+      },
+      "total": {
+        "raw": 116919,
+        "gzip": 44696,
+        "brotli": 39938
+      }
+    }
+  },
+  "projection": [
+    {
+      "page": "/",
+      "deltaFrom": "/apps/slack",
+      "baseline": 119923,
+      "rr": 224645,
+      "iso": 127561,
+      "budget": 182000
+    },
+    {
+      "page": "/about",
+      "deltaFrom": "/apps/slack",
+      "baseline": 141990,
+      "rr": 246712,
+      "iso": 149628,
+      "budget": 182000
+    },
+    {
+      "page": "/apps/slack",
+      "deltaFrom": "/apps/slack",
+      "baseline": 141990,
+      "rr": 246712,
+      "iso": 149628,
+      "budget": 182000
+    },
+    {
+      "page": "/sv",
+      "deltaFrom": "/apps/slack",
+      "baseline": 120991,
+      "rr": 225713,
+      "iso": 128629,
+      "budget": 182000
+    }
+  ]
+}

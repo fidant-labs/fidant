@@ -190,6 +190,19 @@ test("the not-found page says so and links home", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+test("a path with // stays the not-found page, and its links still open their pages", async ({
+  page,
+}) => {
+  await page.goto("/send//");
+  await expect(page.locator("main h1")).toHaveText("Page not found");
+  await expect(page).toHaveTitle("Page not found – Fidant");
+  await page.getByRole("banner").getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/\/send$/);
+  await expect(page).toHaveTitle("Send a file or secret – Fidant");
+  await page.goto("/r/AAAAAAAAAAAAAAAAAAAAAA//");
+  await expect(page.locator("main h1")).toHaveText("This link doesn't work");
+});
+
 test("the send page holds files and a secret together, with Add file and Add secret below them", async ({
   actor,
 }) => {
@@ -450,6 +463,22 @@ test("back pressed at once after a language switch shows the earlier page in the
   });
   await expect(page).toHaveURL(/\/sv\/integritet$/);
   await expect(page.locator("main h1")).toHaveText("Integritet");
+});
+
+test("back to a scrolled page keeps its scroll position (FID-692)", async ({ page }) => {
+  await page.goto("/");
+  await started(page);
+  const slack = page.locator("main").getByRole("link", { name: /^Slack/ });
+  await slack.scrollIntoViewIfNeeded();
+  const start = await page.evaluate(() => scrollY);
+  expect(start).toBeGreaterThan(0);
+  await slack.click();
+  await expect(page).toHaveURL(/\/apps\/slack$/);
+  await expect(page.locator("main h1")).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.goBack();
+  await expect(page.locator("main h1")).toBeFocused();
+  expect(Math.abs((await page.evaluate(() => scrollY)) - start)).toBeLessThanOrEqual(2);
 });
 
 test("every internal link on a Swedish page leads to a Swedish page", async ({ page, request }) => {
