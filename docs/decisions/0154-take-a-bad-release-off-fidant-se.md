@@ -5,7 +5,7 @@
 - Linear: FID-872
 - Features: hosting
 
-This record amends 0020 (`0020-deploy-from-production.md`) from its merge: read it with the replacement under "Replacements to 0020". It changes no invariant and nothing in what counts as a leak.
+This record amends 0020 (`0020-deploy-from-production.md`) and 0140 (`0140-agent-app-runbook.md`) from its merge: read them with the replacements under "Replacements to 0020" and "Replacements to 0140". It changes no invariant and nothing in what counts as a leak.
 
 ## Context
 
@@ -116,6 +116,14 @@ Not run yet. Only a run against AWS shows that the `fidant-poc` permission set a
 | Where it says                                                                   | Read                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0020, Consequences: "None of them stops the app itself from serving a release." | 0154's stop also works without a promotion: a down function that a maintainer publishes on fidant.se's CloudFront function takes the pages off fidant.se, and stops the CLI, until the maintainer lifts it (`docs/runbooks/malicious-release.md`). None of them stops the signaling server. |
+
+### Replacements to 0140
+
+0140 stays Accepted. Read it with this row from this record's merge.
+
+| Where it says                                                                                                        | Read                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0140, Consequences: "Nothing takes the pages down sooner, and a revert leaves the files that merge added (FID-872)." | 0154's stop takes the pages down before the revert ships, and once the revert is released, its clean deletes the files that merge added (`docs/runbooks/malicious-release.md`). |
 
 ## Consequences
 

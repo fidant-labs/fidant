@@ -95,7 +95,7 @@ Run every command from the root of a clone of the repository, in your own termin
 
 ## Trying it
 
-`try` tries what can be tried without taking fidant.se down. Run it when no incident is going on, after step 0, and tell the other maintainer first, because it trips the same alarm. It stops unless fidant.se's and fidant.org's live functions hold `main`'s code, and its fifth step stops unless the newest release run on `production` released `production`'s tip and ended in success. It doesn't run clean or lift on fidant.se.
+`try` tries what can be tried without taking fidant.se down. Run it when no incident is going on, after step 0, and tell the other maintainer first, because it trips the same alarm. It stops unless fidant.se's and fidant.org's live functions hold `main`'s code, and its fifth step stops unless the newest release run on `production` released `production`'s tip and ended in success. It doesn't run clean or lift on fidant.se. It writes nothing to the bucket either, so whether your sign-in may put and delete there, and whether a worker's ETag is its MD5, shows only on the first real clean.
 
 `bash docs/runbooks/malicious-release.sh try 2>&1 | tee try.log`
 
