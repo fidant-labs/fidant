@@ -23,6 +23,21 @@ MaxFileSec=1day
 ForwardToSyslog=no
 EOF
 systemctl restart systemd-journald
+# journald keeps the last value it reads, so a later file would undo the drop-in.
+systemd-analyze cat-config systemd/journald.conf | awk '
+  { sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
+  /^\[/ { journal = ($0 == "[Journal]"); next }
+  journal && /^[^#;]/ && index($0, "=") {
+    key = value = $0
+    sub(/[ \t]*=.*/, "", key)
+    sub(/^[^=]*=[ \t]*/, "", value)
+    last[key] = value
+  }
+  END { exit !(last["ForwardToSyslog"] == "no" && last["MaxRetentionSec"] == "29day" && last["MaxFileSec"] == "1day") }
+' || {
+  echo "fidant-relay: journald's last ForwardToSyslog, MaxRetentionSec and MaxFileSec must be no, 29day and 1day" >&2
+  exit 1
+}
 
 export DEBIAN_FRONTEND=noninteractive
 dpkg -s coturn certbot sqlite3 ufw curl logrotate >/dev/null 2>&1 || {

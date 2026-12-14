@@ -1790,6 +1790,34 @@ test.describe("the relay box", () => {
       MaxRetentionSec: "29day",
       MaxFileSec: "1day",
     });
+
+    // A later file that undoes one of its values stops install.sh right after journald's restart.
+    // reset-failed clears systemd's start limit, which four restarts in a few seconds reach.
+    const override = "/etc/systemd/journald.conf.d/zzz-fidant-e2e.conf";
+    try {
+      for (const setting of ["ForwardToSyslog=yes", "MaxRetentionSec=1week", "MaxFileSec=1week"]) {
+        await inRelay("sh", "-c", `printf '[Journal]\\n%s\\n' ${setting} >${override}`);
+        expect(
+          await inRelay(
+            "sh",
+            "-c",
+            `systemctl reset-failed systemd-journald; set -a; . /relay-config/env; \
+              sh /relay/install.sh >/tmp/install.log 2>&1; \
+              echo "exit $?"; grep '^fidant-relay:' /tmp/install.log`,
+          ),
+          setting,
+        ).toBe(
+          "exit 1\nfidant-relay: journald's last ForwardToSyslog, MaxRetentionSec and MaxFileSec must be no, 29day and 1day\n",
+        );
+      }
+    } finally {
+      await inRelay(
+        "sh",
+        "-c",
+        `rm -f ${override} /tmp/install.log && systemctl reset-failed systemd-journald \
+          && systemctl restart systemd-journald`,
+      );
+    }
   });
 
   test("keeps certbot's log for 29 days like the journal", async () => {
