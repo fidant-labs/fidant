@@ -11,7 +11,12 @@ import { EXIT } from "./exit-codes.ts";
 import { main, run, UNREACHABLE } from "./run-main.ts";
 import { NOT_A_SEND_LINK } from "./send-link.ts";
 
-const { url, linkId, secret } = createLink("https://127.0.0.1:9");
+// A key after -y is read as a folder name only when it doesn't start with "-".
+let link = createLink("https://127.0.0.1:9");
+while (link.secret.startsWith("-")) {
+  link = createLink("https://127.0.0.1:9");
+}
+const { url, linkId, secret } = link;
 const GIVEN =
   "What you gave isn't shown in case it is the link: paste that at the prompt or pipe it in, never as an argument.";
 
