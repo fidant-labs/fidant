@@ -7,11 +7,11 @@
 // order, then the items' bytes back to back in the same order. A text item is
 // [TEXT_NAME, TEXT_TYPE, bytes], so isTextOffer tells it from a file.
 
-import type { Field, FieldKind } from "./form.ts";
+import { type Field, type FieldKind, isChoiceAnswer } from "./form.ts";
 import { fileProblem } from "./frames.ts";
 import { ReceiveError, type Sink } from "./receive-file.ts";
 import { abortable, type FileSource } from "./send-file.ts";
-import { isTextOffer, MAX_TEXT_BYTES, TEXT_TYPE } from "./text-secret.ts";
+import { decodeText, isTextOffer, MAX_TEXT_BYTES, TEXT_TYPE } from "./text-secret.ts";
 
 export const BUNDLE_NAME = "bundle";
 export const BUNDLE_TYPE = "application/x-fidant-bundle";
@@ -133,7 +133,42 @@ export function maxGroupBundleBytes(fields: readonly Field[]): number {
   );
 }
 
-/** Each item of `blob` under its field's label, or undefined unless the bundle answers `fields` exactly (0109 point 3). */
+/**
+ * Whether a manifest's entries answer `fields` exactly (0109 point 3): one per field, in order, a
+ * text for a text or choice field and a file the send page would take for a file field. The receive
+ * page checks it in readBundle, the CLI on the streamed manifest.
+ */
+export function entriesAnswer(fields: readonly Field[], entries: readonly BundleEntry[]): boolean {
+  return (
+    entries.length === fields.length &&
+    fields.every((field, i) => {
+      const entry = entries[i] as BundleEntry;
+      return field.kind === "file"
+        ? !isTextOffer(entry) && fileProblem(entry) === ""
+        : isTextOffer(entry);
+    })
+  );
+}
+
+/**
+ * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
+ * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal. Only a
+ * recipient that holds the answers in memory can run it.
+ */
+export async function answersChoices(
+  fields: readonly Field[],
+  blobs: readonly Blob[],
+): Promise<boolean> {
+  for (const [i, field] of fields.entries()) {
+    const blob = blobs[i];
+    if (field.kind === "choice" && !(blob && isChoiceAnswer(field, await decodeText(blob)))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Each item of `blob` under its field's label, or undefined unless the bundle answers `fields` exactly (entriesAnswer). */
 export async function readBundle(
   blob: Blob,
   fields: readonly Field[],
@@ -146,7 +181,7 @@ export async function readBundle(
     return undefined;
   }
   const entries = parseManifest(new Uint8Array(await blob.slice(4, 4 + length).arrayBuffer()));
-  if (!entries || entries.length !== fields.length) {
+  if (!entries || !entriesAnswer(fields, entries)) {
     return undefined;
   }
   const items: BundleItem[] = [];
@@ -154,11 +189,6 @@ export async function readBundle(
   for (const [i, field] of fields.entries()) {
     const item = entries[i] as BundleEntry;
     const { size } = item;
-    const fits =
-      field.kind !== "file" ? isTextOffer(item) : !isTextOffer(item) && fileProblem(item) === "";
-    if (!fits) {
-      return undefined;
-    }
     items.push({
       label: field.label,
       kind: field.kind,
