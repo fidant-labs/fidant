@@ -38,12 +38,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - stack: FidantDns
-            account: FIDANT_DNS_ACCOUNT
           - stack: FidantDnssec
             account: FIDANT_DNS_ACCOUNT
-          - stack: FidantApp
-            account: FIDANT_POC_ACCOUNT
           - stack: FidantSignal
             account: FIDANT_POC_ACCOUNT
           - stack: FidantPages
@@ -77,3 +73,86 @@ jobs:
         env:
           FIDANT_DNS_ACCOUNT: ${{ secrets.FIDANT_DNS_ACCOUNT }}
           FIDANT_POC_ACCOUNT: ${{ secrets.FIDANT_POC_ACCOUNT }}
+
+  app:
+    name: deploy FidantApp
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      pnpm_config_verify_deps_before_run: "false"
+      pnpm_config_ignore_pnpmfile: "true"
+    outputs:
+      relays: ${{ steps.relays.outputs.relays }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /apps/infra/
+            /package.json
+            /pnpm-lock.yaml
+            /pnpm-workspace.yaml
+            /.node-version
+          sparse-checkout-cone-mode: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --filter ./apps/infra --ignore-scripts
+      - run: pnpm --filter ./apps/infra test
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.FIDANT_POC_ACCOUNT }}:role/fidant-ci-deploy
+          aws-region: eu-north-1
+      - run: pnpm --filter ./apps/infra cdk deploy FidantApp --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"
+        env:
+          FIDANT_DNS_ACCOUNT: ${{ secrets.FIDANT_DNS_ACCOUNT }}
+          FIDANT_POC_ACCOUNT: ${{ secrets.FIDANT_POC_ACCOUNT }}
+      - id: relays
+        run: |
+          set -euo pipefail
+          relays=$(jq -c '.FidantApp | with_entries(select(.key | test("^Relay.+Ip$")))' "$RUNNER_TEMP/outputs.json")
+          echo "relays=$relays" >>"$GITHUB_OUTPUT"
+
+  dns:
+    name: deploy FidantDns
+    needs: app
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      pnpm_config_verify_deps_before_run: "false"
+      pnpm_config_ignore_pnpmfile: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /apps/infra/
+            /package.json
+            /pnpm-lock.yaml
+            /pnpm-workspace.yaml
+            /.node-version
+          sparse-checkout-cone-mode: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile --filter ./apps/infra --ignore-scripts
+      - run: pnpm --filter ./apps/infra test
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.FIDANT_DNS_ACCOUNT }}:role/fidant-ci-deploy
+          aws-region: eu-north-1
+      - run: pnpm --filter ./apps/infra cdk deploy FidantDns --require-approval never
+        env:
+          FIDANT_DNS_ACCOUNT: ${{ secrets.FIDANT_DNS_ACCOUNT }}
+          FIDANT_POC_ACCOUNT: ${{ secrets.FIDANT_POC_ACCOUNT }}
+          FIDANT_RELAY_OUTPUTS: ${{ needs.app.outputs.relays }}

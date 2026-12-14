@@ -144,7 +144,8 @@ async function dispatched(h: Harness, type: SenderAction["type"]): Promise<void>
 
 /** Waits until the fakes made `count` peers, for a join the test sends itself. */
 async function peersMade(h: Fakes, count: number): Promise<FakePeer> {
-  for (let i = 0; i < 1000 && h.peers.length < count; i++) {
+  const until = performance.now() + 5000;
+  while (h.peers.length < count && performance.now() < until) {
     await new Promise((resolve) => setImmediate(resolve));
   }
   const peer = h.peers[count - 1];

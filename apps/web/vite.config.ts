@@ -137,7 +137,7 @@ export default defineConfig({
           for (const lang of LANGS) {
             const pages: { title: string; description: string; url: string }[] = [];
             for (const path of PAGES) {
-              const page = renderPage(path, lang);
+              const page = await renderPage(path, lang);
               const local = localizedPath(path, lang);
               if (lang === "sv" && pathLanguage(local) !== "sv") {
                 throw new Error(`pages: ${path} has no Swedish address in SWEDISH_PATHS`);
@@ -182,7 +182,7 @@ export default defineConfig({
               }
             }
             sections.push({ heading: LANGUAGE_NAMES[lang], pages });
-            const missing = renderPage(NOT_FOUND, lang);
+            const missing = await renderPage(NOT_FOUND, lang);
             emit(
               lang === "en" ? "pages/404.html" : "pages/sv/404.html",
               pageHtml(shell, {
