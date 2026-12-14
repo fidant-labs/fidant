@@ -2040,6 +2040,18 @@ test.describe("the relay box", () => {
         );
         await expect.poll(() => inRelay("ss", "-lnu")).toMatch(/:3478\b/);
         expect(await served()).toBe("");
+        const held = "sha256sum /var/lib/fidant-relay/current 2>&1";
+        const before = await inRelay("sh", "-c", held);
+        expect(
+          await inRelay(
+            "sh",
+            "-c",
+            `mkdir /tmp/stub && printf '#!/bin/sh\\ntouch /tmp/stub/called\\n' >/tmp/stub/curl \
+              && chmod +x /tmp/stub/curl && PATH=/tmp/stub:$PATH /usr/local/bin/fidant-relay-secret; \
+              echo "exit $?"; [ -e /tmp/stub/called ] && echo posted || echo silent`,
+          ),
+        ).toBe("exit 0\nsilent\n");
+        expect(await inRelay("sh", "-c", held)).toBe(before);
         const running = await coturnPid();
         // As certbot leaves it when the hook never ran: live/ links to the files.
         await inRelay(
@@ -2065,7 +2077,7 @@ test.describe("the relay box", () => {
           "sh",
           "-c",
           `for f in turn.crt turn.key; do [ -e ${saved}/$f ] && mv ${saved}/$f ${tls}/; done; \
-            rm -rf /etc/letsencrypt/live ${saved}; systemctl restart coturn`,
+            rm -rf /etc/letsencrypt/live /tmp/stub ${saved}; systemctl restart coturn`,
         );
       }
     });

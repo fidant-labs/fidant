@@ -1531,6 +1531,9 @@ test("relay user data sets the relay's inputs, carries no secret and fits Lights
     /^#!\/bin\/sh\nRELAY_ID=sto\nRELAY_NAME=sto\.relay\.fidant\.se\nAPP_URL=https:\/\/sto\.signal\.fidant\.se\nexport RELAY_ID RELAY_NAME APP_URL\n/,
   );
   assert.ok(userData.endsWith(script.slice(script.indexOf("\n"))));
+  assert.match(script, /--data-binary @-/);
+  assert.match(script, /--proto =https/);
+  assert.match(script, /openssl dgst -sha256 -sign \/etc\/fidant-relay\/tls\/turn\.key/);
   assert.doesNotMatch(userData, /static-auth-secret=|BEGIN [A-Z ]*PRIVATE KEY/);
   assert.equal(spawnSync("/bin/sh", ["-n"], { input: userData }).status, 0);
   assert.ok(Buffer.byteLength(userData) < 16 * 1024);
