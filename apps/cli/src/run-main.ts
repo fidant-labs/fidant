@@ -19,7 +19,7 @@ export function run(
     const child = execFile(
       process.execPath,
       [main, ...args],
-      { timeout: 5000, env: { ...process.env, CI: "", ...env } },
+      { timeout: 30_000, env: { ...process.env, CI: "", ...env } },
       (error, stdout, stderr) =>
         resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stdout, stderr }),
     );
@@ -51,7 +51,7 @@ export async function runIntoFile(
       const child = spawn(process.execPath, [main, "--print-links", ...UNREACHABLE, main], {
         env: { ...process.env, CI: "true", ...env },
         stdio: ["ignore", fd, "pipe"],
-        timeout: 5000,
+        timeout: 30_000,
       });
       let stderr = "";
       child.stderr?.on("data", (data: Buffer) => {
