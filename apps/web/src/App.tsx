@@ -120,29 +120,38 @@ export function pageDescription(t: Messages, path: string, lang: Lang): string {
 }
 
 // The pages whose code is not in the main script, each in its own chunk.
-const Send = lazy(() => import("./pages/send/SendPage.tsx").then((m) => m.SendPage));
-const Submit = lazy(() => import("./pages/submit/SubmitPage.tsx").then((m) => m.SubmitPage));
-const Receive = lazy(() => import("./pages/receive/ReceivePage.tsx").then((m) => m.ReceivePage));
-const Requester = lazy(() => import("./pages/request/RequestPage.tsx").then((m) => m.RequestPage));
-const How = lazy(() => import("./pages/how/HowPage.tsx").then((m) => m.HowPage));
-
-const CODE: Partial<Record<RouteName, { preload: () => Promise<unknown> }>> = {
-  send: Send,
-  submit: Submit,
-  receive: Receive,
-  request: Requester,
-  how: How,
+const IMPORTS = {
+  send: () => import("./pages/send/SendPage.tsx").then((m) => m.SendPage),
+  submit: () => import("./pages/submit/SubmitPage.tsx").then((m) => m.SubmitPage),
+  receive: () => import("./pages/receive/ReceivePage.tsx").then((m) => m.ReceivePage),
+  request: () => import("./pages/request/RequestPage.tsx").then((m) => m.RequestPage),
+  how: () => import("./pages/how/HowPage.tsx").then((m) => m.HowPage),
+};
+type Coded = keyof typeof IMPORTS;
+const coded = (route: RouteName): route is Coded => route in IMPORTS;
+const code = {
+  send: lazy(IMPORTS.send),
+  submit: lazy(IMPORTS.submit),
+  receive: lazy(IMPORTS.receive),
+  request: lazy(IMPORTS.request),
+  how: lazy(IMPORTS.how),
 };
 
 /** Loads the code of a page, by its English path, if the main script doesn't hold it, and the text in the address's language that not every page loads. */
 export async function loadRoute(path: string): Promise<void> {
   const lang = startLanguage(location.pathname);
+  const route = routeOf(path);
   // The transfer pages' and the info pages' text come only with them (siteParts); the CLI's, the
   // explorer's, the glossary's and the protection table's text only with their own /how page.
   await Promise.all([
     loadSiteParts(lang, siteParts(path)),
     usesTechnicalText(path) && loadTechnical(lang, technicalParts(path)),
-    CODE[routeOf(path)]?.preload(),
+    coded(route) &&
+      code[route].preload().catch((error: unknown) => {
+        // A lazy keeps a failed load, so the next visit gets a new one.
+        Object.assign(code, { [route]: lazy<unknown>(IMPORTS[route]) });
+        throw error;
+      }),
   ]);
 }
 
@@ -158,7 +167,7 @@ function pageOf(path: string): FunctionComponent {
     case "privacy":
       return PrivacyPage;
     case "how":
-      return () => <How path={path} />;
+      return () => <code.how path={path} />;
     case "cli":
       return CliPage;
     case "about":
@@ -182,21 +191,43 @@ type View = FunctionComponent & { preload: () => Promise<unknown> };
 /** One view per page, shared by its English and Swedish address, so a language switch or Back across one doesn't remount it. */
 const views = new Map<string, View>();
 
-/** The view of an English path: its page, shown once loadRoute has loaded it. Every receive link shares one, every request link one, and every path no page has one. */
-export function viewOf(path: string): View {
+/** The key of an English path's view: every receive link shares one, every request link one, and every path no page has one. */
+function viewKey(path: string): string {
   const route = routeOf(path);
-  const key =
-    route === "receive"
-      ? "/r/"
-      : route === "submit"
-        ? "/s/"
-        : route === "notFound"
-          ? "/404"
-          : path.replace(/(.)\/$/, "$1");
+  return route === "receive"
+    ? "/r/"
+    : route === "submit"
+      ? "/s/"
+      : route === "notFound"
+        ? "/404"
+        : path.replace(/(.)\/$/, "$1");
+}
+
+/** What a page whose code or text fails to load does once the app runs; before, the page the server sent stays. */
+let pageFailed = () => {};
+
+/** Drops a view that failed to load, so the next visit loads it again, and if its page is still the address, has the app handle it. */
+function failed(key: string, error: unknown): never {
+  views.delete(key);
+  // The last move wins: a load the user has moved past changes nothing.
+  if (viewKey(barePath(location.pathname)) === key) {
+    pageFailed();
+  }
+  throw error;
+}
+
+/** The view of an English path: its page, shown once loadRoute has loaded it. */
+export function viewOf(path: string): View {
+  const key = viewKey(path);
   let view = views.get(key);
   if (!view) {
     const page = pageOf(key);
-    view = lazy<FunctionComponent>(() => loadRoute(key).then(() => page));
+    view = lazy<FunctionComponent>(() =>
+      loadRoute(key).then(
+        () => page,
+        (error) => failed(key, error),
+      ),
+    );
     views.set(key, view);
   }
   return view;
@@ -238,7 +269,7 @@ export function App(props: AppProps) {
  */
 function Layout({ secure, theme: startTheme, prerender = false, preview }: AppProps) {
   const { t, lang } = useI18n();
-  const { path: here } = useLocation();
+  const { path: here, route: go } = useLocation();
   // The path, not just the route, so moving between /how steps renders the new step. On /how pages
   // the fragment too, so a link to an entry on the same page scrolls to it; on the send page only
   // `#secret`, which opens the secret box (0110); elsewhere the fragment can be a decryption key,
@@ -377,6 +408,12 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
     at.pathname = localizedPath(at.pathname, lang);
     shown.current = at.href;
   }, [lang]);
+  useEffect(() => {
+    // A kept page may hold a transfer or a shown secret that a reload would drop, so the address
+    // goes back to the page shown, with no new place; without Web Crypto none mounts.
+    pageFailed = () =>
+      secure && kept.current.size > 0 ? go(shown.current, true) : location.reload();
+  }, [secure]);
   // Whether the last move was Back or Forward.
   const lastTrusted = useRef(false);
   useLayoutEffect(() => {
@@ -443,6 +480,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
   if (route === "submit" && !submitUrl.current) {
     submitUrl.current = location.pathname + location.hash;
   }
+  const { send: Send, submit: Submit, receive: Receive, request: Requester } = code;
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
