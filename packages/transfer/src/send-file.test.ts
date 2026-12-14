@@ -107,13 +107,13 @@ function fakeChannel(
   let replies: Promise<void> = Promise.resolve();
 
   const reply = async (kind: RecipientKind, body: Uint8Array) => {
-    if (!writer) {
+    const current = writer;
+    if (!current) {
       throw new Error("no writer");
     }
-    // Concurrent encrypts can finish out of order, so frames go out in seq order.
-    const encrypting = writer.encrypt(kind, body);
+    // A writer's encrypts must not overlap (frames.ts), or frames can go out of seq order.
     replies = replies.then(async () => {
-      const frame = await encrypting;
+      const frame = await current.encrypt(kind, body);
       const to = granted;
       setTimeout(() => {
         if (kind === RecipientKind.CREDIT) {
