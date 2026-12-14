@@ -1,9 +1,11 @@
 # 0152: A relay's DNS record takes its address from the deploy, not from a copy
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
 - Linear: FID-862
 - Features: relay, hosting
+
+This record amends 0013 (`0013-relay-service.md`), 0044 (`0044-delete-the-app-box.md`) and 0139 (`0139-relay-proves-its-name.md`) from its merge: read them with the replacements under "Replacements to 0013, 0044 and 0139".
 
 ## Context
 
@@ -20,3 +22,36 @@
 | A. `deploy-infra.yml` deploys `FidantApp` first, with `--outputs-file`, and hands its `Relay<Id>Ip` outputs to the `FidantDns` deploy that waits for it | A new relay serves after one reviewed pull request, and no address is in the repo. The address comes from the static IP, a resource `FidantApp` owns, as 0139 asks. No new permission, stack or dependency. | `FidantDns` deploys only after `FidantApp` has, and not at all when `FidantApp`'s deploy fails. A hand deploy of `FidantDns` looks the outputs up first.                                                                                                                                                                                                                                                                         |
 | B. Delegate `relay.fidant.se` to a Route 53 zone in `fidant-poc`, where `FidantApp` writes each relay's record from its static IP                       | The record and the address are in one stack and one deploy.                                                                                                                                                 | A hand step, once: copying the new zone's name servers into an NS record in `FidantDns`. The new zone needs a second DNSSEC key and a DS record in fidant.se, or stays unsigned, which takes DNSSEC from the names whose certificates the server trusts (0139). The CAA, MX, SPF and DKIM records at `relay.fidant.se` move into it. A relay on another provider (0151) can't write there without a credential for `fidant-poc`. |
 | C. Not yet: keep the hand copy                                                                                                                          | Nothing to build.                                                                                                                                                                                           | Each new relay needs a second pull request, a hand step against 0139's rule.                                                                                                                                                                                                                                                                                                                                                     |
+
+## Decision
+
+Option A.
+
+- `apps/infra/src/config.ts` holds no relay address. In `fidant-dns` the app reads `FidantApp`'s relay outputs from `FIDANT_RELAY_OUTPUTS`, a JSON object such as `{"RelayStoIp":"13.51.1.111"}`, and `FidantDns` points each relay's name at the address under that relay's `Relay<Id>Ip`.
+- It fails closed. Without `FIDANT_RELAY_OUTPUTS`, or with it empty, the app leaves `FidantDns` out, so `cdk deploy FidantDns` finds no stack and stops, while `FidantCi` and `FidantDnssec` synthesize and deploy as before. With it set, the synth stops unless it holds the `Relay<Id>Ip` output of every relay in `relays` and no other key, each a public IPv4 address: none in a private, shared, loopback, link-local, documentation, benchmarking, multicast or reserved range.
+- In `deploy-infra.yml`, `FidantApp` gets a job of its own, `app`, which deploys with `--outputs-file`, keeps the outputs whose names match `^Relay.+Ip$` with `jq`, and gives them as its output `relays`. `FidantDns` gets a job of its own, `dns`, which needs `app` and passes `needs.app.outputs.relays` to its deploy through `env:` as `FIDANT_RELAY_OUTPUTS`. The other four stacks stay in the matrix job. `dns` runs only when `app` succeeded, so a failed `FidantApp` deploy leaves every record as it was. The three jobs check out the same files, run the same tests and sign in the same way as the matrix job did.
+- A hand deploy of `FidantDns` first looks the outputs up, read-only, in `fidant-poc` and passes them, as `docs/runbooks/infra-deploys.md` gives.
+- Removing a relay from `relays` drops its record in the same run, since `FidantApp` no longer outputs its address. Its static IP stays retained and is released by hand only once its name no longer resolves (`AGENTS.md`, Layout).
+- When a stack on another provider owns a relay's address (0151), the pull request that adds that stack hands the address to `dns` the same way, from the job that deploys the stack.
+
+### Replacements to 0013, 0044 and 0139
+
+These records are amended, not superseded. Read each with these rows from this record's merge, and with the replacements in the other records that amend it.
+
+| Where it says                                                                                                                                                    | Read                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0013, The Stockholm relay box: "The output `RelayStoIp` gives its address, which FID-157 copies into the DNS config by hand, as with `boxAddress`."              | The output `RelayStoIp` gives its address, which `deploy-infra.yml` hands to the `FidantDns` deploy in the same run (0152).                                          |
+| 0044, The way back: "the way `relayAddresses` gets filled"                                                                                                       | the way `relayAddresses` was filled until 0152                                                                                                                       |
+| 0044, Amendments, the row for 0023's "the way `boxAddress` is": "the way `relayAddresses` holds the relay boxes' addresses (`boxAddress` went with the app box)" | the way `relayAddresses` held the relay boxes' addresses until 0152, which hands them to `FidantDns` from `FidantApp`'s outputs (`boxAddress` went with the app box) |
+| 0139, Hand steps: "How it leaves" and "Issue" in the row "Copy the relay's address into `relayAddresses` by hand from its `Relay<Id>Ip` output"                  | `deploy-infra.yml` hands `FidantApp`'s `Relay<Id>Ip` outputs to the `FidantDns` deploy in the same run (0152), and Closed by FID-862                                 |
+| 0139, Hand steps: "How it leaves" and "Issue" in the row "Put the relay's address in `relayAddresses` by hand, for its DNS record"                               | The job that deploys the stack that owns the address (0151) hands it to the `FidantDns` deploy, as the `FidantApp` job does (0152), and Closed by FID-862            |
+| 0139, Replacements to 0013, in the row for "Moving a relay is a removal plus a new box": "with its DNS record changed as in FID-157"                             | with its DNS record following its static IP in the same deploy run (0152)                                                                                            |
+
+## Consequences
+
+- A new Lightsail relay's name is published by its own pull request's merge: the run makes the box and its static IP, then the record. No second pull request carries its address. The hand step that 0139 left to FID-862 is gone, for a Lightsail relay and for any relay whose stack hands its address on the same way.
+- Who can point a relay's name elsewhere doesn't change. The `app` job, like every deploy job in `fidant-poc`, could already attach the relay's static IP to another box (0139, "Who can get a relay's secret"); it now also writes the address that `dns` publishes, which reaches the same end. The address is public. So `docs/how-fidant-works.md` keeps its list as it is.
+- `dns` waits for `app` in every run and doesn't run when `app` fails, so a run that changes only `FidantDns` publishes nothing while `FidantApp` can't deploy. Re-running the failed jobs once `FidantApp` deploys runs `dns` too, within the rule in `AGENTS.md` that a job of `deploy-infra.yml` is re-run only while its run is the newest.
+- A hand `cdk deploy` or `cdk diff` of `FidantDns` needs the lookup first. Hand deploys of `FidantCi` and `FidantDnssec` need nothing new.
+- The merge's run changes no record as long as `FidantApp`'s `RelayStoIp` is 13.51.1.111, the address `relayAddresses` holds. Before the merge, a maintainer runs the lookup in `docs/runbooks/infra-deploys.md`, which must print `{"RelayStoIp":"13.51.1.111"}`.
+- `apps/infra/src/stacks.test.ts` checks the refusals and that `FidantCi` and `FidantDnssec` synthesize without the outputs, and `apps/e2e/src/workflows.test.ts` checks the job graph and the hand-off through `env:`, and runs the `jq` step on a file of the shape `--outputs-file` writes.
