@@ -142,6 +142,8 @@ export function RequestPage({
   const [continued, setContinued] = useState(false);
   // Step 3 waits below the fold, as on the send page, until the requester continues or scrolls to it.
   const [atLinks, setAtLinks] = useState(false);
+  // Step 3's heading has been on screen, so the menu's link leads there.
+  const [seenLinks, setSeenLinks] = useState(false);
   // Where step 3's top was on screen just before step 2 let go of its height.
   const linksTopRef = useRef<number | undefined>(undefined);
   const [linkFields, setLinkFields] = useState(START_LINK);
@@ -234,6 +236,7 @@ export function RequestPage({
     setFromError(preview.fromError ?? "");
     setContinued(preview.building?.continued ?? !preview.building);
     setAtLinks(!preview.building);
+    setSeenLinks(!preview.building);
     changeLink({ group: preview.building?.group ?? group });
     setLinks(
       preview.building
@@ -345,11 +348,14 @@ export function RequestPage({
   };
 
   const hasLinks = links.length > 0;
-  // Once step 3's heading is on screen, it is the open step, and step 2 lets go of the height that kept
-  // step 3 out of view. The heading has no size while the page is hidden.
+  // Once step 3's heading is on screen, it is the open step. Once its top reaches the top, step 2
+  // lets go of the height that kept it out of view: by then a scroll or a glide has arrived, so the
+  // scroll back that keeps the screen still doesn't break it off. The heading has no size while the
+  // page is hidden.
   useEffect(() => {
     if (!hasLinks) {
       setAtLinks(false);
+      setSeenLinks(false);
       return;
     }
     const heading = linksHeading.current;
@@ -359,8 +365,16 @@ export function RequestPage({
     }
     const onScroll = () => {
       const box = heading.getBoundingClientRect();
-      if (box.height > 0 && box.bottom <= innerHeight) {
-        linksTopRef.current = section.getBoundingClientRect().top;
+      if (!box.height) {
+        return;
+      }
+      if (box.bottom <= innerHeight) {
+        setSeenLinks(true);
+      }
+      const margin = parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
+      const top = section.getBoundingClientRect().top;
+      if (top <= margin + 1) {
+        linksTopRef.current = top;
         setAtLinks(true);
       }
     };
@@ -486,7 +500,7 @@ export function RequestPage({
       {continued && (
         <StepSection
           last={!(hasLinks && atLinks)}
-          active={!(hasLinks && atLinks)}
+          active={!(hasLinks && seenLinks)}
           aria-labelledby={`${id}-create`}
         >
           <StepLabel>{step(2)}</StepLabel>
@@ -521,7 +535,7 @@ export function RequestPage({
         </StepSection>
       )}
       {links.length > 0 && form && (
-        <StepSection last active={atLinks} aria-labelledby={`${id}-links`}>
+        <StepSection last active={seenLinks} aria-labelledby={`${id}-links`}>
           <StepLabel>{step(3)}</StepLabel>
           <StepTitle ref={linksHeading} id={`${id}-links`}>
             {a.linksHeading}

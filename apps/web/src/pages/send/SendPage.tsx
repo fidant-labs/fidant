@@ -173,6 +173,8 @@ export function SendPage({
   const [continued, setContinued] = useState(false);
   // Step 3 waits below the fold, as step 2 does, until the sender continues or scrolls to it.
   const [atLinks, setAtLinks] = useState(false);
+  // Step 3's heading has been on screen, so the menu's link leads there.
+  const [seenLinks, setSeenLinks] = useState(false);
   // Where step 3's top was on screen just before step 2 let go of its height.
   const linksTopRef = useRef<number | undefined>(undefined);
   // Screen readers hear it; focus moves on, so nothing else would say what happened.
@@ -276,6 +278,7 @@ export function SendPage({
     setSecretOpen(preview.text !== undefined);
     setContinued(preview.continued ?? state.recipients.length > 0);
     setAtLinks(preview.atLinks ?? state.recipients.length > 0);
+    setSeenLinks(preview.atLinks ?? state.recipients.length > 0);
     // The box is not a controlled field, so its text is set here, or as it mounts (defaultValue).
     const box = document.getElementById("text");
     if (box instanceof HTMLTextAreaElement) {
@@ -769,11 +772,14 @@ export function SendPage({
     });
   };
 
-  // Once step 3's heading is on screen, it is the open step, and step 2 lets go of the height that kept
-  // step 3 out of view. The heading has no size while the page is hidden.
+  // Once step 3's heading is on screen, it is the open step. Once its top reaches the top, step 2
+  // lets go of the height that kept it out of view: by then a scroll or a glide has arrived, so the
+  // scroll back that keeps the screen still doesn't break it off. The heading has no size while the
+  // page is hidden.
   useEffect(() => {
     if (!hasRecipients) {
       setAtLinks(false);
+      setSeenLinks(false);
       return;
     }
     const links = document.getElementById("links");
@@ -782,8 +788,16 @@ export function SendPage({
     }
     const onScroll = () => {
       const heading = links.querySelector("h2")?.getBoundingClientRect();
-      if (heading && heading.height > 0 && heading.bottom <= innerHeight) {
-        linksTopRef.current = links.getBoundingClientRect().top;
+      if (!heading?.height) {
+        return;
+      }
+      if (heading.bottom <= innerHeight) {
+        setSeenLinks(true);
+      }
+      const margin = parseFloat(getComputedStyle(links).scrollMarginTop) || 0;
+      const top = links.getBoundingClientRect().top;
+      if (top <= margin + 1) {
+        linksTopRef.current = top;
         setAtLinks(true);
       }
     };
@@ -979,7 +993,7 @@ export function SendPage({
         <StepSection
           id="recipients"
           last={!(hasRecipients && atLinks)}
-          active={!(hasRecipients && atLinks)}
+          active={!(hasRecipients && seenLinks)}
           aria-labelledby="recipients-heading"
         >
           <StepLabel>{t.send.step(2)}</StepLabel>
@@ -1021,7 +1035,7 @@ export function SendPage({
       )}
 
       {hasRecipients && (
-        <StepSection id="links" last active={atLinks} aria-labelledby="links-heading">
+        <StepSection id="links" last active={seenLinks} aria-labelledby="links-heading">
           <StepLabel>{t.send.step(3)}</StepLabel>
           <StepTitle id="links-heading">{t.send.linksHeading}</StepTitle>
           <Lede>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</Lede>
