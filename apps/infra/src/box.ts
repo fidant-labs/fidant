@@ -44,8 +44,41 @@ export class BoxStack extends Stack {
       lifecycleRules: [{ tagStatus: ecr.TagStatus.UNTAGGED, maxImageAge: Duration.days(7) }],
     });
 
+    const keyPairs = new lambda.Function(this, "RelayKeyPair", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(fileURLToPath(new URL("./relay-key-pair/", import.meta.url)), {
+        exclude: ["*.test.ts"],
+      }),
+      timeout: Duration.minutes(2),
+      retryAttempts: 0,
+      logGroup: new logs.LogGroup(this, "RelayKeyPairLogs", {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    });
+    keyPairs.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["lightsail:GetKeyPair", "lightsail:ImportKeyPair"],
+        // IAM gives these two actions no resource type, so only "*" matches them.
+        resources: ["*"],
+      }),
+    );
+    keyPairs.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["lightsail:DeleteKeyPair"],
+        resources: [
+          this.formatArn({ service: "lightsail", resource: "KeyPair", resourceName: "*" }),
+        ],
+      }),
+    );
+
     const relayBoxes = relays.map(
-      (relay) => new RelayBox(this, `Relay-${relay.id}`, { relayId: relay.id }),
+      (relay) =>
+        new RelayBox(this, `Relay-${relay.id}`, {
+          relayId: relay.id,
+          keyPairService: keyPairs.functionArn,
+        }),
     );
 
     const capBoxes = relayBoxes.map((relay) => ({

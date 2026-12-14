@@ -12,8 +12,8 @@ export function relayName(id: string): string {
   return `${id}.${relayDomain}`;
 }
 
-export function relayOutput(id: string): string {
-  return `Relay${id.charAt(0).toUpperCase()}${id.slice(1)}Ip`;
+export function relayOutput(id: string, value = "Ip"): string {
+  return `Relay${id.charAt(0).toUpperCase()}${id.slice(1)}${value}`;
 }
 
 export const signals: readonly { id: string }[] = [{ id: "sto" }];

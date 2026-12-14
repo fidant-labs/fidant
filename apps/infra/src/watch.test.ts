@@ -431,6 +431,9 @@ function memberServices() {
           }
           continue;
         }
+        if (resource.Type.startsWith("Custom::")) {
+          continue;
+        }
         const namespace = resource.Type.split("::").slice(0, 2).join("::");
         found.add(eventSources[namespace] ?? assert.fail(`${stack.stackName}: ${resource.Type}`));
         if (text.includes(":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole")) {
