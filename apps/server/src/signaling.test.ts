@@ -2782,17 +2782,10 @@ async function holdSide(
   await silent(other);
 }
 
-/**
- * A takeoverMs that outlasts any test, so a busy machine can't end a hold, or a sender's wait after
- * a refusal with turn, before the test does. No other timer has this delay, which is how holdTimers
- * finds them.
- */
+/** A takeoverMs no test outlasts, and no other timer's delay, so holdTimers can find its timers. */
 const LONG_HOLD_MS = 3_600_000;
 
-/**
- * Watches the timers of LONG_HOLD_MS: how many started, and how many still run. `end()` runs the
- * running ones in the order they started, as if their time had passed.
- */
+/** Counts the LONG_HOLD_MS timers started and running; `end()` runs the running ones in start order. */
 function holdTimers(t: TestContext) {
   const set = t.mock.method(globalThis, "setTimeout").mock;
   const clear = t.mock.method(globalThis, "clearTimeout").mock;
