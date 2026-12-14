@@ -104,6 +104,7 @@ export function SendPage({
   chat,
   post,
   onStatus,
+  onSeen,
   newSend,
   onNewSend,
   preview,
@@ -123,6 +124,8 @@ export function SendPage({
    * (lib/send-lock.ts).
    */
   onStatus(report: SendReport): void;
+  /** Told whether step 3 is the open step, so the menu's live dot waits until the links are seen. */
+  onSeen(seen: boolean): void;
   /**
    * The sender's new sends (App). `count` changes each time the sender starts one: the page then
    * clears itself. `opens` is true while the latest new send's own place shows: the page then
@@ -175,6 +178,7 @@ export function SendPage({
   const [atLinks, setAtLinks] = useState(false);
   // Step 3's heading has been on screen, so the menu's link leads there.
   const [seenLinks, setSeenLinks] = useState(false);
+  useEffect(() => onSeen(seenLinks), [onSeen, seenLinks]);
   // Where step 3's top was on screen just before step 2 let go of its height.
   const linksTopRef = useRef<number | undefined>(undefined);
   // Screen readers hear it; focus moves on, so nothing else would say what happened.

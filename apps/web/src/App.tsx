@@ -303,6 +303,9 @@ export function App({
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
   // "active" from the moment the request page holds a request until its file has arrived: closing the tab loses the request.
   const [requestStatus, setRequestStatus] = useState<TransferStatus>("idle");
+  // Whether each page's step 3 is its open step: the menu's live dot shows only from then on.
+  const [sendSeen, setSendSeen] = useState(false);
+  const [requestSeen, setRequestSeen] = useState(false);
   // The submit page (a request link's /s/ page): the request's form says what it takes (decision 0107).
   const [submitStatus, setSubmitStatus] = useState<TransferStatus>("idle");
   // "Send a new file or secret": `count` is bumped each time, so the send page clears itself and a
@@ -465,7 +468,10 @@ export function App({
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
-      <Header current={route} live={{ send: sendOpen, request: requestOpen }} />
+      <Header
+        current={route}
+        live={{ send: sendOpen && sendSeen, request: requestOpen && requestSeen }}
+      />
       {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
           page's flow above the footer. The pages run under it only as far as their column must to clear
           it (styles.css), so on a wide enough screen the column stays where it was. */}
@@ -497,6 +503,7 @@ export function App({
             <div hidden={route !== "request"} inert={prerender !== undefined}>
               <Requester
                 onStatus={setRequestStatus}
+                onSeen={setRequestSeen}
                 preview={preview?.request}
                 shown={route === "request"}
               />
@@ -519,6 +526,7 @@ export function App({
                 chat={chat}
                 post={post}
                 onStatus={setSendReport}
+                onSeen={setSendSeen}
                 newSend={{ count: newSend.count, opens: newSend.at === place }}
                 onNewSend={startNewSend}
                 preview={preview?.send}

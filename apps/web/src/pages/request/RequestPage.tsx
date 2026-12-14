@@ -110,6 +110,7 @@ type Link = { key: number; name: string; group: boolean; max: number; check: boo
 
 export function RequestPage({
   onStatus,
+  onSeen,
   shown,
   preview,
 }: {
@@ -119,6 +120,8 @@ export function RequestPage({
    * requests; "done" once every link is done.
    */
   onStatus(status: TransferStatus): void;
+  /** Told whether step 3 is the open step, so the menu's live dot waits until the links are seen. */
+  onSeen(seen: boolean): void;
   /** False while another page is showing and this one is kept hidden. */
   shown: boolean;
   /** The page's state under example links that make no request. Only the dev panel (src/dev) passes it. */
@@ -144,6 +147,7 @@ export function RequestPage({
   const [atLinks, setAtLinks] = useState(false);
   // Step 3's heading has been on screen, so the menu's link leads there.
   const [seenLinks, setSeenLinks] = useState(false);
+  useEffect(() => onSeen(seenLinks), [onSeen, seenLinks]);
   // Where step 3's top was on screen just before step 2 let go of its height.
   const linksTopRef = useRef<number | undefined>(undefined);
   const [linkFields, setLinkFields] = useState(START_LINK);
