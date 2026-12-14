@@ -1,6 +1,3 @@
-// For its side effects: its option hooks apply on every page, not only those that load the traces
-// panel (docs/decisions/0005-shadcn-ui-on-preact.md, "Compat is global").
-import "preact/compat";
 import { HANDOFF_PAGE } from "@fidant/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LiveDot } from "#components/icons";

@@ -1,7 +1,7 @@
 import { cn } from "cn";
-import type * as React from "react";
+import type { ComponentProps } from "preact";
 
-function Input({ className, ...props }: React.ComponentProps<"input">) {
+function Input({ className, ...props }: ComponentProps<"input">) {
   return (
     <input
       data-slot="input"

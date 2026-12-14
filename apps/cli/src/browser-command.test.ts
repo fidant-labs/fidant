@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, mock, test } from "node:test";
+import { after, before, test } from "node:test";
 import { runBrowser } from "./browser-command.ts";
 import { REFUSALS } from "./file-problem.ts";
 import type { Handoff, HandoffEnd, HandoffFailure, HandoffOptions } from "./handoff.ts";
@@ -215,24 +215,17 @@ test("a name the send page would refuse is refused before anything listens", asy
 });
 
 test("a page that moved on to another file stops the CLI at once", async () => {
-  // An odd wait, so its timer is told from any other.
-  const waitMs = 4_321_000;
-  const setTimer = mock.method(globalThis, "setTimeout");
-  const clearTimer = mock.method(globalThis, "clearTimeout");
-  try {
-    const result = await run(endingWith("dropped", undefined, false), path, waitMs);
-    assert.equal(result.code, 1);
-    assert.deepEqual(result.err, ["fidant: the send page moved on without the file; stopped."]);
-    // Dropped before the hold opened: the CLI never says it handed the file.
-    assert.ok(!result.out.includes(HANDED));
-    const wait = setTimer.mock.calls.filter((call) => call.arguments[1] === waitMs);
-    assert.equal(wait.length, 1);
-    // The --wait timer is cleared, so it neither fires nor keeps the CLI running.
-    assert.ok(clearTimer.mock.calls.some((call) => call.arguments[0] === wait[0]?.result));
-  } finally {
-    setTimer.mock.restore();
-    clearTimer.mock.restore();
-  }
+  const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+  const running = timers();
+  // A --wait past the test, so a timer left behind is still counted below, yet short enough
+  // that one left behind doesn't hold the test run open for long.
+  const result = await run(endingWith("dropped", undefined, false), path, 10_000);
+  assert.equal(result.code, 1);
+  assert.deepEqual(result.err, ["fidant: the send page moved on without the file; stopped."]);
+  // Dropped before the hold opened: the CLI never says it handed the file.
+  assert.ok(!result.out.includes(HANDED));
+  // Nothing keeps the CLI running: the --wait timer is gone.
+  assert.equal(timers(), running);
 });
 
 test("each way a handoff stops says its own line and exits 1", async () => {

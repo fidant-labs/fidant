@@ -1528,9 +1528,12 @@ test("relay user data sets the relay's inputs, carries no secret and fits Lights
   const script = readFileSync(new URL("../relay/install.sh", import.meta.url), "utf8");
   assert.match(
     userData,
-    /^#!\/bin\/sh\nRELAY_ID=sto\nRELAY_NAME=sto\.relay\.fidant\.se\nAPP_URL=https:\/\/fidant\.se\nexport RELAY_ID RELAY_NAME APP_URL\n/,
+    /^#!\/bin\/sh\nRELAY_ID=sto\nRELAY_NAME=sto\.relay\.fidant\.se\nAPP_URL=https:\/\/sto\.signal\.fidant\.se\nexport RELAY_ID RELAY_NAME APP_URL\n/,
   );
   assert.ok(userData.endsWith(script.slice(script.indexOf("\n"))));
+  assert.match(script, /--data-binary @-/);
+  assert.match(script, /--proto =https/);
+  assert.match(script, /openssl dgst -sha256 -sign \/etc\/fidant-relay\/tls\/turn\.key/);
   assert.doesNotMatch(userData, /static-auth-secret=|BEGIN [A-Z ]*PRIVATE KEY/);
   assert.equal(spawnSync("/bin/sh", ["-n"], { input: userData }).status, 0);
   assert.ok(Buffer.byteLength(userData) < 16 * 1024);
@@ -1623,10 +1626,10 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
   }
 });
 
-// Changing this name rebuilds the relay box, whose new public key must then be committed.
+// Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-0950a1aa");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-b432d826");
 });
 
 test("the committed config signs notify.fidant.se's SES mail with three DKIM keys", () => {

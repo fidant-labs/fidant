@@ -72,6 +72,7 @@
 import {
   type BundleEntry,
   BundleSink,
+  entriesAnswer,
   MAX_ITEMS,
   maxTextBundleBytes,
 } from "@fidant/transfer/bundle";
@@ -295,6 +296,8 @@ export type ReceiverOptions = {
   mark?: Parameters<typeof createFileSink>[2];
   /** Every wait, in milliseconds, as the controller names them; tests shorten them. */
   delays?: ReceiverControllerOptions["delays"];
+  /** Arms the receiver's limits; tests fire them by hand. */
+  limit?: ReceiverControllerOptions["limit"];
 };
 
 export type LinkOptions = Omit<
@@ -477,6 +480,7 @@ function receive(
     delays: { giveUp: GIVE_UP_MS, ...options.delays },
     ...(options.connect && { connect: options.connect }),
     ...(options.createPeer && { createPeer: options.createPeer }),
+    ...(options.limit && { limit: options.limit }),
     onEvent(event) {
       switch (event.type) {
         case "join":
@@ -545,11 +549,8 @@ function receive(
      * doesn't fit the form, or whose files are over maxSize, fails before any is made.
      */
     const open = async (offer: FileOffer, entries: BundleEntry[]) => {
-      // More items than fields never get here: BundleSink's `maxItems`.
-      if (
-        !link &&
-        (entries.length < fields.length || entries.some((e) => isTextOffer(e) !== asksText))
-      ) {
+      // The receive page's rule. No CLI form asks for a choice yet (FID-834).
+      if (!link && !entriesAnswer(fields, entries)) {
         throw new ReceiveError("mismatch", "the reply doesn't hold what each field asks for");
       }
       const told = link ? entries.filter((entry) => !isTextOffer(entry)) : entries;

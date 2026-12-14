@@ -41,7 +41,17 @@ if (root && !document.documentElement.hidden) {
   const lang = startLanguage(location.pathname);
   // Loaded first, so render reuses the elements of the page the server sent, correcting any that differ.
   const path = barePath(location.pathname);
-  await Promise.all([loadLanguage(lang), loadRoute(routeOf(path), lang, path)]);
+  try {
+    await Promise.all([loadLanguage(lang), loadRoute(routeOf(path), lang, path)]);
+  } catch (error) {
+    // The page the server sent stays, but nothing on it works, so say so (FID-916). Navigation already reloaded once.
+    const notice = document.getElementById("load-failed");
+    if (notice) {
+      notice.hidden = false;
+      notice.querySelector("button")?.addEventListener("click", () => location.reload());
+    }
+    throw error;
+  }
   render(
     <I18nProvider initial={lang}>
       <Root secure={hasSecureCrypto()} theme={initialTheme()} />

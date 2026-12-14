@@ -23,6 +23,21 @@ MaxFileSec=1day
 ForwardToSyslog=no
 EOF
 systemctl restart systemd-journald
+# journald keeps the last value it reads, so a later file would undo the drop-in.
+systemd-analyze cat-config systemd/journald.conf | awk '
+  { sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
+  /^\[/ { journal = ($0 == "[Journal]"); next }
+  journal && /^[^#;]/ && index($0, "=") {
+    key = value = $0
+    sub(/[ \t]*=.*/, "", key)
+    sub(/^[^=]*=[ \t]*/, "", value)
+    last[key] = value
+  }
+  END { exit !(last["ForwardToSyslog"] == "no" && last["MaxRetentionSec"] == "29day" && last["MaxFileSec"] == "1day") }
+' || {
+  echo "fidant-relay: journald's last ForwardToSyslog, MaxRetentionSec and MaxFileSec must be no, 29day and 1day" >&2
+  exit 1
+}
 
 export DEBIAN_FRONTEND=noninteractive
 dpkg -s coturn certbot sqlite3 ufw curl logrotate >/dev/null 2>&1 || {
@@ -196,14 +211,21 @@ fi
 EOF
 chmod 700 /usr/local/bin/fidant-relay-apply-secret
 
-# The app answers unknown paths with its page, so only a body shaped like a hand-out goes on.
+# Posts relay.pub signed with the certificate's key (record 0139); only a body shaped like a hand-out goes on.
 cat >/usr/local/bin/fidant-relay-secret <<'EOF'
 #!/bin/sh
 set -eu
 if [ "${1-}" != - ]; then
   . /etc/fidant-relay/relay.env
-  { curl -fs --max-time 10 --proto =https "$APP_URL/relay-secret/$RELAY_ID" || echo '!'; } 2>/dev/null |
-    /usr/local/bin/fidant-relay-secret -
+  [ -e /etc/fidant-relay/tls/turn.key ] || exit 0
+  {
+    {
+      { printf 'fidant-relay-key v1\n%s\n' "$RELAY_ID" && cat /etc/fidant-relay/relay.pub; } |
+        openssl dgst -sha256 -sign /etc/fidant-relay/tls/turn.key | openssl base64 -A &&
+        echo && cat /etc/fidant-relay/relay.pub
+    } | curl -fs --max-time 10 --proto =https -H 'content-type: text/plain' --data-binary @- \
+      "$APP_URL/relay-secret/$RELAY_ID" || echo '!'
+  } 2>/dev/null | /usr/local/bin/fidant-relay-secret -
   exit
 fi
 body=$(head -c 2049; echo .)
