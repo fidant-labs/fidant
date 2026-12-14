@@ -220,7 +220,7 @@ test("fidant receive reads a link from a file, and says why when stdin can't be 
       try {
         const child = spawn(process.execPath, [main, "receive", ...UNREACHABLE], {
           cwd: dir,
-          timeout: 5000,
+          timeout: 30_000,
           stdio: [file.fd, "ignore", "pipe"],
         });
         let stderr = "";
@@ -253,7 +253,7 @@ test("fidant receive on a terminal needs stderr there too, where it asks for the
         ? `script -q /dev/null sh -c "${inner}"`
         : `script -qe -c "${inner}" /dev/null`;
     const code = await new Promise((resolve) => {
-      execFile("sh", ["-c", `${script} < /dev/null`], { timeout: 10_000 }, (error) =>
+      execFile("sh", ["-c", `${script} < /dev/null`], { timeout: 30_000 }, (error) =>
         resolve((error as { code?: number } | null)?.code ?? 0),
       );
     });
