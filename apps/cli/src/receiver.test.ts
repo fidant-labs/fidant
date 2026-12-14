@@ -10,7 +10,6 @@ import { bundleOf, maxGroupBundleBytes, maxTextBundleBytes } from "@fidant/trans
 import { type Field, formFits } from "@fidant/transfer/form";
 import { isFrom, MAX_CHUNK_BYTES, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { createLink, type Link } from "@fidant/transfer/link";
-import { GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import {
   createRequest,
   joinRequest,
@@ -1252,17 +1251,9 @@ test("a one-person run has no limit on the wait for an offer", async () => {
 });
 
 test("a group's sender that stalls after the accept gets DECLINE, and its socket waits for host-gone", async (t) => {
-  const h = await start(undefined, { group: true, delays: { linger: 5000 } });
+  const { limit, fire } = limits();
+  const h = await start(undefined, { group: true, delays: { linger: 5000 }, limit });
   const paired = await pair(h);
-  // Only receiveFile's stall runs out: every other wait keeps the real clock.
-  let stall: (() => void) | undefined;
-  const real = setTimeout;
-  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
-    if (ms === GROUP_STALL_MS) {
-      stall = run;
-    }
-    return real(run, ms);
-  }) as typeof setTimeout);
   const { sending, channels } = send(paired, [new File([new Uint8Array(3_000_000)], "big.bin")]);
   const sendFrame = channels.sender.send.bind(channels.sender);
   // The buffer stops draining after INIT, META and two chunks, so part of the file has arrived.
@@ -1274,8 +1265,7 @@ test("a group's sender that stalls after the accept gets DECLINE, and its socket
   Object.defineProperty(channels.sender, "bufferedAmount", { get: () => (frames < 4 ? 0 : 1e9) });
   await until(() => h.events.some((e) => e.type === "progress" && e.bytes > 0), "part of the file");
   assert.deepEqual(await readdir(dir), ["big.bin"]);
-  assert.ok(stall);
-  stall();
+  fire();
   assert.deepEqual(await sending, { type: "declined" });
   await until(() => h.peers[0]?.closed === true, "the peer's close");
   assert.equal(h.closes(), 0, "the socket is held");

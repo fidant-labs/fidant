@@ -343,7 +343,7 @@ export type ReceiverControllerOptions = (
   /** For tests. */
   connect?: typeof connectSignaling;
   createPeer?: typeof createRecipientPeer;
-  /** Arms `delays.giveUp` and a group's `delays.offer`, and returns what stops it. For tests. */
+  /** Arms `delays.giveUp`, a group's `delays.offer` and receiveFile's group stall, and returns what stops it. For tests. */
   limit?: typeof startLimit;
 };
 
@@ -1111,6 +1111,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         secret: attempt.secret,
         attempt: id,
         signal,
+        limit,
         ...(confirmed && { confirm: confirmed }),
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields, group: group !== undefined, from: request.from }),
