@@ -1,5 +1,6 @@
 import {
   GetInstanceMetricDataCommand,
+  GetInstancesCommand,
   LightsailClient,
   PutInstancePublicPortsCommand,
 } from "@aws-sdk/client-lightsail";
@@ -53,6 +54,16 @@ const deps = {
     await lightsail.send(
       new PutInstancePublicPortsCommand({ instanceName: box, portInfos: ports }),
     );
+  },
+  async boxNames() {
+    const names = [];
+    let pageToken;
+    do {
+      const page = await lightsail.send(new GetInstancesCommand({ pageToken }));
+      names.push(...(page.instances ?? []).map((instance) => instance.name ?? ""));
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    return names;
   },
   log: console.log,
 };
