@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { CfnOutput, RemovalPolicy, Stack } from "aws-cdk-lib";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import { Construct } from "constructs";
+import { relayOutput } from "./config.ts";
 import { renderRelayUserData } from "./user-data.ts";
 
 const anywhere = { cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] };
@@ -42,8 +43,6 @@ export class RelayBox extends Construct {
     });
     this.address.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
-    new CfnOutput(Stack.of(this), `Relay${relayId.charAt(0).toUpperCase()}${relayId.slice(1)}Ip`, {
-      value: this.address.attrIpAddress,
-    });
+    new CfnOutput(Stack.of(this), relayOutput(relayId), { value: this.address.attrIpAddress });
   }
 }
