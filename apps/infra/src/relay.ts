@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CfnOutput, CustomResource, RemovalPolicy, Stack } from "aws-cdk-lib";
+import { CfnOutput, CustomResource, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import { Construct } from "constructs";
 import { relayOutput } from "./config.ts";
@@ -26,6 +26,7 @@ export class RelayBox extends Construct {
     const keyPair = new CustomResource(this, "KeyPair", {
       serviceToken: props.keyPairService,
       resourceType: "Custom::RelayKeyPair",
+      serviceTimeout: Duration.minutes(5),
       properties: { KeyPairName: keyPairName },
     });
     // A running box keeps all of these, so a change to any of them needs a new box and a new name.

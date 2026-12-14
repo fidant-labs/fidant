@@ -1700,6 +1700,7 @@ test("the relay box waits for its key pair, which FidantApp's key pair function 
     Type: "Custom::RelayKeyPair",
     Properties: {
       ServiceToken: { "Fn::GetAtt": [fn, "Arn"] },
+      ServiceTimeout: "300",
       KeyPairName: "fidant-relay-sto-key",
     },
     UpdateReplacePolicy: "Delete",
