@@ -36,7 +36,7 @@ import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
-import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
@@ -140,6 +140,10 @@ export function RequestPage({
   // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
   const [continued, setContinued] = useState(false);
+  // Step 3 waits below the fold, as on the send page, until the requester continues or scrolls to it.
+  const [atLinks, setAtLinks] = useState(false);
+  // Where step 3's top was on screen just before step 2 let go of its height.
+  const linksTopRef = useRef<number | undefined>(undefined);
   const [linkFields, setLinkFields] = useState(START_LINK);
   const changeLink = (patch: Partial<LinkFields>) => setLinkFields((all) => ({ ...all, ...patch }));
   const madeCount = useRef({ person: 0, group: 0 });
@@ -229,6 +233,7 @@ export function RequestPage({
     setFrom(preview.requester ?? "");
     setFromError(preview.fromError ?? "");
     setContinued(preview.building?.continued ?? !preview.building);
+    setAtLinks(!preview.building);
     changeLink({ group: preview.building?.group ?? group });
     setLinks(
       preview.building
@@ -339,6 +344,41 @@ export function RequestPage({
     });
   };
 
+  const hasLinks = links.length > 0;
+  // Once step 3's heading is on screen, it is the open step, and step 2 lets go of the height that kept
+  // step 3 out of view. The heading has no size while the page is hidden.
+  useEffect(() => {
+    if (!hasLinks) {
+      setAtLinks(false);
+      return;
+    }
+    const heading = linksHeading.current;
+    const section = heading?.parentElement;
+    if (atLinks || !heading || !section) {
+      return;
+    }
+    const onScroll = () => {
+      const box = heading.getBoundingClientRect();
+      if (box.height > 0 && box.bottom <= innerHeight) {
+        linksTopRef.current = section.getBoundingClientRect().top;
+        setAtLinks(true);
+      }
+    };
+    // It may be on screen already, if the page was scrolled down when it appeared.
+    onScroll();
+    addEventListener("scroll", onScroll, { passive: true });
+    return () => removeEventListener("scroll", onScroll);
+  }, [hasLinks, atLinks]);
+  // The space goes from above step 3, so the page scrolls back by as much and nothing on screen moves.
+  useLayoutEffect(() => {
+    const before = linksTopRef.current;
+    linksTopRef.current = undefined;
+    const section = linksHeading.current?.parentElement;
+    if (atLinks && before !== undefined && section) {
+      scrollBy({ top: section.getBoundingClientRect().top - before, behavior: "instant" });
+    }
+  }, [atLinks]);
+
   const askAgain = () => {
     setForm(undefined);
     setContinued(false);
@@ -444,7 +484,11 @@ export function RequestPage({
         />
       </section>
       {continued && (
-        <StepSection last={links.length === 0} aria-labelledby={`${id}-create`}>
+        <StepSection
+          last={!(hasLinks && atLinks)}
+          active={!(hasLinks && atLinks)}
+          aria-labelledby={`${id}-create`}
+        >
           <StepLabel>{step(2)}</StepLabel>
           <StepTitle ref={createHeading} id={`${id}-create`}>
             {a.form.createHeading}
@@ -477,7 +521,7 @@ export function RequestPage({
         </StepSection>
       )}
       {links.length > 0 && form && (
-        <StepSection last aria-labelledby={`${id}-links`}>
+        <StepSection last active={atLinks} aria-labelledby={`${id}-links`}>
           <StepLabel>{step(3)}</StepLabel>
           <StepTitle ref={linksHeading} id={`${id}-links`}>
             {a.linksHeading}

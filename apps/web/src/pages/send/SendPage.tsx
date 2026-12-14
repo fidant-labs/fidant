@@ -769,7 +769,8 @@ export function SendPage({
     });
   };
 
-  // Once step 3's heading reaches the top, step 2 lets go of the height that kept step 3 out of view.
+  // Once step 3's heading is on screen, it is the open step, and step 2 lets go of the height that kept
+  // step 3 out of view. The heading has no size while the page is hidden.
   useEffect(() => {
     if (!hasRecipients) {
       setAtLinks(false);
@@ -780,13 +781,14 @@ export function SendPage({
       return;
     }
     const onScroll = () => {
-      const margin = parseFloat(getComputedStyle(links).scrollMarginTop) || 0;
-      const top = links.getBoundingClientRect().top;
-      if (top <= margin + 1) {
-        linksTopRef.current = top;
+      const heading = links.querySelector("h2")?.getBoundingClientRect();
+      if (heading && heading.height > 0 && heading.bottom <= innerHeight) {
+        linksTopRef.current = links.getBoundingClientRect().top;
         setAtLinks(true);
       }
     };
+    // It may be on screen already, if the page was scrolled down when it appeared.
+    onScroll();
     addEventListener("scroll", onScroll, { passive: true });
     return () => removeEventListener("scroll", onScroll);
   }, [hasRecipients, atLinks]);
@@ -977,6 +979,7 @@ export function SendPage({
         <StepSection
           id="recipients"
           last={!(hasRecipients && atLinks)}
+          active={!(hasRecipients && atLinks)}
           aria-labelledby="recipients-heading"
         >
           <StepLabel>{t.send.step(2)}</StepLabel>
@@ -1018,7 +1021,7 @@ export function SendPage({
       )}
 
       {hasRecipients && (
-        <StepSection id="links" last aria-labelledby="links-heading">
+        <StepSection id="links" last active={atLinks} aria-labelledby="links-heading">
           <StepLabel>{t.send.step(3)}</StepLabel>
           <StepTitle id="links-heading">{t.send.linksHeading}</StepTitle>
           <Lede>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</Lede>
