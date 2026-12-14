@@ -740,13 +740,18 @@ async function requestAndSender() {
 }
 
 /**
- * Pairs the latest parked join with `jobKey`, opens its channel, keeps it open `openMs`, then
- * loses it before any offer and waits out the 1 s grace for `host-gone`.
+ * Pairs the latest parked join with `jobKey`, opens its channel, runs `whileOpen` on its peer,
+ * keeps it open `openMs`, then loses it before any offer and waits out the 1 s grace for `host-gone`.
  */
 async function loseBeforeOffer(
   t: { mock: { timers: { tick(ms: number): void } } },
   h: Harness,
-  { linkId, jobKey, openMs = 0 }: { linkId: string; jobKey: string; openMs?: number },
+  {
+    linkId,
+    jobKey,
+    openMs = 0,
+    whileOpen,
+  }: { linkId: string; jobKey: string; openMs?: number; whileOpen?: (peer: FakePeer) => void },
 ): Promise<void> {
   await openSocket(h);
   const before = h.peers.length;
@@ -754,7 +759,11 @@ async function loseBeforeOffer(
   h.receive({ t: "relay", link: linkId, data: jobKey });
   await until(() => h.peers.length > before, "the peer after the sender key");
   const channel = silentChannel();
-  h.peers.at(-1)?.options.onOpen(channel, openInfo());
+  const peer = h.peers.at(-1)?.options;
+  peer?.onOpen(channel, openInfo());
+  if (peer && whileOpen) {
+    whileOpen(peer);
+  }
   t.mock.timers.tick(openMs);
   channel.dispatchEvent(new Event("close"));
   await settle();
@@ -802,6 +811,47 @@ test("a one-to-one request's channel open 10 s starts the count of new attempts 
   assert.deepEqual(h.ends, []);
   await lose(9_500);
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+test("a one-to-one request's stalled channel isn't steady until ICE connects again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  const base = { linkId: request.linkId, jobKey: sender.jobKey };
+  for (let loss = 1; loss <= 4; loss++) {
+    await loseBeforeOffer(t, h, base);
+  }
+  // Open 10 s in all, but stalled from 2 s: the readyState still reads "open" during the restart.
+  const stall = (peer: FakePeer) => {
+    t.mock.timers.tick(2_000);
+    assert.equal(peer.onStalled?.(), true, "the restart runs");
+  };
+  await loseBeforeOffer(t, h, { ...base, openMs: 8_000, whileOpen: stall });
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }], "the fifth loss ends it");
+});
+
+test("a one-to-one request's channel connected again after a stall is steady 10 s later", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  const base = { linkId: request.linkId, jobKey: sender.jobKey };
+  for (let loss = 1; loss <= 4; loss++) {
+    await loseBeforeOffer(t, h, base);
+  }
+  // Stalled at 9 s, connected again at 12 s: the 10 s count from the reconnect, not the open.
+  const restart = (peer: FakePeer) => {
+    t.mock.timers.tick(9_000);
+    peer.onStalled?.();
+    t.mock.timers.tick(3_000);
+    peer.onConnected?.();
+    t.mock.timers.tick(9_500);
+    assert.equal(h.sockets.length, 5, "no new attempt yet");
+  };
+  await loseBeforeOffer(t, h, { ...base, openMs: 500, whileOpen: restart });
+  assert.deepEqual(h.ends, [], "the count started over");
+  assert.equal(h.sockets.length, 6);
 });
 
 test("`host-gone` before a one-to-one request's file parks a new join", async (t) => {

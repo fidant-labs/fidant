@@ -67,6 +67,7 @@ import {
   type Resumable,
   receiveFile,
   type Sink,
+  startLimit,
 } from "./receive-file.ts";
 import {
   certificateProblem,
@@ -342,6 +343,8 @@ export type ReceiverControllerOptions = (
   /** For tests. */
   connect?: typeof connectSignaling;
   createPeer?: typeof createRecipientPeer;
+  /** Arms `delays.giveUp`, a group's `delays.offer` and receiveFile's group stall, and returns what stops it. For tests. */
+  limit?: typeof startLimit;
 };
 
 export type ReceiverController = {
@@ -421,6 +424,8 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   /** Set when this page sends a code; only then may a `token` answer it. */
   codeSent?: boolean;
   timers: Array<ReturnType<typeof setTimeout>>;
+  /** Stops a group's offer limit. */
+  stopOffer?: () => void;
   /** The one close of the signaling client, once asked for. */
   socketClosed?: Promise<void>;
   peerClosed?: boolean;
@@ -451,6 +456,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   const makePeer = options.createPeer ?? createRecipientPeer;
   const connect = options.connect ?? connectSignaling;
   const delays = { ...DELAYS, ...options.delays };
+  const limit = options.limit ?? startLimit;
   const carries = options.afterLoss === "continue";
   const accepted = () => carries && options.accepted?.() === true;
 
@@ -471,7 +477,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   const lingering = new Map<Attempt, { now(): void; closed: Promise<unknown> }>();
   // With "continue": from a drop after the accept until new bytes, and the pause before an
   // attempt that follows one that never opened.
-  let giveUp: ReturnType<typeof setTimeout> | undefined;
+  let giveUp: (() => void) | undefined;
   let pause: ReturnType<typeof setTimeout> | undefined;
   // The part a lost connection kept, for the next attempt's receiveFile to continue.
   let kept: Resumable | undefined;
@@ -494,7 +500,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       last.end(end);
     } else {
       clearTimeout(pause);
-      clearTimeout(giveUp);
+      giveUp?.();
       giveUp = undefined;
       if (last) {
         options.onEnd(end, last);
@@ -532,6 +538,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     for (const timer of attempt.timers) {
       clearTimeout(timer);
     }
+    attempt.stopOffer?.();
     // Each wait ends by its own event, delays.linger or closeNow(), whichever comes first.
     const ends: (() => void)[] = [];
     /** Runs `go` after delays.linger, or sooner through the function it returns. */
@@ -619,7 +626,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       end: (end, linger) => finish(end, linger, true),
       progressed: () => {
         const was = giveUp !== undefined;
-        clearTimeout(giveUp);
+        giveUp?.();
         giveUp = undefined;
         return was;
       },
@@ -653,8 +660,18 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     let signalingClosed = false;
     /** The channel got stuck on "connecting", so the new attempt counts as a rejoin, not a turn restart. */
     let stuckJoin = false;
-    // Runs from the channel's open until the attempt is released or its channel is lost.
+    // Runs from the channel's open, and again from each reconnect after a stall, until the attempt
+    // is released, its channel is lost or ICE stalls: a stalled channel still reads "open".
     let steadyTimer: ReturnType<typeof setTimeout> | undefined;
+    const armSteady = () => {
+      clearTimeout(steadyTimer);
+      if (oneToOne || carries) {
+        steadyTimer = setTimeout(() => {
+          rejoins = 0;
+        }, delays.steady);
+        attempt.timers.push(steadyTimer);
+      }
+    };
     /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
     const restart = createRestartWatch();
 
@@ -710,7 +727,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         abort.abort(new Error("connection lost"));
       } else {
         if (giveUp === undefined) {
-          giveUp = setTimeout(() => endRun(LOST), delays.giveUp);
+          giveUp = limit(delays.giveUp, () => endRun(LOST));
           emit({ type: "dropped" });
         }
         // A server can list a sender whose network is gone: an attempt that never opened is
@@ -760,7 +777,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       attempt.ending = end;
       if (carries) {
         // A group's run ends instead of parking: whoever collects parks a fresh one.
-        clearTimeout(giveUp);
+        giveUp?.();
         giveUp = undefined;
         options.onEnd(end, attempt);
         if (attempt.saidDiffers || !keepsPart(end)) {
@@ -872,15 +889,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     if (carries ? paired : !attempt.parked) {
       armConnectTimeout();
     }
-    let offerTimer: ReturnType<typeof setTimeout> | undefined;
     const armOfferLimit = () => {
-      clearTimeout(offerTimer);
-      offerTimer = setTimeout(() => {
+      attempt.stopOffer?.();
+      attempt.stopOffer = limit(delays.offer, () => {
         if (!taking()) {
           finish({ type: "failed", reason: "too-slow" });
         }
-      }, delays.offer);
-      attempt.timers.push(offerTimer);
+      });
     };
     // A group's page that paired parks again only for the same sender, such as after `refused` with
     // `turn`. Its card still counts it as paired, so a sender that never comes back can't keep it.
@@ -1034,12 +1049,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         return;
       }
       attempt.channelOpen = true;
-      if (oneToOne || carries) {
-        steadyTimer = setTimeout(() => {
-          rejoins = 0;
-        }, delays.steady);
-        attempt.timers.push(steadyTimer);
-      }
+      armSteady();
       attempt.check = info.check;
       if (attempt.asking) {
         // ICE connected after the waiting view went up: drop the waiting text.
@@ -1106,6 +1116,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         secret: attempt.secret,
         attempt: id,
         signal,
+        limit,
         ...(confirmed && { confirm: confirmed }),
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields, group: group !== undefined, from: request.from }),
@@ -1249,6 +1260,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         // be a new pairing with the sender's new socket, so then nothing is sent.
         // False tells the peer that no `join` goes now or later (decision 0039).
         onStalled: () => {
+          // A stalled channel isn't steady, though its readyState reads "open" while ICE restarts.
+          clearTimeout(steadyTimer);
           if (
             !restarts ||
             signalingClosed ||
@@ -1266,7 +1279,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           return true;
         },
-        onConnected: () => restart.connected(),
+        onConnected: () => {
+          restart.connected();
+          // The peer calls this only after the open, when ICE reconnects: the 10 s start again.
+          if (current()) {
+            armSteady();
+          }
+        },
         onClose: (reason) => {
           emit({ type: "peer-closed" });
           return reason === "unsupported"
@@ -1650,7 +1669,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
 
   return {
     start: () => {
-      clearTimeout(giveUp);
+      giveUp?.();
       giveUp = undefined;
       begin();
     },
@@ -1688,7 +1707,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       // An ended attempt's timers check `latest`, so they do nothing once it is cleared.
       latest = undefined;
       clearTimeout(pause);
-      clearTimeout(giveUp);
+      giveUp?.();
       giveUp = undefined;
       if (attempt && !attempt.ended) {
         release(attempt);

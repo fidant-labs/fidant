@@ -54,7 +54,17 @@ if (root && !document.documentElement.hidden && !unrouted) {
   const lang = startLanguage(location.pathname);
   // Loaded first, so render reuses the elements of the page the server sent, correcting any that
   // differ (preact-iso's hydrate wouldn't correct them).
-  await Promise.all([loadLanguage(lang), viewOf(barePath(location.pathname)).preload()]);
+  try {
+    await Promise.all([loadLanguage(lang), viewOf(barePath(location.pathname)).preload()]);
+  } catch (error) {
+    // The page the server sent stays, but nothing on it works, so say so (FID-916). Navigation already reloaded once.
+    const notice = document.getElementById("load-failed");
+    if (notice) {
+      notice.hidden = false;
+      notice.querySelector("button")?.addEventListener("click", () => location.reload());
+    }
+    throw error;
+  }
   render(
     <I18nProvider initial={lang}>
       <Root secure={hasSecureCrypto()} theme={initialTheme()} />

@@ -22,6 +22,7 @@ export type CapDeps = {
   readState(): Promise<string | undefined>;
   writeState(json: string): Promise<void>;
   putPorts(box: string, ports: Port[]): Promise<void>;
+  boxNames(): Promise<string[]>;
   log(line: string): void;
 };
 
@@ -258,6 +259,19 @@ export function statusLines(
   return lines;
 }
 
+export function boxLines(relays: string[], names: string[] | undefined, now: Date): string[] {
+  if (!names) {
+    return [];
+  }
+  return relays.map((id) => {
+    const prefix = `fidant-relay-${id}-`;
+    const count = names.filter(
+      (name) => name.startsWith(prefix) && !name.slice(prefix.length).includes("-"),
+    ).length;
+    return metric({ Relay: id }, "RelayBoxes", count, "Count", now);
+  });
+}
+
 export async function runCap(deps: CapDeps, config: CapConfig, now: Date): Promise<void> {
   const previous = parseState(await deps.readState());
   const counts: Record<string, Traffic> = {};
@@ -284,7 +298,15 @@ export async function runOnce(
   try {
     await runCap(deps, config, now);
   } finally {
-    for (const line of statusLines(config.relays, await fetchStatus(config.statusUrl), now)) {
+    const status = await fetchStatus(config.statusUrl);
+    for (const line of statusLines(config.relays, status, now)) {
+      deps.log(line);
+    }
+    const names = await deps.boxNames().catch((error) => {
+      deps.log(`relay box count failed: ${error?.name}`);
+      return undefined;
+    });
+    for (const line of boxLines(config.relays, names, now)) {
       deps.log(line);
     }
   }

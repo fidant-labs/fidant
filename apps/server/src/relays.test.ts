@@ -1,13 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  constants,
-  createHash,
-  createPublicKey,
-  generateKeyPairSync,
-  type KeyObject,
-  privateDecrypt,
-  sign,
-} from "node:crypto";
+import { createPublicKey, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import {
   chmodSync,
   mkdtempSync,
@@ -46,12 +38,10 @@ const urls = [
 const relay = (fields: Record<string, unknown> = {}) => ({
   id: "loc",
   urls,
-  publicKey: pem,
   ...fields,
 });
 const list = (...relays: unknown[]) => JSON.stringify(relays);
 const withUrls = (...relayUrls: string[]) => list(relay({ urls: relayUrls }));
-const withKey = (publicKey: unknown) => list(relay({ publicKey }));
 /** An RSA public key with a `bits`-bit modulus and exponent `e` (base64url), in SPKI PEM. */
 const rsaOf = (bits: number, e = "AQAB") => {
   const n = Buffer.alloc(Math.ceil(bits / 8), 0xff);
@@ -69,14 +59,8 @@ test("parses relays, each checked at its first turn: UDP URL and its first turns
     "turns:relay.test:443?transport=tcp",
   ];
   assert.deepEqual(parseRelays(list(relay(), relay({ id: "net2", urls: second }))), [
-    { id: "loc", urls, publicKey: pem, host: "relay.test", port: 3478, tlsPort: 443 },
-    { id: "net2", urls: second, publicKey: pem, host: "net2.test", port: 3479, tlsPort: 5349 },
-  ]);
-});
-
-test("a relay may leave out publicKey", () => {
-  assert.deepEqual(parseRelays(list({ id: "loc", urls })), [
     { id: "loc", urls, host: "relay.test", port: 3478, tlsPort: 443 },
+    { id: "net2", urls: second, host: "net2.test", port: 3479, tlsPort: 5349 },
   ]);
 });
 
@@ -92,42 +76,30 @@ test("an empty list parses to no relays", () => {
   assert.deepEqual(parseRelays("[]"), []);
 });
 
-test("the committed list trusts only the Stockholm relay box's key", () => {
+test("the committed list names only the Stockholm relay, with no publicKey", () => {
   const relays = parseRelays(readFileSync(new URL("../relays.json", import.meta.url), "utf8"));
-  assert.deepEqual(
-    relays.map(({ id, urls, host, port, tlsPort }) => ({ id, urls, host, port, tlsPort })),
-    [
-      {
-        id: "sto",
-        urls: [
-          "stun:sto.relay.fidant.se:3478",
-          "turn:sto.relay.fidant.se:3478?transport=udp",
-          "turns:sto.relay.fidant.se:443?transport=tcp",
-        ],
-        host: "sto.relay.fidant.se",
-        port: 3478,
-        tlsPort: 443,
-      },
-    ],
-  );
-  const key = createPublicKey(relays[0]?.publicKey ?? "");
-  assert.equal(key.asymmetricKeyType, "rsa");
-  assert.equal(key.asymmetricKeyDetails?.modulusLength, 3072);
-  // openssl pkey -pubin -in /etc/fidant-relay/relay.pub -outform DER | sha256sum, on the relay box
-  assert.equal(
-    createHash("sha256")
-      .update(key.export({ type: "spki", format: "der" }))
-      .digest("hex"),
-    "e85351e0486caff8351a21cd14bab2bc5af7d4bac14c7bb8062cb7a49605ce25",
-  );
+  assert.deepEqual(relays, [
+    {
+      id: "sto",
+      urls: [
+        "stun:sto.relay.fidant.se:3478",
+        "turn:sto.relay.fidant.se:3478?transport=udp",
+        "turns:sto.relay.fidant.se:443?transport=tcp",
+      ],
+      host: "sto.relay.fidant.se",
+      port: 3478,
+      tlsPort: 443,
+    },
+  ]);
 });
 
 const rejections: [string, string, RegExp][] = [
   ["text that is not JSON", "[", /not valid JSON/],
   ["an object instead of an array", "{}", /must be a JSON array/],
   ["an entry that is not an object", list(relay(), "loc"), /Relay 2 .* must be an object/],
-  ["an extra field", list(relay({ name: "Stockholm" })), /may have publicKey, and nothing else/],
-  ["no urls", list({ id: "loc", publicKey: pem }), /may have publicKey, and nothing else/],
+  ["an extra field", list(relay({ name: "Stockholm" })), /id and urls and nothing else/],
+  ["a publicKey", list(relay({ publicKey: pem })), /id and urls and nothing else/],
+  ["no urls", list({ id: "loc" }), /id and urls and nothing else/],
   ["an uppercase id", list(relay({ id: "Loc" })), /Relay 1 .* id/],
   ["a one-character id", list(relay({ id: "l" })), /Relay 1 .* id/],
   ["a 17-character id", list(relay({ id: `l${"o".repeat(16)}` })), /Relay 1 .* id/],
@@ -181,24 +153,6 @@ const rejections: [string, string, RegExp][] = [
   ["no port", withUrls("turn:relay.test?transport=udp"), /a host and a port/],
   ["port 0", withUrls("turn:relay.test:0?transport=udp"), /a host and a port/],
   ["port 65536", withUrls("turn:relay.test:65536?transport=udp"), /a host and a port/],
-  ["a private key", withKey(rsa.privateKey.export({ type: "pkcs8", format: "pem" })), /RSA/],
-  ["a PKCS#1 public key", withKey(rsa.publicKey.export({ type: "pkcs1", format: "pem" })), /RSA/],
-  ["an EC key", withKey(spki(generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey)), /RSA/],
-  [
-    "an RSA-PSS key",
-    withKey(spki(generateKeyPairSync("rsa-pss", { modulusLength: 2048 }).publicKey)),
-    /RSA/,
-  ],
-  [
-    "a 1024-bit RSA key",
-    withKey(spki(generateKeyPairSync("rsa", { modulusLength: 1024 }).publicKey)),
-    /RSA/,
-  ],
-  ["a 4097-bit RSA key", withKey(rsaOf(4097)), /RSA/],
-  ["an RSA key with exponent 3", withKey(rsaOf(2048, "Aw")), /RSA/],
-  ["a damaged key", withKey(pem.replace("MII", "AAA")), /RSA/],
-  ["a key that is not a string", withKey(42), /RSA/],
-  ["a null key", withKey(null), /RSA/],
 ];
 
 for (const [what, text, message] of rejections) {
@@ -371,7 +325,6 @@ const master = "ab".repeat(32);
 const at = (id: string): Relay => ({
   id,
   urls: [`stun:${id}.test:3478`, `turn:${id}.test:3478?transport=udp`],
-  publicKey: pem,
   host: `${id}.test`,
   port: 3478,
   tlsPort: 443,
@@ -559,23 +512,4 @@ test("skips a relay whose last check hasn't finished, and stop ends the checks",
   t.mock.timers.tick(5_000);
   await settle();
   assert.deepEqual(calls, { aa: 2, bb: 5 });
-});
-
-test("seals each relay's own secret to its key once, and hands out nothing for other ids", (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] });
-  const relays = startRelays([at("aa"), at("bb")], master, { read, check: async () => false });
-  t.after(relays.stop);
-  for (const id of ["aa", "bb"]) {
-    const sealed = relays.handOut(id) ?? "";
-    assert.match(sealed, /^[A-Za-z0-9+/]{342}==$/);
-    const opened = privateDecrypt(
-      { key: rsa.privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
-      Buffer.from(sealed, "base64"),
-    );
-    assert.equal(opened.toString(), relaySecret(master, id));
-    assert.equal(relays.handOut(id), sealed);
-  }
-  for (const id of ["cc", "constructor", "__proto__", ""]) {
-    assert.equal(relays.handOut(id), undefined, id);
-  }
 });

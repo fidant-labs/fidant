@@ -5,7 +5,6 @@ const SITE = "fidant.se";
 const MAX_URI = 128;
 const LOWER = "abcdefghijklmnopqrstuvwxyz";
 const DIGITS = "0123456789";
-const HEX = `${DIGITS}abcdefABCDEF`;
 const WORD = `${LOWER}${LOWER.toUpperCase()}${DIGITS}_`;
 const MOVED = {
   "/technical": "/how",
@@ -126,7 +125,6 @@ const HANDOFF_PAGE = "/send/file";
 const HANDOFF_PAGE_SV = "/sv/skicka/fil";
 const HANDOFF = [`/pages${HANDOFF_PAGE}/index.html`, `/pages${HANDOFF_PAGE_SV}/index.html`];
 const LOOPBACK = " http://127.0.0.1:*";
-const RELAY_SECRET = "/relay-secret/";
 // A link's page: a receive link /r/<id>, a request link /s/<id>. A key starting with / is on no prototype.
 const LINK_PAGES = { "/r/": "receive", "/s/": "submit" };
 const KINDS = ["receive", "submit", "page", "send"];
@@ -149,15 +147,6 @@ const HEADERS = {
   "x-content-type-options": "nosniff",
   "strict-transport-security": "max-age=31536000; includeSubDomains",
 };
-
-function only(text, allowed) {
-  for (let i = 0; i < text.length; i++) {
-    if (allowed.indexOf(text.charAt(i)) < 0) {
-      return false;
-    }
-  }
-  return true;
-}
 
 function slashes(text) {
   return text.split("\\").join("/");
@@ -253,31 +242,6 @@ function generated(statusCode, location) {
   return { statusCode: statusCode, headers: headers };
 }
 
-// CloudFront picks the behaviour from a normalised path and AWS gives no order for its steps.
-function underRelaySecret(uri) {
-  const parts = uri.split("%");
-  let plain = parts[0];
-  for (let i = 1; i < parts.length; i++) {
-    const hex = parts[i].slice(0, 2);
-    plain +=
-      hex.length === 2 && only(hex, HEX)
-        ? String.fromCharCode(parseInt(hex, 16)) + parts[i].slice(2)
-        : `%${parts[i]}`;
-  }
-  return slashes(plain).includes(RELAY_SECRET);
-}
-
-function relayId(uri) {
-  const id = uri.slice(RELAY_SECRET.length);
-  return (
-    uri.startsWith(RELAY_SECRET) &&
-    id.length >= 2 &&
-    id.length <= 16 &&
-    only(id.charAt(0), LOWER) &&
-    only(id, LOWER + DIGITS)
-  );
-}
-
 function viewerRequest(request) {
   if (request.uri.length > MAX_URI) {
     return generated(414);
@@ -285,9 +249,6 @@ function viewerRequest(request) {
   const host = request.headers.host ? request.headers.host.value.toLowerCase() : "";
   if (host !== SITE) {
     return generated(301, `https://${SITE}${request.uri}${query(request, true)}`);
-  }
-  if (underRelaySecret(request.uri)) {
-    return relayId(request.uri) ? request : generated(404);
   }
   const decision = decide(request.uri);
   if (decision.kind === "400") {

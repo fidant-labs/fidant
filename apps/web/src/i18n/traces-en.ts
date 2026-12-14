@@ -227,6 +227,10 @@ export const traces = {
             "",
             "If you started from one of our Slack commands: Slack's request, with whatever was typed after the command. If someone added our Slack app from fidant.se: the address Slack sends their browser back to, with its one-time code.",
           ],
+          [
+            "",
+            "Every minute, our relay's request for its secret, with the relay's address and public key, and our server's answer, which only the relay can open. Neither holds a trace of your transfer.",
+          ],
         ],
       },
       log: {
@@ -308,7 +312,7 @@ export const traces = {
           ["", "Its own current and previous secret, which hold no trace of your transfer."],
           [
             "",
-            "The private key of its certificate, which it serves its secure connections with and which can also get it its secret from our server. It holds no trace of your transfer.",
+            "The private key of its certificate, which it serves its secure connections with and which gets it its secret from our server. It holds no trace of your transfer.",
           ],
         ],
       },
