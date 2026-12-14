@@ -653,8 +653,18 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     let signalingClosed = false;
     /** The channel got stuck on "connecting", so the new attempt counts as a rejoin, not a turn restart. */
     let stuckJoin = false;
-    // Runs from the channel's open until the attempt is released or its channel is lost.
+    // Runs from the channel's open, and again from each reconnect after a stall, until the attempt
+    // is released, its channel is lost or ICE stalls: a stalled channel still reads "open".
     let steadyTimer: ReturnType<typeof setTimeout> | undefined;
+    const armSteady = () => {
+      clearTimeout(steadyTimer);
+      if (oneToOne || carries) {
+        steadyTimer = setTimeout(() => {
+          rejoins = 0;
+        }, delays.steady);
+        attempt.timers.push(steadyTimer);
+      }
+    };
     /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
     const restart = createRestartWatch();
 
@@ -1034,12 +1044,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         return;
       }
       attempt.channelOpen = true;
-      if (oneToOne || carries) {
-        steadyTimer = setTimeout(() => {
-          rejoins = 0;
-        }, delays.steady);
-        attempt.timers.push(steadyTimer);
-      }
+      armSteady();
       attempt.check = info.check;
       if (attempt.asking) {
         // ICE connected after the waiting view went up: drop the waiting text.
@@ -1249,6 +1254,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         // be a new pairing with the sender's new socket, so then nothing is sent.
         // False tells the peer that no `join` goes now or later (decision 0039).
         onStalled: () => {
+          // A stalled channel isn't steady, though its readyState reads "open" while ICE restarts.
+          clearTimeout(steadyTimer);
           if (
             !restarts ||
             signalingClosed ||
@@ -1266,7 +1273,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           }
           return true;
         },
-        onConnected: () => restart.connected(),
+        onConnected: () => {
+          restart.connected();
+          // The peer calls this only after the open, when ICE reconnects: the 10 s start again.
+          if (current()) {
+            armSteady();
+          }
+        },
         onClose: (reason) => {
           emit({ type: "peer-closed" });
           return reason === "unsupported"
