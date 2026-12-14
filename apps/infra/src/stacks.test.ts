@@ -10,7 +10,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -22,10 +21,10 @@ import {
   certificateRecords,
   hostedZoneIds,
   pageTargets,
-  relayAddresses,
   relayCapRoleName,
   relayMasterGeneration,
   relayName,
+  relayOutput,
   relays,
   signalName,
   signals,
@@ -72,12 +71,23 @@ function zoneRef(zoneName: string): { Ref: string } {
   return { Ref: id };
 }
 
-function stacksFor(currentAccount: string | undefined): Stack[] {
+const relayAddresses: Record<string, string> = Object.fromEntries(
+  relays.map(({ id }, index) => [id, `13.53.0.${index + 1}`]),
+);
+const relayOutputs: Record<string, unknown> = Object.fromEntries(
+  relays.map(({ id }) => [relayOutput(id), relayAddresses[id]]),
+);
+
+function stacksFor(
+  currentAccount: string | undefined,
+  outputs: string | null = JSON.stringify(relayOutputs),
+): Stack[] {
   const app = new App();
   addStacks(app, {
     CDK_DEFAULT_ACCOUNT: currentAccount,
     FIDANT_DNS_ACCOUNT: dnsAccount,
     FIDANT_POC_ACCOUNT: pocAccount,
+    FIDANT_RELAY_OUTPUTS: outputs ?? undefined,
   });
   return app.node.children.filter((child) => child instanceof Stack);
 }
@@ -92,6 +102,70 @@ test("the fidant-dns account gets the protected DNS and DNSSEC stacks and the CI
       ["FidantDnssec", "us-east-1", true],
     ],
   );
+});
+
+test("without FidantApp's relay outputs the fidant-dns account has no FidantDns, and FidantCi and FidantDnssec still synthesize", () => {
+  for (const outputs of [null, ""]) {
+    const stacks = stacksFor(dnsAccount, outputs);
+    assert.deepEqual(
+      stacks.map((stack) => stack.stackName),
+      ["FidantCi", "FidantDnssec"],
+    );
+    for (const stack of stacks) {
+      assert.ok(Template.fromStack(stack).toJSON().Resources, stack.stackName);
+    }
+  }
+});
+
+test("FidantDns refuses relay outputs that miss a relay, add one, or hold anything but a public IPv4 address", () => {
+  const [first] = relays;
+  assert.ok(first, "no relay in the config");
+  const name = relayOutput(first.id);
+  const others = Object.fromEntries(Object.entries(relayOutputs).filter(([key]) => key !== name));
+  const refused = [
+    "null",
+    "[]",
+    '"13.53.0.1"',
+    "{}",
+    JSON.stringify(others),
+    JSON.stringify({ ...relayOutputs, [relayOutput(`${first.id}x`)]: "13.53.0.99" }),
+    JSON.stringify({ ...others, [relayOutput(`${first.id}x`)]: relayOutputs[name] }),
+    ...[
+      "0.1.2.3",
+      "10.0.0.1",
+      "100.64.0.1",
+      "127.0.0.1",
+      "169.254.169.254",
+      "172.16.0.1",
+      "192.0.0.8",
+      "192.0.2.7",
+      "192.88.99.1",
+      "192.168.1.1",
+      "198.18.0.1",
+      "198.51.100.7",
+      "203.0.113.7",
+      "224.0.0.1",
+      "240.0.0.1",
+      "255.255.255.255",
+      "2001:db8::1",
+      "013.53.0.1",
+      " 13.53.0.1",
+      "sto.relay.fidant.se",
+      "",
+      1,
+      null,
+      ["13.53.0.1"],
+    ].map((address) => JSON.stringify({ ...relayOutputs, [name]: address })),
+  ];
+  for (const outputs of refused) {
+    assert.throws(
+      () => stacksFor(dnsAccount, outputs),
+      /FIDANT_RELAY_OUTPUTS must hold .*RelayStoIp.* and nothing else, each a public IPv4 address/,
+      outputs,
+    );
+  }
+  assert.throws(() => stacksFor(dnsAccount, "not json"), SyntaxError);
+  assert.ok(stacksFor(pocAccount, "not json").length > 0);
 });
 
 test("the committed config names the hosted zone that FidantDnssec signs for every zone", () => {
@@ -653,6 +727,7 @@ test("no stack depends on or imports from another, so deploying one never deploy
       CDK_DEFAULT_ACCOUNT: currentAccount,
       FIDANT_DNS_ACCOUNT: dnsAccount,
       FIDANT_POC_ACCOUNT: pocAccount,
+      FIDANT_RELAY_OUTPUTS: JSON.stringify(relayOutputs),
     });
     const assembly = app.synth();
     for (const stack of app.node.children.filter((child) => child instanceof Stack)) {
@@ -670,6 +745,7 @@ test("FidantCi deploys through the fidantci bootstrap and every other stack thro
       CDK_DEFAULT_ACCOUNT: currentAccount,
       FIDANT_DNS_ACCOUNT: dnsAccount,
       FIDANT_POC_ACCOUNT: pocAccount,
+      FIDANT_RELAY_OUTPUTS: JSON.stringify(relayOutputs),
     });
     const stacks = app.synth().stacks;
     assert.ok(stacks.some((stack) => stack.stackName === "FidantCi"));
@@ -1075,6 +1151,7 @@ test("the CI role may assume exactly the roles that deploy and publish every sta
       CDK_DEFAULT_ACCOUNT: currentAccount,
       FIDANT_DNS_ACCOUNT: dnsAccount,
       FIDANT_POC_ACCOUNT: pocAccount,
+      FIDANT_RELAY_OUTPUTS: JSON.stringify(relayOutputs),
     });
     const assembly = app.synth();
     assert.equal(assembly.manifest.missing, undefined);
@@ -1295,6 +1372,7 @@ test("every role and user in every stack but FidantCi carries the deploy boundar
       CDK_DEFAULT_ACCOUNT: currentAccount,
       FIDANT_DNS_ACCOUNT: dnsAccount,
       FIDANT_POC_ACCOUNT: pocAccount,
+      FIDANT_RELAY_OUTPUTS: JSON.stringify(relayOutputs),
     });
     const counts = { bounded: 0, unbounded: 0 };
     for (const stack of app.synth().stacks) {
@@ -1896,10 +1974,7 @@ test("only fidant.se gets a record per relay box, each pointing at its own addre
   );
 });
 
-test("the committed config points every relay's name at its relay box over IPv4, and no other zone has a relay record", () => {
-  for (const { id } of relays) {
-    assert.equal(isIP(relayAddresses[id] ?? ""), 4, id);
-  }
+test("FidantDns points every relay's name at the address FidantApp outputs for it, over IPv4, and no other zone has a relay record", () => {
   const records = Object.values(committed.findResources(recordSet)).filter(
     (record) =>
       String(record.Properties.Name).includes(".relay.") &&
@@ -1970,13 +2045,6 @@ test("the committed config holds a certificate ID for every zone and every signa
     ...Object.values(certificateIds.signal),
   ]) {
     assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  }
-});
-
-test("every relay address belongs to a relay in the config", () => {
-  const ids = relays.map((relay) => relay.id);
-  for (const id of Object.keys(relayAddresses)) {
-    assert.ok(ids.includes(id), id);
   }
 });
 

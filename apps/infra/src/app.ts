@@ -1,3 +1,4 @@
+import { BlockList, isIPv4 } from "node:net";
 import { type App, Stack } from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { BoxStack } from "./box.ts";
@@ -11,8 +12,9 @@ import {
   hostedZoneIds,
   mail,
   pageTargets,
-  relayAddresses,
   relayMasterGeneration,
+  relayOutput,
+  relays,
   signalName,
   signals,
   signalTargets,
@@ -24,6 +26,43 @@ import { OrgStack } from "./org.ts";
 import { PagesBucketStack, PagesStack } from "./pages.ts";
 import { SignalStack } from "./signal.ts";
 import { WatchStack } from "./watch.ts";
+
+const notPublic = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.88.99.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 3],
+] as const) {
+  notPublic.addSubnet(network, prefix, "ipv4");
+}
+
+function relayAddressesFrom(json: string): Record<string, string> {
+  const outputs: Record<string, unknown> = Object(JSON.parse(json));
+  const names = relays.map(({ id }) => relayOutput(id));
+  const valid =
+    Object.keys(outputs).length === names.length &&
+    names.every((name) => {
+      const address = outputs[name];
+      return typeof address === "string" && isIPv4(address) && !notPublic.check(address, "ipv4");
+    });
+  if (!valid) {
+    throw new Error(
+      `FIDANT_RELAY_OUTPUTS must hold ${names.join(", ")} from FidantApp's outputs and nothing else, each a public IPv4 address.`,
+    );
+  }
+  return Object.fromEntries(relays.map(({ id }) => [id, String(outputs[relayOutput(id)])]));
+}
 
 export function addStacks(app: App, env: Record<string, string | undefined>): void {
   const account = env.CDK_DEFAULT_ACCOUNT;
@@ -39,15 +78,17 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
   }
 
   if (account === dnsAccount) {
-    new DnsStack(app, "FidantDns", {
-      env: { account, region: "eu-north-1" },
-      terminationProtection: true,
-      mail,
-      relayAddresses,
-      signalTargets,
-      pageTargets,
-      certificateRecords,
-    });
+    if (env.FIDANT_RELAY_OUTPUTS) {
+      new DnsStack(app, "FidantDns", {
+        env: { account, region: "eu-north-1" },
+        terminationProtection: true,
+        mail,
+        relayAddresses: relayAddressesFrom(env.FIDANT_RELAY_OUTPUTS),
+        signalTargets,
+        pageTargets,
+        certificateRecords,
+      });
+    }
     new CiStack(app, "FidantCi", { env: { account, region: "eu-north-1" } });
     new DnssecStack(app, "FidantDnssec", {
       env: { account, region: "us-east-1" },
