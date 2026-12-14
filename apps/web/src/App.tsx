@@ -421,6 +421,12 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
     // makes the new place here; the language rule is in main.tsx.
     const onPop = (event: PopStateEvent) => {
       lastTrusted.current = event.isTrusted;
+      if (event.isTrusted) {
+        // The browser restores the scroll position before the Router swaps the page in, so scroll
+        // anchoring would move it with the old page's nodes (Firefox, FID-692). Back on at the
+        // next place.
+        document.documentElement.style.overflowAnchor = "none";
+      }
       const at = where(event.isTrusted);
       setPlace((last) => (last.path === at.path ? at : last));
     };
@@ -450,6 +456,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
   // A page change hides the focused link, so focus moves to the new page's or section's heading.
   const firstRoute = useRef(true);
   useEffect(() => {
+    document.documentElement.style.overflowAnchor = "";
     // This effect reads the fragment only on /how; elsewhere it can be a decryption key.
     const named =
       routeOf(barePath(location.pathname)) === "how" && location.hash
@@ -468,7 +475,9 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
       return;
     }
     heading.tabIndex = -1;
-    heading.focus({ preventScroll: target !== null });
+    // Never scroll for focus: navigate() already shows a new page at the top, and on Back the
+    // browser's restored scroll position must stay (FID-692).
+    heading.focus({ preventScroll: true });
   }, [place]);
 
   if (holdsTransfer) {

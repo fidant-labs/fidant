@@ -452,6 +452,22 @@ test("back pressed at once after a language switch shows the earlier page in the
   await expect(page.locator("main h1")).toHaveText("Integritet");
 });
 
+test("back to a scrolled page keeps its scroll position (FID-692)", async ({ page }) => {
+  await page.goto("/");
+  await started(page);
+  const slack = page.locator("main").getByRole("link", { name: /^Slack/ });
+  await slack.scrollIntoViewIfNeeded();
+  const start = await page.evaluate(() => scrollY);
+  expect(start).toBeGreaterThan(0);
+  await slack.click();
+  await expect(page).toHaveURL(/\/apps\/slack$/);
+  await expect(page.locator("main h1")).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.goBack();
+  await expect(page.locator("main h1")).toBeFocused();
+  expect(Math.abs((await page.evaluate(() => scrollY)) - start)).toBeLessThanOrEqual(2);
+});
+
 test("every internal link on a Swedish page leads to a Swedish page", async ({ page, request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const swedish = [...sitemap.matchAll(/<loc>https:\/\/fidant\.se(\/sv[^<]*)<\/loc>/g)].map(
