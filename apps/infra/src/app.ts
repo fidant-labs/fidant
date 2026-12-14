@@ -48,8 +48,14 @@ for (const [network, prefix] of [
 }
 
 function relayAddressesFrom(json: string): Record<string, string> {
-  const outputs: Record<string, unknown> = Object(JSON.parse(json));
   const names = relays.map(({ id }) => relayOutput(id));
+  const refused = `FIDANT_RELAY_OUTPUTS must hold ${names.join(", ")} from FidantApp's outputs and nothing else, each a public IPv4 address.`;
+  let outputs: Record<string, unknown>;
+  try {
+    outputs = Object(JSON.parse(json));
+  } catch (cause) {
+    throw new Error(refused, { cause });
+  }
   const valid =
     Object.keys(outputs).length === names.length &&
     names.every((name) => {
@@ -57,9 +63,7 @@ function relayAddressesFrom(json: string): Record<string, string> {
       return typeof address === "string" && isIPv4(address) && !notPublic.check(address, "ipv4");
     });
   if (!valid) {
-    throw new Error(
-      `FIDANT_RELAY_OUTPUTS must hold ${names.join(", ")} from FidantApp's outputs and nothing else, each a public IPv4 address.`,
-    );
+    throw new Error(refused);
   }
   return Object.fromEntries(relays.map(({ id }) => [id, String(outputs[relayOutput(id)])]));
 }
@@ -88,6 +92,10 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
         pageTargets,
         certificateRecords,
       });
+    } else {
+      console.error(
+        "FIDANT_RELAY_OUTPUTS is unset or empty, so the app has no FidantDns: docs/runbooks/infra-deploys.md gives how to set it.",
+      );
     }
     new CiStack(app, "FidantCi", { env: { account, region: "eu-north-1" } });
     new DnssecStack(app, "FidantDnssec", {

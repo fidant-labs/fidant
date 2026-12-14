@@ -104,8 +104,9 @@ test("the fidant-dns account gets the protected DNS and DNSSEC stacks and the CI
   );
 });
 
-test("without FidantApp's relay outputs the fidant-dns account has no FidantDns, and FidantCi and FidantDnssec still synthesize", () => {
+test("without FidantApp's relay outputs the fidant-dns account has no FidantDns, says so on stderr, and FidantCi and FidantDnssec still synthesize", (t) => {
   for (const outputs of [null, ""]) {
+    const stderr = t.mock.method(console, "error", () => {});
     const stacks = stacksFor(dnsAccount, outputs);
     assert.deepEqual(
       stacks.map((stack) => stack.stackName),
@@ -114,7 +115,14 @@ test("without FidantApp's relay outputs the fidant-dns account has no FidantDns,
     for (const stack of stacks) {
       assert.ok(Template.fromStack(stack).toJSON().Resources, stack.stackName);
     }
+    assert.equal(stderr.mock.callCount(), 1);
+    const [line] = stderr.mock.calls[0]?.arguments ?? [];
+    assert.match(line, /^[^\n]*FIDANT_RELAY_OUTPUTS[^\n]*docs\/runbooks\/infra-deploys\.md[^\n]*$/);
+    stderr.mock.restore();
   }
+  const stderr = t.mock.method(console, "error", () => {});
+  stacksFor(dnsAccount);
+  assert.equal(stderr.mock.callCount(), 0);
 });
 
 test("FidantDns refuses relay outputs that miss a relay, add one, or hold anything but a public IPv4 address", () => {
@@ -164,7 +172,13 @@ test("FidantDns refuses relay outputs that miss a relay, add one, or hold anythi
       outputs,
     );
   }
-  assert.throws(() => stacksFor(dnsAccount, "not json"), SyntaxError);
+  assert.throws(
+    () => stacksFor(dnsAccount, "not json"),
+    (error: Error) =>
+      /^FIDANT_RELAY_OUTPUTS must hold .*RelayStoIp.* and nothing else, each a public IPv4 address/.test(
+        error.message,
+      ) && error.cause instanceof SyntaxError,
+  );
   assert.ok(stacksFor(pocAccount, "not json").length > 0);
 });
 
