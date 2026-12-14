@@ -1,6 +1,6 @@
 # 0151: A router for the web client
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
 - Linear: FID-693
 - Features: pages
@@ -70,7 +70,7 @@ The page totals below project each router's measured cost onto apps/web's own pa
 
 ## Decision
 
-C: the web client routes with preact-iso. React Router is not adopted: 8.5.4 puts every measured page over the script budget, 7.x is unlikely to be small enough to fit (B), and either brings compat back. FID-915 moves App.tsx's routing to preact-iso and adds the routing to AGENTS.md's "Preact 11 with Vite" convention. This record stays Proposed until that pull request sets it to Accepted.
+C: the web client routes with preact-iso. React Router is not adopted: 8.5.4 puts every measured page over the script budget, 7.x is unlikely to be small enough to fit (B), and either brings compat back. FID-915 moved App.tsx's routing to preact-iso in the same pull request as this record, and AGENTS.md's "Preact 11 with Vite" convention names it.
 
 What preact-iso replaces: route matching, loading each page's code, prerender, and the `popstate` handling in `onPop`. What stays our code:
 
@@ -81,8 +81,9 @@ What preact-iso replaces: route matching, loading each page's code, prerender, a
 
 ## Consequences
 
-- preact-iso adds about 4 kB of script to every page. `/about`, the largest measured page under the 182 000-byte budget, would hold about 149 628 bytes.
-- FID-692 is expected to close with FID-915, since Back restored scroll in all three engines with preact-iso. FID-915 checks it in the e2e suite; until then FID-692 stays open.
+- preact-iso adds about 4 kB of script to every page. In `pnpm lighthouse`, `/about`, the largest page under the 182 000-byte budget, loads 147 357 bytes. `/send`, which was already within 1 kB of its 300 000-byte budget, loads 300 913, so the budget it shares with `/how` and `/apps/cli` in `apps/web/lighthouserc.json` rises to 305 000.
+- FID-692 closes with this change, but not through the router alone. App.tsx focused the new page's heading on every move, and on Back that focus scrolled an off-screen heading into view after the browser had restored the position. The focus now passes `preventScroll: true`. Firefox also restores the position while the old page is still in the DOM, and its scroll anchoring then moves it, so a real Back or Forward turns `overflow-anchor` off until the new page shows. An e2e test in `apps/e2e/tests/pages.spec.ts` checks the position after Back in all three engines.
+- preact-iso's `lazy` hooks two of Preact's global options: one for forwarded refs and one for thrown promises. That is far narrower than compat's hooks, which 0148 removed, and nothing else in apps/web relies on those options.
 - No React library comes back with this decision, so 0148 holds: a library that imports `react` still needs a record of its own.
 - preact-iso's click handling and `ErrorBoundary` behave as the spike found in 2.12.2. A later version that changes either one is checked against the spike's `check.ts` before it is taken.
 - FID-916 checks what apps/web shows when a page's code still fails after the reload, which the spike found likely blank in both routers.

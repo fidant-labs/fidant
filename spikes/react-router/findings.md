@@ -119,5 +119,5 @@ If we adopt a router, preact-iso is the one worth adopting: about 4 kB, no compa
 ## Follow-ups
 
 - FID-915: move apps/web's routing to preact-iso, as record 0151 decides.
-- FID-692 (existing) stays the scroll bug; test the hypothesis above there first.
+- FID-692: fixed with FID-915. The hypothesis above was only part of it: App.tsx's focus on the new page's heading scrolled it back up (record 0151, Consequences).
 - FID-916: a reload whose page code still fails likely leaves a blank page; check apps/web too.
