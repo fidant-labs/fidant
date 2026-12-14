@@ -72,7 +72,10 @@ The page totals below project each router's measured cost onto apps/web's own pa
 
 C: the web client routes with preact-iso. React Router is not adopted: 8.5.4 puts every measured page over the script budget, 7.x is unlikely to be small enough to fit (B), and either brings compat back. FID-915 moved App.tsx's routing to preact-iso in the same pull request as this record, and AGENTS.md's "Preact 11 with Vite" convention names it.
 
-What preact-iso replaces: route matching, loading each page's code, prerender, and the `popstate` handling in `onPop`. What stays our code:
+What preact-iso replaces: following the address, loading each page's code before it shows, keeping the last page on screen meanwhile, and prerender. What stays our code:
+
+- Route matching: `routeOf` picks the page for one default `Route`, because preact-iso's matcher reads an address such as `/r/` differently from the header and title. On a path with `//`, other than a receive or request link's, the app leaves the server's 404 page as it is: preact-iso can't parse one that starts with `//`, and trims `/send//` to `/send`, so it wouldn't see a move from there to `/send`.
+- `onPop`, for what the router doesn't see: moves that change only the fragment, whether a move was a real Back or Forward, and the scroll-anchoring guard below. The language rule's listener is in `main.tsx`, added before the router's so the router reads the corrected address.
 
 - apps/web's `Link`, with `LocationProvider scope={/(?!)/}` so preact-iso doesn't push a second entry for each click.
 - Kept pages: the send, receive, submit and request pages stay mounted and `hidden` outside the router.

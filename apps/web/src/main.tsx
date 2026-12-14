@@ -44,7 +44,11 @@ applyTheme(initialTheme());
 
 const root = document.getElementById("app");
 // The pre-paint script is opening the Swedish page, so this one stays unrendered.
-if (root && !document.documentElement.hidden) {
+// ponytail: a path with `//` gets the 404 page from the server, and stays as sent: preact-iso can't
+// parse one that starts with `//`, and trims `/send//` to `/send`, so it wouldn't see the move to /send.
+// A receive or request link's page still renders, to say the link is broken.
+const unrouted = location.pathname.includes("//") && !/^\/[rs]\//.test(location.pathname);
+if (root && !document.documentElement.hidden && !unrouted) {
   // The dev panel (src/dev) wraps the app in the dev server only: a build drops this import.
   const Root = import.meta.env.DEV ? (await import("./dev/DevApp.tsx")).DevApp : App;
   const lang = startLanguage(location.pathname);

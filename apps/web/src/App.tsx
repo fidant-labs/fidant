@@ -15,7 +15,7 @@ import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
 import { navigate } from "./lib/navigate.ts";
-import { ROUTES, type Route as RouteName, routeOf } from "./lib/routes.ts";
+import { type Route as RouteName, routeOf } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
   builtTargetKeys,
@@ -138,7 +138,7 @@ const code = {
 };
 
 /** Loads the code of a page, by its English path, if the main script doesn't hold it, and the text in the address's language that not every page loads. */
-export async function loadRoute(path: string): Promise<void> {
+async function loadRoute(path: string): Promise<void> {
   const lang = startLanguage(location.pathname);
   const route = routeOf(path);
   // The transfer pages' and the info pages' text come only with them (siteParts); the CLI's, the
@@ -269,7 +269,8 @@ export function App(props: AppProps) {
  */
 function Layout({ secure, theme: startTheme, prerender = false, preview }: AppProps) {
   const { t, lang } = useI18n();
-  const { path: here, route: go } = useLocation();
+  // Read in render, so the Router below re-renders with each move.
+  const { route: go } = useLocation();
   // The path, not just the route, so moving between /how steps renders the new step. On /how pages
   // the fragment too, so a link to an entry on the same page scrolls to it; on the send page only
   // `#secret`, which opens the secret box (0110); elsewhere the fragment can be a decryption key,
@@ -501,15 +502,9 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
         <div class="min-w-0 lg:flex-1">
           {/* Only the transfer pages need crypto, so the others, privacy included, open even without a secure connection. */}
           <Router onRouteChange={onRouteChange}>
-            {[
-              ...(["en", "sv"] as const).flatMap((to) =>
-                Object.keys(ROUTES).map((page) => (
-                  <Route path={localizedPath(page, to)} component={viewOf(page)} />
-                )),
-              ),
-              // Receive and request links, and paths no page has.
-              <Route default component={viewOf(barePath(here))} />,
-            ]}
+            {/* ponytail: one route, picked by routeOf, so the page always matches the header and title;
+                preact-iso's matcher reads `/r/` differently. */}
+            {[<Route default component={viewOf(barePath(location.pathname))} />]}
           </Router>
           {insecureShown && <InsecurePage />}
           {secure && kept.current.has("receive") && (

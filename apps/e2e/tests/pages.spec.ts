@@ -190,6 +190,19 @@ test("the not-found page says so and links home", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+test("a path with // stays the not-found page, and its links still open their pages", async ({
+  page,
+}) => {
+  await page.goto("/send//");
+  await expect(page.locator("main h1")).toHaveText("Page not found");
+  await expect(page).toHaveTitle("Page not found – Fidant");
+  await page.getByRole("banner").getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/\/send$/);
+  await expect(page).toHaveTitle("Send a file or secret – Fidant");
+  await page.goto("/r/AAAAAAAAAAAAAAAAAAAAAA//");
+  await expect(page.locator("main h1")).toHaveText("This link doesn't work");
+});
+
 test("the send page holds files and a secret together, with Add file and Add secret below them", async ({
   actor,
 }) => {
