@@ -63,13 +63,13 @@ if (import.meta.main) {
     console.error("Port 8444 is in use. Stop what holds it before running Lighthouse.");
     process.exit(1);
   }
-  // Stops with lhci's own exit code, as the old `&&` chain did, instead of a stack trace.
+  // Stops non-zero with one line saying why, not a stack trace.
   const lhci = (...args: string[]) => {
     const run = spawnSync("lhci", args, { stdio: "inherit" });
-    if (run.error) {
-      console.error(`lhci ${args.join(" ")}: ${run.error.message}`);
-    }
     if (run.status !== 0) {
+      const why =
+        run.error?.message ?? (run.signal ? `killed by ${run.signal}` : `exit ${run.status}`);
+      console.error(`lhci ${args.join(" ")} failed: ${why}`);
       process.exit(run.status ?? 1);
     }
   };
