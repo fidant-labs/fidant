@@ -443,53 +443,6 @@ test("a visitor's x-fidant-page cannot change the answer for a page or a receive
   assert.equal(onResponse(viewer("/r/x"), 200).headers["x-robots-tag"]?.value, "noindex");
 });
 
-test("/relay-secret/ passes only a relay id, unchanged, and anything else is a 404 with the headers", () => {
-  const passed = onRequest("/relay-secret/sto");
-  assert.equal(passed.uri, "/relay-secret/sto");
-  assert.equal(passed.headers["x-fidant-page"], undefined);
-  assert.equal(onRequest("/relay-secret/abcdefghijklmnop").uri, "/relay-secret/abcdefghijklmnop");
-  for (const target of [
-    "/relay-secret/%2e%2e/signal",
-    "/relay-secret/..\\signal",
-    "/relay-secret/STO",
-    "/relay-secret/sto/x",
-    "/relay-secret/",
-    "/relay-secret/a",
-    "/relay-secret/abcdefghijklmnopq",
-    "/relay-secret/1sto",
-    "/relay-secret/-sto",
-    "/relay-secret/sTo",
-    "/relay-secret/s-o",
-    "/relay-secret%5csto",
-    "/relay-secret%5Csto",
-    "//relay-secret/sto",
-    "/./relay-secret/sto",
-    "/a/../relay-secret/sto",
-    "/a/../relay-secret/x.js",
-    "/%72elay-secret/sto",
-    "/%72elay-secret/sto/x",
-    "/./relay-secret//..",
-    "/%72elay-secret//../sto",
-    "/./relay-secret/%2e%2e",
-    "/./relay-secret/.%2e/x.js",
-    "//relay-secret//../x/sto",
-    "/%2e%2e/relay-secret/sto",
-    "/relay-secret%2fsto",
-    "/relay-secret%2Fsto",
-    "/relay-secret\\sto",
-    "\\relay-secret/sto",
-    "/x/%2e%2e%2frelay-secret/sto",
-    "/how/relay-secret/x",
-  ]) {
-    const answer = onRequest(target);
-    assert.equal(answer.statusCode, 404, target);
-    assert.deepEqual(values(answer.headers), securityHeaders, target);
-  }
-  const www = onRequest("/relay-secret/sto", { host: "www.fidant.se" });
-  assert.equal(www.statusCode, 301);
-  assert.equal(www.headers.location?.value, "https://fidant.se/relay-secret/sto");
-});
-
 test("a cache-control with s-maxage leaves as exactly no-cache, and any other as it came", () => {
   const edge = "max-age=0, s-maxage=86400";
   const asset = "public, max-age=31536000, immutable";

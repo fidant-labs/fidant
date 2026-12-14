@@ -247,7 +247,7 @@ services:
       public: { ipv4_address: 198.51.100.50 }
       lb: { ipv4_address: 10.89.3.2 }
 
-  # The pages CDN stand-in: apps/infra/edge/site.js over the pages build, /relay-secret/* to alb.
+  # The pages CDN stand-in: apps/infra/edge/site.js over the pages build.
   pages:
     image: ${FIDANT_E2E_NODE_IMAGE:?}
     user: ${FIDANT_E2E_UID:?}:${FIDANT_E2E_GID:?}
