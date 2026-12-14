@@ -296,6 +296,8 @@ export type ReceiverOptions = {
   mark?: Parameters<typeof createFileSink>[2];
   /** Every wait, in milliseconds, as the controller names them; tests shorten them. */
   delays?: ReceiverControllerOptions["delays"];
+  /** Arms the receiver's limits; tests fire them by hand. */
+  limit?: ReceiverControllerOptions["limit"];
 };
 
 export type LinkOptions = Omit<
@@ -478,6 +480,7 @@ function receive(
     delays: { giveUp: GIVE_UP_MS, ...options.delays },
     ...(options.connect && { connect: options.connect }),
     ...(options.createPeer && { createPeer: options.createPeer }),
+    ...(options.limit && { limit: options.limit }),
     onEvent(event) {
       switch (event.type) {
         case "join":

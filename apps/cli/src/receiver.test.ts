@@ -4,13 +4,12 @@ import { existsSync, fstatSync, statSync } from "node:fs";
 import { mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, type TestContext, test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import type { ClientMessage, IceServer, RefusedReason } from "@fidant/protocol";
 import { bundleOf, maxGroupBundleBytes, maxTextBundleBytes } from "@fidant/transfer/bundle";
 import { type Field, formFits } from "@fidant/transfer/form";
 import { isFrom, MAX_CHUNK_BYTES, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { createLink, type Link } from "@fidant/transfer/link";
-import { GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import {
   createRequest,
   joinRequest,
@@ -91,7 +90,7 @@ async function start(
   onEvent?: (event: ReceiverEvent) => void,
   options: Pick<
     ReceiverOptions,
-    "confirm" | "ask" | "group" | "maxSize" | "delays" | "fields" | "from" | "mark"
+    "confirm" | "ask" | "group" | "maxSize" | "delays" | "fields" | "from" | "mark" | "limit"
   > & {
     /** The test's folder by default; null holds the answer in memory. */
     folder?: string | null;
@@ -117,6 +116,7 @@ async function start(
     delays: { ...DELAYS, ...options.delays },
     ...(options.group && { group: true }),
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
+    ...(options.limit && { limit: options.limit }),
   });
   const h = { ...f, receiver, request, events };
   harness = h;
@@ -774,7 +774,7 @@ type SaveQuestion = { offer: Offered; signal: AbortSignal; answer: (save: boolea
 
 /** A run with `ask`, whose questions the test answers. */
 async function startHolding(
-  options: Pick<ReceiverOptions, "confirm" | "delays" | "maxSize"> = {},
+  options: Pick<ReceiverOptions, "confirm" | "delays" | "maxSize" | "limit"> = {},
 ): Promise<{ h: Harness; questions: SaveQuestion[] }> {
   const questions: SaveQuestion[] = [];
   const h = await start(undefined, {
@@ -1225,28 +1225,21 @@ test("a group's key after a turn refusal starts the offer limit again", async ()
   await joinsNoMore(h, 2);
 });
 
-test("a group's offer limit never cuts a file that was accepted in time", async (t) => {
-  // Only the offer limit runs by hand: every other wait keeps the real clock.
-  const OFFER = 123_456;
-  const limits: (() => void)[] = [];
-  const real = setTimeout;
-  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
-    if (ms === OFFER) {
-      limits.push(run);
-    }
-    return real(run, ms);
-  }) as typeof setTimeout);
+test("a group's offer limit never cuts a file that was accepted in time", async () => {
+  const { limit, fire } = limits();
+  // A wait of its own, so only the offer limit runs out, not the group's stall limit.
+  const offer = 4_321;
   const h = await start(
     (event) => {
       if (event.type === "offer") {
-        limits[0]?.();
+        fire(offer);
       }
     },
-    { group: true, delays: { offer: OFFER } },
+    { group: true, delays: { offer }, limit },
   );
   const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
-  assert.equal(limits.length, 1);
+  assert.deepEqual(await readdir(dir), ["report.txt"]);
   await sending;
 });
 
@@ -1260,17 +1253,9 @@ test("a one-person run has no limit on the wait for an offer", async () => {
 });
 
 test("a group's sender that stalls after the accept gets DECLINE, and its socket waits for host-gone", async (t) => {
-  const h = await start(undefined, { group: true, delays: { linger: 5000 } });
+  const { limit, fire } = limits();
+  const h = await start(undefined, { group: true, delays: { linger: 5000 }, limit });
   const paired = await pair(h);
-  // Only receiveFile's stall runs out: every other wait keeps the real clock.
-  let stall: (() => void) | undefined;
-  const real = setTimeout;
-  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
-    if (ms === GROUP_STALL_MS) {
-      stall = run;
-    }
-    return real(run, ms);
-  }) as typeof setTimeout);
   const { sending, channels } = send(paired, [new File([new Uint8Array(3_000_000)], "big.bin")]);
   const sendFrame = channels.sender.send.bind(channels.sender);
   // The buffer stops draining after INIT, META and two chunks, so part of the file has arrived.
@@ -1282,8 +1267,7 @@ test("a group's sender that stalls after the accept gets DECLINE, and its socket
   Object.defineProperty(channels.sender, "bufferedAmount", { get: () => (frames < 4 ? 0 : 1e9) });
   await until(() => h.events.some((e) => e.type === "progress" && e.bytes > 0), "part of the file");
   assert.deepEqual(await readdir(dir), ["big.bin"]);
-  assert.ok(stall);
-  stall();
+  fire();
   assert.deepEqual(await sending, { type: "declined" });
   await until(() => h.peers[0]?.closed === true, "the peer's close");
   assert.equal(h.closes(), 0, "the socket is held");
@@ -1923,26 +1907,28 @@ async function savedBig(h: Run) {
   assert.ok(BIG.equals(await readFile(bigPath())), "the same bytes");
 }
 
-/** Collects the timers of the 2 minute limit, which then run only by hand. */
-function limits(t: TestContext) {
-  const GIVE_UP = 123_456;
-  const made: { run: () => void; handle: ReturnType<typeof setTimeout>; cleared: boolean }[] = [];
-  const set = setTimeout;
-  const clear = clearTimeout;
-  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
-    const handle = set(run, ms);
-    if (ms === GIVE_UP) {
-      made.push({ run, handle, cleared: false });
-    }
-    return handle;
-  }) as typeof setTimeout);
-  t.mock.method(globalThis, "clearTimeout", ((handle: ReturnType<typeof setTimeout>) => {
-    for (const limit of made) {
-      limit.cleared ||= limit.handle === handle;
-    }
-    clear(handle);
-  }) as typeof clearTimeout);
-  return { made, delays: { giveUp: GIVE_UP } };
+/** The receiver's limits, which run out only when the test fires them. */
+function limits() {
+  const running = new Map<() => void, number>();
+  return {
+    limit: (ms: number, fire: () => void) => {
+      const armed = () => fire();
+      running.set(armed, ms);
+      return () => {
+        running.delete(armed);
+      };
+    },
+    /** Runs out every limit still running, or only those of `ms`. */
+    fire: (ms?: number) => {
+      for (const [run, wait] of [...running]) {
+        if (ms === undefined || wait === ms) {
+          running.delete(run);
+          run();
+        }
+      }
+    },
+    running: () => running.size,
+  };
 }
 
 type Sent = Awaited<ReturnType<typeof sendPart>>;
@@ -2039,16 +2025,16 @@ test("a drop after the accept and before the manifest continues too", async () =
   assert.equal(times(h, "offer"), 1);
 });
 
-test("a drop before END, with every byte in, continues, and END stops the limit", async (t) => {
-  const { made, delays } = limits(t);
-  let stopped: boolean | undefined;
+test("a drop before END, with every byte in, continues, and END stops the limit", async () => {
+  const { limit, fire } = limits();
   const h = await start(
     (event) => {
       if (event.type === "resumed") {
-        stopped = made[0]?.cleared;
+        // The limit stopped, so running it out now ends nothing.
+        fire();
       }
     },
-    { delays },
+    { limit },
   );
   const first = await pair(h);
   const { channels } = await sendPart(h, first, BIG_CHUNKS);
@@ -2057,7 +2043,7 @@ test("a drop before END, with every byte in, continues, and END stops the limit"
   const { count } = sendRest(await pair(h, { target: first.target }));
   await savedBig(h);
   assert.equal(count.frames, 3, "INIT, META and END");
-  assert.equal(stopped, true);
+  assert.equal(times(h, "resumed"), 1);
 });
 
 test("a second drop after a file continued continues it again", async () => {
@@ -2153,31 +2139,31 @@ test("a drop that nobody comes back from ends as lost after the limit and remove
   await joinsNoMore(h, joins(h).length);
 });
 
-test("only new bytes stop the limit, and the next drop starts a full one", async (t) => {
-  const { made, delays } = limits(t);
-  const h = await start(undefined, { delays });
+test("only new bytes stop the limit, and the next drop starts a full one", async () => {
+  const { limit, fire } = limits();
+  const h = await start(undefined, { limit });
   const first = await pair(h);
   (await sendPart(h, first, 2)).channels.sender.close();
   await rejoins(h, 1);
-  assert.equal(made.length, 1);
 
-  // Opened, offered and accepted again, but no CHUNK came.
+  // Opened, offered and accepted again, but no CHUNK came: the first limit goes on.
   (await sendPart(h, await pair(h, { target: first.target }), 0)).channels.sender.close();
   await rejoins(h, 2);
-  assert.equal(made.length, 1, "no new limit");
-  assert.equal(made[0]?.cleared, false, "the first one goes on");
   assert.equal(times(h, "dropped"), 1);
   assert.equal(times(h, "resumed"), 0);
 
+  // A CHUNK stops it, so running it out now ends nothing.
   const third = await sendPart(h, await pair(h, { target: first.target }), 1);
-  assert.equal(made[0]?.cleared, true);
+  fire();
   third.channels.sender.close();
   await rejoins(h, 3);
-  assert.equal(made.length, 2);
-  made[1]?.run();
+  assert.equal(times(h, "resumed"), 1);
+  assert.equal(times(h, "dropped"), 2);
+
+  // The new drop started a full limit, which ends the run.
+  fire();
   assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
   assert.deepEqual(await readdir(dir), []);
-  assert.equal(made[1]?.cleared, true, "no timer is left");
   await joinsNoMore(h, 4);
 });
 
@@ -2193,9 +2179,9 @@ for (const [what, wait] of [
     },
   ],
 ] as const) {
-  test(`stop ${what} removes the file and joins no more`, async (t) => {
-    const { made, delays } = limits(t);
-    const h = await start(undefined, { delays: { ...delays, busy: 10 } });
+  test(`stop ${what} removes the file and joins no more`, async () => {
+    const { limit, running } = limits();
+    const h = await start(undefined, { delays: { busy: 10 }, limit });
     const paired = await pair(h);
     const { channels } = await sendPart(h, paired, 2);
     h.peers[0]?.onClose("connection-failed");
@@ -2203,10 +2189,7 @@ for (const [what, wait] of [
     const before = joins(h).length;
     assert.deepEqual(await h.receiver.stop(), { type: "stopped" });
     assert.deepEqual(await readdir(dir), []);
-    assert.ok(
-      made.every((limit) => limit.cleared),
-      "no timer is left",
-    );
+    assert.equal(running(), 0, "nothing keeps the CLI running");
     channels.sender.close();
     await joinsNoMore(h, before);
   });
@@ -2367,23 +2350,20 @@ test("with ask, a file that continues is not asked about again", async () => {
   assert.equal(questions.length, 1);
 });
 
-test("with ask, another offer after a drop is asked about, with no limit on the answer but --wait", async (t) => {
-  const { made, delays } = limits(t);
-  const { h, questions } = await startHolding({ delays });
+test("with ask, another offer after a drop is asked about, with no limit on the answer but --wait", async () => {
+  const { limit, fire } = limits();
+  const { h, questions } = await startHolding({ limit });
   const first = await pair(h);
   const sending = sendPart(h, first, 2);
   await asked(questions, 1);
   questions[0]?.answer(true);
   (await sending).channels.sender.close();
   await rejoins(h, 1);
-  assert.deepEqual(
-    made.map((limit) => limit.cleared),
-    [false],
-  );
   const other = () => [new File(["another"], "other.txt")];
   const second = sendRest(await pair(h, { target: first.target }), other());
   await asked(questions, 2);
-  assert.equal(made[0]?.cleared, true, "the 2 minutes stopped");
+  // The 2 minutes stopped, so running them out now ends nothing.
+  fire();
   assert.equal(times(h, "sender-key"), 1, "nothing accepted yet");
 
   // A drop during the question waits again, as before the first accept.
@@ -2393,6 +2373,8 @@ test("with ask, another offer after a drop is asked about, with no limit on the 
   assert.equal(times(h, "dropped"), 1);
   sendRest(await pair(h, { target: first.target }), other());
   await asked(questions, 3);
+  // Nothing was accepted again, so no new 2 minutes started.
+  fire();
   questions[2]?.answer(true);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "other.txt")] });
   assert.deepEqual(await readdir(dir), ["other.txt"]);
