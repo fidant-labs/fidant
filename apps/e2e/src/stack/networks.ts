@@ -793,7 +793,6 @@ async function startNetworks(): Promise<RunningService> {
           `turn:${relayIp}:3478?transport=udp`,
           `turns:${relayHost}:443?transport=tcp`,
         ],
-        publicKey: await inRelay("cat", "/etc/fidant-relay/relay.pub"),
       },
     ];
     await writeFile(relaysFile, JSON.stringify(relays));

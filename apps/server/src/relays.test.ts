@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import {
   constants,
-  createHash,
   createPublicKey,
   generateKeyPairSync,
   type KeyObject,
@@ -92,34 +91,21 @@ test("an empty list parses to no relays", () => {
   assert.deepEqual(parseRelays("[]"), []);
 });
 
-test("the committed list trusts only the Stockholm relay box's key", () => {
+test("the committed list names only the Stockholm relay, with no publicKey", () => {
   const relays = parseRelays(readFileSync(new URL("../relays.json", import.meta.url), "utf8"));
-  assert.deepEqual(
-    relays.map(({ id, urls, host, port, tlsPort }) => ({ id, urls, host, port, tlsPort })),
-    [
-      {
-        id: "sto",
-        urls: [
-          "stun:sto.relay.fidant.se:3478",
-          "turn:sto.relay.fidant.se:3478?transport=udp",
-          "turns:sto.relay.fidant.se:443?transport=tcp",
-        ],
-        host: "sto.relay.fidant.se",
-        port: 3478,
-        tlsPort: 443,
-      },
-    ],
-  );
-  const key = createPublicKey(relays[0]?.publicKey ?? "");
-  assert.equal(key.asymmetricKeyType, "rsa");
-  assert.equal(key.asymmetricKeyDetails?.modulusLength, 3072);
-  // openssl pkey -pubin -in /etc/fidant-relay/relay.pub -outform DER | sha256sum, on the relay box
-  assert.equal(
-    createHash("sha256")
-      .update(key.export({ type: "spki", format: "der" }))
-      .digest("hex"),
-    "e85351e0486caff8351a21cd14bab2bc5af7d4bac14c7bb8062cb7a49605ce25",
-  );
+  assert.deepEqual(relays, [
+    {
+      id: "sto",
+      urls: [
+        "stun:sto.relay.fidant.se:3478",
+        "turn:sto.relay.fidant.se:3478?transport=udp",
+        "turns:sto.relay.fidant.se:443?transport=tcp",
+      ],
+      host: "sto.relay.fidant.se",
+      port: 3478,
+      tlsPort: 443,
+    },
+  ]);
 });
 
 const rejections: [string, string, RegExp][] = [
