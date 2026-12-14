@@ -430,8 +430,9 @@ export function App({
         ? document.getElementById(location.hash.slice(1))
         : null;
     // The send and request pages glide to their open step, so their menu link leads back to the work.
+    // A fragment such as #secret can make the page take focus itself, so the glide stays out of its way.
     const steps =
-      route === "send" || route === "request"
+      (route === "send" || route === "request") && !place.hash
         ? document.querySelectorAll<HTMLElement>("main:not([hidden] *) [data-step]")
         : [];
     const step = named ? undefined : steps[steps.length - 1];
