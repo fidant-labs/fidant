@@ -36,7 +36,7 @@ import {
 import { DnsStack } from "./dns.ts";
 import { edgeFunctionCode } from "./edge-code.ts";
 import { PagesStack } from "./pages.ts";
-import { metricLine, overageLine, statusLines } from "./relay-cap/cap.mts";
+import { boxLines, metricLine, overageLine, statusLines } from "./relay-cap/cap.mts";
 import { SignalStack } from "./signal.ts";
 import { renderRelayUserData } from "./user-data.ts";
 
@@ -2196,7 +2196,7 @@ test("relay traffic past 80 %, the cap, and a failing cap email the alert addres
     [["email", "budget-alert@fidant.se"]],
   );
   const alarms = alarmsNamed(box, "Fidant relay ");
-  assert.equal(alarms.length, 5);
+  assert.equal(alarms.length, 6);
   const byName = (name: string) => alarms.find((alarm) => alarm.AlarmName === name);
   const notify = [alertTopic(box)];
   const now = new Date();
@@ -2252,6 +2252,28 @@ test("a relay that is down and a status that can't be read each email the alert 
     assert.deepEqual(alarm.AlarmActions, notify);
     assert.deepEqual(alarm.OKActions, notify);
   }
+});
+
+test("a relay with more than one box for an hour, or with no box count for an hour, emails the alert address", () => {
+  const box = appBox();
+  const [, relay] = instanceNamed(box, "^fidant-relay-sto-");
+  const [line] = boxLines(["sto"], [relay.Properties.InstanceName], new Date());
+  assert.equal(JSON.parse(line ?? "").RelayBoxes, 1);
+  const alarm = alarmsNamed(box, "Fidant relay sto has more than one box, or no box count")[0];
+  assert.ok(alarm);
+  assert.deepEqual(
+    { Namespace: alarm.Namespace, MetricName: alarm.MetricName, Dimensions: alarm.Dimensions },
+    loggedMetric(line ?? ""),
+  );
+  assert.equal(alarm.Statistic, "Minimum");
+  assert.equal(alarm.Period, 300);
+  assert.equal(alarm.Threshold, 1);
+  assert.equal(alarm.ComparisonOperator, "GreaterThanThreshold");
+  assert.equal(alarm.EvaluationPeriods, 12);
+  assert.equal(alarm.DatapointsToAlarm, 12);
+  assert.equal(alarm.TreatMissingData, "breaching");
+  assert.deepEqual(alarm.AlarmActions, [alertTopic(box)]);
+  assert.deepEqual(alarm.OKActions, [alertTopic(box)]);
 });
 
 test("the cap's Lambda code imports nothing outside its folder", () => {

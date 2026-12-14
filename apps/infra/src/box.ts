@@ -348,6 +348,24 @@ export class BoxStack extends Stack {
         datapointsToAlarm: 3,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       }),
+      ...relays.map(
+        (relay) =>
+          new cloudwatch.Alarm(this, `RelayBoxes-${relay.id}`, {
+            alarmName: `Fidant relay ${relay.id} has more than one box, or no box count`,
+            metric: new cloudwatch.Metric({
+              namespace: "Fidant",
+              metricName: "RelayBoxes",
+              dimensionsMap: { Relay: relay.id },
+              statistic: cloudwatch.Stats.MINIMUM,
+              period: Duration.minutes(5),
+            }),
+            threshold: 1,
+            comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+            evaluationPeriods: 12,
+            datapointsToAlarm: 12,
+            treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+          }),
+      ),
       ...[
         ...relays.map((relay) => ({
           id: `RelayUnavailable-${relay.id}`,
