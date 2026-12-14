@@ -1,8 +1,9 @@
 import { render } from "preact";
-import { App, loadRoute, routeOf } from "./App.tsx";
+import { App, loadRoute } from "./App.tsx";
 import { I18nProvider } from "./i18n/I18n.tsx";
 import { barePath, startLanguage } from "./i18n/language.ts";
 import { loadLanguage } from "./i18n/texts.ts";
+import { routeOf } from "./lib/routes.ts";
 import { applyTheme, initialTheme } from "./theme.ts";
 
 /** Encryption needs Web Crypto, which browsers only offer on HTTPS or localhost. */

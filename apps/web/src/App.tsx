@@ -1,4 +1,3 @@
-import { HANDOFF_PAGE } from "@fidant/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LiveDot } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
@@ -13,7 +12,7 @@ import type { Messages } from "./i18n/site-en.ts";
 import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
-import type { Route } from "./lib/routes.ts";
+import { type Route, routeOf } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
   builtTargetKeys,
@@ -58,51 +57,6 @@ function NotFoundPage() {
       </p>
     </Page>
   );
-}
-
-const NAMED: ReadonlyArray<Route> = [
-  "privacy",
-  "how",
-  "send",
-  "about",
-  "terms",
-  "security",
-  "apps",
-  "request",
-];
-
-/** The route of a page's English path, as barePath returns it. */
-export function routeOf(path: string): Route {
-  // HANDOFF_PAGE, which released CLIs' `fidant browser` opens, shows the send page (0110 point 2).
-  if (path === HANDOFF_PAGE || path === `${HANDOFF_PAGE}/`) {
-    return "send";
-  }
-  if (/^\/apps\/cli\/?$/.test(path)) {
-    return "cli";
-  }
-  if (/^\/apps\/slack\/?$/.test(path)) {
-    return "slack";
-  }
-  if (/^\/apps\/slack\/installed\/?$/.test(path)) {
-    return "slackInstalled";
-  }
-  if (/^\/apps\/slack\/not-installed\/?$/.test(path)) {
-    return "slackNotInstalled";
-  }
-  const named = NAMED.find((name) => new RegExp(`^/${name}/?$`).test(path));
-  if (named) {
-    return named;
-  }
-  if (howStep(path) || DOC_PAGE.test(path)) {
-    return "how";
-  }
-  if (path.startsWith("/r/")) {
-    return "receive";
-  }
-  if (path.startsWith("/s/")) {
-    return "submit";
-  }
-  return path === "/" ? "landing" : "notFound";
 }
 
 /** The title and lede of a docs page under /how that is no step, or undefined. Reads the technical text, so only for a /how path, once loadRoute has loaded it. */
