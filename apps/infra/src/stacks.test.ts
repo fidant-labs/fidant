@@ -1547,7 +1547,7 @@ test("FidantApp's only box is the Stockholm relay box", () => {
     availabilityZone: "eu-north-1a",
     blueprintId: "ubuntu_24_04",
     bundleId: "micro_3_0",
-    keyPairName: "fidant-relay-sto",
+    keyPairName: "fidant-relay-sto-key",
     userData: renderRelayUserData({ id: "sto" }),
   };
   assert.equal(relay.Properties.UserData, atCreate.userData);
@@ -1689,7 +1689,83 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-b432d826");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-f989a747");
+});
+
+test("the relay box waits for its key pair, which FidantApp's key pair function makes under fidant-relay-sto-key", () => {
+  const box = appBox();
+  const keyPair = onlyId(box, "Custom::RelayKeyPair");
+  const fn = onlyId(box, "AWS::Lambda::Function", /^RelayKeyPair/);
+  assert.deepEqual(box.findResources("Custom::RelayKeyPair")[keyPair], {
+    Type: "Custom::RelayKeyPair",
+    Properties: {
+      ServiceToken: { "Fn::GetAtt": [fn, "Arn"] },
+      KeyPairName: "fidant-relay-sto-key",
+    },
+    UpdateReplacePolicy: "Delete",
+    DeletionPolicy: "Delete",
+  });
+  const [, relay] = instanceNamed(box, "^fidant-relay-sto-");
+  assert.equal(relay.Properties.KeyPairName, "fidant-relay-sto-key");
+  assert.deepEqual(relay.DependsOn, [keyPair]);
+});
+
+test("the key pair function may only get, import and delete Lightsail key pairs in its Region, and write its own log group", () => {
+  const box = appBox();
+  const fn = onlyId(box, "AWS::Lambda::Function", /^RelayKeyPair/);
+  const properties = box.findResources("AWS::Lambda::Function")[fn]?.Properties;
+  assert.equal(properties.Runtime, "nodejs24.x");
+  assert.equal(properties.Handler, "index.handler");
+  assert.equal(properties.Timeout, 120);
+  assert.equal(properties.Environment, undefined);
+  const logGroup = properties.LoggingConfig.LogGroup.Ref;
+  assert.ok(logGroup.startsWith("RelayKeyPairLogs"));
+  assert.equal(box.findResources("AWS::Logs::LogGroup")[logGroup]?.Properties.RetentionInDays, 30);
+  assert.equal(
+    Object.values(box.findResources("AWS::Lambda::Function")).filter(
+      (other) => other.Properties.LoggingConfig?.LogGroup.Ref === logGroup,
+    ).length,
+    1,
+  );
+  box.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+    FunctionName: { Ref: fn },
+    MaximumRetryAttempts: 0,
+  });
+  const role = properties.Role["Fn::GetAtt"][0];
+  assert.deepEqual(box.findResources("AWS::IAM::Role")[role]?.Properties.ManagedPolicyArns, [
+    {
+      "Fn::Join": [
+        "",
+        [
+          "arn:",
+          { Ref: "AWS::Partition" },
+          ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+        ],
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::IAM::Policy"))
+      .filter((policy) => policy.Properties.Roles?.some((ref: { Ref: string }) => ref.Ref === role))
+      .flatMap((policy) => policy.Properties.PolicyDocument.Statement),
+    [
+      {
+        Action: ["lightsail:GetKeyPair", "lightsail:ImportKeyPair"],
+        Effect: "Allow",
+        Resource: "*",
+      },
+      {
+        Action: "lightsail:DeleteKeyPair",
+        Effect: "Allow",
+        Resource: {
+          "Fn::Join": [
+            "",
+            ["arn:", { Ref: "AWS::Partition" }, `:lightsail:eu-north-1:${pocAccount}:KeyPair/*`],
+          ],
+        },
+      },
+    ],
+  );
 });
 
 test("the committed config signs notify.fidant.se's SES mail with three DKIM keys", () => {
@@ -2099,8 +2175,8 @@ function requestTopic(box: Template): { Ref: string } {
   return topicNamed(box, "Fidant relay requests");
 }
 
-function onlyId(box: Template, type: string): string {
-  const ids = Object.keys(box.findResources(type));
+function onlyId(box: Template, type: string, prefix = /^/): string {
+  const ids = Object.keys(box.findResources(type)).filter((id) => prefix.test(id));
   assert.equal(ids.length, 1, type);
   return ids[0] ?? "";
 }
@@ -2478,7 +2554,8 @@ test("the identity sends bounces and complaints to the feedback topic, then stop
 test("the function behind those settings may only set notification topics and forwarding, and the active rule set", () => {
   const box = appBox();
   const functions = Object.entries(box.findResources("AWS::Lambda::Function")).filter(
-    ([id]) => !id.startsWith("RelayCap") && !id.startsWith("MailPause"),
+    ([id]) =>
+      !id.startsWith("RelayCap") && !id.startsWith("MailPause") && !id.startsWith("RelayKeyPair"),
   );
   assert.equal(functions.length, 1);
   const [functionId, fn] = functions[0] ?? [];
@@ -2552,7 +2629,7 @@ test("the mail user may only send through the identity, and CDK gives it no key 
   ]);
 });
 
-test("FidantApp outputs only the relay boxes' addresses, each identity's three DKIM records and the request bucket", () => {
+test("FidantApp outputs only the relay boxes' addresses and key pair fingerprints, each identity's three DKIM records and the request bucket", () => {
   const box = appBox();
   const outputs = box.toJSON().Outputs;
   assert.deepEqual(Object.keys(outputs).sort(), [
@@ -2560,6 +2637,7 @@ test("FidantApp outputs only the relay boxes' addresses, each identity's three D
     "Dkim2",
     "Dkim3",
     "RelayStoIp",
+    "RelayStoKeyFingerprint",
     "RequestBucket",
     "RequestDkim1",
     "RequestDkim2",
@@ -2584,6 +2662,9 @@ test("FidantApp outputs only the relay boxes' addresses, each identity's three D
     }
   }
   assert.deepEqual(outputs.RequestBucket.Value, { Ref: onlyId(box, "AWS::S3::Bucket") });
+  assert.deepEqual(outputs.RelayStoKeyFingerprint.Value, {
+    "Fn::GetAtt": [onlyId(box, "Custom::RelayKeyPair"), "Fingerprint"],
+  });
 });
 
 function requestBucket(box: Template) {
