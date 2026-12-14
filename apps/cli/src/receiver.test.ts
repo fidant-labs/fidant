@@ -1227,13 +1227,15 @@ test("a group's key after a turn refusal starts the offer limit again", async ()
 
 test("a group's offer limit never cuts a file that was accepted in time", async () => {
   const { limit, fire } = limits();
+  // A wait of its own, so only the offer limit runs out, not the group's stall limit.
+  const offer = 4_321;
   const h = await start(
     (event) => {
       if (event.type === "offer") {
-        fire();
+        fire(offer);
       }
     },
-    { group: true, limit },
+    { group: true, delays: { offer }, limit },
   );
   const { sending } = send(await pair(h), [new File(["hello there"], "report.txt")]);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
@@ -1907,20 +1909,22 @@ async function savedBig(h: Run) {
 
 /** The receiver's limits, which run out only when the test fires them. */
 function limits() {
-  const running = new Set<() => void>();
+  const running = new Map<() => void, number>();
   return {
-    limit: (_ms: number, fire: () => void) => {
+    limit: (ms: number, fire: () => void) => {
       const armed = () => fire();
-      running.add(armed);
+      running.set(armed, ms);
       return () => {
         running.delete(armed);
       };
     },
-    /** Runs out every limit still running. */
-    fire: () => {
-      for (const run of [...running]) {
-        running.delete(run);
-        run();
+    /** Runs out every limit still running, or only those of `ms`. */
+    fire: (ms?: number) => {
+      for (const [run, wait] of [...running]) {
+        if (ms === undefined || wait === ms) {
+          running.delete(run);
+          run();
+        }
       }
     },
     running: () => running.size,
