@@ -272,8 +272,10 @@ try() {
     fail "release run: could not read run $newest's artifacts"
   if [ "$expired" = false ]; then
     check "$newest"
-  else
+  elif [ "$expired" = true ]; then
     echo "skipped the bucket check: run $newest's web build is over a day old"
+  else
+    echo "skipped the bucket check: run $newest has no web build"
   fi
 
   if out=$(bash "$0" clean 1 2>&1); then
