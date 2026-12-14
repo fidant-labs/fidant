@@ -2785,7 +2785,10 @@ async function holdSide(
 /** A takeoverMs no test outlasts, and no other timer's delay, so holdTimers can find its timers. */
 const LONG_HOLD_MS = 3_600_000;
 
-/** Counts the LONG_HOLD_MS timers started and running; `end()` runs the running ones in start order. */
+/**
+ * Counts the LONG_HOLD_MS timers started and running; `end()` runs the running ones in start
+ * order, and `end(n)` only those among the first n started.
+ */
 function holdTimers(t: TestContext) {
   const set = t.mock.method(globalThis, "setTimeout").mock;
   const clear = t.mock.method(globalThis, "clearTimeout").mock;
@@ -2794,8 +2797,8 @@ function holdTimers(t: TestContext) {
     const cleared = new Set<unknown>(clear.calls.map((call) => call.arguments[0]));
     return started().filter((call) => !cleared.has(call.result));
   };
-  const end = () => {
-    for (const call of running()) {
+  const end = (first?: number) => {
+    for (const call of started().slice(0, first)) {
       if (running().includes(call)) {
         clearTimeout(call.result);
         call.arguments[0]();
@@ -3643,8 +3646,21 @@ test("leaves a sender whose guest was refused with turn for that guest's new joi
   }
   await silent(two);
 
-  // A refused page that never comes back leaves the sender to the parked join once takeoverMs ends.
+  // A second refusal gets its own full wait: the first refusal's takeoverMs ending frees nothing.
   first.send({ t: "refuse", link, attempt: again, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  waits.end(1);
+  await silent(two);
+  const last = linkId();
+  one.send({ t: "join", link, attempt: last, wait: true, group: true });
+  for (const side of [one, first]) {
+    const joined = await side.next();
+    assert.ok(joined.t === "joined" && joined.attempt === last && joined.turn === true);
+  }
+  await silent(two);
+
+  // A refused page that never comes back leaves the sender to the parked join once takeoverMs ends.
+  first.send({ t: "refuse", link, attempt: last, reason: "turn" });
   assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
   await silent(two);
   waits.end();
