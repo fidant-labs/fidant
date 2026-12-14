@@ -13,6 +13,7 @@ import type { Messages } from "./i18n/site-en.ts";
 import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
+import { glideTo } from "./lib/navigate.ts";
 import type { Route } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
@@ -425,8 +426,18 @@ export function App({
       routeOf(barePath(location.pathname)) === "how" && location.hash
         ? document.getElementById(location.hash.slice(1))
         : null;
-    const target = named?.closest<HTMLElement>("main:not([hidden] *) section") ?? null;
-    target?.scrollIntoView();
+    // The send and request pages glide to their open step, so their menu link leads back to the work.
+    const steps =
+      route === "send" || route === "request"
+        ? document.querySelectorAll<HTMLElement>("main:not([hidden] *) [data-step]")
+        : [];
+    const step = named ? undefined : steps[steps.length - 1];
+    const target = named?.closest<HTMLElement>("main:not([hidden] *) section") ?? step ?? null;
+    if (step) {
+      glideTo(step);
+    } else {
+      target?.scrollIntoView();
+    }
     if (firstRoute.current) {
       firstRoute.current = false;
       return;
