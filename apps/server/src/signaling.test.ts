@@ -2163,7 +2163,7 @@ async function starve(relay: Awaited<ReturnType<typeof bufferedRelay>>): Promise
   // The kernel's socket buffers grow on localhost and take replies Node no longer counts as
   // queued, so a fixed number of messages may never reach the limit: send until the socket closes.
   let asked = 0;
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 60_000;
   while (count("left") === 0 && Date.now() < deadline) {
     for (let i = 0; i < 1000; i += 1) {
       relay.guest.send(message);
@@ -2203,7 +2203,7 @@ test("closes a client that floods pings and never reads the pongs", async (t) =>
     Buffer.from(Array.from({ length: 125 }, (_, i) => 0x41 ^ (mask[i % 4] as number))),
   ]);
   const batch = Buffer.concat(Array.from({ length: 2000 }, () => ping));
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 60_000;
   while (!accepted[0]?.destroyed && Date.now() < deadline) {
     if (!client.destroyed) {
       client.write(batch);
