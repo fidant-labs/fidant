@@ -508,10 +508,9 @@ const relayKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const spkiOf = (key: KeyObject) => key.export({ type: "spki", format: "pem" }).toString();
 const relayPub = spkiOf(relayKey.publicKey);
 const relayMaster = "cd".repeat(32);
-const relayAt = (id: string, listsKey = true): Relay => ({
+const relayAt = (id: string): Relay => ({
   id,
   urls: [`stun:${id}.test:3478`, `turn:${id}.test:3478?transport=udp`],
-  ...(listsKey ? { publicKey: relayPub } : {}),
   host: `${id}.test`,
   port: 3478,
   tlsPort: 443,
@@ -540,13 +539,7 @@ const readKeys: Record<string, KeyObject> = {
   big: p384.key,
 };
 const relays = startRelays(
-  [
-    relayAt("bad"),
-    relayAt("loc"),
-    relayAt("new", false),
-    relayAt("big", false),
-    relayAt("none", false),
-  ],
+  [relayAt("bad"), relayAt("loc"), relayAt("new"), relayAt("big"), relayAt("none")],
   relayMaster,
   {
     read: async ({ id }) => readKeys[id],
@@ -623,27 +616,6 @@ function assertRelayHeaders(res: Reply, path: string): void {
   assert.match(String(res.headers["content-security-policy"]), /default-src 'self'/, path);
 }
 
-test("hands out a relay's sealed secret and a newline at /relay-secret/<id>", async () => {
-  const sealed = relays.handOut("loc");
-  for (const path of ["/relay-secret/loc", "/relay-secret/loc?id=bad"]) {
-    const res = await call(relayPort, path);
-    assert.equal(res.status, 200, path);
-    assert.equal(res.headers["content-type"], "text/plain; charset=utf-8", path);
-    assertRelayHeaders(res, path);
-    assert.equal(res.body, `${sealed}\n`, path);
-  }
-  const opened = privateDecrypt(
-    { key: relayKey.privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
-    Buffer.from(sealed ?? "", "base64"),
-  );
-  assert.equal(opened.toString(), relaySecret(relayMaster, "loc"));
-  const head = await call(relayPort, "/relay-secret/loc", { method: "HEAD" });
-  assert.equal(head.status, 200);
-  assert.equal(head.headers["content-type"], "text/plain; charset=utf-8");
-  assertRelayHeaders(head, "HEAD");
-  assert.equal(head.body, "");
-});
-
 test("reports each relay's state at /relay-status in list order", async () => {
   for (const path of ["/relay-status", "/relay-status?id=loc"]) {
     const res = await call(relayPort, path);
@@ -686,14 +658,15 @@ test("answers 404 to any other path under /relay-secret/ or /relay-status/, what
   }
 });
 
-test("answers 405 with the methods a relay takes: GET, HEAD and POST while it lists publicKey, else POST", async () => {
+test("answers 405 with allow: POST to every other method on a relay, GET and HEAD included", async () => {
   for (const [method, path, allow] of [
-    ["PUT", "/relay-secret/loc", "GET, HEAD, POST"],
-    ["DELETE", "/relay-secret/bad", "GET, HEAD, POST"],
-    ["OPTIONS", "/relay-secret/loc", "GET, HEAD, POST"],
+    ["GET", "/relay-secret/loc", "POST"],
+    ["HEAD", "/relay-secret/loc", "POST"],
     ["GET", "/relay-secret/new", "POST"],
-    ["HEAD", "/relay-secret/new", "POST"],
-    ["PUT", "/relay-secret/none", "POST"],
+    ["HEAD", "/relay-secret/none", "POST"],
+    ["PUT", "/relay-secret/loc", "POST"],
+    ["DELETE", "/relay-secret/bad", "POST"],
+    ["OPTIONS", "/relay-secret/big", "POST"],
     ["POST", "/relay-status", "GET, HEAD"],
     ["PUT", "/relay-status", "GET, HEAD"],
     ["OPTIONS", "/relay-status/", "GET, HEAD"],

@@ -807,13 +807,11 @@ test("each zone and its www get a distribution with their own certificate, funct
     assert.deepEqual(
       {
         ...config,
-        CacheBehaviors: undefined,
         DefaultCacheBehavior: { ...config.DefaultCacheBehavior, TargetOriginId: undefined },
         Origins: undefined,
       },
       {
         Aliases: [zone, `www.${zone}`],
-        CacheBehaviors: undefined,
         DefaultCacheBehavior: {
           AllowedMethods: ["GET", "HEAD"],
           CachePolicyId: "658327ea-f89d-4fab-a63d-7e88639e58f6",
@@ -848,16 +846,17 @@ test("each zone and its www get a distribution with their own certificate, funct
       },
       zone,
     );
-    const [origin] = config.Origins;
     if (site) {
       const access = "FidantSeDistributionOrigin1S3OriginAccessControl9AA1AE1C";
       assert.equal(onlyOf(pages, "AWS::CloudFront::OriginAccessControl").id, access);
-      assert.deepEqual(origin, {
-        DomainName: `fidant-pages-${pocAccount}-eu-north-1.s3.eu-north-1.amazonaws.com`,
-        Id: config.DefaultCacheBehavior.TargetOriginId,
-        OriginAccessControlId: { "Fn::GetAtt": [access, "Id"] },
-        S3OriginConfig: { OriginAccessIdentity: "" },
-      });
+      assert.deepEqual(config.Origins, [
+        {
+          DomainName: `fidant-pages-${pocAccount}-eu-north-1.s3.eu-north-1.amazonaws.com`,
+          Id: config.DefaultCacheBehavior.TargetOriginId,
+          OriginAccessControlId: { "Fn::GetAtt": [access, "Id"] },
+          S3OriginConfig: { OriginAccessIdentity: "" },
+        },
+      ]);
     } else {
       assert.deepEqual(config.Origins, [
         {
@@ -871,37 +870,6 @@ test("each zone and its www get a distribution with their own certificate, funct
       ]);
     }
   }
-});
-
-test("fidant.se passes /relay-secret/* uncached to the signaling name over HTTPS, GET and HEAD only, with the page function on viewer-request only", () => {
-  const { pages } = pagesApp();
-  const id = idOf(pages, "AWS::CloudFront::Distribution", /^FidantSeDistribution/);
-  const config = pages.toJSON().Resources[id].Properties.DistributionConfig;
-  const [behavior, ...others] = config.CacheBehaviors;
-  assert.deepEqual(others, []);
-  assert.deepEqual(behavior, {
-    AllowedMethods: ["GET", "HEAD"],
-    CachePolicyId: "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
-    Compress: true,
-    FunctionAssociations: [
-      {
-        EventType: "viewer-request",
-        FunctionARN: config.DefaultCacheBehavior.FunctionAssociations[0].FunctionARN,
-      },
-    ],
-    PathPattern: "/relay-secret/*",
-    TargetOriginId: behavior.TargetOriginId,
-    ViewerProtocolPolicy: "redirect-to-https",
-  });
-  assert.deepEqual(
-    config.Origins.find((origin: { Id: string }) => origin.Id === behavior.TargetOriginId),
-    {
-      CustomOriginConfig: { OriginProtocolPolicy: "https-only", OriginSSLProtocols: ["TLSv1.2"] },
-      DomainName: "sto.signal.fidant.se",
-      Id: behavior.TargetOriginId,
-    },
-  );
-  assert.equal(config.Origins.length, 2);
 });
 
 test("every distribution's function runs the compacted edge file on cloudfront-js-2.0 and goes live at once", () => {

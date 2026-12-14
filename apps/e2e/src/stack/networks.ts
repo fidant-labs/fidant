@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { createHash, generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -679,10 +679,6 @@ async function startNetworks(): Promise<RunningService> {
   const masterFile = join(dir, "relay-master");
   await writeFile(masterFile, `${master}\n`, { mode: 0o600 });
   const secret = relaySecret(master, "net");
-  // net's key only lets the list parse: nothing fetches net's hand-out.
-  const netKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
-    .publicKey.export({ type: "spki", format: "pem" })
-    .toString();
   // The server's check reads a relay's certificate at the name of its first turn: UDP URL and
   // the port of its turns: URL. The browsers resolve names through --host-resolver-rules for TCP
   // only, so each relay also lists a turn: UDP URL by address.
@@ -694,10 +690,7 @@ async function startNetworks(): Promise<RunningService> {
   ];
   // Before any compose command, which all load signal's env file and need its relay list mounted.
   // signal reaches no relay from the lb network, so its net is down whatever the list says.
-  await writeFile(
-    join(dir, "signal-relays.json"),
-    JSON.stringify([{ id: "net", urls: turnUrls, publicKey: netKey }]),
-  );
+  await writeFile(join(dir, "signal-relays.json"), JSON.stringify([{ id: "net", urls: turnUrls }]));
   await writeFile(join(dir, "signal.env"), `RELAY_MASTER=${master}\n`, { mode: 0o600 });
   // The config dir is mounted read-only, so coturn keeps its state in the container's /tmp.
   // Production's peer denials stay, 10/8 among them: the public network has no route to the private
@@ -784,7 +777,7 @@ async function startNetworks(): Promise<RunningService> {
       run("docker", [...compose, "up", "-d", "--wait", "--wait-timeout", "120"]),
     );
     const relays = [
-      { id: "net", urls: turnUrls, publicKey: netKey },
+      { id: "net", urls: turnUrls },
       {
         id: "sto",
         urls: [

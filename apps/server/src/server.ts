@@ -222,15 +222,8 @@ export function serveRelays(
       res.writeHead(404, headers).end();
       return;
     }
-    const sealed = relays.handOut(id);
-    if (req.method !== "POST" && !(get && sealed !== undefined)) {
-      const allow = sealed === undefined ? "POST" : "GET, HEAD, POST";
-      res.writeHead(405, { allow, ...headers }).end();
-      return;
-    }
     if (req.method !== "POST") {
-      res.writeHead(200, { "content-type": "text/plain; charset=utf-8", ...headers });
-      res.end(`${sealed}\n`);
+      res.writeHead(405, { allow: "POST", ...headers }).end();
       return;
     }
     readCapped(req, relayBodyCap, readMs)

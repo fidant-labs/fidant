@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -63,21 +63,10 @@ async function startCoturn(): Promise<RunningService> {
     `turn:${host}:${port}?transport=tcp`,
     turns,
   ];
-  const list = [];
-  for (const [id, relayUrls] of [
-    ["bad", [udp, turns]],
-    ["loc", urls],
-  ] as const) {
-    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-    await writeFile(join(dir, `${id}.key`), privateKey.export({ type: "pkcs8", format: "pem" }), {
-      mode: 0o600,
-    });
-    list.push({
-      id,
-      urls: relayUrls,
-      publicKey: publicKey.export({ type: "spki", format: "pem" }),
-    });
-  }
+  const list = [
+    { id: "bad", urls: [udp, turns] },
+    { id: "loc", urls },
+  ];
   const listFile = join(dir, "relays.json");
   await writeFile(listFile, JSON.stringify(list));
   // In a config file rather than flags, so the secret does not show in `ps`.
