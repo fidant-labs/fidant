@@ -1,7 +1,8 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, type KeyObject, randomBytes } from "node:crypto";
 import { createSocket, type Socket } from "node:dgram";
 import { lookup } from "node:dns/promises";
 import { on, once } from "node:events";
+import { connect } from "node:tls";
 import { turnCredentials } from "./turn.ts";
 
 export type StunAttribute = [type: number, value: Buffer];
@@ -155,4 +156,37 @@ export async function turnAllocates(
   } finally {
     socket.close();
   }
+}
+
+const certCurves = ["prime256v1", "secp384r1"];
+
+/**
+ * The public key of the certificate that `host` serves on `port`, when Node's default checks pass
+ * (chain, name and dates) and it is an EC key on P-256 or P-384. Sends nothing after the handshake.
+ */
+// Never throws or logs: any failure, or any other key, is undefined.
+export function readCertKey(
+  host: string,
+  port: number,
+  timeoutMs = 5_000,
+): Promise<KeyObject | undefined> {
+  return new Promise((done) => {
+    try {
+      // Explicit, so NODE_TLS_REJECT_UNAUTHORIZED=0 can't turn the chain check off.
+      const socket = connect({ host, port, servername: host, rejectUnauthorized: true }, () => {
+        const key = socket.getPeerX509Certificate()?.publicKey;
+        socket.destroy();
+        const curve = key?.asymmetricKeyDetails?.namedCurve ?? "";
+        done(key?.asymmetricKeyType === "ec" && certCurves.includes(curve) ? key : undefined);
+      });
+      const timer = setTimeout(() => socket.destroy(), timeoutMs);
+      socket.on("error", () => undefined);
+      socket.once("close", () => {
+        clearTimeout(timer);
+        done(undefined);
+      });
+    } catch {
+      done(undefined);
+    }
+  });
 }
