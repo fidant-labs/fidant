@@ -2239,6 +2239,10 @@ test("two links of each kind on one form wait and receive apart", async ({
       .click();
   }
   await expect(again).toBeVisible();
+  // A new request starts from an empty form that can be changed again.
+  await again.click();
+  await expect(page.getByLabel("Label", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a file field" })).toBeEnabled();
 });
 
 test("two Safety-number links ask one at a time, and a Link link asks nothing", async ({
@@ -3655,7 +3659,8 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await next.click();
   await expect(group).toBeChecked();
 
-  // A new request starts from the template's pick again, not from the last one made.
+  // A new request starts from the template's field and pick again, not from the last ones made.
+  await colleague.getByLabel("Label", { exact: true }).fill(`${label} edited`);
   await colleague.getByRole("button", { name: "Add link" }).click();
   await colleague.getByRole("radio", { name: "One person" }).check();
   await colleague.getByRole("button", { name: "Stop collecting" }).click();
@@ -3664,6 +3669,9 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
     .getByRole("button", { name: "Stop collecting" })
     .click();
   await colleague.getByRole("button", { name: "Make a new request" }).click();
+  // Step 1 holds the template's field again, and it can be changed.
+  await expect(colleague.getByLabel("Label", { exact: true })).toHaveValue(label);
+  await expect(colleague.getByLabel("Label", { exact: true })).toBeEnabled();
   await next.click();
   await expect(group).toBeChecked();
 });
