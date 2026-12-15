@@ -17,6 +17,7 @@ import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FormField } from "../../components/form.tsx";
+import { ItemCard } from "../../components/ItemCard.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -206,18 +207,28 @@ export function FormBuilder({
           problem === "unsafe" || (problem === "missing" && item.touched) ? problem : "";
         const optionsFull = item.options.length >= MAX_OPTIONS;
         return (
-          <fieldset
+          <ItemCard
             key={item.key}
-            class="relative mb-3 rounded-2xl border-2 border-border bg-card p-4 pt-2"
-          >
-            <legend class="flex items-center gap-2 px-1 font-semibold">
+            class="mb-3"
+            role="group"
+            aria-labelledby={`${id}-kind-${item.key}`}
+            icon={
               <Icon
                 name={item.kind === "file" ? "file" : item.kind === "text" ? "tag" : "check"}
-                class="size-4"
+                class="size-5 flex-none text-muted-foreground"
               />
-              {a.kinds[item.kind]}
-            </legend>
-            <FormField>
+            }
+            title={<span id={`${id}-kind-${item.key}`}>{a.kinds[item.kind]}</span>}
+            actions={buttons(
+              item.key,
+              i,
+              items.length,
+              { up: a.moveUp(i + 1), down: a.moveDown(i + 1), remove: a.remove(i + 1) },
+              (by) => move(i, by),
+              () => remove(i),
+            )}
+          >
+            <FormField class="mt-3">
               <Label htmlFor={`${id}-label-${item.key}`}>{a.label}</Label>
               <Input
                 id={`${id}-label-${item.key}`}
@@ -236,19 +247,6 @@ export function FormBuilder({
                 aria-invalid={shown ? "true" : "false"}
                 aria-describedby={shown ? `${id}-label-error-${item.key}` : undefined}
               />
-              {/* The field's own Move up, Move down and Remove, at the card's upper right, level with the
-                  Label line (-top-1 is from the fieldset's padding box, below the legend). Right after the
-                  label input in the markup, so the keyboard reaches them where they used to sit. */}
-              <div class="absolute -top-1 right-4 flex items-center gap-1">
-                {buttons(
-                  item.key,
-                  i,
-                  items.length,
-                  { up: a.moveUp(i + 1), down: a.moveDown(i + 1), remove: a.remove(i + 1) },
-                  (by) => move(i, by),
-                  () => remove(i),
-                )}
-              </div>
               {shown && (
                 <FieldError id={`${id}-label-error-${item.key}`}>{a.labelError[shown]}</FieldError>
               )}
@@ -344,7 +342,7 @@ export function FormBuilder({
                 )}
               </>
             )}
-          </fieldset>
+          </ItemCard>
         );
       })}
       <div class="flex flex-wrap gap-3">

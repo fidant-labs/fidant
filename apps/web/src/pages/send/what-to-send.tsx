@@ -5,9 +5,8 @@ import type { FileSource } from "@fidant/transfer/send-file";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
-import { Label } from "#components/ui/label";
-import { FileRow } from "../../components/FileRow.tsx";
 import { FormField, SecretBox } from "../../components/form.tsx";
+import { ItemCard } from "../../components/ItemCard.tsx";
 import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -24,24 +23,28 @@ export function AddedFiles({
   locked: boolean;
   onRemove(index: number): void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <ul id="files" class="my-8 flex list-none flex-col gap-3 p-0">
       {files.map((added, index) => (
-        <li
-          // Keyed by place: the same file may be added twice.
-          key={index}
-          class="flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"
-        >
-          <FileRow file={added} />
-          {!locked && (
-            <RemoveButton
-              aria-label={t.send.removeFor(added.name)}
-              // Focus moves to the next Remove button, so a held Enter would remove it too.
-              onKeyDown={dropRepeat}
-              onClick={() => onRemove(index)}
-            />
-          )}
+        // Keyed by place: the same file may be added twice.
+        <li key={index}>
+          <ItemCard
+            icon={<Icon name="file" class="size-5 flex-none text-muted-foreground" />}
+            title={added.name}
+            actions={
+              !locked && (
+                <RemoveButton
+                  aria-label={t.send.removeFor(added.name)}
+                  // Focus moves to the next Remove button, so a held Enter would remove it too.
+                  onKeyDown={dropRepeat}
+                  onClick={() => onRemove(index)}
+                />
+              )
+            }
+          >
+            <span class="text-muted-foreground">{formatBytes(added.size, lang)}</span>
+          </ItemCard>
         </li>
       ))}
     </ul>
@@ -68,34 +71,31 @@ export function SecretField({
 }) {
   const { t } = useI18n();
   return (
-    <FormField class="relative my-8">
-      <Label htmlFor="text">{t.secret.label}</Label>
-      <SecretBox
-        id="text"
-        defaultValue={defaultValue}
-        disabled={locked}
-        onInput={(event) => onInput(event.currentTarget.value)}
-        aria-invalid={tooLong ? "true" : "false"}
-        aria-describedby={tooLong ? "text-error text-hint" : "text-hint"}
-      />
-      <Hint id="text-hint" class="m-0">
-        {t.secret.hint(MAX_TEXT_LENGTH)}
-      </Hint>
-      {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-      <FieldError id="text-error" when={tooLong} otherwise="-mt-2 mb-0">
-        {tooLong && `${t.secret.count(length, MAX_TEXT_LENGTH)} `}
-        <span role="status">{tooLong && t.secret.tooLong}</span>
-      </FieldError>
-      {/* At the field's upper right, level with the label, as on the cards, but last in the markup,
-          where it used to sit, so the keyboard reaches it after the box. */}
-      {!locked && (
-        <RemoveButton
-          className="absolute -top-2.5 right-0"
-          aria-label={t.send.removeSecret}
-          onClick={onRemove}
+    <ItemCard
+      class="my-8"
+      icon={<Icon name="key" class="size-5 flex-none text-muted-foreground" />}
+      title={<label for="text">{t.secret.label}</label>}
+      actions={!locked && <RemoveButton aria-label={t.send.removeSecret} onClick={onRemove} />}
+    >
+      <FormField class="mt-3">
+        <SecretBox
+          id="text"
+          defaultValue={defaultValue}
+          disabled={locked}
+          onInput={(event) => onInput(event.currentTarget.value)}
+          aria-invalid={tooLong ? "true" : "false"}
+          aria-describedby={tooLong ? "text-error text-hint" : "text-hint"}
         />
-      )}
-    </FormField>
+        <Hint id="text-hint" class="m-0">
+          {t.secret.hint(MAX_TEXT_LENGTH)}
+        </Hint>
+        {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
+        <FieldError id="text-error" when={tooLong} otherwise="-mt-2 mb-0">
+          {tooLong && `${t.secret.count(length, MAX_TEXT_LENGTH)} `}
+          <span role="status">{tooLong && t.secret.tooLong}</span>
+        </FieldError>
+      </FormField>
+    </ItemCard>
   );
 }
 

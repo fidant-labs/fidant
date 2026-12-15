@@ -20,11 +20,11 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
-import { Card, CardContent } from "#components/ui/card";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
+import { ItemCard } from "../../components/ItemCard.tsx";
 import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -333,15 +333,17 @@ export function RequestLink({
   // submissions.
   return (
     <li class="min-w-0" aria-labelledby={`${id}-name`}>
-      <Card className="relative">
-        <CardContent className="flex flex-col">
-          {/* The kind as an icon; screen readers get its text after the name. */}
-          <div class="flex items-center gap-2 pr-8">
-            <Icon name={group ? "users" : "user"} class="size-5 text-muted-foreground" />
+      {/* The kind as an icon; screen readers get its text after the name. */}
+      <ItemCard
+        icon={
+          <Icon name={group ? "users" : "user"} class="size-5 flex-none text-muted-foreground" />
+        }
+        title={
+          <>
             <p
               ref={nameRef}
               id={`${id}-name`}
-              class="m-0 min-w-0 text-[1.05rem] font-semibold wrap-anywhere"
+              class="m-0 min-w-0"
               translate={false}
               aria-describedby={done ? `${id}-ended` : undefined}
             >
@@ -349,148 +351,148 @@ export function RequestLink({
             </p>
             <span class="sr-only">{group ? a.form.whoGroup : a.form.whoOne}</span>
             {check && (
-              <span class="text-[0.85rem] whitespace-nowrap text-muted-foreground">
+              <span class="text-[0.85rem] font-normal whitespace-nowrap text-muted-foreground">
                 <span aria-hidden="true">· </span>
                 {t.send.linkKind.check}
               </span>
             )}
-          </div>
-          {!done && (
-            // Text, not a link: following it would leave this page and end the request.
-            <output
-              class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-              aria-label={a.linkFor(name)}
-            >
-              {made ? made.url : a.making}
-            </output>
-          )}
-          {!ended &&
-            pages.map((key) => (
-              <ReceivePage
-                key={key}
-                request={group ? groupRequest(key) : request}
-                holdFile={holdFile}
-                pin={answered}
-                preview={receivePreview}
-                onStatus={setStatus}
-                shown={shown}
-              />
-            ))}
-          {check && (
-            // Always there, so a screen reader hears each answer, and focus has a place after one.
-            <p
-              data-status={checkId(linkKey)}
-              tabIndex={-1}
-              class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? "text-success" : "text-muted-foreground"}`}
-              aria-live="polite"
-            >
-              {numberText}
-            </p>
-          )}
-          {done && (
-            <Hint id={`${id}-ended`} class="mt-3 mb-0">
-              {group
-                ? fullBy === "count"
-                  ? a.group.full(max)
-                  : fullBy === "tab" && !stopped
-                    ? a.group.fullTab(formatBytes(MAX_GROUP_TAB_BYTES, lang))
-                    : a.group.stopped
-                : a.used}
-            </Hint>
-          )}
-          {/* Always there on a group card, so a screen reader announces when it waits for room. */}
-          {group && (
-            <Hint class="mt-3 mb-0 empty:sr-only" role="status">
-              {noRoom && a.group.noRoom}
-            </Hint>
-          )}
-          {/* Copy at the card's lower right, as on the send page. */}
-          <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3 empty:hidden">
-            {comparable && (
-              <Button
-                type="button"
-                aria-label={t.send.check.compareFor(name)}
-                onClick={() => onCompare(linkKey)}
-              >
-                {t.send.check.compare}
-              </Button>
-            )}
-            {!done && (
-              <Button
-                type="button"
-                disabled={!made}
-                aria-label={t.send.copyFor(name)}
-                onClick={() => made && copy(made.url)}
-              >
-                <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
-              </Button>
-            )}
-            {!done && (
-              <span
-                class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-                role="status"
-              >
-                {note && a.copyNote[note]}
-              </span>
-            )}
-          </div>
-          {/* Remove at the card's upper right, but right after Copy in the markup, so the keyboard
-              reaches it where it used to sit. */}
+          </>
+        }
+        actions={
           <RemoveButton
-            className="absolute top-2 right-2"
             aria-label={t.send.removeFor(name)}
             data-remove={linkKey}
             // Focus moves to the next Remove button, so a held Enter would remove it too.
             onKeyDown={dropRepeat}
             onClick={() => onRemove(linkKey)}
           />
-          {/* A group request has no fingerprint field (decision 0108). */}
-          {!group && (
-            <FormField class="mt-6">
-              <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
-              <Input
-                id={`${id}-fingerprint`}
-                name="fingerprint"
-                type="text"
-                autoComplete="off"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellcheck={false}
-                className="font-mono"
-                value={typed}
-                onInput={(event) => setTyped(event.currentTarget.value)}
-                aria-invalid={result === "no-match" ? "true" : "false"}
-                aria-describedby={`${id}-help ${id}-result`}
-              />
-              <Hint id={`${id}-help`} class="m-0">
-                {a.fingerprint.help}
-              </Hint>
-              {/* Always there, so a screen reader announces each result as it changes. */}
-              <p
-                id={`${id}-result`}
-                class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? "text-success" : "text-muted-foreground"}`}
-                aria-live="polite"
-              >
-                {resultText}
-              </p>
-            </FormField>
-          )}
-          {group && (
-            <Submissions
-              id={id}
-              submissions={submissions}
-              max={max}
-              done={done}
-              confirming={confirming}
-              onConfirm={confirm}
-              onStop={() => {
-                setStopped(true);
-                setConfirming(false);
-              }}
+        }
+      >
+        {!done && (
+          // Text, not a link: following it would leave this page and end the request.
+          <output
+            class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+            aria-label={a.linkFor(name)}
+          >
+            {made ? made.url : a.making}
+          </output>
+        )}
+        {!ended &&
+          pages.map((key) => (
+            <ReceivePage
+              key={key}
+              request={group ? groupRequest(key) : request}
+              holdFile={holdFile}
+              pin={answered}
+              preview={receivePreview}
+              onStatus={setStatus}
+              shown={shown}
             />
+          ))}
+        {check && (
+          // Always there, so a screen reader hears each answer, and focus has a place after one.
+          <p
+            data-status={checkId(linkKey)}
+            tabIndex={-1}
+            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? "text-success" : "text-muted-foreground"}`}
+            aria-live="polite"
+          >
+            {numberText}
+          </p>
+        )}
+        {done && (
+          <Hint id={`${id}-ended`} class="mt-3 mb-0">
+            {group
+              ? fullBy === "count"
+                ? a.group.full(max)
+                : fullBy === "tab" && !stopped
+                  ? a.group.fullTab(formatBytes(MAX_GROUP_TAB_BYTES, lang))
+                  : a.group.stopped
+              : a.used}
+          </Hint>
+        )}
+        {/* Always there on a group card, so a screen reader announces when it waits for room. */}
+        {group && (
+          <Hint class="mt-3 mb-0 empty:sr-only" role="status">
+            {noRoom && a.group.noRoom}
+          </Hint>
+        )}
+        {/* Copy at the card's lower right, as on the send page. */}
+        <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3 empty:hidden">
+          {comparable && (
+            <Button
+              type="button"
+              aria-label={t.send.check.compareFor(name)}
+              onClick={() => onCompare(linkKey)}
+            >
+              {t.send.check.compare}
+            </Button>
           )}
-        </CardContent>
-      </Card>
+          {!done && (
+            <Button
+              type="button"
+              disabled={!made}
+              aria-label={t.send.copyFor(name)}
+              onClick={() => made && copy(made.url)}
+            >
+              <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
+            </Button>
+          )}
+          {!done && (
+            <span
+              class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+              role="status"
+            >
+              {note && a.copyNote[note]}
+            </span>
+          )}
+        </div>
+        {/* A group request has no fingerprint field (decision 0108). */}
+        {!group && (
+          <FormField class="mt-6">
+            <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
+            <Input
+              id={`${id}-fingerprint`}
+              name="fingerprint"
+              type="text"
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellcheck={false}
+              className="font-mono"
+              value={typed}
+              onInput={(event) => setTyped(event.currentTarget.value)}
+              aria-invalid={result === "no-match" ? "true" : "false"}
+              aria-describedby={`${id}-help ${id}-result`}
+            />
+            <Hint id={`${id}-help`} class="m-0">
+              {a.fingerprint.help}
+            </Hint>
+            {/* Always there, so a screen reader announces each result as it changes. */}
+            <p
+              id={`${id}-result`}
+              class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? "text-success" : "text-muted-foreground"}`}
+              aria-live="polite"
+            >
+              {resultText}
+            </p>
+          </FormField>
+        )}
+        {group && (
+          <Submissions
+            id={id}
+            submissions={submissions}
+            max={max}
+            done={done}
+            confirming={confirming}
+            onConfirm={confirm}
+            onStop={() => {
+              setStopped(true);
+              setConfirming(false);
+            }}
+          />
+        )}
+      </ItemCard>
     </li>
   );
 }
