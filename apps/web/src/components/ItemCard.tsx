@@ -27,12 +27,13 @@ export function ItemCard({
   return (
     <Card {...props} className={className}>
       <CardContent className="grid flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr] gap-x-2">
-        <div class="col-start-1 row-start-1 flex min-w-0 items-center gap-2 text-[1.05rem] font-semibold wrap-anywhere">
+        <div class="col-start-1 row-start-1 flex min-h-6 min-w-0 items-center gap-2 text-[1.05rem] font-semibold wrap-anywhere">
           {icon}
           {title}
         </div>
         <div class="col-span-2 row-start-2 flex min-w-0 flex-col">{children}</div>
-        {/* -my-1 centres the 2rem buttons on the title's line; -mr-2 sets the × as far in from
+        {/* -my-1 centres the 2rem buttons on the title's line, which is at least as tall as they
+            leave, so the card keeps its height when they go; -mr-2 sets the × as far in from
             the edge as from the top. */}
         {actions && (
           <div class="col-start-2 row-start-1 -my-1 -mr-2 flex items-start gap-1">{actions}</div>
