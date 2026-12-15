@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # Takes a bad release off fidant.se and cleans up after it; the runbook says when to run each mode.
 set -euo pipefail
-export AWS_PAGER=
 
 REPO=fidant-labs/fidant
 here=$(dirname "$0")
-WORKER="self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil((async () => { for (const k of await caches.keys()) await caches.delete(k); await self.registration.unregister(); for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url); })()));"
+WORKER="self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil((async () => { for (const k of await caches.keys()) await caches.delete(k); await self.registration.unregister(); for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url.split('#')[0]); })()));"
 account=
 hint=
 
 usage() {
-  echo "usage: bash $0 try | stop | check <run id> | clean <run id> | lift <run id> | restore fidant.eu|fidant.org | down-code" >&2
+  echo "usage: bash $0 try | stop | check <run id> <revert sha> | clean <run id> <revert sha> | lift <run id> <revert sha> | restore fidant.eu|fidant.org | down-code" >&2
   exit 1
 }
 
@@ -35,6 +34,8 @@ function handler(event) {
     "strict-transport-security": { value: "max-age=31536000; includeSubDomains" },
     "cache-control": { value: "no-store" },
     "x-fidant-down": { value: "1" },
+    "x-content-type-options": { value: "nosniff" },
+    "referrer-policy": { value: "no-referrer" },
   };
   const worker = event.request.headers["service-worker"];
   if (worker && worker.value === "script") {
@@ -42,11 +43,12 @@ function handler(event) {
     return { statusCode: 200, statusDescription: "OK", headers: headers, body: { encoding: "text", data: WORKER } };
   }
   headers["content-type"] = { value: "text/plain; charset=utf-8" };
+  headers["content-security-policy"] = { value: "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
   return {
     statusCode: 503,
     statusDescription: "Service Unavailable",
     headers: headers,
-    body: { encoding: "text", data: "fidant.se is down while we fix a problem.\nfidant.se är nere medan vi åtgärdar ett problem.\n" },
+    body: { encoding: "text", data: "This site is down while we fix a problem. Try again later.\nWebbplatsen är nere medan vi åtgärdar ett problem. Försök igen senare.\n" },
   };
 }
 EOF
@@ -113,8 +115,17 @@ put_dev() {
 }
 
 publish() {
+  local status
   cf publish-function --name "$1" --if-match "$etag" >/dev/null || fail "$2: could not publish the function"
   published=$SECONDS
+  status=$(cf get-distribution --id "$id" --query Distribution.Status --output text) || status=unknown
+  if [ "$status" = InProgress ]; then
+    measured=yes
+    echo "$2 distribution InProgress"
+  else
+    measured=
+    echo "$2 distribution already Deployed, so deployed after is not measured"
+  fi
 }
 
 code() {
@@ -147,16 +158,15 @@ tested() {
   for e in page signals worker; do
     out=$(cf test-function --name "$1" --if-match "$etag" --stage DEVELOPMENT --event-object "fileb://$dir/$e.json" --output json) ||
       { echo "$2: test-function failed on the $e event" >&2; return 1; }
-    jq -e --arg e "$e" --arg w "$WORKER" '.TestResult.FunctionOutput | fromjson | .response
+    jq -e --arg e "$e" --rawfile w "$dir/worker.js" '.TestResult.FunctionOutput | fromjson | .response
       | if $e == "worker" then .statusCode == 200 and (.headers["content-type"].value | startswith("text/javascript"))
           and ((.body | if type == "object" then .data else . end) == $w)
         else .statusCode == 503 and .headers["x-fidant-down"].value == "1" end' <<<"$out" >/dev/null 2>&1 ||
       { echo "$2: the down code gave the $e event a wrong answer" >&2; return 1; }
     c=$(jq -r .TestResult.ComputeUtilization <<<"$out")
-    [[ $c =~ ^[0-9]+$ ]] || { echo "$2: test-function gave no compute utilization for the $e event" >&2; return 1; }
-    [ "$c" -le "$max" ] || max=$c
+    if [[ $c =~ ^[0-9]+$ ]] && [ "$c" -gt "$max" ]; then max=$c; fi
   done
-  echo "down code answers 503 and the worker (compute $max)"
+  echo "down code answers 503 and the worker (compute utilization $max, for information)"
 }
 
 poll() {
@@ -173,8 +183,6 @@ worker_at() { curl -s --max-time 10 -H 'service-worker: script' "$1" | cmp -s - 
 served() { curl -s --max-time 10 https://fidant.se/ | cmp -s - "$web/pages/index.html"; }
 
 down() {
-  down_code >"$dir/down.js"
-  printf '%s' "$WORKER" >"$dir/worker.js"
   put_dev "$2" "$dir/down.js" "$3"
   tested "$2" "$3" || fail "$3: the down code failed its test, so nothing was published"
   publish "$2" "$3"
@@ -183,7 +191,7 @@ down() {
   poll "$3 worker" worker_at "https://$3/sw.js"
   echo "$3 answers the worker"
   cf wait distribution-deployed --id "$1" >/dev/null || fail "$3: the distribution did not finish deploying within 35 minutes"
-  echo "$3 deployed after $((SECONDS - published)) s"
+  [ -z "$measured" ] || echo "$3 deployed after $((SECONDS - published)) s"
 }
 
 restore_zone() {
@@ -205,15 +213,21 @@ gate() {
   tip=$(git -C "$here" rev-parse refs/remotes/origin/production)
   [ "$sha" = "$tip" ] || fail "release run: run $1 released $sha, but production is at $tip"
   [ "$status $conclusion" = "completed success" ] || fail "release run: run $1 is $status $conclusion, not completed success"
+  git -C "$here" merge-base --is-ancestor "$2" "$sha" >/dev/null 2>&1 || fail "release run: $1 does not contain $2"
   web=$dir/web
   gh run download "$1" --repo "$REPO" --name web --dir "$web" >/dev/null 2>&1 ||
     fail "release run: could not download run $1's web build, which is kept one day; re-run that release as the runbook says, then this"
   echo "run $1 is production's newest release, and its web build is here"
 }
 
+stop_up() {
+  answers "503 1" -o /dev/null -w '%{http_code} %header{x-fidant-down}' https://fidant.se/ || fail "fidant.se: the stop is not up; run stop again first"
+  echo "fidant.se is still down"
+}
+
 survey() {
   local md5
-  md5=$(printf '%s' "$WORKER" | openssl dgst -md5 -r | cut -d' ' -f1)
+  md5=$(openssl dgst -md5 -r <"$dir/worker.js" | cut -d' ' -f1)
   s3 list-objects-v2 --bucket "$bucket" --query 'Contents[].[Key, ETag]' --output json >"$dir/listing.json" ||
     fail "bucket: could not list its keys"
   (cd "$web" && find . -type f -print0) | jq -Rs 'split("\u0000") | map(select(. != "") | ltrimstr("./"))' >"$dir/build.json" ||
@@ -235,7 +249,7 @@ report() {
 }
 
 try() {
-  local ok=yes newest expired out
+  local ok=yes newest sha expired out
   signin
   site
   function_of "$id" fidant.se
@@ -243,7 +257,7 @@ try() {
   live_is_main "$fn" || fail "fidant.se live: the live code is not main's, so the try stops"
   echo "fidant.se live matches main"
 
-  down_code >"$dir/down.js"
+  hint="fidant.se's LIVE code is untouched; to put its DEVELOPMENT stage back, run bash $0 try again, which also takes fidant.org down again for a few minutes"
   put_dev "$fn" "$dir/down.js" "fidant.se DEVELOPMENT"
   tested "$fn" fidant.se || ok=
   if answers "200 " -o /dev/null -w '%{http_code} %header{x-fidant-down}' https://fidant.se/; then
@@ -255,6 +269,7 @@ try() {
   put_dev "$fn" "$dir/live-$fn.js" "fidant.se DEVELOPMENT"
   code "$fn" DEVELOPMENT "$dir/development.js" "fidant.se DEVELOPMENT"
   cmp -s "$dir/development.js" "$dir/live-$fn.js" || fail "fidant.se DEVELOPMENT: it does not hold the live code again"
+  hint=
   echo "fidant.se DEVELOPMENT restored"
   [ -n "$ok" ] || fail "the try stopped at the down code's test on fidant.se"
 
@@ -266,19 +281,20 @@ try() {
   restore_zone "$fn" fidant.org
   hint=
 
-  newest=$(gh run list --repo "$REPO" --workflow release.yml --branch production --limit 1 --json databaseId --jq '.[0].databaseId') ||
+  out=$(gh run list --repo "$REPO" --workflow release.yml --branch production --limit 1 --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"') ||
     fail "release run: could not list the release runs"
+  read -r newest sha <<<"$out"
   expired=$(gh api "repos/$REPO/actions/runs/$newest/artifacts" --jq '[.artifacts[] | select(.name == "web") | .expired][0]') ||
     fail "release run: could not read run $newest's artifacts"
   if [ "$expired" = false ]; then
-    check "$newest"
+    check "$newest" "$sha"
   elif [ "$expired" = true ]; then
     echo "skipped the bucket check: run $newest's web build is over a day old"
   else
     echo "skipped the bucket check: run $newest has no web build"
   fi
 
-  if out=$(bash "$0" clean 1 2>&1); then
+  if out=$(bash "$0" clean 1 "$sha" 2>&1); then
     fail "clean 1: it did not refuse"
   fi
   case $out in
@@ -291,39 +307,52 @@ stop() {
   signin
   site
   function_of "$id" fidant.se
-  code "$fn" LIVE "$dir/fidant.se-live.js" "fidant.se live"
-  echo "saved fidant.se's live code in $dir/fidant.se-live.js"
+  code "$fn" LIVE "$dir/live.js" "fidant.se live"
+  if cmp -s "$dir/live.js" "$dir/down.js"; then
+    echo "fidant.se already runs the down code"
+  else
+    saved=$HOME/fidant.se-live-$(date -u +%Y%m%dT%H%M%SZ).js
+    cp "$dir/live.js" "$saved" || fail "fidant.se live: could not save its code to $saved"
+    echo "saved fidant.se's live code to $saved"
+  fi
   down "$id" "$fn" fidant.se
 }
 
 check() {
-  gate "$1"
+  gate "$1" "$2"
   signin
   survey
   report
 }
 
 clean() {
-  local key batch errors puts=0 deletes=0
-  gate "$1"
+  local key batch errors unsafe puts=0 deletes=0
+  gate "$1" "$2"
+  stop_up
   signin
   site
   survey
   [ "$(jq .missing "$dir/state.json")" = 0 ] || fail "bucket: it lacks files of run $1's build, so nothing is deleted"
-  s3 get-object --bucket "$bucket" --key pages/index.html "$dir/front.html" >/dev/null || fail "bucket: could not read pages/index.html"
+  s3 get-object --bucket "$bucket" --key=pages/index.html "$dir/front.html" >/dev/null || fail "bucket: could not read pages/index.html"
   cmp -s "$dir/front.html" "$web/pages/index.html" || fail "bucket: its pages/index.html is not run $1's, so nothing is deleted"
   echo "the bucket holds run $1's build"
 
-  printf '%s' "$WORKER" >"$dir/worker.js"
-  jq -j '.extras[] | select(endswith(".js") and (startswith("assets/") | not)) | . + "\u0000"' "$dir/state.json" >"$dir/scripts"
+  unsafe='def isscript: endswith(".js") and (startswith("assets/") | not); "[\u0001-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]" as $bad | '
+  jq -j "$unsafe"'.extras[] | select(isscript) | . + "\u0000"' "$dir/state.json" >"$dir/scripts"
   while IFS= read -r -d '' key; do
-    s3 put-object --bucket "$bucket" --key "$key" --body "$dir/worker.js" --content-type "text/javascript; charset=utf-8" \
+    s3 put-object --bucket "$bucket" --key="$key" --body "$dir/worker.js" --content-type "text/javascript; charset=utf-8" \
       --cache-control "max-age=0, s-maxage=86400" >/dev/null || fail "clean: could not put the worker at $(jq -n --arg k "$key" '$k')"
     puts=$((puts + 1))
   done <"$dir/scripts"
   echo "put the worker at $puts keys"
 
-  jq -c '[.extras[] | select(endswith(".js") and (startswith("assets/") | not) | not)]
+  jq -j "$unsafe"'.extras[] | select(isscript | not) | select(test($bad)) | . + "\u0000"' "$dir/state.json" >"$dir/unsafe"
+  while IFS= read -r -d '' key; do
+    s3 delete-object --bucket "$bucket" --key="$key" >/dev/null || fail "clean: could not delete $(jq -n --arg k "$key" '$k'); run check to see what is left"
+    deletes=$((deletes + 1))
+  done <"$dir/unsafe"
+
+  jq -c "$unsafe"'[.extras[] | select(isscript | not) | select(test($bad) | not)]
     | range(0; length; 1000) as $i | {Objects: (.[$i:$i + 1000] | map({Key: .})), Quiet: true}' "$dir/state.json" >"$dir/batches"
   while IFS= read -r batch; do
     printf '%s' "$batch" >"$dir/batch.json"
@@ -344,7 +373,8 @@ clean() {
 }
 
 lift() {
-  gate "$1"
+  gate "$1" "$2"
+  stop_up
   signin
   site
   survey
@@ -359,7 +389,7 @@ lift() {
   poll "fidant.se served" served
   echo served
   cf wait distribution-deployed --id "$id" >/dev/null || fail "fidant.se: the distribution did not finish deploying within 35 minutes"
-  echo "fidant.se deployed after $((SECONDS - published)) s"
+  [ -z "$measured" ] || echo "fidant.se deployed after $((SECONDS - published)) s"
 }
 
 restore() {
@@ -376,9 +406,11 @@ down-code)
   exit 0
   ;;
 try | stop) ;;
-check | clean | lift) [[ ${2-} =~ ^[0-9]+$ ]] || usage ;;
+check | clean | lift) [[ ${2-} =~ ^[0-9]+$ && ${3-} =~ ^[0-9a-f]{40}$ ]] || usage ;;
 restore) [[ ${2-} == fidant.eu || ${2-} == fidant.org ]] || usage ;;
 *) usage ;;
 esac
 dir=$(mktemp -d)
-"$1" "${2-}"
+down_code >"$dir/down.js"
+printf '%s' "$WORKER" >"$dir/worker.js"
+"$1" "${2-}" "${3-}"
