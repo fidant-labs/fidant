@@ -305,8 +305,6 @@ function RecipientRow({
           className={`flex flex-col ${MIN_HEIGHT[email ? "email" : "plain"][chat ? "chat" : "link"]}`}
         >
           <p class="m-0 pr-8 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
-          {/* A delivered link is used up, so there is nothing left to take back. */}
-          {status !== "delivered" && removeButton}
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
               passed on: one the server may still email, one whose email binding died, a locked one. */}
           {!unmarked(recipient) && !unbound && !recipient.locked && (
@@ -408,7 +406,7 @@ function RecipientRow({
               {formatProgress(bytesSent, fileSize, lang)}
             </p>
           )}
-          {/* Every button in one row at the card's lower right. Reversed, so the main one
+          {/* Every button but Remove in one row at the card's lower right. Reversed, so the main one
               stays first for the keyboard and sits outermost for the thumb. */}
           <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
             {asked && (
@@ -466,6 +464,9 @@ function RecipientRow({
               {note && t.send.copyNote[note]}
             </span>
           </div>
+          {/* A delivered link is used up, so there is nothing left to take back. Remove sits at the
+              card's upper right, but last in the markup, so the keyboard reaches it after the rest. */}
+          {status !== "delivered" && removeButton}
         </CardContent>
       </Card>
     </li>

@@ -334,24 +334,6 @@ export function RequestLink({
     <li class="min-w-0" aria-labelledby={`${id}-name`}>
       <Card className="relative">
         <CardContent className="flex flex-col">
-          {/* Remove at the card's upper right. */}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="absolute top-2 right-2"
-            aria-label={t.send.removeFor(name)}
-            data-remove={linkKey}
-            // Focus moves to the next Remove button, so a held Enter would remove it too.
-            onKeyDown={(event) => {
-              if (event.repeat) {
-                event.preventDefault();
-              }
-            }}
-            onClick={() => onRemove(linkKey)}
-          >
-            <Icon name="x" />
-          </Button>
           {/* The kind as an icon; screen readers get its text after the name. */}
           <div class="flex items-center gap-2 pr-8">
             <Icon name={group ? "users" : "user"} class="size-5 text-muted-foreground" />
@@ -422,7 +404,7 @@ export function RequestLink({
             </Hint>
           )}
           {/* Copy at the card's lower right, as on the send page. */}
-          <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+          <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3 empty:hidden">
             {comparable && (
               <Button
                 type="button"
@@ -451,6 +433,25 @@ export function RequestLink({
               </span>
             )}
           </div>
+          {/* Remove at the card's upper right, but right after Copy in the markup, so the keyboard
+              reaches it where it used to sit. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute top-2 right-2"
+            aria-label={t.send.removeFor(name)}
+            data-remove={linkKey}
+            // Focus moves to the next Remove button, so a held Enter would remove it too.
+            onKeyDown={(event) => {
+              if (event.repeat) {
+                event.preventDefault();
+              }
+            }}
+            onClick={() => onRemove(linkKey)}
+          >
+            <Icon name="x" />
+          </Button>
           {/* A group request has no fingerprint field (decision 0108). */}
           {!group && (
             <FormField class="mt-6">

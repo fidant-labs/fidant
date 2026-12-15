@@ -229,17 +229,6 @@ export function FormBuilder({
               />
               {a.kinds[item.kind]}
             </legend>
-            {/* The field's own Move up, Move down and Remove, at the card's upper right. */}
-            <div class="absolute -top-1 right-4 flex items-center gap-1">
-              {buttons(
-                item.key,
-                i,
-                rows.length,
-                { up: a.moveUp(i + 1), down: a.moveDown(i + 1), remove: a.remove(i + 1) },
-                (by) => move(i, by),
-                () => remove(i),
-              )}
-            </div>
             <FormField>
               <Label htmlFor={`${id}-label-${item.key}`}>{a.label}</Label>
               <Input
@@ -259,6 +248,19 @@ export function FormBuilder({
                 aria-invalid={shown ? "true" : "false"}
                 aria-describedby={shown ? `${id}-label-error-${item.key}` : undefined}
               />
+              {/* The field's own Move up, Move down and Remove, at the card's upper right, level with the
+                  Label line (-top-1 is from the fieldset's padding box, below the legend). Right after the
+                  label input in the markup, so the keyboard reaches them where they used to sit. */}
+              <div class="absolute -top-1 right-4 flex items-center gap-1">
+                {buttons(
+                  item.key,
+                  i,
+                  rows.length,
+                  { up: a.moveUp(i + 1), down: a.moveDown(i + 1), remove: a.remove(i + 1) },
+                  (by) => move(i, by),
+                  () => remove(i),
+                )}
+              </div>
               {shown && (
                 <FieldError id={`${id}-label-error-${item.key}`}>{a.labelError[shown]}</FieldError>
               )}

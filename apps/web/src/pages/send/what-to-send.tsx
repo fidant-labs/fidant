@@ -36,7 +36,8 @@ export function AddedFiles({
           {!locked && (
             <Button
               type="button"
-              variant="link"
+              variant="ghost"
+              size="icon"
               aria-label={t.send.removeFor(added.name)}
               // Focus moves to the next Remove button, so a held Enter would remove it too.
               onKeyDown={(event) => {
@@ -46,7 +47,7 @@ export function AddedFiles({
               }}
               onClick={() => onRemove(index)}
             >
-              {t.send.remove}
+              <Icon name="x" />
             </Button>
           )}
         </li>
