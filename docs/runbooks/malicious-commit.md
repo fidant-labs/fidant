@@ -65,7 +65,7 @@ Steps 0 to 3 run at once, before the revert. Step 4 waits for the revert's relea
    - It reads the organization trail from 10 minutes before the cut-off. `ended` means that no session of the eleven roles issued before the cut-off made a call after it that succeeded, other than `GetCallerIdentity`, which works under any deny. The number counts the roles whose `PutRolePolicy` of `AWSRevokeOlderSessions` the trail logged before the cut-off.
    - Otherwise it lists each such call: its time, account, Region, source, name, role and when its session was issued, then `not ended, <n> revokes logged`. A listed call is a finding of step 3, and the revoke didn't hold for it: run step 1 again. Fewer than 11 revokes at 15 minutes can be the trail's delay, about 5 minutes on average and not guaranteed (`apps/infra/AGENTS.md`): run the check again a few minutes later.
    - CloudTrail writes when a session was issued both with and without `-` and `:` (0155). The check compares both forms, and takes a time it can't read as before the cut-off.
-   - The second run covers a whole `fidant-release` session, and the third a console session made from one, which can be asked for up to 12 hours (0155).
+   - The second run covers a whole `fidant-release` session, and a console session made from one, which ends before the role's maximum. The third covers a console session made after the cut-off from an older session, which no trial has shown the revoke to refuse (0155).
 
 3. Read what the sessions did, and remove the ways back in.
    - Every sign-in from a GitHub job, and every write by the two GitHub roles and the default bootstrap's roles, the `cfn-exec` roles included, since `from`:
