@@ -12,6 +12,10 @@ export function relayName(id: string): string {
   return `${id}.${relayDomain}`;
 }
 
+export function relayOutput(id: string, value = "Ip"): string {
+  return `Relay${id.charAt(0).toUpperCase()}${id.slice(1)}${value}`;
+}
+
 export const signals: readonly { id: string }[] = [{ id: "sto" }];
 
 export function signalName(id: string): string {
@@ -120,9 +124,6 @@ export const mail: Mail = {
   ],
   dmarc: "v=DMARC1; p=reject",
 };
-
-// Copied by hand from the `Relay<Id>Ip` outputs of FidantApp, which deploys to another account.
-export const relayAddresses: Record<string, string> = { sto: "13.51.1.111" };
 
 // Copied by hand from FidantSignal's LoadBalancerDnsName output.
 export const signalTargets: Record<string, string> = {

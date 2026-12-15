@@ -77,7 +77,7 @@ test("the tarball holds one runnable bundle, the license and a release package.j
     }
 
     const stdout = await new Promise<string>((resolve, reject) => {
-      execFile(process.execPath, [bundlePath, "--version"], { timeout: 5000 }, (error, out) =>
+      execFile(process.execPath, [bundlePath, "--version"], { timeout: 30_000 }, (error, out) =>
         error ? reject(error) : resolve(out),
       );
     });

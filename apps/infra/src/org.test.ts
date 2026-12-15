@@ -3,13 +3,19 @@ import { test } from "node:test";
 import { App, Stack } from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { addStacks } from "./app.ts";
-import { githubIssuer } from "./config.ts";
+import { githubIssuer, relayOutput, relays } from "./config.ts";
 
 const dnsAccount = "222222222222";
 const pocAccount = "333333333333";
 const mgmtAccount = "444444444444";
 const orgId = "o-abcdefghij";
-const members = { FIDANT_DNS_ACCOUNT: dnsAccount, FIDANT_POC_ACCOUNT: pocAccount };
+const members = {
+  FIDANT_DNS_ACCOUNT: dnsAccount,
+  FIDANT_POC_ACCOUNT: pocAccount,
+  FIDANT_RELAY_OUTPUTS: JSON.stringify(
+    Object.fromEntries(relays.map(({ id }) => [relayOutput(id), "13.53.0.1"])),
+  ),
+};
 const mgmt = { FIDANT_MGMT_ACCOUNT: mgmtAccount, FIDANT_ORG_ID: orgId };
 
 function synth(env: Record<string, string>) {

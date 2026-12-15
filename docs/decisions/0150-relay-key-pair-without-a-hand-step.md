@@ -1,6 +1,6 @@
 # 0150: A relay box's key pair with no hand step
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
 - Linear: FID-861
 - Features: relay

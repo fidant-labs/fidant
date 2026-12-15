@@ -76,12 +76,15 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+/** Taken before any test mocks setTimeout, so `until` waits in real time under `t.mock.timers`. */
+const realSetTimeout = setTimeout;
+
 async function until(check: () => boolean, what: string): Promise<void> {
   for (let i = 0; i < 500; i++) {
     if (check()) {
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await new Promise((resolve) => realSetTimeout(resolve, 2));
   }
   throw new Error(`timed out waiting for ${what}`);
 }
@@ -979,7 +982,7 @@ async function refuseWithTurn(h: Harness): Promise<void> {
 
 /** Waits past every shortened delay, with the socket open, and checks that no further `join` went out. */
 async function joinsNoMore(h: Run, count: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => realSetTimeout(resolve, 20));
   h.open();
   assert.equal(joins(h).length, count, "no new join");
 }
@@ -1088,11 +1091,15 @@ for (const [what, refuse] of [
   });
 }
 
-test("a group's join after a turn refusal that nobody answers ends instead of staying parked", async () => {
-  // Also bounds the first pairing, whose key work is slow on a busy machine.
-  const h = await start(undefined, { group: true, delays: { connect: 1000 } });
+test("a group's join after a turn refusal that nobody answers ends instead of staying parked", async (t) => {
+  const connect = 60_000;
+  const h = await start(undefined, { group: true, delays: { connect } });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   await pair(h);
   await refuseWithTurn(h);
+  t.mock.timers.tick(connect);
+  t.mock.timers.tick(DELAYS.busy);
+  t.mock.timers.reset();
   assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
   await joinsNoMore(h, 2);
 });
@@ -1776,24 +1783,29 @@ test("a channel that stayed open starts the count of drops over", async () => {
   }
 });
 
-test("before the accept, busy from the sender is retried only after a drop", async () => {
+test("before the accept, busy from the sender is retried only after a drop", async (t) => {
   const joinedThenBusy = (h: Harness) => {
     const { linkId } = h.request;
     const attempt = lastAttempt(h);
     h.receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn: false });
     refusal(h, "busy");
   };
-  // The connect timeout of the refused pairing must not end the wait.
-  const h = await start(undefined, { delays: { connect: 500 } });
+  const connect = 60_000;
+  const h = await start(undefined, { delays: { connect } });
   openOnly(await pair(h));
   await leave(h, peerCloses);
   const attempt = lastAttempt(h);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const before of [2, 3]) {
     joinedThenBusy(h);
+    t.mock.timers.tick(DELAYS.busy);
     await rejoins(h, before);
     assert.equal(lastAttempt(h), attempt, "the same attempt");
   }
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  // The connect timeout of the refused pairing must not end the wait.
+  t.mock.timers.tick(connect);
+  t.mock.timers.tick(DELAYS.busy);
+  t.mock.timers.reset();
   assert.equal(joins(h).length, 4);
   send(await pair(h), [new File(["hello there"], "report.txt")]);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
@@ -1828,15 +1840,20 @@ for (const [what, lose] of [
   });
 }
 
-test("after a drop, a sender the server still lists but that sends no key is waited for again", async () => {
-  const h = await start(undefined, { delays: { connect: 50 } });
+test("after a drop, a sender the server still lists but that sends no key is waited for again", async (t) => {
+  const connect = 60_000;
+  const h = await start(undefined, { delays: { connect } });
   openOnly(await pair(h));
   await leave(h, peerCloses);
   // The server hasn't noticed yet that the sender's network is gone.
   await leave(h, () => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const { linkId } = h.request;
     const attempt = lastAttempt(h);
     h.receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn: false });
+    t.mock.timers.tick(connect);
+    t.mock.timers.tick(DELAYS.busy);
+    t.mock.timers.reset();
   });
   send(await pair(h), [new File(["hello there"], "report.txt")]);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
@@ -2080,9 +2097,9 @@ test("busy from a sender that still holds the old connection sends the same join
   assert.equal(h.closes(), 2, "one socket per attempt");
 });
 
-test("a new attempt that doesn't connect is followed by another", async () => {
-  // Also bounds the first pairing, whose key work is slow on a busy machine.
-  const h = await start(undefined, { delays: { connect: 500 } });
+test("a new attempt that doesn't connect is followed by another", async (t) => {
+  const connect = 60_000;
+  const h = await start(undefined, { delays: { connect } });
   const first = await pair(h);
   (await sendPart(h, first, 2)).channels.sender.close();
   await rejoins(h, 1);
@@ -2092,8 +2109,6 @@ test("a new attempt that doesn't connect is followed by another", async () => {
     () => refusal(h, "turn"),
     () => hostGone(h),
     () => h.drop(),
-    // Nothing: the connect timeout.
-    () => {},
   ];
   for (const [i, fail] of failures.entries()) {
     await pair(h, { target: first.target });
@@ -2103,6 +2118,14 @@ test("a new attempt that doesn't connect is followed by another", async () => {
       return joins(h).length === i + 3;
     }, `the join after failure ${i}`);
   }
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await pair(h, { target: first.target });
+  // Nothing: the connect timeout, then the busy pause before the next attempt.
+  await leave(h, () => {
+    t.mock.timers.tick(connect);
+    t.mock.timers.tick(DELAYS.busy);
+    t.mock.timers.reset();
+  });
   assert.equal(new Set(joins(h).map((j) => j.attempt)).size, joins(h).length, "new attempts");
   sendRest(await pair(h, { target: first.target }));
   await savedBig(h);
@@ -2811,11 +2834,18 @@ for (const [what, fail] of [
   ["the sender refused with drop", (h: Run) => refusal(h, "drop")],
   ["nothing came in time", () => {}],
 ] as const) {
-  test(`a send link's connection that never opened ends as connect when ${what}`, async () => {
-    const h = await startLink({ delays: { connect: 200 } });
+  test(`a send link's connection that never opened ends as connect when ${what}`, async (t) => {
+    const connect = 60_000;
+    const h = await startLink({ delays: { connect } });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     await pairLink(h);
     fail(h);
+    if (what === "nothing came in time") {
+      t.mock.timers.tick(connect);
+    }
+    t.mock.timers.tick(DELAYS.busy);
     assert.deepEqual(await h.receiver.done, { type: "error", problem: "connect" });
+    t.mock.timers.reset();
     await joinsNoMore(h, 1);
   });
 }
@@ -3125,16 +3155,21 @@ for (const [what, lose] of [
     (reason) => [`it is refused with ${reason}`, (h: Run) => refusal(h, reason)] as const,
   ),
 ] as const) {
-  test(`with the safety number on, a connection we answered is not followed by another when ${what}`, async () => {
-    const { h, questions } = await startChecked(
-      what === "nothing comes in time" ? { delays: { connect: 200 } } : {},
-    );
+  test(`with the safety number on, a connection we answered is not followed by another when ${what}`, async (t) => {
+    const connect = 60_000;
+    const { h, questions } = await startChecked({ delays: { connect } });
     // A drop with the number off lets the run try again, and so would this loss.
     openOnly(await pairLink(h));
     await leave(h, peerCloses);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     await pairChecked(h);
     lose(h);
+    if (what === "nothing comes in time") {
+      t.mock.timers.tick(connect);
+    }
+    t.mock.timers.tick(DELAYS.busy);
     assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+    t.mock.timers.reset();
     await joinsNoMore(h, 2);
     assert.equal(questions.length, 0);
   });

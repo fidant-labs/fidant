@@ -8,8 +8,9 @@ import { browserHandles } from "../link-click.ts";
 import { join } from "./props.ts";
 
 /**
- * A link that navigates inside the app. Modified clicks (new tab, new window), a `target`, and a
- * link off the site or to a file outside the app keep the browser default.
+ * A link that navigates inside the app, through `navigate()`; preact-iso's own click handler is off
+ * (App.tsx's NO_LINKS). Modified clicks (new tab, new window), a `target`, and a link off the site
+ * or to a file outside the app keep the browser default.
  */
 export function Link({
   href,

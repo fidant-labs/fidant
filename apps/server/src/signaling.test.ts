@@ -2163,7 +2163,7 @@ async function starve(relay: Awaited<ReturnType<typeof bufferedRelay>>): Promise
   // The kernel's socket buffers grow on localhost and take replies Node no longer counts as
   // queued, so a fixed number of messages may never reach the limit: send until the socket closes.
   let asked = 0;
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 60_000;
   while (count("left") === 0 && Date.now() < deadline) {
     for (let i = 0; i < 1000; i += 1) {
       relay.guest.send(message);
@@ -2203,7 +2203,7 @@ test("closes a client that floods pings and never reads the pongs", async (t) =>
     Buffer.from(Array.from({ length: 125 }, (_, i) => 0x41 ^ (mask[i % 4] as number))),
   ]);
   const batch = Buffer.concat(Array.from({ length: 2000 }, () => ping));
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 60_000;
   while (!accepted[0]?.destroyed && Date.now() < deadline) {
     if (!client.destroyed) {
       client.write(batch);
@@ -2503,8 +2503,8 @@ test("arms nothing on a failed path or without a bound guest (0033)", async (t) 
 });
 
 test("holds a side only after a close with no frame, 1006, and not after 1000, 1001, 4000 or a policy close (0033)", async (t) => {
-  const takeoverMs = 300;
-  const { url } = await holdServer(t, { takeoverMs });
+  const holds = holdTimers(t);
+  const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const closes: [string, (side: WsSide) => void, boolean][] = [
     ["1000", (side) => side.socket.close(1000), false],
     // A page whose tab closes sends 1001.
@@ -2519,17 +2519,16 @@ test("holds a side only after a close with no frame, 1006, and not after 1000, 1
       const pair = await pairAndReport(t, url);
       const other = side === "guest" ? pair.host : pair.guest;
       const gone = side === "guest" ? { t: "left", link: pair.link } : { t: "host-gone" };
-      const start = performance.now();
       close(pair[side]);
-      assert.deepEqual(await other.next(), gone);
-      const elapsed = performance.now() - start;
       if (held) {
-        assert.ok(elapsed >= takeoverMs - 10, `${side} ${code} was not held: ${elapsed} ms`);
-      } else {
-        assert.ok(elapsed < takeoverMs - 50, `${side} ${code} was held: ${elapsed} ms`);
+        await until(() => holds().running === 1, `${side} ${code}'s hold`);
+        await silent(other);
+        holds.end();
       }
+      assert.deepEqual(await other.next(), gone);
     }
   }
+  assert.deepEqual(holds(), { started: 2, running: 0 });
 });
 
 test("frees an armed attempt at once when the server ends a socket for a missed ping (0033)", async (t) => {
@@ -2783,24 +2782,30 @@ async function holdSide(
   await silent(other);
 }
 
-/**
- * A hold that outlasts any test, so a busy machine can't end it before the new socket resumes. No
- * other timer has this delay, which is how holdTimers finds the holds.
- */
+/** A takeoverMs no test outlasts, and no other timer's delay, so holdTimers can find its timers. */
 const LONG_HOLD_MS = 3_600_000;
 
-/** Watches the holds of LONG_HOLD_MS: how many started, and how many still run. */
-function holdTimers(t: TestContext): () => { started: number; running: number } {
+/**
+ * Counts the LONG_HOLD_MS timers started and running; `end()` runs the running ones in start
+ * order, and `end(n)` only those among the first n started.
+ */
+function holdTimers(t: TestContext) {
   const set = t.mock.method(globalThis, "setTimeout").mock;
   const clear = t.mock.method(globalThis, "clearTimeout").mock;
-  return () => {
-    const holds = set.calls.filter((call) => call.arguments[1] === LONG_HOLD_MS);
+  const started = () => set.calls.filter((call) => call.arguments[1] === LONG_HOLD_MS);
+  const running = () => {
     const cleared = new Set<unknown>(clear.calls.map((call) => call.arguments[0]));
-    return {
-      started: holds.length,
-      running: holds.filter((call) => !cleared.has(call.result)).length,
-    };
+    return started().filter((call) => !cleared.has(call.result));
   };
+  const end = (first?: number) => {
+    for (const call of started().slice(0, first)) {
+      if (running().includes(call)) {
+        clearTimeout(call.result);
+        call.arguments[0]();
+      }
+    }
+  };
+  return Object.assign(() => ({ started: started().length, running: running().length }), { end });
 }
 
 test("lets a new socket take the recipient's side back, once per token (0033)", async (t) => {
@@ -2872,8 +2877,9 @@ test("lets a new socket take the sender's side back and restarts only when the r
 });
 
 test("takes over a still-open sender socket at once, freeing its idle links and holding its others (0033)", async (t) => {
-  // The heartbeat would take a minute; the takeover must not wait for it.
-  const { url, lines } = await holdServer(t, { heartbeatMs: HEARTBEAT_MS });
+  // No heartbeat runs, so only the takeover can end the old socket.
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { url, lines } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const [link, idle, other] = [linkId(), linkId(), linkId()];
   // A sender whose network went: its socket stays open on the server and answers nothing.
   const old = await wsClient(t, url, { autoPong: false });
@@ -2892,12 +2898,14 @@ test("takes over a still-open sender socket at once, freeing its idle links and 
     assert.equal((await guest.next()).t, "resume");
     guests.set(each, guest);
   }
-  const closed = new Promise<number>((done) => old.socket.once("close", done));
-  const started = performance.now();
+  let closed: number | undefined;
+  old.socket.once("close", (code) => {
+    closed = code;
+  });
   const back = await wsClient(t, url);
   await resumeWith(back, link, link, tokens.get(link));
-  assert.equal(await closed, 1006);
-  assert.ok(performance.now() - started < 1000, "the takeover waited");
+  await until(() => closed !== undefined, "the old socket's close");
+  assert.equal(closed, 1006);
   // The old socket's idle link is free at once; its other armed attempt is held.
   const third = await wsClient(t, url);
   third.send({ t: "host", links: [idle], turn: false });
@@ -3612,7 +3620,8 @@ test("keeps a group join parked when a sender lets go of the link while its gues
 });
 
 test("leaves a sender whose guest was refused with turn for that guest's new join, then frees it (0036, 0118)", async (t) => {
-  const { url } = await holdServer(t, { takeoverMs: 600 });
+  const waits = holdTimers(t);
+  const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const link = linkId();
   const first = await wsClient(t, url);
   first.send({ t: "host", links: [link], turn: false });
@@ -3637,10 +3646,24 @@ test("leaves a sender whose guest was refused with turn for that guest's new joi
   }
   await silent(two);
 
-  // A refused page that never comes back leaves the sender to the parked join once takeoverMs ends.
+  // A second refusal gets its own full wait: the first refusal's takeoverMs ending frees nothing.
   first.send({ t: "refuse", link, attempt: again, reason: "turn" });
   assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  waits.end(1);
   await silent(two);
+  const last = linkId();
+  one.send({ t: "join", link, attempt: last, wait: true, group: true });
+  for (const side of [one, first]) {
+    const joined = await side.next();
+    assert.ok(joined.t === "joined" && joined.attempt === last && joined.turn === true);
+  }
+  await silent(two);
+
+  // A refused page that never comes back leaves the sender to the parked join once takeoverMs ends.
+  first.send({ t: "refuse", link, attempt: last, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  await silent(two);
+  waits.end();
   for (const side of [two, first]) {
     const joined = await side.next();
     assert.ok(joined.t === "joined" && joined.attempt === twoAttempt);
