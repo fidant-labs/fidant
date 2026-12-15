@@ -14,7 +14,7 @@ import type { Messages } from "./i18n/site-en.ts";
 import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
-import { glideTo, navigate } from "./lib/navigate.ts";
+import { glideTo, navigate, routeWith } from "./lib/navigate.ts";
 import { type Route as RouteName, routeOf } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
@@ -248,6 +248,8 @@ type AppProps = {
     request?: RequestPreview;
     submit?: SubmitPreview;
   };
+  /** Called once a move, Back and Forward included, has shown its page. Only the dev panel passes it. */
+  onMove?: () => void;
 };
 
 // ponytail: a scope that matches no href turns off preact-iso's own click handler; our Link already
@@ -267,7 +269,7 @@ export function App(props: AppProps) {
  * submit and request pages hold a transfer only in memory, so once opened they stay mounted, hidden
  * while another page shows.
  */
-function Layout({ secure, theme: startTheme, prerender = false, preview }: AppProps) {
+function Layout({ secure, theme: startTheme, prerender = false, preview, onMove }: AppProps) {
   const { t, lang } = useI18n();
   // Read in render, so the Router below re-renders with each move.
   const { route: go } = useLocation();
@@ -402,6 +404,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
   // Passive, so it runs after SendPage strips the handoff token from the address.
   useEffect(() => {
     shown.current = location.href;
+    onMove?.();
   }, [place]);
   // Before paint, so a load that fails just after a switch restores the address in the new language.
   useLayoutEffect(() => {
@@ -420,6 +423,12 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
   }, [secure]);
   // Whether the last move was Back or Forward.
   const lastTrusted = useRef(false);
+  useLayoutEffect(() =>
+    routeWith((url) => {
+      lastTrusted.current = false;
+      go(url);
+    }),
+  );
   useLayoutEffect(() => {
     // The Router sees only the path, so a move that keeps it (a fragment, a link to the page shown)
     // makes the new place here; the language rule is in main.tsx.
@@ -490,7 +499,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
       return;
     }
     heading.tabIndex = -1;
-    // Never scroll for focus: navigate() already shows a new page at the top, and on Back the
+    // Never scroll for focus: a link shows a new page at the top (navigate()), and on Back the
     // browser's restored scroll position must stay (FID-692).
     heading.focus({ preventScroll: true });
   }, [place]);

@@ -37,18 +37,30 @@ export function glideTo(el: HTMLElement) {
   requestAnimationFrame(step);
 }
 
+let route: ((url: string) => void) | undefined;
+
+/** Layout hands over preact-iso's `route`, so its Router scrolls to the top once the new page shows. */
+export function routeWith(to: (url: string) => void) {
+  route = to;
+}
+
 /**
- * Changes the page without reloading it, so a transfer held in memory survives. A link that
- * leads to the address already shown makes no new history entry, so Back never stays put. The
- * untrusted popstate moves preact-iso's LocationProvider and the Router in App.tsx, which reads it
- * as no push, so the scroll to the top is here.
+ * Changes the page without reloading it, so a transfer held in memory survives. A new path goes
+ * through preact-iso, whose Router scrolls to the top only after the new page has rendered, so the
+ * old one never jumps first. A move that keeps the path (a fragment, a link to the page shown)
+ * makes no new history entry when the address is the same, so Back never stays put; the untrusted
+ * popstate moves Layout's place, and preact-iso reads it as no push, so the scroll to the top is here.
  */
 export function navigate(href: string) {
-  const target = new URL(href, location.href).href;
-  if (target === location.href) {
-    history.replaceState(history.state, "", target);
+  const url = new URL(href, location.href);
+  if (route && url.pathname !== location.pathname) {
+    route(url.pathname + url.search + url.hash);
+    return;
+  }
+  if (url.href === location.href) {
+    history.replaceState(history.state, "", url.href);
   } else {
-    history.pushState(null, "", target);
+    history.pushState(null, "", url.href);
   }
   dispatchEvent(new PopStateEvent("popstate"));
   scrollTo(0, 0);
