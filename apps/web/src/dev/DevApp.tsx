@@ -93,13 +93,8 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
   // Renders the app as on an address without HTTPS, to show the secure-connection screen.
   const [insecure, setInsecure] = useState(() => read(INSECURE_KEY) === "yes");
   const state = STATES[index];
-  // The panel lists only the states of the page the address shows.
+  // The panel lists only the states of the page the address shows; App reports each move (onMove).
   const [page, setPage] = useState(shownPage);
-  useEffect(() => {
-    const onPop = () => setPage(shownPage());
-    addEventListener("popstate", onPop);
-    return () => removeEventListener("popstate", onPop);
-  }, []);
   // Groups headed "Step n" in step order, each step's Errors after its states, the rest as listed;
   // a stable sort keeps a step's groups in order.
   const stepOf = (group: string) =>
@@ -184,7 +179,13 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
     <>
       {/* A new App when the box changes: without HTTPS no transfer page mounts, so no status
           a picked state reported may outlive its page. */}
-      <App key={String(insecure)} {...props} secure={props.secure && !insecure} preview={preview} />
+      <App
+        key={String(insecure)}
+        {...props}
+        secure={props.secure && !insecure}
+        preview={preview}
+        onMove={() => setPage(shownPage())}
+      />
       {hidden.size > 0 && (
         <style>
           {[...hidden].map((banner) => `[data-banner="${banner}"]{display:none}`).join("")}
