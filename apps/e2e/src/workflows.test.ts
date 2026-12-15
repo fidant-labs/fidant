@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { load } from "js-yaml";
+import { relayOutput, relays } from "../../infra/src/config.ts";
 import { groups } from "./groups.ts";
+import { bash, withDir } from "./release-harness.ts";
 
 const dir = new URL("../../../.github/workflows/", import.meta.url);
 const parse = (name: string): Record<string, unknown> => {
@@ -144,7 +147,7 @@ test("deploy-infra.yml skips a push that changes only Markdown under apps/infra,
   }
 });
 
-test("no workflow deploys FidantCi, FidantOrg or FidantWatch: only deploy-infra.yml runs cdk, through one deploy line over literal stack names", () => {
+test("no workflow deploys FidantCi, FidantOrg or FidantWatch: only deploy-infra.yml runs cdk, and only to deploy literal stack names", () => {
   const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
   assert.ok(names.includes("deploy-infra.yml"));
   for (const name of names) {
@@ -168,16 +171,93 @@ test("no workflow deploys FidantCi, FidantOrg or FidantWatch: only deploy-infra.
   const workflow = parse("deploy-infra.yml");
   assert.deepEqual(cdk(workflow), [
     `pnpm --filter ./apps/infra cdk deploy \${{ matrix.stack }} --require-approval never`,
+    'pnpm --filter ./apps/infra cdk deploy FidantApp --require-approval never --outputs-file "$RUNNER_TEMP/outputs.json"',
+    "pnpm --filter ./apps/infra cdk deploy FidantDns --require-approval never",
   ]);
   const jobs = Object.values(
     (workflow.jobs ?? {}) as Record<string, { strategy?: { matrix?: { include?: unknown } } }>,
-  ).filter((job) => cdk(job).length > 0);
+  ).filter((job) => job.strategy);
   assert.equal(jobs.length, 1);
   const matrix = jobs[0]?.strategy?.matrix ?? {};
   assert.deepEqual(Object.keys(matrix), ["include"]);
   assert.ok(Array.isArray(matrix.include) && matrix.include.length > 0, "matrix.include");
   for (const entry of matrix.include as { stack?: unknown }[]) {
     assert.match(String(entry.stack), /^Fidant[A-Za-z]+$/);
+  }
+});
+
+type DeployJob = Record<string, unknown> & {
+  needs?: unknown;
+  if?: unknown;
+  outputs?: Record<string, string>;
+  strategy?: { matrix?: { include?: { stack?: string }[] } };
+  steps?: { id?: string; run?: string; env?: Record<string, string> }[];
+};
+const deployJobs = () => parse("deploy-infra.yml").jobs as Record<string, DeployJob>;
+
+test("deploy-infra.yml deploys FidantDns only after FidantApp succeeded, with FidantApp's relay outputs passed through env", () => {
+  const jobs = deployJobs();
+  const { deploy, app, dns } = jobs;
+  assert.ok(deploy && app && dns);
+  assert.deepEqual(Object.keys(jobs).sort(), ["app", "deploy", "dns"]);
+  const matrix = (deploy.strategy?.matrix?.include ?? []).map((entry) => entry.stack);
+  assert.ok(!matrix.includes("FidantApp") && !matrix.includes("FidantDns"), String(matrix));
+  assert.equal(app.needs, undefined);
+  assert.equal(dns.needs, "app");
+  assert.equal(dns.if, undefined, "dns must not run when app failed or was skipped");
+  assert.deepEqual(app.outputs, { relays: `\${{ steps.relays.outputs.relays }}` });
+  assert.equal(app.steps?.at(-1)?.id, "relays");
+  assert.deepEqual(dns.steps?.at(-1)?.env, {
+    FIDANT_DNS_ACCOUNT: `\${{ secrets.FIDANT_DNS_ACCOUNT }}`,
+    FIDANT_POC_ACCOUNT: `\${{ secrets.FIDANT_POC_ACCOUNT }}`,
+    FIDANT_RELAY_OUTPUTS: `\${{ needs.app.outputs.relays }}`,
+  });
+  for (const job of [app, dns]) {
+    for (const step of job.steps ?? []) {
+      assert.doesNotMatch(step.run ?? "", /\$\{\{/, "no expression inside the shell");
+    }
+    for (const key of ["runs-on", "environment", "timeout-minutes", "permissions", "env"]) {
+      assert.deepEqual(job[key], deploy[key], key);
+    }
+    assert.deepEqual(job.steps?.slice(0, 5), deploy.steps?.slice(0, 5));
+  }
+});
+
+test("deploy-infra.yml's app job hands on exactly FidantApp's relay outputs from the file cdk deploy writes", () => {
+  const step = deployJobs().app?.steps?.find((s) => s.id === "relays");
+  assert.ok(step?.run, "no relays step");
+  const handed = (file: unknown) => {
+    let result: { status: number | null; output: string } = { status: null, output: "" };
+    withDir((dir) => {
+      const output = join(dir, "output");
+      writeFileSync(output, "");
+      if (file !== undefined) {
+        writeFileSync(join(dir, "outputs.json"), JSON.stringify(file));
+      }
+      const { status } = bash(step.run ?? "", dir, { RUNNER_TEMP: dir, GITHUB_OUTPUT: output });
+      result = { status, output: readFileSync(output, "utf8") };
+    });
+    return result;
+  };
+  const addresses = Object.fromEntries(
+    relays.map(({ id }, index) => [relayOutput(id), `13.53.0.${index + 1}`]),
+  );
+  const app = {
+    Dkim1: "a._domainkey.notify CNAME a.dkim.amazonses.com",
+    ...addresses,
+    RequestBucket: "fidant-requests",
+    RequestDkim1: "b._domainkey.relay CNAME b.dkim.amazonses.com",
+  };
+  const { status, output } = handed({ FidantApp: app });
+  assert.equal(status, 0);
+  const [line, ...rest] = output.split("\n");
+  assert.deepEqual(rest, [""]);
+  assert.match(line ?? "", /^relays=\{/);
+  assert.deepEqual(JSON.parse((line ?? "").slice("relays=".length)), addresses);
+  for (const file of [{}, undefined]) {
+    const failed = handed(file);
+    assert.notEqual(failed.status, 0, JSON.stringify(file));
+    assert.equal(failed.output, "", JSON.stringify(file));
   }
 });
 

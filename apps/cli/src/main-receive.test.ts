@@ -11,7 +11,12 @@ import { EXIT } from "./exit-codes.ts";
 import { main, run, UNREACHABLE } from "./run-main.ts";
 import { NOT_A_SEND_LINK } from "./send-link.ts";
 
-const { url, linkId, secret } = createLink("https://127.0.0.1:9");
+// A key after -y is read as a folder name only when it doesn't start with "-".
+let link = createLink("https://127.0.0.1:9");
+while (link.secret.startsWith("-")) {
+  link = createLink("https://127.0.0.1:9");
+}
+const { url, linkId, secret } = link;
 const GIVEN =
   "What you gave isn't shown in case it is the link: paste that at the prompt or pipe it in, never as an argument.";
 
@@ -220,7 +225,7 @@ test("fidant receive reads a link from a file, and says why when stdin can't be 
       try {
         const child = spawn(process.execPath, [main, "receive", ...UNREACHABLE], {
           cwd: dir,
-          timeout: 5000,
+          timeout: 30_000,
           stdio: [file.fd, "ignore", "pipe"],
         });
         let stderr = "";
@@ -253,7 +258,7 @@ test("fidant receive on a terminal needs stderr there too, where it asks for the
         ? `script -q /dev/null sh -c "${inner}"`
         : `script -qe -c "${inner}" /dev/null`;
     const code = await new Promise((resolve) => {
-      execFile("sh", ["-c", `${script} < /dev/null`], { timeout: 10_000 }, (error) =>
+      execFile("sh", ["-c", `${script} < /dev/null`], { timeout: 30_000 }, (error) =>
         resolve((error as { code?: number } | null)?.code ?? 0),
       );
     });

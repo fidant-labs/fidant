@@ -170,8 +170,12 @@ test("every way the exchange can fail lands on /apps/slack/not-installed", async
   const gone = await listen(closed);
   await new Promise((done) => closed.close(done));
   assert.equal(await finishInstall(new URLSearchParams({ code }), clientSecret, gone), false);
-  answer = () => {};
-  assert.equal(await finishInstall(new URLSearchParams({ code }), clientSecret, api, 100), false);
+  // Not the shared stub: a timed-out request can still reach it once the next test runs.
+  const silent = createServer();
+  const hung = await listen(silent);
+  assert.equal(await finishInstall(new URLSearchParams({ code }), clientSecret, hung, 100), false);
+  silent.closeAllConnections();
+  silent.close();
 });
 
 test("at most 4 exchanges run at once; the rest land on /apps/slack/not-installed without calling Slack", async () => {

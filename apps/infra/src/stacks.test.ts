@@ -10,7 +10,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -22,10 +21,10 @@ import {
   certificateRecords,
   hostedZoneIds,
   pageTargets,
-  relayAddresses,
   relayCapRoleName,
   relayMasterGeneration,
   relayName,
+  relayOutput,
   relays,
   signalName,
   signals,
@@ -72,12 +71,23 @@ function zoneRef(zoneName: string): { Ref: string } {
   return { Ref: id };
 }
 
-function stacksFor(currentAccount: string | undefined): Stack[] {
+const relayAddresses: Record<string, string> = Object.fromEntries(
+  relays.map(({ id }, index) => [id, `13.53.0.${index + 1}`]),
+);
+const relayOutputs: Record<string, unknown> = Object.fromEntries(
+  relays.map(({ id }) => [relayOutput(id), relayAddresses[id]]),
+);
+
+function stacksFor(
+  currentAccount: string | undefined,
+  outputs: string | null = JSON.stringify(relayOutputs),
+): Stack[] {
   const app = new App();
   addStacks(app, {
     CDK_DEFAULT_ACCOUNT: currentAccount,
     FIDANT_DNS_ACCOUNT: dnsAccount,
     FIDANT_POC_ACCOUNT: pocAccount,
+    FIDANT_RELAY_OUTPUTS: outputs ?? undefined,
   });
   return app.node.children.filter((child) => child instanceof Stack);
 }
@@ -92,6 +102,84 @@ test("the fidant-dns account gets the protected DNS and DNSSEC stacks and the CI
       ["FidantDnssec", "us-east-1", true],
     ],
   );
+});
+
+test("without FidantApp's relay outputs the fidant-dns account has no FidantDns, says so on stderr, and FidantCi and FidantDnssec still synthesize", (t) => {
+  for (const outputs of [null, ""]) {
+    const stderr = t.mock.method(console, "error", () => {});
+    const stacks = stacksFor(dnsAccount, outputs);
+    assert.deepEqual(
+      stacks.map((stack) => stack.stackName),
+      ["FidantCi", "FidantDnssec"],
+    );
+    for (const stack of stacks) {
+      assert.ok(Template.fromStack(stack).toJSON().Resources, stack.stackName);
+    }
+    assert.equal(stderr.mock.callCount(), 1);
+    const [line] = stderr.mock.calls[0]?.arguments ?? [];
+    assert.match(line, /^[^\n]*FIDANT_RELAY_OUTPUTS[^\n]*docs\/runbooks\/infra-deploys\.md[^\n]*$/);
+    stderr.mock.restore();
+  }
+  const stderr = t.mock.method(console, "error", () => {});
+  stacksFor(dnsAccount);
+  assert.equal(stderr.mock.callCount(), 0);
+});
+
+test("FidantDns refuses relay outputs that miss a relay, add one, or hold anything but a public IPv4 address", () => {
+  const [first] = relays;
+  assert.ok(first, "no relay in the config");
+  const name = relayOutput(first.id);
+  const others = Object.fromEntries(Object.entries(relayOutputs).filter(([key]) => key !== name));
+  const refused = [
+    "null",
+    "[]",
+    '"13.53.0.1"',
+    "{}",
+    JSON.stringify(others),
+    JSON.stringify({ ...relayOutputs, [relayOutput(`${first.id}x`)]: "13.53.0.99" }),
+    JSON.stringify({ ...others, [relayOutput(`${first.id}x`)]: relayOutputs[name] }),
+    ...[
+      "0.1.2.3",
+      "10.0.0.1",
+      "100.64.0.1",
+      "127.0.0.1",
+      "169.254.169.254",
+      "172.16.0.1",
+      "192.0.0.8",
+      "192.0.2.7",
+      "192.88.99.1",
+      "192.168.1.1",
+      "198.18.0.1",
+      "198.51.100.7",
+      "203.0.113.7",
+      "224.0.0.1",
+      "240.0.0.1",
+      "255.255.255.255",
+      "2001:db8::1",
+      "013.53.0.1",
+      " 13.53.0.1",
+      "sto.relay.fidant.se",
+      "",
+      1,
+      null,
+      ["13.53.0.1"],
+    ].map((address) => JSON.stringify({ ...relayOutputs, [name]: address })),
+  ];
+  for (const outputs of refused) {
+    assert.throws(
+      () => stacksFor(dnsAccount, outputs),
+      /FIDANT_RELAY_OUTPUTS must hold .*RelayStoIp.* and nothing else, each a public IPv4 address/,
+      outputs,
+    );
+  }
+  assert.throws(
+    () => stacksFor(dnsAccount, "not json"),
+    (error: Error) =>
+      /^FIDANT_RELAY_OUTPUTS must hold .*RelayStoIp.* and nothing else, each a public IPv4 address/.test(
+        error.message,
+      ) && error.cause instanceof SyntaxError,
+  );
+  assert.ok(stacksFor(pocAccount, "not json").length > 0);
 });
 
 test("the committed config names the hosted zone that FidantDnssec signs for every zone", () => {
@@ -653,6 +741,7 @@ test("no stack depends on or imports from another, so deploying one never deploy
       CDK_DEFAULT_ACCOUNT: currentAccount,
       FIDANT_DNS_ACCOUNT: dnsAccount,
       FIDANT_POC_ACCOUNT: pocAccount,
+      FIDANT_RELAY_OUTPUTS: JSON.stringify(relayOutputs),
     });
     const assembly = app.synth();
     for (const stack of app.node.children.filter((child) => child instanceof Stack)) {
@@ -670,6 +759,7 @@ test("FidantCi deploys through the fidantci bootstrap and every other stack thro
       CDK_DEFAULT_ACCOUNT: currentAccount,
       FIDANT_DNS_ACCOUNT: dnsAccount,
       FIDANT_POC_ACCOUNT: pocAccount,
+      FIDANT_RELAY_OUTPUTS: JSON.stringify(relayOutputs),
     });
     const stacks = app.synth().stacks;
     assert.ok(stacks.some((stack) => stack.stackName === "FidantCi"));
@@ -1075,6 +1165,7 @@ test("the CI role may assume exactly the roles that deploy and publish every sta
       CDK_DEFAULT_ACCOUNT: currentAccount,
       FIDANT_DNS_ACCOUNT: dnsAccount,
       FIDANT_POC_ACCOUNT: pocAccount,
+      FIDANT_RELAY_OUTPUTS: JSON.stringify(relayOutputs),
     });
     const assembly = app.synth();
     assert.equal(assembly.manifest.missing, undefined);
@@ -1295,6 +1386,7 @@ test("every role and user in every stack but FidantCi carries the deploy boundar
       CDK_DEFAULT_ACCOUNT: currentAccount,
       FIDANT_DNS_ACCOUNT: dnsAccount,
       FIDANT_POC_ACCOUNT: pocAccount,
+      FIDANT_RELAY_OUTPUTS: JSON.stringify(relayOutputs),
     });
     const counts = { bounded: 0, unbounded: 0 };
     for (const stack of app.synth().stacks) {
@@ -1455,7 +1547,7 @@ test("FidantApp's only box is the Stockholm relay box", () => {
     availabilityZone: "eu-north-1a",
     blueprintId: "ubuntu_24_04",
     bundleId: "micro_3_0",
-    keyPairName: "fidant-relay-sto",
+    keyPairName: "fidant-relay-sto-key",
     userData: renderRelayUserData({ id: "sto" }),
   };
   assert.equal(relay.Properties.UserData, atCreate.userData);
@@ -1597,7 +1689,84 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-b432d826");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-f989a747");
+});
+
+test("the relay box waits for its key pair, which FidantApp's key pair function makes under fidant-relay-sto-key", () => {
+  const box = appBox();
+  const keyPair = onlyId(box, "Custom::RelayKeyPair");
+  const fn = onlyId(box, "AWS::Lambda::Function", /^RelayKeyPair/);
+  assert.deepEqual(box.findResources("Custom::RelayKeyPair")[keyPair], {
+    Type: "Custom::RelayKeyPair",
+    Properties: {
+      ServiceToken: { "Fn::GetAtt": [fn, "Arn"] },
+      ServiceTimeout: "300",
+      KeyPairName: "fidant-relay-sto-key",
+    },
+    UpdateReplacePolicy: "Delete",
+    DeletionPolicy: "Delete",
+  });
+  const [, relay] = instanceNamed(box, "^fidant-relay-sto-");
+  assert.equal(relay.Properties.KeyPairName, "fidant-relay-sto-key");
+  assert.deepEqual(relay.DependsOn, [keyPair]);
+});
+
+test("the key pair function may only get, import and delete Lightsail key pairs in its Region, and write its own log group", () => {
+  const box = appBox();
+  const fn = onlyId(box, "AWS::Lambda::Function", /^RelayKeyPair/);
+  const properties = box.findResources("AWS::Lambda::Function")[fn]?.Properties;
+  assert.equal(properties.Runtime, "nodejs24.x");
+  assert.equal(properties.Handler, "index.handler");
+  assert.equal(properties.Timeout, 120);
+  assert.equal(properties.Environment, undefined);
+  const logGroup = properties.LoggingConfig.LogGroup.Ref;
+  assert.ok(logGroup.startsWith("RelayKeyPairLogs"));
+  assert.equal(box.findResources("AWS::Logs::LogGroup")[logGroup]?.Properties.RetentionInDays, 30);
+  assert.equal(
+    Object.values(box.findResources("AWS::Lambda::Function")).filter(
+      (other) => other.Properties.LoggingConfig?.LogGroup.Ref === logGroup,
+    ).length,
+    1,
+  );
+  box.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+    FunctionName: { Ref: fn },
+    MaximumRetryAttempts: 0,
+  });
+  const role = properties.Role["Fn::GetAtt"][0];
+  assert.deepEqual(box.findResources("AWS::IAM::Role")[role]?.Properties.ManagedPolicyArns, [
+    {
+      "Fn::Join": [
+        "",
+        [
+          "arn:",
+          { Ref: "AWS::Partition" },
+          ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+        ],
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::IAM::Policy"))
+      .filter((policy) => policy.Properties.Roles?.some((ref: { Ref: string }) => ref.Ref === role))
+      .flatMap((policy) => policy.Properties.PolicyDocument.Statement),
+    [
+      {
+        Action: ["lightsail:GetKeyPair", "lightsail:ImportKeyPair"],
+        Effect: "Allow",
+        Resource: "*",
+      },
+      {
+        Action: "lightsail:DeleteKeyPair",
+        Effect: "Allow",
+        Resource: {
+          "Fn::Join": [
+            "",
+            ["arn:", { Ref: "AWS::Partition" }, `:lightsail:eu-north-1:${pocAccount}:KeyPair/*`],
+          ],
+        },
+      },
+    ],
+  );
 });
 
 test("the committed config signs notify.fidant.se's SES mail with three DKIM keys", () => {
@@ -1896,10 +2065,7 @@ test("only fidant.se gets a record per relay box, each pointing at its own addre
   );
 });
 
-test("the committed config points every relay's name at its relay box over IPv4, and no other zone has a relay record", () => {
-  for (const { id } of relays) {
-    assert.equal(isIP(relayAddresses[id] ?? ""), 4, id);
-  }
+test("FidantDns points every relay's name at the address FidantApp outputs for it, over IPv4, and no other zone has a relay record", () => {
   const records = Object.values(committed.findResources(recordSet)).filter(
     (record) =>
       String(record.Properties.Name).includes(".relay.") &&
@@ -1973,13 +2139,6 @@ test("the committed config holds a certificate ID for every zone and every signa
   }
 });
 
-test("every relay address belongs to a relay in the config", () => {
-  const ids = relays.map((relay) => relay.id);
-  for (const id of Object.keys(relayAddresses)) {
-    assert.ok(ids.includes(id), id);
-  }
-});
-
 function appBox(): Template {
   const stack = stacksFor(pocAccount).find((child) => child.stackName === "FidantApp");
   return Template.fromStack(stack as Stack);
@@ -2017,8 +2176,8 @@ function requestTopic(box: Template): { Ref: string } {
   return topicNamed(box, "Fidant relay requests");
 }
 
-function onlyId(box: Template, type: string): string {
-  const ids = Object.keys(box.findResources(type));
+function onlyId(box: Template, type: string, prefix = /^/): string {
+  const ids = Object.keys(box.findResources(type)).filter((id) => prefix.test(id));
   assert.equal(ids.length, 1, type);
   return ids[0] ?? "";
 }
@@ -2396,7 +2555,8 @@ test("the identity sends bounces and complaints to the feedback topic, then stop
 test("the function behind those settings may only set notification topics and forwarding, and the active rule set", () => {
   const box = appBox();
   const functions = Object.entries(box.findResources("AWS::Lambda::Function")).filter(
-    ([id]) => !id.startsWith("RelayCap") && !id.startsWith("MailPause"),
+    ([id]) =>
+      !id.startsWith("RelayCap") && !id.startsWith("MailPause") && !id.startsWith("RelayKeyPair"),
   );
   assert.equal(functions.length, 1);
   const [functionId, fn] = functions[0] ?? [];
@@ -2470,7 +2630,7 @@ test("the mail user may only send through the identity, and CDK gives it no key 
   ]);
 });
 
-test("FidantApp outputs only the relay boxes' addresses, each identity's three DKIM records and the request bucket", () => {
+test("FidantApp outputs only the relay boxes' addresses and key pair fingerprints, each identity's three DKIM records and the request bucket", () => {
   const box = appBox();
   const outputs = box.toJSON().Outputs;
   assert.deepEqual(Object.keys(outputs).sort(), [
@@ -2478,6 +2638,7 @@ test("FidantApp outputs only the relay boxes' addresses, each identity's three D
     "Dkim2",
     "Dkim3",
     "RelayStoIp",
+    "RelayStoKeyFingerprint",
     "RequestBucket",
     "RequestDkim1",
     "RequestDkim2",
@@ -2502,6 +2663,9 @@ test("FidantApp outputs only the relay boxes' addresses, each identity's three D
     }
   }
   assert.deepEqual(outputs.RequestBucket.Value, { Ref: onlyId(box, "AWS::S3::Bucket") });
+  assert.deepEqual(outputs.RelayStoKeyFingerprint.Value, {
+    "Fn::GetAtt": [onlyId(box, "Custom::RelayKeyPair"), "Fingerprint"],
+  });
 });
 
 function requestBucket(box: Template) {

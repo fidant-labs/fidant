@@ -2,7 +2,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -241,9 +249,11 @@ export function release(start: {
         stderr: string;
         calls: string[];
         tags: Record<string, string>;
+        sinceSignal: number | undefined;
       }
     | undefined;
   withDir((dir) => {
+    const signalled = join(dir, "signalled");
     mkdirSync(join(dir, "bin"));
     mkdirSync(join(dir, "image"));
     writeFileSync(join(dir, "image", "image.tar"), "");
@@ -258,7 +268,7 @@ export function release(start: {
     writeFileSync(
       join(dir, "bin", "sleep"),
       start.signal
-        ? `#!/bin/sh\nkill -${start.signal} $PPID\nexec /bin/sleep 12 >/dev/null 2>&1\n`
+        ? `#!/bin/sh\n[ -e '${signalled}' ] || : > '${signalled}'\nkill -${start.signal} $PPID\nexec /bin/sleep 12 >/dev/null 2>&1\n`
         : "#!/bin/sh\n",
       {
         mode: 0o755,
@@ -305,8 +315,11 @@ export function release(start: {
         break;
       }
     }
+    const sinceSignal = existsSync(signalled)
+      ? Date.now() - statSync(signalled).mtimeMs
+      : undefined;
     const end = JSON.parse(readFileSync(state, "utf8"));
-    result = { status, signal, stdout, stderr, calls: end.calls, tags: end.tags };
+    result = { status, signal, stdout, stderr, calls: end.calls, tags: end.tags, sinceSignal };
   });
   assert.ok(result);
   return result;

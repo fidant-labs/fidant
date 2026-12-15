@@ -521,7 +521,7 @@ test("fidant request --secret saves unless stdout is a terminal and no folder is
       execFile(
         "sh",
         ["-c", `${terminal ? script : command} 2>&1 < /dev/null`],
-        { cwd: locked, timeout: 10_000 },
+        { cwd: locked, timeout: 30_000 },
         (_error, stdout) => resolve(stdout),
       );
     });

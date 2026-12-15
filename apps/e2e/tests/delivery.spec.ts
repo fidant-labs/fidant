@@ -246,13 +246,16 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   // Step 2's Continue leads to the links until the sender has reached them and one of them moves.
   const toLinks = recipients.getByRole("button", { name: "Continue" });
   await expect(toLinks).toBeEnabled();
-  // On its way, so the file can't be swapped for a secret until the new send below, and the
-  // header's Send shows a live dot.
+  // On its way, so the file can't be swapped for a secret until the new send below. The header's
+  // Send shows a live dot only once step 3's heading has been on screen.
   await expect(addSecret).toBeDisabled();
   const liveDot = sender
     .locator("header nav")
     .getByRole("link", { name: "Send", exact: true })
     .locator(".animate-ping");
+  await expect(liveDot).toHaveCount(0);
+  // Into view, centred, so step 3's top stays short of the top and step 2 keeps its height.
+  await links.scrollIntoViewIfNeeded();
   await expect(liveDot).toHaveCount(1);
   // An answer to Notify me, which the new send clears; asked only while a link is on its way.
   await sender.getByRole("button", { name: "Notify me" }).click();

@@ -370,6 +370,8 @@ export function attachSignaling(
   const waiting = new Map<string, WebSocket>();
   /** Parked sockets per client address, keyed as `perAddress`. */
   const parkedByAddress = new Map<string, number>();
+  /** Per key, the timer that ends its sender's wait after a refusal with `turn` (decision 0118). */
+  const turnWaits = new Map<string, ReturnType<typeof setTimeout>>();
   const emailed = new Map<string, Emailed>();
   /** The keys of the senders that host a group link beside its first (decision 0118). */
   const extraKeys = new Map<string, Set<string>>();
@@ -969,7 +971,13 @@ export function attachSignaling(
     // granted, so the freed sender waits for it instead of going to the parked join. If that join
     // never comes, the parked one gets the sender after `takeoverMs` (0118).
     if (reason === "turn") {
-      setTimeout(() => pairParked(key), takeoverMs).unref();
+      clearTimeout(turnWaits.get(key));
+      const timer = setTimeout(() => {
+        turnWaits.delete(key);
+        pairParked(key);
+      }, takeoverMs);
+      timer.unref();
+      turnWaits.set(key, timer);
     } else {
       pairParked(key);
     }

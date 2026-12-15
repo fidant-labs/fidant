@@ -215,26 +215,30 @@ test("a release that is stopped by SIGTERM while it waits puts live back and exi
 });
 
 test("a release that gets SIGINT while it waits, which the shell alone gets first, puts live back and exits 130 before GitHub's SIGTERM", () => {
-  const start = performance.now();
-  const { status, tags } = release({
+  const { status, tags, sinceSignal } = release({
     tags: before,
     services: [steady, steady, rolling],
     update: started,
     signal: "INT",
   });
-  assert.ok(performance.now() - start < 7500);
+  assert.ok(
+    sinceSignal !== undefined && sinceSignal < 7500,
+    `exited ${sinceSignal} ms after SIGINT`,
+  );
   assert.equal(status, 130);
   assert.deepEqual(tags, before);
 });
 
 test("a release that gets SIGINT while it waits to settle exits before GitHub's SIGTERM and never moves live or starts a deployment", () => {
-  const start = performance.now();
-  const { status, calls, tags } = release({
+  const { status, calls, tags, sinceSignal } = release({
     tags: before,
     services: [rolling],
     signal: "INT",
   });
-  assert.ok(performance.now() - start < 7500);
+  assert.ok(
+    sinceSignal !== undefined && sinceSignal < 7500,
+    `exited ${sinceSignal} ms after SIGINT`,
+  );
   assert.equal(status, 130);
   assert.ok(!calls.includes("put-image live sha256:new"));
   assert.ok(!calls.includes("update-service"));
