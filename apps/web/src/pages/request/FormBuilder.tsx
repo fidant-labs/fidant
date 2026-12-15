@@ -17,6 +17,7 @@ import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FormField } from "../../components/form.tsx";
+import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formWhy, type Why } from "./form-why.ts";
@@ -192,16 +193,7 @@ export function FormBuilder({
       >
         <Icon name="down" />
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={names.remove}
-        disabled={locked}
-        onClick={onRemove}
-      >
-        <Icon name="x" />
-      </Button>
+      <RemoveButton aria-label={names.remove} disabled={locked} onClick={onRemove} />
     </>
   );
 

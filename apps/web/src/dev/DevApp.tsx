@@ -9,9 +9,11 @@ import { App } from "../App.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { barePath, localizedPath } from "../i18n/language.ts";
 import { navigate } from "../lib/navigate.ts";
+import { readSession, writeSession } from "../lib/session.ts";
 import type { Theme } from "../theme.ts";
 import { type DevState, STATES } from "./states.ts";
 
+// Session storage keeps the pick over a reload, which is how the dev server applies an edit.
 const STATE_KEY = "dev-state";
 const OPEN_KEY = "dev-open";
 const INSECURE_KEY = "dev-insecure";
@@ -46,27 +48,6 @@ const PAGE_NAMES: Record<DevState["page"], string> = {
   submit: "Submit",
 };
 
-/** Session storage keeps the pick over a reload, which is how the dev server applies an edit. */
-function read(key: string): string | null {
-  try {
-    return sessionStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function write(key: string, value: string | undefined): void {
-  try {
-    if (value === undefined) {
-      sessionStorage.removeItem(key);
-    } else {
-      sessionStorage.setItem(key, value);
-    }
-  } catch {
-    // Not kept: the panel still works until the next reload.
-  }
-}
-
 /** The transfer page the address shows, if any. */
 function shownPage(): DevState["page"] | undefined {
   const path = barePath(location.pathname);
@@ -84,14 +65,17 @@ function shownPage(): DevState["page"] | undefined {
 
 export function DevApp(props: { secure: boolean; theme: Theme }) {
   const { lang } = useI18n();
-  const [index, setIndex] = useState(() => Number(read(STATE_KEY) ?? -1));
-  const [open, setOpen] = useState(() => read(OPEN_KEY) !== "no");
+  const [index, setIndex] = useState(() => Number(readSession(STATE_KEY) ?? -1));
+  const [open, setOpen] = useState(() => readSession(OPEN_KEY) !== "no");
   const [playing, setPlaying] = useState(false);
   const [hidden, setHidden] = useState(
-    () => new Set((Object.keys(BANNERS) as Banner[]).filter((b) => read(hiddenKey(b)) === "yes")),
+    () =>
+      new Set(
+        (Object.keys(BANNERS) as Banner[]).filter((b) => readSession(hiddenKey(b)) === "yes"),
+      ),
   );
   // Renders the app as on an address without HTTPS, to show the secure-connection screen.
-  const [insecure, setInsecure] = useState(() => read(INSECURE_KEY) === "yes");
+  const [insecure, setInsecure] = useState(() => readSession(INSECURE_KEY) === "yes");
   const state = STATES[index];
   // The panel lists only the states of the page the address shows; App reports each move (onMove).
   const [page, setPage] = useState(shownPage);
@@ -121,7 +105,7 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
 
   const pick = (next: number) => {
     setIndex(next);
-    write(STATE_KEY, String(next));
+    writeSession(STATE_KEY, String(next));
   };
   // Steps through the shown page's states only.
   const step = (by: number) => {
@@ -139,11 +123,11 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
       next.add(banner);
     }
     setHidden(next);
-    write(hiddenKey(banner), show ? undefined : "yes");
+    writeSession(hiddenKey(banner), show ? undefined : "yes");
   };
   const showInsecure = (on: boolean) => {
     setInsecure(on);
-    write(INSECURE_KEY, on ? "yes" : undefined);
+    writeSession(INSECURE_KEY, on ? "yes" : undefined);
     // The screen shows only where a transfer page would.
     if (on && !shownPage()) {
       navigate(localizedPath("/send", lang));
@@ -151,7 +135,7 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
   };
   const toggle = () => {
     setOpen(!open);
-    write(OPEN_KEY, open ? "no" : undefined);
+    writeSession(OPEN_KEY, open ? "no" : undefined);
   };
 
   useEffect(() => {
@@ -242,7 +226,7 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
               class={button}
               disabled={!state}
               onClick={() => {
-                write(STATE_KEY, undefined);
+                writeSession(STATE_KEY, undefined);
                 // The receive page's address here is not a real link.
                 location.assign(
                   shownPage() === "receive" || shownPage() === "submit"

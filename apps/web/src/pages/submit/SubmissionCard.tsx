@@ -4,7 +4,6 @@
 // before Submit, because the requester's form can't arrive until it is solved.
 
 import {
-  CHECKSUM_MISMATCH,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -16,11 +15,13 @@ import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
-import { LinkSteps } from "../../components/LinkSteps.tsx";
+import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
+import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { formatProgress } from "../../lib/format.ts";
+import { share } from "../../lib/format.ts";
+import { stoppedAt } from "../../lib/stopped.ts";
 
 type Submit = Messages["submit"];
 
@@ -168,10 +169,9 @@ export function SubmissionCard({
   onAllow(): void;
   onRemove(): void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const problem = problemOf(recipient, t.submit);
   const status = recipient?.status ?? "waiting";
-  const error = recipient?.error;
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
   return (
@@ -184,14 +184,8 @@ export function SubmissionCard({
             status={status}
             check={false}
             names={t.submit.steps}
-            sent={size > 0 ? sent / size : 0}
-            stopped={
-              status === "declined"
-                ? "opened"
-                : error === INTERRUPTED || error === CHECKSUM_MISMATCH || error === TOO_SLOW
-                  ? "receiving"
-                  : undefined
-            }
+            sent={share(sent, size)}
+            stopped={stoppedAt(status, recipient?.error)}
           />
         </div>
         <p
@@ -205,11 +199,7 @@ export function SubmissionCard({
         </p>
         {recipient?.path && <PathNote path={recipient.path} />}
         {status === "receiving" && size > 0 && (
-          <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground tabular-nums">
-            {/* The receiving step above draws this; screen readers get it here. */}
-            <progress class="sr-only" aria-label={t.submit.progress} max={size} value={sent} />
-            {formatProgress(sent, size, lang)}
-          </p>
+          <SentLine label={t.submit.progress} sent={sent} size={size} />
         )}
         <KeyCheck fingerprint={fingerprint} number={number} />
         {recipient?.ask !== undefined && (
@@ -220,16 +210,11 @@ export function SubmissionCard({
         {/* At the upper right, as on the send and request cards, but last in the markup, so the
             keyboard reaches it after the rest. A delivered submission has nothing left to take back. */}
         {status !== "delivered" && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
+          <RemoveButton
             className="absolute top-2 right-2"
             aria-label={t.submit.remove}
             onClick={onRemove}
-          >
-            <Icon name="x" />
-          </Button>
+          />
         )}
       </CardContent>
     </Card>
