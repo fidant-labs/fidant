@@ -164,8 +164,11 @@ test("a gap the CLI has closed leaves the list", () => {
 
 test("every gap names its issue or why the CLI never needs it", () => {
   for (const gap of [...Object.values(GAPS), ...Object.values(RECIPIENT_GAPS), ...OTHER_GAPS]) {
-    assert.ok(gap.issue === null || /^FID-\d+$/.test(gap.issue));
-    assert.ok(gap.why.length > 10);
+    assert.ok(
+      gap.issue === null || /^FID-\d+$/.test(gap.issue),
+      `A gap's issue is its Linear key (FID-<n>), or null when the CLI never needs it: ${gap.issue}`,
+    );
+    assert.ok(gap.why.length > 10, `A gap says why in more than ten characters: ${gap.why}`);
   }
 });
 
