@@ -39,7 +39,7 @@ import {
 import type { RecipientStatus } from "@fidant/transfer/sender-state";
 import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
 import { Fragment, type VNode } from "preact";
-import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { LinkSteps } from "../../components/LinkSteps.tsx";
 import { Page } from "../../components/layout.tsx";
 import { type NotifyMeState, useNotifyMe } from "../../components/NotifyMe.tsx";
@@ -47,9 +47,10 @@ import { PageBar } from "../../components/PageBar.tsx";
 import { Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
-import { displayName, etaTracker, toHex } from "../../lib/format.ts";
+import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
 import { notify } from "../../lib/notify.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
+import { readSession, writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
 import {
   BlobSink,
@@ -60,13 +61,7 @@ import {
   isPickerCancel,
   isPickerLapsed,
 } from "../../lib/sink.ts";
-import {
-  createTraceLog,
-  fromMessage,
-  type TraceLog as Log,
-  recordAt,
-  type TraceEvent,
-} from "../../lib/trace-log.ts";
+import { type TraceLog as Log, useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
@@ -243,8 +238,7 @@ export function ReceivePage({
   useLeaveWarning(downloading);
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
-  const [traces, addTrace] = useReducer(recordAt, "recipient", createTraceLog);
-  const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
+  const { traces, trace, onMessage } = useTraceLog("recipient");
   const notifyMe = useNotifyMe(useId(), true);
   const [path, setPath] = useState<OpenPath | undefined>(undefined);
   const controllerRef = useRef<ReceiverController | undefined>(undefined);
@@ -363,18 +357,20 @@ export function ReceivePage({
           }
         : { link: from }),
       signalingUrl: defaultSignalingUrl(),
-      onMessage: (...args) => {
-        const event = fromMessage(...args);
-        if (event) {
-          trace(event);
-        }
-      },
+      onMessage,
       certificate: recipientCertificate,
       session: {
-        granted: () => readGrant(linkId),
-        keepGrant: () => storeGrant(linkId),
-        token: () => readToken(linkId),
-        keepToken: (token) => storeToken(linkId, token),
+        // Whether the sender granted our relay for this link earlier in this tab. With storage
+        // blocked, the grant lasts only until a reload, as before FID-719.
+        granted: () => readSession(`grant:${linkId}`) === "1",
+        keepGrant: () => writeSession(`grant:${linkId}`, "1"),
+        // This tab's token for an emailed link. With storage blocked, this attempt still joins,
+        // and a reload asks for a new code.
+        token: () => {
+          const token = readSession(`token:${linkId}`);
+          return isLinkId(token) ? token : undefined;
+        },
+        keepToken: (token) => writeSession(`token:${linkId}`, token),
       },
       capabilities: ALL_CAPABILITIES,
       onEvent(event) {
@@ -931,30 +927,14 @@ export function ReceivePage({
       );
       break;
   }
-  // On a request's card, the send card's step bar (FID-775): where this request is on its way to done.
-  const linkStatus: RecipientStatus =
-    view.s === "connecting"
-      ? view.waiting
-        ? "waiting"
-        : "connecting"
-      : view.s === "verify" || view.s === "check"
-        ? "connecting"
-        : view.s === "offer"
-          ? "offered"
-          : view.s === "receiving"
-            ? "receiving"
-            : view.s === "done"
-              ? "delivered"
-              : view.s === "declined"
-                ? "declined"
-                : "failed";
+  const linkStatus = view.s === "connecting" && view.waiting ? "waiting" : LINK_STATUS[view.s];
   const content = (
     <>
       {request && (
         <LinkSteps
           status={linkStatus}
           check={false}
-          sent={view.s === "receiving" && view.offer.size > 0 ? view.bytes / view.offer.size : 0}
+          sent={view.s === "receiving" ? share(view.bytes, view.offer.size) : 0}
           stopped={view.s === "declined" ? "opened" : undefined}
         />
       )}
@@ -1026,13 +1006,7 @@ function ReceiveBar({
     }
   })();
   const progress =
-    view.s === "done"
-      ? 1
-      : view.s === "receiving"
-        ? view.offer.size === 0
-          ? 0
-          : view.bytes / view.offer.size
-        : 0;
+    view.s === "done" ? 1 : view.s === "receiving" ? share(view.bytes, view.offer.size) : 0;
   return (
     <PageBar
       main={main}
@@ -1065,41 +1039,16 @@ function focusHeading(root: HTMLElement | null, level: HeadingTag, userStep = fa
   heading.focus();
 }
 
-/** Whether the sender granted our relay for this link earlier in this tab. Storage that is blocked acts as empty. */
-function readGrant(linkId: string): boolean {
-  try {
-    return sessionStorage.getItem(`grant:${linkId}`) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function storeGrant(linkId: string): void {
-  try {
-    sessionStorage.setItem(`grant:${linkId}`, "1");
-  } catch {
-    // Blocked storage keeps the grant only until a reload, as before FID-719.
-  }
-}
-
-/** This tab's token for an emailed link. Storage that is blocked acts as empty. */
-function readToken(linkId: string): string | undefined {
-  try {
-    const token = sessionStorage.getItem(`token:${linkId}`);
-    return isLinkId(token) ? token : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function storeToken(linkId: string, token: string | undefined): void {
-  try {
-    if (token === undefined) {
-      sessionStorage.removeItem(`token:${linkId}`);
-    } else {
-      sessionStorage.setItem(`token:${linkId}`, token);
-    }
-  } catch {
-    // Not kept: this attempt still joins, and a reload asks for a new code.
-  }
-}
+/** On a request's card, the send card's step bar (FID-775): where each view is on its way to done. */
+const LINK_STATUS: Record<View["s"], RecipientStatus> = {
+  connecting: "connecting",
+  verify: "connecting",
+  check: "connecting",
+  offer: "offered",
+  receiving: "receiving",
+  done: "delivered",
+  declined: "declined",
+  save: "failed",
+  refused: "failed",
+  failed: "failed",
+};

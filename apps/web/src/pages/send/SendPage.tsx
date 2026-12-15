@@ -30,16 +30,17 @@ import { FileDrop } from "../../components/FileDrop.tsx";
 import { StepTitle } from "../../components/headings.tsx";
 import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
-import { Page, StepSection } from "../../components/layout.tsx";
+import { Page, StepSection, useLinksStep } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { BarShell, fileFacts } from "../../components/PageBar.tsx";
+import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
-import { formatBytes } from "../../lib/format.ts";
+import { formatBytes, share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
 import {
   blocksLoopback,
@@ -51,6 +52,7 @@ import {
 } from "../../lib/local-file.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
+import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
@@ -66,7 +68,9 @@ type Cue =
   | null;
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
-type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
+export type ErrorOf<K extends "fromError" | "fileError" | "nameError"> =
+  | keyof Messages["send"][K]
+  | "";
 
 /** What the page last reported: its status, and the new send it had cleared up to. */
 export type SendReport = { status: TransferStatus; newSend: number };
@@ -176,13 +180,6 @@ export function SendPage({
   const [textLength, setTextLength] = useState(0);
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
   const [continued, setContinued] = useState(false);
-  // Step 3 waits below the fold, as step 2 does, until the sender continues or scrolls to it.
-  const [atLinks, setAtLinks] = useState(false);
-  // Step 3's heading has been on screen, so the menu's link leads there.
-  const [seenLinks, setSeenLinks] = useState(false);
-  useEffect(() => onSeen(seenLinks), [onSeen, seenLinks]);
-  // Where step 3's top was on screen just before step 2 let go of its height.
-  const linksTopRef = useRef<number | undefined>(undefined);
   // Screen readers hear it; focus moves on, so nothing else would say what happened.
   const [cue, setCue] = useState<Cue>(null);
 
@@ -200,7 +197,6 @@ export function SendPage({
           capabilities: ALL_CAPABILITIES,
           payload: () => preparedRef.current && { ...preparedRef.current, from: fromRef.current },
         }),
-      unfinished: ({ recipients }) => recipients.some((r) => r.status !== "delivered"),
       onDelivered: ({ recipients }) => {
         trace({ t: "delivered", secret: text });
         const done = recipients.filter((r) => r.status === "delivered").length;
@@ -613,17 +609,9 @@ export function SendPage({
   };
 
   const onRemove = (linkId: string) => {
-    const list = senderRef.current.recipients;
-    const index = list.findIndex((r) => r.linkId === linkId);
-    const neighbour = list[index + 1] ?? list[index - 1];
+    const keys = senderRef.current.recipients.map((r) => r.linkId);
     controllerRef.current?.remove(linkId);
-    // The removed card held focus; refocus after the re-render.
-    requestAnimationFrame(() => {
-      const button = neighbour
-        ? document.querySelector<HTMLElement>(`[data-remove="${neighbour.linkId}"]`)
-        : null;
-      (button ?? document.getElementById(forChat ? "add" : "recipient-name"))?.focus();
-    });
+    focusAfterRemove(keys, linkId, forChat ? "add" : "recipient-name");
   };
 
   // "Send a new file or secret", offered once every link has delivered, so nothing on its way is cut
@@ -692,6 +680,8 @@ export function SendPage({
   const itemsFull = files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
   const unfinished = sender.recipients.some((r) => r.status !== "delivered");
+  // Closing the tab ends every transfer, so ask first while any is unfinished.
+  useLeaveWarning(!preview && unfinished);
   // `#secret` in the address (a Slack reply or a link within the app) opens the box and focuses it,
   // unless links exist already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
@@ -720,8 +710,8 @@ export function SendPage({
         sum +
         (r.status === "delivered"
           ? 1
-          : r.status === "receiving" && fileSize > 0
-            ? Math.min(r.bytesSent / fileSize, 1)
+          : r.status === "receiving"
+            ? share(r.bytesSent, fileSize)
             : 0),
       0,
     ) / Math.max(sender.recipients.length, 1);
@@ -778,49 +768,12 @@ export function SendPage({
     });
   };
 
-  // Once step 3's heading is on screen, it is the open step. Once its top reaches the top, step 2
-  // lets go of the height that kept it out of view: by then a scroll or a glide has arrived, so the
-  // scroll back that keeps the screen still doesn't break it off. The heading has no size while the
-  // page is hidden.
-  useEffect(() => {
-    if (!hasRecipients) {
-      setAtLinks(false);
-      setSeenLinks(false);
-      return;
-    }
-    const links = document.getElementById("links");
-    if (atLinks || !links) {
-      return;
-    }
-    const onScroll = () => {
-      const heading = links.querySelector("h2")?.getBoundingClientRect();
-      if (!heading?.height) {
-        return;
-      }
-      if (heading.bottom <= innerHeight) {
-        setSeenLinks(true);
-      }
-      const margin = parseFloat(getComputedStyle(links).scrollMarginTop) || 0;
-      const top = links.getBoundingClientRect().top;
-      if (top <= margin + 1) {
-        linksTopRef.current = top;
-        setAtLinks(true);
-      }
-    };
-    // It may be on screen already, if the page was scrolled down when it appeared.
-    onScroll();
-    addEventListener("scroll", onScroll, { passive: true });
-    return () => removeEventListener("scroll", onScroll);
-  }, [hasRecipients, atLinks]);
-  // The space goes from above step 3, so the page scrolls back by as much and nothing on screen moves.
-  useLayoutEffect(() => {
-    const before = linksTopRef.current;
-    linksTopRef.current = undefined;
-    const links = document.getElementById("links");
-    if (atLinks && before !== undefined && links) {
-      scrollBy({ top: links.getBoundingClientRect().top - before, behavior: "instant" });
-    }
-  }, [atLinks]);
+  // Step 3 waits below the fold, as step 2 does, until the sender continues or scrolls to it.
+  const { atLinks, setAtLinks, seenLinks, setSeenLinks } = useLinksStep(
+    () => document.getElementById("links"),
+    hasRecipients,
+    onSeen,
+  );
 
   // Like step 1's Continue: on to the first control of the next step, the first card's button, or
   // its status line once the card has no button left, as after delivery.

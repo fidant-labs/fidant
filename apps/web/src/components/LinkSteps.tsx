@@ -1,9 +1,10 @@
-// The step bar on a link's card (FID-775): the send page's recipient cards and the request page's
-// card both show where a link is on its way to done. Its own file, so the receive page's chunk takes
-// it without the send page's code.
+// The step bar on a link's card (FID-775), and the line of bytes gone under it: the send page's
+// recipient cards, the submit page's card and the request page's card show where a link is on its
+// way to done. Its own file, so the receive page's chunk takes it without the send page's code.
 
 import type { RecipientStatus } from "@fidant/transfer/sender-state";
 import { useI18n } from "../i18n/I18n.tsx";
+import { formatProgress } from "../lib/format.ts";
 
 const STEPS = ["waiting", "checking", "opened", "receiving", "delivered"] as const;
 export type LinkStep = (typeof STEPS)[number];
@@ -25,7 +26,7 @@ export function LinkSteps({
 }: {
   status: RecipientStatus;
   check: boolean;
-  /** The step a declined, interrupted or damaged transfer stopped at. */
+  /** The step a declined, interrupted or damaged transfer stopped at (`stoppedAt` in lib/stopped.ts). */
   stopped: LinkStep | undefined;
   /** How much of the file has gone, from 0 to 1. */
   sent: number;
@@ -68,5 +69,16 @@ export function LinkSteps({
         </li>
       ))}
     </ol>
+  );
+}
+
+/** The bytes gone under the steps, which draw them; screen readers get them here. */
+export function SentLine({ label, sent, size }: { label: string; sent: number; size: number }) {
+  const { lang } = useI18n();
+  return (
+    <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground tabular-nums">
+      <progress class="sr-only" aria-label={label} max={size} value={sent} />
+      {formatProgress(sent, size, lang)}
+    </p>
   );
 }

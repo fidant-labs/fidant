@@ -18,7 +18,6 @@ import {
   CHECK_DIFFERS,
   CHECK_EXPIRED,
   CHECK_LIMIT,
-  CHECKSUM_MISMATCH,
   FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
@@ -34,11 +33,13 @@ import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
-import { LinkSteps as Steps } from "../../components/LinkSteps.tsx";
+import { SentLine, LinkSteps as Steps } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
+import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { formatProgress } from "../../lib/format.ts";
+import { share } from "../../lib/format.ts";
+import { stoppedAt } from "../../lib/stopped.ts";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -275,26 +276,6 @@ function RecipientRow({
     noteTakesFocus.current = document.activeElement === button;
     setPosting(ok ? { url, state: "posted", at: Date.now() } : { url, state: "failed" });
   };
-  const removeButton = (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="absolute top-2 right-2"
-      aria-label={t.send.removeFor(name, channel)}
-      data-remove={linkId}
-      // Focus moves to the next Remove button, so a held Enter would remove it too.
-      onKeyDown={(event) => {
-        if (event.repeat) {
-          event.preventDefault();
-        }
-      }}
-      onClick={() => onRemove(linkId)}
-    >
-      <Icon name="x" />
-    </Button>
-  );
-
   return (
     <li class="min-w-0">
       <Card className="relative">
@@ -325,14 +306,8 @@ function RecipientRow({
           <Steps
             status={status}
             check={recipient.check === true}
-            sent={fileSize > 0 ? bytesSent / fileSize : 0}
-            stopped={
-              status === "declined"
-                ? "opened"
-                : error === INTERRUPTED || error === CHECKSUM_MISMATCH
-                  ? "receiving"
-                  : undefined
-            }
+            sent={share(bytesSent, fileSize)}
+            stopped={stoppedAt(status, error)}
           />
           <p
             data-status={linkId}
@@ -395,16 +370,7 @@ function RecipientRow({
             </p>
           )}
           {status === "receiving" && fileSize > 0 && (
-            <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground tabular-nums">
-              {/* The receiving step above draws this; screen readers get it here. */}
-              <progress
-                class="sr-only"
-                aria-label={t.send.progressFor(name)}
-                max={fileSize}
-                value={bytesSent}
-              />
-              {formatProgress(bytesSent, fileSize, lang)}
-            </p>
+            <SentLine label={t.send.progressFor(name)} sent={bytesSent} size={fileSize} />
           )}
           {/* Every button but Remove in one row at the card's lower right. Reversed, so the main one
               stays first for the keyboard and sits outermost for the thumb. */}
@@ -466,7 +432,16 @@ function RecipientRow({
           </div>
           {/* A delivered link is used up, so there is nothing left to take back. Remove sits at the
               card's upper right, but last in the markup, so the keyboard reaches it after the rest. */}
-          {status !== "delivered" && removeButton}
+          {status !== "delivered" && (
+            <RemoveButton
+              className="absolute top-2 right-2"
+              aria-label={t.send.removeFor(name, channel)}
+              data-remove={linkId}
+              // Focus moves to the next Remove button, so a held Enter would remove it too.
+              onKeyDown={dropRepeat}
+              onClick={() => onRemove(linkId)}
+            />
+          )}
         </CardContent>
       </Card>
     </li>
