@@ -13,8 +13,8 @@ import {
 } from "@fidant/transfer/sender-state";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
-import { Card, CardContent } from "#components/ui/card";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
+import { ItemCard } from "../../components/ItemCard.tsx";
 import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
@@ -175,11 +175,13 @@ export function SubmissionCard({
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
   return (
-    <Card className="relative">
-      {/* The least height fits every state on the way to delivered, so the card doesn't grow. */}
-      <CardContent className="flex min-h-55 flex-col">
-        {/* Room for Remove at the upper right. */}
-        <div class="pr-8">
+    // The least height fits every state on the way to delivered, so the card doesn't grow. A
+    // delivered submission has nothing left to take back.
+    <ItemCard
+      class="min-h-63"
+      title={
+        // The steps are the card's first line, at the size they have on the other cards.
+        <div class="min-w-0 flex-1 text-sm font-normal">
           <LinkSteps
             status={status}
             check={false}
@@ -188,35 +190,30 @@ export function SubmissionCard({
             stopped={stoppedAt(status, recipient?.error)}
           />
         </div>
-        <p
-          id="submit-status"
-          tabIndex={-1}
-          class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] wrap-anywhere outline-none ${problem ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
-          aria-live="polite"
-        >
-          {problem ? <Icon name="alert" /> : status === "declined" && <Icon name="declined" />}
-          <span>{problem ?? statusOf(recipient, t.submit)}</span>
-        </p>
-        {recipient?.path && <PathNote path={recipient.path} />}
-        {status === "receiving" && size > 0 && (
-          <SentLine label={t.submit.progress} sent={sent} size={size} />
-        )}
-        <KeyCheck fingerprint={fingerprint} number={number} />
-        {recipient?.ask !== undefined && (
-          <div class="mt-auto flex justify-end pt-3">
-            <AllowRelay onAllow={onAllow} />
-          </div>
-        )}
-        {/* At the upper right, as on the send and request cards, but last in the markup, so the
-            keyboard reaches it after the rest. A delivered submission has nothing left to take back. */}
-        {status !== "delivered" && (
-          <RemoveButton
-            className="absolute top-2 right-2"
-            aria-label={t.submit.remove}
-            onClick={onRemove}
-          />
-        )}
-      </CardContent>
-    </Card>
+      }
+      actions={
+        status !== "delivered" && <RemoveButton aria-label={t.submit.remove} onClick={onRemove} />
+      }
+    >
+      <p
+        id="submit-status"
+        tabIndex={-1}
+        class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] wrap-anywhere outline-none ${problem ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
+        aria-live="polite"
+      >
+        {problem ? <Icon name="alert" /> : status === "declined" && <Icon name="declined" />}
+        <span>{problem ?? statusOf(recipient, t.submit)}</span>
+      </p>
+      {recipient?.path && <PathNote path={recipient.path} />}
+      {status === "receiving" && size > 0 && (
+        <SentLine label={t.submit.progress} sent={sent} size={size} />
+      )}
+      <KeyCheck fingerprint={fingerprint} number={number} />
+      {recipient?.ask !== undefined && (
+        <div class="mt-auto flex justify-end pt-3">
+          <AllowRelay onAllow={onAllow} />
+        </div>
+      )}
+    </ItemCard>
   );
 }
