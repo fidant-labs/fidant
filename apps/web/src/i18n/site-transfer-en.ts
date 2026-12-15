@@ -408,7 +408,6 @@ export const transfer = {
       copied: "Copied",
       failed: "Couldn't copy. Select the link below and copy it yourself.",
     },
-    remove: "Remove",
     removeFor: (name: string, channel?: string) =>
       channel ? `Remove the link for ${name}` : `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
