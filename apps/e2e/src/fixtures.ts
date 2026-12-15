@@ -25,6 +25,7 @@ import { observationsDir } from "./paths.ts";
 import { Recorder, RecordLog } from "./recorder.ts";
 import { assertUnlocked } from "./screen.ts";
 import { type RecordingProxy, startRecordingProxy } from "./stack/recording-proxy.ts";
+import { addStun, loopbackStun } from "./stun.ts";
 
 export { expect } from "@playwright/test";
 export type { Leaks } from "./leak-watch.ts";
@@ -383,6 +384,10 @@ async function record(
   recorders.set(name, recorder);
   await recorder.attach(context);
   await context.addInitScript(logPeerFailures);
+  const stun = loopbackStun(context.browser()?.browserType().name());
+  if (stun) {
+    await context.addInitScript(addStun, stun);
+  }
 }
 
 /** Runs in the page through addInitScript, so it may use nothing from this module: logs why a peer connection call failed, every error the page builds and its cause, what a data channel refused, how often a channel opened and gained a message listener, and who closed a peer or channel after which frames, which the app keeps out of its console. */
