@@ -25,6 +25,7 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
+import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
@@ -435,23 +436,14 @@ export function RequestLink({
           </div>
           {/* Remove at the card's upper right, but right after Copy in the markup, so the keyboard
               reaches it where it used to sit. */}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
+          <RemoveButton
             className="absolute top-2 right-2"
             aria-label={t.send.removeFor(name)}
             data-remove={linkKey}
             // Focus moves to the next Remove button, so a held Enter would remove it too.
-            onKeyDown={(event) => {
-              if (event.repeat) {
-                event.preventDefault();
-              }
-            }}
+            onKeyDown={dropRepeat}
             onClick={() => onRemove(linkKey)}
-          >
-            <Icon name="x" />
-          </Button>
+          />
           {/* A group request has no fingerprint field (decision 0108). */}
           {!group && (
             <FormField class="mt-6">

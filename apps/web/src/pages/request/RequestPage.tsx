@@ -11,14 +11,15 @@ import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { FormField } from "../../components/form.tsx";
 import { StepTitle } from "../../components/headings.tsx";
-import { Page, StepSection } from "../../components/layout.tsx";
+import { Page, StepSection, useLinksStep } from "../../components/layout.tsx";
+import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
@@ -120,13 +121,6 @@ export function RequestPage({
   const [items, setItems] = useState<Item[]>([]);
   const draft = draftOf(items);
   const [continued, setContinued] = useState(false);
-  // Step 3 waits below the fold, as on the send page, until the requester continues or scrolls to it.
-  const [atLinks, setAtLinks] = useState(false);
-  // Step 3's heading has been on screen, so the menu's link leads there.
-  const [seenLinks, setSeenLinks] = useState(false);
-  useEffect(() => onSeen(seenLinks), [onSeen, seenLinks]);
-  // Where step 3's top was on screen just before step 2 let go of its height.
-  const linksTopRef = useRef<number | undefined>(undefined);
   const [linkFields, setLinkFields] = useState(START_LINK);
   const changeLink = (patch: Partial<LinkFields>) => setLinkFields((all) => ({ ...all, ...patch }));
   const madeCount = useRef({ person: 0, group: 0 });
@@ -319,65 +313,23 @@ export function RequestPage({
   useLeaveWarning(holds);
 
   const onRemove = (key: number) => {
-    const index = links.findIndex((link) => link.key === key);
-    const neighbour = links[index + 1] ?? links[index - 1];
     setLinks((list) => list.filter((link) => link.key !== key));
     setStatuses(({ [key]: _, ...rest }) => rest);
     setChecks(({ [key]: _, ...rest }) => rest);
-    // The removed card held focus; refocus after the re-render.
-    requestAnimationFrame(() => {
-      const button = neighbour
-        ? document.querySelector<HTMLElement>(`[data-remove="${neighbour.key}"]`)
-        : null;
-      (button ?? document.getElementById(`${id}-name`))?.focus();
-    });
+    focusAfterRemove(
+      links.map((link) => link.key),
+      key,
+      `${id}-name`,
+    );
   };
 
   const hasLinks = links.length > 0;
-  // Once step 3's heading is on screen, it is the open step. Once its top reaches the top, step 2
-  // lets go of the height that kept it out of view: by then a scroll or a glide has arrived, so the
-  // scroll back that keeps the screen still doesn't break it off. The heading has no size while the
-  // page is hidden.
-  useEffect(() => {
-    if (!hasLinks) {
-      setAtLinks(false);
-      setSeenLinks(false);
-      return;
-    }
-    const heading = linksHeading.current;
-    const section = heading?.parentElement;
-    if (atLinks || !heading || !section) {
-      return;
-    }
-    const onScroll = () => {
-      const box = heading.getBoundingClientRect();
-      if (!box.height) {
-        return;
-      }
-      if (box.bottom <= innerHeight) {
-        setSeenLinks(true);
-      }
-      const margin = parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
-      const top = section.getBoundingClientRect().top;
-      if (top <= margin + 1) {
-        linksTopRef.current = top;
-        setAtLinks(true);
-      }
-    };
-    // It may be on screen already, if the page was scrolled down when it appeared.
-    onScroll();
-    addEventListener("scroll", onScroll, { passive: true });
-    return () => removeEventListener("scroll", onScroll);
-  }, [hasLinks, atLinks]);
-  // The space goes from above step 3, so the page scrolls back by as much and nothing on screen moves.
-  useLayoutEffect(() => {
-    const before = linksTopRef.current;
-    linksTopRef.current = undefined;
-    const section = linksHeading.current?.parentElement;
-    if (atLinks && before !== undefined && section) {
-      scrollBy({ top: section.getBoundingClientRect().top - before, behavior: "instant" });
-    }
-  }, [atLinks]);
+  // Step 3 waits below the fold, as on the send page, until the requester continues or scrolls to it.
+  const { atLinks, setAtLinks, seenLinks, setSeenLinks } = useLinksStep(
+    () => linksHeading.current?.parentElement,
+    hasLinks,
+    onSeen,
+  );
 
   const askAgain = () => {
     setForm(undefined);

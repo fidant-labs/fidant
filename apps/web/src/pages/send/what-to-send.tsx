@@ -8,6 +8,7 @@ import { Button } from "#components/ui/button";
 import { Label } from "#components/ui/label";
 import { FileRow } from "../../components/FileRow.tsx";
 import { FormField, SecretBox } from "../../components/form.tsx";
+import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
@@ -34,21 +35,12 @@ export function AddedFiles({
         >
           <FileRow file={added} />
           {!locked && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
+            <RemoveButton
               aria-label={t.send.removeFor(added.name)}
               // Focus moves to the next Remove button, so a held Enter would remove it too.
-              onKeyDown={(event) => {
-                if (event.repeat) {
-                  event.preventDefault();
-                }
-              }}
+              onKeyDown={dropRepeat}
               onClick={() => onRemove(index)}
-            >
-              <Icon name="x" />
-            </Button>
+            />
           )}
         </li>
       ))}
@@ -97,16 +89,11 @@ export function SecretField({
       {/* At the field's upper right, level with the label, as on the cards, but last in the markup,
           where it used to sit, so the keyboard reaches it after the box. */}
       {!locked && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
+        <RemoveButton
           className="absolute -top-2.5 right-0"
           aria-label={t.send.removeSecret}
           onClick={onRemove}
-        >
-          <Icon name="x" />
-        </Button>
+        />
       )}
     </FormField>
   );
