@@ -20,6 +20,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `promote-by-hand.md`   | Promoting a commit to `production` by hand                                                                                        |
 | `release-failures.md`  | A skipped server image, moving `live` back, and the stops that work without a promotion                                           |
 | `malicious-release.md` | Taking a bad release off fidant.se with `malicious-release.sh`: stop, clean the bucket, lift                                      |
+| `malicious-commit.md`  | Ending the AWS sessions a bad commit could take, removing its ways back in, and replacing the server's four secrets               |
 | `agent-app.md`         | The `fidant-agent` App's keys: setting up a laptop, what to do if a key leaks, and taking the App back                            |
 
 ## Older references
