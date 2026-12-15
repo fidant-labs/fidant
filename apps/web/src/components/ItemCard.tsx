@@ -13,7 +13,7 @@ export function ItemCard({
   class: className,
   children,
   ...props
-}: Omit<Props<"div">, "title" | "icon"> & {
+}: Omit<Props<"div">, "title" | "icon" | "className"> & {
   /** Before the title, at its line's height. */
   icon?: ComponentChildren;
   /** The card's first line: a name, a label, or a link's steps. */
@@ -33,8 +33,8 @@ export function ItemCard({
         </div>
         <div class="col-span-2 row-start-2 flex min-w-0 flex-col">{children}</div>
         {/* -my-1 centres the 2rem buttons on the title's line, which is at least as tall as they
-            leave, so the card keeps its height when they go; -mr-2 sets the × as far in from
-            the edge as from the top. */}
+            leave, so the card keeps its height when they go; -mr-2 sets the last button's box
+            half the card's padding in from its edge. */}
         {actions && (
           <div class="col-start-2 row-start-1 -my-1 -mr-2 flex items-start gap-1">{actions}</div>
         )}
