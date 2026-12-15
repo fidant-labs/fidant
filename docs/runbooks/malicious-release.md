@@ -104,7 +104,7 @@ Run every command from the root of a clone of the repository, in your own termin
 - Bad files under `assets/` stay in browsers' caches for up to a year, because the release sends them as `immutable`, but they run only if a page loads them, and after step 5 no page fidant.se serves does.
 - The cache rules are in `.github/workflows/release-jobs.yml`, which needs the other maintainer's approval to change. If a bad merge changed them anyway, browsers can keep a bad page for as long as its `max-age` says.
 - A bad worker registered at a path that is no `.js` key after clean, for example one that the bad edge function served itself, gets a page or a 404 at its update check, which keeps the bad worker, since `site.js` types no other extension as JavaScript. The browser keeps it unless it navigated to fidant.se while the stop was up. FID-928 closes this.
-- These steps don't end AWS sessions that a bad merge took, and don't replace the secrets the server holds. No runbook covers them yet (FID-878).
+- These steps don't end AWS sessions that a bad merge took, and don't replace the secrets the server holds: `malicious-commit.md` does.
 
 ## Trying it
 
