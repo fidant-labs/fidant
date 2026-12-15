@@ -24,7 +24,10 @@ export function stunOf(list: { urls: string[] }[]): string | undefined {
   return turn ? `stun:${turn[1]}` : undefined;
 }
 
-/** Init script: adds `url` to every peer connection's ICE servers. */
+/**
+ * Init script: adds `url` to every peer connection's ICE servers. Init scripts added after it,
+ * such as `watchPeers` in `relay.ts`, wrap it, so they see the app's config without `url`.
+ */
 export function addStun(url: string) {
   const Native = globalThis.RTCPeerConnection;
   const withStun = (config: RTCConfiguration): RTCConfiguration => ({
