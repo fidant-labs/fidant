@@ -51,7 +51,6 @@ import {
 } from "../../lib/local-file.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
-import type { SendReport } from "../../lib/send-lock.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
@@ -68,6 +67,9 @@ type Cue =
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
+
+/** What the page last reported: its status, and the new send it had cleared up to. */
+export type SendReport = { status: TransferStatus; newSend: number };
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
@@ -120,8 +122,8 @@ export function SendPage({
   shown?: boolean;
   /**
    * Told "active" while any recipient is unfinished, the same test that guards closing the tab, and
-   * "done" once all have the file or text, each time with the new send the page had cleared up to
-   * (lib/send-lock.ts).
+   * "done" once all have the file or text, each time with the new send the page had cleared up to:
+   * App reads a report from before a later new send as idle.
    */
   onStatus(report: SendReport): void;
   /** Told whether step 3 is the open step, so the menu's live dot waits until the links are seen. */
