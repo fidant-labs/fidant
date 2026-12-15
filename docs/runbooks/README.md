@@ -1,6 +1,6 @@
 # Runbooks
 
-Procedures a maintainer follows by hand, one file each. The rules every runbook follows are in "Runbooks" in `docs/decisions/README.md`. The rules an agent must know without opening a runbook stay in the root `AGENTS.md`. Accepted decision records that hold their own runbooks keep them, except for the steps that 0140 moved from 0088 to `agent-app.md`.
+Procedures a maintainer follows by hand, one file each. The rules every runbook follows are in "Runbooks" in `docs/decisions/README.md`. The rules an agent must know without opening a runbook stay in the root `AGENTS.md` and `CLAUDE.md`, and in `apps/infra/AGENTS.md` for work under `apps/infra`. Accepted decision records that hold their own runbooks keep them, except for the steps that 0140 moved from 0088 to `agent-app.md`.
 
 | File                   | What it covers                                                                                                                        |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -25,17 +25,23 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 
 ## Older references
 
-Decision records written before these files existed point at places in `AGENTS.md`. They now mean:
+Decision records written before these files existed point at places in `AGENTS.md` or `CLAUDE.md`. They now mean:
 
-| A record says                                                   | Read                                        |
-| --------------------------------------------------------------- | ------------------------------------------- |
-| `AGENTS.md`, Commands, the infra bullets or the first deploy    | `infra-deploys.md`, `first-deploy.md`       |
-| `AGENTS.md`, `FidantCi`                                         | `fidant-ci.md`                              |
-| `AGENTS.md`, the certificates                                   | `certificates.md`                           |
-| `AGENTS.md`, `FidantDnssec` or the DS records                   | `dnssec-ds-records.md`                      |
-| `AGENTS.md`, `FidantApp`                                        | `infra-deploys.md`, `production-branch.md`  |
-| `AGENTS.md`, the relay box's bullet                             | `relay-box.md`                              |
-| `AGENTS.md`, the `FidantSignal` bullet                          | `signaling.md`                              |
-| `AGENTS.md`, `FidantPages` or `FidantPagesBucket`               | `pages.md`                                  |
-| `AGENTS.md`, the mail bullets                                   | `mail-sending.md`, `mail-receiving.md`      |
-| `AGENTS.md`, Releasing, to promote by hand or recover a release | `promote-by-hand.md`, `release-failures.md` |
+| A record says                                                                                                         | Read                                                                                                |
+| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `AGENTS.md`, Commands, the infra bullets or the first deploy                                                          | `infra-deploys.md`, `first-deploy.md`                                                               |
+| `AGENTS.md`, `FidantCi`                                                                                               | `fidant-ci.md`                                                                                      |
+| `AGENTS.md`, the certificates                                                                                         | `certificates.md`                                                                                   |
+| `AGENTS.md`, `FidantDnssec` or the DS records                                                                         | `dnssec-ds-records.md`                                                                              |
+| `AGENTS.md`, `FidantApp`                                                                                              | `infra-deploys.md`, `production-branch.md`                                                          |
+| `AGENTS.md`, the relay box's bullet                                                                                   | `relay-box.md`                                                                                      |
+| `AGENTS.md`, the `FidantSignal` bullet                                                                                | `signaling.md`                                                                                      |
+| `AGENTS.md`, `FidantPages` or `FidantPagesBucket`                                                                     | `pages.md`                                                                                          |
+| `AGENTS.md`, the mail bullets                                                                                         | `mail-sending.md`, `mail-receiving.md`                                                              |
+| `AGENTS.md`, Releasing, to promote by hand or recover a release                                                       | `promote-by-hand.md`, `release-failures.md`                                                         |
+| `CLAUDE.md`, the ponytail trap, installing the plugin or updating it after a pin move                                 | `claude-plugins.md`                                                                                 |
+| `CLAUDE.md`, what the SessionStart hook writes or when it writes nothing, setting up a laptop's key or taking it back | `agent-app.md`, "How a session acts as the App", "Setting up a laptop's key", "Taking the App back" |
+| `AGENTS.md`, Layout, the `apps/cli` entry (`/signals.json`, `/cli.json`, `--answer`)                                  | "Sending from the CLI" in `docs/how-fidant-works.md`                                                |
+| `AGENTS.md`, Commands or Prerequisites, `pnpm start` and its settings                                                 | `README.md`, "Development" and "Server settings"                                                    |
+| `AGENTS.md`, Commands, `pnpm e2e` or `pnpm e2e:networks`                                                              | `apps/e2e/README.md`                                                                                |
+| `AGENTS.md`, Commands, `pnpm lighthouse`                                                                              | `README.md`, "Development"                                                                          |
