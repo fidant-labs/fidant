@@ -18,7 +18,6 @@ import { glideTo, navigate, routeWith } from "./lib/navigate.ts";
 import { type Route as RouteName, routeOf } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
-  builtTargetKeys,
   POSTS_PER_TARGET,
   postToSlack,
   type SlackTarget,
@@ -38,6 +37,9 @@ import type { SendPreview } from "./pages/send/SendPage.tsx";
 import type { SubmitPreview } from "./pages/submit/SubmitPage.tsx";
 import { pageUrl, siteParts, technicalParts, usesTechnicalText } from "./site-files.ts";
 import { applyTheme, type Theme } from "./theme.ts";
+
+/** The public keys the build trusts for Slack post targets (vite.config.ts, lib/slack-keys.ts). */
+declare const __SLACK_TARGET_KEYS__: readonly string[];
 
 function InsecurePage() {
   const { t } = useI18n();
@@ -304,7 +306,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     if (chat) {
-      slackTarget(chat, builtTargetKeys(), Date.now()).then(setTarget);
+      slackTarget(chat, __SLACK_TARGET_KEYS__, Date.now()).then(setTarget);
     }
   }, []);
   useEffect(() => {

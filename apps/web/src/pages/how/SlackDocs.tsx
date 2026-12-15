@@ -7,7 +7,7 @@ import { TextSection } from "../../components/layout.tsx";
 import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { AddToSlack } from "../apps/AddToSlack.tsx";
+import { AddToSlack } from "../apps/SlackPage.tsx";
 import { Facts } from "../privacy/PrivacyPage.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { FullText } from "./steps.tsx";

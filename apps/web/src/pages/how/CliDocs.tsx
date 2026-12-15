@@ -5,14 +5,14 @@
 
 import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { cliTextOf, technicalText } from "../../i18n/texts.ts";
+import { partText, technicalText } from "../../i18n/texts.ts";
 import { sectionId, TextSections } from "../info/InfoPage.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 
 export function CliDocs() {
   const { lang } = useI18n();
   const { title, lede: intro } = technicalText(lang).how.docs.cli;
-  const { sections } = cliTextOf(lang);
+  const { sections } = partText("cli", lang);
   return (
     <DocsLayout
       href="/how/cli"

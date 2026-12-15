@@ -1,19 +1,20 @@
 // The frame of the docs pages (DOCS in step-list.ts): a side menu in four groups that lists the
 // headings of the page it is on and marks the one the reader has scrolled to, then the page, then
-// links to the previous and next page. Kept apart from Drawing.tsx so /how/slack and /how/cli
-// (the pages of the apps) don't load the drawings with it, as the main script doesn't.
+// links to the previous and next page.
 
-import type { ComponentChildren, Ref } from "preact";
+import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
 import { Link, TextLink } from "../../components/Link.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
 import { currentSection } from "./current-section.ts";
-import { HerePath } from "./here.ts";
 import { DETAILS, DOCS, STEPS } from "./step-list.ts";
 
 export type Heading = { id: string; heading: string };
+
+/** The English path of the docs page shown, so a linked word on it doesn't link back to it. */
+export const HerePath = createContext<string | undefined>(undefined);
 
 /**
  * The id of the section the reader is in (see currentSection). One observer per section watches

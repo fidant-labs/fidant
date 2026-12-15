@@ -87,10 +87,7 @@ export function formatTimeLeft(seconds: number, lang: Lang): string {
 
 /** A local 24-hour time with seconds, like "14:02:40". */
 export function formatClock(ms: number): string {
-  const date = new Date(ms);
-  return [date.getHours(), date.getMinutes(), date.getSeconds()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join(":");
+  return new Date(ms).toLocaleTimeString("en-GB", { hourCycle: "h23" });
 }
 
 /**
