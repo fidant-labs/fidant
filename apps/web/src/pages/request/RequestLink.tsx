@@ -1,45 +1,8 @@
-// One request link's card on the Request a file page (decisions 0063, 0074 and 0112): it makes the
-// request, shows its link, and waits on it for a sender with the receive page, which it holds.
-//
-// - The card makes the request when it mounts, so never during prerender: a fresh link ID and a
-//   non-extractable ECDH key pair, whose public key is the link's fragment. The link holds no
-//   secret, and the fields aren't in it: they stay with the request. It lives only in this tab's
-//   memory, so closing or reloading the tab, or the card going, ends it.
-// - The card shows the link as text with a Copy button, not as a link: following it would leave
-//   the page and lose the request.
-// - The receive page's controller holds the pin (@fidant/transfer/request-pin, decision 0107): the
-//   sender key of the pairing whose answer the page first accepts, by itself for one under the cap
-//   (decision 0121) or when the recipient presses Receive for a larger one, or whose safety number
-//   the requester answered (decision 0120), is the only one it pairs with from then on, across
-//   rejoins and takeovers; any other is refused unanswered, until the recipient asks to wait for a
-//   new sender, which clears it. Before that, every pairing's key is taken. The pin lives only in
-//   memory. The card hears the current sender key through `onSenderKey`.
-// - The optional fingerprint field compares what the recipient pastes with the fingerprint of the
-//   current sender's key, the pinned one once there is a pin, and while it is typed but isn't the
-//   whole right one, the page takes nothing and Receive stays off.
-// - A Safety-number link (decision 0120) reports each connection's number to the page, which asks
-//   in its one dialog whether the sender sees the same. Until the requester says "It matches" for
-//   the current sender key, or the typed fingerprint matches, the page takes nothing and Receive,
-//   Download and Show stay off. The card says what was answered, and Compare number asks again.
-// - Once neither holds the answer back, one under the cap is taken without a click (decision 0121).
-// - Once the file or text has arrived, the request is used: the receive page closes its socket and
-//   never joins again.
-// - A group request (decision 0108) has no pin and no fingerprint field. The card holds a receive
-//   page for each pairing in flight, up to MAX_GROUP_PAIRINGS, and one more parked while groupWaits
-//   says one more pairing fits (decision 0118 point 4): when the parked one pairs, the card parks a
-//   new one, and drops each when its pairing ends. Each takes its submission without a click, and
-//   the card lists the submissions as plain text, each sender's name marked as not verified, and
-//   each file by its name and size with a Download button: nothing reaches the disk until it is
-//   pressed (decision 0116). Stop, which asks first, unmounts every receive page, which closes its
-//   socket for good, and so does a full link (group-full.ts: the link's own `max` submissions, or the
-//   tab's group links holding more than TAB_FULL_BYTES of files) once its pairings in flight ended.
-//   A delivered pairing's socket closes by itself once its sender lets go (decision 0124).
-//   All group cards share one memory ceiling, MAX_GROUP_TAB_BYTES (decision 0122): each writes its
-//   files and reservations to the page's `tab`, and parks only while the tab has room. A card
-//   that stopped for the tab stays stopped. The submissions live only in this tab's memory, and
-//   Remove frees them.
-// - Remove, on every card, waiting or done, drops the card with no confirm, as on the send page:
-//   its receive page unmounts and closes its socket, so the link stops working.
+// One request link's card on the Request a file page: it makes the request (a fresh link ID and
+// an ECDH key pair, in this tab's memory only), shows its link with Copy, and waits on it for a
+// sender with the receive page it holds. The rules are the decisions': the link 0063 and 0074, the
+// pin 0107, the fingerprint and safety number 0120, taking an answer without a click 0121, group
+// requests 0108, 0116, 0118, 0122 and 0124, the card 0112.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
