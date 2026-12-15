@@ -175,22 +175,25 @@ export function SubmissionCard({
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
   return (
-    <Card>
+    <Card className="relative">
       {/* The least height fits every state on the way to delivered, so the card doesn't grow. */}
       <CardContent className="flex min-h-55 flex-col">
-        <LinkSteps
-          status={status}
-          check={false}
-          names={t.submit.steps}
-          sent={size > 0 ? sent / size : 0}
-          stopped={
-            status === "declined"
-              ? "opened"
-              : error === INTERRUPTED || error === CHECKSUM_MISMATCH || error === TOO_SLOW
-                ? "receiving"
-                : undefined
-          }
-        />
+        {/* Room for Remove at the upper right. */}
+        <div class="pr-8">
+          <LinkSteps
+            status={status}
+            check={false}
+            names={t.submit.steps}
+            sent={size > 0 ? sent / size : 0}
+            stopped={
+              status === "declined"
+                ? "opened"
+                : error === INTERRUPTED || error === CHECKSUM_MISMATCH || error === TOO_SLOW
+                  ? "receiving"
+                  : undefined
+            }
+          />
+        </div>
         <p
           id="submit-status"
           tabIndex={-1}
@@ -209,15 +212,25 @@ export function SubmissionCard({
           </p>
         )}
         <KeyCheck fingerprint={fingerprint} number={number} />
-        {/* Reversed, so the main button stays first for the keyboard and sits outermost for the thumb. */}
-        <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
-          {recipient?.ask !== undefined && <AllowRelay onAllow={onAllow} />}
-          {status !== "delivered" && (
-            <Button type="button" variant="link" aria-label={t.submit.remove} onClick={onRemove}>
-              {t.send.remove}
-            </Button>
-          )}
-        </div>
+        {recipient?.ask !== undefined && (
+          <div class="mt-auto flex justify-end pt-3">
+            <AllowRelay onAllow={onAllow} />
+          </div>
+        )}
+        {/* At the upper right, as on the send and request cards, but last in the markup, so the
+            keyboard reaches it after the rest. A delivered submission has nothing left to take back. */}
+        {status !== "delivered" && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute top-2 right-2"
+            aria-label={t.submit.remove}
+            onClick={onRemove}
+          >
+            <Icon name="x" />
+          </Button>
+        )}
       </CardContent>
     </Card>
   );

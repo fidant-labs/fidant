@@ -36,7 +36,8 @@ export function AddedFiles({
           {!locked && (
             <Button
               type="button"
-              variant="link"
+              variant="ghost"
+              size="icon"
               aria-label={t.send.removeFor(added.name)}
               // Focus moves to the next Remove button, so a held Enter would remove it too.
               onKeyDown={(event) => {
@@ -46,7 +47,7 @@ export function AddedFiles({
               }}
               onClick={() => onRemove(index)}
             >
-              {t.send.remove}
+              <Icon name="x" />
             </Button>
           )}
         </li>
@@ -75,7 +76,7 @@ export function SecretField({
 }) {
   const { t } = useI18n();
   return (
-    <FormField class="my-8">
+    <FormField class="relative my-8">
       <Label htmlFor="text">{t.secret.label}</Label>
       <SecretBox
         id="text"
@@ -93,15 +94,18 @@ export function SecretField({
         {tooLong && `${t.secret.count(length, MAX_TEXT_LENGTH)} `}
         <span role="status">{tooLong && t.secret.tooLong}</span>
       </FieldError>
+      {/* At the field's upper right, level with the label, as on the cards, but last in the markup,
+          where it used to sit, so the keyboard reaches it after the box. */}
       {!locked && (
         <Button
           type="button"
-          variant="link"
-          className="self-start px-0"
+          variant="ghost"
+          size="icon"
+          className="absolute -top-2.5 right-0"
           aria-label={t.send.removeSecret}
           onClick={onRemove}
         >
-          {t.send.remove}
+          <Icon name="x" />
         </Button>
       )}
     </FormField>
