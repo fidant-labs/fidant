@@ -14,7 +14,7 @@ import type { Messages } from "./i18n/site-en.ts";
 import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
-import { glideTo, navigate } from "./lib/navigate.ts";
+import { glideTo, navigate, routeWith } from "./lib/navigate.ts";
 import { type Route as RouteName, routeOf } from "./lib/routes.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
@@ -420,6 +420,12 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
   }, [secure]);
   // Whether the last move was Back or Forward.
   const lastTrusted = useRef(false);
+  useLayoutEffect(() =>
+    routeWith((url) => {
+      lastTrusted.current = false;
+      go(url);
+    }),
+  );
   useLayoutEffect(() => {
     // The Router sees only the path, so a move that keeps it (a fragment, a link to the page shown)
     // makes the new place here; the language rule is in main.tsx.
@@ -490,7 +496,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview }: AppPr
       return;
     }
     heading.tabIndex = -1;
-    // Never scroll for focus: navigate() already shows a new page at the top, and on Back the
+    // Never scroll for focus: a link shows a new page at the top (navigate()), and on Back the
     // browser's restored scroll position must stay (FID-692).
     heading.focus({ preventScroll: true });
   }, [place]);

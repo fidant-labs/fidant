@@ -481,6 +481,26 @@ test("back to a scrolled page keeps its scroll position (FID-692)", async ({ pag
   expect(Math.abs((await page.evaluate(() => scrollY)) - start)).toBeLessThanOrEqual(2);
 });
 
+test("a link scrolls to the top only once the new page shows (FID-933)", async ({ page }) => {
+  await page.goto("/");
+  await started(page);
+  const slack = page.locator("main").getByRole("link", { name: /^Slack/ });
+  await slack.scrollIntoViewIfNeeded();
+  // The heading shown when the window first reaches the top.
+  await page.evaluate(() => {
+    const at = window as unknown as { topHeading?: string };
+    addEventListener("scroll", () => {
+      if (scrollY === 0 && at.topHeading === undefined) {
+        at.topHeading = document.querySelector("main h1")?.textContent ?? "";
+      }
+    });
+  });
+  await slack.click();
+  await expect(page.locator("main h1")).toBeFocused();
+  const heading = await page.locator("main h1").textContent();
+  expect(await page.evaluate(() => (window as { topHeading?: string }).topHeading)).toBe(heading);
+});
+
 test("every internal link on a Swedish page leads to a Swedish page", async ({ page, request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const swedish = [...sitemap.matchAll(/<loc>https:\/\/fidant\.se(\/sv[^<]*)<\/loc>/g)].map(
