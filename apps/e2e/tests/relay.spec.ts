@@ -361,7 +361,8 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     const states = await peerList(page, "peerStates");
     expect(states?.length, "peer connections made").toBeGreaterThan(0);
     expect(states).not.toContain("connected");
-    // loc lists no stun: URL (apps/e2e/src/stack/coturn.ts), so the pages get no ICE server.
+    // loc lists no stun: URL (apps/e2e/src/stack/coturn.ts), so the app gives the pages no ICE
+    // server. `iceUrls` leaves out the one src/stun.ts adds in WebKit on macOS.
     expect(await peerList(page, "iceUrls")).toEqual([]);
   }
 

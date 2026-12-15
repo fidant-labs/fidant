@@ -38,11 +38,14 @@ async function sameNumber(sender: Page, name: string, recipient: Page): Promise<
 
 /** Presses Tab until `target` has focus, as a keyboard user would reach it. */
 async function tabTo(page: Page, target: Locator): Promise<void> {
+  // As in Safari, Tab skips buttons in WebKit on macOS, and Option+Tab reaches them.
+  const webkit = page.context().browser()?.browserType().name() === "webkit";
+  const key = webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   for (let i = 0; i < 60; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) {
       break;
     }
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(key);
   }
   await expect(target, "reached with Tab").toBeFocused();
 }

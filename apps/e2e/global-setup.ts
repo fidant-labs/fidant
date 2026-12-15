@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { formatSeed, runSeed } from "./src/leaks/canary.ts";
 import { saveMail } from "./src/mail.ts";
 import { repoRoot, resetObservations, runDir } from "./src/paths.ts";
+import { assertUnlocked } from "./src/screen.ts";
 import { startStack } from "./src/stack/index.ts";
 import {
   assertDocker,
@@ -15,6 +16,7 @@ import {
 import { sweepRun } from "./src/sweep.ts";
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
+  assertUnlocked(process.env.FIDANT_E2E_BROWSER);
   const networks = Boolean(process.env.FIDANT_E2E_NETWORKS);
   if (networks) {
     assertDocker();

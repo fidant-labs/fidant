@@ -23,7 +23,9 @@ import {
 } from "./observations.ts";
 import { observationsDir } from "./paths.ts";
 import { Recorder, RecordLog } from "./recorder.ts";
+import { assertUnlocked } from "./screen.ts";
 import { type RecordingProxy, startRecordingProxy } from "./stack/recording-proxy.ts";
+import { addStun, loopbackStun } from "./stun.ts";
 
 export { expect } from "@playwright/test";
 export type { Leaks } from "./leak-watch.ts";
@@ -89,6 +91,7 @@ interface Fixtures {
    * (printed at the start of the run) makes the same canaries. Fork it per canary.
    */
   canary: SeededRandom;
+  _unlocked: undefined;
   _leakWatch: LeakWatch;
   _recorders: Map<string, RecordLog>;
   _loopback: string[];
@@ -99,6 +102,15 @@ interface Fixtures {
 export const test = base.extend<Fixtures>({
   allowBlocked: [false, { option: true }],
   remoteBrowsers: [{}, { option: true }],
+
+  // The screen can lock during a run, so every test checks, not only global setup.
+  _unlocked: [
+    async ({ browserName }, use) => {
+      assertUnlocked(browserName);
+      await use(undefined);
+    },
+    { auto: true },
+  ],
 
   // `_recorders` depends on this, so this is set up first and torn down last: the scan runs once
   // every context has closed and `_recorders` has completed and written the records.
@@ -372,6 +384,10 @@ async function record(
   recorders.set(name, recorder);
   await recorder.attach(context);
   await context.addInitScript(logPeerFailures);
+  const stun = loopbackStun(context.browser()?.browserType().name());
+  if (stun) {
+    await context.addInitScript(addStun, stun);
+  }
   // Headless WebKit and Firefox play sound, unlike Playwright's Chromium: without AudioContext
   // the send page's beep stays silent. A spec that checks the beeps adds its fake after this.
   await context.addInitScript(() => Reflect.deleteProperty(window, "AudioContext"));
