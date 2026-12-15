@@ -1,6 +1,7 @@
-// Step 1 of the Request a file page (decision 0107): the form, made of labelled File, Text and
-// Choice fields (0115), in the order shown. The first Add link locks it (0112); then every control
-// is off. The page gets the fields and why they can't go yet.
+// Step 1 of the Request a file page (decisions 0107 and 0109): the form, made of labelled File,
+// Text and Choice fields (0115), in the order shown; a group link takes any kind (0116). The first
+// Add link locks it (0112); then every control is off. The page gets the fields and why they
+// can't go yet.
 
 import {
   type Field,

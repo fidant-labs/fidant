@@ -1,9 +1,10 @@
 // The Request a file page, in the send page's three steps (FID-775): step 1 builds one form
 // (FormBuilder), step 2 picks who submits and a name, and Add link adds a card in step 3
-// (RequestLink) that makes that link's request. The rules are the decisions': 0063, 0074 and 0112
-// for the page, 0107 the form, 0108, 0116, 0122 and 0138 group links, 0119 and 0123 template
-// links, 0120 the safety number, 0145 the requester's name. Every request lives only in this tab's
-// memory, so the page asks before the tab goes while any link is not done.
+// (RequestLink) that makes that link's request. The rules are the decisions': 0084 and 0112 for
+// the page, with 0074 for its wait, 0107 and 0109 the form, 0108, 0116, 0122 and 0138 group
+// links, 0119 and 0123 template links, 0120 the safety number, 0145 the requester's name. Every
+// request lives only in this tab's memory, so the page asks before the tab goes while any link is
+// not done.
 
 import { type Field, formFits, parseTemplate } from "@fidant/transfer/form";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames";

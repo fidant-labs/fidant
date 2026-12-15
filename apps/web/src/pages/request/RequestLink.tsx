@@ -1,8 +1,9 @@
 // One request link's card on the Request a file page: it makes the request (a fresh link ID and
 // an ECDH key pair, in this tab's memory only), shows its link with Copy, and waits on it for a
-// sender with the receive page it holds. The rules are the decisions': the link 0063 and 0074, the
-// pin 0107, the fingerprint and safety number 0120, taking an answer without a click 0121, group
-// requests 0108, 0116, 0118, 0122 and 0124, the card 0112.
+// sender with the receive page it holds. The rules are the decisions': the link and the card 0063,
+// 0084 and 0112, the held join 0074, the pin 0084 and 0107, the fingerprint 0084 and 0107, the
+// safety number 0120, taking an answer without a click 0121, group requests 0108, 0116, 0118,
+// 0122, 0124 and 0138.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
