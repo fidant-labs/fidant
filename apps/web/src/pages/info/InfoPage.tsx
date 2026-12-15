@@ -10,30 +10,12 @@ import type { Sections } from "../../i18n/site-en.ts";
 
 export function InfoPage({ page }: { page: "about" | "terms" | "security" | "apps" }) {
   const { t } = useI18n();
-  const { title, lede: intro, sections } = t[page];
-  return (
-    <TextPage title={title} intro={intro} sections={sections} withAppIcons={page === "apps"} />
-  );
-}
-
-/** A plain text page: a title, a lede and sections of paragraphs, each with an optional link. */
-export function TextPage({
-  title,
-  intro,
-  sections,
-  withAppIcons = false,
-}: {
-  title: string;
-  intro: string;
-  sections: Sections;
-  /** Show the app's icon before the heading of a section that links to an app's page. */
-  withAppIcons?: boolean;
-}) {
+  const { title, lede, sections } = t[page];
   return (
     <Page>
       <h1>{title}</h1>
-      <Lede>{intro}</Lede>
-      <TextSections sections={sections} withAppIcons={withAppIcons} />
+      <Lede>{lede}</Lede>
+      <TextSections sections={sections} withAppIcons={page === "apps"} />
     </Page>
   );
 }

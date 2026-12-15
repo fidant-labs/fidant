@@ -17,7 +17,7 @@ export function Facts({ rows }: { rows: ReadonlyArray<readonly [string, string]>
         <dl class="divide-y divide-border">
           {rows.map(([term, value]) => (
             <div key={term} class="py-3 first:pt-0 last:pb-0">
-              <dt class="font-semibold">{term}</dt>
+              <dt class="font-semibold first-letter:uppercase">{term}</dt>
               <dd class="mt-0.5 text-muted-foreground">{value}</dd>
             </div>
           ))}
@@ -45,12 +45,7 @@ export function PrivacyPage() {
 
       <TextSection headingId="keep-heading" heading={p.keepHeading}>
         <p>{p.keep}</p>
-        <Facts
-          rows={Object.values(p.logFields).map(([what, why]) => [
-            what.charAt(0).toUpperCase() + what.slice(1),
-            why,
-          ])}
-        />
+        <Facts rows={Object.values(p.logFields)} />
         <p class="mt-4">{p.logRetention}</p>
         <p class="mt-4">{p.relayLog}</p>
         <p class="mt-4">{p.relayMail}</p>
