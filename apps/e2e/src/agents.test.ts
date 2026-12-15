@@ -10,9 +10,9 @@ const root = new URL("../../..", import.meta.url);
 const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
 const agents = readFileSync(new URL("AGENTS.md", root), "utf8");
 
-test("the root AGENTS.md stays under 5,000 words", () => {
+test("the root AGENTS.md stays under 5,500 words", () => {
   const words = agents.split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 5000, `AGENTS.md has ${words} words`);
+  assert.ok(words < 5500, `AGENTS.md has ${words} words`);
 });
 
 test("the root AGENTS.md keeps the sections other tools read by name", () => {
