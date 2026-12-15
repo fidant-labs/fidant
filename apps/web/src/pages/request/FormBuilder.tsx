@@ -1,7 +1,7 @@
 // Step 1 of the Request a file page (decisions 0107 and 0109): the form, made of labelled File,
 // Text and Choice fields (0115), in the order shown; a group link takes any kind (0116). The first
-// Add link locks it (0112); then every control is off. The page gets the fields and why they
-// can't go yet.
+// Add link locks it (0112); then every control is off. The page keeps the items and works out
+// the fields and why they can't go yet from them.
 
 import {
   type Field,
@@ -10,9 +10,8 @@ import {
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
   MAX_OPTIONS,
-  type Template,
 } from "@fidant/transfer/form";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
@@ -29,7 +28,8 @@ function labelProblem(label: string): "missing" | "unsafe" | "" {
 }
 
 type Option = { key: number; text: string };
-type Item = {
+/** A field as step 1 edits it, labels and options as typed. */
+export type Item = {
   key: number;
   kind: FieldKind;
   label: string;
@@ -79,48 +79,24 @@ export type BuilderPreview = {
 /** The fields as they would go, and why step 2's Add link can't make them a request yet, or "". */
 export type Draft = { fields: Field[]; why: Why };
 
-export function FormBuilder({
-  locked,
-  onChange,
-  preview,
-}: {
-  preview?: BuilderPreview | undefined;
-  /** The form of the request once it is made: the form shows it and can't change. Each link picks its own `number`. */
-  locked: Template | undefined;
-  onChange(draft: Draft): void;
-}) {
-  const { t } = useI18n();
-  const a = t.request.form;
-  const id = useId();
-  const [items, setItems] = useState<Item[]>([]);
-  // Each field and option keeps its key, and the element IDs made from it, when they move. One
-  // counter for both, so a field's and an option's move buttons never share an ID.
-  const nextKey = useRef(0);
-  const toItem = (f: Field, touched: boolean): Item => ({
-    key: nextKey.current++,
+// Each field and option keeps its key, and the element IDs made from it, when they move. One
+// counter for both, so a field's and an option's move buttons never share an ID.
+let nextKey = 0;
+
+/** Items for `fields`, as a template link or a dev panel state gives them, left once if `touched`. */
+export function toItems(fields: Field[], touched = false): Item[] {
+  return fields.map((f) => ({
+    key: nextKey++,
     kind: f.kind,
     label: f.label,
     touched,
     multi: f.kind === "choice" && f.multi,
-    options: f.kind === "choice" ? f.options.map((text) => ({ key: nextKey.current++, text })) : [],
-  });
-  // Where focus goes once a field or option is added, removed or moved: the new field's label or
-  // option's input, + Text or the field's Add option in place of the Remove button that is gone, or
-  // the moved one's move button, its other one when the pressed one turned off at an end. Before
-  // paint, since the button that was pressed has just been hidden, removed or disabled under the
-  // keyboard focus, and + is only enabled by this render.
-  const focusNext = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (preview) {
-      setItems(preview.fields.map((f) => toItem(f, !!preview.touched)));
-    }
-  }, [preview]);
-  useLayoutEffect(() => {
-    if (focusNext.current) {
-      document.getElementById(focusNext.current)?.focus();
-      focusNext.current = undefined;
-    }
-  }, [items]);
+    options: f.kind === "choice" ? f.options.map((text) => ({ key: nextKey++, text })) : [],
+  }));
+}
+
+/** `items` as they would go, labels and options trimmed, and why they can't yet. */
+export function draftOf(items: Item[]): Draft {
   const fields: Field[] = items.map((item) =>
     item.kind === "choice"
       ? {
@@ -131,20 +107,40 @@ export function FormBuilder({
         }
       : { kind: item.kind, label: item.label.trim() },
   );
-  const why = formWhy(fields);
-  useEffect(() => onChange({ fields, why }), [items, why]);
+  return { fields, why: formWhy(fields) };
+}
 
-  // A made request keeps step 1 as it was, with every control off (FID-775); a dev panel state
-  // that starts there has no items of its own, so it shows the request's fields.
-  const off = locked !== undefined;
-  const lockedRows = useMemo(() => locked?.fields.map((f) => toItem(f, false)), [locked?.fields]);
-  const rows = lockedRows && items.length === 0 ? lockedRows : items;
+export function FormBuilder({
+  items,
+  setItems,
+  locked,
+}: {
+  items: Item[];
+  setItems(change: (items: Item[]) => Item[]): void;
+  /** The request is made: step 1 stays as it was, with every control off (FID-775). */
+  locked: boolean;
+}) {
+  const { t } = useI18n();
+  const a = t.request.form;
+  const id = useId();
+  // Where focus goes once a field or option is added, removed or moved: the new field's label or
+  // option's input, + Text or the field's Add option in place of the Remove button that is gone, or
+  // the moved one's move button, its other one when the pressed one turned off at an end. Before
+  // paint, since the button that was pressed has just been hidden, removed or disabled under the
+  // keyboard focus, and + is only enabled by this render.
+  const focusNext = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (focusNext.current) {
+      document.getElementById(focusNext.current)?.focus();
+      focusNext.current = undefined;
+    }
+  }, [items]);
+
   const full = items.length >= MAX_FIELDS;
   const add = (kind: FieldKind) => {
-    const key = nextKey.current++;
+    const key = nextKey++;
     focusNext.current = `${id}-label-${key}`;
-    const options =
-      kind === "choice" ? [0, 1].map(() => ({ key: nextKey.current++, text: "" })) : [];
+    const options = kind === "choice" ? [0, 1].map(() => ({ key: nextKey++, text: "" })) : [];
     setItems((list) =>
       list.length < MAX_FIELDS
         ? [...list, { key, kind, label: "", touched: false, multi: false, options }]
@@ -179,7 +175,7 @@ export function FormBuilder({
         type="button"
         variant="ghost"
         size="icon"
-        disabled={off || index === 0}
+        disabled={locked || index === 0}
         aria-label={names.up}
         onClick={() => onMove(-1)}
       >
@@ -190,7 +186,7 @@ export function FormBuilder({
         type="button"
         variant="ghost"
         size="icon"
-        disabled={off || index === count - 1}
+        disabled={locked || index === count - 1}
         aria-label={names.down}
         onClick={() => onMove(1)}
       >
@@ -201,7 +197,7 @@ export function FormBuilder({
         variant="ghost"
         size="icon"
         aria-label={names.remove}
-        disabled={off}
+        disabled={locked}
         onClick={onRemove}
       >
         <Icon name="x" />
@@ -211,8 +207,8 @@ export function FormBuilder({
 
   return (
     <>
-      {rows.map((item, i) => {
-        const problem = off ? "" : labelProblem(item.label);
+      {items.map((item, i) => {
+        const problem = locked ? "" : labelProblem(item.label);
         // "Missing" waits until the field was left; a refused character shows as it's typed.
         const shown =
           problem === "unsafe" || (problem === "missing" && item.touched) ? problem : "";
@@ -238,7 +234,7 @@ export function FormBuilder({
                 required
                 maxLength={MAX_LABEL_LENGTH}
                 value={item.label}
-                disabled={off}
+                disabled={locked}
                 onInput={(event) => {
                   const label = event.currentTarget.value;
                   update(i, () => ({ label }));
@@ -255,7 +251,7 @@ export function FormBuilder({
                 {buttons(
                   item.key,
                   i,
-                  rows.length,
+                  items.length,
                   { up: a.moveUp(i + 1), down: a.moveDown(i + 1), remove: a.remove(i + 1) },
                   (by) => move(i, by),
                   () => remove(i),
@@ -272,7 +268,7 @@ export function FormBuilder({
                     type="checkbox"
                     class="size-4 accent-primary"
                     checked={item.multi}
-                    disabled={off}
+                    disabled={locked}
                     onChange={(event) => {
                       const multi = event.currentTarget.checked;
                       update(i, () => ({ multi }));
@@ -282,7 +278,7 @@ export function FormBuilder({
                 </label>
                 <p class="mt-2 mb-1 text-sm font-medium">{a.options}</p>
                 {item.options.map((option, j) => {
-                  const error = off ? "" : optionProblem(item.options, j);
+                  const error = locked ? "" : optionProblem(item.options, j);
                   return (
                     <div key={option.key} class="mb-2">
                       <div class="flex items-center gap-1">
@@ -293,7 +289,7 @@ export function FormBuilder({
                           required
                           maxLength={MAX_LABEL_LENGTH}
                           value={option.text}
-                          disabled={off}
+                          disabled={locked}
                           aria-label={a.option(j + 1)}
                           onInput={(event) => {
                             const text = event.currentTarget.value;
@@ -336,10 +332,10 @@ export function FormBuilder({
                   type="button"
                   variant="outline"
                   className="gap-1.5"
-                  disabled={off || optionsFull}
+                  disabled={locked || optionsFull}
                   aria-describedby={optionsFull ? `${id}-options-full-${item.key}` : undefined}
                   onClick={() => {
-                    const key = nextKey.current++;
+                    const key = nextKey++;
                     focusNext.current = `${id}-option-${key}`;
                     setOptions(i, (list) =>
                       list.length < MAX_OPTIONS ? [...list, { key, text: "" }] : list,
@@ -367,7 +363,7 @@ export function FormBuilder({
             type="button"
             variant="outline"
             className="h-14 flex-1 gap-2 rounded-2xl border-2 border-dashed text-base"
-            disabled={off || full}
+            disabled={locked || full}
             aria-label={a.add[kind]}
             aria-describedby={full ? `${id}-full` : undefined}
             onClick={() => add(kind)}

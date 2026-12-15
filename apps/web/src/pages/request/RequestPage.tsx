@@ -27,7 +27,7 @@ import { glideTo } from "../../lib/navigate.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { FormActions } from "./FormActions.tsx";
-import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
+import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, RequestLink } from "./RequestLink.tsx";
@@ -105,18 +105,20 @@ export function RequestPage({
   const { t, lang } = useI18n();
   const a = t.request;
   const id = useId();
-  // Counts start-overs, so a new one remounts the form.
+  // Counts start-overs, so focus moves to the new form's heading.
   const [count, setCount] = useState(0);
-  // A template link's fields and group (decision 0123), held in state so the builder seeds from the
-  // same object on each remount (Request another file), or "invalid" when the link can't be read.
+  // A template link's fields and group (decision 0123), held in state so step 1 starts from them
+  // again on Request another file, or "invalid" when the link can't be read.
   const [template, setTemplate] = useState<BuilderPreview | "invalid" | undefined>(undefined);
   // The form's fields, from the first Add link on; each link's card makes its own request.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
   // The requester's own name, optional, which locks with the form and stays for the next one.
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<FromError>("");
-  // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
-  const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
+  // Step 1's fields as typed, and as they would go; Continue opens step 2, which picks who submits
+  // (decision 0108).
+  const [items, setItems] = useState<Item[]>([]);
+  const draft = draftOf(items);
   const [continued, setContinued] = useState(false);
   // Step 3 waits below the fold, as on the send page, until the requester continues or scrolls to it.
   const [atLinks, setAtLinks] = useState(false);
@@ -193,6 +195,9 @@ export function RequestPage({
     if (!preview) {
       const read = parseTemplate(location.hash);
       setTemplate(read);
+      if (read !== "invalid" && read) {
+        setItems(toItems(read.fields));
+      }
       changeLink({ group: read !== "invalid" && !!read?.group });
     }
     // A template link opened in a tab already on this page changes only the fragment, so load it
@@ -211,6 +216,8 @@ export function RequestPage({
     const fields = preview.fields ?? PREVIEW_FIELDS;
     const group = preview.group ?? false;
     setForm(preview.building ? undefined : fields);
+    // A state past step 1 shows the request's fields there.
+    setItems(toItems(preview.building?.fields ?? fields, preview.building?.touched));
     setFrom(preview.requester ?? "");
     setFromError(preview.fromError ?? "");
     setContinued(preview.building?.continued ?? !preview.building);
@@ -374,6 +381,7 @@ export function RequestPage({
 
   const askAgain = () => {
     setForm(undefined);
+    setItems(template !== "invalid" && template ? toItems(template.fields) : []);
     setContinued(false);
     setLinkFields({ ...START_LINK, group: template !== "invalid" && !!template?.group });
     setLinks([]);
@@ -457,12 +465,7 @@ export function RequestPage({
             {template === "invalid" ? a.form.badTemplate : a.form.fromTemplate}
           </Hint>
         )}
-        <FormBuilder
-          key={count}
-          locked={form && { fields: form, group: linkFields.group }}
-          onChange={setDraft}
-          preview={preview ? preview.building : template === "invalid" ? undefined : template}
-        />
+        <FormBuilder items={items} setItems={setItems} locked={form !== undefined} />
         <FormActions
           id={id}
           // A locked form can always go as a template link.
