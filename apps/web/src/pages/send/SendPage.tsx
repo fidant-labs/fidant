@@ -68,13 +68,13 @@ type Cue =
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
 
+/** What the page last reported: its status, and the new send it had cleared up to. */
+export type SendReport = { status: TransferStatus; newSend: number };
+
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
  * and each new one replaces the page's state in place, so the change shows as it would live.
  */
-/** What the page last reported: its status, and the new send it had cleared up to. */
-export type SendReport = { status: TransferStatus; newSend: number };
-
 export type SendPreview = {
   file?: FileSource | undefined;
   /** The text in the box, which shows when set. */
