@@ -332,10 +332,28 @@ export function RequestLink({
   // submissions.
   return (
     <li class="min-w-0" aria-labelledby={`${id}-name`}>
-      <Card>
+      <Card className="relative">
         <CardContent className="flex flex-col">
+          {/* Remove at the card's upper right. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute top-2 right-2"
+            aria-label={t.send.removeFor(name)}
+            data-remove={linkKey}
+            // Focus moves to the next Remove button, so a held Enter would remove it too.
+            onKeyDown={(event) => {
+              if (event.repeat) {
+                event.preventDefault();
+              }
+            }}
+            onClick={() => onRemove(linkKey)}
+          >
+            <Icon name="x" />
+          </Button>
           {/* The kind as an icon; screen readers get its text after the name. */}
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 pr-8">
             <Icon name={group ? "users" : "user"} class="size-5 text-muted-foreground" />
             <p
               ref={nameRef}
@@ -403,7 +421,7 @@ export function RequestLink({
               {noRoom && a.group.noRoom}
             </Hint>
           )}
-          {/* Copy and Remove at the card's lower right, as on the send page. */}
+          {/* Copy at the card's lower right, as on the send page. */}
           <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
             {comparable && (
               <Button
@@ -424,21 +442,6 @@ export function RequestLink({
                 <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
               </Button>
             )}
-            <Button
-              type="button"
-              variant="link"
-              aria-label={t.send.removeFor(name)}
-              data-remove={linkKey}
-              // Focus moves to the next Remove button, so a held Enter would remove it too.
-              onKeyDown={(event) => {
-                if (event.repeat) {
-                  event.preventDefault();
-                }
-              }}
-              onClick={() => onRemove(linkKey)}
-            >
-              {t.send.remove}
-            </Button>
             {!done && (
               <span
                 class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}

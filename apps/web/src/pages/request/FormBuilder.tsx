@@ -218,7 +218,10 @@ export function FormBuilder({
           problem === "unsafe" || (problem === "missing" && item.touched) ? problem : "";
         const optionsFull = item.options.length >= MAX_OPTIONS;
         return (
-          <fieldset key={item.key} class="mb-3 rounded-2xl border-2 border-border bg-card p-4 pt-2">
+          <fieldset
+            key={item.key}
+            class="relative mb-3 rounded-2xl border-2 border-border bg-card p-4 pt-2"
+          >
             <legend class="flex items-center gap-2 px-1 font-semibold">
               <Icon
                 name={item.kind === "file" ? "file" : item.kind === "text" ? "tag" : "check"}
@@ -226,35 +229,36 @@ export function FormBuilder({
               />
               {a.kinds[item.kind]}
             </legend>
+            {/* The field's own Move up, Move down and Remove, at the card's upper right. */}
+            <div class="absolute -top-1 right-4 flex items-center gap-1">
+              {buttons(
+                item.key,
+                i,
+                rows.length,
+                { up: a.moveUp(i + 1), down: a.moveDown(i + 1), remove: a.remove(i + 1) },
+                (by) => move(i, by),
+                () => remove(i),
+              )}
+            </div>
             <FormField>
               <Label htmlFor={`${id}-label-${item.key}`}>{a.label}</Label>
-              <div class="flex items-center gap-1">
-                <Input
-                  id={`${id}-label-${item.key}`}
-                  type="text"
-                  autoComplete="off"
-                  required
-                  maxLength={MAX_LABEL_LENGTH}
-                  value={item.label}
-                  disabled={off}
-                  onInput={(event) => {
-                    const label = event.currentTarget.value;
-                    update(i, () => ({ label }));
-                  }}
-                  onBlur={() => update(i, () => ({ touched: true }))}
-                  placeholder={a.placeholder[item.kind]}
-                  aria-invalid={shown ? "true" : "false"}
-                  aria-describedby={shown ? `${id}-label-error-${item.key}` : undefined}
-                />
-                {buttons(
-                  item.key,
-                  i,
-                  rows.length,
-                  { up: a.moveUp(i + 1), down: a.moveDown(i + 1), remove: a.remove(i + 1) },
-                  (by) => move(i, by),
-                  () => remove(i),
-                )}
-              </div>
+              <Input
+                id={`${id}-label-${item.key}`}
+                type="text"
+                autoComplete="off"
+                required
+                maxLength={MAX_LABEL_LENGTH}
+                value={item.label}
+                disabled={off}
+                onInput={(event) => {
+                  const label = event.currentTarget.value;
+                  update(i, () => ({ label }));
+                }}
+                onBlur={() => update(i, () => ({ touched: true }))}
+                placeholder={a.placeholder[item.kind]}
+                aria-invalid={shown ? "true" : "false"}
+                aria-describedby={shown ? `${id}-label-error-${item.key}` : undefined}
+              />
               {shown && (
                 <FieldError id={`${id}-label-error-${item.key}`}>{a.labelError[shown]}</FieldError>
               )}

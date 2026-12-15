@@ -278,7 +278,9 @@ function RecipientRow({
   const removeButton = (
     <Button
       type="button"
-      variant="link"
+      variant="ghost"
+      size="icon"
+      className="absolute top-2 right-2"
       aria-label={t.send.removeFor(name, channel)}
       data-remove={linkId}
       // Focus moves to the next Remove button, so a held Enter would remove it too.
@@ -289,20 +291,22 @@ function RecipientRow({
       }}
       onClick={() => onRemove(linkId)}
     >
-      {t.send.remove}
+      <Icon name="x" />
     </Button>
   );
 
   return (
     <li class="min-w-0">
-      <Card>
+      <Card className="relative">
         {/* The least height fits every state a link passes through on its way to delivered, so the
             cards below never move. Only a
             long error makes a card taller. */}
         <CardContent
           className={`flex flex-col ${MIN_HEIGHT[email ? "email" : "plain"][chat ? "chat" : "link"]}`}
         >
-          <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
+          <p class="m-0 pr-8 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
+          {/* A delivered link is used up, so there is nothing left to take back. */}
+          {status !== "delivered" && removeButton}
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
               passed on: one the server may still email, one whose email binding died, a locked one. */}
           {!unmarked(recipient) && !unbound && !recipient.locked && (
@@ -455,8 +459,6 @@ function RecipientRow({
                 {t.send.share}
               </Button>
             )}
-            {/* A delivered link is used up, so there is nothing left to take back. */}
-            {status !== "delivered" && removeButton}
             <span
               class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
               role="status"
