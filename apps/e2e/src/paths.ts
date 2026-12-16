@@ -32,8 +32,7 @@ export const signalLog = join(runDir, "signal.log");
  * (`src/sweep.ts`). Server stdout, found by its file name, also gets the allowlist check.
  */
 export type RunSource =
-  | { path: string; read: "lines" | "binary" }
-  | { path: string; read: "ignored"; reason: string };
+  { path: string; read: "lines" | "binary" } | { path: string; read: "ignored"; reason: string };
 export const runSources: readonly RunSource[] = [
   { path: serverStdoutLog, read: "lines" },
   { path: serverStderrLog, read: "lines" },

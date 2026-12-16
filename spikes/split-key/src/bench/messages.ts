@@ -58,11 +58,7 @@ export type SwReply = {
 };
 
 export type WorkerRequest =
-  | MicroRequest
-  | PipelineRequest
-  | ClearOpfsRequest
-  | ProbeRequest
-  | SwReply;
+  MicroRequest | PipelineRequest | ClearOpfsRequest | ProbeRequest | SwReply;
 
 /**
  * The sw sink asks the page for help, which only the page can give: "prepare"

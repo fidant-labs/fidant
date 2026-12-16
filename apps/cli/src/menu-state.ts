@@ -20,14 +20,7 @@ import { hasUnprintable } from "./printable.ts";
 import { fromProblem } from "./sender-name.ts";
 
 export type Key =
-  | "up"
-  | "down"
-  | "enter"
-  | "space"
-  | "backspace"
-  | "escape"
-  | "ctrl-c"
-  | { char: string };
+  "up" | "down" | "enter" | "space" | "backspace" | "escape" | "ctrl-c" | { char: string };
 
 /** Longest name a recipient may get here, which is only shown to the sender. */
 export const MAX_NAME = 40;

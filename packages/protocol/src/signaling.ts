@@ -185,8 +185,7 @@ export type ClientMessage =
  * entry without them lists only `stun:` URLs.
  */
 export type IceServer =
-  | { urls: string[] }
-  | { urls: string[]; username: string; credential: string };
+  { urls: string[] } | { urls: string[]; username: string; credential: string };
 
 /**
  * Pairs a recipient with the sender on a link: sent to the recipient first (its join ack), then
