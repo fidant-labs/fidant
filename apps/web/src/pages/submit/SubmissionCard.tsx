@@ -4,7 +4,6 @@
 // before Submit, because the requester's form can't arrive until it is solved.
 
 import {
-  CHECKSUM_MISMATCH,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -14,13 +13,15 @@ import {
 } from "@fidant/transfer/sender-state";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
-import { Card, CardContent } from "#components/ui/card";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
-import { LinkSteps } from "../../components/LinkSteps.tsx";
+import { ItemCard } from "../../components/ItemCard.tsx";
+import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
+import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { formatProgress } from "../../lib/format.ts";
+import { share } from "../../lib/format.ts";
+import { stoppedAt } from "../../lib/stopped.ts";
 
 type Submit = Messages["submit"];
 
@@ -168,57 +169,51 @@ export function SubmissionCard({
   onAllow(): void;
   onRemove(): void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const problem = problemOf(recipient, t.submit);
   const status = recipient?.status ?? "waiting";
-  const error = recipient?.error;
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
   return (
-    <Card>
-      {/* The least height fits every state on the way to delivered, so the card doesn't grow. */}
-      <CardContent className="flex min-h-55 flex-col">
-        <LinkSteps
-          status={status}
-          check={false}
-          names={t.submit.steps}
-          sent={size > 0 ? sent / size : 0}
-          stopped={
-            status === "declined"
-              ? "opened"
-              : error === INTERRUPTED || error === CHECKSUM_MISMATCH || error === TOO_SLOW
-                ? "receiving"
-                : undefined
-          }
-        />
-        <p
-          id="submit-status"
-          tabIndex={-1}
-          class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] wrap-anywhere outline-none ${problem ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
-          aria-live="polite"
-        >
-          {problem ? <Icon name="alert" /> : status === "declined" && <Icon name="declined" />}
-          <span>{problem ?? statusOf(recipient, t.submit)}</span>
-        </p>
-        {recipient?.path && <PathNote path={recipient.path} />}
-        {status === "receiving" && size > 0 && (
-          <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground tabular-nums">
-            {/* The receiving step above draws this; screen readers get it here. */}
-            <progress class="sr-only" aria-label={t.submit.progress} max={size} value={sent} />
-            {formatProgress(sent, size, lang)}
-          </p>
-        )}
-        <KeyCheck fingerprint={fingerprint} number={number} />
-        {/* Reversed, so the main button stays first for the keyboard and sits outermost for the thumb. */}
-        <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
-          {recipient?.ask !== undefined && <AllowRelay onAllow={onAllow} />}
-          {status !== "delivered" && (
-            <Button type="button" variant="link" aria-label={t.submit.remove} onClick={onRemove}>
-              {t.send.remove}
-            </Button>
-          )}
+    // The least height fits every state on the way to delivered, so the card doesn't grow. A
+    // delivered submission has nothing left to take back.
+    <ItemCard
+      class="min-h-63"
+      title={
+        // The steps are the card's first line, at the size they have on the other cards.
+        <div class="min-w-0 flex-1 text-sm font-normal">
+          <LinkSteps
+            status={status}
+            check={false}
+            names={t.submit.steps}
+            sent={share(sent, size)}
+            stopped={stoppedAt(status, recipient?.error)}
+          />
         </div>
-      </CardContent>
-    </Card>
+      }
+      actions={
+        status !== "delivered" && <RemoveButton aria-label={t.submit.remove} onClick={onRemove} />
+      }
+    >
+      <p
+        id="submit-status"
+        tabIndex={-1}
+        class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] wrap-anywhere outline-none ${problem ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
+        aria-live="polite"
+      >
+        {problem ? <Icon name="alert" /> : status === "declined" && <Icon name="declined" />}
+        <span>{problem ?? statusOf(recipient, t.submit)}</span>
+      </p>
+      {recipient?.path && <PathNote path={recipient.path} />}
+      {status === "receiving" && size > 0 && (
+        <SentLine label={t.submit.progress} sent={sent} size={size} />
+      )}
+      <KeyCheck fingerprint={fingerprint} number={number} />
+      {recipient?.ask !== undefined && (
+        <div class="mt-auto flex justify-end pt-3">
+          <AllowRelay onAllow={onAllow} />
+        </div>
+      )}
+    </ItemCard>
   );
 }

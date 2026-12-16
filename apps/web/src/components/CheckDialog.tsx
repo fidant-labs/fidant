@@ -8,6 +8,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { CheckNumber } from "./CheckNumber.tsx";
+import { dropRepeat } from "./RemoveButton.tsx";
 
 // How long a dialog shows a check before its answer buttons work: a click or tap already on its way
 // to the previous check's button must not answer this one.
@@ -109,11 +110,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
         }
       }}
       // A held key would answer the next check.
-      onKeyDown={(event) => {
-        if (event.repeat) {
-          event.preventDefault();
-        }
-      }}
+      onKeyDown={dropRepeat}
       // The browser closed it on its own: put the check off, so the card offers it again.
       onClose={() => {
         if (pageClosed.current > 0) {

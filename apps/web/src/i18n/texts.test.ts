@@ -159,18 +159,17 @@ test("loading with no part loads no part's text", async () => {
   const texts = await fresh();
   await texts.loadTechnical("en", []);
   assert.equal(texts.technicalText("en"), enHow.technical);
-  assert.throws(() => texts.cliTextOf("en"), /en is not loaded/);
-  assert.throws(() => texts.tracesText("en"), /en is not loaded/);
-  assert.throws(() => texts.glossaryText("en"), /en is not loaded/);
-  assert.throws(() => texts.protectText("en"), /en is not loaded/);
+  for (const part of ["cli", "traces", "glossary", "protect"] as const) {
+    assert.throws(() => texts.partText(part, "en"), /en is not loaded/);
+  }
 });
 
 test("a part's text comes only when its page opens, and follows a language switch", async () => {
-  for (const [part, read, other, otherRead] of [
-    ["cli", "cliTextOf", "traces", "tracesText"],
-    ["traces", "tracesText", "glossary", "glossaryText"],
-    ["glossary", "glossaryText", "protect", "protectText"],
-    ["protect", "protectText", "cli", "cliTextOf"],
+  for (const [part, other] of [
+    ["cli", "traces"],
+    ["traces", "glossary"],
+    ["glossary", "protect"],
+    ["protect", "cli"],
   ] as const) {
     const requested: string[] = [];
     const hooks = registerHooks({
@@ -183,11 +182,11 @@ test("a part's text comes only when its page opens, and follows a language switc
       const texts = await fresh();
       await texts.loadLanguage("en");
       await texts.loadTechnical("en", [part]);
-      assert.doesNotThrow(() => texts[read]("en"), part);
-      assert.throws(() => texts[otherRead]("en"), /en is not loaded/, other);
+      assert.doesNotThrow(() => texts.partText(part, "en"), part);
+      assert.throws(() => texts.partText(other, "en"), /en is not loaded/, other);
       await texts.loadLanguage("sv");
-      assert.doesNotThrow(() => texts[read]("sv"), part);
-      assert.throws(() => texts[otherRead]("sv"), /sv is not loaded/, other);
+      assert.doesNotThrow(() => texts.partText(part, "sv"), part);
+      assert.throws(() => texts.partText(other, "sv"), /sv is not loaded/, other);
       assert.ok(
         requested.some((specifier) => specifier.endsWith(`/${part}-sv.ts`)),
         part,
@@ -207,8 +206,8 @@ test("a part opened while a language switch loads is loaded in the new language 
   const switching = texts.loadLanguage("sv");
   await texts.loadTechnical("en", ["traces"]);
   await switching;
-  assert.doesNotThrow(() => texts.tracesText("sv"));
-  assert.doesNotThrow(() => texts.tracesText("en"));
+  assert.doesNotThrow(() => texts.partText("traces", "sv"));
+  assert.doesNotThrow(() => texts.partText("traces", "en"));
 });
 
 test("the transfer pages' text comes only when one of them opens, joins the same text, and follows a language switch", async () => {

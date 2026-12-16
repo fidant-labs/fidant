@@ -2,15 +2,16 @@
 // The text lives in i18n/site-info-en.ts and i18n/site-info-sv.ts under the route's name, apart from
 // what Slack and we see, under serverFacts.slack in i18n/site-en.ts and i18n/site-sv.ts.
 
+import { SLACK_INSTALL_URL } from "@fidant/protocol";
 import { cn } from "cn";
-import { Icon } from "#components/icons";
+import { Icon, SlackLogo } from "#components/icons";
+import { buttonVariants } from "#components/ui/button";
 import { SectionTitle } from "../../components/headings.tsx";
 import { SectionLink, TextLink } from "../../components/Link.tsx";
 import { Page } from "../../components/layout.tsx";
 import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { Facts } from "../privacy/PrivacyPage.tsx";
-import { AddToSlack } from "./AddToSlack.tsx";
 
 export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackNotInstalled" }) {
   const { t } = useI18n();
@@ -182,5 +183,23 @@ function Side({
         ))}
       </ul>
     </div>
+  );
+}
+
+/** The "Add to Slack" button, on /apps/slack and /how/slack. */
+export function AddToSlack({ inverted }: { inverted?: boolean }) {
+  const s = useI18n().t.slack;
+  return (
+    <a
+      href={SLACK_INSTALL_URL}
+      class={cn(
+        buttonVariants({ size: "lg" }),
+        "h-12 gap-3 px-6 text-base",
+        inverted && "bg-background text-foreground hover:bg-background/90",
+      )}
+    >
+      <SlackLogo />
+      {s.add}
+    </a>
   );
 }

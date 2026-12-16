@@ -21,6 +21,7 @@ import type {
 } from "@fidant/protocol";
 import type { OpenPath } from "@fidant/transfer/peer";
 import type { SignalMessage } from "@fidant/transfer/signaling-client";
+import { useReducer } from "preact/hooks";
 
 /**
  * The most lines that have ended a log keeps; the oldest ended lines are dropped first. A line that
@@ -322,6 +323,22 @@ export function recordAt(
   { event, at }: { event: TraceEvent; at: number },
 ): TraceLog {
   return record(log, event, at);
+}
+
+/**
+ * A page's log, in its memory only: `trace` records an event at the time it happens, and
+ * `onMessage` takes each signaling message for the log to keep what `fromMessage` reads from it.
+ */
+export function useTraceLog(role: Role) {
+  const [traces, add] = useReducer(recordAt, role, createTraceLog);
+  const trace = (event: TraceEvent) => add({ event, at: Date.now() });
+  const onMessage = (...message: SignalMessage) => {
+    const event = fromMessage(...message);
+    if (event) {
+      trace(event);
+    }
+  };
+  return { traces, trace, onMessage };
 }
 
 function prefix(link: string): string {

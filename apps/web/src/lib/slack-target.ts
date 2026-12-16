@@ -21,13 +21,6 @@ const ORIGIN = "https://hooks.slack.com";
 // Names that tell the sender nothing: Slack's for a direct message, and one reported for some private channels.
 const NO_LABEL = new Set(["directmessage", "privategroup"]);
 
-declare const __SLACK_TARGET_KEYS__: readonly string[];
-
-/** The public keys the build trusts (vite.config.ts, lib/slack-keys.ts). */
-export function builtTargetKeys(): readonly string[] {
-  return __SLACK_TARGET_KEYS__;
-}
-
 async function signedByOneOf(
   keys: readonly string[],
   signature: Uint8Array<ArrayBuffer>,

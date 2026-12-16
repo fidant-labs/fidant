@@ -1,4 +1,4 @@
-// A file in a list or a box on the send and submit pages.
+// A chosen file in the submit page's file box.
 
 import { useI18n } from "../i18n/I18n.tsx";
 import { formatBytes } from "../lib/format.ts";

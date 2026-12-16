@@ -40,18 +40,17 @@ import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { fileFacts, PageBar } from "../../components/PageBar.tsx";
 import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import type { Messages } from "../../i18n/site-en.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
+import { share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
+import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
+import type { ErrorOf } from "../send/SendPage.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
 import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
-
-// Errors are kept as keys and turned into text in render, so they follow a language switch.
-type ErrorOf<K extends "fromError" | "fileError"> = keyof Messages["send"][K] | "";
 
 /** The answer to the form: Submit resolves it, and every attempt awaits it. */
 const answer = () => Promise.withResolvers<SendPayload>();
@@ -171,9 +170,6 @@ export function SubmitPage({
             return answerRef.current.promise;
           },
         }),
-      // From Submit until it has arrived or stopped.
-      unfinished: ({ recipients: [link] }) =>
-        submittedRef.current && link?.status !== "delivered" && !link?.locked,
       onDelivered: () => {
         const only = formRef.current && singleField(formRef.current);
         trace({ t: "delivered", secret: only?.kind === "text" });
@@ -206,6 +202,8 @@ export function SubmitPage({
   const delivered = submitted && recipient?.status === "delivered";
   // Locked once the requester's page stopped it (decision 0125): nothing goes until Remove and a new Submit.
   const unfinished = submitted && !delivered && !recipient?.locked;
+  // Closing the tab cuts the submission off, so ask first from Submit until it has arrived or stopped.
+  useLeaveWarning(live && unfinished);
   // The requester's page is newer, and its form has a kind this page doesn't know or too many
   // fields (decisions 0107 and 0109).
   const outdated = recipient?.error === SENDER_OUTDATED || (form !== undefined && !fillable);
@@ -521,8 +519,8 @@ export function SubmitPage({
         progress={
           delivered
             ? 1
-            : recipient?.status === "receiving" && fileSize > 0
-              ? Math.min(recipient.bytesSent / fileSize, 1)
+            : recipient?.status === "receiving"
+              ? share(recipient.bytesSent, fileSize)
               : 0
         }
         traces={traces}

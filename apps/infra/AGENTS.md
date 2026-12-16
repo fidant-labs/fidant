@@ -2,6 +2,11 @@
 
 Facts for the scripts that run on a box and for what CDK deploys. The box test conventions are in the root `AGENTS.md`, the deploy steps and other runbooks are in `docs/runbooks/` and the decision records, and what a runbook check or command must do is in `docs/decisions/README.md`.
 
+## Hand-copied values and the relay script
+
+- `apps/infra/src/config.ts` holds values copied by hand from deployed stacks and certificates: the distributions' names and the fidant.se distribution's ID, the load balancer's name, certificate records and IDs, and DKIM records. A recreated or replaced stack changes them, and nothing follows until a pull request copies the new values and the stacks that read them deploy (`docs/runbooks/first-deploy.md`, `docs/runbooks/pages.md`).
+- `apps/infra/relay/install.sh` is the standalone relay install script. Run as root with `RELAY_ID`, `RELAY_NAME` and `APP_URL` set, it makes any Ubuntu 24.04 server a Fidant relay: coturn with its own Let's Encrypt certificate, a host firewall, a key pair, and timers that post the relay's public key, signed with the certificate's key, to `APP_URL` for its secret, keep `external-ip` in step with `RELAY_NAME` and get the first certificate. It is POSIX sh and depends on nothing AWS-specific, and stops before the timers unless journald's last settings are its own.
+
 ## Box scripts
 
 - A box runs its user data once, at first boot, and the scripts that user data writes stay as written. `src/user-data.ts` renders each relay box's user data from `relay/install.sh` and the values it puts in, the relay's id and name and the signaling server's name, and the box's instance name carries a hash of that text and of the box's other settings that a running box keeps (`atCreate` in `src/relay.ts`), so a change to any of them replaces that box. A fix found after merge costs a box replacement, and a new relay box makes a new relay key pair.

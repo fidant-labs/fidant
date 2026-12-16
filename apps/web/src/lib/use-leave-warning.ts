@@ -1,10 +1,11 @@
 // The browser's "Leave site?" prompt, while closing or reloading the tab would lose something.
 
-import { useEffect } from "preact/hooks";
+import { useLayoutEffect } from "preact/hooks";
 
 /** Asks before the tab closes or reloads, while active. */
 export function useLeaveWarning(active: boolean): void {
-  useEffect(() => {
+  // With the commit, not after paint: a hidden tab may paint late, and closes unasked meanwhile.
+  useLayoutEffect(() => {
     if (!active) {
       return;
     }
