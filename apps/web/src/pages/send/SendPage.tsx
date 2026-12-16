@@ -69,8 +69,7 @@ type Cue =
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 export type ErrorOf<K extends "fromError" | "fileError" | "nameError"> =
-  | keyof Messages["send"][K]
-  | "";
+  keyof Messages["send"][K] | "";
 
 /** What the page last reported: its status, and the new send it had cleared up to. */
 export type SendReport = { status: TransferStatus; newSend: number };
