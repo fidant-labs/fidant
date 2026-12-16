@@ -67,9 +67,7 @@ export type Stated =
 
 /** When a trace goes away: seen by this page at `at`, as documented, or never on its own. */
 export type Until =
-  | { kind: "seen"; at: number }
-  | { kind: "stated"; how: Stated }
-  | { kind: "stays" };
+  { kind: "seen"; at: number } | { kind: "stated"; how: Stated } | { kind: "stays" };
 
 /** What a holder holds. `link` is always a 6-character prefix. */
 export type What =
@@ -200,9 +198,7 @@ export function placeOf(what: What, role: Role): { who: Who; where?: Where } | u
 
 /** How long a trace lasts: as long as this page saw it last, as documented, or until deleted. */
 export type Duration =
-  | { kind: "lasted"; ms: number }
-  | { kind: "stated"; how: Stated }
-  | { kind: "stays" };
+  { kind: "lasted"; ms: number } | { kind: "stated"; how: Stated } | { kind: "stays" };
 
 export function duration(entry: TraceEntry): Duration {
   const { until } = entry;
