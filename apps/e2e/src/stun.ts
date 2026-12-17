@@ -1,15 +1,14 @@
 import { readFileSync } from "node:fs";
 
 /**
- * The stun: URL of the local coturn, from the relay list global setup names, for WebKit on macOS
- * only. WebKit there hides host candidates behind mDNS names, so two of its pages on loopback
- * connect directly only through a STUN reply. fidant.se's relay list has a stun: URL, but the
- * local `loc` relay has no slot left for one (4 URLs at most, FID-857), so the harness adds it
- * (FID-715).
+ * The stun: URL of the local coturn, from the relay list global setup names, for WebKit only.
+ * WebKit hides host candidates behind mDNS names, so two of its pages on loopback connect
+ * directly only through a STUN reply. fidant.se's relay list has a stun: URL, but the local `loc`
+ * relay has no slot left for one (4 URLs at most, FID-857), so the harness adds it (FID-715).
  */
 export function loopbackStun(browser: string | undefined): string | undefined {
   const file = process.env.FIDANT_E2E_RELAYS_FILE;
-  if (browser !== "webkit" || process.platform !== "darwin" || !file) {
+  if (browser !== "webkit" || !file) {
     return undefined;
   }
   return stunOf(JSON.parse(readFileSync(file, "utf8")));
