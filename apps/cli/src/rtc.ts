@@ -1,17 +1,13 @@
 // The browser's RTCPeerConnection for Node, from node-datachannel's polyfill
 // (libdatachannel), with the few gaps peer.ts runs into filled in.
 //
-// - generateCertificate: the polyfill has none. libdatachannel makes the DTLS
-//   certificate itself, a fresh one for every connection (checked with two
-//   connections in one process), as browsers do, so the certificate handed
-//   back is a stand-in. The sender reads its fingerprint from its own SDP and
-//   never asks the stand-in. The recipient commits to its fingerprint before
-//   the sender's offer, so the stand-in, once handed to the constructor below,
-//   reads it from a probe: a local offer on the connection, rolled back at
-//   once. The probe's ICE agent and certificate are the ones the answer uses
-//   (same ufrag, same fingerprint), so its early candidates stay valid. The
-//   probe opens a channel first, because a local offer with no channel aborts
-//   the whole process natively, and closes it unannounced.
+// - generateCertificate: the polyfill has none. Made here, in memory, and handed
+//   to libdatachannel as PEM text (it takes text as well as a path, so the key
+//   is never on disk), because a recipient commits to its certificate's
+//   fingerprint before the sender's offer. Asking libdatachannel for its own
+//   takes a local offer, which makes its ICE agent controlling for good; the
+//   sender, who makes the real offer, is controlling too, and Firefox takes
+//   1 s or more to settle that conflict.
 // - setLocalDescription() with no argument: the polyfill ignores it. Here it
 //   makes the offer or the answer the signaling state calls for, as browsers
 //   do, so localDescription is set when the promise resolves.
@@ -28,57 +24,19 @@
 // - The fingerprint check stays on: libdatachannel refuses a DTLS certificate
 //   that differs from the remote SDP's fingerprint.
 
-import { sdpFingerprint } from "@fidant/transfer/check";
-import { PeerConnection, type RtcConfig } from "node-datachannel";
+import { generateKeyPairSync, randomInt, sign, X509Certificate } from "node:crypto";
 import { RTCPeerConnection as Polyfill } from "node-datachannel/polyfill";
 
-type Config = RTCConfiguration & { peerConnection?: PeerConnection };
+const HOUR_MS = 60 * 60 * 1000;
 
-/** The fingerprint each stand-in reads, once bound to its connection. */
-const probes = new WeakMap<RTCCertificate, () => string>();
-
-/** Each connection's probe channel, held as long as the connection is. */
-const probeChannels = new WeakMap<object, unknown>();
-
-/** Reads the connection's own fingerprint from an offer it rolls back; only before any description. */
-function probeFingerprint(native: PeerConnection, keep: (channel: unknown) => void): string {
-  const channel = native.createDataChannel("probe");
-  // Held as long as the connection: collected after node-datachannel's cleanup(), it crashes the process.
-  keep(channel);
-  try {
-    native.setLocalDescription("offer");
-    const sdp = native.localDescription()?.sdp ?? "";
-    native.setLocalDescription("rollback");
-    return sdpFingerprint(sdp) ?? "";
-  } finally {
-    channel.close();
-  }
-}
+/** Each certificate as libdatachannel's options take it: the names say file, the values are PEM text. */
+const pems = new WeakMap<RTCCertificate, { certificatePemFile: string; keyPemFile: string }>();
 
 class NodeRTCPeerConnection extends Polyfill {
   constructor(config: RTCConfiguration = {}) {
     const { certificates, ...rest } = config;
-    // Made here rather than by the polyfill, which keeps its own private, so the probe can roll back.
-    const native = new PeerConnection("fidant", {
-      ...rest,
-      iceServers: (rest.iceServers ?? []).flatMap((server) =>
-        [server.urls].flat().map((url) => {
-          if (!server.username || !server.credential) {
-            return url;
-          }
-          const [scheme, address] = url.split(/:(.*)/);
-          return `${scheme}:${server.username}:${server.credential}@${address}`;
-        }),
-      ),
-      disableFingerprintVerification: false,
-    } as RtcConfig);
-    super({ ...rest, peerConnection: native } as Config);
-    const cert = certificates?.[0];
-    if (cert) {
-      probes.set(cert, () =>
-        probeFingerprint(native, (channel) => probeChannels.set(this, channel)),
-      );
-    }
+    const pem = certificates?.[0] && pems.get(certificates[0]);
+    super({ ...rest, ...pem, disableFingerprintVerification: false } as RTCConfiguration);
   }
 
   /** libdatachannel writes candidates as SDP lines, "a=candidate:…"; browsers expect "candidate:…". */
@@ -114,20 +72,49 @@ class NodeRTCPeerConnection extends Polyfill {
   }
 }
 
-/** A stand-in: no fingerprint until peer.ts hands it to the constructor above, then the probe's. */
+/** One DER value. */
+function der(tag: number, ...parts: (Uint8Array | string)[]): Buffer {
+  const body = Buffer.concat(parts.map((part) => Buffer.from(part as string)));
+  const n = body.length;
+  const length = n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 0xff];
+  return Buffer.concat([Buffer.from([tag, ...length]), body]);
+}
+
+const ECDSA_SHA256 = der(0x30, der(0x06, Buffer.from("2a8648ce3d040302", "hex")));
+// Exactly the name and form libdatachannel's own certificates have, so the network sees no difference.
+const NAME = der(
+  0x30,
+  der(0x31, der(0x30, der(0x06, Buffer.from("550403", "hex")), der(0x0c, "libdatachannel"))),
+);
+
+/** A UTCTime, right until 2049. */
+const utcTime = (ms: number) =>
+  der(0x17, `${new Date(ms).toISOString().slice(2, 19).replace(/[-:T]/g, "")}Z`);
+
+/** A self-signed P-256 certificate, fresh for every connection, as browsers make. */
 async function generateCertificate(): Promise<RTCCertificate> {
-  let value: string | undefined;
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const now = Date.now();
+  const expires = now + 365 * 24 * HOUR_MS;
+  const tbs = der(
+    0x30,
+    der(0x02, Buffer.from([0, randomInt(128, 256), randomInt(256)])),
+    ECDSA_SHA256,
+    NAME,
+    der(0x30, utcTime(now - HOUR_MS), utcTime(expires)),
+    NAME,
+    publicKey.export({ type: "spki", format: "der" }),
+  );
+  const signature = der(0x03, "\0", sign("sha256", tbs, privateKey));
+  const x509 = new X509Certificate(der(0x30, tbs, ECDSA_SHA256, signature));
   const cert: RTCCertificate = {
-    expires: Date.now() + 24 * 60 * 60 * 1000,
-    getFingerprints() {
-      const probe = probes.get(cert);
-      if (!probe) {
-        return [];
-      }
-      value ??= probe();
-      return [{ algorithm: "sha-256", value }];
-    },
+    expires,
+    getFingerprints: () => [{ algorithm: "sha-256", value: x509.fingerprint256 }],
   };
+  pems.set(cert, {
+    certificatePemFile: x509.toString(),
+    keyPemFile: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+  });
   return cert;
 }
 
