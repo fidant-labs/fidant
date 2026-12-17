@@ -3,14 +3,7 @@
 // is its status line for a connection that needs the submitter, which step 1 shows on its own
 // before Submit, because the requester's form can't arrive until it is solved.
 
-import {
-  INTERRUPTED,
-  RECIPIENT_OUTDATED,
-  type Recipient,
-  SENDER_OUTDATED,
-  TOO_SLOW,
-  TOO_SMALL_FOR_TEXT,
-} from "@fidant/transfer/sender-state";
+import type { Recipient } from "@fidant/transfer/sender-state";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
@@ -19,58 +12,9 @@ import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import type { Messages } from "../../i18n/site-en.ts";
 import { share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
-
-type Submit = Messages["submit"];
-
-/** What went wrong with the connection or the transfer, or the question about our relay. Undefined while all is well. */
-export function problemOf(r: Recipient | undefined, t: Submit): string | undefined {
-  const { status } = t;
-  if (!r) {
-    return undefined;
-  }
-  if (r.ask !== undefined) {
-    return status.ask;
-  }
-  if (r.noRelay) {
-    return status.noRelay;
-  }
-  if (r.noConnect) {
-    return status.noConnect;
-  }
-  switch (r.error) {
-    case undefined:
-      return undefined;
-    case INTERRUPTED:
-      return status.interrupted;
-    case TOO_SLOW:
-      return status.tooSlow;
-    case TOO_SMALL_FOR_TEXT:
-      return status.unsendable;
-    case SENDER_OUTDATED:
-      return t.outdated;
-    case RECIPIENT_OUTDATED:
-      return status.requesterOutdated;
-    default:
-      return status.failed;
-  }
-}
-
-function statusOf(r: Recipient | undefined, { status }: Submit): string {
-  if (!r) {
-    return status.waiting;
-  }
-  switch (r.status) {
-    // A request never runs the send page's check, which "checking" belongs to.
-    case "connecting":
-    case "checking":
-      return status.connecting;
-    default:
-      return status[r.status];
-  }
-}
+import { problemOf, statusOf } from "./submit-status.ts";
 
 /** The relay question's answer. */
 function AllowRelay({ onAllow }: { onAllow(): void }) {
@@ -85,13 +29,15 @@ function AllowRelay({ onAllow }: { onAllow(): void }) {
 /** A connection problem before Submit. Always rendered, so the sentence is announced when it appears. */
 export function SubmitNotice({
   recipient,
+  usedUp,
   onAllow,
 }: {
   recipient: Recipient | undefined;
+  usedUp: boolean;
   onAllow(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemOf(recipient, t.submit);
+  const problem = problemOf(recipient, t.submit, usedUp);
   return (
     <div class={problem ? "my-8" : undefined}>
       <p class="m-0 flex items-center gap-1.5 text-destructive empty:sr-only" aria-live="polite">
@@ -153,6 +99,7 @@ export function KeyCheck({
 
 export function SubmissionCard({
   recipient,
+  usedUp,
   size,
   fingerprint,
   number,
@@ -161,6 +108,8 @@ export function SubmissionCard({
 }: {
   /** The request's link in the sender's state. None for the moment before a group's link is hosted again. */
   recipient: Recipient | undefined;
+  /** The link is used up and locked (0157): no retry is coming. */
+  usedUp: boolean;
   /** The submitted files' bytes, without any text sent with them; 0 shows no progress (FID-781). */
   size: number;
   fingerprint: string | undefined;
@@ -170,7 +119,7 @@ export function SubmissionCard({
   onRemove(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemOf(recipient, t.submit);
+  const problem = problemOf(recipient, t.submit, usedUp);
   const status = recipient?.status ?? "waiting";
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
@@ -202,13 +151,13 @@ export function SubmissionCard({
         aria-live="polite"
       >
         {problem ? <Icon name="alert" /> : status === "declined" && <Icon name="declined" />}
-        <span>{problem ?? statusOf(recipient, t.submit)}</span>
+        <span>{problem ?? statusOf(recipient, t.submit, usedUp)}</span>
       </p>
       {recipient?.path && <PathNote path={recipient.path} />}
       {status === "receiving" && size > 0 && (
         <SentLine label={t.submit.progress} sent={sent} size={size} />
       )}
-      <KeyCheck fingerprint={fingerprint} number={number} />
+      {!usedUp && <KeyCheck fingerprint={fingerprint} number={number} />}
       {recipient?.ask !== undefined && (
         <div class="mt-auto flex justify-end pt-3">
           <AllowRelay onAllow={onAllow} />

@@ -244,6 +244,7 @@ async function harness(
     | "onDisconnected"
     | "onPath"
     | "onRelayAdded"
+    | "onOffer"
     | "certificate"
     | "rtc"
     | "relayFallbackMs"
@@ -318,6 +319,23 @@ test("the sender offers only after the recipient's commitment, with its check se
   assert.equal(offer?.check, true);
   assert.match(offer?.sdp ?? "", new RegExp(SENDER_FP.toLowerCase()));
   assert.deepEqual(h.closes, []);
+});
+
+test("onOffer is called once when the offer went out, and never when the peer closed first", async () => {
+  FakePeerConnection.fingerprints = [SENDER_FP];
+  const offers: number[] = [];
+  const onOffer = () => offers.push(1);
+  const h = await harness("s", false, [], true, true, { onOffer });
+  assert.deepEqual(offers, []);
+  await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await h.signals(1);
+  assert.deepEqual(offers, [1]);
+
+  const closed = await harness("s", false, [], true, true, { onOffer });
+  await closed.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  closed.peer.close();
+  await closed.signals();
+  assert.deepEqual(offers, [1]);
 });
 
 test("an answer that matches the commitment opens with both fingerprints' number", async () => {

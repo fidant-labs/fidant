@@ -14,6 +14,7 @@ import {
   silentChannel,
 } from "@fidant/transfer/sender-fakes";
 import {
+  CHECK_LIMIT,
   CHECKSUM_MISMATCH,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -123,6 +124,8 @@ test("outcomeOf maps each ending, and nothing while the transfer can change", ()
   assert.equal(outcomeOf(as("failed", SENDER_OUTDATED)), "outdated");
   assert.equal(outcomeOf(as("failed", RECIPIENT_OUTDATED)), "peer-outdated");
   assert.equal(outcomeOf(as("failed", TOO_SLOW)), "too-slow");
+  assert.equal(outcomeOf({ ...as("failed", CHECK_LIMIT), jobKey: "key" }), "used-up");
+  assert.equal(outcomeOf(as("failed", CHECK_LIMIT)), "failed");
   assert.equal(outcomeOf(as("failed", "some other error")), "failed");
   for (const status of ["waiting", "connecting", "offered", "receiving"] as const) {
     assert.equal(outcomeOf(as(status)), undefined, status);

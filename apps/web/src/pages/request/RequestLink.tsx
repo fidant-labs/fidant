@@ -384,6 +384,7 @@ export function RequestLink({
               request={group ? groupRequest(key) : request}
               holdFile={holdFile}
               pin={answered}
+              matched={numbers?.said === true}
               preview={receivePreview}
               onStatus={setStatus}
               shown={shown}

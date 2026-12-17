@@ -25,6 +25,7 @@ import {
 import {
   CHECK_DIFFERS,
   CHECK_EXPIRED,
+  CHECK_LIMIT,
   CHECK_TIMEOUT_MS,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -1059,6 +1060,73 @@ test("a requester that stops an accepted submission makes the sender let go of t
   assert.deepEqual(h.sent.at(-1), { t: "refuse", link: linkId, attempt: A2, reason: "used" });
   assert.equal(h.peers.length, 1);
 });
+
+test("someone who leaves after each offer gets 5 connections from a request's sender, also after Remove", async (t) => {
+  const h = start(t, { onForm: async () => payload() });
+  h.open();
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const target = await joinRequest(parsed);
+  const linkId = h.controller.add("", { request: target }) as string;
+  // Each attempt ID is 16 bytes in base64url.
+  const attack = async (n: number, offered = true) => {
+    const peer = await h.join(linkId, `${String(n).padStart(21, "A")}A`);
+    if (offered) {
+      peer.onOffer?.();
+    }
+    h.receive({ t: "left", link: linkId });
+  };
+  // The other end learns no number before the offer, so these don't count.
+  for (let n = 10; n < 16; n++) {
+    await attack(n, false);
+  }
+  for (let n = 20; n < 24; n++) {
+    await attack(n);
+  }
+  assert.equal(h.recipient()?.status, "waiting");
+  await attack(24);
+  assert.equal(h.recipient()?.error, CHECK_LIMIT);
+  assert.equal(h.recipient()?.locked, true);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
+
+  const before = h.sent.length;
+  h.controller.remove(linkId);
+  h.controller.add("", { request: target });
+  assert.equal(h.recipient()?.error, CHECK_LIMIT, "only a new page or run starts over");
+  assert.equal(h.recipient()?.locked, true);
+  const hosted = h.sent.slice(before).flatMap((m) => (m.t === "host" ? m.links : []));
+  assert.ok(!hosted.includes(linkId), "the used-up link is never hosted again");
+});
+
+for (const answer of ["accept", "decline"] as const) {
+  test(`a request's fifth connection can still end as ${answer}`, async (t) => {
+    const h = start(t, { onForm: async () => payload() });
+    h.open();
+    const linkId = await requested(h);
+    for (let n = 20; n < 25; n++) {
+      const attempt = `${String(n).padStart(21, "A")}A`;
+      const peer = await h.join(linkId, attempt);
+      peer.onOffer?.();
+      if (n < 24) {
+        h.receive({ t: "left", link: linkId });
+        continue;
+      }
+      const form = encodeFields(FIELDS);
+      const channel = acceptingChannel(secretOf(h), attempt, 0, 0, answer, undefined, form);
+      peer.onOpen?.(channel, openInfo());
+    }
+    if (answer === "accept") {
+      await dispatched(h, "accepted");
+      assert.equal(h.recipient()?.status, "receiving");
+      return;
+    }
+    await dispatched(h, "declined");
+    assert.equal(h.recipient()?.status, "declined");
+    assert.equal(h.recipient()?.locked, true);
+    assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
+  });
+}
 
 test("a plain link is sent payload() even with onForm", async (t) => {
   let asked = 0;

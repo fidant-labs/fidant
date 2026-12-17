@@ -54,10 +54,12 @@ import { type RequestTarget, sendJobKey } from "./request.ts";
 import { type FileSource, type SendPayload, sendFile } from "./send-file.ts";
 import {
   armedLinks,
+  CHECK_ATTEMPTS,
   CHECK_TIMEOUT_MS,
   findRecipient,
   hostedLinks,
   initialSenderState,
+  isActive,
   refusesRelay,
   SETUP_TIMEOUT_MS,
   type SenderAction,
@@ -107,6 +109,7 @@ export const ACTION_CAPABILITY = {
   "grants-refused": null,
   declined: null,
   unsendable: null,
+  "used-up": null,
   outdated: null,
   path: null,
   email: "email",
@@ -223,6 +226,8 @@ export type SenderController = {
   ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
+  /** Whether a request link had CHECK_ATTEMPTS offers, so adding it again adds it locked. */
+  usedUp(linkId: string): boolean;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
   /**
@@ -295,6 +300,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
   // never logged or printed; and the links whose `resume` went out on this socket and wait for an answer.
   const tokens = new Map<string, { attempt: string; token: string }>();
   const resuming = new Set<string>();
+  // Each request link's offers so far: each told the other end a safety number (0127 point 7). A
+  // link removed and added again keeps its count.
+  const offers = new Map<string, number>();
   // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
   // server after the `host` that carries its grant (decision 0036).
   let heldTurnRefusals: { linkId: string; attempt: string }[] = [];
@@ -422,6 +430,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
       check: recipient.check === true,
       ...(options.rtc && { rtc: options.rtc }),
       onPath,
+      onOffer() {
+        if (recipient.jobKey !== undefined) {
+          offers.set(linkId, (offers.get(linkId) ?? 0) + 1);
+        }
+      },
       onRelayAdded: () => emit({ type: "relay-added", linkId }),
       // Only for the link's current connection: a replaced one has nothing left to recover.
       onDisconnected: () => {
@@ -661,6 +674,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
     }
   };
 
+  const isUsedUp = (linkId: string) => (offers.get(linkId) ?? 0) >= CHECK_ATTEMPTS;
+
   const hosting = (s: SenderState) => `${hostedLinks(s)} ${turnLinks(s)}`;
 
   function dispatch(action: SenderAction): void {
@@ -676,6 +691,12 @@ export function createSenderController(options: SenderControllerOptions): Sender
       host();
     }
     options.onChange?.(state, action, previous);
+    const used = state.recipients.find(
+      (r) => isUsedUp(r.linkId) && !isActive(r) && !r.locked && r.status !== "delivered",
+    );
+    if (used) {
+      dispatch({ type: "used-up", linkId: used.linkId });
+    }
   }
 
   const onMessage = (message: ServerMessage) => {
@@ -856,6 +877,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
         check,
         ...(email && { email: email.to }),
         ...(request && { jobKey: request.jobKey }),
+        ...(request && isUsedUp(link.linkId) && { usedUp: true }),
       });
       if (!findRecipient(state, link.linkId)) {
         return undefined;
@@ -876,6 +898,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       }
       return link.linkId;
     },
+    usedUp: isUsedUp,
     remove(linkId) {
       // The reducer closes an active recipient's connection, and dispatch hosts the rest.
       dispatch({ type: "remove", linkId });
