@@ -176,6 +176,7 @@ export function ReceivePage({
   request,
   holdFile = false,
   pin,
+  matched = false,
 }: {
   /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
   onStatus(status: TransferStatus): void;
@@ -192,6 +193,8 @@ export function ReceivePage({
   holdFile?: boolean;
   /** A one-to-one request's sender key whose safety number the requester answered, which pins it (decision 0120). */
   pin?: string | undefined;
+  /** The requester's answer was that the number matches. */
+  matched?: boolean;
 }) {
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
@@ -702,9 +705,9 @@ export function ReceivePage({
   // Answering the number pins its sender key, so only Wait for a new sender lets another in (0120).
   useEffect(() => {
     if (pin !== undefined) {
-      controllerRef.current?.pin(pin);
+      controllerRef.current?.pin(pin, matched);
     }
-  }, [pin]);
+  }, [pin, matched]);
 
   useEffect(() => {
     if (!preview) {

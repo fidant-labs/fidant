@@ -40,6 +40,8 @@
 // | offered, receiving             | file-lost      | (same)     |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
 // | (its attempt matches)          | path           | (same)     |                    |
+// | waiting (11)                   | used-up        | failed, locked |                |
+// | declined, failed (11)          | used-up        | (same), locked |                |
 // | (not on the list)              | joined         | -          | refuse unknown     |
 //
 // (1) For the current attempt, when its `joined` said the sender refused the relay.
@@ -258,6 +260,10 @@
 //   ends with `unsendable`, which comes only after both confirmed. At CHECK_ATTEMPTS the recipient is
 //   "failed" with CHECK_LIMIT and `locked`, its attempt refused and closed,
 //   every later join refused with "used", and `hostedLinks` leaves it out.
+// - On a request link the controller counts the offers instead (decision 0157), and sends `used-up`
+//   once CHECK_ATTEMPTS went out and the last attempt ended: a waiting recipient is "failed" with
+//   CHECK_LIMIT and `locked`, a declined or failed one keeps its status and error
+//   and is `locked`, and any other is left alone. A link added again after that is added so at once.
 // - `file-lost` (a file of the send can't be read any more: a read of it
 //   failed, or the program that handed it over stopped) makes every recipient that is waiting,
 //   connecting, checking, declined or failed and not already locked "failed"
@@ -341,7 +347,7 @@ export type Recipient = {
   readonly jobKey?: string;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
-  /** The check failed CHECK_ATTEMPTS times, the file was lost, or the requester's page stopped the submission: the link is no longer hosted. */
+  /** The check failed CHECK_ATTEMPTS times, a request link had that many offers, the file was lost, or the requester's page stopped the submission: the link is no longer hosted. */
   readonly locked?: true;
 };
 
@@ -356,7 +362,16 @@ export type SenderState = {
 };
 
 export type SenderAction =
-  | { type: "add"; link: Link; name: string; email?: string; check?: boolean; jobKey?: string }
+  | {
+      type: "add";
+      link: Link;
+      name: string;
+      email?: string;
+      check?: boolean;
+      jobKey?: string;
+      /** A request link that already had CHECK_ATTEMPTS offers: added locked. */
+      usedUp?: boolean;
+    }
   | { type: "remove"; linkId: string }
   /** Empties the list, as `remove` on every recipient, so the sender can start on a new file or secret. */
   | { type: "reset" }
@@ -407,6 +422,8 @@ export type SenderAction =
   /** The recipient declined the offer, or stopped the transfer after accepting it. */
   | { type: "declined"; linkId: string }
   | { type: "unsendable"; linkId: string }
+  /** A request link with no attempt under way had CHECK_ATTEMPTS offers (decision 0127 point 7). */
+  | { type: "used-up"; linkId: string }
   /** The two pages run different frame versions; `older` is the one that must reload. */
   | { type: "outdated"; linkId: string; older: "sender" | "recipient" }
   | { type: "path"; linkId: string; attempt: string; path: OpenPath }
@@ -434,7 +451,7 @@ export type SenderUpdate = { state: SenderState; effects: SenderEffect[] };
 export const SETUP_TIMEOUT_MS = 20_000;
 /** How long both people have to compare the safety number before the attempt ends as a failed check. */
 export const CHECK_TIMEOUT_MS = 5 * 60_000;
-/** Checked attempts per link that may end without both sides confirming. */
+/** Checked attempts per link that may end without both sides confirming, and a request link's offers before it locks (0157). */
 export const CHECK_ATTEMPTS = 5;
 
 export const CHECKSUM_MISMATCH = "The recipient's checksum did not match.";
@@ -586,7 +603,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     const { linkId, secret, url } = action.link;
     const { email, jobKey } = action;
-    const recipient: Recipient = {
+    const added: Recipient = {
       name: action.name,
       linkId,
       secret,
@@ -597,6 +614,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       ...(action.check ? { check: true as const } : {}),
       ...(jobKey === undefined ? {} : { jobKey }),
     };
+    const recipient = action.usedUp ? usedUp(added) : added;
     return { state: { recipients: [...state.recipients, recipient] }, effects: [] };
   }
   if (action.type === "reset") {
@@ -834,6 +852,22 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         }),
         effects: [{ type: "close", linkId }],
       };
+    case "used-up":
+      if (
+        isActive(current) ||
+        current.locked ||
+        current.status === "delivered" ||
+        !current.jobKey
+      ) {
+        return { state, effects: [] };
+      }
+      return {
+        state: replace(
+          state,
+          current.status === "waiting" ? usedUp(current) : { ...current, locked: true },
+        ),
+        effects: [],
+      };
     case "resume-refused": {
       const effects: SenderEffect[] = [];
       const next = lose(current, effects);
@@ -982,7 +1016,11 @@ function failedCheck(current: Recipient, next: Recipient): Recipient {
   if (checkFailures < CHECK_ATTEMPTS) {
     return { ...next, checkFailures };
   }
-  return { ...reset(next, "failed"), checkFailures, error: CHECK_LIMIT, locked: true };
+  return { ...usedUp(next), checkFailures };
+}
+
+function usedUp(recipient: Recipient): Recipient {
+  return { ...reset(recipient, "failed"), error: CHECK_LIMIT, locked: true };
 }
 
 /** Back to waiting, with `noRelay` (stalled with the relay refused) or `noConnect` if the attempt was `blocked`. */

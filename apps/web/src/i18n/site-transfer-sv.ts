@@ -810,16 +810,23 @@ export const transfer: TransferText = {
       offered: "Ansluten. Väntar på att deras sida ska ta emot det…",
       receiving: "Skickar till sidan hos den som bad om det",
       delivered: "Levererat till sidan hos den som bad om det",
-      declined:
-        "Den som bad om det avböjde. Om de väntar på svar på länken igen erbjuds det på nytt.",
+      declined: "Den som bad om det avböjde.",
       interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
-      failed: "Det kom inte fram oskadat. Det skickas igen när deras sida ansluter igen.",
+      failed: "Det kom inte fram oskadat.",
       unsendable:
-        "Hemligheten skickades inte, eftersom dess längd skulle ha synts på den här anslutningen. Den skickas igen när deras sida ansluter igen.",
+        "Hemligheten skickades inte, eftersom dess längd skulle ha synts på den här anslutningen.",
       requesterOutdated:
         "Sidan hos den som bad om det kör en äldre version av Fidant, så inget skickades. Be dem ladda om den och skicka en ny förfrågningslänk.",
       tooSlow:
-        "Sidan hos den som bad om det slutade vänta, troligen för att det tog för lång tid, så inget kom fram. Ta bort det här och försök igen.",
+        "Sidan hos den som bad om det slutade vänta, troligen för att det tog för lång tid, så inget kom fram.",
+      next: {
+        declined: "Om de väntar på svar på länken igen erbjuds det på nytt.",
+        failed: "Det skickas igen när deras sida ansluter igen.",
+        unsendable: "Den skickas igen när deras sida ansluter igen.",
+        tooSlow: "Ta bort det här och försök igen.",
+      },
+      usedUp: (times: number) =>
+        `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Ladda om den och skicka in på nytt.`,
       ask: "Det gick inte att ansluta direkt till sidan hos den som bad om det. Den väntar på att du ska tillåta vårt relä.",
       noRelay:
         "Det gick inte att ansluta direkt till sidan hos den som bad om det, och vårt relä är inte tillgängligt just nu. Ett nytt försök görs när deras sida ansluter igen.",

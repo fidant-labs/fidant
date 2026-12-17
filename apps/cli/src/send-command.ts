@@ -15,6 +15,7 @@
 // one. Progress and sizes are hidden once a pick or a typed text is in the answer.
 
 import type { RequestTarget } from "@fidant/transfer/request";
+import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
@@ -49,6 +50,9 @@ export const UNSENDABLE =
 
 /** The end line when a request's form asks for something this run doesn't send; the reason is logged before it. */
 export const UNFILLABLE = "Nothing was sent.";
+
+/** The end line when the request's side connected as often as one run allows (0127 point 7). */
+const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} times, so this run makes no more. Run fidant submit again to retry.`;
 
 /** The end line when the request's page stopped the submission after accepting it (0125). */
 const TOO_SLOW =
@@ -439,6 +443,8 @@ function messageFor(outcome: SendOutcome, what: string, upgrade: string): string
       return UNSENDABLE;
     case "unfillable":
       return UNFILLABLE;
+    case "used-up":
+      return USED_UP;
     case "too-slow":
       return TOO_SLOW;
     case "outdated":
@@ -467,6 +473,8 @@ function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): s
       return UNSENDABLE;
     case "unfillable":
       return UNFILLABLE;
+    case "used-up":
+      return USED_UP;
     case "too-slow":
       return TOO_SLOW;
     case "outdated":
@@ -488,6 +496,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "mismatch":
     case "unsendable":
     case "unfillable":
+    case "used-up":
     case "too-slow":
     case "outdated":
     case "peer-outdated":
