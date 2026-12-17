@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { createHash, X509Certificate } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { appendFileSync, createWriteStream, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, createWriteStream, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,6 +24,15 @@ const startTimeoutMs = 15_000;
 const stopTimeoutMs = 5_000;
 const restartTimeoutMs = 20_000;
 const tailLines = 20;
+
+/** The hash of a certificate's public key, as Chromium's `--ignore-certificate-errors-spki-list` takes it. */
+export function publicKeyHash(certFile: string): string {
+  const spki = new X509Certificate(readFileSync(certFile)).publicKey.export({
+    type: "spki",
+    format: "der",
+  });
+  return createHash("sha256").update(spki).digest("base64");
+}
 
 /** The Fidant server on a free port with a throwaway certificate. */
 export const server: Service = { name: "server", start: (env) => startServer(env) };

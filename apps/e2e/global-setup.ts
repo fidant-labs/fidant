@@ -13,6 +13,7 @@ import {
   dockerServer,
   waitForOtherRun,
 } from "./src/stack/networks.ts";
+import { publicKeyHash } from "./src/stack/server.ts";
 import { sweepRun } from "./src/sweep.ts";
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
@@ -69,6 +70,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   // The server's self-signed certificate, which a spec that runs the CLI trusts.
   if (stack.env.SERVER_CERT_FILE) {
     process.env.FIDANT_E2E_SERVER_CERT = stack.env.SERVER_CERT_FILE;
+    process.env.FIDANT_E2E_SERVER_SPKI = publicKeyHash(stack.env.SERVER_CERT_FILE);
   }
   // Mailpit's API, set only when it runs, so an email spec can skip without it.
   if (stack.env.MAILPIT_API) {

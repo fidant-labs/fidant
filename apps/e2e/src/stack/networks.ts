@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes, X509Certificate } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -13,7 +13,7 @@ import { relaySecret, sealRelaySecret } from "../../../server/src/relay-secret.t
 import { e2eDir, repoRoot, runDir } from "../paths.ts";
 import { driveTerminal, readStderr, scriptArgv, type Terminal, withStderr } from "../terminal.ts";
 import { coturnConfig } from "./coturn.ts";
-import { startServer } from "./server.ts";
+import { publicKeyHash, startServer } from "./server.ts";
 import type { RunningService, Service } from "./service.ts";
 
 // The simulated networks of networks/compose.yaml, and the server on their public network.
@@ -708,10 +708,6 @@ async function startNetworks(): Promise<RunningService> {
     ],
     ...["-keyout", join(dir, "turn.key"), "-out", join(dir, "turn.crt")],
   ]);
-  const spki = new X509Certificate(await readFile(join(dir, "turn.crt"))).publicKey.export({
-    type: "spki",
-    format: "der",
-  });
   const tls = { port: 443, cert: "/etc/fidant/turn.crt", pkey: "/etc/fidant/turn.key" };
   const config = coturnConfig({ ip: turnIp, port: 3478, secret, stateDir: "/tmp", tls });
   await writeFile(join(dir, "turnserver.conf"), config, { mode: 0o600 });
@@ -746,7 +742,7 @@ async function startNetworks(): Promise<RunningService> {
     FIDANT_E2E_GID: String(process.getgid?.() ?? 1000),
     FIDANT_E2E_NODE_IMAGE: serverImage,
     // Workers start after global setup and inherit it, like FIDANT_E2E_BASE_URL.
-    FIDANT_E2E_TURN_SPKI: createHash("sha256").update(spki).digest("base64"),
+    FIDANT_E2E_TURN_SPKI: publicKeyHash(join(dir, "turn.crt")),
   });
 
   const cleanUp = () => {
