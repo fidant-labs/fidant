@@ -6,6 +6,7 @@
 
 import type { RequestTarget } from "@fidant/transfer/request";
 import {
+  CHECK_LIMIT,
   CHECKSUM_MISMATCH,
   findRecipient,
   RECIPIENT_OUTDATED,
@@ -28,6 +29,7 @@ import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
  * socket after a reconnect, which the server can't tell apart (0074).
  * `unfillable`: submitting to a request, its form asks for something this run doesn't send
  * (sender.ts's formProblem, 0107), so nothing was sent.
+ * `used-up`: submitting to a request, its side connected as often as one run allows (0127).
  * `too-slow`: submitting to a request, its page stopped the submission after accepting it, most
  * likely because it took too long (0125).
  */
@@ -42,6 +44,7 @@ export type SendOutcome =
   | "timeout"
   | "taken"
   | "unfillable"
+  | "used-up"
   | "too-slow";
 
 /** The files at `paths`, then a secret `text` (checked by secretProblem), or with `target` also `picks`, and how to send them. */
@@ -135,6 +138,8 @@ export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
           return "outdated";
         case RECIPIENT_OUTDATED:
           return "peer-outdated";
+        case CHECK_LIMIT:
+          return recipient.jobKey === undefined ? "failed" : "used-up";
         case TOO_SLOW:
           return "too-slow";
         default:

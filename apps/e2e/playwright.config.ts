@@ -36,6 +36,9 @@ if (networks && browser !== "chromium") {
 }
 const picked = (projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions>[]) =>
   projects.filter(({ name }) => name === browser);
+const trustedKeys = [process.env.FIDANT_E2E_SERVER_SPKI, process.env.FIDANT_E2E_TURN_SPKI]
+  .filter(Boolean)
+  .join(",");
 // Firefox and WebKit: HTTP and WebSocket off this machine go to a dead proxy (README network block table); Playwright proxies localhost in Firefox, hence the bypass.
 const deadEnd = { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1" };
 
@@ -86,11 +89,9 @@ export default defineConfig({
             networks
               ? `--host-resolver-rules=MAP ${turnHost} ${turnIp}, MAP fidant.se ${pagesIp}, MAP ${relayHost} ${relayIp}, MAP ${signalHost} ${albIp}, MAP * ~NOTFOUND, EXCLUDE ${serverIp}, EXCLUDE ${turnIp}, EXCLUDE ${relayIp}`
               : "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
-            // TURN over TLS ignores ignoreHTTPSErrors, so trust coturn's per-run certificate by its
-            // public key. Set by global setup; workers inherit it.
-            ...(networks && process.env.FIDANT_E2E_TURN_SPKI
-              ? [`--ignore-certificate-errors-spki-list=${process.env.FIDANT_E2E_TURN_SPKI}`]
-              : []),
+            // Trust the run's certificates by public key: TURN over TLS ignores ignoreHTTPSErrors, and
+            // with it alone slow pages fail with ERR_TOO_MANY_RETRIES. Set by global setup; workers inherit them.
+            ...(trustedKeys ? [`--ignore-certificate-errors-spki-list=${trustedKeys}`] : []),
             // Expose real host candidates in WebRTC instead of mDNS names.
             "--disable-features=WebRtcHideLocalIpsWithMdns",
           ],

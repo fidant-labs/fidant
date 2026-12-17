@@ -342,7 +342,7 @@ function endOf(end: ControllerEnd): ReceiverEnd {
     case "certificate":
     case "browser":
     case "unbound":
-      // The CLI makes no certificate and takes no emailed link.
+      // The CLI passes the controller no certificate and takes no emailed link.
       return { type: "error", problem: "server" };
     default:
       return { type: "error", problem: end.problem };
@@ -523,7 +523,7 @@ function receive(
       }
       if (same) {
         if (senderKey) {
-          controller.pin(senderKey);
+          controller.pin(senderKey, true);
         }
       } else if (link) {
         saidDiffers = true;

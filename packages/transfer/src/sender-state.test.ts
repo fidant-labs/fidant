@@ -2339,3 +2339,94 @@ test("add after file-lost adds nobody, until a reset", () => {
   const again = update(fresh, { type: "add", link, name: "New" });
   assert.equal(findRecipient(again.state, link.linkId)?.status, "waiting");
 });
+
+/** A request link's recipient after `steps`, each given its link ID. */
+function requestRecipient(...steps: ((linkId: string) => SenderAction)[]) {
+  const link = createLink(ORIGIN);
+  const { linkId } = link;
+  const add: SenderAction = { type: "add", link, name: "", jobKey: "key" };
+  const { state } = run(initialSenderState, add, ...steps.map((step) => step(linkId)));
+  return { state, linkId };
+}
+
+const open = (linkId: string): SenderAction => ({ type: "channel-open", linkId });
+const accepted = (linkId: string): SenderAction => ({ type: "accepted", linkId });
+
+test("used-up locks a waiting request recipient as failed with CHECK_LIMIT", () => {
+  const { state, linkId } = requestRecipient();
+  const result = update(state, { type: "used-up", linkId });
+  const recipient = findRecipient(result.state, linkId);
+  assert.equal(recipient?.status, "failed");
+  assert.equal(recipient?.error, CHECK_LIMIT);
+  assert.equal(recipient?.locked, true);
+  assert.deepEqual(result.effects, []);
+  assert.deepEqual(hostedLinks(result.state), []);
+});
+
+test("used-up locks a declined or failed request recipient and keeps its ending", () => {
+  const declined = requestRecipient(
+    (l) => joined(l, A),
+    open,
+    (l) => ({ type: "declined", linkId: l }),
+  );
+  const failed = requestRecipient(
+    (l) => joined(l, A),
+    open,
+    accepted,
+    (l) => ({
+      type: "receipt",
+      linkId: l,
+      match: false,
+    }),
+  );
+  for (const [made, status, error] of [
+    [declined, "declined", undefined],
+    [failed, "failed", CHECKSUM_MISMATCH],
+  ] as const) {
+    assert.equal(statusOf(made.state, made.linkId), status);
+    const result = update(made.state, { type: "used-up", linkId: made.linkId });
+    const locked = findRecipient(result.state, made.linkId);
+    assert.equal(locked?.status, status);
+    assert.equal(locked?.error, error);
+    assert.equal(locked?.locked, true);
+  }
+});
+
+test("used-up leaves an active, locked or delivered recipient, or one with no jobKey, alone", () => {
+  const used = requestRecipient();
+  const cases = {
+    connecting: requestRecipient((l) => joined(l, A)),
+    offered: requestRecipient((l) => joined(l, A), open),
+    delivered: requestRecipient(
+      (l) => joined(l, A),
+      open,
+      accepted,
+      (l) => ({
+        type: "receipt",
+        linkId: l,
+        match: true,
+      }),
+    ),
+    locked: {
+      linkId: used.linkId,
+      state: update(used.state, { type: "used-up", linkId: used.linkId }).state,
+    },
+    "no jobKey": withRecipient(),
+  };
+  for (const [name, { state, linkId }] of Object.entries(cases)) {
+    const result = update(state, { type: "used-up", linkId });
+    assert.equal(result.state, state, name);
+    assert.deepEqual(result.effects, [], name);
+  }
+});
+
+test("a request link added as used up is locked and not hosted from the start", () => {
+  const link = createLink(ORIGIN);
+  const add: SenderAction = { type: "add", link, name: "", jobKey: "key", usedUp: true };
+  const { state } = run(initialSenderState, add);
+  const recipient = findRecipient(state, link.linkId);
+  assert.equal(recipient?.status, "failed");
+  assert.equal(recipient?.error, CHECK_LIMIT);
+  assert.equal(recipient?.locked, true);
+  assert.deepEqual(hostedLinks(state), []);
+});

@@ -236,6 +236,8 @@ export type PeerOptions = {
    * once per connection on the recipient; a recovery never adds it.
    */
   onRelayAdded?(): void;
+  /** Sender only: called once, when signaling took the offer, so the other end can learn this connection's safety number. */
+  onOffer?(): void;
 };
 
 export type Peer = {
@@ -509,8 +511,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     }
   }
 
-  /** Seals and sends a signal, in order. `required` signals close the peer if they fail. */
-  function sendSignal(payload: SignalPayload, required: boolean): void {
+  /** Seals and sends a signal, in order. `required` signals close the peer if they fail. `sent` runs once signaling took it. */
+  function sendSignal(payload: SignalPayload, required: boolean, sent?: () => void): void {
     outgoing = outgoing.then(async () => {
       if (closed) {
         return;
@@ -520,8 +522,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         if (closed) {
           return;
         }
-        const sent = signaling.send({ t: "relay", link: linkId, data });
-        if (!sent && required) {
+        if (signaling.send({ t: "relay", link: linkId, data })) {
+          sent?.();
+        } else if (required) {
           fail("signal-failed", "signaling is not connected");
         }
       } catch (error) {
@@ -671,7 +674,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         commit = payload.hash;
         const offer = await describe("offer");
         offerFingerprint = offer.fingerprint;
-        sendSignal({ kind: "offer", sdp: offer.sdp, check }, true);
+        sendSignal({ kind: "offer", sdp: offer.sdp, check }, true, options.onOffer);
         return;
       }
       case "offer": {

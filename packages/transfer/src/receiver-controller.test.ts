@@ -370,7 +370,7 @@ test("a request's sender key derives the secret and passes the pin before any pe
     { receive: offers(offered) },
   );
   // Another sender's pin, cleared: unpin lets the next key in and says no key is current.
-  h.controller.pin("another sender");
+  h.controller.pin("another sender", true);
   h.controller.unpin();
   h.controller.start();
   await openSocket(h);
@@ -408,7 +408,7 @@ test("a request's sender key the pin refuses, or no key at all, ends the pairing
       request: { ...oneToOne(request), onSenderKey: () => assert.fail("no key taken") },
     });
     if (pinned) {
-      h.controller.pin("another sender");
+      h.controller.pin("another sender", true);
     }
     h.controller.start();
     await openSocket(h);
@@ -739,6 +739,18 @@ async function requestAndSender() {
   return { request, sender: await joinRequest(parsed) };
 }
 
+/** Pairs the latest parked join with `jobKey` and returns the peer, whose answer went out if `answered`. */
+async function pairRequest(h: Harness, linkId: string, jobKey: string, answered = true) {
+  await openSocket(h);
+  const before = h.peers.length;
+  pair(h);
+  h.receive({ t: "relay", link: linkId, data: jobKey });
+  await until(() => h.peers.length > before, "the peer after the sender key");
+  const made = h.peers.at(-1) as Harness["peers"][0];
+  made.peer.answered = answered;
+  return made.options;
+}
+
 /**
  * Pairs the latest parked join with `jobKey`, opens its channel, runs `whileOpen` on its peer,
  * keeps it open `openMs`, then loses it before any offer and waits out the 1 s grace for `host-gone`.
@@ -753,15 +765,10 @@ async function loseBeforeOffer(
     whileOpen,
   }: { linkId: string; jobKey: string; openMs?: number; whileOpen?: (peer: FakePeer) => void },
 ): Promise<void> {
-  await openSocket(h);
-  const before = h.peers.length;
-  pair(h);
-  h.receive({ t: "relay", link: linkId, data: jobKey });
-  await until(() => h.peers.length > before, "the peer after the sender key");
+  const peer = await pairRequest(h, linkId, jobKey, false);
   const channel = silentChannel();
-  const peer = h.peers.at(-1)?.options;
-  peer?.onOpen(channel, openInfo());
-  if (peer && whileOpen) {
+  peer.onOpen(channel, openInfo());
+  if (whileOpen) {
     whileOpen(peer);
   }
   t.mock.timers.tick(openMs);
@@ -786,6 +793,109 @@ test("a one-to-one request's connection lost before the offer waits again, at mo
   // The fifth is one too many.
   await lose();
   assert.equal(h.sockets.length, 5);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+});
+
+for (const afterLoss of ["ask", "continue"] as const) {
+  test(`someone who leaves after each answer gets 5 connections from a one-to-one request, then needs start() (${afterLoss})`, async (t) => {
+    const { request, sender } = await requestAndSender();
+    const run = afterLoss === "continue" ? { afterLoss, accepted: () => false } : {};
+    const h = harness(t, { request: oneToOne(request) }, run);
+    const attack = async (message: ServerMessage, answered = true) => {
+      await pairRequest(h, request.linkId, sender.jobKey, answered);
+      h.receive(message);
+    };
+    h.controller.start();
+    // The other end learns no number before the answer, so these don't count.
+    for (let i = 0; i < 6; i++) {
+      await attack({ t: "host-gone" }, false);
+    }
+    for (let i = 0; i < 4; i++) {
+      await attack(i % 2 ? { t: "refused", reason: "turn" } : { t: "host-gone" });
+    }
+    assert.deepEqual(h.ends, []);
+    assert.equal(h.sockets.length, 11);
+    await attack({ t: "host-gone" });
+    assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+    assert.equal(h.sockets.length, 11, "no sixth connection by itself");
+
+    h.controller.start();
+    await attack({ t: "host-gone" });
+    assert.equal(h.ends.length, 1);
+    assert.equal(h.sockets.length, 13, "a click starts the count over");
+  });
+}
+
+test("a one-to-one request's connections count until the requester says the number matches", async (t) => {
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  const leave = async () => {
+    await pairRequest(h, request.linkId, sender.jobKey);
+    h.receive({ t: "host-gone" });
+  };
+  for (let i = 0; i < 4; i++) {
+    await leave();
+  }
+  // Said to differ: the key is pinned, and the count goes on.
+  h.controller.pin(sender.jobKey, false);
+  await pairRequest(h, request.linkId, sender.jobKey);
+  h.controller.pin(sender.jobKey, true);
+  for (let i = 0; i < 6; i++) {
+    h.receive({ t: "host-gone" });
+    await pairRequest(h, request.linkId, sender.jobKey);
+  }
+  assert.deepEqual(h.ends, []);
+
+  // Wait for a new sender clears the match but not the count: 4 before it, so the next one is the fifth.
+  h.controller.unpin();
+  const sockets = h.sockets.length;
+  h.receive({ t: "host-gone" });
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+  assert.equal(h.sockets.length, sockets);
+});
+
+test("a one-to-one request's connections count no more once an offer is taken", async (t) => {
+  const { request, sender } = await requestAndSender();
+  const h = harness(
+    t,
+    { request: oneToOne(request) },
+    {
+      receive: () => ({
+        offer: async () => countingSink(),
+        onResume: () => {},
+        onProgress: () => {},
+      }),
+      afterLoss: "continue",
+      accepted: () => false,
+    },
+  );
+  h.controller.start();
+  await pairRequest(h, request.linkId, sender.jobKey);
+  sendBundle(h, { secret: sender.link.secret, size: 100, request: true }).catch(() => {});
+  await until(() => h.controller.pinned, "the take");
+  for (let i = 0; i < 8; i++) {
+    h.receive({ t: "host-gone" });
+    await pairRequest(h, request.linkId, sender.jobKey);
+  }
+  assert.deepEqual(h.ends, []);
+});
+
+test("a one-to-one request's fifth answered connection lost before the offer ends once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  for (let i = 0; i < 4; i++) {
+    await pairRequest(h, request.linkId, sender.jobKey);
+    h.receive({ t: "host-gone" });
+  }
+  const peer = await pairRequest(h, request.linkId, sender.jobKey);
+  const channel = silentChannel();
+  peer.onOpen(channel, openInfo());
+  channel.dispatchEvent(new Event("close"));
+  await settle();
+  t.mock.timers.tick(1000);
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
 });
 

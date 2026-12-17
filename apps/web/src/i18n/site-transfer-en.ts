@@ -893,18 +893,26 @@ export const transfer = {
       offered: "Connected. Waiting for the requester's page to take it…",
       receiving: "Sending to the requester's page",
       delivered: "Delivered to the requester's page",
-      declined:
-        "The person who asked declined it. If they wait for a submission on this link again, it is offered again.",
+      declined: "The person who asked declined it.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",
-      failed: "It didn't arrive intact. It is tried again when the requester's page reconnects.",
-      unsendable:
-        "The secret wasn't sent, because its length would have shown on this connection. It is tried again when the requester's page reconnects.",
+      failed: "It didn't arrive intact.",
+      unsendable: "The secret wasn't sent, because its length would have shown on this connection.",
       requesterOutdated:
         "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
       /** The requester's page stopped the submission after accepting it (decision 0125). */
       tooSlow:
-        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered. Remove it, then try again.",
+        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered.",
+      /** What happens after one of those four ends, unless the link is used up. */
+      next: {
+        declined: "If they wait for a submission on this link again, it is offered again.",
+        failed: "It is tried again when the requester's page reconnects.",
+        unsendable: "It is tried again when the requester's page reconnects.",
+        tooSlow: "Remove it, then try again.",
+      },
+      /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
+      usedUp: (times: number) =>
+        `The connection to the requester's page ended ${times} times, so this page won't connect again. Reload it, then submit again.`,
       ask: "Couldn't connect directly to the requester's page. It is waiting for you to allow our relay.",
       noRelay:
         "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",

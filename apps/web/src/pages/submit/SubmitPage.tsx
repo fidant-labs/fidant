@@ -50,7 +50,8 @@ import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
 import type { ErrorOf } from "../send/SendPage.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
-import { KeyCheck, problemOf, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
+import { KeyCheck, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
+import { problemOf } from "./submit-status.ts";
 
 /** The answer to the form: Submit resolves it, and every attempt awaits it. */
 const answer = () => Promise.withResolvers<SendPayload>();
@@ -165,6 +166,10 @@ export function SubmitPage({
               // A group's page lets go of the link while its user fills in the form, so others can
               // submit meanwhile; Submit hosts it again with the same key pair (0108 point 5).
               controllerRef.current?.remove(linkId);
+              // A used-up link comes back locked, so the page shows it (nothing is hosted).
+              if (controllerRef.current?.usedUp(linkId)) {
+                void hostHere();
+              }
               throw new Error("a group's request is hosted again at Submit");
             }
             return answerRef.current.promise;
@@ -200,7 +205,8 @@ export function SubmitPage({
 
   const recipient: Recipient | undefined = sender.recipients[0];
   const delivered = submitted && recipient?.status === "delivered";
-  // Locked once the requester's page stopped it (decision 0125): nothing goes until Remove and a new Submit.
+  const usedUp = !!recipient?.locked && !!controllerRef.current?.usedUp(recipient.linkId);
+  // Locked once the requester's page stopped it (decision 0125): nothing goes until Remove and a new Submit, except after a used-up link (0157), which only a reload frees.
   const unfinished = submitted && !delivered && !recipient?.locked;
   // Closing the tab cuts the submission off, so ask first from Submit until it has arrived or stopped.
   useLeaveWarning(live && unfinished);
@@ -324,7 +330,7 @@ export function SubmitPage({
     submittedRef.current = false;
     setSubmitted(false);
     answerRef.current = answer();
-    if (!groupRef.current) {
+    if (!groupRef.current || (link && controllerRef.current?.usedUp(link.linkId))) {
       void hostHere();
     }
     requestAnimationFrame(() => document.getElementById(id("title"))?.focus());
@@ -355,7 +361,7 @@ export function SubmitPage({
       ? hash.status
       : "";
   const blocked = outdated || formChanged;
-  const troubled = problemOf(recipient, t.submit) !== undefined;
+  const troubled = problemOf(recipient, t.submit, usedUp) !== undefined;
 
   return (
     <Page full banner={lostServer && <LostServer>{t.submit.lostServer}</LostServer>}>
@@ -444,7 +450,7 @@ export function SubmitPage({
             <Button
               type="button"
               className="mt-4"
-              disabled={!file || submitted || outdated || formChanged}
+              disabled={!file || submitted || outdated || formChanged || recipient?.locked}
               onClick={onSubmit}
             >
               {t.submit.submit}
@@ -459,7 +465,7 @@ export function SubmitPage({
                 <span role="status">
                   {fileStatus === "preparing"
                     ? t.send.preparing
-                    : submitted && !delivered
+                    : submitted && !delivered && !usedUp
                       ? t.submit.locked
                       : ""}
                 </span>
@@ -469,12 +475,18 @@ export function SubmitPage({
         )}
         {/* One place in the tree, before the form and under Submit after it, so its live region
             survives the form's arrival. Step 2 shows a problem after Submit. */}
-        <SubmitNotice recipient={submitted || blocked ? undefined : recipient} onAllow={onAllow} />
+        <SubmitNotice
+          recipient={submitted || blocked ? undefined : recipient}
+          usedUp={usedUp}
+          onAllow={onAllow}
+        />
         {form && fillable && (
           <>
             {/* The requester may paste the fingerprint before the reply (0121), so it shows from now. */}
-            {/* Not when step 1 says to reload, which makes a new key. */}
-            {!submitted && !blocked && <KeyCheck fingerprint={fingerprint} number={number} />}
+            {/* Not when step 1 says to reload, which makes a new key: after a used-up link too. */}
+            {!submitted && !blocked && !usedUp && (
+              <KeyCheck fingerprint={fingerprint} number={number} />
+            )}
             {scriptable && (
               <Hint>
                 {t.submit.script} <TextLink href="/how/cli">fidant submit</TextLink>.
@@ -494,6 +506,7 @@ export function SubmitPage({
           {recipient?.locked ? <div class="h-4" /> : <Lede>{t.submit.statusLede}</Lede>}
           <SubmissionCard
             recipient={recipient}
+            usedUp={usedUp}
             size={fileSize}
             fingerprint={fingerprint}
             number={number}

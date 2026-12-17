@@ -2407,16 +2407,22 @@ test("a request link's own page keeps what was typed when the connection drops b
   await expect(submitted(sender)).toBeVisible();
 });
 
-test("a request whose connection keeps dropping before the offer stops and offers Try again", async ({
+test("a request whose connection keeps dropping stops on both sides, until Try again and a reload", async ({
   demo,
   leaks,
   canary,
 }) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Gate code");
   const page = await demo.open("recipient");
-  const link = await ask(page, "text", makeLabel(leaks, canary, "Gate code"), "number");
+  const link = await ask(page, "text", label, "number");
   const sender = await openSubmit(demo, link, "sender", (p) =>
     p.context().addInitScript(breakableSender),
   );
+  await sender.getByLabel(label).fill(text);
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await expect(submit).toBeEnabled();
   // The dialog shows while the channel is open, with a new number on each connection.
   const dialog = checkDialog(page, "Person 1");
   const seen = new Set<string>();
@@ -2436,6 +2442,10 @@ test("a request whose connection keeps dropping before the offer stops and offer
   await expect(
     page.getByRole("heading", { name: "The connection to the sender was lost" }),
   ).toBeVisible();
+  await expect(sender.getByText("ended 5 times")).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await expect(sender.getByText("Your key fingerprint:")).toHaveCount(0);
+  await sender.reload();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(dialog).toBeVisible();
 });

@@ -24,7 +24,8 @@
 //
 // The rules are below, told as the receive page runs them; the pure ones are in
 // receive-guards.ts. Every new attempt it starts by itself goes through `again`, which holds
-// the counts and their caps (MAX_REJOINS, MAX_TURN_RESTARTS); only `start()` starts one without it.
+// the counts and their caps (MAX_REJOINS, MAX_TURN_RESTARTS, MAX_ANSWERS); only `start()` starts one
+// without it.
 //
 // `capabilities` says what the recipient can do beyond the basic transfer. "restarts": its peer
 // can restart ICE, so a stall sends the same `join` again (0031), the server's resume tokens are
@@ -313,6 +314,13 @@ const DELAYS = {
 
 /** How many new attempts follow a socket that drops after opening, or a channel stuck on "connecting", before giving up. */
 const MAX_REJOINS = 4;
+
+/**
+ * Connections of a one-to-one request that sent their answer, which tells the other end the safety
+ * number, before only `start()` makes another (decision 0127 point 7).
+ */
+const MAX_ANSWERS = 5;
+
 /**
  * How many new attempts `refused` with `turn` starts by itself before the next `start()`.
  * Counted apart from MAX_REJOINS (decision 0036), since our server can forge the message.
@@ -544,8 +552,9 @@ export type ReceiverController = {
   /**
    * A one-to-one request pins `key`, unless a key is pinned already: the requester answered its
    * safety number (decision 0120). Once pinned, any other sender key ends its pairing unanswered.
+   * With `matched`, the requester said it matches, and MAX_ANSWERS counts no more connections.
    */
-  pin(key: string): void;
+  pin(key: string, matched: boolean): void;
   /**
    * Clears the pin and discards a kept part, since a new sender never continues another sender's
    * file: Wait for a new sender.
@@ -672,8 +681,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   };
   // A one-to-one request's pin: the only sender key it pairs with once set (decision 0107).
   let pinned: string | undefined;
+  // MAX_ANSWERS' count since `start()`, and whether a match or a take ended it.
+  let answers = 0;
+  let trusted = false;
   const unpin = () => {
     pinned = undefined;
+    trusted = false;
     discard();
     oneToOne?.onSenderKey(undefined);
   };
@@ -865,7 +878,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
      * `rejoin` counts towards MAX_REJOINS and `turn` towards MAX_TURN_RESTARTS, and past either
      * cap nothing starts and this returns false. `repark` counts a parked join's dropped socket
      * for its backoff only, `same` keeps the counts, and `park` (a group's page that never paired)
-     * starts them over. With `delay` this attempt ends now and the next starts after it.
+     * starts them over. With `delay` this attempt ends now and the next starts after it. Past
+     * MAX_ANSWERS the attempt ends as lost instead, and this returns true.
      */
     const again = (why: "rejoin" | "turn" | "repark" | "same" | "park", delay = 0): boolean => {
       if (
@@ -874,6 +888,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       ) {
         return false;
       }
+      const spent = answers + (oneToOne && !trusted && attempt.peer?.answered ? 1 : 0);
+      if (spent >= MAX_ANSWERS) {
+        finish(LOST, false, true);
+        return true;
+      }
+      answers = spent;
       const next = () =>
         why === "park"
           ? begin()
@@ -940,6 +960,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       // connection: an open channel, nothing arriving or resumed, and no differing numbers.
       if (
         !carries &&
+        !final &&
         oneToOne &&
         end.type === "error" &&
         end.problem === "lost" &&
@@ -1328,6 +1349,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               // The first take (the page's own under the cap, or Receive) pins this sender (0107, 0114, 0121).
               if (oneToOne && attempt.senderKey !== undefined && !signal.aborted) {
                 pinned ??= attempt.senderKey;
+                trusted = true;
               }
             }
             return sink;
@@ -1856,6 +1878,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     start: () => {
       giveUp?.();
       giveUp = undefined;
+      answers = 0;
       begin();
     },
     get attempt() {
@@ -1867,9 +1890,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     get pinned() {
       return pinned !== undefined;
     },
-    pin(key) {
+    pin(key, matched) {
       if (oneToOne) {
         pinned ??= key;
+        trusted ||= matched && pinned === key;
       }
     },
     unpin,
