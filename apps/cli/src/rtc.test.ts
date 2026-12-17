@@ -10,11 +10,14 @@ import {
   type PeerOpenInfo,
 } from "@fidant/transfer/peer";
 import { parseSignalPayload } from "@fidant/transfer/peer-signal";
-import { cleanup } from "node-datachannel";
+import { cleanup, initLogger } from "node-datachannel";
 import { NodeRTC } from "./rtc.ts";
 
 // libdatachannel's threads keep the process alive until cleaned up.
 after(() => cleanup());
+
+const warnings: string[] = [];
+initLogger("Warning", (_level, message) => warnings.push(message));
 
 test("setLocalDescription() with no argument makes an offer with one sha-256 fingerprint", async () => {
   const pc = new NodeRTC({
@@ -59,28 +62,25 @@ test("candidates come out in the browser's form, without the SDP line's a=", asy
 test("each connection gets its own certificate", async () => {
   const fingerprints = [];
   for (let i = 0; i < 2; i++) {
-    const pc = new NodeRTC({ iceServers: [] });
+    const certificate = await NodeRTC.generateCertificate({
+      name: "ECDSA",
+      namedCurve: "P-256",
+    } as EcKeyGenParams);
+    const pc = new NodeRTC({ iceServers: [], certificates: [certificate] });
     pc.createDataChannel("fidant");
     await pc.setLocalDescription();
-    fingerprints.push(sdpFingerprint(pc.localDescription?.sdp ?? ""));
+    const fingerprint = sdpFingerprint(pc.localDescription?.sdp ?? "");
+    assert.equal(fingerprint, certificate.getFingerprints()[0]?.value);
+    fingerprints.push(fingerprint);
     pc.close();
   }
   assert.notEqual(fingerprints[0], fingerprints[1]);
 });
 
-test("a recipient commits to the fingerprint its answer carries, and only the channel fidant is announced", async () => {
+test("a recipient commits to the fingerprint its answer carries, with no ICE role conflict", async () => {
   const { linkId, secret } = createLink("https://localhost");
   const signalKey = await deriveSignalKey(secret, linkId);
   const attempt = "A".repeat(22);
-  const announced: string[] = [];
-  class SenderRTC extends NodeRTC {
-    constructor(config?: RTCConfiguration) {
-      super(config);
-      this.addEventListener("datachannel", (event) =>
-        announced.push((event as RTCDataChannelEvent).channel.label),
-      );
-    }
-  }
   const fromRecipient: Promise<unknown>[] = [];
   const peers: Partial<Record<"s" | "r", Peer>> = {};
   const opened = (side: "s" | "r") => {
@@ -101,7 +101,7 @@ test("a recipient commits to the fingerprint its answer carries, and only the ch
       attempt,
       signalKey,
       iceServers: [],
-      rtc: side === "s" ? SenderRTC : NodeRTC,
+      rtc: NodeRTC,
       onOpen: (channel, info) => resolve([channel, info]),
       onClose: (reason, detail) => reject(new Error(`${side} closed: ${reason} ${detail ?? ""}`)),
     });
@@ -118,7 +118,11 @@ test("a recipient commits to the fingerprint its answer carries, and only the ch
     const answer = payloads.find((p) => p?.kind === "answer");
     assert.ok(commit?.kind === "commit" && answer?.kind === "answer");
     assert.equal(commit.hash, await commitFingerprint(sdpFingerprint(answer.sdp) ?? ""));
-    assert.deepEqual(announced, []);
+    // Both sides controlling takes Firefox 1 s or more to settle, past the sender's 3 s at times.
+    assert.deepEqual(
+      warnings.filter((message) => /role conflict/i.test(message)),
+      [],
+    );
   } finally {
     peers.s?.close();
     peers.r?.close();
