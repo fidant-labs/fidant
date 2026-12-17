@@ -3651,6 +3651,9 @@ test("leaves a sender whose guest was refused with turn for that guest's new joi
   assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
   waits.end(1);
   await silent(two);
+  // Nor does a `host` the sender repeats meanwhile.
+  first.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  await silent(two);
   const last = linkId();
   one.send({ t: "join", link, attempt: last, wait: true, group: true });
   for (const side of [one, first]) {
@@ -3668,4 +3671,23 @@ test("leaves a sender whose guest was refused with turn for that guest's new joi
     const joined = await side.next();
     assert.ok(joined.t === "joined" && joined.attempt === twoAttempt);
   }
+});
+
+test("a new sender pairs with the parked join at once when the one that refused with turn is gone (0118)", async (t) => {
+  const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupJoin(one, first, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+  first.send({ t: "refuse", link, attempt: oneAttempt, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  first.send({ t: "host", links: [], turn: false });
+  await silent(two);
+
+  await extraHost(t, url, two, link, twoAttempt);
 });

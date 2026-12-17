@@ -573,7 +573,10 @@ export function attachSignaling(
       log("host", { links: next.size });
     }
     for (const key of next) {
-      pairParked(key);
+      // A sender that waits for its refused guest's new join stays free for it (0118).
+      if (!turnWaits.has(key)) {
+        pairParked(key);
+      }
     }
   }
 
@@ -674,6 +677,8 @@ export function attachSignaling(
       leave(link, held.peer);
     }
     hosts.delete(link);
+    clearTimeout(turnWaits.get(link));
+    turnWaits.delete(link);
     const extra = extraKeys.get(linkOf(link));
     if (extra?.delete(link) && extra.size === 0) {
       extraKeys.delete(linkOf(link));
