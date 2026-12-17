@@ -1,7 +1,7 @@
 # 0087: An organization trail in the management account watches for ways back in
 
-- Status: Proposed
-- Date: 2026-12-04
+- Status: Accepted
+- Date: 2026-12-17
 - Linear: FID-579
 - Features: hosting
 
