@@ -1,4 +1,4 @@
-# 0155: End AWS sessions and replace the server's secrets after a bad commit
+# 0158: End AWS sessions and replace the server's secrets after a bad commit
 
 - Status: Proposed
 - Date: 2026-12-15
@@ -119,7 +119,7 @@ Not run yet. A trial that a later commit records carries counts and forms only, 
 
 | Where it says                                                                                                                                                                                  | Read                                                                                                                                                                                                    |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0140, Decision, item 5: "These two aren't all that such a commit can reach: AWS sessions and the server's secrets outlast the revert too, however the commit got in, and FID-878 covers them." | These two aren't all that such a commit can reach: AWS sessions and the server's secrets outlast the revert too, however the commit got in, and `docs/runbooks/malicious-commit.md` covers them (0155). |
+| 0140, Decision, item 5: "These two aren't all that such a commit can reach: AWS sessions and the server's secrets outlast the revert too, however the commit got in, and FID-878 covers them." | These two aren't all that such a commit can reach: AWS sessions and the server's secrets outlast the revert too, however the commit got in, and `docs/runbooks/malicious-commit.md` covers them (0158). |
 
 ## Consequences
 

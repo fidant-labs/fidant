@@ -1,49 +1,25 @@
-// The Request a file page (decisions 0063, 0074 and 0112), in the send page's three steps (FID-775):
-// it builds one form, makes request links for it, and shows each link's card (RequestLink), which
-// waits on it for a sender.
-//
-// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Step 2
-//   (LinkForm) picks who submits and a name that never leaves the page (Person n or Group n when
-//   left empty, the next one free), and Add link adds a card in step 3, which makes that link's own
-//   request (keys, link and pin: RequestLink). The first Add link locks the form. Names are unique on
-//   the page.
-//   Step 1 also takes the requester's own name (decision 0145), which locks with the form and goes
-//   to every link's sender in FORM, never in a link.
-//   A group link picks how many submissions it stops after (decision 0138), which keeps its value
-//   between adds too.
-//   A one-person link also picks its verification, Link or Safety number (decision 0120), which
-//   keeps its value between adds; each card keeps the kind it was added with. The page keeps each
-//   Safety-number card's check and asks in one dialog for all of them, in card order.
-//   At most MAX_REQUEST_LINKS links wait at once; a done one no longer counts.
-//   Each request lives only in this tab's memory, so closing or reloading the tab ends it, and the
-//   page asks before the tab goes while any link is not done: unused, or a group's still
-//   collecting.
-// - Remove on a card drops that link, as on the send page. The form stays locked, even once no
-//   link is left.
-// - All group links share one memory ceiling, MAX_GROUP_TAB_BYTES (decision 0122): the page keeps
-//   each group card's files and reservations in `tab`, and while their files pass TAB_FULL_BYTES,
-//   Add link is off for a group. A removed card stops counting at once.
-// - Once every link is done, this page offers a new request, with an empty form and no links, or
-//   the template's fields and pick again.
-// - Opened from a template link, /request#t=… (decision 0119), step 1 starts with the template's
-//   fields and step 2 on its pick, One person or A group (decision 0123), read once at load. The
-//   fragment stays in the address, so a reload reads it again. Copy template link in step 1
-//   (FormActions) copies the form's fields and step 2's current pick as such a link to the
-//   clipboard, and shows it on the page when the clipboard refuses.
+// The Request a file page, in the send page's three steps (FID-775): step 1 builds one form
+// (FormBuilder), step 2 picks who submits and a name, and Add link adds a card in step 3
+// (RequestLink) that makes that link's request. The rules are the decisions': 0084 and 0112 for
+// the page, with 0074 for its wait, 0107 and 0109 the form, 0108, 0116, 0122 and 0138 group
+// links, 0119 and 0123 template links, 0120 the safety number, 0145 the requester's name. Every
+// request lives only in this tab's memory, so the page asks before the tab goes while any link is
+// not done.
 
 import { type Field, formFits, parseTemplate } from "@fidant/transfer/form";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { FormField } from "../../components/form.tsx";
 import { StepTitle } from "../../components/headings.tsx";
-import { Page, StepSection } from "../../components/layout.tsx";
+import { Page, StepSection, useLinksStep } from "../../components/layout.tsx";
+import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
@@ -52,7 +28,7 @@ import { glideTo } from "../../lib/navigate.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { FormActions } from "./FormActions.tsx";
-import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
+import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, RequestLink } from "./RequestLink.tsx";
@@ -130,26 +106,21 @@ export function RequestPage({
   const { t, lang } = useI18n();
   const a = t.request;
   const id = useId();
-  // Counts start-overs, so a new one remounts the form.
+  // Counts start-overs, so focus moves to the new form's heading.
   const [count, setCount] = useState(0);
-  // A template link's fields and group (decision 0123), held in state so the builder seeds from the
-  // same object on each remount (Request another file), or "invalid" when the link can't be read.
+  // A template link's fields and group (decision 0123), held in state so step 1 starts from them
+  // again on Request another file, or "invalid" when the link can't be read.
   const [template, setTemplate] = useState<BuilderPreview | "invalid" | undefined>(undefined);
   // The form's fields, from the first Add link on; each link's card makes its own request.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
   // The requester's own name, optional, which locks with the form and stays for the next one.
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<FromError>("");
-  // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
-  const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
+  // Step 1's fields as typed, and as they would go; Continue opens step 2, which picks who submits
+  // (decision 0108).
+  const [items, setItems] = useState<Item[]>([]);
+  const draft = draftOf(items);
   const [continued, setContinued] = useState(false);
-  // Step 3 waits below the fold, as on the send page, until the requester continues or scrolls to it.
-  const [atLinks, setAtLinks] = useState(false);
-  // Step 3's heading has been on screen, so the menu's link leads there.
-  const [seenLinks, setSeenLinks] = useState(false);
-  useEffect(() => onSeen(seenLinks), [onSeen, seenLinks]);
-  // Where step 3's top was on screen just before step 2 let go of its height.
-  const linksTopRef = useRef<number | undefined>(undefined);
   const [linkFields, setLinkFields] = useState(START_LINK);
   const changeLink = (patch: Partial<LinkFields>) => setLinkFields((all) => ({ ...all, ...patch }));
   const madeCount = useRef({ person: 0, group: 0 });
@@ -218,6 +189,9 @@ export function RequestPage({
     if (!preview) {
       const read = parseTemplate(location.hash);
       setTemplate(read);
+      if (read !== "invalid" && read) {
+        setItems(toItems(read.fields));
+      }
       changeLink({ group: read !== "invalid" && !!read?.group });
     }
     // A template link opened in a tab already on this page changes only the fragment, so load it
@@ -236,6 +210,8 @@ export function RequestPage({
     const fields = preview.fields ?? PREVIEW_FIELDS;
     const group = preview.group ?? false;
     setForm(preview.building ? undefined : fields);
+    // A state past step 1 shows the request's fields there.
+    setItems(toItems(preview.building?.fields ?? fields, preview.building?.touched));
     setFrom(preview.requester ?? "");
     setFromError(preview.fromError ?? "");
     setContinued(preview.building?.continued ?? !preview.building);
@@ -337,68 +313,27 @@ export function RequestPage({
   useLeaveWarning(holds);
 
   const onRemove = (key: number) => {
-    const index = links.findIndex((link) => link.key === key);
-    const neighbour = links[index + 1] ?? links[index - 1];
     setLinks((list) => list.filter((link) => link.key !== key));
     setStatuses(({ [key]: _, ...rest }) => rest);
     setChecks(({ [key]: _, ...rest }) => rest);
-    // The removed card held focus; refocus after the re-render.
-    requestAnimationFrame(() => {
-      const button = neighbour
-        ? document.querySelector<HTMLElement>(`[data-remove="${neighbour.key}"]`)
-        : null;
-      (button ?? document.getElementById(`${id}-name`))?.focus();
-    });
+    focusAfterRemove(
+      links.map((link) => link.key),
+      key,
+      `${id}-name`,
+    );
   };
 
   const hasLinks = links.length > 0;
-  // Once step 3's heading is on screen, it is the open step. Once its top reaches the top, step 2
-  // lets go of the height that kept it out of view: by then a scroll or a glide has arrived, so the
-  // scroll back that keeps the screen still doesn't break it off. The heading has no size while the
-  // page is hidden.
-  useEffect(() => {
-    if (!hasLinks) {
-      setAtLinks(false);
-      setSeenLinks(false);
-      return;
-    }
-    const heading = linksHeading.current;
-    const section = heading?.parentElement;
-    if (atLinks || !heading || !section) {
-      return;
-    }
-    const onScroll = () => {
-      const box = heading.getBoundingClientRect();
-      if (!box.height) {
-        return;
-      }
-      if (box.bottom <= innerHeight) {
-        setSeenLinks(true);
-      }
-      const margin = parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
-      const top = section.getBoundingClientRect().top;
-      if (top <= margin + 1) {
-        linksTopRef.current = top;
-        setAtLinks(true);
-      }
-    };
-    // It may be on screen already, if the page was scrolled down when it appeared.
-    onScroll();
-    addEventListener("scroll", onScroll, { passive: true });
-    return () => removeEventListener("scroll", onScroll);
-  }, [hasLinks, atLinks]);
-  // The space goes from above step 3, so the page scrolls back by as much and nothing on screen moves.
-  useLayoutEffect(() => {
-    const before = linksTopRef.current;
-    linksTopRef.current = undefined;
-    const section = linksHeading.current?.parentElement;
-    if (atLinks && before !== undefined && section) {
-      scrollBy({ top: section.getBoundingClientRect().top - before, behavior: "instant" });
-    }
-  }, [atLinks]);
+  // Step 3 waits below the fold, as on the send page, until the requester continues or scrolls to it.
+  const { atLinks, setAtLinks, seenLinks, setSeenLinks } = useLinksStep(
+    () => linksHeading.current?.parentElement,
+    hasLinks,
+    onSeen,
+  );
 
   const askAgain = () => {
     setForm(undefined);
+    setItems(template !== "invalid" && template ? toItems(template.fields) : []);
     setContinued(false);
     setLinkFields({ ...START_LINK, group: template !== "invalid" && !!template?.group });
     setLinks([]);
@@ -482,12 +417,7 @@ export function RequestPage({
             {template === "invalid" ? a.form.badTemplate : a.form.fromTemplate}
           </Hint>
         )}
-        <FormBuilder
-          key={count}
-          locked={form && { fields: form, group: linkFields.group }}
-          onChange={setDraft}
-          preview={preview ? preview.building : template === "invalid" ? undefined : template}
-        />
+        <FormBuilder items={items} setItems={setItems} locked={form !== undefined} />
         <FormActions
           id={id}
           // A locked form can always go as a template link.

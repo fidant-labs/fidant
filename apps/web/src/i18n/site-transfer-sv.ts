@@ -359,7 +359,6 @@ export const transfer: TransferText = {
       copied: "Kopierad",
       failed: "Det gick inte att kopiera. Markera länken nedan och kopiera den själv.",
     },
-    remove: "Ta bort",
     removeFor: (name: string, channel?: string) =>
       channel ? `Ta bort länken till ${name}` : `Ta bort ${name}`,
     linkFor: (name: string) => `Länk till ${name}`,

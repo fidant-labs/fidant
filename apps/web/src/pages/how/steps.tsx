@@ -8,7 +8,7 @@ import type { Technical } from "../../i18n/en.ts";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Lang } from "../../i18n/language.ts";
 import type { Section } from "../../i18n/site-en.ts";
-import { glossaryText, protectText, technicalText, tracesText } from "../../i18n/texts.ts";
+import { partText, technicalText } from "../../i18n/texts.ts";
 import { DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
 import type { Block } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
@@ -97,10 +97,10 @@ export function detailHeadings(
 ): ReadonlyArray<{ id: string; heading: string }> {
   return blocks.flatMap((block) => {
     if ("explorer" in block) {
-      return [{ id: "explorer", heading: tracesText(lang).explorer.heading }];
+      return [{ id: "explorer", heading: partText("traces", lang).explorer.heading }];
     }
     if ("glossary" in block) {
-      return Object.entries(glossaryText(lang)).map(([id, [term]]) => ({
+      return Object.entries(partText("glossary", lang)).map(([id, [term]]) => ({
         id,
         heading: term ?? id,
       }));
@@ -109,7 +109,7 @@ export function detailHeadings(
       return [
         {
           id: block.table,
-          heading: protectText(lang).heading,
+          heading: partText("protect", lang).heading,
         },
       ];
     }
@@ -165,7 +165,7 @@ export function Detail({ blocks }: { blocks: ReadonlyArray<Block> }) {
       return <TraceExplorer key="explorer" />;
     }
     if ("glossary" in block) {
-      return Object.entries(glossaryText(lang)).map(([id, [term, body]]) => (
+      return Object.entries(partText("glossary", lang)).map(([id, [term, body]]) => (
         <section key={id} id={id} aria-labelledby={`${id}-heading`} class="mt-8 scroll-mt-4">
           <Heading id={id} class="m-0 mb-1 text-[1.15rem] font-bold">
             {term}
@@ -177,7 +177,7 @@ export function Detail({ blocks }: { blocks: ReadonlyArray<Block> }) {
       ));
     }
     if ("table" in block) {
-      const table = protectText(lang);
+      const table = partText("protect", lang);
       return (
         <DrawnSection key={block.table} id={block.table} heading={table.heading}>
           <Paragraphs body={table.body} />

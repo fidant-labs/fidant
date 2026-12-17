@@ -169,30 +169,11 @@ export function technicalText(lang: Lang): Technical {
   return text;
 }
 
-function partText<P extends Part>(part: P, lang: Lang, name: string): PartTexts[P] {
+/** The text of a /how page that has a part of its own, once loadTechnical has loaded that part. */
+export function partText<P extends TechnicalPart>(part: P, lang: Lang): PartTexts[P] {
   const text = partTexts[part][lang];
   if (!text) {
-    throw new Error(`${name}: ${lang} is not loaded`);
+    throw new Error(`partText: ${part} in ${lang} is not loaded`);
   }
   return text;
-}
-
-/** The text of /how/cli, once loadTechnical has loaded it with the "cli" part. */
-export function cliTextOf(lang: Lang): CliText {
-  return partText("cli", lang, "cliTextOf");
-}
-
-/** The text of the /how/traces explorer, once loadTechnical has loaded it with the "traces" part. */
-export function tracesText(lang: Lang): TracesText {
-  return partText("traces", lang, "tracesText");
-}
-
-/** The words explained on /how/tech, once loadTechnical has loaded them with the "glossary" part. */
-export function glossaryText(lang: Lang): GlossaryText {
-  return partText("glossary", lang, "glossaryText");
-}
-
-/** The table /how/risks shows, once loadTechnical has loaded it with the "protect" part. */
-export function protectText(lang: Lang): ProtectText {
-  return partText("protect", lang, "protectText");
 }

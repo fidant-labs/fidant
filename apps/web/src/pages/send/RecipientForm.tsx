@@ -9,6 +9,7 @@ import { Label } from "#components/ui/label";
 import { FormField, FormRows } from "../../components/form.tsx";
 import { TextLink } from "../../components/Link.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
+import { dropRepeat } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
@@ -54,11 +55,7 @@ export function RecipientForm({
       <FormRows
         onSubmit={onSubmit}
         // A held Enter that started on the last Remove button lands here and would submit an empty name.
-        onKeyDown={(event) => {
-          if (event.repeat && event.key === "Enter") {
-            event.preventDefault();
-          }
-        }}
+        onKeyDown={(event) => event.key === "Enter" && dropRepeat(event)}
         noValidate
       >
         <LinkKindToggle

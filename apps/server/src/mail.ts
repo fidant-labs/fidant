@@ -6,8 +6,7 @@ type Lang = EmailMessage["lang"];
 
 /** `from` is the name the sender typed, unverified; the server passes the link it built in `url`. */
 export type Mail =
-  | { to: string; lang: Lang; url: string; from: string }
-  | { to: string; lang: Lang; code: string };
+  { to: string; lang: Lang; url: string; from: string } | { to: string; lang: Lang; code: string };
 
 /** Sends one mail. Rejects with an error that says nothing about the mail or the address. */
 export type Mailer = (mail: Mail) => Promise<void>;

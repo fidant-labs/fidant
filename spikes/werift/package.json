@@ -12,12 +12,12 @@
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "esbuild": "0.28.2"
   },
   "dependencies": {
     "@fidant/transfer": "workspace:*",
     "node-datachannel": "0.33.7",
-    "werift": "0.29.3"
+    "werift": "0.29.4"
   }
 }

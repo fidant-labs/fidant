@@ -4,6 +4,7 @@ import {
   ArtAt as At,
   ArtComputer as Computer,
   ICONS,
+  Icon,
   ArtLockedFile as LockedFile,
   ArtServer as Server,
 } from "#components/icons";
@@ -11,7 +12,7 @@ import { useCopyNote } from "../../components/copy.tsx";
 import { Link } from "../../components/Link.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
-import { HerePath } from "./here.ts";
+import { HerePath } from "./DocsLayout.tsx";
 import { termParts } from "./terms.ts";
 
 const run = "group-data-seen/art:[animation-play-state:running] print:animate-none";
@@ -300,17 +301,6 @@ const ART = {
       </g>
     </Art>
   ),
-  emailed: (
-    <Art view="0 20 240 120">
-      <rect x="40" y="30" width="140" height="88" rx="8" />
-      <path d="m40 40 70 44 70-44" />
-      <g class={`fill-background ${animate.arrive} [--art-from:-16px_0]`}>
-        <At x={192} y={104} s={2.5}>
-          {ICONS.key}
-        </At>
-      </g>
-    </Art>
-  ),
   // Fidant's lock on the file, inside the connection's own lock.
   locks: (
     <Art view="0 20 240 104">
@@ -568,18 +558,7 @@ export function Heading({
         aria-label={how.copyLink}
         class="ml-2 inline-flex size-[0.9em] translate-y-[0.1em] cursor-pointer items-center justify-center rounded-sm align-baseline text-muted-foreground opacity-0 group-hover/heading:opacity-100 hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
       >
-        <svg
-          viewBox="0 0 24 24"
-          class="size-[0.6em]"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          {note === "copied" ? ICONS.check : ICONS.link}
-        </svg>
+        <Icon name={note === "copied" ? "check" : "link"} class="size-[0.6em]" />
       </button>
       <span class="sr-only" aria-live="polite">
         {note === "copied" ? how.copied : note === "failed" ? how.copyFailed : ""}

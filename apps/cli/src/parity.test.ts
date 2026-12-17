@@ -20,7 +20,10 @@ const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.m
 function between(text: string, start: string, end: string): string {
   const from = text.indexOf(start);
   const to = text.indexOf(end, from);
-  assert.ok(from >= 0 && to > from, `found ${start} … ${end}`);
+  assert.ok(
+    from >= 0 && to > from,
+    `Expected "${start}" followed by "${end}" in the file this test reads, and did not find them. Restore those markers there, or update the file path and markers where this test calls between().`,
+  );
   return text.slice(from, to);
 }
 
@@ -74,12 +77,21 @@ const cli = new Set<Capability>(CLI_CAPABILITIES);
 const gapCapability = (key: string) => key.replace(/^capability:/, "");
 
 test("the reading finds what the controller does", () => {
-  assert.ok(ACTIONS.size > 20 && MESSAGES.size > 5);
+  assert.ok(
+    ACTIONS.size > 20 && MESSAGES.size > 5,
+    `Read ${ACTIONS.size} sender actions (packages/transfer/src/sender-state.ts) and ${MESSAGES.size} signaling messages (packages/protocol/src/signaling.ts), too few: the type declarations changed shape, so update the ACTIONS and MESSAGES readers in this test.`,
+  );
   for (const shared of ["joined", "receipt", "dropped", "stalled"]) {
-    assert.ok(controllerActions.has(shared), `the controller dispatches ${shared}`);
+    assert.ok(
+      controllerActions.has(shared),
+      `The reader of sender-controller.ts found no dispatch of ${shared}: either the controller stopped dispatching it (restore it) or its dispatch call changed shape (update the controllerActions regex in this test).`,
+    );
   }
   for (const shared of ["host", "refuse", "path", "resume"]) {
-    assert.ok(controllerMessages.has(shared), `the controller sends ${shared}`);
+    assert.ok(
+      controllerMessages.has(shared),
+      `The reader of sender-controller.ts and peer.ts found no send of ${shared}: either the controller stopped sending it (restore it) or its send call changed shape (update the sends regex in this test).`,
+    );
   }
 });
 
@@ -164,8 +176,11 @@ test("a gap the CLI has closed leaves the list", () => {
 
 test("every gap names its issue or why the CLI never needs it", () => {
   for (const gap of [...Object.values(GAPS), ...Object.values(RECIPIENT_GAPS), ...OTHER_GAPS]) {
-    assert.ok(gap.issue === null || /^FID-\d+$/.test(gap.issue));
-    assert.ok(gap.why.length > 10);
+    assert.ok(
+      gap.issue === null || /^FID-\d+$/.test(gap.issue),
+      `A gap's issue is its Linear key (FID-<n>), or null when the CLI never needs it: ${gap.issue}`,
+    );
+    assert.ok(gap.why.length > 10, `A gap says why in more than ten characters: ${gap.why}`);
   }
 });
 

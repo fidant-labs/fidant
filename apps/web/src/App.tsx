@@ -16,9 +16,7 @@ import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
 import { glideTo, navigate, routeWith } from "./lib/navigate.ts";
 import { type Route as RouteName, routeOf } from "./lib/routes.ts";
-import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
-  builtTargetKeys,
   POSTS_PER_TARGET,
   postToSlack,
   type SlackTarget,
@@ -34,10 +32,13 @@ import { PrivacyPage } from "./pages/privacy/PrivacyPage.tsx";
 import type { ReceivePreview } from "./pages/receive/ReceivePage.tsx";
 import type { RequestPreview } from "./pages/request/RequestPage.tsx";
 import type { ChatPost } from "./pages/send/RecipientList.tsx";
-import type { SendPreview } from "./pages/send/SendPage.tsx";
+import type { SendPreview, SendReport } from "./pages/send/SendPage.tsx";
 import type { SubmitPreview } from "./pages/submit/SubmitPage.tsx";
 import { pageUrl, siteParts, technicalParts, usesTechnicalText } from "./site-files.ts";
 import { applyTheme, type Theme } from "./theme.ts";
+
+/** The public keys the build trusts for Slack post targets (vite.config.ts, lib/slack-keys.ts). */
+declare const __SLACK_TARGET_KEYS__: readonly string[];
 
 function InsecurePage() {
   const { t } = useI18n();
@@ -129,12 +130,10 @@ const IMPORTS = {
 };
 type Coded = keyof typeof IMPORTS;
 const coded = (route: RouteName): route is Coded => route in IMPORTS;
-const code = {
-  send: lazy(IMPORTS.send),
-  submit: lazy(IMPORTS.submit),
-  receive: lazy(IMPORTS.receive),
-  request: lazy(IMPORTS.request),
-  how: lazy(IMPORTS.how),
+const code = Object.fromEntries(
+  Object.entries(IMPORTS).map(([route, load]) => [route, lazy<unknown>(load)]),
+) as {
+  [R in Coded]: Awaited<ReturnType<(typeof IMPORTS)[R]>> & { preload: () => Promise<unknown> };
 };
 
 /** Loads the code of a page, by its English path, if the main script doesn't hold it, and the text in the address's language that not every page loads. */
@@ -235,6 +234,8 @@ export function viewOf(path: string): View {
 
 type Place = { path: string; hash: string };
 
+type Transfer = "send" | "receive" | "submit" | "request";
+
 type AppProps = {
   /** Web Crypto is available, so the send and receive pages can run. */
   secure: boolean;
@@ -304,7 +305,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     if (chat) {
-      slackTarget(chat, builtTargetKeys(), Date.now()).then(setTarget);
+      slackTarget(chat, __SLACK_TARGET_KEYS__, Date.now()).then(setTarget);
     }
   }, []);
   useEffect(() => {
@@ -338,7 +339,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   };
   const kept = useRef(new Set<RouteName>());
   const shown = useRef("");
-  // The send page is the only writer of its report (lib/send-lock.ts): App never sets a status.
+  // The send page is the only writer of its report: App never sets a status.
   const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
   // "active" from the moment the request page holds a request until its file has arrived: closing the tab loses the request.
@@ -355,11 +356,14 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
     count: 0,
     at: undefined,
   });
-  const sendStatus = heldStatus(sendReport, newSend.count);
-  const sendOpen = sendStatus === "active";
-  const receiveOpen = receiveStatus === "active";
-  const requestOpen = requestStatus === "active";
-  const submitOpen = submitStatus === "active";
+  // A report from before the latest new send reads as idle: that send was cleared.
+  const sendStatus = sendReport.newSend === newSend.count ? sendReport.status : "idle";
+  const statuses = {
+    send: sendStatus,
+    receive: receiveStatus,
+    submit: submitStatus,
+    request: requestStatus,
+  };
   const path = place.path;
   const route = routeOf(path);
   // Offered once every link of the send has delivered: clears the send page and opens it.
@@ -379,28 +383,19 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   const holdsTransfer =
     route === "send" || route === "receive" || route === "submit" || route === "request";
   const insecureShown = !secure && holdsTransfer;
-  const icon = insecureShown
-    ? "insecure"
-    : overallStatus([sendStatus, receiveStatus, submitStatus, requestStatus]);
+  const icon = insecureShown ? "insecure" : overallStatus(Object.values(statuses));
   useEffect(() => {
     document
       .querySelector('link[rel="icon"][type="image/svg+xml"]')
       ?.setAttribute("href", faviconHref(icon, theme));
   }, [icon, theme]);
-  // Holds the key, so it stays out of the DOM: the link back shows only the path.
-  const receiveUrl = useRef("");
-  // The request link's path and key, for the submit page, which parses it in its own chunk.
-  const submitUrl = useRef("");
-  const away =
-    sendOpen && route !== "send"
-      ? "send"
-      : receiveOpen && route !== "receive"
-        ? "receive"
-        : submitOpen && route !== "submit"
-          ? "submit"
-          : requestOpen && route !== "request"
-            ? "request"
-            : undefined;
+  // The receive and submit pages' address as first opened. It holds the key, so it stays out of
+  // the DOM: the link back shows only the path. The submit page parses its own in its own chunk.
+  const back = useRef<Partial<Record<Transfer, string>>>({});
+  // The first transfer open on a page other than the one shown gets the link back.
+  const away = (Object.keys(statuses) as Transfer[]).find(
+    (page) => page !== route && statuses[page] === "active",
+  );
   // Passive, so it runs after SendPage strips the handoff token from the address.
   useEffect(() => {
     shown.current = location.href;
@@ -470,11 +465,9 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   const firstRoute = useRef(true);
   useEffect(() => {
     document.documentElement.style.overflowAnchor = "";
-    // This effect reads the fragment only on /how; elsewhere it can be a decryption key.
+    // `place` holds a fragment only on /how, or `#secret` on the send page (where()).
     const named =
-      routeOf(barePath(location.pathname)) === "how" && location.hash
-        ? document.getElementById(location.hash.slice(1))
-        : null;
+      route === "how" && place.hash ? document.getElementById(place.hash.slice(1)) : null;
     // The send and request pages glide to their open step, so their menu link leads back to the work.
     // A fragment such as #secret can make the page take focus itself, so the glide stays out of its way.
     const steps =
@@ -507,19 +500,20 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   if (holdsTransfer) {
     kept.current.add(route);
   }
-  if (route === "receive" && !receiveUrl.current) {
-    receiveUrl.current = location.pathname + location.hash;
+  if ((route === "receive" || route === "submit") && !back.current[route]) {
+    back.current[route] = location.pathname + location.hash;
   }
-  if (route === "submit" && !submitUrl.current) {
-    submitUrl.current = location.pathname + location.hash;
-  }
+  const url = away ? (back.current[away] ?? `/${away}`) : "";
   const { send: Send, submit: Submit, receive: Receive, request: Requester } = code;
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
       <Header
         current={route}
-        live={{ send: sendOpen && sendSeen, request: requestOpen && requestSeen }}
+        live={{
+          send: sendStatus === "active" && sendSeen,
+          request: requestStatus === "active" && requestSeen,
+        }}
       />
       {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
           page's flow above the footer. The pages run under it only as far as their column must to clear
@@ -555,7 +549,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
           {secure && kept.current.has("submit") && (
             <div hidden={route !== "submit"}>
               <Submit
-                request={submitUrl.current}
+                request={back.current.submit ?? ""}
                 onStatus={setSubmitStatus}
                 preview={preview?.submit}
                 shown={route === "submit"}
@@ -597,23 +591,10 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
           >
             <LiveDot />
             <span>{t.openTransfer[away]}</span>
+            {/* Only a click goes to the whole address: `href` never holds the key. */}
             <Link
-              href={
-                away === "receive"
-                  ? (receiveUrl.current.split("#")[0] ?? "")
-                  : away === "submit"
-                    ? (submitUrl.current.split("#")[0] ?? "")
-                    : away === "request"
-                      ? "/request"
-                      : "/send"
-              }
-              to={
-                away === "receive"
-                  ? receiveUrl.current
-                  : away === "submit"
-                    ? submitUrl.current
-                    : undefined
-              }
+              href={url.split("#")[0] ?? ""}
+              to={url}
               class={`${buttonVariants({ size: "sm" })} rounded-full`}
             >
               {t.openTransfer.back}

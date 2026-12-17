@@ -43,6 +43,9 @@ export function displayName(typed: string): string {
   return /(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}]/u.test(typed) ? typed.trim() : "";
 }
 
+/** How much of `total` the `bytes` are, from 0 to 1; 0 of an empty total. */
+export const share = (bytes: number, total: number) => (total > 0 ? Math.min(bytes / total, 1) : 0);
+
 /** "45% · 1.1 MB of 2.4 MB" ("45 % · 1,1 MB av 2,4 MB"). An empty file counts as done. */
 export function formatProgress(bytes: number, total: number, lang: Lang): string {
   const percent = total > 0 ? Math.min(100, Math.floor((bytes / total) * 100)) : 100;
@@ -87,10 +90,7 @@ export function formatTimeLeft(seconds: number, lang: Lang): string {
 
 /** A local 24-hour time with seconds, like "14:02:40". */
 export function formatClock(ms: number): string {
-  const date = new Date(ms);
-  return [date.getHours(), date.getMinutes(), date.getSeconds()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join(":");
+  return new Date(ms).toLocaleTimeString("en-GB", { hourCycle: "h23" });
 }
 
 /**

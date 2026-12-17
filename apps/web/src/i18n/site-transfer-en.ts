@@ -408,7 +408,6 @@ export const transfer = {
       copied: "Copied",
       failed: "Couldn't copy. Select the link below and copy it yourself.",
     },
-    remove: "Remove",
     removeFor: (name: string, channel?: string) =>
       channel ? `Remove the link for ${name}` : `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
@@ -905,7 +904,7 @@ export const transfer = {
         "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
       /** The requester's page stopped the submission after accepting it (decision 0125). */
       tooSlow:
-        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered. Press Remove, then try again.",
+        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered. Remove it, then try again.",
       ask: "Couldn't connect directly to the requester's page. It is waiting for you to allow our relay.",
       noRelay:
         "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",

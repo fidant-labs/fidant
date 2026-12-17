@@ -1,45 +1,9 @@
-// One request link's card on the Request a file page (decisions 0063, 0074 and 0112): it makes the
-// request, shows its link, and waits on it for a sender with the receive page, which it holds.
-//
-// - The card makes the request when it mounts, so never during prerender: a fresh link ID and a
-//   non-extractable ECDH key pair, whose public key is the link's fragment. The link holds no
-//   secret, and the fields aren't in it: they stay with the request. It lives only in this tab's
-//   memory, so closing or reloading the tab, or the card going, ends it.
-// - The card shows the link as text with a Copy button, not as a link: following it would leave
-//   the page and lose the request.
-// - The receive page's controller holds the pin (@fidant/transfer/request-pin, decision 0107): the
-//   sender key of the pairing whose answer the page first accepts, by itself for one under the cap
-//   (decision 0121) or when the recipient presses Receive for a larger one, or whose safety number
-//   the requester answered (decision 0120), is the only one it pairs with from then on, across
-//   rejoins and takeovers; any other is refused unanswered, until the recipient asks to wait for a
-//   new sender, which clears it. Before that, every pairing's key is taken. The pin lives only in
-//   memory. The card hears the current sender key through `onSenderKey`.
-// - The optional fingerprint field compares what the recipient pastes with the fingerprint of the
-//   current sender's key, the pinned one once there is a pin, and while it is typed but isn't the
-//   whole right one, the page takes nothing and Receive stays off.
-// - A Safety-number link (decision 0120) reports each connection's number to the page, which asks
-//   in its one dialog whether the sender sees the same. Until the requester says "It matches" for
-//   the current sender key, or the typed fingerprint matches, the page takes nothing and Receive,
-//   Download and Show stay off. The card says what was answered, and Compare number asks again.
-// - Once neither holds the answer back, one under the cap is taken without a click (decision 0121).
-// - Once the file or text has arrived, the request is used: the receive page closes its socket and
-//   never joins again.
-// - A group request (decision 0108) has no pin and no fingerprint field. The card holds a receive
-//   page for each pairing in flight, up to MAX_GROUP_PAIRINGS, and one more parked while groupWaits
-//   says one more pairing fits (decision 0118 point 4): when the parked one pairs, the card parks a
-//   new one, and drops each when its pairing ends. Each takes its submission without a click, and
-//   the card lists the submissions as plain text, each sender's name marked as not verified, and
-//   each file by its name and size with a Download button: nothing reaches the disk until it is
-//   pressed (decision 0116). Stop, which asks first, unmounts every receive page, which closes its
-//   socket for good, and so does a full link (group-full.ts: the link's own `max` submissions, or the
-//   tab's group links holding more than TAB_FULL_BYTES of files) once its pairings in flight ended.
-//   A delivered pairing's socket closes by itself once its sender lets go (decision 0124).
-//   All group cards share one memory ceiling, MAX_GROUP_TAB_BYTES (decision 0122): each writes its
-//   files and reservations to the page's `tab`, and parks only while the tab has room. A card
-//   that stopped for the tab stays stopped. The submissions live only in this tab's memory, and
-//   Remove frees them.
-// - Remove, on every card, waiting or done, drops the card with no confirm, as on the send page:
-//   its receive page unmounts and closes its socket, so the link stops working.
+// One request link's card on the Request a file page: it makes the request (a fresh link ID and
+// an ECDH key pair, in this tab's memory only), shows its link with Copy, and waits on it for a
+// sender with the receive page it holds. The rules are the decisions': the link and the card 0063,
+// 0084 and 0112, the held join 0074, the pin 0084 and 0107, the fingerprint 0084 and 0107, the
+// safety number 0120, taking an answer without a click 0121, group requests 0108, 0116, 0118,
+// 0122, 0124 and 0138.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
@@ -56,11 +20,12 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
-import { Card, CardContent } from "#components/ui/card";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
+import { ItemCard } from "../../components/ItemCard.tsx";
+import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
@@ -368,15 +333,17 @@ export function RequestLink({
   // submissions.
   return (
     <li class="min-w-0" aria-labelledby={`${id}-name`}>
-      <Card>
-        <CardContent className="flex flex-col">
-          {/* The kind as an icon; screen readers get its text after the name. */}
-          <div class="flex items-center gap-2">
-            <Icon name={group ? "users" : "user"} class="size-5 text-muted-foreground" />
+      {/* The kind as an icon; screen readers get its text after the name. */}
+      <ItemCard
+        icon={
+          <Icon name={group ? "users" : "user"} class="size-5 flex-none text-muted-foreground" />
+        }
+        title={
+          <>
             <p
               ref={nameRef}
               id={`${id}-name`}
-              class="m-0 min-w-0 text-[1.05rem] font-semibold wrap-anywhere"
+              class="m-0 min-w-0"
               translate={false}
               aria-describedby={done ? `${id}-ended` : undefined}
             >
@@ -384,153 +351,148 @@ export function RequestLink({
             </p>
             <span class="sr-only">{group ? a.form.whoGroup : a.form.whoOne}</span>
             {check && (
-              <span class="text-[0.85rem] whitespace-nowrap text-muted-foreground">
+              <span class="text-[0.85rem] font-normal whitespace-nowrap text-muted-foreground">
                 <span aria-hidden="true">· </span>
                 {t.send.linkKind.check}
               </span>
             )}
-          </div>
-          {!done && (
-            // Text, not a link: following it would leave this page and end the request.
-            <output
-              class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-              aria-label={a.linkFor(name)}
-            >
-              {made ? made.url : a.making}
-            </output>
-          )}
-          {!ended &&
-            pages.map((key) => (
-              <ReceivePage
-                key={key}
-                request={group ? groupRequest(key) : request}
-                holdFile={holdFile}
-                pin={answered}
-                preview={receivePreview}
-                onStatus={setStatus}
-                shown={shown}
-              />
-            ))}
-          {check && (
-            // Always there, so a screen reader hears each answer, and focus has a place after one.
-            <p
-              data-status={checkId(linkKey)}
-              tabIndex={-1}
-              class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? "text-success" : "text-muted-foreground"}`}
-              aria-live="polite"
-            >
-              {numberText}
-            </p>
-          )}
-          {done && (
-            <Hint id={`${id}-ended`} class="mt-3 mb-0">
-              {group
-                ? fullBy === "count"
-                  ? a.group.full(max)
-                  : fullBy === "tab" && !stopped
-                    ? a.group.fullTab(formatBytes(MAX_GROUP_TAB_BYTES, lang))
-                    : a.group.stopped
-                : a.used}
-            </Hint>
-          )}
-          {/* Always there on a group card, so a screen reader announces when it waits for room. */}
-          {group && (
-            <Hint class="mt-3 mb-0 empty:sr-only" role="status">
-              {noRoom && a.group.noRoom}
-            </Hint>
-          )}
-          {/* Copy and Remove at the card's lower right, as on the send page. */}
-          <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
-            {comparable && (
-              <Button
-                type="button"
-                aria-label={t.send.check.compareFor(name)}
-                onClick={() => onCompare(linkKey)}
-              >
-                {t.send.check.compare}
-              </Button>
-            )}
-            {!done && (
-              <Button
-                type="button"
-                disabled={!made}
-                aria-label={t.send.copyFor(name)}
-                onClick={() => made && copy(made.url)}
-              >
-                <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
-              </Button>
-            )}
+          </>
+        }
+        actions={
+          <RemoveButton
+            aria-label={t.send.removeFor(name)}
+            data-remove={linkKey}
+            // Focus moves to the next Remove button, so a held Enter would remove it too.
+            onKeyDown={dropRepeat}
+            onClick={() => onRemove(linkKey)}
+          />
+        }
+      >
+        {!done && (
+          // Text, not a link: following it would leave this page and end the request.
+          <output
+            class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+            aria-label={a.linkFor(name)}
+          >
+            {made ? made.url : a.making}
+          </output>
+        )}
+        {!ended &&
+          pages.map((key) => (
+            <ReceivePage
+              key={key}
+              request={group ? groupRequest(key) : request}
+              holdFile={holdFile}
+              pin={answered}
+              preview={receivePreview}
+              onStatus={setStatus}
+              shown={shown}
+            />
+          ))}
+        {check && (
+          // Always there, so a screen reader hears each answer, and focus has a place after one.
+          <p
+            data-status={checkId(linkKey)}
+            tabIndex={-1}
+            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? "text-success" : "text-muted-foreground"}`}
+            aria-live="polite"
+          >
+            {numberText}
+          </p>
+        )}
+        {done && (
+          <Hint id={`${id}-ended`} class="mt-3 mb-0">
+            {group
+              ? fullBy === "count"
+                ? a.group.full(max)
+                : fullBy === "tab" && !stopped
+                  ? a.group.fullTab(formatBytes(MAX_GROUP_TAB_BYTES, lang))
+                  : a.group.stopped
+              : a.used}
+          </Hint>
+        )}
+        {/* Always there on a group card, so a screen reader announces when it waits for room. */}
+        {group && (
+          <Hint class="mt-3 mb-0 empty:sr-only" role="status">
+            {noRoom && a.group.noRoom}
+          </Hint>
+        )}
+        {/* Copy at the card's lower right, as on the send page. */}
+        <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3 empty:hidden">
+          {comparable && (
             <Button
               type="button"
-              variant="link"
-              aria-label={t.send.removeFor(name)}
-              data-remove={linkKey}
-              // Focus moves to the next Remove button, so a held Enter would remove it too.
-              onKeyDown={(event) => {
-                if (event.repeat) {
-                  event.preventDefault();
-                }
-              }}
-              onClick={() => onRemove(linkKey)}
+              aria-label={t.send.check.compareFor(name)}
+              onClick={() => onCompare(linkKey)}
             >
-              {t.send.remove}
+              {t.send.check.compare}
             </Button>
-            {!done && (
-              <span
-                class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-                role="status"
-              >
-                {note && a.copyNote[note]}
-              </span>
-            )}
-          </div>
-          {/* A group request has no fingerprint field (decision 0108). */}
-          {!group && (
-            <FormField class="mt-6">
-              <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
-              <Input
-                id={`${id}-fingerprint`}
-                name="fingerprint"
-                type="text"
-                autoComplete="off"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellcheck={false}
-                className="font-mono"
-                value={typed}
-                onInput={(event) => setTyped(event.currentTarget.value)}
-                aria-invalid={result === "no-match" ? "true" : "false"}
-                aria-describedby={`${id}-help ${id}-result`}
-              />
-              <Hint id={`${id}-help`} class="m-0">
-                {a.fingerprint.help}
-              </Hint>
-              {/* Always there, so a screen reader announces each result as it changes. */}
-              <p
-                id={`${id}-result`}
-                class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? "text-success" : "text-muted-foreground"}`}
-                aria-live="polite"
-              >
-                {resultText}
-              </p>
-            </FormField>
           )}
-          {group && (
-            <Submissions
-              id={id}
-              submissions={submissions}
-              max={max}
-              done={done}
-              confirming={confirming}
-              onConfirm={confirm}
-              onStop={() => {
-                setStopped(true);
-                setConfirming(false);
-              }}
+          {!done && (
+            <Button
+              type="button"
+              disabled={!made}
+              aria-label={t.send.copyFor(name)}
+              onClick={() => made && copy(made.url)}
+            >
+              <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
+            </Button>
+          )}
+          {!done && (
+            <span
+              class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+              role="status"
+            >
+              {note && a.copyNote[note]}
+            </span>
+          )}
+        </div>
+        {/* A group request has no fingerprint field (decision 0108). */}
+        {!group && (
+          <FormField class="mt-6">
+            <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
+            <Input
+              id={`${id}-fingerprint`}
+              name="fingerprint"
+              type="text"
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellcheck={false}
+              className="font-mono"
+              value={typed}
+              onInput={(event) => setTyped(event.currentTarget.value)}
+              aria-invalid={result === "no-match" ? "true" : "false"}
+              aria-describedby={`${id}-help ${id}-result`}
             />
-          )}
-        </CardContent>
-      </Card>
+            <Hint id={`${id}-help`} class="m-0">
+              {a.fingerprint.help}
+            </Hint>
+            {/* Always there, so a screen reader announces each result as it changes. */}
+            <p
+              id={`${id}-result`}
+              class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? "text-success" : "text-muted-foreground"}`}
+              aria-live="polite"
+            >
+              {resultText}
+            </p>
+          </FormField>
+        )}
+        {group && (
+          <Submissions
+            id={id}
+            submissions={submissions}
+            max={max}
+            done={done}
+            confirming={confirming}
+            onConfirm={confirm}
+            onStop={() => {
+              setStopped(true);
+              setConfirming(false);
+            }}
+          />
+        )}
+      </ItemCard>
     </li>
   );
 }
