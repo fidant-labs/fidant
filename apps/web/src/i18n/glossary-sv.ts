@@ -19,7 +19,7 @@ export const glossary = {
   ],
   balancer: [
     "Lastbalanserare",
-    "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
+    "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade, om inte någon klistrar in länken efter ett av våra Slack-kommandon. På sidan Be om en fil skickas avsändarens publika nyckel okrypterad, men den är inte hemlig.",
   ],
   sdp: [
     "Erbjudande och svar",

@@ -217,7 +217,7 @@ export const traces = {
         lines: [
           [
             "",
-            "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted, except, on the Request a file page, the sender's public key, which passes through unencrypted and is not secret.",
+            "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted, unless someone pastes the link after one of our Slack commands. On the Request a file page, the sender's public key passes through unencrypted, but it isn't secret.",
           ],
           [
             "",

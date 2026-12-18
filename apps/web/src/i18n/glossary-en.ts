@@ -19,7 +19,7 @@ export const glossary = {
   ],
   balancer: [
     "Load balancer",
-    "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted, except the sender's public key on the Request a file page, which is not secret.",
+    "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted, unless someone pastes the link after one of our Slack commands. On the Request a file page, the sender's public key passes unencrypted, but it isn't secret.",
   ],
   sdp: [
     "Offer and answer",
