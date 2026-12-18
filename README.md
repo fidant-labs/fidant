@@ -22,14 +22,14 @@ pnpm start
 
 `pnpm start` builds the web client and serves it over HTTPS on port 8443 (set `PORT` to change it), on all network interfaces. The first start creates a self-signed certificate in `.certs/`. The addresses to open are printed on stderr.
 
-Send a file:
+Send a file or secret:
 
 1. On the sending device, open the LAN address the server printed (like `https://192.168.1.20:8443`), not `localhost`. Links made on `localhost` won't work on other devices, and the page warns about it.
 2. Accept the certificate warning. Do this once on each device.
-3. Optionally type your name under "Your name", then choose what to send: "Add file" (up to 10 files, or drop them on the page) and "Add secret" (at most one) can be used together. The name only travels inside the encrypted file description and, for a link Fidant emails (off by default), in the email too. The recipient sees it marked as not verified.
+3. Optionally type your name under "Your name", then add what to send: up to 10 items, files with "Add file" (or dropped on its box) and at most one secret with "Add secret". The name only travels inside the encrypted file description and, for a link Fidant emails (off by default), in the email too. The recipient sees it marked as not verified.
 4. Add each recipient by name. Each one gets their own link. Names stay in the sender's browser, unless the sender types them after one of the Slack commands or puts them in a mail to `limit@relay.fidant.se`.
 5. Copy each link and send it to that person yourself, for example in a chat.
-6. The recipient opens the link and sees "You've been sent something" with the total size, and clicks Receive. For one file, browsers with a save picker (desktop Chrome and Edge) ask where to save it; for several files, Chromium asks for a folder. Other browsers start the download by themselves when the transfer is done, with a "Save file" button as a fallback. A secret is shown on the page.
+6. The recipient opens the link, sees "You've been sent something" with the total size, and clicks Receive. A secret is shown on the page. For a single file, browsers with a save picker (desktop Chrome and Edge) ask where to save it, and others download it by themselves when the transfer is done, with a "Save file" button as a fallback. For several files, the same browsers ask for a folder, and others give each file a "Download" button.
 7. The sender's card for that recipient changes to "Delivered through <name>'s link" when the recipient's checksum matches.
 
 Keep the sender's tab open until every recipient has what you sent. It goes directly from the sender's browser to each recipient's browser, so it is only available while that tab is open.
@@ -61,10 +61,10 @@ Server stdout is one JSON object per line, with allowlisted fields only: the eve
 
 ## Known limits
 
-- A link is a bearer token. Anyone who opens an unused link first gets the file, so a forwarded link can be taken by someone else.
-- `pnpm e2e` runs in headless Chromium; Firefox and WebKit run nightly (`apps/e2e/README.md`). Results of manual runs on other devices are tracked in [docs/demo-results.md](docs/demo-results.md).
+- A link is a bearer token. Anyone who opens an unused link first gets what was sent, so a forwarded link can be taken by someone else.
+- `pnpm e2e` runs in headless Chromium; Firefox and WebKit run nightly (`apps/e2e/README.md`). Results of manual runs in other browsers and on other devices are tracked in [docs/demo-results.md](docs/demo-results.md).
 - Browsers without a save picker (Safari, Firefox) hold the whole received file in memory until it is saved, so very large files may fail there.
-- One link holds at most 10 items, and at most one of them a secret. To change what is sent, remove all recipients first.
+- One link holds at most 10 items, and at most one of them a secret. To change what is sent, remove all recipients first, or, once a link has delivered, press "Send a new file or secret".
 
 ## Development
 
