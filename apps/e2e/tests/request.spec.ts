@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { MAX_GROUP_FILES_BYTES, maxGroupBundleBytes } from "@fidant/transfer/bundle";
+import { FRAME_VERSION } from "@fidant/transfer/frames";
 import { GROUP_OFFER_MS, GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import { createRequest } from "@fidant/transfer/request";
 import type { Locator, Page } from "@playwright/test";
@@ -2975,6 +2976,61 @@ test("a sender that leaves mid-download leaves the requester a way to wait for a
   await expect(page.getByText("Ask them for a new link")).toHaveCount(0);
 
   // The same link takes the sender's new page, which has another key than the pinned one.
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  const b = await openSubmit(demo, link, "sender-b");
+  await chooseFor(b, label, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  const bytes = await downloadItem(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(submitted(b)).toBeVisible();
+});
+
+/**
+ * Runs in the page through addInitScript, so it may use nothing from this module: seals the page's
+ * version marker as the release before `version` sends it, so the other side reads an older sender.
+ */
+function olderMarker(version: number) {
+  const encrypt = SubtleCrypto.prototype.encrypt;
+  const marker = `"usernameFragment":"fidant-v${version}"`;
+  SubtleCrypto.prototype.encrypt = function (
+    this: SubtleCrypto,
+    ...[algorithm, key, data]: Parameters<SubtleCrypto["encrypt"]>
+  ) {
+    const bytes = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    const text = new TextDecoder().decode(bytes);
+    const plain = text.includes(marker)
+      ? new TextEncoder().encode(
+          text.replace(marker, `"usernameFragment":"fidant-v${version - 1}"`),
+        )
+      : data;
+    return Reflect.apply(encrypt, this, [algorithm, key, plain]);
+  } as SubtleCrypto["encrypt"];
+}
+
+test("a sender with an older Fidant leaves the requester a way to wait for a new one", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 1000);
+  const label = makeLabel(leaks, canary, "Rental agreement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label);
+
+  const a = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(olderMarker, FRAME_VERSION),
+  );
+  // The requester made the link, so the page never says to ask for a new one.
+  await expect(
+    page.getByRole("heading", { name: "The sender's Fidant is out of date" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("send it again with the same request link")).toBeVisible();
+  await expect(page.getByText("send you a new link")).toHaveCount(0);
+  // Reloading the old page, as the text asks, gives its sender a new key.
+  await a.close();
+
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
   const b = await openSubmit(demo, link, "sender-b");
   await chooseFor(b, label, file);

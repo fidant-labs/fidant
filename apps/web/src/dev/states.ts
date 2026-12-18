@@ -319,6 +319,7 @@ const REFUSED: ReadonlySet<ProblemKey> = new Set([
   "outdated",
   "senderOutdated",
   "senderLeft",
+  "requestSenderOutdated",
 ]);
 const PROBLEMS = (Object.keys(en.receive.problems) as ProblemKey[]).filter((k) => k !== "badLink");
 const problem = (key: ProblemKey, text: boolean): ReceivePreview => ({
@@ -721,6 +722,7 @@ export const STATES: readonly DevState[] = [
   }),
   ask(3, "Another sender connected", problem("taken", false)),
   ask(3, "Sender left mid-download", problem("senderLeft", false)),
+  ask(3, "Sender's Fidant out of date", problem("requestSenderOutdated", false)),
   ask(3, "Group, waiting", { view: WAITING, fields: LUNCH, group: true }),
   ask(4, "Group, submissions", {
     view: WAITING,
