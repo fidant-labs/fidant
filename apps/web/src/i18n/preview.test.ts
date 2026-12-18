@@ -3,23 +3,23 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SAME_AS, UNLISTED } from "../site-files.ts";
 import { SWEDISH_PATHS } from "./language.ts";
-import { pageHeading, pageHeadPreview, pageHtml, pagePreview } from "./preview.ts";
+import {
+  linkPageHtml,
+  MESSAGES,
+  pageHeading,
+  pageHeadPreview,
+  pageHtml,
+  pagePreview,
+} from "./preview.ts";
 import { SHARE_LINES } from "./share-lines.ts";
 
 const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
-test("the receive copy carries its link preview in its language, with no canonical or script", () => {
-  const receiveSv = pageHtml(html, {
-    lang: "sv",
-    title: "Ta emot – Fidant",
-    description: "Öppna länken",
-    ogTitle: "Skickat till dig med Fidant",
-    image: "preview-receive.png",
-  });
+test("the receive copy carries its link preview in its language, with no canonical", () => {
+  const receiveSv = linkPageHtml(html, "receive", "sv", "/assets/prepaint-x.js", []);
+  const t = MESSAGES.sv;
   assert.ok(receiveSv.includes(`<html lang="sv">`));
-  assert.ok(
-    receiveSv.includes(`<meta property="og:title" content="Skickat till dig med Fidant" />`),
-  );
+  assert.ok(receiveSv.includes(`<meta property="og:title" content="${t.preview.receiveTitle}" />`));
   assert.ok(
     receiveSv.includes(
       `<meta property="og:image" content="https://fidant.se/preview-receive.png" />`,
@@ -32,12 +32,25 @@ test("the receive copy carries its link preview in its language, with no canonic
     ),
   );
   assert.equal(receiveSv.match(/<meta name="description"/g)?.length, 1);
-  assert.ok(receiveSv.includes(`<title>Ta emot – Fidant</title>`));
+  assert.ok(receiveSv.includes(`<title>${t.tabTitles.receive}</title>`));
   assert.ok(receiveSv.includes(">Krypteringen sker i din webbläsare,"));
   assert.ok(!receiveSv.includes("canonical"));
-  assert.ok(!receiveSv.includes("<script src"));
   assert.ok(!receiveSv.includes("modulepreload"));
   assert.ok(receiveSv.includes(`<div id="app"></div>`));
+});
+
+test("a receive or request link's page loads the pre-paint script, which never moves it to another address", () => {
+  for (const page of ["receive", "submit"] as const) {
+    for (const lang of ["en", "sv"] as const) {
+      const out = linkPageHtml(html, page, lang, "/assets/prepaint-x.js", [`/assets/${page}-x.js`]);
+      assert.ok(out.includes(`<script src="/assets/prepaint-x.js"></script>`), `${page} ${lang}`);
+      assert.ok(!out.includes("data-sv"), `${page} ${lang}`);
+      assert.ok(
+        out.includes(`<link rel="modulepreload" crossorigin href="/assets/${page}-x.js" />`),
+        `${page} ${lang}`,
+      );
+    }
+  }
 });
 
 test("a public page gets its canonical, hreflang links, script and markup", () => {
