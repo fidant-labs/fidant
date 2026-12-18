@@ -206,7 +206,7 @@ export const en = {
       ],
       [
         "Setup messages",
-        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them, except the sender's public key on the Request a file page, which isn't locked and isn't secret.",
+        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se. The sender's public key on the Request a file page isn't locked, and it isn't secret.",
       ],
       [
         "The sender's relay choice",
