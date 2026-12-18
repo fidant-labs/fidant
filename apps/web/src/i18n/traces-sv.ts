@@ -47,6 +47,10 @@ export const traces: TracesText = {
           ],
           [
             "",
+            "Med kontrollnumret på, numret för varje anslutning som har visat ett, bara i den här flikens minne, tills den anslutningen stängs.",
+          ],
+          [
+            "",
             "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck, under Skicka in och på kortet för det du skickar in efter det, och, när förfrågan ber om det, varje anslutnings kontrollnummer, och det förfrågan ber om, med sina etiketter och alternativ och namnet på den som bad om det, om hen har angett det, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
