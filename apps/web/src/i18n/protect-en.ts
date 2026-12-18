@@ -11,7 +11,7 @@ export const protect = {
     ],
     [
       "Our server puts itself between the two browsers",
-      "The setup messages are encrypted and bound to their link, attempt and direction. They carry the fingerprints of the WebRTC encryption, which the server therefore can't swap for its own.",
+      "The setup messages are encrypted and bound to their link, attempt and direction. They carry the fingerprints of the WebRTC encryption, which the server therefore can't swap for its own, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
     ],
     [
       "The networks on the way or our relay read the traffic",

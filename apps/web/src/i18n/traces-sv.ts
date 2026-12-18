@@ -148,7 +148,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig. Mottagarens bekräftelse av leveransen går mellan webbläsarna, och vår server ser ingenting av den.",
+            "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, om inte någon klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. På sidan Be om en fil passerar avsändarens publika nyckel okrypterad, men den är inte hemlig. Mottagarens bekräftelse av leveransen går mellan webbläsarna, och vår server ser ingenting av den.",
           ],
           [
             "direct,relay",
@@ -215,7 +215,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig.",
+            "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade, om inte någon klistrar in länken efter ett av våra Slack-kommandon. På sidan Be om en fil passerar avsändarens publika nyckel okrypterad, men den är inte hemlig.",
           ],
           [
             "",
