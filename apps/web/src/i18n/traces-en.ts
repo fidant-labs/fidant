@@ -150,7 +150,7 @@ export const traces = {
           ],
           [
             "",
-            "Encrypted setup messages pass through it and aren't kept. It can't read them, except, on the Request a file page, the sender's public key, which passes through unencrypted and isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
+            "Encrypted setup messages pass through it and aren't kept. It can't read them, unless someone pastes the link after one of our Slack commands or into a mail to limit@relay.fidant.se. On the Request a file page, the sender's public key passes through unencrypted, but it isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
           ],
           [
             "direct,relay",

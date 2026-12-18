@@ -7,7 +7,7 @@ export const glossary = {
   ],
   signaling: [
     "Signaling",
-    "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them, except the sender's public key on the Request a file page, which isn't secret.",
+    "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se. On the Request a file page, the sender's public key passes unencrypted, but it isn't secret.",
   ],
   websocket: [
     "WebSocket",
