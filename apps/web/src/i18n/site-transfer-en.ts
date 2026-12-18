@@ -104,7 +104,7 @@ const traces: TraceTexts = {
         : `That this page's connection on link ID ${id(link)} dropped, and when, because it joined again.`,
     credentials: () => "Made relay credentials for this pair and sent them to both pages.",
     relayed: ({ link, count, bytes }, { size }) =>
-      `Passed on ${plural(count, "encrypted setup message", "encrypted setup messages")} (${size(bytes)}) for link ID ${id(link)}, which it can't read.`,
+      `Passed on ${plural(count, "encrypted setup message", "encrypted setup messages")} (${size(bytes)}) for link ID ${id(link)}, which it can't read, unless someone pasted the link after one of our Slack commands or into a mail to limit@relay.fidant.se.`,
     requestKey: ({ link }) =>
       `Passed on the sender's public key for link ID ${id(link)}, unencrypted, so our server and the load balancer in front of it can read it. The key is not secret and unlocks nothing on its own.`,
     serverToken: ({ link }) =>
