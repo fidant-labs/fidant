@@ -12,7 +12,7 @@ import {
   templateDoc,
 } from "./src/agent-files.ts";
 import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./src/i18n/language.ts";
-import { MESSAGES, pageHeadPreview, pageHtml } from "./src/i18n/preview.ts";
+import { linkPageHtml, MESSAGES, pageHeadPreview, pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
 import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
 import {
@@ -193,29 +193,13 @@ export default defineConfig({
                 preload: preload(`i18n/site-${lang}.ts`),
               }),
             );
-            const t = MESSAGES[lang];
             emit(
               `index.receive.${lang}.html`,
-              pageHtml(shell, {
-                lang,
-                title: t.tabTitles.receive,
-                description: t.preview.receiveDescription,
-                ogTitle: t.preview.receiveTitle,
-                image: "preview-receive.png",
-                preload: preload("pages/receive/ReceivePage.tsx"),
-              }),
+              linkPageHtml(shell, "receive", lang, src, preload("pages/receive/ReceivePage.tsx")),
             );
-            // A request link's page, /s/<link ID>: its own page (decision 0137).
             emit(
               `index.submit.${lang}.html`,
-              pageHtml(shell, {
-                lang,
-                title: t.tabTitles.submit,
-                description: t.preview.submitDescription,
-                ogTitle: t.preview.submitTitle,
-                image: "preview.png",
-                preload: preload("pages/submit/SubmitPage.tsx"),
-              }),
+              linkPageHtml(shell, "submit", lang, src, preload("pages/submit/SubmitPage.tsx")),
             );
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
