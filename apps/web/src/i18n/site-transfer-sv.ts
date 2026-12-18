@@ -618,7 +618,7 @@ export const transfer: TransferText = {
       },
       requestSenderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Tryck på Vänta på en ny avsändare och be sedan avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka det igen med samma förfrågningslänk.",
+        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",

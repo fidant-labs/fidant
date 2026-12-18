@@ -684,7 +684,7 @@ export const transfer = {
       /** On a one-person request, whose own page made the link, in place of senderOutdated. */
       requestSenderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Press Wait for a new sender, then ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send it again with the same request link.",
+        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
       },
       oldServer: {
         title: "The server can't hold requests yet",

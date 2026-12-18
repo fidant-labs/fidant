@@ -3028,7 +3028,7 @@ test("a sender with an older Fidant leaves the requester a way to wait for a new
   ).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("send it again with the same request link")).toBeVisible();
   await expect(page.getByText("send you a new link")).toHaveCount(0);
-  // Reloading the old page, as the text asks, gives its sender a new key.
+  // A reload in this context keeps the older marker, so a fresh sender stands in for the reloaded page.
   await a.close();
 
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
