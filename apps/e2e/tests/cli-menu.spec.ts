@@ -203,6 +203,8 @@ test("the fidant menu with --check shows the page's safety number and sends once
     expect(ours, "the menu's number is the page's").toBe(theirs);
 
     await recipient.getByRole("button", { name: "They said it matches" }).click();
+    // real wait: the menu's half second before it takes y for a new number
+    await recipient.waitForTimeout(600);
     await menu.press("y");
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
