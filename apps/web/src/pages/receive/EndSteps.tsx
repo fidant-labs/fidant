@@ -67,7 +67,9 @@ export function RefusedStep({
   return (
     <>
       <Problem {...problemText(t, view)} heading={heading} />
-      {view.problem === "senderLeft" && <WaitAgain onClick={onWaitAgain} />}
+      {(view.problem === "senderLeft" || view.problem === "requestSenderOutdated") && (
+        <WaitAgain onClick={onWaitAgain} />
+      )}
     </>
   );
 }

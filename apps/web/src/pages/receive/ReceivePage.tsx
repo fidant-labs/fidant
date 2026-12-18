@@ -303,7 +303,7 @@ export function ReceivePage({
         return end.reason === "outdated"
           ? { s: "refused", problem: "outdated" }
           : end.reason === "peer-outdated"
-            ? { s: "refused", problem: "senderOutdated" }
+            ? { s: "refused", problem: oneToOne ? "requestSenderOutdated" : "senderOutdated" }
             : end.reason === "too-slow"
               ? // Never reaches the page: only a paired group arms the offer limit, and its card ends it.
                 { s: "failed", problem: peerLostProblem(attempt) }

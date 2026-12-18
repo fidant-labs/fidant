@@ -616,6 +616,10 @@ export const transfer: TransferText = {
         title: "Avsändaren är inte längre ansluten",
         body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Tryck på Vänta på en ny avsändare och be sedan avsändaren skicka det igen med samma förfrågningslänk.",
       },
+      requestSenderOutdated: {
+        title: "Avsändarens Fidant är inaktuell",
+        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
+      },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
         body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Ladda om sidan senare för att försöka igen. Då görs en ny förfrågningslänk och den här slutar att fungera.",

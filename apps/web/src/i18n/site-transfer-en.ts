@@ -681,6 +681,11 @@ export const transfer = {
         title: "The sender is no longer connected",
         body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Press Wait for a new sender, then ask them to send it again with the same request link.",
       },
+      /** On a one-person request, whose own page made the link, in place of senderOutdated. */
+      requestSenderOutdated: {
+        title: "The sender's Fidant is out of date",
+        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
+      },
       oldServer: {
         title: "The server can't hold requests yet",
         body: "The server that connects you to the sender can't wait for one yet. Reload this page later to try again; that makes a new request link, and this one stops working.",
