@@ -1303,7 +1303,7 @@ test("with check, the number goes to onCheckNumber, never to log, and nothing is
   assert.equal(h.sender.state().recipients[0]?.status, "checking");
   assert.equal(sent(), 1, "only INIT before the sender confirms");
 
-  h.sender.confirm(linkId, true);
+  h.sender.confirm(linkId, true, "482 913");
   await statusOf(h, "receiving");
   assert.ok(sent() > 2, "CHECK and META after both confirmed");
   assert.equal(
@@ -1322,7 +1322,7 @@ test("with check, the sender saying the numbers differ sends the link back to wa
   const peer = await h.join(linkId, ATTEMPT);
   peer.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo("direct", 65536, "482 913"));
   await statusOf(h, "checking");
-  h.sender.confirm(linkId, false);
+  h.sender.confirm(linkId, false, "482 913");
   // The recipient's page closes the channel on CHECK 0, which spares the linger.
   await wait(10);
   peer.onClose?.("channel-closed");

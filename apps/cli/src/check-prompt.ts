@@ -8,7 +8,7 @@ import { errorReason } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
 
 /** How long the text shows before a key counts, as the page's buttons wait (CheckDialog.tsx). */
-const ARM_MS = 500;
+export const ARM_MS = 500;
 
 export type CheckPromptOptions = {
   stdin: Pick<NodeJS.ReadStream, "on" | "off" | "setRawMode" | "resume" | "pause">;

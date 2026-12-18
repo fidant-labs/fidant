@@ -59,7 +59,7 @@ export type MenuCommand =
   | { type: "copy"; linkId: string }
   | { type: "share"; linkId: string }
   | { type: "allow"; linkId: string }
-  | { type: "confirm"; linkId: string; matches: boolean }
+  | { type: "confirm"; linkId: string; matches: boolean; number: string }
   | { type: "quit" };
 
 /** What the menu needs to know about the sender while sending. */
@@ -71,8 +71,8 @@ export type SendingView = {
   readonly active: readonly string[];
   /** The link IDs that ask to allow our relay, having found no direct route. */
   readonly asking?: readonly string[];
-  /** The link IDs that show a safety number the sender hasn't answered yet. */
-  readonly checking?: readonly string[];
+  /** The safety number each row shows that the sender hasn't answered yet, by link ID. */
+  readonly checking?: ReadonlyMap<string, string>;
   /** Whether s opens the share menu: only where there is one (share-menu.ts). */
   readonly share?: boolean;
 };
@@ -261,10 +261,13 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
   }
   // Only a row with an unanswered safety number takes y or n; elsewhere they do nothing.
   if (isChar(key, "y") || isChar(key, "n")) {
-    const asks = view.checking?.includes(selected) ?? false;
+    const number = view.checking?.get(selected);
     return {
       state: calm,
-      commands: asks ? [{ type: "confirm", linkId: selected, matches: isChar(key, "y") }] : [],
+      commands:
+        number === undefined
+          ? []
+          : [{ type: "confirm", linkId: selected, matches: isChar(key, "y"), number }],
     };
   }
   if (isChar(key, "d") || key === "backspace") {

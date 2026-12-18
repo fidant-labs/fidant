@@ -2,9 +2,9 @@
 
 Secure file transfer. Files are encrypted in the sender's browser, or in the CLI on the sender's computer when it sends the file itself, and no infrastructure (our servers, hosts, relays, email) can read file content, as long as fidant.se serves the published code (see `docs/how-fidant-works.md`, "The served code"), except through a peer-to-peer link that Fidant emails, which is off until verified transfers need it (`docs/decisions/0030-email-off-until-verified-transfers.md`), text that someone types by mistake after a Slack command, a link the sender's browser posts into a Slack conversation, which Slack keeps (see `docs/how-fidant-works.md`, "Starting from Slack"), and mail that someone sends to `limit@relay.fidant.se` (see `docs/decisions/0043-relay-share-per-address.md`). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
 
-This repository is at the first demo: send one file from a browser to named recipients on the same network. BankID, receipts and the audit log come later.
+fidant.se runs the app, and the CLI, `fidant`, sends too (`docs/features.md`). One link holds up to 10 items: files and at most one secret. BankID, receipts and the audit log come later. How it works is in `docs/how-fidant-works.md`.
 
-## Run the first demo
+## Run it locally
 
 Prerequisites:
 
@@ -22,17 +22,17 @@ pnpm start
 
 `pnpm start` builds the web client and serves it over HTTPS on port 8443 (set `PORT` to change it), on all network interfaces. The first start creates a self-signed certificate in `.certs/`. The addresses to open are printed on stderr.
 
-Send a file:
+Send a file or secret:
 
 1. On the sending device, open the LAN address the server printed (like `https://192.168.1.20:8443`), not `localhost`. Links made on `localhost` won't work on other devices, and the page warns about it.
 2. Accept the certificate warning. Do this once on each device.
-3. Optionally type your name, then choose a file. The page computes its SHA-256 first. The name only travels inside the encrypted file description and, for a link Fidant emails (off by default), in the email too. The recipient sees it marked as not verified.
+3. Optionally type your name under "Your name", then add what to send: up to 10 items, files with "Add file" (or dropped on its box) and at most one secret with "Add secret". The name only travels inside the encrypted file description and, for a link Fidant emails (off by default), in the email too. The recipient sees it marked as not verified.
 4. Add each recipient by name. Each one gets their own link. Names stay in the sender's browser, unless the sender types them after one of the Slack commands or puts them in a mail to `limit@relay.fidant.se`.
 5. Copy each link and send it to that person yourself, for example in a chat.
-6. The recipient opens the link, sees the file name and size, and clicks Download. Browsers with a save picker (desktop Chrome and Edge) ask where to save the file; others start the download by themselves when the transfer is done, with a "Save file" button as a fallback.
+6. The recipient opens the link, sees "You've been sent something" with the total size, and clicks Receive. A secret is shown on the page. For a single file, browsers with a save picker (desktop Chrome and Edge) ask where to save it, and others download it by themselves when the transfer is done, with a "Save file" button as a fallback. For several files, the same browsers ask for a folder, and others give each file a "Download" button.
 7. The sender's card for that recipient changes to "Delivered through <name>'s link" when the recipient's checksum matches.
 
-Keep the sender's tab open until every recipient has the file. The file goes directly from the sender's browser to each recipient's browser, so it is only available while that tab is open.
+Keep the sender's tab open until every recipient has what you sent. It goes directly from the sender's browser to each recipient's browser, so it is only available while that tab is open.
 
 A link works once: after a confirmed delivery, opening it again shows "This link has already been used" while the sender's page still offers it. If the connection drops before delivery, the pages try to reconnect by themselves. If that fails, the recipient clicks "Try again", and the download continues where it stopped if it can, as long as both tabs stay open. If the recipient reloads or closes the page, the download starts from the beginning with the same link.
 
@@ -59,12 +59,12 @@ It never sees keys, file content, file names, sizes or types, with two exception
 
 Server stdout is one JSON object per line, with allowlisted fields only: the event name, the first six characters of a link ID, a count of links, a message length in bytes, a reason or error code, the connection path (direct, stun, relay or failed), and the port. Messages for humans go to stderr.
 
-## Known limits of the demo
+## Known limits
 
-- A link is a bearer token. Anyone who opens an unused link first gets the file, so a forwarded link can be taken by someone else.
-- The automated end-to-end test runs in headless Chromium only. Results of manual runs in other browsers and on other devices are tracked in [docs/demo-results.md](docs/demo-results.md).
+- A link is a bearer token. Anyone who opens an unused link first gets what was sent, so a forwarded link can be taken by someone else.
+- `pnpm e2e` runs in headless Chromium; Firefox and WebKit run nightly (`apps/e2e/README.md`). Results of manual runs in other browsers and on other devices are tracked in [docs/demo-results.md](docs/demo-results.md).
 - Browsers without a save picker (Safari, Firefox) hold the whole received file in memory until it is saved, so very large files may fail there.
-- One file per session. To send a different file, remove all recipients first.
+- One link holds at most 10 items, and at most one of them a secret. To change what is sent, remove all recipients first, or, once a link has delivered, press "Send a new file or secret".
 
 ## Development
 
@@ -72,7 +72,7 @@ Server stdout is one JSON object per line, with allowlisted fields only: the eve
 - `pnpm check:quick`: lint, typecheck and only the tests your changes can affect. Run it before each commit.
 - `pnpm format`: fixes formatting and safe lint issues.
 - `pnpm build`: builds the web client into `apps/web/dist`.
-- `pnpm e2e`: builds the web client and runs the end-to-end tests, including the first demo, in headless Chromium against the real server, with leak checks. Once per machine, install the browser with `pnpm --filter @fidant/e2e exec playwright install chromium`. `pnpm check` does not run it.
+- `pnpm e2e`: builds the web client and runs the end-to-end tests in headless Chromium against the real server, with leak checks. Once per machine, install the browser with `pnpm --filter @fidant/e2e exec playwright install chromium`. `pnpm check` does not run it.
 
 - `pnpm e2e:networks`: runs only `apps/e2e/tests/networks.spec.ts`, transfers between browsers in Docker networks behind simulated NAT routers. `--grep @recovery` runs only its recovery tests and `--grep-invert @recovery` the rest. See `apps/e2e/README.md`.
 - `pnpm lighthouse`: builds the web client, starts the server on port 8444 and scores the public pages with Lighthouse (`apps/web/lighthouserc.json`), failing below each category's minimum or over a page's script budget. The local server sends no compression, so the budget counts scripts uncompressed and the timings are a worst case next to fidant.se's CDN, which sends brotli. `.github/workflows/lighthouse.yml` runs it every night and on a pull request that changes its inputs.

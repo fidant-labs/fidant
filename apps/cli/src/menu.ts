@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
 import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
+import { ARM_MS } from "./check-prompt.ts";
 import { fileType } from "./file-type.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
@@ -163,7 +164,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   /** The attempt each link last asked with, so a new ask rings once and a redraw never does. */
   const asked = new Map<string, string>();
   /** Each link's safety number while its row is checking, and whether the sender said y. */
-  const numbers = new Map<string, { number: string; said: boolean }>();
+  const numbers = new Map<string, { number: string; said: boolean; at: number }>();
   /** Why the menu ended early, written to stderr once the terminal is restored. */
   let failure: string | undefined;
   let finish: (code: number) => void = () => {};
@@ -242,7 +243,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       from,
       log,
       onCheckNumber(linkId, number) {
-        numbers.set(linkId, { number, said: false });
+        numbers.set(linkId, { number, said: false, at: Date.now() });
         const recipient = senderState && findRecipient(senderState, linkId);
         menu = {
           ...menu,
@@ -251,7 +252,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         if (!restored) {
           stdout.write("\x07");
         }
-        redraw();
+        // At once, so a y or n is never about a number the screen doesn't show yet.
+        redraw(true);
       },
       onChange(state) {
         senderState = state;
@@ -338,13 +340,16 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         break;
       case "confirm": {
         const shown = numbers.get(command.linkId);
-        // After n the number goes at once; the row returns to waiting once the attempt ends.
-        if (command.matches && shown) {
-          numbers.set(command.linkId, { ...shown, said: true });
-        } else {
-          numbers.delete(command.linkId);
+        // A row whose number changed since the key keeps asking about the new one.
+        if (shown?.number === command.number) {
+          // After n the number goes at once; the row returns to waiting once the attempt ends.
+          if (command.matches) {
+            numbers.set(command.linkId, { ...shown, said: true });
+          } else {
+            numbers.delete(command.linkId);
+          }
         }
-        sender?.confirm(command.linkId, command.matches);
+        sender?.confirm(command.linkId, command.matches, command.number);
         senderState = sender?.state();
         redraw(true);
         break;
@@ -457,9 +462,16 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
             names: senderState.recipients.map((r) => r.name),
             active: senderState.recipients.filter(isActive).map((r) => r.linkId),
             asking: senderState.recipients.filter((r) => r.ask !== undefined).map((r) => r.linkId),
-            checking: senderState.recipients
-              .filter((r) => r.status === "checking" && numbers.get(r.linkId)?.said === false)
-              .map((r) => r.linkId),
+            checking: new Map(
+              senderState.recipients.flatMap((r) => {
+                const check = numbers.get(r.linkId);
+                return r.status === "checking" &&
+                  check?.said === false &&
+                  Date.now() - check.at >= ARM_MS
+                  ? [[r.linkId, check.number] as const]
+                  : [];
+              }),
+            ),
             share,
           }
         : undefined;

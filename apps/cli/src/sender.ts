@@ -227,8 +227,11 @@ export type Sender = {
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
-  /** The sender's verdict on a link's safety number; does nothing without an open check. */
-  confirm(linkId: string, matches: boolean): void;
+  /**
+   * The sender's verdict on `number`, the safety number the menu showed; does nothing without an
+   * open check, or when the link's connection reported another number or none yet.
+   */
+  confirm(linkId: string, matches: boolean, number: string): void;
   /**
    * Ends every connection and closes the signaling socket. Resolves once the socket has closed,
    * or after CLOSE_WAIT_MS if it hasn't, so a caller can exit after it. Never rejects. A second
@@ -599,7 +602,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     },
     remove: (linkId) => controller.remove(linkId),
     allow: (linkId) => controller.allow(linkId),
-    confirm: (linkId, matches) => controller.confirm(linkId, matches),
+    confirm: (linkId, matches, number) => controller.confirm(linkId, matches, number),
     close() {
       if (closing) {
         return closing;

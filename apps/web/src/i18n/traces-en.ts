@@ -50,6 +50,10 @@ export const traces = {
           ],
           [
             "",
+            "With the safety number on, the number of each connection that has shown one, only in this tab's memory, until that connection closes.",
+          ],
+          [
+            "",
             "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint, under Submit and on the submission's card after, and, when the request asks for it, the safety number of each connection, and what the request asks for, with its labels and options and any name the requester gave, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
@@ -150,7 +154,7 @@ export const traces = {
           ],
           [
             "",
-            "Encrypted setup messages pass through it and aren't kept. It can't read them, except, on the Request a file page, the sender's public key, which passes through unencrypted and isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
+            "Encrypted setup messages pass through it and aren't kept. It can't read them, unless someone pastes the link after one of our Slack commands or into a mail to limit@relay.fidant.se. On the Request a file page, the sender's public key passes through unencrypted, but it isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
           ],
           [
             "direct,relay",
@@ -217,7 +221,7 @@ export const traces = {
         lines: [
           [
             "",
-            "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted, except, on the Request a file page, the sender's public key, which passes through unencrypted and is not secret.",
+            "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted, unless someone pastes the link after one of our Slack commands. On the Request a file page, the sender's public key passes through unencrypted, but it isn't secret.",
           ],
           [
             "",

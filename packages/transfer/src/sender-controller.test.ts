@@ -830,7 +830,7 @@ test("both confirming the safety number checks the link, then offers the file", 
   );
   await settle();
   assert.equal(h.recipient()?.status, "checking", "nothing goes on before the sender confirms");
-  h.controller.confirm(linkId, true);
+  h.controller.confirm(linkId, true, "1");
   await dispatched(h, "accepted");
   const entry = h.log.find((e) => e.kind === "change" && e.action.type === "checked");
   assert.ok(entry?.kind === "change");
@@ -843,6 +843,45 @@ test("both confirming the safety number checks the link, then offers the file", 
       .filter((type) => ["channel-open", "checked", "accepted"].includes(type)),
     ["channel-open", "checked", "accepted"],
   );
+});
+
+test("an answer counts only for the number the link's current connection reported", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const first = await h.join(linkId, A1);
+  first.onOpen?.(silentChannel(), openInfo("direct", 65536, "111 111"));
+  await settle();
+  first.onClose?.("channel-closed");
+  await settle();
+  const second = await h.join(linkId, A2);
+  let give: (number: string) => void = () => {};
+  const number = new Promise<string>((resolve) => {
+    give = resolve;
+  });
+  second.onOpen?.(acceptingChannel(secretOf(h), A2, 0, 0, "accept", true), {
+    ...openInfo("direct", 65536, "x"),
+    checkNumber: number,
+  });
+  await settle();
+  h.controller.confirm(linkId, true, "111 111");
+  give("222 222");
+  await settle();
+  h.controller.confirm(linkId, true, "111 111");
+  h.controller.confirm(linkId, false, "111 111");
+  await settle();
+  assert.equal(h.recipient()?.status, "checking", "an answer about the old number is ignored");
+  assert.equal(
+    h.actions().some((a) => a.type === "checked"),
+    false,
+  );
+  assert.equal(
+    h.actions().some((a) => a.type === "check-differs"),
+    false,
+  );
+  h.controller.confirm(linkId, true, "222 222");
+  await dispatched(h, "accepted");
+  assert.equal(h.actions().filter((a) => a.type === "checked").length, 1);
 });
 
 test("the recipient saying the numbers differ ends the attempt as check-differs", async (t) => {
@@ -867,7 +906,8 @@ test("the channel closing after the sender said the numbers differ is check-diff
   const linkId = checked(h);
   const peer = await h.join(linkId, A1);
   peer.onOpen?.(silentChannel(), openInfo("direct", 65536, "1"));
-  h.controller.confirm(linkId, false);
+  await settle();
+  h.controller.confirm(linkId, false, "1");
   await settle();
   peer.onClose?.("channel-closed");
   await settle();
@@ -915,7 +955,7 @@ test("a text with the check on is not refused at channel open, only once both co
     h.actions().some((a) => a.type === "unsendable"),
     false,
   );
-  h.controller.confirm(linkId, true);
+  h.controller.confirm(linkId, true, "1");
   await dispatched(h, "unsendable");
   assert.deepEqual(
     h

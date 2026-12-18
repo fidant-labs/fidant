@@ -47,6 +47,10 @@ export const traces: TracesText = {
           ],
           [
             "",
+            "Med kontrollnumret på, numret för varje anslutning som har visat ett, bara i den här flikens minne, tills den anslutningen stängs.",
+          ],
+          [
+            "",
             "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck, under Skicka in och på kortet för det du skickar in efter det, och, när förfrågan ber om det, varje anslutnings kontrollnummer, och det förfrågan ber om, med sina etiketter och alternativ och namnet på den som bad om det, om hen har angett det, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
@@ -144,7 +148,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig. Mottagarens bekräftelse av leveransen går mellan webbläsarna, och vår server ser ingenting av den.",
+            "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, om inte någon klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. På sidan Be om en fil passerar avsändarens publika nyckel okrypterad, men den är inte hemlig. Mottagarens bekräftelse av leveransen går mellan webbläsarna, och vår server ser ingenting av den.",
           ],
           [
             "direct,relay",
@@ -211,7 +215,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig.",
+            "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade, om inte någon klistrar in länken efter ett av våra Slack-kommandon. På sidan Be om en fil passerar avsändarens publika nyckel okrypterad, men den är inte hemlig.",
           ],
           [
             "",
