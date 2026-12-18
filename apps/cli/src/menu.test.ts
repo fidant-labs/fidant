@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fakes } from "@fidant/transfer/sender-fakes";
 import { type Recipient, TOO_SMALL_FOR_TEXT } from "@fidant/transfer/sender-state";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
+import { ARM_MS } from "./check-prompt.ts";
 import { copyToClipboard, type MenuIo, runMenu } from "./menu.ts";
 import { createSender } from "./sender.ts";
 
@@ -491,8 +492,12 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   given[0]?.onCheckNumber?.("id-Anna", "482 913");
   given[0]?.onCheckNumber?.("id-Erik", "105 227");
   given[0]?.onChange?.({ recipients });
-  // Past the redraw's 100 ms delay, before a key clears the notice.
+  // A y typed for an earlier number, landing just after this one shows, does nothing.
   await new Promise((resolve) => setTimeout(resolve, 150));
+  fake.stdin.emit("data", Buffer.from("y"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(confirmed, [], "a key within the arming time answers nothing");
+  await new Promise((resolve) => setTimeout(resolve, ARM_MS));
   let screen = fake.screen.join("");
   assert.match(screen, /Anna\s+safety number 482 913 · y matches · n differs/);
   assert.ok(
@@ -520,10 +525,12 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   // one arrives before the y runs, and that newer one still asks.
   given[0]?.onCheckNumber?.("id-Anna", "730 118");
   assert.match(fake.screen.at(-1) ?? "", /Anna\s+safety number 730 118/, "drawn at once");
+  await new Promise((resolve) => setTimeout(resolve, ARM_MS + 20));
   fake.stdin.emit("data", Buffer.from("\x1b[Ay"));
   given[0]?.onCheckNumber?.("id-Anna", "264 905");
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(confirmed.at(-1), ["id-Anna", true, "730 118"]);
+  await new Promise((resolve) => setTimeout(resolve, ARM_MS));
   assert.match(fake.screen.at(-1) ?? "", /Anna\s+safety number 264 905 · y matches · n differs/);
   fake.stdin.emit("data", Buffer.from("y"));
   await new Promise((resolve) => setTimeout(resolve, 10));

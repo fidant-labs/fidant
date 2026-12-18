@@ -229,7 +229,7 @@ export type Sender = {
   allow(linkId: string): void;
   /**
    * The sender's verdict on `number`, the safety number the menu showed; does nothing without an
-   * open check, or when the link's connection reported another number.
+   * open check, or when the link's connection reported another number or none yet.
    */
   confirm(linkId: string, matches: boolean, number: string): void;
   /**

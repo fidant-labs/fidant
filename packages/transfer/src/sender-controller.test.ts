@@ -868,10 +868,15 @@ test("an answer counts only for the number the link's current connection reporte
   give("222 222");
   await settle();
   h.controller.confirm(linkId, true, "111 111");
+  h.controller.confirm(linkId, false, "111 111");
   await settle();
   assert.equal(h.recipient()?.status, "checking", "an answer about the old number is ignored");
   assert.equal(
     h.actions().some((a) => a.type === "checked"),
+    false,
+  );
+  assert.equal(
+    h.actions().some((a) => a.type === "check-differs"),
     false,
   );
   h.controller.confirm(linkId, true, "222 222");
