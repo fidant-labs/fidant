@@ -131,3 +131,8 @@ test("the agent section links the template doc and the CLI's pages", () => {
   assert.match(section, /a label that the person sees, not a path/);
   assert.match(section, /21 if a transfer failed, else 20 if someone declined, else 124/);
 });
+
+test("the example leaves the name to the submit page, and the doc says so", () => {
+  assert.ok(!TEMPLATE_EXAMPLE.fields.some((field) => /name/i.test(field.label)));
+  assert.match(templateDoc(), /already asks "Your name \(optional\)".*nobody checks it/);
+});
