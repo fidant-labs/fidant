@@ -339,12 +339,17 @@ test("r drops a pending quit or remove, as other keys do", () => {
 
 test("y and n answer the selected row's safety number only while it shows one unanswered", () => {
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
-  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: [], checking: ["l2"] };
+  const view = {
+    linkIds: ["l1", "l2"],
+    names: ["Anna", "Erik"],
+    active: [],
+    checking: new Map([["l2", "482 913"]]),
+  };
   assert.deepEqual(keys(sending, ["down", { char: "y" }], view).commands, [
-    { type: "confirm", linkId: "l2", matches: true },
+    { type: "confirm", linkId: "l2", matches: true, number: "482 913" },
   ]);
   assert.deepEqual(keys(sending, ["down", { char: "n" }], view).commands, [
-    { type: "confirm", linkId: "l2", matches: false },
+    { type: "confirm", linkId: "l2", matches: false, number: "482 913" },
   ]);
   // Another row, the add row, or no number at all: y and n do nothing and say nothing.
   for (const before of [[], ["down", "down"]] as Key[][]) {

@@ -231,11 +231,11 @@ export function SendPage({
       ask: { title: t.send.askTitle, body: t.send.askBody },
     });
 
-  const onCheck = (linkId: string, matches: boolean) => {
-    controllerRef.current?.confirm(linkId, matches);
+  const onCheck = (linkId: string, matches: boolean, number: string) => {
+    controllerRef.current?.confirm(linkId, matches, number);
     setChecks((all) => {
       const view = all[linkId];
-      return view ? { ...all, [linkId]: { ...view, said: matches } } : all;
+      return view?.number === number ? { ...all, [linkId]: { ...view, said: matches } } : all;
     });
   };
 

@@ -247,8 +247,11 @@ export type SenderController = {
   fileLost(): void;
   /** Ends every connection but keeps the signaling client open, as the page does before the back-forward cache. */
   closeConnections(): void;
-  /** The sender's own verdict on a link's safety number; does nothing without an open check. */
-  confirm(linkId: string, matches: boolean): void;
+  /**
+   * The sender's own verdict on `number`, the safety number they compared; does nothing without an
+   * open check, or when the link's current connection reported another number or none yet.
+   */
+  confirm(linkId: string, matches: boolean, number: string): void;
   /**
    * Ends every connection, forgets every resume token and closes the signaling client. Resolves
    * when the client's close does, which may never happen: a caller that waits caps the wait.
@@ -270,6 +273,8 @@ type Connection = {
   deadline?: ReturnType<typeof setTimeout>;
   /** With the safety number on: the sender's own verdict, from `confirm`. */
   confirm?: (matches: boolean) => void;
+  /** With the safety number on: the number reported for this connection, the only one `confirm` takes. */
+  number?: string;
   /** What the sender said about the safety number, once they said it. */
   said?: boolean;
   pathSent?: boolean;
@@ -536,6 +541,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
           // Shown to the sender only: never sent or logged.
           void info.checkNumber.then((number) => {
             if (connections.get(linkId) === connection) {
+              connection.number = number;
               emit({ type: "check-number", linkId, number });
             }
           });
@@ -932,9 +938,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
       dispatch({ type: "reset" });
     },
     closeConnections,
-    confirm(linkId, matches) {
+    confirm(linkId, matches, number) {
       const connection = connections.get(linkId);
-      if (connection) {
+      if (connection?.number === number) {
         connection.said = matches;
         connection.confirm?.(matches);
       }

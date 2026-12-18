@@ -338,13 +338,16 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         break;
       case "confirm": {
         const shown = numbers.get(command.linkId);
-        // After n the number goes at once; the row returns to waiting once the attempt ends.
-        if (command.matches && shown) {
-          numbers.set(command.linkId, { ...shown, said: true });
-        } else {
-          numbers.delete(command.linkId);
+        // A row whose number changed since the key keeps asking about the new one.
+        if (shown?.number === command.number) {
+          // After n the number goes at once; the row returns to waiting once the attempt ends.
+          if (command.matches) {
+            numbers.set(command.linkId, { ...shown, said: true });
+          } else {
+            numbers.delete(command.linkId);
+          }
         }
-        sender?.confirm(command.linkId, command.matches);
+        sender?.confirm(command.linkId, command.matches, command.number);
         senderState = sender?.state();
         redraw(true);
         break;
@@ -457,9 +460,14 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
             names: senderState.recipients.map((r) => r.name),
             active: senderState.recipients.filter(isActive).map((r) => r.linkId),
             asking: senderState.recipients.filter((r) => r.ask !== undefined).map((r) => r.linkId),
-            checking: senderState.recipients
-              .filter((r) => r.status === "checking" && numbers.get(r.linkId)?.said === false)
-              .map((r) => r.linkId),
+            checking: new Map(
+              senderState.recipients.flatMap((r) => {
+                const check = numbers.get(r.linkId);
+                return r.status === "checking" && check?.said === false
+                  ? [[r.linkId, check.number] as const]
+                  : [];
+              }),
+            ),
             share,
           }
         : undefined;

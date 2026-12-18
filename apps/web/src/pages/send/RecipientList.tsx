@@ -83,8 +83,8 @@ type Props = {
   onAllow(linkId: string): void;
   /** Open checks by link ID. */
   checks: Readonly<Record<string, CheckView>>;
-  /** The sender said the numbers match, or differ. */
-  onCheck(linkId: string, matches: boolean): void;
+  /** The sender said the numbers match, or differ, about `number`, the one the dialog showed. */
+  onCheck(linkId: string, matches: boolean, number: string): void;
   /** The sender put the check's dialog off, or asked for it again. */
   onLater(linkId: string, later: boolean): void;
   /** False while the page is hidden: the dialog stays closed then. */
