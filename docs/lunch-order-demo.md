@@ -51,4 +51,4 @@ What got in the way:
 - `fidant request` couldn't label its file field "Menu", so the user saw "File". Since CLI 0.23.0, `--file Menu` labels it (FID-759). It can't ask for choices either, so the order form needs the user's page (FID-834).
 - The page has no way to copy or download a group's answers, hence the PDF in step 6 (FID-824).
 - Every field needs an answer, hence "No starter" and the like (FID-825).
-- The example in `request-template.txt` adds a "Your name" field, but the submit page already asks for a name (FID-826). The form above leaves it out.
+- The example in `request-template.txt` added a "Your name" field, but the submit page already asks for a name, so the form above leaves it out. The example no longer has it (FID-826).

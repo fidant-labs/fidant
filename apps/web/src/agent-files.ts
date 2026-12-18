@@ -23,7 +23,6 @@ export const TEMPLATE_SCHEMA_FILE = "request-template.schema.json";
 export const TEMPLATE_EXAMPLE: Template = {
   group: true,
   fields: [
-    { kind: "text", label: "Your name" },
     {
       kind: "choice",
       label: "Main course",
@@ -144,7 +143,7 @@ Letters, digits and - _ . ! ~ * ' ( ) may stay. Encode { } [ ] : , as %7B %7D %5
 
 ## Example
 
-A lunch menu for a group: a name, one main course, and any extras. Everyone answers on the same link.
+A lunch menu for a group: one main course and any extras. Everyone answers on the same link. The example has no field for a name, because the page where people answer already asks "Your name (optional)". They can leave it empty, and nobody checks it.
 
 The JSON:
 
