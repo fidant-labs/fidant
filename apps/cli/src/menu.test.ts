@@ -519,6 +519,7 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   // Anna's link connects again: a y for its new number is about that number, even when a newer
   // one arrives before the y runs, and that newer one still asks.
   given[0]?.onCheckNumber?.("id-Anna", "730 118");
+  assert.match(fake.screen.at(-1) ?? "", /Anna\s+safety number 730 118/, "drawn at once");
   fake.stdin.emit("data", Buffer.from("\x1b[Ay"));
   given[0]?.onCheckNumber?.("id-Anna", "264 905");
   await new Promise((resolve) => setTimeout(resolve, 10));

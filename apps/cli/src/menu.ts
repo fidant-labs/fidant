@@ -251,7 +251,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         if (!restored) {
           stdout.write("\x07");
         }
-        redraw();
+        // At once, so a y or n is never about a number the screen doesn't show yet.
+        redraw(true);
       },
       onChange(state) {
         senderState = state;
