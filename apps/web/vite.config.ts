@@ -238,6 +238,10 @@ export default defineConfig({
       apply: "build",
       // Not generateBundle: Vite's own plugins still rewrite chunks after a user plugin's generateBundle.
       writeBundle(_options, bundle) {
+        // The release and e2e builds add bytes that the build Lighthouse measures doesn't have.
+        if (signalsFile || process.env.FIDANT_E2E_SLACK_KEY === "1") {
+          return;
+        }
         const rc = JSON.parse(readFileSync(join(import.meta.dirname, "lighthouserc.json"), "utf8"));
         const files = new Map(
           Object.values(bundle).map((f) => [f.fileName, f.type === "chunk" ? f.code : f.source]),

@@ -15,7 +15,7 @@ type Lighthouserc = {
   };
 };
 
-export type PageScripts = { path: string; bytes: number; budget: number };
+type PageScripts = { path: string; bytes: number; budget: number };
 
 /** Lighthouse's script size for each page lighthouserc.json budgets, from the built files, keyed by file name. */
 export function pageScripts(
@@ -43,8 +43,7 @@ export function pageScripts(
       if (file === undefined) {
         throw new Error(`script-budgets: ${path} loads ${src}, which the build lacks`);
       }
-      bytes +=
-        (typeof file === "string" ? Buffer.byteLength(file) : file.byteLength) + HEADER_BYTES;
+      bytes += Buffer.byteLength(file) + HEADER_BYTES;
     }
     pages.push({ path, bytes, budget: Math.min(...budgets) });
   }
