@@ -10,6 +10,7 @@ export function Page({
   tall,
   full,
   banner,
+  column = "max-w-xl pb-16",
 }: {
   children: ComponentChildren;
   /** At least a screen high, so only the top of the footer shows. */
@@ -18,12 +19,14 @@ export function Page({
   full?: boolean;
   /** A full-width bar just below the header, outside the page's column. */
   banner?: ComponentChildren;
+  /** The column's width, bottom padding and layout, in place of the narrow text column. */
+  column?: string;
 }) {
   return (
     <>
       {banner}
       <main
-        class={`mx-auto px-4 pt-24 pb-16 max-w-xl ${full ? "min-h-dvh" : tall ? "min-h-[calc(100dvh-4.5rem)]" : ""}`}
+        class={`mx-auto px-4 pt-24 ${column} ${full ? "min-h-dvh" : tall ? "min-h-[calc(100dvh-4.5rem)]" : ""}`}
       >
         {children}
       </main>

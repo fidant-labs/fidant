@@ -203,6 +203,39 @@ test("a path with // stays the not-found page, and its links still open their pa
   await expect(page.locator("main h1")).toHaveText("This link doesn't work");
 });
 
+test("every page but the landing and Slack app pages starts its content as far below the header (FID-606)", async ({
+  page,
+  request,
+}) => {
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  const heroes = ["/", "/sv", "/apps/slack", "/sv/appar/slack"];
+  const paths = [
+    ...[...sitemap.matchAll(/<loc>https:\/\/fidant\.se([^<]+)<\/loc>/g)].map((m) => m[1] ?? ""),
+    "/no-such-page",
+    "/r/AAAAAAAAAAAAAAAAAAAAAA",
+    "/s/AAAAAAAAAAAAAAAAAAAAAA",
+  ].filter((path) => !heroes.includes(path));
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const below: Record<string, number> = {};
+    for (const path of paths) {
+      await page.goto(path);
+      await started(page);
+      below[path] = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        const first = [...(main?.children ?? [])].find((el) => el.getBoundingClientRect().height);
+        const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+        return Math.round((first?.getBoundingClientRect().top ?? 0) - header);
+      });
+    }
+    const about = below["/about"];
+    expect(below, `${width} px`).toEqual(Object.fromEntries(paths.map((path) => [path, about])));
+  }
+});
+
 test("the send page holds files and a secret together, with Add file and Add secret below them", async ({
   actor,
 }) => {
