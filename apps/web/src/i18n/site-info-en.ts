@@ -306,7 +306,7 @@ export const info = {
   },
   privacy: {
     title: "Privacy",
-    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Below is what we see and keep, and for how long.",
+    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se, or paste the link in either place. Below is what we see and keep, and for how long.",
     neverHeading: "What we never get",
     seesHeading: "What our server and the CDN see",
     keepHeading: "What we keep",

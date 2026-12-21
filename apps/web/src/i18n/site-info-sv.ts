@@ -303,7 +303,7 @@ export const info: InfoText = {
   },
   privacy: {
     title: "Integritet",
-    lede: "Vi får aldrig din fil eller delade hemlighet, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Här nedan står vad vi ser och sparar, och hur länge.",
+    lede: "Vi får aldrig din fil eller delade hemlighet, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller klistrar in länken på något av de ställena. Här nedan står vad vi ser och sparar, och hur länge.",
     neverHeading: "Det här får vi aldrig",
     seesHeading: "Det här ser vår server och CDN:et",
     keepHeading: "Vad vi sparar",

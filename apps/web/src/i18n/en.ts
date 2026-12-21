@@ -552,7 +552,7 @@ export const en = {
         never: {
           heading: "What is left behind",
           body: [
-            "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
+            "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se, or paste the link in either place. Our relay never sees the key at all.",
             "Our server, our relay, AWS and the two browsers keep a few traces, and the recipient keeps the file.",
           ],
         },

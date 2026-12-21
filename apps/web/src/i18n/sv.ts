@@ -550,7 +550,7 @@ export const sv: { technical: Technical } = {
         never: {
           heading: "Det här lämnas kvar",
           body: [
-            "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Vårt relä ser aldrig nyckeln alls.",
+            "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller klistrar in länken på något av de ställena. Vårt relä ser aldrig nyckeln alls.",
             "Vår server, vårt relä, AWS och de två webbläsarna har några spår kvar, och mottagaren har filen.",
           ],
         },
