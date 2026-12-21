@@ -5,7 +5,7 @@
 - Linear: FID-584
 - Features: leaks
 
-This record amends 0049 (`0049-record-the-commands-signaling.md`). Read the last bullet of 0049's "The shape check" in "Decision", the last sentence of the replacement under its "Replacements to 0001", and its third bullet under "Consequences" with the replacements under "Replacements to 0049" below. Read 0049 with this one.
+This record amends 0049 (`0049-record-the-commands-signaling.md`) and, through 0049's "Replacements to 0001", 0001 (`0001-e2e-tests-and-leak-model.md`), so `docs/invariant-exceptions.md` lists it with the records 0001 is read with. Read the last bullet of 0049's "The shape check" in "Decision", the last sentence of the replacement under its "Replacements to 0001", and its third bullet under "Consequences" with the replacements under "Replacements to 0049" below. Read 0049 with this one.
 
 ## Context
 
@@ -29,6 +29,8 @@ This record amends 0049 (`0049-record-the-commands-signaling.md`). Read the last
 
 - The last bullet of "The shape check" reads: "Only logs that opt in get the check: the command's, with `sends` set to `host`, `relay`, `refuse` and `path`, and every page's, with no `sends`, so with every type the server accepts (0161)."
 - In "Replacements to 0001", the last sentence of the replacement for the row "Signaling frames", "Today only the command's log opts in; a page's frames get no shape check yet (FID-584).", reads: "The command's log and every page's opt in. A test that sends a malformed frame on purpose names its exact text, and only that frame skips the check (0161)."
+- In "The shape check", "of a type the rule's `sends` lists" reads: "of a type the rule's `sends` lists, when it has one (0161)".
+- In "Replacements to 0001", "and only the types that side sends" in the replacement for the row "Signaling frames" reads: "and, where a log's rule lists them, only the types that side sends (0161)".
 - The third bullet under "Consequences" reads: "The shape check runs on the command's log and on every page's (0161)."
 
 ## Consequences
