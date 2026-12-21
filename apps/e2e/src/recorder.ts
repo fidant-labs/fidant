@@ -57,7 +57,8 @@ export class RecordLog {
 }
 
 /**
- * Records one browser context's traffic and blocks every host outside the stack.
+ * Records one browser context's traffic and blocks every host outside the stack. Its signaling
+ * frames get the shape check, with every message type the server accepts.
  * Records keep event order. Header lookups are async, so each record is a promise that
  * `write()` awaits before anything is written.
  */
@@ -71,7 +72,7 @@ export class Recorder extends RecordLog {
    * after `attach()`. Their requests go through, and their responses are marked `local`.
    */
   constructor(actor: string, stackOrigins: readonly string[], loopback: readonly string[] = []) {
-    super(actor);
+    super(actor, {});
     this.#stackOrigins = stackOrigins;
     this.#loopback = loopback;
   }

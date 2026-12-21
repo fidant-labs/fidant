@@ -6,7 +6,8 @@ import { after, test } from "node:test";
 import { failOnLeaks, LeakWatch } from "./leak-watch.ts";
 import { canaryKey, SeededRandom } from "./leaks/canary.ts";
 import { cliOutputCaptures } from "./leaks/captures.ts";
-import { frameRecord, RecordLog } from "./recorder.ts";
+import { minSealedBytes } from "./leaks/shape.ts";
+import { frameRecord, Recorder, RecordLog } from "./recorder.ts";
 
 // Without Mailpit, check() saves no mail.
 delete process.env.FIDANT_E2E_MAILPIT;
@@ -105,6 +106,27 @@ test("a shape violation in a log with a shape rule fails the check, even when le
   assert.ok((await watch.check())?.includes(expected));
   // The same frame in a log without a shape rule is not checked.
   assert.equal(await (await cliWatch("no-shape", frame, false)).check(), undefined);
+});
+
+test("a page's signaling frames get the shape check, except a frame named as malformed", async () => {
+  const watch = await LeakWatch.start("leak-watch-test-page-shape", undefined, sources);
+  const page = new Recorder("sender", []);
+  const url = "wss://127.0.0.1:8443/signal";
+  const sealed = Buffer.alloc(minSealedBytes).toString("base64url");
+  const unknownField = JSON.stringify({ t: "relay", link, data: sealed, name: "report.pdf" });
+  const plain = Buffer.from(JSON.stringify({ kind: "offer", sdp: "v=0\r\n" }));
+  const json = JSON.stringify({ t: "relay", link, data: plain.toString("base64url") });
+  page.add(frameRecord("frame-sent", url, unknownField));
+  page.add(frameRecord("frame-sent", url, json));
+  watch.recorders = new Map([["sender", page]]);
+  const file = "observations/leak-watch-test-page-shape/sender.jsonl";
+  const report = (await watch.check()) ?? "";
+  assert.ok(report.includes(`${file}#1 frame-sent: not a message the server accepts`), report);
+  assert.ok(report.includes(`${file}#2 frame-sent: relay data is JSON, not sealed`), report);
+  watch.expectMalformedFrame(json);
+  const rest = (await watch.check()) ?? "";
+  assert.ok(rest.includes(`${file}#1 frame-sent`), rest);
+  assert.ok(!rest.includes(`${file}#2`), rest);
 });
 
 test("a watched key in a frame of the CLI's log is found at its line", async () => {
