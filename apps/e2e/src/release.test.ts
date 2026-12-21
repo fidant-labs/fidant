@@ -297,7 +297,7 @@ test("the release job runs each step only after every step before it succeeded, 
   );
 });
 
-test("the web job hands on the web client built for the signaling name, hidden files included", () => {
+test("the web job hands on the web client built for the signaling name, hidden files included, for 30 days", () => {
   const web = workflow.slice(workflow.indexOf("\n  web:\n"), workflow.indexOf("\n  release:\n"));
   assert.ok(
     web.includes(
@@ -306,7 +306,7 @@ test("the web job hands on the web client built for the signaling name, hidden f
   );
   assert.ok(
     web.includes(
-      "          name: web\n          path: apps/web/dist\n          retention-days: 1\n          if-no-files-found: error\n          include-hidden-files: true\n",
+      "          name: web\n          path: apps/web/dist\n          retention-days: 30\n          if-no-files-found: error\n          include-hidden-files: true\n",
     ),
   );
   assert.match(releaseJob, /\n {10}name: web\n {10}path: \$\{\{ runner\.temp \}\}\/web\n/);
