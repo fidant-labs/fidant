@@ -180,11 +180,11 @@ export const en = {
     never: [
       [
         "Your file",
-        "Not the contents, size, type or file name, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se.",
+        "Not the contents, size, type or file name, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se, or paste the link in either place.",
       ],
       [
         "Your secret",
-        "Not a secret you share from the send page, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, and not its length: before it leaves your browser, a shared secret sent alone is padded to the same size as every other, and one sent with files is padded together with them.",
+        "Not a secret you share from the send page, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, or paste the link in either place, and not its length: before it leaves your browser, a shared secret sent alone is padded to the same size as every other, and one sent with files is padded together with them.",
       ],
       [
         "The key",
