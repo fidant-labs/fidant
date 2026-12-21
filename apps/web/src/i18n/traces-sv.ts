@@ -136,7 +136,7 @@ export const traces: TracesText = {
         name: "Vår server, i minnet",
         kept: "Medan sidorna är öppna, och upp till en minut efter",
         never:
-          "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem efter ett av våra Slack-kommandon.",
+          "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem efter ett av våra Slack-kommandon, eller klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
         lines: [
           [
             "",
@@ -211,7 +211,7 @@ export const traces: TracesText = {
         name: "AWS:s lastbalanserare framför vår server",
         kept: "Ingen logg över förfrågningar. Antal: upp till 15 månader",
         never:
-          "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem efter ett av våra Slack-kommandon.",
+          "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem, eller klistrar in länken, efter ett av våra Slack-kommandon.",
         lines: [
           [
             "",
