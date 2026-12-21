@@ -95,7 +95,7 @@ Run every command from the root of a clone of the repository, in your own termin
 
      `served` is the last check of `promote-by-hand.md`, against the edge nearest you. When the distribution had already deployed, the `distribution` line reads `fidant.se distribution already Deployed, so deployed after is not measured` and no `deployed after` line follows.
    - Then `curl -s -o /dev/null -w '%{http_code}\n' https://fidant.se/signals.json` must print `200`.
-   - The workers that step 4 put stay in the bucket, so a browser that still has a bad worker gets the unregistering worker at its next update check. A 404 there would keep the bad worker.
+   - `main`'s `site.js` answers every update check with the unregistering worker before the bucket, at any path, so a browser that still has a bad worker gets it at its next update check. The workers that step 4 put stay in the bucket too, for a function without that answer, where a 404 would keep the bad worker.
 
 ## What stays exposed
 
@@ -103,7 +103,7 @@ Run every command from the root of a clone of the repository, in your own termin
 - A browser with a bad service worker gets one more page from it. The navigation that starts the browser's update check is still answered by the bad worker, which can read the fragment of a link opened then. The clean page follows when the unregistering worker has taken over. In a local trial in Playwright's Chromium 159, Firefox 159 and WebKit 27.2, it loaded 1–3 seconds after that navigation, with no reload. A tab that never navigates gets no update check and keeps the bad page. With no navigation, the check comes at the next push or other event for the worker once its last check is a day old. Firefox didn't check on every navigation in that trial. Safari deletes a site's service workers after seven days of use without interaction with the site.
 - Bad files under `assets/` stay in browsers' caches for up to a year, because the release sends them as `immutable`, but they run only if a page loads them, and after step 5 no page fidant.se serves does.
 - The cache rules are in `.github/workflows/release-jobs.yml`, which needs the other maintainer's approval to change. If a bad merge changed them anyway, browsers can keep a bad page for as long as its `max-age` says.
-- A bad worker registered at a path that is no `.js` key after clean, for example one that the bad edge function served itself, gets a page or a 404 at its update check, which keeps the bad worker, since `site.js` types no other extension as JavaScript. The browser keeps it unless it navigated to fidant.se while the stop was up. FID-928 closes this.
+- A bad worker is replaced only while fidant.se runs code that answers its update check with the unregistering worker: the down code, or `main`'s `site.js`, which does so at any path and on every host since FID-928, even for a worker whose script is no key in the bucket, such as one that a bad edge function served itself. While a bad edge function is live, the check gets whatever that function answers.
 - These steps don't end AWS sessions that a bad merge took, and don't replace the secrets the server holds: `malicious-commit.md` does.
 
 ## Trying it
