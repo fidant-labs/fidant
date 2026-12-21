@@ -4,6 +4,7 @@ import { cliFile } from "@fidant/transfer/cli-floor";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import { writeGeist } from "./scripts/geist.ts";
+import { pageScripts } from "./scripts/script-budgets.ts";
 import {
   agentSection,
   TEMPLATE_DOC,
@@ -229,6 +230,22 @@ export default defineConfig({
           emit("cli.json", cliJson);
         } finally {
           await server.close();
+        }
+      },
+    },
+    {
+      name: "script-budgets",
+      apply: "build",
+      // Not generateBundle: Vite's own plugins still rewrite chunks after a user plugin's generateBundle.
+      writeBundle(_options, bundle) {
+        const rc = JSON.parse(readFileSync(join(import.meta.dirname, "lighthouserc.json"), "utf8"));
+        const files = new Map(
+          Object.values(bundle).map((f) => [f.fileName, f.type === "chunk" ? f.code : f.source]),
+        );
+        const over = pageScripts(rc, files).filter((page) => page.bytes > page.budget);
+        if (over.length > 0) {
+          const pages = over.map((p) => `${p.path} loads ${p.bytes} bytes, over ${p.budget}`);
+          throw new Error(`script-budgets: ${pages.join("; ")} (apps/web/lighthouserc.json)`);
         }
       },
     },
