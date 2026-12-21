@@ -212,6 +212,10 @@ test("every page but the landing and Slack app pages starts its content as far b
   const paths = [
     ...[...sitemap.matchAll(/<loc>https:\/\/fidant\.se([^<]+)<\/loc>/g)].map((m) => m[1] ?? ""),
     "/no-such-page",
+    "/apps/slack/installed",
+    "/apps/slack/not-installed",
+    "/sv/appar/slack/installerad",
+    "/sv/appar/slack/inte-installerad",
     "/r/AAAAAAAAAAAAAAAAAAAAAA",
     "/s/AAAAAAAAAAAAAAAAAAAAAA",
   ].filter((path) => !heroes.includes(path));
