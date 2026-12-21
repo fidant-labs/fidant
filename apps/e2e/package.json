@@ -18,6 +18,6 @@
   "dependencies": {
     "@fidant/protocol": "workspace:*",
     "@fidant/transfer": "workspace:*",
-    "ws": "^8.23.2"
+    "ws": "^8.23.3"
   }
 }
