@@ -71,7 +71,7 @@ Server stdout is one JSON object per line, with allowlisted fields only: the eve
 - `pnpm check`: lint, typecheck, unit tests and build. The pre-push hook runs it.
 - `pnpm check:quick`: lint, typecheck and only the tests your changes can affect. Run it before each commit.
 - `pnpm format`: fixes formatting and safe lint issues.
-- `pnpm build`: builds the web client into `apps/web/dist`. It fails when a page that `apps/web/lighthouserc.json` budgets loads more script than its budget, with the response headers Lighthouse counts. The release and e2e builds skip the check, because they add bytes that the build Lighthouse measures doesn't have.
+- `pnpm build`: builds the web client into `apps/web/dist`. It fails when a page that `apps/web/lighthouserc.json` budgets loads more script than its budget, with the response headers Lighthouse counts. The release build and `pnpm e2e`'s build skip the check, because they add bytes that the build Lighthouse measures doesn't have.
 - `pnpm e2e`: builds the web client and runs the end-to-end tests in headless Chromium against the real server, with leak checks. Once per machine, install the browser with `pnpm --filter @fidant/e2e exec playwright install chromium`. `pnpm check` does not run it.
 
 - `pnpm e2e:networks`: runs only `apps/e2e/tests/networks.spec.ts`, transfers between browsers in Docker networks behind simulated NAT routers. `--grep @recovery` runs only its recovery tests and `--grep-invert @recovery` the rest. See `apps/e2e/README.md`.
