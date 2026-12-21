@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
+import { runInNewContext, Script } from "node:vm";
 import { signalName, signals, siteNames } from "./config.ts";
 import { compactEdge, edgeFunctionCode } from "./edge-code.ts";
 
@@ -8,12 +8,15 @@ import { compactEdge, edgeFunctionCode } from "./edge-code.ts";
 const code = edgeFunctionCode;
 // CloudFront runs functions in strict mode; every regex method calls exec, so any regex the function runs throws.
 const site = runInNewContext(
-  `"use strict";\nRegExp.prototype.exec = () => { throw new Error("site.js ran a regular expression"); };\n${code}\n;({ handler, PAGES, MOVED })`,
+  `"use strict";\nRegExp.prototype.exec = () => { throw new Error("site.js ran a regular expression"); };\n${code}\n;({ handler, PAGES, MOVED, WORKER })`,
   Object.create(null),
 );
 const handler = site.handler as (event: unknown) => unknown;
 const pages = [...(site.PAGES as string[])];
 const moved = { ...(site.MOVED as Record<string, string>) };
+const worker = site.WORKER as string;
+// The worker is text that browsers run, so the checks of what CloudFront runs leave it out.
+const edgeOnly = code.split(JSON.stringify(worker)).join('""');
 
 type Fields = Record<string, { value: string; multiValue?: { value: string }[] }>;
 type Request = { method: string; uri: string; headers: Fields; querystring: Fields };
@@ -256,9 +259,42 @@ test("a path past 128 characters gets 414 with the headers on every host, before
   assert.deepEqual(pastCap.headers, {});
 });
 
+test("a worker's update check gets the unregistering worker on every path and host, before any other rule", () => {
+  for (const [target, host] of [
+    ["/sw.js", "fidant.se"],
+    ["/", "fidant.se"],
+    ["/how", "fidant.se"],
+    ["/how/", "fidant.se"],
+    ["/technical", "fidant.se"],
+    ["/r/x", "fidant.se"],
+    ["/nope", "fidant.se"],
+    ["/assets/x.js", "fidant.se"],
+    ["/%E0", "fidant.se"],
+    ["/..%2fsw.js", "fidant.se"],
+    [`/${"%41".repeat(2730)}`, "fidant.se"],
+    ["/sw.js", "www.fidant.se"],
+    ["/sw.js", "fidant.org"],
+  ] as const) {
+    const answer = onRequest(target, { host, "service-worker": "script" }) as Response & {
+      body?: { encoding: string; data: string };
+    };
+    assert.equal(answer.statusCode, 200, `${host}${target.slice(0, 20)}`);
+    assert.deepEqual(values(answer.headers), {
+      ...securityHeaders,
+      "content-type": "text/javascript; charset=utf-8",
+      "cache-control": "no-store",
+    });
+    assert.deepEqual(answer.body, { encoding: "text", data: worker });
+  }
+  new Script(worker);
+  assert.match(worker, /self\.registration\.unregister\(\)/);
+  assert.equal(onRequest("/sw.js", { "service-worker": "Script" }).uri, "/sw.js");
+  assert.equal(onRequest("/", { "service-worker": "" }).uri, "/pages/index.html");
+});
+
 test("the function names no regex method, and every test runs it with a RegExp whose exec throws", () => {
   assert.doesNotMatch(
-    code,
+    edgeOnly,
     /\.(?:test|exec|match|matchAll|replace|replaceAll|search)\(|RegExp|split\(\//,
   );
 });
@@ -550,7 +586,7 @@ test("the shorthand pattern catches object shorthand and lets a regex quantifier
 
 test("the code CloudFront gets fits its 10 KB and keeps to what cloudfront-js-2.0 runs", () => {
   assert.ok(Buffer.byteLength(code) < 10 * 1024, `${Buffer.byteLength(code)} bytes`);
-  const source = code.replace(/\/\/.*$/gm, "");
+  const source = edgeOnly.replace(/\/\/.*$/gm, "");
   for (const [what, pattern] of [
     ["??", /\?\?/],
     ["?.", /\?\.(?!\d)/],

@@ -140,6 +140,8 @@ const TYPES = {
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",
 };
+const WORKER =
+  "self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', (e) => e.waitUntil((async () => { for (const k of await caches.keys()) await caches.delete(k); await self.registration.unregister(); for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url.split('#')[0]); })()));";
 const HEADERS = {
   "content-security-policy":
     "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://sto.signal.fidant.se",
@@ -243,6 +245,14 @@ function generated(statusCode, location) {
 }
 
 function viewerRequest(request) {
+  const worker = request.headers["service-worker"];
+  if (worker && worker.value === "script") {
+    const answer = generated(200);
+    answer.headers["content-type"] = { value: TYPES[".js"] };
+    answer.headers["cache-control"] = { value: "no-store" };
+    answer.body = { encoding: "text", data: WORKER };
+    return answer;
+  }
   if (request.uri.length > MAX_URI) {
     return generated(414);
   }
