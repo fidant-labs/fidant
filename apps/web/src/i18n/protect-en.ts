@@ -15,7 +15,7 @@ export const protect = {
     ],
     [
       "The networks on the way or our relay read the traffic",
-      "Two layers of encryption: WebRTC's DTLS, and AES-256-GCM under a file key only the two ends have, new for every attempt.",
+      "Two layers of encryption: WebRTC's DTLS, and AES-256-GCM under a file key that is new for every attempt. Only the two ends have that key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
     ],
     [
       "The traffic gives away the file name, the exact size or a secret's length",

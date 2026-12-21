@@ -6,6 +6,7 @@ import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
 import { Link, TextLink } from "../../components/Link.tsx";
+import { Page } from "../../components/layout.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
 import { currentSection } from "./current-section.ts";
@@ -198,7 +199,7 @@ export function DocsLayout({
   const next = at >= 0 ? order[at + 1] : undefined;
 
   return (
-    <main class="mx-auto max-w-6xl px-4 pt-[calc(4rem+1px)] pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:pt-36">
+    <Page column="max-w-6xl pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12">
       {/* Below lg the menu folds into a bar that names the open page, so the text comes first. It
           folds only the list of pages, never page text. Keyed by page, so a new page starts it
           closed; choosing a heading on this page closes it too. */}
@@ -263,6 +264,6 @@ export function DocsLayout({
         )}
         <div ref={end} aria-hidden="true" />
       </div>
-    </main>
+    </Page>
   );
 }
