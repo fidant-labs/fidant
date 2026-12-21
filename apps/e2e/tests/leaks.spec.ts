@@ -314,3 +314,20 @@ test("a leak fails the test by default", async ({ page, leaks, canary }) => {
   // Now the deliberate leak is expected: the teardown passes and the sweep skips this test.
   leaks.expectLeaks();
 });
+
+test("a malformed signaling frame from a page fails the test unless named", async ({
+  page,
+  leaks,
+  canary,
+}) => {
+  const link = canary.fork("link").bytes(16).toString("base64url");
+  const sdp = Buffer.from(JSON.stringify({ kind: "offer", sdp: "v=0\r\n" })).toString("base64url");
+  await open(page);
+  await relay(page, link, sdp);
+  expect(await leaks.check()).toMatch(
+    /default\.jsonl#\d+ frame-sent: relay data is JSON, not sealed/,
+  );
+  // The relay helper sends this exact text, so only that frame skips the shape check.
+  leaks.expectMalformedFrame(JSON.stringify({ t: "relay", link, data: sdp }));
+  expect(await leaks.check()).toBeUndefined();
+});

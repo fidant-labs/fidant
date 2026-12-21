@@ -78,6 +78,11 @@ export interface Leaks {
    * sweep skips its secrets. Server stdout and signaling shape violations still fail it.
    */
   expectLeaks(): void;
+  /**
+   * For a test that sends a malformed signaling frame on purpose: a recorded `/signal` frame whose
+   * text is exactly `payload` gets no shape check. Every other frame still does.
+   */
+  expectMalformedFrame(payload: string): void;
 }
 
 /** A path relative to apps/e2e, as findings name points. */
@@ -98,6 +103,7 @@ export class LeakWatch implements Leaks {
   readonly #binaryStarts: number[];
   readonly #secrets: Secret[] = [];
   readonly #captures: Capture[] = [];
+  readonly #malformed = new Set<string>();
   #files = 0;
   #expectLeaks = false;
   #needles: { count: number; needles: Needles } | undefined;
@@ -193,6 +199,10 @@ export class LeakWatch implements Leaks {
     }
   }
 
+  expectMalformedFrame(payload: string): void {
+    this.#malformed.add(payload);
+  }
+
   async scan(): Promise<Finding[]> {
     const { captures, limits } = await this.#observe();
     return [...limits, ...this.#found(captures)];
@@ -259,7 +269,7 @@ export class LeakWatch implements Leaks {
         limits.push(item);
       }
       if (recorder.shape) {
-        for (const item of shapeViolations(file, records, recorder.shape)) {
+        for (const item of shapeViolations(file, records, recorder.shape, this.#malformed)) {
           shape.push(item);
         }
       }
