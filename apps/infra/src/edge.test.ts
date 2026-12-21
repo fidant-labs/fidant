@@ -17,6 +17,7 @@ const moved = { ...(site.MOVED as Record<string, string>) };
 const worker = site.WORKER as string;
 // The worker is text that browsers run, so the checks of what CloudFront runs leave it out.
 const edgeOnly = code.split(JSON.stringify(worker)).join('""');
+assert.notEqual(edgeOnly, code);
 
 type Fields = Record<string, { value: string; multiValue?: { value: string }[] }>;
 type Request = { method: string; uri: string; headers: Fields; querystring: Fields };
@@ -232,7 +233,7 @@ test("every other path gets the 404 page, the Swedish one under /sv", () => {
   }
 });
 
-test("a path past 128 characters gets 414 with the headers on every host, before any other rule", () => {
+test("a path past 128 characters gets 414 with the headers on every host, before every rule but the worker answer", () => {
   const escapes = (count: number) => `/${"%41".repeat(count)}`;
   assert.equal(onRequest(`${escapes(42)}A`).uri, "/pages/404.html");
   for (const [target, host] of [
@@ -283,9 +284,12 @@ test("a worker's update check gets the unregistering worker on every path and ho
       ...securityHeaders,
       "content-type": "text/javascript; charset=utf-8",
       "cache-control": "no-store",
+      "service-worker-allowed": "/",
     });
     assert.deepEqual(answer.body, { encoding: "text", data: worker });
   }
+  const kept = onResponse(viewer("/sw.js", { "service-worker": "script" }), 200, {});
+  assert.deepEqual(kept.headers, {});
   new Script(worker);
   assert.match(worker, /self\.registration\.unregister\(\)/);
   assert.equal(onRequest("/sw.js", { "service-worker": "Script" }).uri, "/sw.js");

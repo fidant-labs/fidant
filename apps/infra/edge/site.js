@@ -250,6 +250,7 @@ function viewerRequest(request) {
     const answer = generated(200);
     answer.headers["content-type"] = { value: TYPES[".js"] };
     answer.headers["cache-control"] = { value: "no-store" };
+    answer.headers["service-worker-allowed"] = { value: "/" };
     answer.body = { encoding: "text", data: WORKER };
     return answer;
   }
@@ -286,6 +287,10 @@ function viewerRequest(request) {
 
 // AWS doesn't say whether this event carries the viewer's request or the rewritten one.
 function viewerResponse(request, response) {
+  const worker = request.headers["service-worker"];
+  if (worker && worker.value === "script") {
+    return response;
+  }
   const cache = response.headers["cache-control"];
   if (cache && cache.value.indexOf("s-maxage") >= 0) {
     response.headers["cache-control"] = { value: "no-cache" };
