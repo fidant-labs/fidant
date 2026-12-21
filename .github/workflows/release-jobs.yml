@@ -93,7 +93,7 @@ jobs:
         with:
           name: web
           path: apps/web/dist
-          retention-days: 1
+          retention-days: 30
           if-no-files-found: error
           include-hidden-files: true
 
