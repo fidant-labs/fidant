@@ -13,6 +13,7 @@ import {
   checkAttestation,
   compatPlan,
   escapeData,
+  FORMULA_WAIT_MS,
   formulaShas,
   type Get,
   type InstallDeps,
@@ -31,6 +32,7 @@ import {
 } from "./cli-compat.ts";
 
 const sha = (digit: string) => digit.repeat(64);
+const longAgo = "2026-12-01T00:00:00Z";
 
 function release(version: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -38,6 +40,7 @@ function release(version: string, overrides: Record<string, unknown> = {}) {
     tag_name: `v${version}`,
     draft: false,
     prerelease: false,
+    published_at: longAgo,
     assets: [{ name: `fidant-${version}.tgz`, digest: `sha256:${sha("a")}` }],
     ...overrides,
   };
@@ -71,9 +74,13 @@ test("publishedReleases keeps published releases, oldest first, with their sha25
     release("0.9.0", { draft: true, prerelease: true, tag_name: "oops", assets: [] }),
   ]);
   assert.deepEqual(releases, [
-    { version: "0.2.0", sha256: sha("a") },
-    { version: "0.10.0", sha256: sha("b") },
+    { version: "0.2.0", sha256: sha("a"), publishedAt: Date.parse(longAgo) },
+    { version: "0.10.0", sha256: sha("b"), publishedAt: Date.parse(longAgo) },
   ]);
+  assert.deepEqual(
+    publishedReleases([release("0.1.0", { published_at: null })]).map((r) => r.publishedAt),
+    [Number.NaN],
+  );
 });
 
 test("publishedReleases throws on any published release it doesn't expect, naming it", () => {
@@ -262,6 +269,7 @@ test("planCompat matches each release to the newest formula commit and stops rea
       { version: "0.1.0", sha256: sha("a") },
       { version: "0.2.0", sha256: sha("b") },
     ],
+    waiting: [],
   });
   assert.deepEqual(asked, [
     releasesUrl,
@@ -298,6 +306,74 @@ test("planCompat fails, naming the version, when the formula disagrees or never 
     [contentsUrl(commit("2"))]: contents(formula("0.2.0", sha("a"))),
   });
   assert.equal((await planCompat({ get: above.get, floor: "0.2.0", own: "0.2.0" })).kind, "run");
+});
+
+test("planCompat leaves out a release under 30 minutes old that no formula commit names yet, and fails on it after", async () => {
+  const at = "2026-12-10T14:27:50Z";
+  const minutes = (n: number) => Date.parse(at) + n * 60_000;
+  const tap = (overrides: Record<string, unknown>, formulas = [formula("0.1.0", sha("a"))]) => {
+    const commits = formulas.map((_, index) => commit(String(index + 1)));
+    return fakeApi({
+      [releasesUrl]: ok([
+        release("0.1.0"),
+        release("0.2.0", {
+          assets: [{ name: "fidant-0.2.0.tgz", digest: `sha256:${sha("b")}` }],
+          ...overrides,
+        }),
+      ]),
+      [commitsUrl]: ok(commits.map((sha) => ({ sha }))),
+      ...Object.fromEntries(
+        commits.map((sha, index) => [contentsUrl(sha), contents(formulas[index] ?? "")]),
+      ),
+    }).get;
+  };
+  const plan = (get: Get, now: number, floor = "0.1.0") =>
+    planCompat({ get, floor, own: "0.2.0", now });
+  const young = tap({ published_at: at });
+  assert.deepEqual(await plan(young, minutes(29)), {
+    kind: "run",
+    floor: "0.1.0",
+    releases: [{ version: "0.1.0", sha256: sha("a") }],
+    waiting: ["0.2.0"],
+  });
+  // A runner clock a little behind GitHub's, and a floor at the young release.
+  assert.deepEqual(await plan(young, minutes(-0.1), "0.2.0"), {
+    kind: "run",
+    floor: "0.2.0",
+    releases: [],
+    waiting: ["0.2.0"],
+  });
+  const missing =
+    /no formula commit on fidant-labs\/homebrew-tap's main names fidant 0\.2\.0's file/;
+  await assert.rejects(plan(young, minutes(30)), missing);
+  await assert.rejects(plan(young, minutes(-30)), missing);
+  await assert.rejects(plan(tap({ published_at: undefined }), minutes(1)), missing);
+  // Its age excuses only a missing formula commit: one that names it runs it, or fails on its sha256.
+  const named = (digest: string) =>
+    tap({ published_at: at }, [formula("0.2.0", digest), formula("0.1.0", sha("a"))]);
+  assert.deepEqual(await plan(named(sha("b")), minutes(1)), {
+    kind: "run",
+    floor: "0.1.0",
+    releases: [
+      { version: "0.1.0", sha256: sha("a") },
+      { version: "0.2.0", sha256: sha("b") },
+    ],
+    waiting: [],
+  });
+  await assert.rejects(
+    plan(named(sha("f")), minutes(1)),
+    /fidant 0\.2\.0: the newest formula commit/,
+  );
+});
+
+test("the formula wait outlasts cli-release.yml's publish job", () => {
+  const workflow = readFileSync(
+    fileURLToPath(new URL("../../../.github/workflows/cli-release.yml", import.meta.url)),
+    "utf8",
+  );
+  const publish = workflow.slice(workflow.indexOf("\n  publish:\n"));
+  const limit = Number(/\n {4}timeout-minutes: (\d+)\n/.exec(publish)?.[1]);
+  assert.ok(limit > 0 && FORMULA_WAIT_MS > limit * 60_000, `publish may run ${limit} minutes`);
 });
 
 test("planCompat refuses a commit sha that isn't 40 hex and any answer but 200", async () => {

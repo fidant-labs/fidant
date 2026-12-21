@@ -4,6 +4,7 @@ import { cliFile } from "@fidant/transfer/cli-floor";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import { writeGeist } from "./scripts/geist.ts";
+import { pageScripts } from "./scripts/script-budgets.ts";
 import {
   agentSection,
   TEMPLATE_DOC,
@@ -12,7 +13,7 @@ import {
   templateDoc,
 } from "./src/agent-files.ts";
 import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./src/i18n/language.ts";
-import { MESSAGES, pageHeadPreview, pageHtml } from "./src/i18n/preview.ts";
+import { linkPageHtml, MESSAGES, pageHeadPreview, pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
 import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
 import {
@@ -193,29 +194,13 @@ export default defineConfig({
                 preload: preload(`i18n/site-${lang}.ts`),
               }),
             );
-            const t = MESSAGES[lang];
             emit(
               `index.receive.${lang}.html`,
-              pageHtml(shell, {
-                lang,
-                title: t.tabTitles.receive,
-                description: t.preview.receiveDescription,
-                ogTitle: t.preview.receiveTitle,
-                image: "preview-receive.png",
-                preload: preload("pages/receive/ReceivePage.tsx"),
-              }),
+              linkPageHtml(shell, "receive", lang, src, preload("pages/receive/ReceivePage.tsx")),
             );
-            // A request link's page, /s/<link ID>: its own page (decision 0137).
             emit(
               `index.submit.${lang}.html`,
-              pageHtml(shell, {
-                lang,
-                title: t.tabTitles.submit,
-                description: t.preview.submitDescription,
-                ogTitle: t.preview.submitTitle,
-                image: "preview.png",
-                preload: preload("pages/submit/SubmitPage.tsx"),
-              }),
+              linkPageHtml(shell, "submit", lang, src, preload("pages/submit/SubmitPage.tsx")),
             );
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
@@ -229,6 +214,26 @@ export default defineConfig({
           emit("cli.json", cliJson);
         } finally {
           await server.close();
+        }
+      },
+    },
+    {
+      name: "script-budgets",
+      apply: "build",
+      // Not generateBundle: Vite's own plugins still rewrite chunks after a user plugin's generateBundle.
+      writeBundle(_options, bundle) {
+        // The release and e2e builds add bytes that the build Lighthouse measures doesn't have.
+        if (signalsFile || process.env.FIDANT_E2E_SLACK_KEY === "1") {
+          return;
+        }
+        const rc = JSON.parse(readFileSync(join(import.meta.dirname, "lighthouserc.json"), "utf8"));
+        const files = new Map(
+          Object.values(bundle).map((f) => [f.fileName, f.type === "chunk" ? f.code : f.source]),
+        );
+        const over = pageScripts(rc, files).filter((page) => page.bytes > page.budget);
+        if (over.length > 0) {
+          const pages = over.map((p) => `${p.path} loads ${p.bytes} bytes, over ${p.budget}`);
+          throw new Error(`script-budgets: ${pages.join("; ")} (apps/web/lighthouserc.json)`);
         }
       },
     },

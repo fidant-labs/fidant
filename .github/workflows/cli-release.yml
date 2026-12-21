@@ -1,7 +1,7 @@
 name: CLI release
 
 # Releases the CLI to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
-# released yet (docs/decisions/0075-release-the-command-from-ci.md, read with 0077, 0068 and 0056).
+# released yet (docs/decisions/0075-release-the-command-from-ci.md, read with 0077, 0068, 0056 and 0160).
 # A pull request runs plan, build, brew and x64 as a dry run, which their names say there: it attests
 # and publishes nothing. build, brew and x64 get "(dry run)" from a matrix of one value, because GitHub
 # shows a skipped job's `name:` expression as raw text.
@@ -419,7 +419,10 @@ jobs:
         run: |
           set -euo pipefail
           url="https://github.com/fidant-labs/homebrew-tap/releases/download/v$VERSION/fidant-$VERSION.tgz"
-          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/download.tgz" "$url"
+          # GitHub has answered 404 for a new release's file for minutes after publishing it (0160).
+          curl -fsSL --retry 60 --retry-delay 10 --retry-max-time 600 --retry-all-errors --max-time 60 \
+            -o "$RUNNER_TEMP/download.tgz" "$url" ||
+            { echo "::error::$url did not serve the file within 10 minutes; re-run the failed jobs once it does (0075)"; exit 1; }
           [ "$(sha256sum "$RUNNER_TEMP/download.tgz" | cut -c1-64)" = "$DIGEST" ] ||
             { echo "::error::$url is not this build"; exit 1; }
       - name: Point the formula at the release

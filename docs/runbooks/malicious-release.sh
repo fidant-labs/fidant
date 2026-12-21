@@ -217,7 +217,7 @@ gate() {
   git -C "$here" merge-base --is-ancestor "$2" "$sha" >/dev/null 2>&1 || fail "release run: $1 does not contain $2"
   web=$dir/web
   gh run download "$1" --repo "$REPO" --name web --dir "$web" >/dev/null 2>&1 ||
-    fail "release run: could not download run $1's web build, which is kept one day; re-run that release as the runbook says, then this"
+    fail "release run: could not download run $1's web build, which GitHub keeps 30 days; re-run that release as the runbook says, then this"
   echo "run $1 is production's newest release, and its web build is here"
 }
 
@@ -290,7 +290,7 @@ try() {
   if [ "$expired" = false ]; then
     check "$newest" "$sha"
   elif [ "$expired" = true ]; then
-    echo "skipped the bucket check: run $newest's web build is over a day old"
+    echo "skipped the bucket check: run $newest's web build has expired"
   else
     echo "skipped the bucket check: run $newest has no web build"
   fi

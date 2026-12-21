@@ -626,3 +626,40 @@ test("publish makes the formula from the tap's blob before it creates the releas
     refused(publish(tapFormula.replace(/^ {2}url "/m, '   url "')), /no single top-level url line/);
   });
 });
+
+test("publish waits minutes for GitHub to serve the new file, within its time limit, then checks its digest", () => {
+  const script = step("publish", "Check the public download");
+  const flag = (name: string) => Number(script.match(new RegExp(`(?:^|\\s)--${name} (\\d+)`))?.[1]);
+  const wait = flag("retry-max-time");
+  assert.ok(wait >= 5 * 60, `waits ${wait} s`);
+  assert.ok(wait + flag("max-time") < Number(jobs.publish?.["timeout-minutes"]) * 60 - 2 * 60);
+  assert.match(script, new RegExp(`within ${wait / 60} minutes`));
+  withStub("0.2.0", (run, dir) => {
+    // Stands in for curl: writes STUB_DOWNLOAD to the -o path, or fails as curl does on a 404.
+    writeFileSync(
+      join(dir, "bin", "curl"),
+      `#!/bin/bash
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+[ -n "\${STUB_404:-}" ] && { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+printf %s "$STUB_DOWNLOAD" >"$out"
+`,
+    );
+    chmodSync(join(dir, "bin", "curl"), 0o755);
+    const digest = createHash("sha256").update("the build").digest("hex");
+    const check = (extra: Record<string, string>) =>
+      run("publish", "Check the public download", { VERSION: "0.2.0", DIGEST: digest, ...extra });
+    assert.equal(check({ STUB_DOWNLOAD: "the build" }).status, 0);
+    const other = check({ STUB_DOWNLOAD: "another file" });
+    assert.equal(other.status, 1);
+    assert.match(
+      other.stdout,
+      /^::error::https:\/\/github\.com\/.*\/v0\.2\.0\/fidant-0\.2\.0\.tgz is not this build$/m,
+    );
+    const missing = check({ STUB_404: "1" });
+    assert.equal(missing.status, 1);
+    assert.match(
+      missing.stdout,
+      /^::error::\S+ did not serve the file within 10 minutes; re-run the failed jobs/m,
+    );
+  });
+});
