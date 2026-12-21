@@ -226,13 +226,14 @@ jobs:
       - run: pnpm --filter @fidant/cli tarball
       - run: node apps/cli/scripts/install-check.ts "apps/cli/dist/fidant-$(node -p 'require("./apps/cli/package.json").version').tgz"
 
-  # One open issue collects every failed night; a leg past its timeout can end cancelled, not failed.
+  # One open issue collects every failed night. A matrix job's result can hide a cancelled leg, so the jobs list decides.
   report:
     needs: [e2e, install]
-    if: always() && github.event_name != 'pull_request' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       issues: write
     defaults:
       run:
@@ -243,7 +244,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID on $GITHUB_REF_NAME"
+          # A leg past its timeout can end cancelled, not failed; one that no runner took ends cancelled with no runner name.
+          legs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped")
+              | "- \(.name): \(if .conclusion == "cancelled" and (.runner_name // "") == "" then "no runner" else .conclusion end)"')
+          [ -n "$legs" ] || exit 0
+          body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID on $GITHUB_REF_NAME"$'\n\n'"$legs"
           # Anyone can open an issue with this title, so only one the Actions bot opened counts.
           issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
             --jq '.[] | select(.pull_request == null and .title == "Nightly failed" and .user.login == "github-actions[bot]") | .number' | sed -n 1p)

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { load } from "js-yaml";
@@ -101,7 +101,7 @@ test("every nightly leg runs the suite with FIDANT_E2E_LEAK_FULL=1 passed throug
   );
 });
 
-test("nightly's report job needs every other nightly job and reports any that failed or was cancelled", () => {
+test("nightly's report job needs every other nightly job and runs after each night that isn't for a pull request", () => {
   const jobs = parse("nightly.yml").jobs as Record<
     string,
     { needs?: string | string[]; if?: string }
@@ -115,13 +115,93 @@ test("nightly's report job needs every other nightly job and reports any that fa
     others.sort(),
     "a nightly job that fails would open no issue",
   );
-  assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'failure'\)/);
-  assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'cancelled'\)/);
+  assert.equal(
+    report.if,
+    "always() && github.event_name != 'pull_request'",
+    "a matrix job's result can read success with a leg cancelled, as run 50257044088's did",
+  );
 });
 
 test("nightly's install job names its macOS image, so a move of macos-latest changes nothing without a pull request", () => {
   const jobs = parse("nightly.yml").jobs as Record<string, Job>;
   assert.deepEqual(jobs.install?.strategy?.matrix, { os: ["ubuntu-latest", "macos-26"] });
+});
+
+// Stands in for gh: answers the run's jobs and the open issues from STUB_DIR through jq, and saves an issue call's arguments.
+const reportGh = `#!/bin/bash
+if [ "$1" = issue ]; then printf '%s\\0' "$@" >"$STUB_DIR/issue"; exit; fi
+for arg; do [ "$prev" = --jq ] && filter=$arg; prev=$arg; done
+case "$*" in
+*"repos/fidant-labs/fidant/actions/runs/1/jobs?per_page=100"*) jq -r "$filter" "$STUB_DIR/jobs.json" ;;
+*"repos/fidant-labs/fidant/issues?state=open&per_page=100"*) jq -r "$filter" "$STUB_DIR/issues.json" ;;
+*) echo "unexpected: gh $*" >&2; exit 1 ;;
+esac
+`;
+
+test("nightly's report lists each job that didn't pass, one that no runner took as no runner, and says nothing when all passed", () => {
+  const steps =
+    (parse("nightly.yml").jobs as Record<string, { steps?: { run?: string }[] }>).report?.steps ??
+    [];
+  assert.equal(steps.length, 1);
+  const report = (jobs: object[]) => {
+    let result: { status: number | null; issue: string[] } = { status: null, issue: [] };
+    withDir((dir) => {
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "bin", "gh"), reportGh, { mode: 0o755 });
+      writeFileSync(join(dir, "jobs.json"), JSON.stringify({ total_count: jobs.length, jobs }));
+      writeFileSync(
+        join(dir, "issues.json"),
+        JSON.stringify([
+          { number: 7, title: "Nightly failed", user: { login: "github-actions[bot]" } },
+        ]),
+      );
+      const { status, stderr } = bash(steps[0]?.run ?? "", dir, {
+        PATH: `${dir}/bin:${process.env.PATH}`,
+        STUB_DIR: dir,
+        GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_REPOSITORY: "fidant-labs/fidant",
+        GITHUB_RUN_ID: "1",
+        GITHUB_REF_NAME: "main",
+      });
+      assert.equal(stderr, "");
+      const call = join(dir, "issue");
+      result = {
+        status,
+        issue: existsSync(call) ? readFileSync(call, "utf8").split("\0").slice(0, -1) : [],
+      };
+    });
+    return result;
+  };
+  const leg = (name: string, conclusion: string, runner_name: string) => ({
+    name,
+    status: "completed",
+    conclusion,
+    runner_name,
+  });
+  const passed = [
+    leg("e2e (chromium)", "success", "GitHub Actions 1"),
+    leg("install (ubuntu-latest)", "success", "GitHub Actions 2"),
+    { name: "report", status: "in_progress", conclusion: null, runner_name: "GitHub Actions 3" },
+  ];
+  assert.deepEqual(report(passed), { status: 0, issue: [] });
+  assert.deepEqual(
+    report([
+      ...passed,
+      leg("install (macos-26)", "cancelled", ""),
+      leg("e2e (webkit)", "cancelled", "GitHub Actions 4"),
+      leg("e2e (firefox)", "failure", "GitHub Actions 5"),
+    ]),
+    {
+      status: 0,
+      issue: [
+        "issue",
+        "comment",
+        "7",
+        "--body",
+        "https://github.com/fidant-labs/fidant/actions/runs/1 on main\n\n- install (macos-26): no runner\n- e2e (webkit): cancelled\n- e2e (firefox): failure",
+      ],
+    },
+  );
 });
 
 test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
