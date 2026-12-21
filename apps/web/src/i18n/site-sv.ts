@@ -176,11 +176,11 @@ export const sv: BaseMessages = {
     never: [
       [
         "Din fil",
-        "Varken innehållet, storleken, filtypen eller filnamnet, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+        "Varken innehållet, storleken, filtypen eller filnamnet, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller klistrar in länken på något av de ställena.",
       ],
       [
         "Din hemlighet",
-        "Varken hemligheten du delar från Skicka-sidan, om du inte skriver den efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller dess längd: innan den lämnar din webbläsare fylls en delad hemlighet som skickas ensam ut till samma storlek som alla andra, och en som skickas med filer fylls ut tillsammans med dem.",
+        "Varken hemligheten du delar från Skicka-sidan eller dess längd, om du inte skriver den efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller klistrar in länken på något av de ställena. Innan den lämnar din webbläsare fylls en delad hemlighet som skickas ensam ut till samma storlek som alla andra, och en som skickas med filer fylls ut tillsammans med dem.",
       ],
       [
         "Nyckeln",

@@ -357,7 +357,7 @@ export const en = {
       layers: {
         heading: "Two layers of encryption",
         body: [
-          "WebRTC encrypts the connection between the two ends with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two ends have.",
+          "WebRTC encrypts the connection between the two ends with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two ends have, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
           "Each frame starts with a 10-byte header with its version, kind and sequence number. The header is authenticated with the frame, and the nonce is built from the direction and the sequence number, so the two directions never share a nonce. A browser accepts only the next sequence number, so a dropped, reordered, repeated or altered frame stops the transfer.",
         ],
         subheads: ["Two layers", "Frames and nonces"],
@@ -552,7 +552,7 @@ export const en = {
         never: {
           heading: "What is left behind",
           body: [
-            "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
+            "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se, or paste the link in either place. Our relay never sees the key at all.",
             "Our server, our relay, AWS and the two browsers keep a few traces, and the recipient keeps the file.",
           ],
         },

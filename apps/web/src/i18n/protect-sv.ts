@@ -15,7 +15,7 @@ export const protect = {
     ],
     [
       "Nätverken på vägen eller vårt relä läser trafiken",
-      "Två lager kryptering: WebRTC:s DTLS, och AES-256-GCM under en filnyckel som bara de två ändarna har, ny för varje försök.",
+      "Två lager kryptering: WebRTC:s DTLS, och AES-256-GCM under en filnyckel som är ny för varje försök. Bara de två ändarna har den nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
     ],
     [
       "Trafiken avslöjar filnamnet, den exakta storleken eller en hemlighets längd",
