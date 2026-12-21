@@ -119,6 +119,11 @@ test("nightly's report job needs every other nightly job and reports any that fa
   assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'cancelled'\)/);
 });
 
+test("nightly's install job names its macOS image, so a move of macos-latest changes nothing without a pull request", () => {
+  const jobs = parse("nightly.yml").jobs as Record<string, Job>;
+  assert.deepEqual(jobs.install?.strategy?.matrix, { os: ["ubuntu-latest", "macos-26"] });
+});
+
 test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
   assert.deepEqual(parse("deploy-infra.yml").on, {
     push: {
