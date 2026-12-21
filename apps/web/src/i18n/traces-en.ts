@@ -142,7 +142,7 @@ export const traces = {
         name: "Our server, in memory",
         kept: "While the pages are open, and up to a minute after",
         never:
-          "Your file, its name, size or type, or the secret or its length, unless someone types them after one of our Slack commands.",
+          "Your file, its name, size or type, or the secret or its length, unless someone types them, or pastes the link, after one of our Slack commands, or pastes the link into a mail to limit@relay.fidant.se.",
         lines: [
           [
             "",
