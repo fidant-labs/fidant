@@ -57,6 +57,9 @@
 // either: a relay refuses a private address at once, and when that was the only
 // candidate pair so far, the browser says "failed" within milliseconds, before
 // the sender's restart-offer or the next candidate that would connect (FID-869).
+// A peer without TURN servers holds such a "failed" until its stall (onSetupStalled), so the
+// sender can be asked for the relay, and closes then. Until its channel opens, one whose ICE was
+// connected at that moment stalls when it drops after it (decision 0166).
 //
 // The version marker (peer-signal.ts) is an `ice` signal whose empty candidate has the username
 // fragment "fidant-v<FRAME_VERSION>". The sender reads the recipient's before the
@@ -204,8 +207,10 @@ export type PeerOptions = {
    */
   onClose(reason: PeerCloseReason, detail?: string, name?: string): void;
   /**
-   * Nothing has connected relayFallbackMs after the answer, and this peer got
-   * no TURN URL to add. Called at most once. The peer stays as it is.
+   * Nothing has connected relayFallbackMs after the answer, or ICE dropped later
+   * than that and before the channel opened, and this peer got no TURN URL to
+   * add. Called at most once. The peer stays as it is, unless its connection
+   * reports "failed", then or later: it closes with "connection-failed" after this call.
    */
   onSetupStalled?(): void;
   /**
@@ -213,8 +218,9 @@ export type PeerOptions = {
    * from "connected", or "failed" while a recovery deadline runs, after the
    * channel opened, and the peer stays open. Any other "failed" with no
    * deadline closes the peer instead, except before the channel opens on a
-   * peer with TURN servers. Send the same `join` again. Called once per such
-   * state change, never on a timer: each join is a pairing on the server.
+   * peer with TURN servers, or on one without them before its stall. Send the
+   * same `join` again. Called once per such state change, never on a timer:
+   * each join is a pairing on the server.
    * Return false when no join goes now or later: on a straight "failed" the
    * peer then closes with "connection-failed". The return value counts only
    * there.
@@ -249,6 +255,8 @@ export type Peer = {
   handleRelay(data: string): Promise<void>;
   /** Recipient only: the answer went out, so this connection's safety number is fixed. */
   readonly answered: boolean;
+  /** Whether the connection is up, DTLS included, whatever its channel says. */
+  readonly connected: boolean;
   /** Whether the safety number is on, before the channel opens too. A recipient knows it once it has answered. */
   readonly check: boolean;
   /**
@@ -441,6 +449,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /** Set when a restart signal arrived with the path already up; later ones are ignored too. */
   let ignoredRestart = false;
   let relayTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Without TURN: relayFallbackMs passed since the answer, so a path that is down now has stalled. */
+  let stallDue = false;
+  let stallReported = false;
   /** Whether this connection got the TURN servers; a recovery uses TURN only then. */
   let relayAdded = false;
   /** Recipient: it called onStalled. Sender: it got a rejoined. The once-only restart rules end here. */
@@ -806,10 +817,18 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     return isConnected(connection().iceConnectionState) || channel?.readyState === "open";
   }
 
-  /** The timer that teardown clears calls this, so the peer is not closed here. */
+  /** Never runs on a closed peer: teardown clears the timer and the state handler that call it. */
   function stalled(): void {
-    if (!pathUp()) {
+    stallDue = true;
+    if (pathUp()) {
+      return;
+    }
+    if (!stallReported) {
+      stallReported = true;
       options.onSetupStalled?.();
+    }
+    if (!closed && connection().connectionState === "failed") {
+      fail("connection-failed");
     }
   }
 
@@ -982,6 +1001,11 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           // Not final: it only means no candidate pair is left so far, and the relay or a candidate
           // that can use it may still come. The page's setup or connect timeout bounds the wait.
           // With ICE connected, it is DTLS that failed, which nothing mends.
+        } else if (!withTurn && !opened && !pathUp()) {
+          // Before the stall is due, its timer handles a connection that is still down.
+          if (stallDue) {
+            stalled();
+          }
         } else if (state === "failed" && recoveryTimer === undefined) {
           // No repeated joined in this drop: the other page is gone.
           fail("connection-failed");
@@ -1053,6 +1077,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     },
     get answered() {
       return answered;
+    },
+    get connected() {
+      return pc?.connectionState === "connected";
     },
     get check() {
       return check;

@@ -480,6 +480,25 @@ test("a stalled setup with our relay up waits for the sender with no timeout", a
   assert.deepEqual(h.ends, [], "a dead peer is kept while the sender is asked");
 });
 
+test("the 30 s timeout waits for the sender only after an answer, on a connection that isn't up", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [answered, connected, waits] of [
+    [true, false, true],
+    [true, true, false],
+    [false, false, false],
+  ] as const) {
+    const { h } = await sendLink(t);
+    pair(h);
+    const { link, attempt } = lastJoin(h);
+    h.receive({ t: "turn-up", link, attempt });
+    Object.assign(h.peers[0]?.peer ?? {}, { answered, connected });
+    t.mock.timers.tick(30_000);
+    const label = `answered ${answered}, connected ${connected}`;
+    assert.equal(h.events.at(-1)?.type === "relay-wait", waits, label);
+    assert.deepEqual(h.ends, waits ? [] : [{ type: "error", problem: "lost" }], label);
+  }
+});
+
 test("a channel stuck on connecting joins again as a new attempt, at most 4 times", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { h } = await sendLink(t);
