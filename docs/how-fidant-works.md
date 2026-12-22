@@ -642,7 +642,7 @@ A maintainer can take a bad release off fidant.se within minutes, without a rele
 
 ### Checking the CLI you installed
 
-Each tarball that `.github/workflows/cli-release.yml` publishes has an attestation (see "Where traces are kept"): a signed statement that this workflow built a file with that sha256 from a commit on `main` of this repository. The same workflow was named `command-release.yml` until 0100, so the attestation of 0.3.0 and every older version names that file instead. The file Homebrew installed from is at the path `brew --cache fidant-labs/tap/fidant` prints, until `brew cleanup` removes it, and each version's file is also in the release `v<version>` of `fidant-labs/homebrew-tap`, which stays unless step 5 of "If a key leaks" in `docs/runbooks/agent-app.md` deleted it after a release that held an unexplained merge. With `gh` signed in and `v` set to the version that `fidant --version` prints, run, next to `fidant-$v.tgz`:
+Each tarball that `.github/workflows/cli-release.yml` publishes has an attestation (see "Where traces are kept"): a signed statement that this workflow built a file with that sha256 from a commit on `main` of this repository. The same workflow was named `command-release.yml` until 0100, so the attestation of 0.3.0 and every older version names that file instead. The file Homebrew installed from is at the path `brew --cache fidant-labs/tap/fidant` prints, until `brew cleanup` removes it, and each version's file is also in the release `v<version>` of `fidant-labs/homebrew-tap`, which stays unless step 5 of "If a key leaks" in `docs/runbooks/agent-app.md` deleted it, as it does every release published after a key could have leaked. With `gh` signed in and `v` set to the version that `fidant --version` prints, run, next to `fidant-$v.tgz`:
 
 ```sh
 gh attestation verify "fidant-$v.tgz" --repo fidant-labs/fidant --signer-workflow fidant-labs/fidant/.github/workflows/cli-release.yml --source-ref refs/heads/main --deny-self-hosted-runners
@@ -650,7 +650,7 @@ gh attestation verify "fidant-$v.tgz" --repo fidant-labs/fidant --signer-workflo
 
 For 0.3.0 or an older version, pass `--signer-workflow fidant-labs/fidant/.github/workflows/command-release.yml` instead.
 
-`gh release verify-asset "v$v" "fidant-$v.tgz" --repo fidant-labs/homebrew-tap` checks the file against the tap's own release attestation. After such a deletion it fails, and `gh attestation verify` on the cached file still works.
+`gh release verify-asset "v$v" "fidant-$v.tgz" --repo fidant-labs/homebrew-tap` checks the file against the tap's own release attestation. After such a deletion it fails, and `gh attestation verify` on the cached file still runs.
 
 What it can't show:
 
