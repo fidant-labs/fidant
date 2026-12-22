@@ -40,6 +40,7 @@ function handler(event) {
   const worker = event.request.headers["service-worker"];
   if (worker && worker.value === "script") {
     headers["content-type"] = { value: "text/javascript; charset=utf-8" };
+    headers["service-worker-allowed"] = { value: "/" };
     return { statusCode: 200, statusDescription: "OK", headers: headers, body: { encoding: "text", data: WORKER } };
   }
   headers["content-type"] = { value: "text/plain; charset=utf-8" };
