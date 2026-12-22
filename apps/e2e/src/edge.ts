@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { edgeFunctionCode as code } from "../../infra/src/edge-code.ts";
 
 type Fields = Record<string, { value: string }>;
-type Generated = { statusCode: number; headers: Fields };
+type Generated = { statusCode: number; headers: Fields; body?: { data: string } };
 type Forwarded = { uri: string; headers: Fields };
 
 // CloudFront runs functions in strict mode.
@@ -81,7 +81,7 @@ export async function edgeAnswer(
     return {
       status: forwarded.statusCode,
       headers: flat(forwarded.headers),
-      body: Buffer.alloc(0),
+      body: Buffer.from(request.method === "HEAD" ? "" : (forwarded.body?.data ?? "")),
     };
   }
   if (!forwarded.uri.startsWith("/") || forwarded.uri.endsWith("/")) {

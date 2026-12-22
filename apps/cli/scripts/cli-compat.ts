@@ -1,7 +1,7 @@
 // Plans ci.yml's cli-compat job, which runs every published fidant release at or above the
 // version floor through the CLI's e2e specs against a pull request's stack
-// (docs/decisions/0076-run-released-commands-against-pull-requests.md, read with 0055, 0068 and
-// 0092).
+// (docs/decisions/0076-run-released-commands-against-pull-requests.md, read with 0055, 0068, 0092
+// and 0160).
 // It reads the releases of fidant-labs/homebrew-tap and the history of its Formula/fidant.rb
 // through GitHub's REST API, the floor from MINIMUM_CLI through cliFile, exactly what the
 // pages publish at /cli.json, and the pull request's own version from apps/cli/package.json.
@@ -16,6 +16,9 @@
 //   3. else every published release at or above the floor runs, and when none is, a notice.
 // On a run, each such release's sha256 must also be the one in the newest formula commit on the
 // tap's main whose url names its file, which is what `brew install` accepts (0076's check (b)).
+// A release that no formula commit names yet and whose published_at is less than FORMULA_WAIT_MS
+// from now is left out with a notice instead, since cli-release.yml commits the formula only
+// after it publishes the release and GitHub serves its file (0160).
 // The formula's history is read only then, newest first, and only until every such release is
 // found, to keep API calls low.
 //
@@ -68,8 +71,12 @@ const DIGEST = /^sha256:([0-9a-f]{64})$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 /** More pages than this is a loop or a tap no release process made. */
 const MAX_PAGES = 50;
+/** Longer than cli-release.yml's publish job may run between publishing a release and its formula commit. */
+export const FORMULA_WAIT_MS = 30 * 60_000;
 
 export type Release = { version: string; sha256: string };
+/** A published release and its published_at in ms, NaN when the tap gave none that parses. */
+type Published = Release & { publishedAt: number };
 
 /** What a GET answered: its status, its Link header and its parsed JSON body. */
 export type Answer = { status: number; link: string | null; body: unknown };
@@ -87,11 +94,11 @@ const quote = (value: unknown) => JSON.stringify(value) ?? String(value);
  * The published releases in a list-releases answer (all pages joined), oldest first. Drafts are
  * left out; any other release that isn't exactly what the CLI release publishes throws.
  */
-export function publishedReleases(json: unknown): Release[] {
+export function publishedReleases(json: unknown): Published[] {
   if (!Array.isArray(json)) {
     throw new Error("the tap's release list is not a list");
   }
-  const releases: Release[] = [];
+  const releases: Published[] = [];
   for (const release of json as unknown[]) {
     const tag = field(release, "tag_name");
     const name = `release ${typeof tag === "string" ? quote(tag) : `with id ${quote(field(release, "id"))}`}`;
@@ -128,7 +135,12 @@ export function publishedReleases(json: unknown): Release[] {
     if (releases.some((known) => known.version === version)) {
       throw new Error(`${name} is listed twice`);
     }
-    releases.push({ version, sha256 });
+    const published = field(release, "published_at");
+    releases.push({
+      version,
+      sha256,
+      publishedAt: typeof published === "string" ? Date.parse(published) : Number.NaN,
+    });
   }
   return releases.sort((a, b) => compareVersions(a.version, b.version));
 }
@@ -163,14 +175,18 @@ export function formulaShas(history: { commit: string; text: string }[]): Map<st
   return shas;
 }
 
-type Plan =
+type Plan<T> =
   | { kind: "none-published" }
   | { kind: "bad-floor" }
   | { kind: "none-supported" }
-  | { kind: "run"; releases: Release[] };
+  | { kind: "run"; releases: T[] };
 
 /** Which releases run, by 0076's rules, from the published releases oldest first. */
-export function compatPlan(input: { releases: Release[]; floor: string; own: string }): Plan {
+export function compatPlan<T extends Release>(input: {
+  releases: T[];
+  floor: string;
+  own: string;
+}): Plan<T> {
   const { releases, floor, own } = input;
   if (releases.length === 0) {
     return { kind: "none-published" };
@@ -228,7 +244,7 @@ async function* pages(get: Get, url: string): AsyncGenerator<unknown[]> {
 }
 
 /** The tap's published releases, oldest first. */
-async function tapReleases(get: Get): Promise<Release[]> {
+async function tapReleases(get: Get): Promise<Published[]> {
   const all: unknown[] = [];
   for await (const page of pages(get, `${API}/repos/${TAP}/releases?per_page=100`)) {
     all.push(...page);
@@ -278,18 +294,21 @@ async function formulaShasFor(get: Get, wanted: string[]): Promise<Map<string, s
 
 type Outcome =
   | { kind: "none-published" | "none-supported"; floor: string }
-  | { kind: "run"; floor: string; releases: Release[] };
+  | { kind: "run"; floor: string; releases: Release[]; waiting: string[] };
 
 /**
  * The whole plan: reads the tap, applies compatPlan and, on a run, checks each release's digest
- * against the formula's history. Throws, naming the floor or the version, on anything else.
+ * against the formula's history. A run lists in waiting the versions it leaves out for their
+ * formula commit, and its releases may then be empty. Throws, naming the floor or the version, on
+ * anything else.
  */
 export async function planCompat(input: {
   get: Get;
   floor: string;
   own: string;
+  now?: number;
 }): Promise<Outcome> {
-  const { get, floor, own } = input;
+  const { get, floor, own, now = Date.now() } = input;
   const plan = compatPlan({ releases: await tapReleases(get), floor, own });
   if (plan.kind === "bad-floor") {
     throw new Error(
@@ -303,9 +322,15 @@ export async function planCompat(input: {
     get,
     plan.releases.map((release) => release.version),
   );
-  for (const { version, sha256 } of plan.releases) {
+  const releases: Release[] = [];
+  const waiting: string[] = [];
+  for (const { version, sha256, publishedAt } of plan.releases) {
     const offered = shas.get(version);
     if (offered === undefined) {
+      if (Math.abs(now - publishedAt) < FORMULA_WAIT_MS) {
+        waiting.push(version);
+        continue;
+      }
       throw new Error(`no formula commit on ${TAP}'s main names fidant ${version}'s file`);
     }
     if (offered !== sha256) {
@@ -313,8 +338,9 @@ export async function planCompat(input: {
         `fidant ${version}: the newest formula commit naming it has sha256 ${offered}, the release's file ${sha256}`,
       );
     }
+    releases.push({ version, sha256 });
   }
-  return { kind: "run", floor, releases: plan.releases };
+  return { kind: "run", floor, releases, waiting };
 }
 
 /**
@@ -692,19 +718,25 @@ async function plan(dir: string, output: string | undefined) {
   };
   const { floor, own } = floorAndOwn();
   const outcome = await planCompat({ get: fetchGet, floor, own });
-  if (outcome.kind === "run") {
+  const releases = outcome.kind === "run" ? outcome.releases : [];
+  for (const version of outcome.kind === "run" ? outcome.waiting : []) {
+    console.log(
+      `::notice::${escapeData(`fidant ${version} was published under ${FORMULA_WAIT_MS / 60_000} minutes ago and no formula commit on ${TAP}'s main names its file yet; it runs once one does`)}`,
+    );
+  }
+  if (releases.length > 0) {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "releases.json"), `${JSON.stringify(outcome.releases)}\n`);
-    const versions = outcome.releases.map((release) => release.version).join(", ");
+    writeFileSync(join(dir, "releases.json"), `${JSON.stringify(releases)}\n`);
+    const versions = releases.map((release) => release.version).join(", ");
     console.log(`::notice::cli-compat runs fidant ${versions} (floor ${floor})`);
   } else if (outcome.kind === "none-published") {
     console.log(`::notice::${escapeData(`${TAP} has no published release yet; nothing to run`)}`);
-  } else {
+  } else if (outcome.kind === "none-supported") {
     console.log(
       `::notice::${escapeData(`no published release of ${TAP} is at or above the floor ${floor}; nothing to run`)}`,
     );
   }
-  emit([`run=${outcome.kind === "run"}`, `floor=${floor}`]);
+  emit([`run=${releases.length > 0}`, `floor=${floor}`]);
 }
 
 if (import.meta.main) {

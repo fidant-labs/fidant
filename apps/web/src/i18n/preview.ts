@@ -132,6 +132,26 @@ export function pageHtml(html: string, page: PageHead): string {
   return out;
 }
 
+/** A receive (/r/) or request link's page (/s/): both languages share its address, so its pre-paint script only applies the stored theme. */
+export function linkPageHtml(
+  html: string,
+  page: "receive" | "submit",
+  lang: Lang,
+  script: string,
+  preload: readonly string[],
+): string {
+  const t = MESSAGES[lang];
+  return pageHtml(html, {
+    lang,
+    title: t.tabTitles[page],
+    description: t.preview[`${page}Description`],
+    ogTitle: t.preview[`${page}Title`],
+    image: page === "receive" ? "preview-receive.png" : "preview.png",
+    script: { src: script },
+    preload,
+  });
+}
+
 function replaceOnce(html: string, from: string, to: string): string {
   const parts = html.split(from);
   if (parts.length !== 2) {

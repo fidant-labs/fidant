@@ -64,7 +64,7 @@ jobs:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile --filter ./apps/infra --ignore-scripts
       - run: pnpm --filter ./apps/infra test
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           # Names each secret directly: an index like secrets[matrix.account] makes GitHub send every secret to the runner.
           role-to-assume: arn:aws:iam::${{ matrix.account == 'FIDANT_DNS_ACCOUNT' && secrets.FIDANT_DNS_ACCOUNT || secrets.FIDANT_POC_ACCOUNT }}:role/fidant-ci-deploy
@@ -104,7 +104,7 @@ jobs:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile --filter ./apps/infra --ignore-scripts
       - run: pnpm --filter ./apps/infra test
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ secrets.FIDANT_POC_ACCOUNT }}:role/fidant-ci-deploy
           aws-region: eu-north-1
@@ -147,7 +147,7 @@ jobs:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile --filter ./apps/infra --ignore-scripts
       - run: pnpm --filter ./apps/infra test
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ secrets.FIDANT_DNS_ACCOUNT }}:role/fidant-ci-deploy
           aws-region: eu-north-1

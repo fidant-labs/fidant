@@ -6,9 +6,12 @@ import {
 } from "@fidant/protocol";
 import type { ObservationRecord } from "../observations.ts";
 
-/** What a recorded signaling socket may carry: the message types its side sends. */
+/**
+ * What a recorded signaling socket may carry: the message types its side sends, or, without
+ * `sends`, every type the server accepts, as for a page, which may host links and join them.
+ */
 export interface ShapeRule {
-  sends: readonly ClientMessage["t"][];
+  sends?: readonly ClientMessage["t"][];
 }
 
 /** A sealed signal is a 12-byte IV and a 16-byte AES-GCM tag around its ciphertext (keys.ts). */
@@ -53,19 +56,21 @@ function relayDataViolation({ data }: RelayMessage): string | undefined {
  * Violations of the signaling protocol in one actor's records, as `<file>#<n> <type>: <rule>`,
  * where `n` is the record's 1-based line, as leak findings number it. Only frames of a `/signal`
  * socket are checked. Every sent frame is text that `parseClientMessage` accepts, of a type in
- * `rule.sends`; every received frame is text that `parseServerMessage` accepts; and the `data` of
+ * `rule.sends` when it is set; every received frame is text that `parseServerMessage` accepts; and the `data` of
  * every relay message, either way, decodes from base64url to at least a sealed signal's IV and tag,
  * does not parse as JSON and holds no plaintext SDP or ICE marker. A frame's payload is never
- * quoted, so the report repeats no secret a broken frame carries.
+ * quoted, so the report repeats no secret a broken frame carries. A frame whose text is one of
+ * `malformed`, sent so on purpose, is not checked.
  */
 export function shapeViolations(
   file: string,
   records: readonly ObservationRecord[],
   rule: ShapeRule,
+  malformed: ReadonlySet<string> = new Set(),
 ): string[] {
   const violations: string[] = [];
   records.forEach((record, index) => {
-    if (!isSignalFrame(record)) {
+    if (!isSignalFrame(record) || malformed.has(record.payload)) {
       return;
     }
     const add = (problem: string) =>
@@ -80,7 +85,7 @@ export function shapeViolations(
       add(`not a message the ${sent ? "server" : "client"} accepts`);
       return;
     }
-    if (sent && !(rule.sends as readonly string[]).includes(message.t)) {
+    if (sent && rule.sends && !(rule.sends as readonly string[]).includes(message.t)) {
       add(`"${message.t}" is not one of the types this side sends`);
       return;
     }

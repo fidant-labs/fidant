@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext, Script } from "node:vm";
+import { edgeAnswer } from "./edge.ts";
 
 const script = fileURLToPath(
   new URL("../../../docs/runbooks/malicious-release.sh", import.meta.url),
@@ -109,6 +110,24 @@ test("the down code answers a worker's update check with a worker that unregiste
   new Script(body.data);
   assert.match(body.data, /self\.skipWaiting\(\)/);
   assert.match(body.data, /self\.registration\.unregister\(\)/);
+});
+
+test("fidant.se's own function answers a worker's update check with the down code's worker", async () => {
+  const down = answer("/sw.js", { "service-worker": { value: "script" } });
+  const site = await edgeAnswer(bin, {
+    method: "GET",
+    host: "fidant.se",
+    target: "/sw.js",
+    headers: { "service-worker": "script" },
+  });
+  assert.equal(site.status, 200);
+  assert.equal(site.body.toString(), down.body.data);
+  const { "x-fidant-down": _, ...downHeaders } = Object.fromEntries(
+    Object.entries(down.headers).map(([name, field]) => [name, field.value]),
+  );
+  const { "content-security-policy": csp, ...siteHeaders } = site.headers;
+  assert.deepEqual(siteHeaders, downHeaders);
+  assert.match(csp ?? "", /^default-src 'self'; /);
 });
 
 test("check without a run, and clean of a run that is not the newest release, stop before any aws call", () => {
