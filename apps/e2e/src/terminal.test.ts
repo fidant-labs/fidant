@@ -144,6 +144,12 @@ test("withoutKey and maskError also mask the names they are given", () => {
   assert.doesNotMatch(error.stack ?? "", /f\.bin/);
 });
 
+test("maskError masks each error in an AggregateError, nested ones too", () => {
+  const inner = new Error("got k1");
+  maskError(new AggregateError([new AggregateError([inner])]), "k1");
+  assert.equal(inner.message, "got …");
+});
+
 test("unkeyed masks every URL fragment", () => {
   assert.equal(
     unkeyed("a https://x/r/1#k1 b\nhttps://x/r/2#k2\t"),
