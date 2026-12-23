@@ -13,13 +13,6 @@ export function isSignalingUrl(value: unknown): value is string {
   }
 }
 
-/** The relays' turn: and turns: URLs, from the server's relay list (apps/server/relays.json). */
-export function relayUrlsFrom(text: string): string[] {
-  return (JSON.parse(text) as { urls: string[] }[])
-    .flatMap((relay) => relay.urls)
-    .filter((url) => !url.startsWith("stun:"));
-}
-
 /** The first entry's address, after refusing any list a page could not use. */
 export function signalingUrlFrom(text: string): string {
   let list: unknown;

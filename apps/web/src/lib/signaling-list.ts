@@ -1,4 +1,11 @@
-import { relayUrlsFrom, signalingUrlFrom } from "@fidant/transfer/signaling-list";
+import { signalingUrlFrom } from "@fidant/transfer/signaling-list";
+
+/** The relays' turn: and turns: URLs, from the server's relay list (apps/server/relays.json). */
+function relayUrlsFrom(text: string): string[] {
+  return (JSON.parse(text) as { urls: string[] }[])
+    .flatMap((relay) => relay.urls)
+    .filter((url) => !url.startsWith("stun:"));
+}
 
 /**
  * What a build takes from its signaling list and its server's relay list: the page's address, the
