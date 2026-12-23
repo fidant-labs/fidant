@@ -636,6 +636,20 @@ export const focusSettled = (page: Page) =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 
+/** Presses Tab until `target` has focus, as a keyboard user would reach it. */
+export async function tabTo(page: Page, target: Locator): Promise<void> {
+  // As in Safari, Tab skips buttons in WebKit on macOS, and Option+Tab reaches them.
+  const webkit = page.context().browser()?.browserType().name() === "webkit";
+  const key = webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  for (let i = 0; i < 60; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) {
+      break;
+    }
+    await page.keyboard.press(key);
+  }
+  await expect(target, "reached with Tab").toBeFocused();
+}
+
 /** Chooses a file the send page accepts, by its path or as name, type and bytes, and continues to step 2. */
 export async function chooseFile(
   page: Page,
