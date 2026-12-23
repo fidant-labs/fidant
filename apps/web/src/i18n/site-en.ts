@@ -24,7 +24,7 @@ export const en = {
   // Browser tab titles, one per page (WCAG 2.4.2).
   tabTitles: {
     landing: "Fidant: private file transfer",
-    send: "Send a file or secret – Fidant",
+    send: "Send something securely – Fidant",
     receive: "Receive – Fidant",
     request: "Request a file – Fidant",
     submit: "Submit a file – Fidant",

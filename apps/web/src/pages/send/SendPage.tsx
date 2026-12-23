@@ -24,9 +24,8 @@ import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sende
 import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
-import { FileDrop } from "../../components/FileDrop.tsx";
+import { AddIcon, addBox, addFace, FileDrop } from "../../components/FileDrop.tsx";
 import { StepTitle } from "../../components/headings.tsx";
 import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
@@ -101,6 +100,15 @@ export type SendPreview = {
   /** The sender clicked Continue, so step 2 shows. Defaults to whether the list has a link. */
   continued?: boolean;
 };
+
+/** Whether a key press, not a pointer, made the click. */
+const isKeyed = (click: MouseEvent) => click.detail === 0;
+
+/** Whether the middle of `el` shows: on screen, and under neither the header nor the bottom bar. */
+function onScreen(el: HTMLElement): boolean {
+  const box = el.getBoundingClientRect();
+  return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+}
 
 export function SendPage({
   secret,
@@ -302,10 +310,43 @@ export function SendPage({
   };
 
   /**
+   * Focus after the next render, which may take away or turn off what has it. After an add, `byKey`
+   * or not, it goes to Continue only if that is on screen, so the page stays still. Any other focus
+   * lost, and a keyboard user's, goes to the first of Add file, Continue and the secret's box that is
+   * on, and scrolls there unless a pointer added.
+   */
+  const keepFocus = (byKey?: boolean) => {
+    const focused = document.activeElement;
+    const top = scrollY;
+    const added = byKey !== undefined;
+    requestAnimationFrame(() => {
+      if (added) {
+        // Undoes scroll anchoring, which follows the shrinking boxes past the new rows.
+        scrollTo(0, top);
+        if (scrollY < top - 1) {
+          // The page is too short for that now.
+          document.querySelector("#files li:last-child")?.scrollIntoView({ block: "nearest" });
+        }
+      }
+      const on = (id: string) => document.querySelector<HTMLElement>(`#${id}:enabled`);
+      const next = on("continue");
+      const shown = added && next && onScreen(next);
+      if (shown || byKey || !focused?.isConnected || focused.matches(":disabled")) {
+        const target = shown ? next : (on("file") ?? next ?? on("text"));
+        target?.focus({ preventScroll: true });
+        if (!shown && byKey !== false) {
+          // Add file often has focus already, and focusing it again shows nothing.
+          target?.scrollIntoView({ block: "nearest" });
+        }
+      }
+    });
+  };
+
+  /**
    * Takes chosen files, from the picker or the CLI, after the send's files. A pick is taken whole
    * or refused whole, with an error, and a refused one changes nothing. False when refused.
    */
-  const choose = (chosen: readonly FileSource[]): boolean => {
+  const choose = (chosen: readonly FileSource[], byKey: boolean): boolean => {
     const next = [...filesRef.current, ...chosen];
     const problem =
       chosen.map(fileProblem).find(Boolean) ??
@@ -326,8 +367,7 @@ export function SendPage({
           : { kind: "files", count: chosen.length, size: chosen.reduce((n, f) => n + f.size, 0) },
     );
     if (first) {
-      // The next control of this step.
-      requestAnimationFrame(() => document.getElementById("continue")?.focus());
+      keepFocus(byKey);
     }
     return true;
   };
@@ -347,17 +387,6 @@ export function SendPage({
       input.value = "";
     }
     setFileError("");
-  };
-
-  // Whatever had focus may go or be disabled with the next render, which would drop focus to the
-  // body: it goes to Add file then.
-  const keepFocus = () => {
-    const focused = document.activeElement;
-    requestAnimationFrame(() => {
-      if (focused && (!focused.isConnected || focused.matches(":disabled"))) {
-        document.getElementById("file")?.focus();
-      }
-    });
   };
 
   /**
@@ -430,7 +459,7 @@ export function SendPage({
   };
 
   // Take the file: it becomes the page's file, and only now does the page read from it.
-  const takeHanded = (handed: HandedFile) => {
+  const takeHanded = (handed: HandedFile, event: MouseEvent) => {
     // Lost or dropped since this render, or a dev preview.
     if (!handoffRef.current) {
       return;
@@ -439,17 +468,19 @@ export function SendPage({
     setFromCli(undefined);
     // Never refused: the page checked the file before it asked, and adding anything since ends the
     // question.
-    choose([handed]);
+    choose([handed], isKeyed(event));
     heldRef.current = handed;
   };
 
+  // Whether a key press opened the file dialog: `:focus-visible` can't tell while the dialog closes.
+  const pickedByKey = useRef(false);
   const onFileChange = (event: Event) => {
     dropHandoff();
     const input = event.currentTarget as HTMLInputElement;
     // Copied first: clearing the input empties its list.
     const picked = Array.from(input.files ?? []);
     // The page lists what it took, so its input stays empty for the next pick.
-    choose(picked);
+    choose(picked, pickedByKey.current);
     input.value = "";
   };
 
@@ -773,6 +804,9 @@ export function SendPage({
   // The file the page asks about, if any.
   const asked = fromCli === "waiting" ? undefined : fromCli;
 
+  // The add boxes are large only while the page is empty. A page with links isn't, even once a lost
+  // file has taken its items.
+  const compact = files.length > 0 || secretOpen || hasRecipients;
   // The added files are listed above it, so it never shows one. It stays, off, while the list locks
   // the items or they are full, so nothing moves.
   const off = hasRecipients || itemsFull;
@@ -780,8 +814,19 @@ export function SendPage({
     <FileDrop
       id="file"
       action={t.send.addFile}
-      input={{ multiple: true, disabled: off, onChange: onFileChange }}
+      input={{
+        multiple: true,
+        disabled: off,
+        onClick: (event) => {
+          pickedByKey.current = isKeyed(event);
+        },
+        onDrop: () => {
+          pickedByKey.current = false;
+        },
+        onChange: onFileChange,
+      }}
       errorId={fileError ? "file-error" : undefined}
+      compact={compact}
     >
       {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
           the browser's question about this device (FID-671). */}
@@ -870,11 +915,9 @@ export function SendPage({
             aria-controls={secretOpen ? "text" : undefined}
             disabled={hasRecipients || (itemsFull && !secretOpen)}
             onClick={openSecret}
-            class={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-4 py-10 text-center transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:py-14 lg:py-20`}
+            class={`${addFace(compact)} ${addBox(compact)} border-dashed not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 disabled:cursor-not-allowed disabled:opacity-50`}
           >
-            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-              <Icon name="key" class="size-7" />
-            </span>
+            <AddIcon name="key" compact={compact} />
             <strong class="text-foreground">{t.send.addSecret}</strong>
           </button>
         </div>

@@ -17,6 +17,7 @@ import {
   delivered,
   expect,
   fakeSavePicker,
+  focusSettled,
   test as harness,
   makeName,
   openTraces,
@@ -351,7 +352,7 @@ test("a picked file that is deleted leaves the send, or stops the links once the
     await sender.goto("/send");
     await appReady(sender);
     await sender.getByLabel("Add file").setInputFiles([pathA, pathB]);
-    await expect(sender.locator("#continue")).toBeFocused();
+    await focusSettled(sender);
     await continueToLinks(sender);
     const traces = await openTraces(sender);
     const listed = sender.locator("#files > li");
@@ -434,6 +435,8 @@ for (const step of [1, 2]) {
       const path = join(dir, a.name);
       await writeFile(path, a.bytes);
       const sender = await demo.open("sender");
+      // Tall enough that Continue is on screen, so it takes focus.
+      await sender.setViewportSize({ width: 1280, height: 1000 });
       // The checksum's first read waits for the test, so the file is gone before it runs.
       await sender.addInitScript(() => {
         const read = Blob.prototype.arrayBuffer;
