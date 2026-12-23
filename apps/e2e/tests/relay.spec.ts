@@ -622,6 +622,7 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
 
 test("a recipient whose direct route connects while it waits for the relay leaves the wait", async ({
   actor,
+  observed,
   leaks,
   canary,
 }) => {
@@ -672,11 +673,25 @@ test("a recipient whose direct route connects while it waits for the relay leave
     await expect(waiting).toBeVisible({ timeout: 500 });
   }).toPass();
 
+  // A minute into the wait the page says to contact the sender, and sends nothing about it.
+  const contact = recipient.getByText("Contact the sender and ask them to look");
+  const sent = async () =>
+    (await observed("recipient").records()).filter((record) => record.type === "frame-sent").length;
+  // Preact starts the minute after the next frame, which is on the faked clock too.
+  await recipient.clock.runFor(100);
+  await recipient.clock.fastForward(50_000);
+  await expect(contact).toHaveCount(0);
+  const before = await sent();
+  await recipient.clock.fastForward(10_000);
+  await expect(contact).toBeVisible();
+  expect(await sent()).toBe(before);
+
   // The direct route connects late: the waiting text goes, and Download comes with no click.
   route.release();
   const download = takeButton(recipient);
   await expect(download).toBeVisible({ timeout: 30_000 });
   await expect(waiting).toHaveCount(0);
+  await expect(contact).toHaveCount(0);
 
   // The page dropped the wait for the connection it got, so losing it says so. (The "connecting"
   // view that onOpen sets can't be pinned: the next view replaces it at once.) With lost() keeping

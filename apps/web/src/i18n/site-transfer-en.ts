@@ -436,7 +436,11 @@ export const transfer = {
   },
   receive: {
     connecting: "Connecting to the sender…",
-    askingRelay: "Couldn't connect directly. Waiting for the sender to allow our relay.",
+    askingRelay:
+      "Couldn't connect directly. Waiting for the sender to allow our relay. Their Fidant page must be open, and they must answer there.",
+    /** After a minute of `askingRelay`. */
+    askingLong:
+      "This is taking a while. Contact the sender and ask them to look at their Fidant page.",
     /** A request page's join, which waits for its sender. */
     waiting: {
       title: "Waiting for the sender",

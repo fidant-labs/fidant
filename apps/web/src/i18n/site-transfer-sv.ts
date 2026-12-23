@@ -384,7 +384,9 @@ export const transfer: TransferText = {
   },
   receive: {
     connecting: "Ansluter till avsändaren…",
-    askingRelay: "Det gick inte att ansluta direkt. Väntar på att avsändaren tillåter vårt relä.",
+    askingRelay:
+      "Det gick inte att ansluta direkt. Väntar på att avsändaren tillåter vårt relä. Avsändarens Fidant-sida måste vara öppen, och avsändaren måste svara där.",
+    askingLong: "Det här tar tid. Kontakta avsändaren, som behöver titta på sin Fidant-sida.",
     waiting: {
       title: "Väntar på avsändaren",
       body: "Det finns ingen tidsgräns. Håll fliken öppen: om du stänger eller laddar om den slutar förfrågningslänken att fungera.",
