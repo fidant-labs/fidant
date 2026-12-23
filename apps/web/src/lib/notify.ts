@@ -72,7 +72,13 @@ export function notify(
       window.focus();
       notification.close();
     };
-    return () => notification.close();
+    return () => {
+      try {
+        notification.close();
+      } catch {
+        // Already gone.
+      }
+    };
   } catch {
     // What it tells is on the page; a notification is only a nudge.
     return () => {};
