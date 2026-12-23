@@ -313,14 +313,14 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const { bytes } = await receive(demo, "recipient-2", secondLink, second, "2.0 KB", from);
   expect(sha256Hex(bytes)).toBe(sha256Hex(second.bytes));
   await expect(delivered(sender, bo)).toBeAttached();
-  // Said again for the next new send, because the region was emptied in between.
-  await expect(cleared).toHaveCount(0);
-  await again.click();
-  await expect(cleared).toHaveCount(1);
   // The first link was dropped with the list.
   const late = await demo.open("recipient-3");
   await late.goto(firstLink);
   await expect(late.getByText("This link isn't active")).toBeVisible();
+  // Said again for the next new send, because the region was emptied in between.
+  await expect(cleared).toHaveCount(0);
+  await again.click();
+  await expect(cleared).toHaveCount(1);
 });
 
 /** Which of `texts` are in a heap snapshot of `page`, which only Chromium takes. */
