@@ -32,23 +32,19 @@ function WaitAgain({ onClick }: { onClick(): void }) {
 }
 
 export function DeclinedStep({
-  view,
   heading,
   onShowAgain,
 }: {
-  view: Extract<View, { s: "declined" }>;
   heading: HeadingTag;
   onShowAgain(): void;
 }) {
   const { t } = useI18n();
   return (
     <>
-      <Heading level={heading}>
-        {view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle}
-      </Heading>
+      <Heading level={heading}>{t.receive.sent.declinedTitle}</Heading>
       <Lede>{t.receive.declinedBody}</Lede>
       <Button type="button" size="lg" variant="outline" onClick={onShowAgain}>
-        {view.bundle ? t.receive.sent.showAgain : t.receive.showAgain}
+        {t.receive.sent.showAgain}
       </Button>
     </>
   );

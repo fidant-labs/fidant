@@ -152,6 +152,8 @@ export function SendPage({
   const filesRef = useRef<FileSource[]>([]);
   // The secret box's text, "" while it is closed.
   const secretTextRef = useRef("");
+  // The last send's items by kind. A lost file clears the page's items while a transfer can still deliver.
+  const countsRef = useRef({ files: 0, secrets: 0 });
   // The secret's wording only for a secret sent alone.
   const text = secretOpen && files.length === 0;
   const { file, going, sentFiles, fileSize, hash, preparedRef, prepare, showPrepared } =
@@ -200,14 +202,13 @@ export function SendPage({
           payload: () => preparedRef.current && { ...preparedRef.current, from: fromRef.current },
         }),
       onDelivered: ({ recipients }) => {
-        trace({ t: "delivered", secret: text });
+        trace({ t: "delivered", ...countsRef.current });
         const done = recipients.filter((r) => r.status === "delivered").length;
         const all = done === recipients.length;
-        const words = text ? t.secret : t.send;
         // Only fixed text and counts: the system keeps a notification outside the page.
         notify(
           all ? t.send.doneTitle : t.send.delivered,
-          all ? `${words.allDone}. ${t.send.closeTab}.` : words.summary(done, recipients.length),
+          all ? `${t.send.allDone}. ${t.send.closeTab}.` : t.send.summary(done, recipients.length),
         );
       },
       onEvent: (event) => {
@@ -299,6 +300,9 @@ export function SendPage({
     const typed = secretTextRef.current;
     const secretItem = textFile(typed);
     const items = typed.length > MAX_TEXT_LENGTH ? [] : secretItem ? [...next, secretItem] : next;
+    if (items.length > 0) {
+      countsRef.current = { files: next.length, secrets: secretItem ? 1 : 0 };
+    }
     if (items.length > 0 && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
       // The relay box keeps its tick, so the relay follows it.
@@ -753,15 +757,13 @@ export function SendPage({
   // Asked only once there is a link to wait for.
   const notifyMe = useNotifyMe("notify", hasRecipients);
   const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
-  const doneText = (text ? t.secret : t.send).allDone;
   const barText = unfinished
     ? `${sendingText}. ${t.send.keepOpen}.`
-    : `${doneText}. ${t.send.closeTab}.`;
+    : `${t.send.allDone}. ${t.send.closeTab}.`;
   // The trace drawer's facts: a lone file's own, or what goes.
   const about = (!secretOpen && files.length === 1 && files[0]) || file;
   // Before the first link the bar names the open step, as its label and heading do.
   const title = post ? t.send.chat.title(post.channel) : t.send.title;
-  const statusText = text ? { ...t.send.status, ...t.secret.status } : t.send.status;
   const peopleHeading = forChat ? t.send.chat.heading(forChat) : t.send.peopleHeading;
   const stepText = continued
     ? `${t.send.step(2, 2)}: ${peopleHeading}`
@@ -839,12 +841,7 @@ export function SendPage({
   );
 
   return (
-    <Page
-      full
-      banner={
-        lostServer && <LostServer>{text ? t.secret.lostServer : t.send.lostServer}</LostServer>
-      }
-    >
+    <Page full banner={lostServer && <LostServer>{t.send.lostServer}</LostServer>}>
       <section id="choose" aria-labelledby="send-title">
         <StepLabel>{t.send.step(1, 2)}</StepLabel>
         <h1 id="send-title" class="mt-0">
@@ -941,7 +938,7 @@ export function SendPage({
             <span
               class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
-              {(text ? t.secret : t.send).locked}
+              {t.send.locked}
             </span>
             {fileStatus === "preparing" && (
               <span class="col-start-1 row-start-1" role="status">
@@ -961,9 +958,7 @@ export function SendPage({
         <StepSection id="recipients" last active aria-labelledby="recipients-heading">
           <StepLabel>{t.send.step(2, 2)}</StepLabel>
           <StepTitle id="recipients-heading">{peopleHeading}</StepTitle>
-          <Lede>
-            {forChat ? t.send.chat.lede(text ? "secret" : "file", forChat) : t.send.peopleLede}
-          </Lede>
+          <Lede>{forChat ? t.send.chat.lede(forChat) : t.send.peopleLede}</Lede>
           {post && !forChat && <Lede>{t.send.chat.closed}</Lede>}
           <RecipientForm
             fields={fields}
@@ -971,14 +966,12 @@ export function SendPage({
             onSubmit={onAdd}
             forChat={forChat}
             mail={mail}
-            text={text}
             off={!file || full}
             problem={recipientHint}
           />
           <RecipientList
             recipients={sender.recipients}
             fileSize={fileSize}
-            statusText={statusText}
             onRemove={onRemove}
             onAllow={(linkId) => controllerRef.current?.allow(linkId)}
             checks={checks}
@@ -988,7 +981,6 @@ export function SendPage({
             chat={chat !== ""}
             post={post}
             channelLinks={channelLinks}
-            postLead={t.send.chat.lead(text ? "secret" : "file")}
             onPosting={() => setCue(null)}
           />
           <ConnectionOptions
@@ -1009,7 +1001,7 @@ export function SendPage({
         {added &&
           (channelLinks.has(added.linkId)
             ? `${added.name}: ${t.send.chat.unposted}`
-            : statusText.waiting(added.name))}
+            : t.send.status.waiting(added.name))}
       </p>
       <p class="sr-only" role="status">
         {(unfinished || allDone) && barText}

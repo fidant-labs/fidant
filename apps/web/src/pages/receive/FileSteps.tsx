@@ -384,7 +384,7 @@ export function DoneStep({
                     <ShownText
                       blob={item.blob}
                       {...(item.label && { label: item.label })}
-                      onUnreadable={() => setView({ s: "refused", problem: "save" })}
+                      onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
                     />
                   ) : (
                     <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

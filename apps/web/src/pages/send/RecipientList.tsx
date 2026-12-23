@@ -37,13 +37,10 @@ import { SentLine, LinkSteps as Steps } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
 import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import type { Messages } from "../../i18n/site-en.ts";
 import { formatPercent, share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-
-type StatusText = Messages["send"]["status"];
 
 /** Where a card can post its link (decision 0032, "The post"), shared by every card. */
 export type ChatPost = {
@@ -66,7 +63,6 @@ type Props = {
   recipients: readonly Recipient[];
   /** The files' bytes, without any text sent with them; 0 shows no progress (FID-781). */
   fileSize: number;
-  statusText: StatusText;
   onRemove(linkId: string): void;
   /** The sender allows our relay for the asking link. */
   onAllow(linkId: string): void;
@@ -83,8 +79,6 @@ type Props = {
   post?: ChatPost | undefined;
   /** The links made for the chat's channel. */
   channelLinks: ReadonlySet<string>;
-  /** What the post says after its mention of the sender, as `shared a secret with Fidant:`. */
-  postLead: string;
   /** A card's Post button is about to post. */
   onPosting(): void;
 };
@@ -92,7 +86,6 @@ type Props = {
 export function RecipientList({
   recipients,
   fileSize,
-  statusText,
   onRemove,
   onAllow,
   checks,
@@ -102,7 +95,6 @@ export function RecipientList({
   chat,
   post,
   channelLinks,
-  postLead,
   onPosting,
 }: Props) {
   const { t } = useI18n();
@@ -124,7 +116,6 @@ export function RecipientList({
             key={recipient.name}
             recipient={recipient}
             fileSize={fileSize}
-            statusText={statusText}
             onRemove={onRemove}
             onAllow={onAllow}
             check={checks[recipient.linkId]}
@@ -136,7 +127,6 @@ export function RecipientList({
             chat={chat}
             post={post}
             channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
-            postLead={postLead}
             onPosting={onPosting}
           />
         ))}
@@ -164,7 +154,6 @@ export function RecipientList({
 type RowProps = {
   recipient: Recipient;
   fileSize: number;
-  statusText: StatusText;
   onRemove(linkId: string): void;
   onAllow(linkId: string): void;
   check: CheckView | undefined;
@@ -174,14 +163,12 @@ type RowProps = {
   post: ChatPost | undefined;
   /** The channel this card was made for, or undefined for a card made for a person. */
   channel: string | undefined;
-  postLead: string;
   onPosting(): void;
 };
 
 function RecipientRow({
   recipient,
   fileSize,
-  statusText,
   onRemove,
   onAllow,
   check,
@@ -189,7 +176,6 @@ function RecipientRow({
   chat,
   post,
   channel,
-  postLead,
   onPosting,
 }: RowProps) {
   const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
@@ -250,7 +236,7 @@ function RecipientRow({
   const statusLine =
     status === "checking" && check?.said
       ? t.send.check.waiting
-      : (chatStatus ?? statusText[status === "checking" ? "offered" : status](name, channel));
+      : (chatStatus ?? t.send.status[status === "checking" ? "offered" : status](name, channel));
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The post button goes once it has answered, so the note takes its focus.
   const noteTakesFocus = useRef(false);
@@ -274,7 +260,7 @@ function RecipientRow({
       return;
     }
     onPosting();
-    const sent = post.send(passed, postLead);
+    const sent = post.send(passed, t.send.chat.lead);
     if (!sent) {
       noteTakesFocus.current = document.activeElement === button;
       return;
@@ -346,7 +332,7 @@ function RecipientRow({
           data-status={linkId}
           tabIndex={-1}
           // The waiting line's text, invisible, holds its space.
-          data-waiting={channel ? t.send.chat.waiting(channel) : statusText.waiting(name)}
+          data-waiting={channel ? t.send.chat.waiting(channel) : t.send.status.waiting(name)}
           class={`mt-2 mb-0 grid text-[0.9rem] wrap-anywhere outline-none after:invisible after:[grid-area:1/1] after:content-[attr(data-waiting)] ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
           aria-live="polite"
         >
@@ -366,7 +352,7 @@ function RecipientRow({
                   : noConnect
                     ? t.send.noConnect(name, channel)
                     : error === INTERRUPTED
-                      ? statusText.interrupted(name, channel)
+                      ? t.send.status.interrupted(name, channel)
                       : error === TOO_SMALL_FOR_TEXT
                         ? t.secret.unsendable(name, channel)
                         : error === CHECK_DIFFERS
@@ -376,9 +362,9 @@ function RecipientRow({
                             : error === CHECK_LIMIT
                               ? t.send.check.limit(CHECK_ATTEMPTS, channel)
                               : error === SENDER_OUTDATED
-                                ? statusText.senderOutdated(name, channel)
+                                ? t.send.status.senderOutdated(name, channel)
                                 : error === RECIPIENT_OUTDATED
-                                  ? statusText.recipientOutdated(name, channel)
+                                  ? t.send.status.recipientOutdated(name, channel)
                                   : error === FILE_LOST
                                     ? t.send.lostLink
                                     : statusLine}

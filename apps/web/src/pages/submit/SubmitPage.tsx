@@ -177,8 +177,9 @@ export function SubmitPage({
           },
         }),
       onDelivered: () => {
-        const only = formRef.current && singleField(formRef.current);
-        trace({ t: "delivered", secret: only?.kind === "text" });
+        const fields = formRef.current ?? [];
+        const files = fields.filter((field) => field.kind === "file").length;
+        trace({ t: "delivered", files, secrets: fields.length - files });
         // A group's page lets go of the link once delivered, so a late join isn't refused `used`
         // by it (0108 point 5). Its card stays delivered.
         if (groupRef.current) {
