@@ -19,6 +19,7 @@ import { REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import type { ChoiceField } from "./pick.ts";
 import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
+import type { SignalingServer } from "./signaling.ts";
 
 /**
  * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
@@ -53,8 +54,7 @@ export type SendOptions = SenderInput & {
   origin: string;
   /** The signaling server to host the links on. */
   signalingUrl: string;
-  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
-  relayUrls?: readonly string[] | undefined;
+  relayUrls: SignalingServer["relayUrls"];
   relay?: boolean;
   /** The sender's own name, shown to the recipient. */
   from?: string;

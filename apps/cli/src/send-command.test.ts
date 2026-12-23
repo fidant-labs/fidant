@@ -55,6 +55,7 @@ for (const isTTY of [false, true]) {
       paths: [join(dir, "file.txt")],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       waitMs: WAIT_MS,
       sender: fakes().seams,
       io: {
@@ -107,6 +108,7 @@ async function joined(input: SenderInput, isTTY: boolean, upgrade?: string) {
     ...input,
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     ...(upgrade !== undefined && { upgrade }),
     sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
@@ -311,6 +313,7 @@ async function named(input: SenderInput, names: string[], isTTY: boolean, upgrad
     ...input,
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     names,
     ...(upgrade && { upgrade }),
@@ -463,6 +466,7 @@ async function linkedWith(events: Pick<NodeJS.Process, "on" | "once" | "off">) {
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     sender: f.seams,
     events,
@@ -515,6 +519,7 @@ test("a signal before the link is out exits 128+N with no link", async () => {
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     sender: f.seams,
     events: s.events,
@@ -545,6 +550,7 @@ test("a file that can't be opened exits 1 and says why, with nothing on stdout",
     paths: [join(dir, "missing.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     sender: fakes().seams,
     events: s.events,
@@ -588,6 +594,7 @@ test("a signal with several --to names closes the socket and exits 128+N with no
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     names: ["Anna", "Bo"],
     sender: f.seams,
@@ -659,6 +666,7 @@ async function keyed(names: string[], rawFails = false) {
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     names,
     keys: keys.stdin as unknown as NodeJS.ReadStream,
@@ -874,6 +882,7 @@ test("keys without --to names leave stdin untouched, and so does a run without k
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     keys: keys.stdin as unknown as NodeJS.ReadStream,
     sender: fakes().seams,
@@ -917,6 +926,7 @@ async function submitting(
   const answer = await joinRequest(request);
   const out: string[] = [];
   const err = { text: "" };
+  let relayUrls: unknown;
   let connected: () => void = () => {};
   const connecting = new Promise<void>((resolve) => {
     connected = resolve;
@@ -932,7 +942,7 @@ async function submitting(
     sender: {
       ...f.seams,
       connect(options) {
-        assert.deepEqual(options.relayUrls, ["turn:relay.test:3478"]);
+        relayUrls = options.relayUrls;
         connected();
         return f.seams.connect(options);
       },
@@ -950,6 +960,7 @@ async function submitting(
     },
   });
   await connecting;
+  assert.deepEqual(relayUrls, ["turn:relay.test:3478"]);
   f.open();
   const linkId = answer.link.linkId;
   while (!f.sent.some((m) => m.t === "host" && m.links.includes(linkId))) {
@@ -1807,6 +1818,7 @@ test("a file given beside a pick that went away since it was checked isn't named
     picks: ["Soup"],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     waitMs: WAIT_MS,
     sender: fakes().seams,
     io: {

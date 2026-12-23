@@ -33,6 +33,7 @@ import {
 } from "./receiver.ts";
 import type { SendIO } from "./send-command.ts";
 import { formatBytes } from "./send-words.ts";
+import type { SignalingServer } from "./signaling.ts";
 import { terminalRun } from "./terminal-run.ts";
 
 const processIO: SendIO = {
@@ -71,8 +72,7 @@ type Words = {
 export async function runRequest(options: {
   origin: string;
   signalingUrl: string;
-  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
-  relayUrls?: readonly string[] | undefined;
+  relayUrls: SignalingServer["relayUrls"];
   /** An existing, writable folder, as realpath gave it, or undefined to show the secret on stdout. */
   folder: string | undefined;
   /** Ask for a secret instead of files (0143). main.ts never gives `fields` with it, and always gives files a folder. */

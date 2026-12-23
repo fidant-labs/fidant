@@ -79,6 +79,7 @@ async function start(
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     relay,
     log: (line) => logs.push(line),
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
@@ -963,6 +964,7 @@ async function startText(text: string, from?: string): Promise<Harness> {
     text,
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     log() {},
     ...(from !== undefined && { from }),
   });
@@ -1262,6 +1264,7 @@ async function startChecked(): Promise<Harness & { numbers: [string, string][] }
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     check: true,
     onCheckNumber: (linkId, number) => numbers.push([linkId, number]),
     log: (line) => logs.push(line),
@@ -1671,6 +1674,7 @@ async function startSeveral(): Promise<Harness> {
     text: "hunter2",
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     log() {},
   });
   harness = { ...f, sender, logs: [] };
@@ -1737,6 +1741,7 @@ async function startAsking({
     onFormProblem: (linkId) => problems.push(linkId),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     log: (line) => logs.push(line),
   });
   harness = { ...f, sender, logs };
@@ -1839,6 +1844,7 @@ test("a form of more fields than the CLI fills asks for nothing and shows no lab
     onFormProblem: (linkId) => problems.push(linkId),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     log: (line) => logs.push(line),
   });
   harness = { ...f, sender, logs };

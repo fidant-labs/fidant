@@ -61,6 +61,7 @@ async function start(): Promise<Harness> {
     request: await createRequest("https://fidant.test"),
     folder: "/nowhere",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     report() {
       const lines: string[] = [];
       reports.push(lines);
@@ -453,6 +454,7 @@ test("real receivers save two senders' files around one that fails", async (t) =
     folder,
     from: "Bo Ek",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     connect: (options) => {
       const f = fakes();
       const client = f.seams.connect(options);

@@ -84,10 +84,11 @@ function harness(
   h.controller = createReceiverController({
     ...target,
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     connect: () => {
       const socket = fakes();
       sockets.push(socket);
-      return socket.seams.connect({ url: "wss://fidant.test/signal" });
+      return socket.seams.connect({ url: "wss://fidant.test/signal", relayUrls: undefined });
     },
     createPeer: (options) => {
       const socket = h.socket();
@@ -1709,7 +1710,8 @@ test("continue: an attempt joins on its socket's first open only, and a new atte
     { link: { linkId: link.linkId, secret: link.secret } },
     {
       ...carrying({ accepted: false }),
-      connect: () => shared.seams.connect({ url: "wss://fidant.test/signal" }),
+      connect: () =>
+        shared.seams.connect({ url: "wss://fidant.test/signal", relayUrls: undefined }),
     },
   );
   const joins = () => shared.sent.filter((m) => m.t === "join");

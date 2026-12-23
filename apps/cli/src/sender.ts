@@ -105,6 +105,7 @@ import { hashSource } from "./hash.ts";
 import { openPathSource, type PathSource } from "./path-source.ts";
 import { type ChoiceField, givenAnswer } from "./pick.ts";
 import { NodeRTC } from "./rtc.ts";
+import type { SignalingServer } from "./signaling.ts";
 
 /**
  * What to send: the files at `paths`, in order, then a secret `text` (at most MAX_TEXT_LENGTH
@@ -124,8 +125,7 @@ export type SenderOptions = SenderInput & {
   origin: string;
   /** Like wss://fidant.se/signal: the signaling server the origin's pages use (signaling.ts). */
   signalingUrl: string;
-  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
-  relayUrls?: readonly string[] | undefined;
+  relayUrls: SignalingServer["relayUrls"];
   /** Whether our relay may carry a transfer that can't connect directly. */
   relay?: boolean;
   /**

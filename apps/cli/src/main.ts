@@ -404,14 +404,8 @@ async function writableFolder(
  */
 const canAsk = () => isatty(0) && isatty(2) && isForeground(process.pid);
 
-type SignalingServer = { signalingUrl: string; relayUrls: string[] | undefined };
-
-/** A server named with --signaling has relays of its own, which the origin's pages don't name. */
-const relaysOf = (floor: { relays?: string[] | undefined }) =>
-  values.signaling ? undefined : floor.relays;
-
 /** The floor check (readFloor) and then the signaling server's address, or the end of the run. */
-async function reachServer(origin: string): Promise<SignalingServer> {
+async function reachServer(origin: string): Promise<import("./signaling.ts").SignalingServer> {
   const floor = await readFloor(origin);
   if (floor.unreachable) {
     fail(floor.unreachable);
@@ -419,11 +413,11 @@ async function reachServer(origin: string): Promise<SignalingServer> {
   if (floor.notice) {
     console.error(floor.notice);
   }
-  const { findSignaling } = await import("./signaling.ts");
+  const { findSignaling, relaysOf } = await import("./signaling.ts");
   const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
   return "problem" in found
     ? fail(found.problem)
-    : { signalingUrl: found.url, relayUrls: relaysOf(floor) };
+    : { signalingUrl: found.url, relayUrls: relaysOf(floor, values.signaling) };
 }
 
 /** Said with each usage error of fidant receive about an argument or an option (0146 point 2). */
@@ -948,14 +942,14 @@ if (sending && Object.keys(process.env).some((name) => name.startsWith("FIDANT_T
  */
 async function readFloor(
   origin: string,
-): Promise<{ unreachable?: string; notice?: string; relays?: string[] | undefined }> {
+): Promise<{ unreachable?: string; notice?: string; relays: string[] | undefined }> {
   const { behindText, belowText, checkFloor } = await import("./floor.ts");
   const floor = await checkFloor(origin, cli.version);
   switch (floor.kind) {
     case "below":
       return fail(belowText(cli.version, origin, floor.minimum));
     case "unreachable":
-      return { unreachable: floor.problem };
+      return { unreachable: floor.problem, relays: undefined };
     case "behind":
       return {
         notice: `fidant: ${behindText(cli.version, floor.current)}`,
@@ -1043,12 +1037,12 @@ if (sending) {
   const typed = secret && request && process.stdin.isTTY ? process.stdin : undefined;
   const text = secret && !typed ? (piped ?? (await readSecret())) : undefined;
   // Links stay on the origin; only the socket goes where its pages connect.
-  const { findSignaling } = await import("./signaling.ts");
+  const { findSignaling, relaysOf } = await import("./signaling.ts");
   const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
   if ("problem" in found) {
     fail(found.problem);
   }
-  const server: SignalingServer = { signalingUrl: found.url, relayUrls: relaysOf(floor) };
+  const server = { signalingUrl: found.url, relayUrls: relaysOf(floor, values.signaling) };
   let sender: import("./sender.ts").SenderSeams | undefined;
   if (testHooks) {
     const { testSeams } = await import("./test-hooks.ts");

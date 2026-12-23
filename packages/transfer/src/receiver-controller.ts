@@ -415,7 +415,7 @@ export type ReceiverAttempt = {
   readonly signal: AbortSignal;
   /** Set once the data channel opened; signaling problems no longer matter then. */
   readonly channelOpen: boolean;
-  /** The sender refused our relay for this attempt, as the server's `joined` said. */
+  /** The server's `joined` had no relay for this attempt: the sender refused it, it is down, or the pages don't name it. */
   readonly relayRefused: boolean;
   /** Nothing had connected RELAY_FALLBACK_MS after the answer, or not for long, and the peer had no relay to add. */
   readonly stalled?: boolean;
@@ -505,7 +505,7 @@ export type ReceiverControllerOptions = (
   /** Like wss://fidant.se/signal: each attempt opens its own client on it. */
   signalingUrl: string;
   /** The relay URLs the pages name, for each attempt's client. */
-  relayUrls?: SignalingOptions["relayUrls"];
+  relayUrls: SignalingOptions["relayUrls"];
   /** Sees each message each attempt's client sends and receives, for the page's traces. */
   onMessage?: SignalingOptions["onMessage"];
   capabilities: readonly ReceiverCapability[];

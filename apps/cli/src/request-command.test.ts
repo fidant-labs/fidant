@@ -892,6 +892,7 @@ async function groupHarness(waitMs = 60_000, answer = FILE) {
   const code = runRequest({
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     ...answer,
     waitMs,
     group: true,

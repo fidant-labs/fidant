@@ -81,7 +81,7 @@ export type SignalingOptions = {
    * The only turn: and turns: URLs taken from `joined`, exactly as the pages name them (0167).
    * Without a list, as on a local stack, every one is taken.
    */
-  relayUrls?: readonly string[] | undefined;
+  relayUrls: readonly string[] | undefined;
 };
 
 const isStun = (url: string) => url.startsWith("stun:");

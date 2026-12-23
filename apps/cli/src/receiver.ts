@@ -91,6 +91,7 @@ import { keyFingerprint, type Request } from "@fidant/transfer/request";
 import { isTextOffer, TEXT_NAME } from "@fidant/transfer/text-secret";
 import { NodeRTC } from "./rtc.ts";
 import { createFileSink } from "./save-file.ts";
+import type { SignalingServer } from "./signaling.ts";
 /** Why the run ended: exit 1, though in a group most end only the submission (0128 points 5 and 6). */
 export type ReceiverProblem =
   /** A server from before 0074, which can't hold a request (0084 point 8). */
@@ -253,7 +254,7 @@ function fileCounter(bundle: number, entries: readonly BundleEntry[]) {
   };
 }
 
-export type ReceiverOptions = {
+export type ReceiverOptions = SignalingServer & {
   /** From createRequest: its link ID and key pair. */
   request: Pick<Request, "linkId" | "keys">;
   /** Where the answer goes: an existing folder the caller checked, or undefined to hold a secret in memory. */
@@ -262,10 +263,6 @@ export type ReceiverOptions = {
   fields?: readonly Field[];
   /** The requester's name, which every attempt's FORM carries (0145). It must fit beside `fields`. */
   from?: string;
-  /** Like wss://fidant.se/signal. */
-  signalingUrl: string;
-  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
-  relayUrls?: readonly string[] | undefined;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
   group?: boolean;
   /** The most bytes the files may have together (0136). Never set with `group` or SECRET_FORM: main.ts refuses it. */
