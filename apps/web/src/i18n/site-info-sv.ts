@@ -43,7 +43,7 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "För att veta vilket relä vi ska titta på. Den säger aldrig att en överföring använde reläet.",
   ],
   keySha256: [
-    "en kontrollsumma av den publika nyckeln i vårt reläs certifikat, när nyckeln ändras",
+    "en kontrollsumma av den publika nyckeln i vårt reläs certifikat, när vår server startar och när nyckeln ändras",
     "För att se om någon annan har svarat i vårt reläs ställe, och när. Det är inte nyckeln till någon fil.",
   ],
   returned: [

@@ -44,7 +44,7 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "To know which relay to look at. It never says that a transfer used the relay.",
   ],
   keySha256: [
-    "a hash of the public key in our relay's certificate, when that key changes",
+    "a hash of the public key in our relay's certificate, when our server starts and when that key changes",
     "To see if someone else answered in our relay's place, and when. It is not the key to a file.",
   ],
   returned: [
