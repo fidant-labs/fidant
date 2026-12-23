@@ -44,3 +44,21 @@ test("runs every undo step in order after the body, past one that fails", async 
   );
   assert.deepEqual(ran, ["body", ["first", bodyError], "second"]);
 });
+
+test("a link's fragment is masked in the body's error and in an undo step's", async () => {
+  const failed = (link: string) => async () => {
+    throw new Error(`page.goto: failed at ${link}`);
+  };
+  await assert.rejects(
+    withUndo([failed("https://a.test/r/2#STEPKEY")], failed("https://a.test/r/1#BODYKEY")),
+    (error: unknown) => {
+      assert.ok(error instanceof AggregateError);
+      assert.deepEqual(
+        error.errors.map((each: Error) => each.message),
+        ["page.goto: failed at https://a.test/r/1#…", "page.goto: failed at https://a.test/r/2#…"],
+      );
+      assert.doesNotMatch(error.errors.map((each: Error) => each.stack).join(), /KEY/);
+      return true;
+    },
+  );
+});
