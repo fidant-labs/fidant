@@ -13,7 +13,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import type { HeadingTag, View } from "./view.ts";
 
-/** When a wait for the relay says to contact the sender. Never changed by the file's size, which it would tell. */
+/** When a wait for the relay says to contact the sender: the same for every size of file. */
 const CONTACT_AFTER_MS = 60_000;
 
 export function ConnectingStep({
@@ -48,7 +48,7 @@ export function ConnectingStep({
         {view.asking && t.receive.askingRelay}
       </Hint>
       <Hint class="mt-1 mb-0 empty:sr-only" role="status">
-        {long && t.receive.askingLong}
+        {view.asking && long && t.receive.askingLong}
       </Hint>
       <ul class="m-0 mt-3 flex list-none flex-col gap-2 p-0">
         {fields.map((f, i) => (
@@ -77,7 +77,7 @@ export function ConnectingStep({
           {view.asking ? t.receive.askingRelay : view.waiting && t.receive.waiting.body}
         </p>
         <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
-          {long && t.receive.askingLong}
+          {view.asking && long && t.receive.askingLong}
         </p>
       </div>
       {/* Where the offer will be, the same shape, so it arrives without the page jumping. Nothing to read. */}

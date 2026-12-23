@@ -682,7 +682,7 @@ test("a recipient whose direct route connects while it waits for the relay leave
   }).toPass();
 
   // A minute into the wait the page says to contact the sender, and sends nothing about it.
-  const contact = recipient.getByText("Contact the sender and ask them to look");
+  const contact = recipient.getByText("Contact the sender and ask them to check Fidant");
   const sent = async () =>
     (await observed("recipient").records()).filter((record) => record.type === "frame-sent").length;
   // Preact starts the minute after the next frame, which is on the faked clock too.
@@ -813,9 +813,11 @@ test("the submit page asks for the relay before the requester's form can arrive"
   await sender.goto(pathname + hash);
   const allow = sender.getByRole("button", { name: "Allow our relay", exact: true });
   await expect(allow).toBeVisible({ timeout: 15_000 });
-  await expect(
-    sender.getByText("Couldn't connect directly to the requester's page.", { exact: false }),
-  ).toBeVisible();
+  const ask = sender.locator("p[aria-live]", {
+    hasText: "Couldn't connect directly to the requester's page.",
+  });
+  await expect(ask).toBeVisible();
+  await expect(ask).not.toHaveClass(/text-destructive/);
   await expect(sender.getByRole("button", { name: "Submit", exact: true })).toHaveCount(0);
   await expect(sender.getByText("Step 2 of 2", { exact: true })).toHaveCount(0);
 
