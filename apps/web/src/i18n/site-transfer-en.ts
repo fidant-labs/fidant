@@ -345,7 +345,7 @@ export const transfer = {
       later: "Not now",
       compare: "Compare number",
       compareFor: (name: string) => `Compare number for ${name}`,
-      waiting: "You said it matches. It goes once they confirm too.",
+      waiting: "Waiting for them to confirm too",
       differed:
         "The numbers didn't match, so nothing was sent. Someone may have been in between. The link still works if you want to try again.",
       expired:
@@ -366,7 +366,6 @@ export const transfer = {
     status: {
       waiting: (name: string) => `Waiting for ${name}'s link to be opened`,
       connecting: (name: string) => `Connecting through ${name}'s link…`,
-      checking: (name: string) => `${name}'s link has been opened. Compare the safety number.`,
       offered: (name: string) => `${name}'s link has been opened`,
       declined: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened and the file was declined. The link still works.`,
@@ -428,7 +427,6 @@ export const transfer = {
       unposted: "Not posted yet",
       waiting: (channel: string) => `Waiting for someone in ${channel} to open it`,
       opened: (channel: string) => `Opened in ${channel}`,
-      checking: (channel: string) => `Opened in ${channel}. Compare the safety number.`,
       /** `time` is the local time, as 14:32. */
       posted: (channel: string, time: string) => `Posted in ${channel} at ${time}`,
       /** After a mention of the sender, on the post's first line. */

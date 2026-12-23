@@ -241,20 +241,14 @@ function RecipientRow({
       ? postState === "posted"
         ? t.send.chat.waiting(channel)
         : t.send.chat.unposted
-      : status === "connecting" || status === "offered"
+      : status === "connecting" || status === "checking" || status === "offered"
         ? t.send.chat.opened(channel)
-        : status === "checking"
-          ? t.send.chat.checking(channel)
-          : undefined;
-  // Once the check is put off, the Compare number button says the rest.
+        : undefined;
+  // During the check, its dialog or the Compare number button says the rest.
   const statusLine =
     status === "checking" && check?.said
       ? t.send.check.waiting
-      : onCompare
-        ? channel
-          ? t.send.chat.opened(channel)
-          : statusText.offered(name)
-        : (chatStatus ?? statusText[status](name, channel));
+      : (chatStatus ?? statusText[status === "checking" ? "offered" : status](name, channel));
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The post button goes once it has answered, so the note takes its focus.
   const noteTakesFocus = useRef(false);
@@ -282,12 +276,16 @@ function RecipientRow({
   return (
     <li class="min-w-0">
       {/* The card keeps the height it has while the link waits: its status line and its bottom row
-          hold the waiting ones' space, so the cards below never move. Only a long error makes a
-          card taller. A delivered link is used up, so there is nothing left to take back. */}
+          hold the waiting ones' space, so the cards below never move. Only a long error, the relay's
+          ask and an emailed link's own lines make a card taller (decision 0168). A delivered link is
+          used up, so there is nothing left to take back. */}
       <ItemCard
         title={name}
         actions={
-          status !== "delivered" && (
+          status === "delivered" ? (
+            // Remove's width, so a long name keeps its lines.
+            <span class="w-8" />
+          ) : (
             <RemoveButton
               aria-label={t.send.removeFor(name, channel)}
               data-remove={linkId}
@@ -340,10 +338,7 @@ function RecipientRow({
           class={`mt-2 mb-0 grid text-[0.9rem] wrap-anywhere outline-none after:invisible after:[grid-area:1/1] after:content-[attr(data-waiting)] ${blocked || checkFailed || error === INTERRUPTED ? "text-destructive" : (STATUS_COLOR[status] ?? "")}`}
           aria-live="polite"
         >
-          {/* The bottom row is empty during the check, so its longer line runs down into it. */}
-          <span
-            class={`flex gap-1.5 self-start [grid-area:1/1] ${status === "checking" && !onCompare && !email ? "h-0 items-start" : "items-center"}`}
-          >
+          <span class="flex items-center gap-1.5 self-start [grid-area:1/1]">
             {(status === "failed" || blocked || checkFailed || error === INTERRUPTED) && (
               <Icon name="alert" />
             )}
@@ -385,10 +380,12 @@ function RecipientRow({
         )}
         {/* The share buttons while the link can be opened, its connection while it moves. The hidden
             buttons keep their space. */}
-        <div class="mt-auto grid min-h-11 items-end pt-3">
+        <div class="grid min-h-11 items-end pt-3">
           {!open && (
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:1/1] [&_p]:m-0">
-              {path && status !== "checking" && <PathNote path={path} />}
+            <div
+              class={`flex flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:1/1] [&_p]:m-0 ${onCompare ? "max-sm:items-center max-sm:[&_p]:grid max-sm:[&_p]:text-xs" : ""}`}
+            >
+              {path && <PathNote path={path} />}
               {status === "receiving" && fileSize > 0 && (
                 <div class="max-sm:sr-only">
                   <SentLine label={t.send.progressFor(name)} sent={bytesSent} size={fileSize} />

@@ -416,7 +416,7 @@ harness("a held Enter on Remove removes only one recipient", async ({ actor, lea
 });
 
 // How many lines each state's text takes, which would change the card's height, depends on the width.
-for (const width of [360, 390]) {
+for (const width of [320, 360, 390]) {
   test(`on a ${width} px phone, Enter in Your name continues, and a card shows its buttons at once and keeps its height until delivered`, async ({
     demo,
     leaks,
@@ -459,6 +459,23 @@ for (const width of [360, 390]) {
     await expect(who).toBeInViewport({ ratio: 1 });
     await expect(who).toBeFocused();
 
+    // A second card doesn't scroll the page. With less motion a scroll would be done in one frame.
+    await sender.emulateMedia({ reducedMotion: "reduce" });
+    const second = makeName(leaks, canary, "Bo");
+    await who.fill(second);
+    const y = () =>
+      sender.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(scrollY))));
+    const before = await y();
+    await who.press("Enter");
+    const other = recipientRow(sender, second).getByLabel(`Link for ${second}`, { exact: true });
+    leaks.watchKey(
+      `link secret for ${second}`,
+      new URL((await other.textContent()) ?? "").hash.slice(1),
+    );
+    expect(await y()).toBe(before);
+    await expect(who).toBeInViewport({ ratio: 1 });
+    await expect(who).toBeFocused();
+
     const heights = await card.evaluateHandle((element) => {
       const seen = new Set<number>();
       new ResizeObserver(() => seen.add(element.getBoundingClientRect().height)).observe(element);
@@ -470,7 +487,8 @@ for (const width of [360, 390]) {
     await checkDialog(sender, name).getByRole("button", { name: "Not now" }).click();
     await card.getByRole("button", { name: `Compare number for ${name}` }).click();
     await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
-    await expect(card.getByText("You said it matches.")).toBeVisible();
+    await expect(card.getByText("Waiting for them to confirm too")).toBeVisible();
+    await expect(card.getByText("Direct connection", { exact: true })).toBeVisible();
     await recipient.getByRole("button", { name: "They said it matches" }).click();
     await download(recipient, file);
     await expect(delivered(sender, name)).toBeVisible();
@@ -550,12 +568,12 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   const sender = await openSender(demo, file);
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
+  const card = recipientRow(sender, name);
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
   const download = takeButton(recipient);
   await expect(download).toBeVisible();
-  const card = recipientRow(sender, name);
   const opened = card.getByText(`${name}'s link has been opened`);
   await expect(opened).toBeVisible();
 

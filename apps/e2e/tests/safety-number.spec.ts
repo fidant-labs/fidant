@@ -87,7 +87,7 @@ test.describe("safety number", () => {
 
     await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
     await expect(
-      recipientRow(sender, name).getByText("You said it matches. It goes once they confirm too."),
+      recipientRow(sender, name).getByText("Waiting for them to confirm too"),
     ).toBeVisible();
     // The sender's click alone sends nothing about the file.
     await expect(takeButton(recipient)).toHaveCount(0);
@@ -166,7 +166,7 @@ test.describe("safety number", () => {
     const status = card.locator("[data-status]");
     await expect(status).toBeFocused();
     await expect(status).toHaveAttribute("aria-live", "polite");
-    await expect(status).toHaveText("You said it matches. It goes once they confirm too.");
+    await expect(status).toHaveText("Waiting for them to confirm too");
   });
 
   test("the sender saying it differs stops both pages", async ({ demo, leaks, canary }) => {

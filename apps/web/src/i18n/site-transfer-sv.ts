@@ -297,7 +297,7 @@ export const transfer: TransferText = {
       later: "Inte nu",
       compare: "Jämför nummer",
       compareFor: (name: string) => `Jämför nummer för ${name}`,
-      waiting: "Du sa att det stämmer. Det skickas när mottagaren också har bekräftat.",
+      waiting: "Väntar på att de också bekräftar",
       differed:
         "Numren stämde inte, så inget skickades. Någon kan ha varit emellan. Länken fungerar fortfarande om du vill försöka igen.",
       expired:
@@ -318,7 +318,6 @@ export const transfer: TransferText = {
     status: {
       waiting: (name: string) => `Väntar på att länken till ${name} ska öppnas`,
       connecting: (name: string) => `Ansluter via länken till ${name}…`,
-      checking: (name: string) => `Länken till ${name} har öppnats. Jämför kontrollnumret.`,
       offered: (name: string) => `Länken till ${name} har öppnats`,
       declined: (name: string) =>
         `Länken till ${name} öppnades och filen avböjdes. Länken fungerar fortfarande.`,
@@ -378,7 +377,6 @@ export const transfer: TransferText = {
       unposted: "Inte postad än",
       waiting: (channel: string) => `Väntar på att någon i ${channel} öppnar den`,
       opened: (channel: string) => `Öppnad i ${channel}`,
-      checking: (channel: string) => `Öppnad i ${channel}. Jämför kontrollnumret.`,
       posted: (channel: string, time: string) => `Postad i ${channel} kl. ${time}`,
       lead: (kind: Kind) =>
         kind === "file" ? "delade en fil med Fidant:" : "delade en hemlighet med Fidant:",
