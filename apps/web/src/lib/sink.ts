@@ -92,6 +92,8 @@ export type SaveWritable = {
   abort(reason?: unknown): Promise<void>;
 };
 export type SaveFileHandle = {
+  /** The file's name on disk, which the user may have typed in the save dialog. */
+  readonly name: string;
   createWritable(): Promise<SaveWritable>;
   /** Chromium 110+. The picker creates (or empties) the file before any write, so abort removes it. */
   remove?(): Promise<void>;
@@ -106,6 +108,10 @@ export class FileSystemSink {
   constructor(writable: SaveWritable, handle?: SaveFileHandle) {
     this.writable = writable;
     this.handle = handle;
+  }
+
+  get name(): string | undefined {
+    return this.handle?.name;
   }
 
   async write(chunk: Uint8Array): Promise<void> {
@@ -179,6 +185,15 @@ export function createSink(suggestedName: string): Promise<Sink> {
     return Promise.reject(error);
   }
   return handle.then(async (h) => new FileSystemSink(await h.createWritable(), h));
+}
+
+/**
+ * The name `sink` saves the file under, when it isn't the sender's `name`. Undefined for a file in
+ * memory too: the browser names its download, and the page can't know how.
+ */
+export function savedAs(sink: Sink, name: string): string | undefined {
+  const saved = sink instanceof FileSystemSink ? sink.name : undefined;
+  return saved?.normalize() === name.normalize() ? undefined : saved;
 }
 
 /** True if `error` means the user closed the save dialog without choosing. */
