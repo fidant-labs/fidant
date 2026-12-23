@@ -171,8 +171,8 @@
 // - When the data channel opens, receiveFile runs the transfer. The offer
 //   screen resolves its decision with a Sink (Receive) or undefined (Decline);
 //   a one-to-one request's page resolves it itself for an answer under the cap.
-//   Every transfer is a bundle (decision 0114). A form of several fields or a
-//   group request takes it into memory and reads it once it has arrived;
+//   Every transfer is a bundle (decision 0114). A group request takes it into
+//   memory and reads it once it has arrived;
 //   otherwise Receive, or the page itself, accepts it with a BundleSink, and its list of items, in
 //   the first CHUNK, picks each item's sink (openBundle): a secret to memory, one file to a
 //   save dialog, several to a folder the recipient picks, or to memory without a folder
