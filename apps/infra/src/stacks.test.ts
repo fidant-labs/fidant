@@ -2326,7 +2326,7 @@ test("relay traffic past 80 %, the cap, and a failing cap email the alert addres
     [["email", "budget-alert@fidant.se"]],
   );
   const alarms = alarmsNamed(box, "Fidant relay ");
-  assert.equal(alarms.length, 6);
+  assert.equal(alarms.length, 7);
   const byName = (name: string) => alarms.find((alarm) => alarm.AlarmName === name);
   const notify = [alertTopic(box)];
   const now = new Date();
@@ -2402,6 +2402,36 @@ test("a relay with more than one box for an hour, or with no box count for an ho
   assert.equal(alarm.EvaluationPeriods, 12);
   assert.equal(alarm.DatapointsToAlarm, 12);
   assert.equal(alarm.TreatMissingData, "breaching");
+  assert.deepEqual(alarm.AlarmActions, [alertTopic(box)]);
+  assert.deepEqual(alarm.OKActions, [alertTopic(box)]);
+});
+
+test("a relay whose certificate key went back to an earlier one emails the alert address", () => {
+  const { signal } = signalApp();
+  const { MetricTransformations, ...filter } = onlyOf(signal, "AWS::Logs::MetricFilter").properties;
+  assert.deepEqual(filter, {
+    FilterPattern: '{ ($.event = "relay-key") && ($.returned IS TRUE) }',
+    LogGroupName: { Ref: onlyOf(signal, "AWS::Logs::LogGroup").id },
+  });
+  const [{ MetricValue, ...metric }] = MetricTransformations;
+  assert.equal(MetricValue, "1");
+  const box = appBox();
+  const [alarm] = alarmsNamed(box, "Fidant relay key went back");
+  assert.ok(alarm);
+  assert.deepEqual(
+    {
+      MetricNamespace: alarm.Namespace,
+      MetricName: alarm.MetricName,
+      Dimensions: alarm.Dimensions,
+    },
+    { ...metric, Dimensions: undefined },
+  );
+  assert.equal(alarm.Statistic, "Sum");
+  assert.equal(alarm.Period, 300);
+  assert.equal(alarm.Threshold, 1);
+  assert.equal(alarm.ComparisonOperator, "GreaterThanOrEqualToThreshold");
+  assert.equal(alarm.EvaluationPeriods, 1);
+  assert.equal(alarm.TreatMissingData, "notBreaching");
   assert.deepEqual(alarm.AlarmActions, [alertTopic(box)]);
   assert.deepEqual(alarm.OKActions, [alertTopic(box)]);
 });

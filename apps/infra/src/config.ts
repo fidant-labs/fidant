@@ -183,6 +183,13 @@ export const certificateRecords: DnsRecord[] = [
 
 export const alertEmail = "budget-alert@fidant.se";
 
+/** FidantSignal's filter counts these lines of the server's log, and FidantApp's alarm reads the count. */
+export const relayKeyReturns = {
+  pattern: '{ ($.event = "relay-key") && ($.returned IS TRUE) }',
+  metricNamespace: "Fidant",
+  metricName: "RelayKeyReturns",
+};
+
 export const boxAllowanceBytes = 2_000_000_000_000;
 export const overageUsdPerGb = 0.09;
 export const relayOverageBudgetUsd = 20;
