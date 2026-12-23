@@ -11,6 +11,7 @@ import {
   canaryFile,
   canaryKey,
   chooseFile,
+  clearFinished,
   continueToLinks,
   expect,
   type Leaks,
@@ -154,9 +155,7 @@ for (const transport of ["udp", "tcp"] as const) {
       await expect(page.getByText("Through our relay", { exact: true })).toBeVisible();
       // The receive page also explains the relay, with nothing to open.
       if (page === recipient) {
-        await expect(
-          page.getByText("So the file goes through our relay in Stockholm."),
-        ).toBeVisible();
+        await expect(page.getByText("So it goes through our relay in Stockholm.")).toBeVisible();
       }
       await expect(page.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
         "href",
@@ -420,6 +419,13 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   const log = (await since(serverStdoutLog, stdoutStart)).toString();
   expect(log).toContain('{"event":"path","path":"failed"}');
   expect(log).not.toContain('"reason":"turn"');
+
+  // The tab remembers the grant for a reload, until the finished transfer is cleared.
+  expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([
+    `grant:${(linkId as string[])[0]}`,
+  ]);
+  await clearFinished(recipient, true);
+  expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
 });
 
 test("a sender who allows the relay hears no more alerts, even ten minutes on", async ({
@@ -838,4 +844,12 @@ test("the submit page asks for the relay before the requester's form can arrive"
     timeout: 30_000,
   });
   await expect(step2.getByText("Through our relay")).toBeVisible();
+
+  // The requester's page remembers the grant for its link until the finished request is cleared.
+  await expect(page.getByText(text)).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([
+    `grant:${pathname.slice("/s/".length)}`,
+  ]);
+  await clearFinished(page, true);
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
 });

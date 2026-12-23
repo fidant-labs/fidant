@@ -299,13 +299,12 @@ export function RequestPage({
   };
 
   const allDone = links.length > 0 && open.length === 0;
-  useEffect(
-    () =>
-      onStatus(
-        overallStatus(links.map((link) => statuses[link.key] ?? (preview ? "idle" : "active"))),
-      ),
-    [onStatus, links, statuses],
-  );
+  useEffect(() => {
+    onStatus(
+      overallStatus(links.map((link) => statuses[link.key] ?? (preview ? "idle" : "active"))),
+    );
+    return () => onStatus("idle");
+  }, [onStatus, links, statuses]);
   // Closing or reloading the tab ends every request, so ask first while any link is not done. The
   // receive page asks too while it waits or receives, or, once done, while it holds a file never
   // downloaded; this also covers its problem views, from which the same request can still wait again.
@@ -457,7 +456,6 @@ export function RequestPage({
             }
           />
           <Button
-            type="button"
             size="lg"
             className="mt-6"
             id={`${id}-next`}
@@ -500,7 +498,7 @@ export function RequestPage({
             ))}
           </ul>
           {allDone ? (
-            <Button type="button" className="mt-4" onClick={askAgain}>
+            <Button className="mt-4" onClick={askAgain}>
               {links.every((link) => link.group) ? a.group.again : a.askAgain}
             </Button>
           ) : (

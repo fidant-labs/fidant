@@ -4,10 +4,10 @@
 import type { FileSource } from "@fidant/transfer/send-file";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { Icon } from "#components/icons";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { FormField, SecretBox } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
-import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
+import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
@@ -140,10 +140,8 @@ export function HandedQuestion({
       </div>
       {asked && (
         <div class="mt-4 flex flex-wrap gap-3">
-          <Button type="button" onClick={(event) => onTake(asked, event)}>
-            {t.send.handed.take}
-          </Button>
-          <Button type="button" variant="outline" onClick={onOther}>
+          <Button onClick={(event) => onTake(asked, event)}>{t.send.handed.take}</Button>
+          <Button variant="outline" onClick={onOther}>
             {t.send.handed.other}
           </Button>
         </div>

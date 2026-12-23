@@ -14,8 +14,10 @@ import {
   expect,
   fakeFolderPicker,
   test as harness,
+  leave,
   makeName,
   openTraces,
+  pill,
   recipientRow,
   recordTotals,
 } from "../src/fixtures.ts";
@@ -88,9 +90,7 @@ test("delivers a file to two recipients with a verified checksum", async ({
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
     // The receive page also explains the connection, with nothing to open.
     if (!cards.some((card) => card === scope)) {
-      await expect(
-        scope.getByText("The file goes straight between the two devices."),
-      ).toBeVisible();
+      await expect(scope.getByText("It goes straight between the two devices.")).toBeVisible();
     }
     await expect(scope.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
       "href",
@@ -312,6 +312,87 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const late = await demo.open("recipient-3");
   await late.goto(firstLink);
   await expect(late.getByText("This link isn't active")).toBeVisible();
+});
+
+/** Which of `texts` are in a heap snapshot of `page`, which only Chromium takes. */
+async function inHeap(page: Page, texts: string[]): Promise<string[]> {
+  const cdp = await page.context().newCDPSession(page);
+  let heap = "";
+  cdp.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => {
+    heap += chunk;
+  });
+  await cdp.send("HeapProfiler.collectGarbage");
+  await cdp.send("HeapProfiler.takeHeapSnapshot");
+  await cdp.detach();
+  return texts.filter((text) => heap.includes(text));
+}
+
+test("a finished transfer still in the tab says so on other pages, and Clear it empties its page", async ({
+  demo,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  const file = makeFile(leaks, canary, 1000);
+  const from = makeName(leaks, canary, "David");
+  const sender = await openSender(demo, file, from);
+  const anna = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, anna);
+  const clear = (page: Page) => pill(page).getByRole("button", { name: /^Clear/ });
+
+  // On its way, the send can only be gone back to.
+  await leave(sender);
+  await expect(pill(sender)).toContainText("still on its way");
+  await expect(clear(sender)).toHaveCount(0);
+  await pill(sender).getByRole("link", { name: "Go back to it" }).click();
+  const { page: recipient } = await receive(demo, "recipient", link, file, "1.0 KB", from);
+  await expect(delivered(sender, anna)).toBeAttached();
+
+  await leave(sender);
+  await expect(pill(sender)).toContainText("What you sent is still in this tab.");
+  await expect(sender.getByText(link)).toBeAttached();
+  await clear(sender).press("Enter");
+  await expect(pill(sender)).toHaveCount(0);
+  await expect(sender.getByText(link)).toHaveCount(0);
+  await expect(sender.locator("main:visible h1")).toBeFocused();
+  await expect(sender.getByRole("status").filter({ hasText: "Transfer cleared." })).toHaveCount(1);
+  await expect(sender.locator('link[rel="icon"][type="image/svg+xml"]')).not.toHaveAttribute(
+    "href",
+    /M9%2016\.5l5/,
+  );
+  await sender.goBack();
+  await expect(sender).toHaveURL(/\/send$/);
+  await expect(sender.getByLabel("Add file")).toBeEnabled();
+  await expect(sender.locator("#from")).toHaveValue("");
+  await expect(sender.getByText(file.name)).toHaveCount(0);
+  await expect(sender.getByRole("region", { name: "Add recipients" })).toHaveCount(0);
+
+  // The received file may exist nowhere else, so its page asks first.
+  await leave(recipient);
+  await expect(pill(recipient)).toContainText("What you received is still in this tab.");
+  const backAt = async () =>
+    (await pill(recipient).getByRole("link", { name: "Go back to it" }).boundingBox())?.x;
+  const at = await backAt();
+  await clear(recipient).dblclick();
+  await expect(pill(recipient)).toContainText("What you haven't saved will be lost.");
+  await expect(clear(recipient)).toHaveText("Clear anyway");
+  expect(await backAt(), "the buttons stay under the pointer").toBe(at);
+  await expect(recipient.getByText(file.name)).toHaveCount(1);
+  // Not the sender's page: Playwright holds its file input, and with it the page's state (0171).
+  const kept = [file.name.split("-räk")[0] ?? "", from];
+  if (browserName === "chromium") {
+    expect(await inHeap(recipient, kept)).toEqual(kept);
+  }
+  await clear(recipient).click();
+  await expect(pill(recipient)).toHaveCount(0);
+  await expect(recipient.getByText(file.name)).toHaveCount(0);
+  if (browserName === "chromium") {
+    await expect.poll(() => inHeap(recipient, kept)).toEqual([]);
+  }
+
+  // The sender's page no longer hosts the link, so going back to it finds nothing.
+  await recipient.goBack();
+  await expect(recipient.getByText("This link isn't active")).toBeVisible();
 });
 
 test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, baseURL }) => {
@@ -541,12 +622,12 @@ test("the sender's name must fit with the file name, and stray drops are ignored
   const name = makeName(leaks, canary, "Anna");
   await page.getByLabel("Who is it for?").fill(name);
   await page.getByRole("button", { name: "Add recipient", exact: true }).click();
-  await expect(page.getByText("Your name and the file name are too long together")).toBeVisible();
+  await expect(page.getByText("Your name and a file name are too long together")).toBeVisible();
   await expect(page.getByRole("list", { name: "Recipients" })).toHaveCount(0);
 
   const from = makeName(leaks, canary, "Al");
   await page.getByLabel("Your name").fill(from);
-  await expect(page.getByText("Your name and the file name are too long together")).toHaveCount(0);
+  await expect(page.getByText("Your name and a file name are too long together")).toHaveCount(0);
   const link = await addRecipient(leaks, page, name);
   await expect(page.getByLabel("Your name")).toBeDisabled();
 
@@ -690,6 +771,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     timeout: 60_000,
   });
   await expect(memory.getByText(hash)).toBeVisible();
+  await expect(memory.getByText("It goes straight between the two devices.")).toBeVisible();
   const downloads = memory.getByRole("link", { name: "Download", exact: true });
   await expect(downloads).toHaveCount(2);
   for (const [i, file] of files.entries()) {
@@ -733,6 +815,33 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   await expect.poll(() => inFolder.evaluate((el) => el.textContent)).toBe(text);
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
+  }
+  await expect(
+    sender.getByText("Every link has delivered what you sent. You can close this tab.", {
+      exact: true,
+    }),
+  ).toBeAttached();
+  // The files and the secret each have a line, with where they are and for how long.
+  for (const [page, lines] of [
+    [
+      sender,
+      [
+        "Recipient, Disk, until deleted: The files this page sent, checked on arrival.",
+        "Recipient, Memory, until tab closes: The secret, checked on arrival.",
+      ],
+    ],
+    [
+      memory,
+      [
+        "Recipient, Disk, until deleted: What you save, where you save it.",
+        "Recipient, Memory, until tab closes: The secret, in this page's memory.",
+      ],
+    ],
+  ] as const) {
+    const log = await openTraces(page);
+    for (const line of lines) {
+      await expect(log).toContainText(line);
+    }
   }
   // Progress counts the files alone.
   expect(await totals()).toEqual([a.bytes.length + b.bytes.length]);

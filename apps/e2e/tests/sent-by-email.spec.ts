@@ -297,7 +297,7 @@ test.describe("emailed links", () => {
     const to = addressFor(canary, "Anna");
     await email.fill(to);
     await expect(sender.locator("#email-notice")).toContainText(
-      "anyone who can read that mailbox could receive the secret.",
+      "anyone who can read that mailbox could receive what you send.",
     );
     const emailed = await addEmailed(leaks, sender, name, to);
 
