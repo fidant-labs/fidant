@@ -9,6 +9,7 @@ import {
   createFolderSinks,
   createSink,
   FileSystemSink,
+  filesGoTo,
   isPickerCancel,
   isPickerLapsed,
   type SaveWritable,
@@ -249,6 +250,37 @@ test("createFolderSinks saves each file under a new name in the picked folder", 
     "b (1).bin": "3",
     "_._c": "4",
   });
+});
+
+test("filesGoTo picks a folder, the save dialog or memory", (t) => {
+  const g = globalThis as {
+    showSaveFilePicker?: ShowSaveFilePicker;
+    showDirectoryPicker?: ShowDirectoryPicker;
+  };
+  t.after(() => {
+    delete g.showSaveFilePicker;
+    delete g.showDirectoryPicker;
+  });
+  const cases: [string, number, boolean, ("save" | "folder")[], ReturnType<typeof filesGoTo>][] = [
+    ["several files", 2, false, ["save", "folder"], "folder"],
+    ["several files, no folder picker", 2, false, ["save"], "memory"],
+    ["one file and texts", 1, false, ["save", "folder"], "dialog"],
+    ["one file and texts, no save dialog", 1, false, ["folder"], "memory"],
+    ["only texts", 0, false, ["save", "folder"], "memory"],
+    ["several files taken unasked", 2, true, ["save", "folder"], "memory"],
+    ["one file taken unasked", 1, true, ["save", "folder"], "memory"],
+  ];
+  for (const [name, files, unasked, pickers, expected] of cases) {
+    delete g.showSaveFilePicker;
+    delete g.showDirectoryPicker;
+    if (pickers.includes("save")) {
+      g.showSaveFilePicker = async () => ({ createWritable: async () => fakeWritable().writable });
+    }
+    if (pickers.includes("folder")) {
+      g.showDirectoryPicker = fakeFolder([]).picker;
+    }
+    assert.equal(filesGoTo(files, unasked), expected, name);
+  }
 });
 
 test("createFolderSinks removes the files it made when one can't be made", async (t) => {

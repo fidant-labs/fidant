@@ -216,6 +216,20 @@ export function canPickFolder(): boolean {
 }
 
 /**
+ * Where a transfer's `files` files go, in this browser: into a folder, through the save dialog, or
+ * to memory, as all of it does when the page takes it `unasked` (decisions 0111, 0121 and 0174).
+ */
+export function filesGoTo(files: number, unasked: boolean): "folder" | "dialog" | "memory" {
+  if (unasked || files === 0) {
+    return "memory";
+  }
+  if (files === 1) {
+    return canPickSaveFile() ? "dialog" : "memory";
+  }
+  return canPickFolder() ? "folder" : "memory";
+}
+
+/**
  * Makes one sink per name, each a new file in the folder the user picks. Like
  * createSink, call it first thing in the click handler: the picker is called
  * synchronously. Cancel and a lapsed activation reject as isPickerCancel and

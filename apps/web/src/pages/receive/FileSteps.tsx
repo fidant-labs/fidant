@@ -13,7 +13,7 @@ import { PathLine } from "../../components/path.tsx";
 import { Hint, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
-import { BLOB_WARN_BYTES, canPickFolder, canPickSaveFile } from "../../lib/sink.ts";
+import { BLOB_WARN_BYTES, canPickSaveFile, filesGoTo } from "../../lib/sink.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import type { HeadingTag, Offer, View } from "./view.ts";
@@ -219,12 +219,8 @@ export function OfferStep({
   const { t } = useI18n();
   const { offer } = view;
   const { fields } = file;
-  // Such a reply opens the folder picker on Receive; one the page takes itself goes to memory.
-  const folder =
-    fields !== undefined &&
-    fields.filter((f) => f.kind === "file").length > 1 &&
-    !takesOffer(fields, offer) &&
-    canPickFolder();
+  const files = fields?.filter((f) => f.kind === "file").length ?? 0;
+  const folder = fields && filesGoTo(files, takesOffer(fields, offer)) === "folder";
   return (
     <FileStep {...file} view={view}>
       <OfferBox view={view} fields={fields} group={file.group}>

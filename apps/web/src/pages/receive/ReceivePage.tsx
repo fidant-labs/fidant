@@ -51,10 +51,9 @@ import { readSession, writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
 import {
   BlobSink,
-  canPickFolder,
-  canPickSaveFile,
   createFolderSinks,
   createSink,
+  filesGoTo,
   isPickerCancel,
   isPickerLapsed,
 } from "../../lib/sink.ts";
@@ -480,7 +479,8 @@ export function ReceivePage({
         }
         // An answer taken unasked never opens a picker, and lists its items (decision 0121).
         const unasked = sentRef.current?.memory === true;
-        const folder = files.length > 1 && !unasked && canPickFolder();
+        const to = filesGoTo(files.length, unasked);
+        const folder = to === "folder";
         if ((!one || unasked) && sentRef.current) {
           sentRef.current.entries = entries;
           if (folder) {
@@ -505,7 +505,7 @@ export function ReceivePage({
           resolve(entries.map((e) => (!isTextOffer(e) && picked[next++]) || new BlobSink()));
         };
         const file = files[0];
-        if (!file || unasked || (files.length === 1 ? !canPickSaveFile() : !folder)) {
+        if (!file || to === "memory") {
           settle([]);
           return;
         }
