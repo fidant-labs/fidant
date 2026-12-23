@@ -137,7 +137,11 @@ export class FileSystemSink {
   }
 
   async discard(): Promise<void> {
-    await (this.state === "closed" ? this.remove() : this.abort());
+    if (this.state !== "closed") {
+      return this.abort();
+    }
+    this.state = "aborted";
+    await this.remove();
   }
 
   private async remove(): Promise<void> {

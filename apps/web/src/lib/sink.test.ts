@@ -125,6 +125,22 @@ test("FileSystemSink removes a file whose close failed, and on discard one alrea
   assert.deepEqual(log, ["remove", "remove"]);
 });
 
+test("a second discard leaves a new file of the same name alone", async (t) => {
+  const g = globalThis as { showDirectoryPicker?: ShowDirectoryPicker };
+  t.after(() => {
+    delete g.showDirectoryPicker;
+  });
+  const folder = fakeFolder([]);
+  g.showDirectoryPicker = folder.picker;
+  const [sink] = (await createFolderSinks(["a.txt"])) as [FileSystemSink];
+  await sink.close();
+  await sink.discard();
+  assert.deepEqual([...folder.files.keys()], []);
+  folder.files.set("a.txt", "new");
+  await sink.discard();
+  assert.deepEqual([...folder.files], [["a.txt", "new"]]);
+});
+
 test("createSink falls back to a BlobSink without showSaveFilePicker", async () => {
   assert.equal(canPickSaveFile(), false);
   assert.ok((await createSink("a.bin")) instanceof BlobSink);
