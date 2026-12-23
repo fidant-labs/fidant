@@ -57,7 +57,7 @@ Secure file transfer. Files are encrypted in the sender's browser, or in the CLI
 - End-to-end specs live in `apps/e2e/tests/` and import `test` from `apps/e2e/src/fixtures.ts` and open browsers with its `actor` fixture, so traffic is recorded.
 - An e2e test waits for a page timer only through `page.clock`. A real wait is only for a timer outside the page, or to show that a message doesn't arrive, and a one-line comment names it.
 - An e2e test checks only what needs a browser and the real stack, not logic a unit test covers, unless no other test sends traffic down its path (`apps/e2e/README.md`, "Writing a test").
-- Box tests in `apps/e2e/tests/networks.spec.ts` share containers across the run: change one only inside the `try` whose `finally` undoes it, compare its times with its own `date +%s` or allow for drift against the host's `Date.now()`, and when a test finds no secret in a log, also prove the checked output reached that log.
+- Box tests in `apps/e2e/tests/networks.spec.ts` share containers across the run: change one only in the body of `withUndo` (`apps/e2e/src/undo.ts`), whose steps undo it, compare its times with its own `date +%s` or allow for drift against the host's `Date.now()`, and when a test finds no secret in a log, also prove the checked output reached that log.
 - Dependencies: `pnpm add --filter <package> <dep>`. pnpm is strict, so each package declares everything it imports.
 - Workspace packages: add one as a dependency with `pnpm add --filter <consumer> --workspace <package>`, which links and saves `workspace:*`. Without `--workspace`, pnpm can resolve the name from the public npm registry.
 - Commits: conventional commits, subject line only, imperative, under 72 characters, for example `feat: add signaling server`.
