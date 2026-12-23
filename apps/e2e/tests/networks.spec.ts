@@ -204,7 +204,7 @@ async function watchIcePasswords(leaks: Leaks, name: string, page: Page): Promis
 }
 
 /**
- * The page made one peer connection, connected again on it with a new ICE password: an ICE restart,
+ * The page made one peer connection, which ends connected with a new ICE password: an ICE restart,
  * not a new attempt and not a route that came back by itself. The passwords go to the leak scan and
  * never into a failure's message.
  */
@@ -789,8 +789,7 @@ test.describe("the recipient's relay connection reset mid-transfer", { tag: "@re
       const downloadButton = takeButton(recipient.page);
       await expect(downloadButton).toBeVisible({ timeout: 45_000 });
 
-      // A real wait: libwebrtc keeps the direct pairs, which never got an answer, for about 15 s,
-      // and while it has one a reset gives `disconnected` (0170).
+      // Real wait: libwebrtc's 15 s timeout of the direct pairs; a reset before it gives `disconnected`.
       await expect
         .poll(
           async () => {
