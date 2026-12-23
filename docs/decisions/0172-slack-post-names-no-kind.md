@@ -16,18 +16,18 @@ A post from the send page into a Slack channel starts with a line that mentions 
 | Option                                                                   | For                                                                                       | Against                                                                                                                     |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | A. Name what goes: "a file", "files", "a secret" or "files and a secret" | The channel knows what to expect                                                          | Slack and the channel learn whether several items went and whether one is a secret, before anyone has accepted the transfer |
-| B. One line for every send, "shared something with Fidant:" (chosen)     | True for every send. Slack and the channel learn less than before. No branch in the code. | The channel no longer sees that the link holds a secret or a file                                                           |
+| B. One line for every send, "shared something through Fidant:" (chosen)  | True for every send. Slack and the channel learn less than before. No branch in the code. | The channel no longer sees that the link holds a secret or a file                                                           |
 
 ## Decision
 
-The post's first line is the same for every send: `<@USER_ID> shared something with Fidant:`, and in Swedish `<@USER_ID> delade något med Fidant:`. The receive page says as little before Receive: "You've been sent something" (0111).
+The post's first line is the same for every send: `<@USER_ID> shared something through Fidant:`, and in Swedish `<@USER_ID> delade något via Fidant:`. It says "through", because "shared with Fidant" can be read as shared with the company. The receive page says as little before Receive: "You've been sent something" (0111).
 
 ### Replacements
 
-| Record | Where it says                                                                                                                                                               | Read                                                                                             |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 0032   | "The post": the first line says "shared a secret with Fidant:" or "shared a file with Fidant:", "delade en hemlighet med Fidant:" or "delade en fil med Fidant:" in Swedish | It says "shared something with Fidant:", "delade något med Fidant:" in Swedish, whatever is sent |
-| 0110   | Point 3: "The post's first line names what the sender sent, a file or a secret, not a mode", and the rows of "Replacements" about 0032's "The post"                         | The post's first line is the same whatever is sent                                               |
+| Record | Where it says                                                                                                                                                               | Read                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 0032   | "The post": the first line says "shared a secret with Fidant:" or "shared a file with Fidant:", "delade en hemlighet med Fidant:" or "delade en fil med Fidant:" in Swedish | It says "shared something through Fidant:", "delade något via Fidant:" in Swedish, whatever is sent |
+| 0110   | Point 3: "The post's first line names what the sender sent, a file or a secret, not a mode", and the rows of "Replacements" about 0032's "The post"                         | The post's first line is the same whatever is sent                                                  |
 
 ## Consequences
 

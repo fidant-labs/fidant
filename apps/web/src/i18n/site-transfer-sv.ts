@@ -364,7 +364,7 @@ export const transfer: TransferText = {
       waiting: (channel: string) => `Väntar på att någon i ${channel} öppnar den`,
       opened: (channel: string) => `Öppnad i ${channel}`,
       posted: (channel: string, time: string) => `Postad i ${channel} kl. ${time}`,
-      lead: "delade något med Fidant:",
+      lead: "delade något via Fidant:",
     },
   },
   receive: {
