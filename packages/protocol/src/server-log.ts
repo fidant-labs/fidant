@@ -38,6 +38,7 @@ export const LOG_EVENTS = [
   "resume-refused",
   "slack-installed",
   "slack-not-installed",
+  "relay-key",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 
@@ -50,4 +51,10 @@ export type LogFields = {
   code?: ErrorCode;
   port?: number;
   path?: ConnectionPath;
+  /** A relay's ID, not a transfer's. */
+  relay?: string;
+  /** The SHA-256 of a relay certificate's public key (SPKI, DER), in hex. */
+  keySha256?: string;
+  /** The server kept this key for the relay before, since it started. */
+  returned?: true;
 };

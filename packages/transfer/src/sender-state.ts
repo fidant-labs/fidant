@@ -175,25 +175,28 @@
 // - `path` records how the current attempt's connection runs. It applies only
 //   to the attempt it names, so a path read late for an earlier attempt is
 //   ignored. Anything that resets the recipient clears it; delivery keeps it.
-// - Each attempt keeps whether our relay was allowed when the server paired
-//   it (`turn`): the `turn` its `joined` carried, and the sender's own
-//   choice at that moment (`allowRelay`), so a server that ignores the
-//   choice can't override it. Under `turn` false the start effect gets only
+// - Each attempt keeps the sender's own choice on our relay when the server
+//   paired it (`relayAllowed`: `allowRelay` or the link's grant), which its
+//   offer tells the recipient (0167), and whether its peer may use the relay
+//   (`turn`): that choice and the `turn` its `joined` carried, so a server that
+//   ignores the choice can't override it. `turn` can be false with the relay
+//   allowed: it is down, or this build doesn't name it. Under `turn` false the start effect gets only
 //   the `stun:` URLs, with no credential. A join that restarts the attempt
-//   sets `turn` again the same way and filters its effect's servers by it, so
+//   sets both again the same way and filters its effect's servers by `turn`, so
 //   the refusal that counts is the one at the latest `joined`. An attempt that ends while
 //   still connecting (dropped, timeout, left) under `turn` false after it
-//   `stalled` returns to "waiting" with `noRelay`, because a refused relay is
+//   `stalled` returns to "waiting" with `noRelay`, because the missing relay is
 //   the likely reason it never connected. The next join clears it. Otherwise
 //   it returns with `noConnect` instead, so the sender sees that someone tried
 //   and couldn't connect; the next join clears that too.
-// - A `relay` path for an active attempt under `turn` false ends that attempt
+// - A `relay` path for an active attempt under `relayAllowed` false ends that attempt
 //   like a timeout, with `noRelay` if it stalled. This is a backstop for a recipient that
 //   uses a relay on its own side: the sender's peer has no TURN server then,
 //   and an honest server gives the recipient none either.
 // - The ask (decision 0036). `turn-up` records that the server said a relay is
 //   up for the current attempt. `stalled` means the sender's peer, which has no
-//   relay, had nothing connected RELAY_FALLBACK_MS after the answer. With
+//   relay, had nothing connected RELAY_FALLBACK_MS after the answer, or lost
+//   ICE after that with its channel not open yet (decision 0166). With
 //   `turn-up`, the attempt ends: the recipient returns to "waiting" with `ask`,
 //   the attempt's ID, and the connection is closed. No refusal is sent, so the
 //   server keeps the recipient bound while the sender is asked. It counts as a
@@ -319,7 +322,9 @@ export type Recipient = {
   readonly ended?: string;
   /** How the current attempt's connection runs, once its data channel opened. */
   readonly path?: OpenPath;
-  /** Whether our relay was allowed for the current attempt: the server's `turn` and the sender's own choice when it joined. */
+  /** The sender's own choice on our relay for the current attempt, when it joined. */
+  readonly relayAllowed?: boolean;
+  /** Whether the current attempt's peer may use our relay: `relayAllowed`, and the server's `turn`. */
   readonly turn?: boolean;
   /** The server said a relay is up for the current attempt. */
   readonly turnUp?: true;
@@ -329,9 +334,9 @@ export type Recipient = {
   readonly ask?: string;
   /** The sender allowed our relay for this link. */
   readonly relay?: true;
-  /** The last attempt stalled while the sender refused our relay. */
+  /** The last attempt stalled without our relay: refused, down, or not named by this build. */
   readonly noRelay?: true;
-  /** The last attempt ended before it connected, with our relay allowed. */
+  /** The last attempt ended before it connected, with our relay in use or before a stall. */
   readonly noConnect?: true;
   /** The address the server emails this link to, if the sender gave one. */
   readonly email?: string;
@@ -380,7 +385,7 @@ export type SenderAction =
       linkId: string;
       attempt: string;
       iceServers: IceServer[];
-      /** The server's `turn`. */
+      /** The server's `turn`, false too when this build names none of its relays (signaling-client.ts). */
       turn: boolean;
       /** The sender's own relay checkbox when the join arrived. */
       allowRelay: boolean;
@@ -496,7 +501,7 @@ export function refusesRelay(recipient: Recipient, attempt: string, path: OpenPa
   return (
     path === "relay" &&
     recipient.attempt === attempt &&
-    recipient.turn === false &&
+    recipient.relayAllowed === false &&
     isActive(recipient)
   );
 }
@@ -683,7 +688,8 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "joined": {
       const { attempt, iceServers } = action;
-      const turn = action.turn && (action.allowRelay || current.relay === true);
+      const relayAllowed = action.allowRelay || current.relay === true;
+      const turn = action.turn && relayAllowed;
       if (current.status === "delivered" || current.locked) {
         return { state, effects: [{ type: "refuse", linkId, attempt, reason: "used" }] };
       }
@@ -705,12 +711,15 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       }
       if (isActive(current)) {
         return {
-          state: turn === current.turn ? state : replace(state, { ...current, turn }),
+          state:
+            turn === current.turn && relayAllowed === current.relayAllowed
+              ? state
+              : replace(state, { ...current, relayAllowed, turn }),
           effects: [{ type: "restart", linkId, iceServers: allowed }],
         };
       }
       return {
-        state: replace(state, { ...reset(current, "connecting"), attempt, turn }),
+        state: replace(state, { ...reset(current, "connecting"), attempt, relayAllowed, turn }),
         effects: [{ type: "start", linkId, attempt, iceServers: allowed }],
       };
     }
@@ -1044,6 +1053,7 @@ function reset(recipient: Recipient, status: RecipientStatus): Recipient {
     error: _error,
     attempt,
     path: _path,
+    relayAllowed: _relayAllowed,
     turn: _turn,
     turnUp: _turnUp,
     stalled: _stalled,

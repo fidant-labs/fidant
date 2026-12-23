@@ -3,6 +3,7 @@
 // way to done. Its own file, so the receive page's chunk takes it without the send page's code.
 
 import type { RecipientStatus } from "@fidant/transfer/sender-state";
+import type { ComponentChildren } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
 import { formatProgress } from "../lib/format.ts";
 
@@ -30,8 +31,8 @@ export function LinkSteps({
   stopped: LinkStep | undefined;
   /** How much of the file has gone, from 0 to 1. */
   sent: number;
-  /** The steps' names where the send page's don't fit, as on the submit page. */
-  names?: Partial<Record<LinkStep, string>>;
+  /** Names that replace the default ones, as on the submit page. */
+  names?: Partial<Record<LinkStep, ComponentChildren>>;
 }) {
   const { t } = useI18n();
   const steps = STEPS.filter((step) => check || step !== "checking");

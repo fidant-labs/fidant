@@ -4,9 +4,12 @@ import {
   CODE_RESULTS,
   CONNECTION_PATHS,
   ERROR_CODES,
+  type LogEvent,
+  type LogFields,
   REFUSED_REASONS,
   UPGRADE_REJECT_REASONS,
 } from "@fidant/protocol";
+import { relayKeyReturns } from "../../../infra/src/config.ts";
 import { canaryKey, SeededRandom } from "./canary.ts";
 import {
   checkServerLog,
@@ -37,6 +40,8 @@ test("passes the lines the server writes", () => {
     line({ event: "path", path: "relay" }),
     line({ event: "email", link: "abcdef" }),
     line({ event: "email", link: "abcdef", reason: "limit" }),
+    line({ event: "relay-key", relay: "sto", keySha256: "0f".repeat(32) }),
+    line({ event: "relay-key", relay: "sto", keySha256: "0f".repeat(32), returned: true }),
     "",
     "   ",
   ];
@@ -112,6 +117,27 @@ test("fails an unknown path", () => {
   assert.deepEqual(rules(line({ event: "path", path: "turn" })), ["path"]);
   assert.deepEqual(rules(line({ event: "path", path: "10.0.0.1" })), ["path"]);
   assert.deepEqual(rules(line({ event: "path", path: 1 })), ["path"]);
+});
+
+test("fails a relay, a key digest or a return that isn't one", () => {
+  const keySha256 = "0f".repeat(32);
+  assert.deepEqual(
+    rules(
+      line({ event: "relay-key", relay: "sto.relay.fidant.se", keySha256 }),
+      line({ event: "relay-key", relay: "sto", keySha256: "0F".repeat(32) }),
+      line({ event: "joined", link: "abcdef", keySha256 }),
+      line({ event: "relay-key", relay: "sto", keySha256, returned: false }),
+      line({ event: "joined", link: "abcdef", relay: "sto" }),
+      line({ event: "joined", link: "abcdef", returned: true }),
+    ),
+    ["relay", "keySha256", "keySha256", "returned", "relay", "returned"],
+  );
+});
+
+test("FidantSignal's metric filter names the event and the field of a returned relay key", () => {
+  const event: LogEvent = "relay-key";
+  const field: keyof LogFields = "returned";
+  assert.equal(relayKeyReturns.pattern, `{ ($.event = "${event}") && ($.${field} IS TRUE) }`);
 });
 
 test("reports every broken rule with its line number", () => {

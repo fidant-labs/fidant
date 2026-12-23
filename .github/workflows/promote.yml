@@ -41,3 +41,30 @@ jobs:
           fi
           # The full ref, because a tag named production would make the push fail.
           git push origin "$SHA":refs/heads/production
+
+  # One open issue collects every failed run. A waiting run that gives way to a newer one starts no job, so it comments nothing.
+  report:
+    needs: promote
+    if: always() && (needs.promote.result == 'failure' || needs.promote.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Comment on the open "Promote failed" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID on $GITHUB_SHA"$'\n\n'"What to do next: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/release-failures.md"
+          # Anyone can open an issue with this title, so only one the Actions bot opened counts.
+          issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Promote failed" and .user.login == "github-actions[bot]") | .number' | sed -n 1p)
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Promote failed" --body "$body"
+          fi

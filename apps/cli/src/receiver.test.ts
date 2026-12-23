@@ -4,7 +4,7 @@ import { existsSync, fstatSync, statSync } from "node:fs";
 import { mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, type TestContext, test } from "node:test";
 import type { ClientMessage, IceServer, RefusedReason } from "@fidant/protocol";
 import { bundleOf, maxGroupBundleBytes, maxTextBundleBytes } from "@fidant/transfer/bundle";
 import { type Field, formFits } from "@fidant/transfer/form";
@@ -107,6 +107,7 @@ async function start(
     request,
     folder: options.folder === null ? undefined : (options.folder ?? dir),
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     onEvent: (event) => {
       events.push(event);
       onEvent?.(event);
@@ -2578,6 +2579,7 @@ async function startLink(
     link,
     folder: dir,
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     onEvent: (event) => events.push(event),
     mark,
     ...options,
@@ -2957,6 +2959,69 @@ test("a send link that asks for the sender's relay keeps a peer that closes unti
   await leave(h, () => refusal(h, "turn"));
   assert.equal((await pairLink(h, true)).peer?.relayFromStart, true);
   joinsAre(h, [false, false]);
+});
+
+/** A send link's run whose wait for the relay starts under mocked timers. */
+async function waitsForRelay(t: TestContext) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await startLink();
+  const { peer, attempt } = await pairLink(h);
+  h.receive({ t: "turn-up", link: h.link.linkId, attempt });
+  // A stall comes after the peer's answer.
+  h.receive({ t: "relay", link: h.link.linkId, data: NUMBER_ON });
+  peer?.onSetupStalled?.();
+  return { h, peer };
+}
+
+test("a wait for the relay is said to be long once, a minute after it started, and nothing is sent", async (t) => {
+  const { h, peer } = await waitsForRelay(t);
+  const sent = h.sent.length;
+  const said: number[] = [];
+  for (const ms of [30_000, 29_999, 1, 600_000]) {
+    t.mock.timers.tick(ms);
+    peer?.onSetupStalled?.();
+    said.push(times(h, "relay-wait-long"));
+  }
+  // Before a failed assert, or the stop after the test would wait for a mocked timer.
+  t.mock.timers.reset();
+  assert.deepEqual(said, [0, 0, 1, 1]);
+  assert.equal(h.sent.length, sent);
+});
+
+for (const [how, end] of [
+  ["the sender allows it", (h) => refusal(h, "turn")],
+  ["the sender leaves", (h) => hostGone(h)],
+  ["the socket drops", (h) => h.drop()],
+  ["the run is stopped", (h) => void h.receiver.stop()],
+  [
+    "the channel opens after all",
+    (h) =>
+      h.peers
+        .at(-1)
+        ?.onOpen(channelPair().recipient as unknown as RTCDataChannel, openInfo("direct", 65536)),
+  ],
+] satisfies [string, (h: LinkHarness) => void][]) {
+  test(`a wait for the relay is never said to be long once ${how}`, async (t) => {
+    const { h } = await waitsForRelay(t);
+    t.mock.timers.tick(59_999);
+    end(h);
+    t.mock.timers.tick(1);
+    t.mock.timers.reset();
+    assert.deepEqual([times(h, "relay-wait"), times(h, "relay-wait-long")], [1, 0]);
+  });
+}
+
+test("a request's wait for the relay is never said to be long once its sender allows it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await start();
+  const { peer, attempt } = await pair(h);
+  h.receive({ t: "turn-up", link: h.request.linkId, attempt });
+  peer?.onSetupStalled?.();
+  t.mock.timers.tick(59_999);
+  refusal(h, "turn");
+  t.mock.timers.tick(1);
+  t.mock.timers.reset();
+  assert.deepEqual([times(h, "relay-wait"), times(h, "relay-wait-long")], [1, 0]);
 });
 
 test("a send link whose channel opened late and then closed isn't held", async () => {

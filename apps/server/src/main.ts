@@ -47,6 +47,11 @@ if (
   process.exit(1);
 }
 
+// stdout carries only log events, one JSON object per line, so tests can parse
+// it strictly. Fields are limited to LogFields, which never carry file content,
+// names, metadata, keys or relay payloads. Messages for humans go to stderr.
+const log: Logger = (event, fields) => console.log(JSON.stringify({ event, ...fields }));
+
 // The messages name no secret.
 let relays: Relays | undefined;
 try {
@@ -56,6 +61,7 @@ try {
     startRelays(
       list.relays,
       readOrCreateMaster(list.masterFile),
+      log,
       relayCheckEnv === undefined ? {} : { intervalMs: Number(relayCheckEnv) },
     );
 } catch (error) {
@@ -84,11 +90,6 @@ if (startingEnv !== undefined && !/^\d+$/.test(startingEnv)) {
 const lanAddresses = Object.values(networkInterfaces())
   .flat()
   .flatMap((address) => (address?.family === "IPv4" && !address.internal ? [address.address] : []));
-
-// stdout carries only log events, one JSON object per line, so tests can parse
-// it strictly. Fields are limited to LogFields, which never carry file content,
-// names, metadata, keys or relay payloads. Messages for humans go to stderr.
-const log: Logger = (event, fields) => console.log(JSON.stringify({ event, ...fields }));
 
 const { server, signaling } = await startServer({
   port: Number(process.env.PORT ?? 8443),

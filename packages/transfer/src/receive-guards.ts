@@ -287,7 +287,7 @@ export function endsGroup(end: ReceiverEnd): boolean {
  * Whether a request's page takes an offer without a click, on a group link (decision 0108 point 2)
  * and on a one-person link (decision 0121 point 1): a bundle no larger than maxGroupBundleBytes,
  * its texts plus at most 32 MiB of files, since it arrives in memory unasked (decision 0116 point
- * 2). readBundle checks it against the form before RECEIPT (decision 0114 point 5).
+ * 2). It is checked against the form before RECEIPT (decision 0174 point 3).
  */
 export function takesOffer(
   fields: readonly Field[],

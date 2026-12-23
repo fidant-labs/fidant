@@ -541,6 +541,7 @@ const readKeys: Record<string, KeyObject> = {
 const relays = startRelays(
   [relayAt("bad"), relayAt("loc"), relayAt("new"), relayAt("big"), relayAt("none")],
   relayMaster,
+  () => undefined,
   {
     read: async ({ id }) => readKeys[id],
     check: async ({ id }) => id === "loc" || id === "big",

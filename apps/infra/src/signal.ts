@@ -16,6 +16,7 @@ import type { Construct } from "constructs";
 import {
   imageRepository,
   primaryDomain,
+  relayKeyReturns,
   relayName,
   relays,
   signalCluster,
@@ -115,6 +116,16 @@ export class SignalStack extends Stack {
       generateSecretString: placeholder,
     });
 
+    const logGroup = new logs.LogGroup(this, "Logs", {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    logGroup.addMetricFilter("RelayKeyReturns", {
+      filterPattern: logs.FilterPattern.literal(relayKeyReturns.pattern),
+      metricNamespace: relayKeyReturns.metricNamespace,
+      metricName: relayKeyReturns.metricName,
+    });
+
     const task = new ecs.FargateTaskDefinition(this, "Task", {
       family: signalService,
       cpu: 256,
@@ -156,10 +167,7 @@ export class SignalStack extends Stack {
       },
       logging: ecs.LogDrivers.awsLogs({
         streamPrefix: "signal",
-        logGroup: new logs.LogGroup(this, "Logs", {
-          retention: logs.RetentionDays.TWO_WEEKS,
-          removalPolicy: RemovalPolicy.DESTROY,
-        }),
+        logGroup,
       }),
     });
     // CDK's mount option type has no form that carries a value.

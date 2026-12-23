@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { canaryFile, canaryKey, chooseFile, expect, test } from "../src/fixtures.ts";
+import {
+  canaryFile,
+  canaryKey,
+  chooseFile,
+  continueToLinks,
+  expect,
+  test,
+} from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import type { Allowed } from "../src/leaks/needles.ts";
 import type { Finding } from "../src/leaks/scan.ts";
@@ -209,6 +216,7 @@ test.describe("an emailed link", () => {
       mimeType: "application/octet-stream",
       buffer: Buffer.from("x"),
     });
+    await continueToLinks(page);
     await page.getByLabel("Who is it for?").fill("Anna");
     await page.getByLabel("Email the link for me (less private)").check();
     await page.getByLabel("Their email address").fill(to);

@@ -15,18 +15,15 @@ import { isLinkId } from "@fidant/protocol";
 import {
   answersChoices,
   type BundleEntry,
-  type BundleItem,
-  BundleSink,
-  entriesAnswer,
   isBundle,
   MAX_ITEMS,
   readBundle,
 } from "@fidant/transfer/bundle";
-import type { Field } from "@fidant/transfer/form";
+import { BundleSink } from "@fidant/transfer/bundle-sink";
+import { type Field, singleField } from "@fidant/transfer/form";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { type OpenPath, recipientCertificate, webRtcAvailable } from "@fidant/transfer/peer";
 import type { FileOffer, Sink } from "@fidant/transfer/receive-file";
-import { ReceiveError } from "@fidant/transfer/receive-file";
 import { takesOffer } from "@fidant/transfer/receive-guards";
 import {
   ALL_CAPABILITIES,
@@ -51,13 +48,12 @@ import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
 import { notify } from "../../lib/notify.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
 import { readSession, writeSession } from "../../lib/session.ts";
-import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
+import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
 import {
   BlobSink,
-  canPickFolder,
-  canPickSaveFile,
   createFolderSinks,
   createSink,
+  filesGoTo,
   isPickerCancel,
   isPickerLapsed,
 } from "../../lib/sink.ts";
@@ -201,11 +197,9 @@ export function ReceivePage({
   // It sits in the request's card (FID-775), so Heading gives it the look of one of the card's lines.
   const Heading: HeadingTag = request ? "h2" : "h1";
   const group = request?.onSubmission !== undefined;
-  // Every request answer is a bundle (decision 0114). A form of several fields, or a group's, is
-  // held in memory and checked by readBundle before RECEIPT (decision 0109); a one-to-one request
-  // of one field streams after the page's first take (its own under the cap, or Receive), as a sent
-  // bundle does (decision 0114 point 4).
-  const memory = request !== undefined && (request.fields.length > 1 || group);
+  // Every request answer is a bundle (decision 0114). A group's is held in memory and checked by
+  // readBundle before RECEIPT (decision 0109); a one-to-one request's streams after the page's
+  // first take (its own under the cap, or Receive), as a sent bundle does (decision 0174).
   const oneToOne = request?.onSubmission ? undefined : request;
   const link = useMemo(
     () =>
@@ -224,7 +218,10 @@ export function ReceivePage({
       : view.s === "done"
         ? "done"
         : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  useEffect(() => {
+    onStatus(status);
+    return () => onStatus("idle");
+  }, [onStatus, status]);
   // A request page waits for its sender too, and its link stops working once the tab goes. Once
   // done, it still asks while a file it holds in memory was never downloaded (decision 0121 point 6).
   const downloading =
@@ -294,9 +291,7 @@ export function ReceivePage({
       case "received":
       case "declined":
         // A received end's view, with what arrived, is set by `received` before the attempt ends so.
-        return (
-          own(attempt).result ?? { s: "declined", ...(own(attempt).bundle && { bundle: true }) }
-        );
+        return own(attempt).result ?? { s: "declined" };
       case "stopped":
         return { s: "failed", problem: "stopped" };
       case "failed":
@@ -360,6 +355,7 @@ export function ReceivePage({
           }
         : { link: from }),
       signalingUrl: defaultSignalingUrl(),
+      relayUrls: namedRelayUrls(),
       onMessage,
       certificate: recipientCertificate,
       session: {
@@ -442,7 +438,6 @@ export function ReceivePage({
     const state = own(attempt);
     state.stop = () => attempt.end({ type: "stopped" });
     let offered: Offer | undefined;
-    let items: BundleItem[] | undefined;
     let submitted: Submission["items"] | undefined;
     let timeLeft: ReturnType<typeof etaTracker> | undefined;
     // A sent bundle's bytes count its header too; the item's progress leaves that out.
@@ -453,8 +448,8 @@ export function ReceivePage({
         ...received,
         from: displayName(received.from),
         text: isTextOffer(received),
-        // A bundle held in memory answers its form and is read once it has arrived (decision 0109).
-        ...(!memory && isBundle(received) && { bundle: true }),
+        // A group's bundle is read once it has arrived (decision 0109).
+        ...(!group && isBundle(received) && { bundle: true }),
       };
       state.text = offered.text;
       state.bundle = offered.bundle;
@@ -478,12 +473,6 @@ export function ReceivePage({
         const one = entries.length === 1;
         const files = entries.filter((entry) => !isTextOffer(entry));
         const entry = entries[0] as BundleEntry;
-        // A request's items must answer its form, as the CLI's do (entriesAnswer): a text for a text
-        // or choice field, checked before anything is written (decision 0114 point 4).
-        if (request && !entriesAnswer(request.fields, entries)) {
-          reject(new ReceiveError("mismatch", "the reply doesn't match what was asked for"));
-          return;
-        }
         const item = one ? offerOf({ ...entry, from: offered?.from ?? "" }) : (offered as Offer);
         if (one) {
           itemRef.current = item;
@@ -491,7 +480,8 @@ export function ReceivePage({
         }
         // An answer taken unasked never opens a picker, and lists its items (decision 0121).
         const unasked = sentRef.current?.memory === true;
-        const folder = files.length > 1 && !unasked && canPickFolder();
+        const to = filesGoTo(files.length, unasked);
+        const folder = to === "folder";
         if ((!one || unasked) && sentRef.current) {
           sentRef.current.entries = entries;
           if (folder) {
@@ -516,7 +506,7 @@ export function ReceivePage({
           resolve(entries.map((e) => (!isTextOffer(e) && picked[next++]) || new BlobSink()));
         };
         const file = files[0];
-        if (!file || unasked || (files.length === 1 ? !canPickSaveFile() : !folder)) {
+        if (!file || to === "memory") {
           settle([]);
           return;
         }
@@ -571,33 +561,30 @@ export function ReceivePage({
             setView({ s: "check", number });
           }
         }),
-      // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
-      // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.
-      ...(request &&
-        (memory || request.fields.some((f) => f.kind === "choice")) && {
-          check: async (blob: Blob) => {
-            // A streamed one-field answer's `blob` is its lone item, a choice's text in memory.
-            if (memory) {
-              items = await readBundle(blob, request.fields);
-              if (!items) {
-                return false;
-              }
-            }
-            if (!(await answersChoices(request.fields, items?.map((i) => i.blob) ?? [blob]))) {
-              return false;
-            }
-            if (group && items) {
-              submitted = await Promise.all(
-                items.map(async ({ label, kind, name, size, blob: item }) =>
-                  kind === "file"
-                    ? { label, name, size, blob: item }
-                    : { label, text: await decodeText(item) },
-                ),
-              );
-            }
-            return true;
-          },
-        }),
+      // Checked before RECEIPT, so a group's sender never hears "delivered" for a submission the page
+      // refuses or couldn't list. A one-to-one answer's BundleSink checks it (decision 0174).
+      ...(group && {
+        check: async (blob: Blob) => {
+          const items = await readBundle(blob, request.fields);
+          if (
+            !items ||
+            !(await answersChoices(
+              request.fields,
+              items.map((item) => item.blob),
+            ))
+          ) {
+            return false;
+          }
+          submitted = await Promise.all(
+            items.map(async ({ label, kind, name, size, blob: item }) =>
+              kind === "file"
+                ? { label, name, size, blob: item }
+                : { label, text: await decodeText(item) },
+            ),
+          );
+          return true;
+        },
+      }),
       // Only while the attempt is current, and on a group's link only under its cap.
       offer(received) {
         itemRef.current = undefined;
@@ -652,14 +639,15 @@ export function ReceivePage({
         } else if (offered) {
           const sha256 = toHex(result.sha256);
           const sent = offered.bundle || sentRef.current?.memory ? sentRef.current : undefined;
-          const listed: DoneItem[] | undefined = sent?.entries
-            ? sent.entries.map((entry, i) => {
-                const blob = sent.sink.blobs[i];
-                const { name, type, size } = entry;
-                const kind = isTextOffer(entry) ? "text" : "file";
-                return { label: "", kind, name, type, size, ...(blob && { blob }) };
-              })
-            : items;
+          const listed = sent?.entries?.map((entry, i): DoneItem => {
+            const blob = sent.sink.blobs[i];
+            const { name, type, size } = entry;
+            const kind = isTextOffer(entry) ? "text" : "file";
+            // A one-field form's label is the card's heading already.
+            const label =
+              (request && !singleField(request.fields) && request.fields[i]?.label) || "";
+            return { label, kind, name, type, size, ...(blob && { blob }) };
+          });
           state.result = {
             s: "done",
             offer: offered,
@@ -700,6 +688,11 @@ export function ReceivePage({
       removeEventListener("pagehide", onPageHide);
       // An ended attempt's timers check the controller's latest attempt, so they do nothing once it is closed.
       controllerRef.current?.close();
+      // A request's card drops its own (RequestLink), since a group's pages share one grant.
+      if (link && !request) {
+        writeSession(`grant:${link.linkId}`, undefined);
+        writeSession(`token:${link.linkId}`, undefined);
+      }
     };
   }, [preview === undefined]);
   // Answering the number pins its sender key, so only Wait for a new sender lets another in (0120).
@@ -741,7 +734,9 @@ export function ReceivePage({
     }
     const words = t.receive.notify;
     if (view.s === "done") {
-      trace({ t: "received", secret: view.offer.text });
+      const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
+      const files = kinds.filter((item) => item.kind === "file").length;
+      trace({ t: "received", files, secrets: kinds.length - files });
       notify((view.offer.text ? t.secret : t.receive).doneTitle, words.doneBody(view.offer.text));
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
@@ -774,23 +769,17 @@ export function ReceivePage({
   };
 
   /**
-   * Accepts the offer. A form held in memory takes it into a BlobSink; otherwise a sent bundle's
-   * list of items decides where the item goes (decision 0111 point 1), always memory when the page
-   * takes it `unasked` (decision 0121).
+   * Accepts the offer. The bundle's list of items decides where each goes (decision 0111 point 1),
+   * always memory when the page takes it `unasked` (decision 0121).
    */
   const take = (attempt: ReceiverAttempt, size: number, unasked?: true) => {
     const state = own(attempt);
     if (!state.decide || attempt.ended || attempt.signal.aborted) {
       return;
     }
-    if (memory) {
-      state.decide(new BlobSink());
-      return;
-    }
     const sink = new BundleSink({
       size,
-      // A one-field request's answer holds one item (decision 0114 point 4); a send up to MAX_ITEMS.
-      maxItems: request ? 1 : MAX_ITEMS,
+      ...(request ? { fields: request.fields } : { maxItems: MAX_ITEMS }),
       // A resumed attempt opens the item sinks of a bundle an earlier one accepted.
       open: (entries) =>
         ownOf()?.openBundle?.(entries) ?? Promise.reject(new Error("attempt ended")),
@@ -880,7 +869,7 @@ export function ReceivePage({
   };
 
   // What the four steps around the file share.
-  const file = { heading: Heading, fields: request?.fields, memory, emailed, path };
+  const file = { heading: Heading, fields: request?.fields, group, emailed, path };
   let body: VNode;
   switch (view.s) {
     case "connecting":
@@ -917,7 +906,7 @@ export function ReceivePage({
       body = <DoneStep {...file} view={view} holdFile={holdFile} setView={setView} />;
       break;
     case "declined":
-      body = <DeclinedStep view={view} heading={Heading} onShowAgain={startAgain} />;
+      body = <DeclinedStep heading={Heading} onShowAgain={startAgain} />;
       break;
     case "failed":
       body = (
@@ -1002,7 +991,7 @@ function ReceiveBar({
       case "done":
         return [words.doneTitle, bar.checked];
       case "declined":
-        return [view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle, undefined];
+        return [t.receive.sent.declinedTitle, undefined];
       case "refused":
       case "failed":
         return [bar.stopped, undefined];
@@ -1051,7 +1040,7 @@ const LINK_STATUS: Record<View["s"], RecipientStatus> = {
   receiving: "receiving",
   done: "delivered",
   declined: "declined",
-  save: "failed",
+  save: "offered",
   refused: "failed",
   failed: "failed",
 };

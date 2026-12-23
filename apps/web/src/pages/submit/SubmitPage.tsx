@@ -61,6 +61,7 @@ const LINK_NAME = "request";
 
 /** Beside a kept send page, whose elements have the same names. */
 const id = (name: string) => `submit-${name}`;
+const focusTitle = () => document.getElementById(id("title"))?.focus();
 
 /** A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing. */
 export type SubmitPreview = {
@@ -176,8 +177,9 @@ export function SubmitPage({
           },
         }),
       onDelivered: () => {
-        const only = formRef.current && singleField(formRef.current);
-        trace({ t: "delivered", secret: only?.kind === "text" });
+        const fields = formRef.current ?? [];
+        const files = fields.filter((field) => field.kind === "file").length;
+        trace({ t: "delivered", files, secrets: fields.length - files });
         // A group's page lets go of the link once delivered, so a late join isn't refused `used`
         // by it (0108 point 5). Its card stays delivered.
         if (groupRef.current) {
@@ -267,7 +269,10 @@ export function SubmitPage({
   }, [preview]);
 
   const status: TransferStatus = unfinished ? "active" : delivered ? "done" : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  useEffect(() => {
+    onStatus(status);
+    return () => onStatus("idle");
+  }, [onStatus, status]);
   const notifyMe = useNotifyMe(id("notify"), submitted);
 
   const onFileChange = (event: Event) => {
@@ -333,7 +338,7 @@ export function SubmitPage({
     if (!groupRef.current || (link && controllerRef.current?.usedUp(link.linkId))) {
       void hostHere();
     }
-    requestAnimationFrame(() => document.getElementById(id("title"))?.focus());
+    requestAnimationFrame(focusTitle);
   };
 
   const onAllow = () => {
@@ -341,10 +346,6 @@ export function SubmitPage({
       return;
     }
     controllerRef.current?.allow(asking);
-    // The button goes with the ask; the status line, or before Submit the page's title, takes its focus.
-    requestAnimationFrame(() =>
-      document.getElementById(id(submittedRef.current ? "status" : "title"))?.focus(),
-    );
   };
 
   if (broken) {
@@ -448,7 +449,6 @@ export function SubmitPage({
               }}
             />
             <Button
-              type="button"
               className="mt-4"
               disabled={!file || submitted || outdated || formChanged || recipient?.locked}
               onClick={onSubmit}
@@ -479,6 +479,7 @@ export function SubmitPage({
           recipient={submitted || blocked ? undefined : recipient}
           usedUp={usedUp}
           onAllow={onAllow}
+          passFocus={focusTitle}
         />
         {form && fillable && (
           <>

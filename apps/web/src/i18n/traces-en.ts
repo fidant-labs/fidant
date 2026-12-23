@@ -90,7 +90,7 @@ export const traces = {
           ],
           [
             "",
-            "If you allow notifications: a notification for each delivery, shown and kept by your device's notification list. It says only whether a file or a secret was sent and how many links have delivered (on a request link's page, only that the submission was delivered to the requester's page), never a file name, a person's name, a link or a key. While a link waits for you to allow our relay, up to three more, with a fixed text that names no link, person or file.",
+            "If you allow notifications: a notification for each delivery, shown and kept by your device's notification list. It says only how many links have delivered (on a request link's page, only that the submission was delivered to the requester's page), never a file name, a person's name, a link or a key. While a link waits for you to allow our relay, up to three more, with a fixed text that names no link, person or file.",
           ],
           [
             "direct,relay",
@@ -103,6 +103,10 @@ export const traces = {
           [
             "",
             "A log of this transfer's traces, under Traces: when this page saw each event, which part holds what, the first 6 characters of each link ID and the route. Never a file name, key or IP address. Only in this tab's memory and never sent, until you leave the site, close the tab or reload it.",
+          ],
+          [
+            "",
+            "Once a transfer is finished and you move to another page of the site, a bar there offers Clear it. It ends sooner everything above that stays in this tab's memory: the links, their keys, the names, the secret, the log and, from a chat command, the channel. It doesn't touch what your browser keeps: its history, page icons, saved session, your clipboard, notifications and, until you reload or close the tab, a list of addresses the tab has used, with the part after # and, after a chat command, Slack's reply address. A link ID, without its key, can also stay in the tab's memory until then, such as that of a request link the tab was opened at.",
           ],
         ],
       },
@@ -246,7 +250,10 @@ export const traces = {
             "",
             "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, another page is connected to it, your page doesn't have that link, or your page ended the attempt. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
           ],
-          ["", "That a recipient left, and that your page closed, with how many links it had."],
+          [
+            "",
+            "That a recipient left, and that your page closed, or that you cleared a finished transfer from it, with how many links it had. A link opened after that is refused as unknown.",
+          ],
           [
             "",
             "If you choose Send a new file or secret: a line that your page now offers no links. If an old link is opened after that, our server refuses it as unknown, and logs that.",
@@ -262,7 +269,7 @@ export const traces = {
           ],
           [
             "",
-            "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
+            "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line each time it asks, once or twice per drop, that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
           ],
           [
             "",
@@ -271,6 +278,10 @@ export const traces = {
           [
             "",
             "If someone added our Slack app from fidant.se: one line saying whether it was added, and when, with nothing else.",
+          ],
+          [
+            "",
+            "When our server starts or our relay's certificate gets another key: a line with the relay's ID, a hash of that public key and, if our server had seen that key there earlier since it started, a mark that it came back. It holds no trace of your transfer.",
           ],
           [
             "",
@@ -392,15 +403,19 @@ export const traces = {
           ],
           [
             "",
+            "Once a transfer is finished and they move to another page of the site, a bar there offers Clear it. It ends sooner everything here that stays in the page's memory or the tab's session storage, a file or secret they haven't saved included. It doesn't touch what the browser keeps: its history, with the link, page icons, saved session, downloads, their clipboard, notifications and, until they reload or close the tab, the address the tab was opened at, for a link with its key. That link's ID also stays in the tab's memory until then.",
+          ],
+          [
+            "",
             "The tab's icon as it last was, a green dot while the transfer was open, a check once it arrived or a red stop sign where the page needed a secure connection, in the browser's store of page icons, beside the history entry of each page that tab showed, the link included, until history is cleared. In our test on a computer, Chrome kept the last icon, Firefox and Safari seemed to keep only the one a page opened with, and a private window in each kept none. Other browsers were not tested. If they chose Light or Dark under Theme, a logo kept there shows that choice, which the browser keeps anyway.",
           ],
           [
             "",
-            "If they allow notifications: a notification when the file or secret is ready, when the safety number is ready, when it arrived and when it wasn't received, shown and kept by their device's notification list. It says only which of these moments it is and whether it is a file or a secret, never a file name, a person's name, a link or a key.",
+            "If they allow notifications: a notification when something is ready to receive, when they have to choose where to save it, when the safety number is ready, when it arrived and when it wasn't received, shown and kept by their device's notification list. It says only which of these moments it is and, once it arrived, whether it was a secret sent alone, never a file name, a person's name, a link or a key.",
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, any name they gave, the sender's public key and its fingerprint, on a link with a safety number the current connection's number and their answer for that sender and, when it asks for several files, texts and choices or the page took the reply without their click, everything the sender sent, or, on a group request, every submission's texts and files with the sender's name, only in the tab's memory, until the tab closes or reloads, they remove the link or they make a new request. Their name stays until the tab closes or reloads. A file the page took without their click, or a group's file, reaches their disk only when they press Download, and then lands where the browser saves downloads. A request link or template link they copied stays on their clipboard. The page's address, /request, holds no link ID or key. If they opened it from a template link, the address bar and the browser's history also hold the template's labels and options and, if it is for a group, that choice, after #t=. Wherever they keep or share a template link, such as a bookmark, a note or a chat, anyone who reads it can read all of that, but it holds neither their name nor a key and can't open a request.",
+            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, any name they gave, the sender's public key and its fingerprint, on a link with a safety number the current connection's number and their answer for that sender and, when the page took the reply without their click, everything the sender sent, or of a larger reply its texts and, in a browser that can't save straight to disk, its files, or, on a group request, every submission's texts and files with the sender's name, only in the tab's memory, until the tab closes or reloads, they remove the link or they make a new request. Their name stays until the tab closes or reloads. A file the page took without their click, or a group's file, reaches their disk only when they press Download, and then lands where the browser saves downloads. The files of a larger reply are saved where they chose, or in the folder they picked, or, in a browser that can't save straight to disk, where the browser saves downloads. A request link or template link they copied stays on their clipboard. The page's address, /request, holds no link ID or key. If they opened it from a template link, the address bar and the browser's history also hold the template's labels and options and, if it is for a group, that choice, after #t=. Wherever they keep or share a template link, such as a bookmark, a note or a chat, anyone who reads it can read all of that, but it holds neither their name nor a key and can't open a request.",
           ],
           [
             "",

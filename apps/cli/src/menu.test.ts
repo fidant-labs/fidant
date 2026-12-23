@@ -138,6 +138,7 @@ test("a sender that fails to start quits with 1 and its error, the terminal rest
       files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       names: ["Anna"],
     },
     fake.io,
@@ -165,6 +166,7 @@ for (const [signal, code] of [
         files: [{ path: file, size: 1 }],
         origin: "https://fidant.test",
         signalingUrl: "wss://fidant.test/signal",
+        relayUrls: undefined,
       },
       fake.io,
     );
@@ -188,6 +190,7 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
         files: [{ path: file, size: 1 }],
         origin: "https://fidant.test",
         signalingUrl: "wss://fidant.test/signal",
+        relayUrls: undefined,
       },
       fake.io,
     );
@@ -209,6 +212,7 @@ test("quitting removes the handlers and restores the terminal once", {
       files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
     },
     fake.io,
   );
@@ -257,6 +261,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
       text,
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: ["turn:relay.test:3478"],
       names: ["Anna"],
       from: "Erik",
     },
@@ -277,6 +282,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
   assert.equal(given[0]?.text, text);
   assert.deepEqual(given[0]?.paths, []);
   assert.equal(given[0]?.from, "Erik");
+  assert.deepEqual(given[0]?.relayUrls, ["turn:relay.test:3478"]);
   const screen = fake.screen.join("");
   assert.ok(
     screen.includes("\x1b[H  fidant\x1b[K\r\n  Secret\x1b[K\r\n"),
@@ -328,6 +334,7 @@ test("a secret every recipient has says the secret, never the text", {
       text,
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       names: ["Anna"],
     },
     fake.io,
@@ -384,6 +391,7 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
       files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       names: ["Anna"],
     },
     fake.io,
@@ -469,6 +477,7 @@ test("with check, a new safety number rings once and shows on its row, and y or 
       files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       names: ["Anna", "Erik"],
       check: true,
     },
@@ -598,6 +607,7 @@ async function startedMenu(fake: ReturnType<typeof fakeIo>) {
       files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       names: ["Anna"],
     },
     fake.io,
@@ -822,6 +832,7 @@ test("a crash whose error cannot be written still exits", { timeout: 5000 }, asy
       files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       names: ["Anna"],
     },
     fake.io,
@@ -858,6 +869,7 @@ test("the test hooks' seams reach the sender the menu starts", { timeout: 5000 }
       files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       names: ["Anna"],
       sender: { rtc, setupTimeoutMs: 1234 },
     },
@@ -899,6 +911,7 @@ test("without the test hooks the menu's sender gets no seams", { timeout: 5000 }
       files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: undefined,
       names: ["Anna"],
     },
     fake.io,

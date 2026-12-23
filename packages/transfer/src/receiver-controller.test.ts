@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
-import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
+import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
+import { BundleSink } from "./bundle-sink.ts";
 import { createLink } from "./link.ts";
 import type { Peer } from "./peer.ts";
 import { GROUP_OFFER_MS, type Sink } from "./receive-file.ts";
@@ -84,10 +85,11 @@ function harness(
   h.controller = createReceiverController({
     ...target,
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     connect: () => {
       const socket = fakes();
       sockets.push(socket);
-      return socket.seams.connect({ url: "wss://fidant.test/signal" });
+      return socket.seams.connect({ url: "wss://fidant.test/signal", relayUrls: undefined });
     },
     createPeer: (options) => {
       const socket = h.socket();
@@ -207,8 +209,8 @@ function sendBundle(
     request,
     check,
   }: { secret: string; size: number; request: boolean; check?: string },
+  { sender, recipient } = channelPair(),
 ): Promise<SendResult> {
-  const { sender, recipient } = channelPair();
   const payload = {
     file: {
       name: BUNDLE_NAME,
@@ -478,6 +480,25 @@ test("a stalled setup with our relay up waits for the sender with no timeout", a
   h.peers[0]?.options.onClose("connection-failed");
   t.mock.timers.tick(60_000);
   assert.deepEqual(h.ends, [], "a dead peer is kept while the sender is asked");
+});
+
+test("the 30 s timeout waits for the sender only after an answer, on a connection that isn't up", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [answered, connected, waits] of [
+    [true, false, true],
+    [true, true, false],
+    [false, false, false],
+  ] as const) {
+    const { h } = await sendLink(t);
+    pair(h);
+    const { link, attempt } = lastJoin(h);
+    h.receive({ t: "turn-up", link, attempt });
+    Object.assign(h.peers[0]?.peer ?? {}, { answered, connected });
+    t.mock.timers.tick(30_000);
+    const label = `answered ${answered}, connected ${connected}`;
+    assert.equal(h.events.at(-1)?.type === "relay-wait", waits, label);
+    assert.deepEqual(h.ends, waits ? [] : [{ type: "error", problem: "lost" }], label);
+  }
 });
 
 test("a channel stuck on connecting joins again as a new attempt, at most 4 times", async (t) => {
@@ -1221,6 +1242,27 @@ test("a linger promise closes the peer before delays.linger", async (t) => {
   assert.equal(fake?.closed, true);
 });
 
+test("a page's peer lingers after DECLINE only until the sender closes the channel", async (t) => {
+  const link = createLink("https://fidant.test");
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    { receive: () => ({ offer: async () => undefined, onResume() {}, onProgress() {} }) },
+  );
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  const channels = channelPair();
+  const sent = sendBundle(h, { secret: link.secret, size: 1, request: false }, channels);
+  assert.deepEqual(await sent, { type: "declined" });
+  await until(() => h.ends.length > 0, "the decline");
+  const fake = h.socket().peers[0];
+  assert.equal(fake?.closed, false, "the peer lingers");
+  channels.sender.close();
+  await settle();
+  assert.equal(fake?.closed, true);
+});
+
 test("close() resolves once the lingering peer and the socket closed, each socket close capped by closeWait", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { h } = await sendLink(t, { delays: { linger: 300, closeWait: 50 } });
@@ -1359,6 +1401,25 @@ test("without restarts the relay is used from the start exactly when `joined` sa
   pair(other.h, false);
   await until(() => other.h.peers.length > 0, "the peer");
   assert.equal(other.h.peers[0]?.options.relayFromStart, false);
+});
+
+test("each attempt's client takes only the relays the pages name", async (t) => {
+  const given: unknown[] = [];
+  const relayUrls = ["turn:relay.test:3478"];
+  const h = harness(
+    t,
+    { link: createLink("https://fidant.test") },
+    {
+      relayUrls,
+      connect: (options) => {
+        given.push(options.relayUrls);
+        return fakes().seams.connect(options);
+      },
+    },
+  );
+  h.controller.start();
+  await until(() => given.length > 0, "the client");
+  assert.deepEqual(given, [relayUrls]);
 });
 
 test("without restarts a turn before the channel opens starts a new attempt, and one after is a loss", async (t) => {
@@ -1671,7 +1732,8 @@ test("continue: an attempt joins on its socket's first open only, and a new atte
     { link: { linkId: link.linkId, secret: link.secret } },
     {
       ...carrying({ accepted: false }),
-      connect: () => shared.seams.connect({ url: "wss://fidant.test/signal" }),
+      connect: () =>
+        shared.seams.connect({ url: "wss://fidant.test/signal", relayUrls: undefined }),
     },
   );
   const joins = () => shared.sent.filter((m) => m.t === "join");

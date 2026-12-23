@@ -38,6 +38,18 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "platsen på datorn där servern kan nås (dess portnummer)",
     "För att bekräfta att servern startade där den ska.",
   ],
+  relay: [
+    "vilket av våra reläer en rad om ett reläs certifikat gäller",
+    "För att veta vilket relä vi ska titta på. Den säger aldrig att en överföring använde reläet.",
+  ],
+  keySha256: [
+    "en kontrollsumma av den publika nyckeln i vårt reläs certifikat, när vår server startar och när nyckeln ändras",
+    "För att se om någon annan har svarat i vårt reläs ställe, och när. Det är inte nyckeln till någon fil.",
+  ],
+  returned: [
+    "att vårt reläs certifikat gick tillbaka till en nyckel det hade tidigare",
+    "För att varna oss, eftersom någon annan kan ha tagit vårt reläs plats ett tag.",
+  ],
 };
 
 export const info: InfoText = {

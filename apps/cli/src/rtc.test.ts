@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash, createHmac } from "node:crypto";
+import { createSocket } from "node:dgram";
+import { once } from "node:events";
 import { after, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { commitFingerprint, sdpFingerprint } from "@fidant/transfer/check";
 import { deriveSignalKey, openSignal } from "@fidant/transfer/keys";
 import { createLink } from "@fidant/transfer/link";
@@ -8,6 +12,7 @@ import {
   createSenderPeer,
   type Peer,
   type PeerOpenInfo,
+  type PeerOptions,
 } from "@fidant/transfer/peer";
 import { parseSignalPayload } from "@fidant/transfer/peer-signal";
 import { cleanup, initLogger } from "node-datachannel";
@@ -77,7 +82,17 @@ test("each connection gets its own certificate", async () => {
   assert.notEqual(fingerprints[0], fingerprints[1]);
 });
 
-test("a recipient commits to the fingerprint its answer carries, with no ICE role conflict", async () => {
+// node-datachannel 0.33.7 can lose a connection that comes up while the sender applies the answer (FID-973); without the sender's candidates none does.
+class NoCandidatesRTC extends NodeRTC {
+  override async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    const sdp = (description.sdp ?? "").replace(/^a=candidate:.*\r?\n/gm, "");
+    await super.setRemoteDescription({ ...description, sdp });
+  }
+  override async addIceCandidate(): Promise<void> {}
+}
+
+/** Pairs a sender and a recipient, each with its own options, until both channels open. */
+async function pair(own: Partial<Record<"s" | "r", Partial<PeerOptions>>> = {}) {
   const { linkId, secret } = createLink("https://localhost");
   const signalKey = await deriveSignalKey(secret, linkId);
   const attempt = "A".repeat(22);
@@ -101,16 +116,87 @@ test("a recipient commits to the fingerprint its answer carries, with no ICE rol
       attempt,
       signalKey,
       iceServers: [],
-      rtc: NodeRTC,
+      rtc: side === "r" ? NoCandidatesRTC : NodeRTC,
+      ...own[side],
       onOpen: (channel, info) => resolve([channel, info]),
       onClose: (reason, detail) => reject(new Error(`${side} closed: ${reason} ${detail ?? ""}`)),
     });
     return promise;
   };
-  const recipient = opened("r");
-  const sender = opened("s");
+  const both = Promise.all([opened("r"), opened("s")]);
+  const close = () => {
+    peers.s?.close();
+    peers.r?.close();
+  };
+  return { both, close, fromRecipient };
+}
+
+/** One STUN attribute, padded to four bytes. */
+function attribute(type: number, value: Buffer): Buffer {
+  const head = Buffer.alloc(4);
+  head.writeUInt16BE(type, 0);
+  head.writeUInt16BE(value.length, 2);
+  return Buffer.concat([head, value, Buffer.alloc(-value.length & 3)]);
+}
+
+/**
+ * A UDP socket in place of a relay: it counts its packets, asks each Allocate for credentials
+ * (401), and keeps the user of each one whose MESSAGE-INTEGRITY `password` gives.
+ */
+async function fakeRelay(password = "") {
+  const socket = createSocket("udp4");
+  const users = new Set<string>();
+  let packets = 0;
+  socket.on("message", (message, from) => {
+    packets++;
+    let user: string | undefined;
+    for (let at = 20; at + 4 <= message.length; ) {
+      const [type, length] = [message.readUInt16BE(at), message.readUInt16BE(at + 2)];
+      const value = message.subarray(at + 4, at + 4 + length);
+      if (type === 0x0006) {
+        user = value.toString();
+      } else if (type === 0x0008) {
+        const signed = Buffer.from(message.subarray(0, at));
+        signed.writeUInt16BE(at + 4, 2);
+        const key = createHash("md5").update(`${user}:test:${password}`).digest();
+        if (user !== undefined && createHmac("sha1", key).update(signed).digest().equals(value)) {
+          users.add(user);
+        }
+        return;
+      }
+      at += 4 + length + (-length & 3);
+    }
+    const body = Buffer.concat([
+      attribute(0x0009, Buffer.from([0, 0, 4, 1])),
+      attribute(0x0014, Buffer.from("test")),
+      attribute(0x0015, Buffer.from("nonce")),
+    ]);
+    const head = Buffer.from(message.subarray(0, 20));
+    head.writeUInt16BE(0x0113, 0);
+    head.writeUInt16BE(body.length, 2);
+    socket.send(Buffer.concat([head, body]), from.port, from.address);
+  });
+  socket.bind(0, "127.0.0.1");
+  await once(socket, "listening");
+  socket.unref();
+  const at = `127.0.0.1:${socket.address().port}`;
+  return { at, users, packets: () => packets };
+}
+
+const turn = (at: string, username = "u", credential = "c"): RTCIceServer[] => [
+  { urls: [`turn:${at}?transport=udp`], username, credential },
+];
+
+async function until(done: () => boolean) {
+  for (let i = 0; i < 150 && !done(); i++) {
+    await setTimeout(20);
+  }
+}
+
+test("a recipient commits to the fingerprint its answer carries, with no ICE role conflict", async () => {
+  const { both, close, fromRecipient } = await pair();
   try {
-    const [[channel, info], [, senderInfo]] = await Promise.all([recipient, sender]);
+    const [[channel, info], [, senderInfo]] = await both;
     assert.equal(channel.label, "fidant");
     assert.equal(await info.checkNumber, await senderInfo.checkNumber);
     const payloads = (await Promise.all(fromRecipient)).map((value) => parseSignalPayload(value));
@@ -124,7 +210,59 @@ test("a recipient commits to the fingerprint its answer carries, with no ICE rol
       [],
     );
   } finally {
-    peers.s?.close();
-    peers.r?.close();
+    close();
   }
+});
+
+test("a recipient built with the relay connects directly and sends it nothing once the offer refuses it", async () => {
+  const relay = await fakeRelay();
+  const added: string[] = [];
+  const recipient = (label: string) => ({
+    iceServers: turn(relay.at),
+    relayFromStart: true,
+    onRelayAdded: () => added.push(label),
+  });
+  const refused = await pair({ r: recipient("refused") });
+  try {
+    const [[, info], [, senderInfo]] = await refused.both;
+    assert.equal(await info.checkNumber, await senderInfo.checkNumber);
+    assert.notEqual(await info.path, "relay");
+    // A real wait: a packet that must not come.
+    await setTimeout(500);
+    assert.equal(relay.packets(), 0);
+    assert.deepEqual(added, []);
+  } finally {
+    refused.close();
+  }
+  // The sender allows the relay but has no server for it, as a page older than this relay.
+  const unknown = await pair({ s: { relayAllowed: true }, r: recipient("allowed") });
+  try {
+    assert.notEqual(await (await unknown.both)[0][1].path, "relay");
+    await until(() => relay.packets() > 0);
+    assert.ok(relay.packets() > 0, "the recipient's own relay stays in use");
+    assert.deepEqual(added, ["allowed"]);
+  } finally {
+    unknown.close();
+  }
+});
+
+test("ICE credentials reach the relay as they are, and none names another host", async () => {
+  const other = await fakeRelay();
+  for (const [username, credential] of [
+    ["1766448000:abc", "p+/=w%40"],
+    ["u", `p@${other.at}?x=`],
+    [`u:p@${other.at}?x=`, "p"],
+  ] as const) {
+    const relay = await fakeRelay(credential);
+    const pc = new NodeRTC({ iceServers: turn(relay.at, username, credential) });
+    try {
+      pc.createDataChannel("fidant");
+      await pc.setLocalDescription();
+      await until(() => relay.users.size > 0);
+      assert.deepEqual([...relay.users], [username]);
+    } finally {
+      pc.close();
+    }
+  }
+  assert.equal(other.packets(), 0);
 });

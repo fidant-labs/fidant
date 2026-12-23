@@ -68,18 +68,20 @@ export function git(cwd: string, ...args: string[]): string {
   return stdout.trim();
 }
 
-export function withDir(body: (dir: string) => void): void {
+export function withDir<T>(body: (dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), "release-"));
   try {
-    body(dir);
+    return body(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 export function tipCheck(sha: string, remote: string) {
-  let result: { status: number | null; stdout: string } | undefined;
+  let result: { status: number | null; stdout: string; output: string } | undefined;
   withDir((dir) => {
+    const output = join(dir, "output");
+    writeFileSync(output, "");
     mkdirSync(join(dir, "bin"));
     writeFileSync(
       join(dir, "bin", "git"),
@@ -89,9 +91,10 @@ export function tipCheck(sha: string, remote: string) {
     const { status, stdout } = bash(run("Check the commit is production's tip"), dir, {
       PATH: `${dir}/bin:${process.env.PATH}`,
       GITHUB_REPOSITORY: "o/r",
+      GITHUB_OUTPUT: output,
       SHA: sha,
     });
-    result = { status, stdout: stdout.trim() };
+    result = { status, stdout: stdout.trim(), output: readFileSync(output, "utf8") };
   });
   assert.ok(result);
   return result;
@@ -304,6 +307,7 @@ export function release(start: {
           PATH: `${dir}/bin:${process.env.PATH}`,
           STATE: state,
           RUNNER_TEMP: dir,
+          GITHUB_OUTPUT: join(dir, "output"),
           GITHUB_REPOSITORY: "o/r",
           ...Object.fromEntries(inputs),
         },

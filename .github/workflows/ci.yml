@@ -39,7 +39,7 @@ jobs:
           rm -f .gitleaks.toml .gitleaksignore
           "$RUNNER_TEMP/gitleaks" git --log-opts="--text --remerge-diff $BASE..HEAD" --redact --no-banner ||
             { echo "::error::Secret in the pushed commits. It is public now: rotate it first, then remove it."; exit 1; }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: .github/scripts/install-pnpm.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -59,7 +59,7 @@ jobs:
         group: [transfer, trust, pages]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: .github/scripts/install-pnpm.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -116,7 +116,7 @@ jobs:
             filter: --grep-invert
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: .github/scripts/install-pnpm.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -164,7 +164,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: |
+          set -euo pipefail
+          .github/scripts/install-pnpm.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -271,15 +273,19 @@ jobs:
           retention-days: 7
 
   # The one check that stands for every e2e job: it fails unless each of them succeeded, so a job that
-  # failed, was cancelled or was skipped makes it red.
+  # failed, was cancelled or was skipped makes it red. A matrix job's result can read success with a leg
+  # cancelled before any runner took it (0162), so it also reads each leg from the run's jobs.
   e2e:
     needs: [e2e-group, e2e-networks, cli-compat]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           failed=0
           for result in $RESULTS; do
@@ -289,4 +295,8 @@ jobs:
             fi
           done
           [ -n "$RESULTS" ] || { echo "::error::No e2e job results"; exit 1; }
+          legs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name != "check" and .name != "e2e" and .conclusion != "success")
+              | "::error::\(.name) ended with result \(.conclusion)"')
+          [ -z "$legs" ] || { echo "$legs"; failed=1; }
           exit "$failed"

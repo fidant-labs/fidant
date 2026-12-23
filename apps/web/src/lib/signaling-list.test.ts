@@ -21,16 +21,30 @@ test("a page uses its own host unless the build named a server", () => {
 
 test("a build with a list publishes it and takes its first address", () => {
   const text = readFileSync(new URL("../../signals.json", import.meta.url), "utf8");
-  const built = buildSignals(text);
+  const relays = readFileSync(new URL("../../../server/relays.json", import.meta.url), "utf8");
+  const built = buildSignals(text, () => relays);
   assert.equal(built.url, "wss://sto.signal.fidant.se/signal");
   assert.deepEqual(JSON.parse(built.file ?? ""), JSON.parse(text));
+  assert.deepEqual(built.relays, [
+    "turn:sto.relay.fidant.se:3478?transport=udp",
+    "turns:sto.relay.fidant.se:443?transport=tcp",
+  ]);
+  assert.deepEqual(buildSignals(text, () => "[]").relays, [], "no relay: none is taken");
 });
 
 test("a build without a list publishes none and uses the page's host", () => {
-  assert.deepEqual(buildSignals(undefined), { url: "", file: undefined });
+  const relays = () => assert.fail("the relay list is not read");
+  assert.deepEqual(buildSignals(undefined, relays), {
+    url: "",
+    file: undefined,
+    relays: undefined,
+  });
 });
 
 test("a build refuses a list a page could not use, and publishes nothing", () => {
-  assert.throws(() => buildSignals("[]"), /non-empty array/);
-  assert.throws(() => buildSignals('[{"id":"sto","url":"ws://x/signal"}]'), /plain wss/);
+  assert.throws(() => buildSignals("[]", () => "[]"), /non-empty array/);
+  assert.throws(
+    () => buildSignals('[{"id":"sto","url":"ws://x/signal"}]', () => "[]"),
+    /plain wss/,
+  );
 });

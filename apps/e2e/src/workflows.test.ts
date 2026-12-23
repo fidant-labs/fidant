@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 import { relayOutput, relays } from "../../infra/src/config.ts";
 import { groups } from "./groups.ts";
@@ -133,45 +136,47 @@ if [ "$1" = issue ]; then printf '%s\\0' "$@" >"$STUB_DIR/issue"; exit; fi
 for arg; do [ "$prev" = --jq ] && filter=$arg; prev=$arg; done
 case "$*" in
 *"repos/fidant-labs/fidant/actions/runs/1/jobs?per_page=100"*) jq -r "$filter" "$STUB_DIR/jobs.json" ;;
-*"repos/fidant-labs/fidant/issues?state=open&per_page=100"*) jq -r "$filter" "$STUB_DIR/issues.json" ;;
+*"--paginate repos/fidant-labs/fidant/issues?state=open&per_page=100"*) jq -r "$filter" "$STUB_DIR/issues.json" ;;
 *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 `;
 
-test("nightly's report lists each job that didn't pass, one that no runner took as no runner, and says nothing when all passed", () => {
+const runReport = (workflow: string, issues: object[], jobs: object[] = []) => {
   const steps =
-    (parse("nightly.yml").jobs as Record<string, { steps?: { run?: string }[] }>).report?.steps ??
-    [];
+    (parse(workflow).jobs as Record<string, { steps?: { run?: string }[] }>).report?.steps ?? [];
   assert.equal(steps.length, 1);
-  const report = (jobs: object[]) => {
-    let result: { status: number | null; issue: string[] } = { status: null, issue: [] };
-    withDir((dir) => {
-      mkdirSync(join(dir, "bin"));
-      writeFileSync(join(dir, "bin", "gh"), reportGh, { mode: 0o755 });
-      writeFileSync(join(dir, "jobs.json"), JSON.stringify({ total_count: jobs.length, jobs }));
-      writeFileSync(
-        join(dir, "issues.json"),
-        JSON.stringify([
-          { number: 7, title: "Nightly failed", user: { login: "github-actions[bot]" } },
-        ]),
-      );
-      const { status, stderr } = bash(steps[0]?.run ?? "", dir, {
-        PATH: `${dir}/bin:${process.env.PATH}`,
-        STUB_DIR: dir,
-        GITHUB_SERVER_URL: "https://github.com",
-        GITHUB_REPOSITORY: "fidant-labs/fidant",
-        GITHUB_RUN_ID: "1",
-        GITHUB_REF_NAME: "main",
-      });
-      assert.equal(stderr, "");
-      const call = join(dir, "issue");
-      result = {
-        status,
-        issue: existsSync(call) ? readFileSync(call, "utf8").split("\0").slice(0, -1) : [],
-      };
+  let result: { status: number | null; issue: string[] } = { status: null, issue: [] };
+  withDir((dir) => {
+    mkdirSync(join(dir, "bin"));
+    writeFileSync(join(dir, "bin", "gh"), reportGh, { mode: 0o755 });
+    writeFileSync(join(dir, "jobs.json"), JSON.stringify({ total_count: jobs.length, jobs }));
+    writeFileSync(join(dir, "issues.json"), JSON.stringify(issues));
+    const { status, stderr } = bash(steps[0]?.run ?? "", dir, {
+      PATH: `${dir}/bin:${process.env.PATH}`,
+      STUB_DIR: dir,
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_REPOSITORY: "fidant-labs/fidant",
+      GITHUB_RUN_ID: "1",
+      GITHUB_REF_NAME: "main",
+      GITHUB_SHA: "a".repeat(40),
     });
-    return result;
-  };
+    assert.equal(stderr, "");
+    const call = join(dir, "issue");
+    result = {
+      status,
+      issue: existsSync(call) ? readFileSync(call, "utf8").split("\0").slice(0, -1) : [],
+    };
+  });
+  return result;
+};
+
+test("nightly's report lists each job that didn't pass, one that no runner took as no runner, and says nothing when all passed", () => {
+  const report = (jobs: object[]) =>
+    runReport(
+      "nightly.yml",
+      [{ number: 7, title: "Nightly failed", user: { login: "github-actions[bot]" } }],
+      jobs,
+    );
   const leg = (name: string, conclusion: string, runner_name: string) => ({
     name,
     status: "completed",
@@ -204,6 +209,72 @@ test("nightly's report lists each job that didn't pass, one that no runner took 
   );
 });
 
+for (const [workflow, job, title, unless] of [
+  ["promote.yml", "promote", "Promote failed", ""],
+  ["release.yml", "release", "Release failed", " && needs.release.outputs.superseded != 'true'"],
+] as const) {
+  test(`${workflow} reports a failed or cancelled run with the run, its commit and the runbook, on the Actions bot's open issue or a new one`, () => {
+    const jobs = parse(workflow).jobs as Record<string, Job>;
+    assert.deepEqual(Object.keys(jobs), [job, "report"]);
+    assert.equal(jobs.report?.needs, job);
+    assert.equal(
+      jobs.report?.if,
+      `always() && (needs.${job}.result == 'failure' || needs.${job}.result == 'cancelled')${unless}`,
+    );
+    const [step] = (jobs.report?.steps ?? []) as { env?: Record<string, string> }[];
+    assert.deepEqual(Object.keys(step?.env ?? {}), ["GH_TOKEN", "GH_REPO"]);
+    assert.match(step?.env?.GH_TOKEN ?? "", /^\$\{\{ github\.token \}\}$/);
+    assert.match(step?.env?.GH_REPO ?? "", /^\$\{\{ github\.repository \}\}$/);
+    const body = `https://github.com/fidant-labs/fidant/actions/runs/1 on ${"a".repeat(40)}\n\nWhat to do next: https://github.com/fidant-labs/fidant/blob/main/docs/runbooks/release-failures.md`;
+    const bot = { login: "github-actions[bot]" };
+    const others = [
+      { number: 4, title, user: { login: "someone" } },
+      { number: 5, title, user: bot, pull_request: {} },
+      { number: 6, title: "Nightly failed", user: bot },
+    ];
+    assert.deepEqual(runReport(workflow, others), {
+      status: 0,
+      issue: ["issue", "create", "--title", title, "--body", body],
+    });
+    assert.deepEqual(runReport(workflow, [...others, { number: 7, title, user: bot }]), {
+      status: 0,
+      issue: ["issue", "comment", "7", "--body", body],
+    });
+  });
+}
+
+test("only the report jobs may write issues, and they hold no secret, environment, other write or action", () => {
+  const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
+  type Scoped = { permissions?: unknown; environment?: unknown; uses?: unknown; steps?: object[] };
+  const writesIssues = (p: unknown) =>
+    p === "write-all" ||
+    (!!p && typeof p === "object" && (p as Record<string, unknown>).issues === "write");
+  const writers: Record<string, unknown> = {};
+  for (const name of names) {
+    const workflow = parse(name);
+    assert.ok(
+      workflow.permissions && !writesIssues(workflow.permissions),
+      `${name}: permissions, whose default a repository setting decides`,
+    );
+    for (const [id, job] of Object.entries((workflow.jobs ?? {}) as Record<string, Scoped>)) {
+      if (!writesIssues(job.permissions)) {
+        continue;
+      }
+      writers[`${name} ${id}`] = job.permissions;
+      assert.equal(job.environment, undefined, `${name} ${id}`);
+      assert.equal(job.uses, undefined, `${name} ${id}`);
+      assert.ok(!(job.steps ?? []).some((step) => "uses" in step), `${name} ${id}`);
+      assert.doesNotMatch(JSON.stringify(job), /\bsecrets\b/, `${name} ${id}`);
+    }
+  }
+  assert.deepEqual(writers, {
+    "lighthouse.yml report": { issues: "write" },
+    "nightly.yml report": { actions: "read", issues: "write" },
+    "promote.yml report": { issues: "write" },
+    "release.yml report": { issues: "write" },
+  });
+});
+
 test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
   assert.deepEqual(parse("deploy-infra.yml").on, {
     push: {
@@ -215,6 +286,7 @@ test("deploy-infra.yml skips a push that changes only Markdown under apps/infra,
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
         ".node-version",
+        ".github/scripts/install-pnpm.sh",
         ".github/workflows/deploy-infra.yml",
       ],
     },
@@ -229,6 +301,85 @@ test("deploy-infra.yml skips a push that changes only Markdown under apps/infra,
   assert.ok(files.includes("src/app.ts"), "the walk found no infra code");
   for (const path of files) {
     assert.doesNotMatch(readFileSync(new URL(path, infra), "utf8"), /\.md["'`]/i, path);
+  }
+});
+
+test("every job that runs pnpm installs it with install-pnpm.sh first, and every setup-node takes .node-version's exact release", () => {
+  const version = readFileSync(new URL("../../../.node-version", import.meta.url), "utf8");
+  assert.match(version, /^\d+\.\d+\.\d+\n$/);
+  type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
+  let installs = 0;
+  for (const name of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n))) {
+    const text = readFileSync(new URL(name, dir), "utf8");
+    assert.doesNotMatch(text, /uses: pnpm\/|corepack|npm (install|i) .*pnpm/, name);
+    const jobs = parse(name).jobs as Record<string, { steps?: Step[] }>;
+    for (const [id, { steps = [] }] of Object.entries(jobs)) {
+      const install = steps.findIndex((step) =>
+        /^(set -euo pipefail\n)?\.github\/scripts\/install-pnpm\.sh\n?$/.test(step.run ?? ""),
+      );
+      const first = steps.findIndex(
+        (step) => step.with?.cache === "pnpm" || /^\s*pnpm /m.test(step.run ?? ""),
+      );
+      installs += Number(install >= 0);
+      assert.ok(first < 0 || (install >= 0 && install < first), `${name}: ${id}`);
+      for (const step of steps.filter((step) => step.uses?.startsWith("actions/setup-node@"))) {
+        assert.equal(step.with?.["node-version-file"], ".node-version", `${name}: ${id}`);
+        assert.equal(step.with?.["node-version"], undefined, `${name}: ${id}`);
+      }
+    }
+  }
+  assert.ok(installs > 0);
+});
+
+test("install-pnpm.sh puts pnpm on PATH only when the tarball has packageManager's sha512", () => {
+  const script = fileURLToPath(
+    new URL("../../../.github/scripts/install-pnpm.sh", import.meta.url),
+  );
+  const install = (packageManager: (sum: string) => string) =>
+    withDir((cwd) => {
+      mkdirSync(join(cwd, "package", "bin"), { recursive: true });
+      writeFileSync(join(cwd, "package", "bin", "pnpm.mjs"), "#!/bin/sh\necho pnpm runs\n", {
+        mode: 0o755,
+      });
+      execFileSync("tar", ["-czf", "served.tgz", "package"], { cwd });
+      const sum = createHash("sha512").update(readFileSync(join(cwd, "served.tgz")));
+      const manifest = { packageManager: packageManager(sum.digest("hex")) };
+      writeFileSync(join(cwd, "package.json"), JSON.stringify(manifest));
+      mkdirSync(join(cwd, "stubs"));
+      writeFileSync(
+        join(cwd, "stubs", "curl"),
+        '#!/bin/sh\necho "$@" >>curl.log\ncp served.tgz "$RUNNER_TEMP/pnpm/pnpm.tgz"\n',
+        { mode: 0o755 },
+      );
+      const path = join(cwd, "github-path");
+      writeFileSync(path, "");
+      const { status, stdout } = bash(script, cwd, {
+        PATH: `${join(cwd, "stubs")}:${process.env.PATH}`,
+        RUNNER_TEMP: cwd,
+        GITHUB_PATH: path,
+      });
+      const added = readFileSync(path, "utf8").trim();
+      const log = join(cwd, "curl.log");
+      return {
+        status,
+        stdout,
+        fetched: existsSync(log) ? readFileSync(log, "utf8") : "",
+        runs: added && execFileSync(join(added, "pnpm"), { encoding: "utf8" }),
+      };
+    });
+  const good = install((sum) => `pnpm@1.2.3+sha512.${sum}`);
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.fetched, / https:\/\/registry\.npmjs\.org\/pnpm\/-\/pnpm-1\.2\.3\.tgz$/m);
+  assert.equal(good.runs, "pnpm runs\n");
+  const wrong = install(() => `pnpm@1.2.3+sha512.${"0".repeat(128)}`);
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stdout, /::error::pnpm 1\.2\.3 is not the one/);
+  assert.equal(wrong.runs, "");
+  for (const manager of ["pnpm@1.2.3", "pnpm@1.2.3+sha512.abc", "pnpm@^1.2.3"]) {
+    const unpinned = install(() => manager);
+    assert.equal(unpinned.status, 1, manager);
+    assert.match(unpinned.stdout, /::error::packageManager is not/, manager);
+    assert.equal(unpinned.fetched + unpinned.runs, "", manager);
   }
 });
 
@@ -404,6 +555,49 @@ test("ci.yml's e2e job needs every job but check and fails unless each one succe
   assert.match(steps[0]?.run ?? "", /for result in \$RESULTS\b/);
   assert.match(steps[0]?.run ?? "", /"\$result" != success\b/);
   assert.doesNotMatch(steps[0]?.run ?? "", /\$\{\{/, "no expression inside the shell");
+});
+
+test("ci.yml's e2e job fails on any leg that didn't succeed, one no runner took included, whatever check reads", () => {
+  const jobs = ciJobs();
+  const run = (legs: object[]) => {
+    let result: { status: number | null; stdout: string } = { status: null, stdout: "" };
+    withDir((dir) => {
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "bin", "gh"), reportGh, { mode: 0o755 });
+      writeFileSync(
+        join(dir, "jobs.json"),
+        JSON.stringify({ total_count: legs.length, jobs: legs }),
+      );
+      const { status, stdout, stderr } = bash(jobs.e2e?.steps?.[0]?.run ?? "", dir, {
+        PATH: `${dir}/bin:${process.env.PATH}`,
+        STUB_DIR: dir,
+        RESULTS: "success success success",
+        GITHUB_REPOSITORY: "fidant-labs/fidant",
+        GITHUB_RUN_ID: "1",
+      });
+      assert.equal(stderr, "");
+      result = { status, stdout };
+    });
+    return result;
+  };
+  const leg = (name: string, conclusion: string | null, runner_name = "GitHub Actions 1") => ({
+    name,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    runner_name,
+  });
+  const passed = [
+    leg(jobs.check?.name ?? "check", "failure"),
+    leg("e2e-transfer", "success"),
+    leg("e2e-networks-paths", "success"),
+    leg("cli-compat", "success"),
+    leg(jobs.e2e?.name ?? "e2e", null),
+  ];
+  assert.deepEqual(run(passed), { status: 0, stdout: "" });
+  assert.deepEqual(run([...passed, leg("e2e-trust", "cancelled", "")]), {
+    status: 1,
+    stdout: "::error::e2e-trust ended with result cancelled\n",
+  });
 });
 
 test("ci.yml's e2e-group job runs each group in src/groups.ts once", () => {

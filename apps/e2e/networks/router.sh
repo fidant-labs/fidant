@@ -1,6 +1,6 @@
 #!/bin/sh
 # NAT router between a site network (10.89.x.0/24) and the public network (198.51.100.0/24).
-# Usage: router.sh init | cone | symmetric | udp-blocked | tcp-443 | lossy | cut <address> | uncut <address> | renumber <address> | capture <file>
+# Usage: router.sh init | cone | symmetric | udp-blocked | tcp-443 | slow-tcp-443 | lossy | cut <address> | uncut <address> | reset-tls <address> | renumber <address> | capture <file>
 set -eu
 
 # Docker does not keep eth0/eth1 in a stable order, so find each side by its subnet.
@@ -55,11 +55,16 @@ case "${1:-}" in
     iptables -I FORWARD -i "$lan" -p udp -j DROP
     iptables -A FORWARD -i "$lan" -o "$wan" -j ACCEPT
     ;;
-  tcp-443)
+  tcp-443 | slow-tcp-443)
     reset
     # A strict firewall: only TCP to port 443 gets out.
     iptables -t nat -A POSTROUTING -o "$wan" -j MASQUERADE
     iptables -A FORWARD -i "$lan" -o "$wan" -p tcp --dport 443 -j ACCEPT
+    if [ "$1" = slow-tcp-443 ]; then
+      # Slow enough for a test to act while a 1 MiB file is on its way.
+      tc qdisc add dev "$wan" root netem rate 2mbit
+      tc qdisc add dev "$lan" root netem rate 2mbit
+    fi
     ;;
   lossy)
     reset
@@ -80,6 +85,18 @@ case "${1:-}" in
     # Removes every rule of `cut`, so it is safe to run twice or without a cut.
     while iptables -D FORWARD -p udp -s "${2:?}" -j DROP 2>/dev/null; do :; done
     while iptables -D FORWARD -p udp -d "$2" -j DROP 2>/dev/null; do :; done
+    ;;
+  reset-tls)
+    # Answers the next packet of each TCP connection open now from this site to port 443 of one
+    # address with a reset, on top of the current mode. The rules name the connections' source
+    # ports, so a new connection gets through, and the far end hears nothing.
+    ports=$(conntrack -L -p tcp -d "${2:?}" --dport 443 --state ESTABLISHED 2>/dev/null |
+      sed -n 's/^[^=]*src=[^ ]* dst=[^ ]* sport=\([0-9]*\) .*/\1/p')
+    [ -n "$ports" ] || { echo "router.sh: no open connection to $2:443" >&2; exit 1; }
+    for port in $ports; do
+      iptables -I FORWARD -i "$lan" -p tcp --sport "$port" -d "$2" --dport 443 \
+        -j REJECT --reject-with tcp-reset
+    done
     ;;
   renumber)
     # Moves the router to another public address, as when an ISP hands out a new one, on top of
@@ -102,7 +119,7 @@ case "${1:-}" in
     exec tcpdump -i "$wan" --immediate-mode -U -w "$2"
     ;;
   *)
-    echo "usage: router.sh init|cone|symmetric|udp-blocked|tcp-443|lossy|cut <address>|uncut <address>|renumber <address>|capture <file>" >&2
+    echo "usage: router.sh init|cone|symmetric|udp-blocked|tcp-443|slow-tcp-443|lossy|cut <address>|uncut <address>|reset-tls <address>|renumber <address>|capture <file>" >&2
     exit 2
     ;;
 esac

@@ -94,6 +94,8 @@ export type Sink = {
   close(): Promise<Blob | undefined>;
   /** Discards everything written so far. Safe to call more than once; after close() the finished file stays. */
   abort(): Promise<void>;
+  /** As abort(), but removes the file after close() too: a bundle keeps all its files or none (0174). */
+  discard?(): Promise<void>;
 };
 
 /** CHUNKs the sender may have sent beyond those the sink has written. */
@@ -175,9 +177,9 @@ export type ReceiveFileOptions = {
   /** File bytes received and verified so far. Throttled. */
   onProgress(bytesReceived: number): void;
   /**
-   * Checks the finished file, which the sink must hold in memory, before RECEIPT: a request's
-   * bundle against its form (0109). When it resolves false, no RECEIPT goes out and the receive
-   * fails with "mismatch".
+   * Checks the finished file, which the sink must hold in memory, before RECEIPT: a group
+   * request's bundle against its form (0109). When it resolves false, no RECEIPT goes out and the
+   * receive fails with "mismatch".
    */
   check?(blob: Blob): Promise<boolean>;
   /** Arms a group's GROUP_STALL_MS and returns what stops it. For tests. */
@@ -187,7 +189,7 @@ export type ReceiveFileOptions = {
 export type ReceiveFailure =
   /** Every frame was valid, but the file did not match END's checksum. RECEIPT was sent. */
   | "checksum"
-  /** The file arrived intact, but `check` refused it. No RECEIPT was sent. */
+  /** The sink or `check` refused the answer, such as one that doesn't match the request's form. No RECEIPT was sent. */
   | "mismatch"
   /** The sender sent a frame that failed to decrypt, came out of order or broke the format. */
   | "invalid"

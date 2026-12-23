@@ -10,7 +10,7 @@
 //   server → sender      joined {link, attempt, iceServers, turn}   (sender: createSenderPeer)
 //   sender → recipient   relay seal_s(versionMarker(FRAME_VERSION))
 //   sender               waits for the commit, then makes the offer
-//   sender → recipient   relay seal_s({kind:"offer", sdp, check})
+//   sender → recipient   relay seal_s({kind:"offer", sdp, check})   its last line says whether the sender allows the relay
 //   recipient → sender   relay seal_r({kind:"answer", sdp})   its fingerprint must match the commit
 //   both directions      relay seal({kind:"ice", candidate})   (trickle; null = end)
 //   sender → recipient   relay seal_s({kind:"restart-offer", sdp})   (TURN fallback, at most once; see below)
@@ -42,7 +42,11 @@
 // only if this connection had added the relay; otherwise only their STUN URLs.
 // A recipient given relayFromStart (an attempt after a grant) builds its
 // connection with the TURN servers already, so it counts as having added the
-// relay, and a later restart-offer adds nothing.
+// relay, and a later restart-offer adds nothing. No ICE agent contacts a TURN
+// server before its first local description, so nothing is reserved until the
+// offer came. When it says the sender didn't allow the relay, the recipient goes
+// on as if `joined` had no TURN URL: a connection built with one is replaced
+// first by one without, on the same certificate, since the CLI's can't change (0167).
 // The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
 // "connected" ends. A deadline started while the connection was still
 // connected starts again in full when the connection next leaves "connected".
@@ -57,6 +61,11 @@
 // either: a relay refuses a private address at once, and when that was the only
 // candidate pair so far, the browser says "failed" within milliseconds, before
 // the sender's restart-offer or the next candidate that would connect (FID-869).
+// A peer without TURN servers holds such a "failed" until its stall (onSetupStalled), so the
+// sender can be asked for the relay, and closes then. If ICE is connected when the stall is due
+// but drops before the channel opens, the peer stalls at that drop. The CLI's library reports that
+// drop as "closed". Before the stall is due, its "closed" can also be a DTLS failure, which the
+// relay can't mend, so the peer closes at once (decision 0166).
 //
 // The version marker (peer-signal.ts) is an `ice` signal whose empty candidate has the username
 // fragment "fidant-v<FRAME_VERSION>". The sender reads the recipient's before the
@@ -102,6 +111,7 @@ import {
   CHANNEL_LABEL,
   markedVersion,
   parseSignalPayload,
+  relayLine,
   type SignalCandidate,
   type SignalPayload,
   UNMARKED_VERSION,
@@ -172,6 +182,11 @@ export type PeerOptions = {
   /** Sender only: whether this recipient's safety number is on. The recipient reads it from the offer. */
   check?: boolean;
   /**
+   * Sender only: whether the sender allows our relay for this attempt, which its offer
+   * tells the recipient. `iceServers` can lack TURN with it: the relay is down, or unknown here.
+   */
+  relayAllowed?: boolean;
+  /**
    * Recipient only: the certificate from recipientCertificate, made for this
    * attempt. The peer commits to it instead of making its own. Never reuse one
    * across attempts: each connection gets a fresh certificate.
@@ -191,8 +206,8 @@ export type PeerOptions = {
   /**
    * Recipient only: build the connection with every server from `joined`,
    * TURN included, instead of STUN only. Set it on an attempt that follows a
-   * grant, so the recipient reserves its own relay at once. Ignored without a
-   * TURN URL and on the sender.
+   * grant, so the recipient reserves its own relay as soon as it answers, unless
+   * the offer refuses the relay. Ignored without a TURN URL and on the sender.
    */
   relayFromStart?: boolean;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
@@ -204,8 +219,10 @@ export type PeerOptions = {
    */
   onClose(reason: PeerCloseReason, detail?: string, name?: string): void;
   /**
-   * Nothing has connected relayFallbackMs after the answer, and this peer got
-   * no TURN URL to add. Called at most once. The peer stays as it is.
+   * Nothing has connected relayFallbackMs after the answer, or ICE dropped later
+   * than that and before the channel opened, and this peer got no TURN URL to
+   * add. Called at most once. The peer stays as it is, unless its connection
+   * reports "failed" or "closed", then or later: it closes with "connection-failed" after this call.
    */
   onSetupStalled?(): void;
   /**
@@ -213,8 +230,9 @@ export type PeerOptions = {
    * from "connected", or "failed" while a recovery deadline runs, after the
    * channel opened, and the peer stays open. Any other "failed" with no
    * deadline closes the peer instead, except before the channel opens on a
-   * peer with TURN servers. Send the same `join` again. Called once per such
-   * state change, never on a timer: each join is a pairing on the server.
+   * peer with TURN servers, or on one without them before its stall. Send the
+   * same `join` again. Called once per such state change, never on a timer:
+   * each join is a pairing on the server.
    * Return false when no join goes now or later: on a straight "failed" the
    * peer then closes with "connection-failed". The return value counts only
    * there.
@@ -232,8 +250,9 @@ export type PeerOptions = {
   /**
    * This side added the relay's TURN servers to the connection: the sender's
    * fallback, the recipient taking its restart-offer, or a recipient built with
-   * relayFromStart. Called once per add that the browser accepted, and at most
-   * once per connection on the recipient; a recovery never adds it.
+   * relayFromStart, once it has an answer to an offer that didn't refuse the
+   * relay. Called once per add that the browser accepted, and at most once per
+   * connection on the recipient; a recovery never adds it.
    */
   onRelayAdded?(): void;
   /** Sender only: called once, when signaling took the offer, so the other end can learn this connection's safety number. */
@@ -249,6 +268,8 @@ export type Peer = {
   handleRelay(data: string): Promise<void>;
   /** Recipient only: the answer went out, so this connection's safety number is fixed. */
   readonly answered: boolean;
+  /** Whether the connection is up, DTLS included, whatever its channel says. */
+  readonly connected: boolean;
   /** Whether the safety number is on, before the channel opens too. A recipient knows it once it has answered. */
   readonly check: boolean;
   /**
@@ -410,7 +431,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   const { signaling, linkId, attempt, signalKey } = options;
   const other: Direction = side === "s" ? "r" : "s";
   const stunOnly = stunOf(options.iceServers);
-  const withTurn = hasTurn(options.iceServers);
+  let withTurn = hasTurn(options.iceServers);
   const relayFallbackMs = options.relayFallbackMs ?? RELAY_FALLBACK_MS;
 
   let pc: RTCPeerConnection | undefined;
@@ -441,8 +462,13 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /** Set when a restart signal arrived with the path already up; later ones are ignored too. */
   let ignoredRestart = false;
   let relayTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Without TURN: relayFallbackMs passed since the answer, so a path that is down now has stalled. */
+  let stallDue = false;
+  let stallReported = false;
   /** Whether this connection got the TURN servers; a recovery uses TURN only then. */
   let relayAdded = false;
+  /** Set on a recipient built with the relay: replaces its connection with a STUN-only one. */
+  let dropRelay: (() => Promise<void>) | undefined;
   /** Recipient: it called onStalled. Sender: it got a rejoined. The once-only restart rules end here. */
   let recovers = false;
   /**
@@ -477,11 +503,15 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       channel.close();
     }
     if (pc) {
-      pc.onicecandidate = null;
-      pc.onconnectionstatechange = null;
-      pc.ondatachannel = null;
-      pc.close();
+      release(pc);
     }
+  }
+
+  function release(old: RTCPeerConnection): void {
+    old.onicecandidate = null;
+    old.onconnectionstatechange = null;
+    old.ondatachannel = null;
+    old.close();
   }
 
   function connection(): RTCPeerConnection {
@@ -674,7 +704,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         commit = payload.hash;
         const offer = await describe("offer");
         offerFingerprint = offer.fingerprint;
-        sendSignal({ kind: "offer", sdp: offer.sdp, check }, true, options.onOffer);
+        const sdp = offer.sdp + relayLine(options.relayAllowed === true);
+        sendSignal({ kind: "offer", sdp, check }, true, options.onOffer);
         return;
       }
       case "offer": {
@@ -683,12 +714,19 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         await checkVersion();
         gotOffer = true;
+        if (withTurn && payload.sdp.includes(relayLine(false))) {
+          withTurn = false;
+          await dropRelay?.();
+        }
         const theirs = remoteFingerprint(payload.sdp);
         check = payload.check;
         await setRemote("offer", payload.sdp, theirs);
         const answer = await describe("answer");
         if (answer.fingerprint !== ownFingerprint) {
           throw new PeerError("setup-failed", "the answer names another certificate");
+        }
+        if (relayAdded) {
+          options.onRelayAdded?.();
         }
         sendSignal({ kind: "answer", sdp: answer.sdp }, true);
         answered = true;
@@ -806,10 +844,18 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     return isConnected(connection().iceConnectionState) || channel?.readyState === "open";
   }
 
-  /** The timer that teardown clears calls this, so the peer is not closed here. */
+  /** Never runs on a closed peer: teardown clears the timer and the state handler that call it. */
   function stalled(): void {
-    if (!pathUp()) {
+    stallDue = true;
+    if (pathUp()) {
+      return;
+    }
+    if (!stallReported) {
+      stallReported = true;
       options.onSetupStalled?.();
+    }
+    if (["failed", "closed"].includes(connection().connectionState)) {
+      fail("connection-failed");
     }
   }
 
@@ -923,12 +969,42 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       iceServers: withRelay ? options.iceServers : stunOnly,
       certificates: [cert],
     });
-    pc = next;
+    use(next);
     if (withRelay) {
       relayAdded = true;
-      options.onRelayAdded?.();
+      dropRelay = async () => {
+        if (closed) {
+          return;
+        }
+        relayAdded = false;
+        release(next);
+        use(new rtc({ iceServers: stunOnly, certificates: [cert] }));
+        await certificateReady();
+      };
     }
+    if (side === "r") {
+      ownFingerprint = fingerprintOf(cert);
+      sendSignal({ kind: "commit", hash: await commitFingerprint(ownFingerprint) }, true);
+    }
+    await certificateReady();
+  }
 
+  /**
+   * Chromium was seen handing the certificate to the transport asynchronously:
+   * an offer applied before that fails with "Fingerprint provided but no
+   * identity available", and the connection can't recover. getStats queues
+   * behind the hand-off (FID-194). A browser whose getStats rejects still sets
+   * up, and a real identity failure still surfaces in describe().
+   */
+  async function certificateReady(): Promise<void> {
+    await connection()
+      .getStats()
+      .catch(() => undefined);
+  }
+
+  /** Makes `next` this peer's connection, with its handlers and, on the sender, its channel. */
+  function use(next: RTCPeerConnection): void {
+    pc = next;
     next.onicecandidate = (event) => {
       sendSignal(
         { kind: "ice", candidate: event.candidate ? toCandidate(event.candidate) : null },
@@ -938,7 +1014,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
 
     next.onconnectionstatechange = () => {
       const state = next.connectionState;
-      if (state === "closed") {
+      if (state === "closed" && (withTurn || opened || !stallDue || pathUp())) {
         fail("connection-closed");
       } else if (state === "connected") {
         dropped = false;
@@ -958,7 +1034,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
             }
           });
         }
-      } else if (state === "disconnected" || state === "failed") {
+      } else if (state === "disconnected" || state === "failed" || state === "closed") {
         if (deadlineEarly) {
           startDeadline(false);
         }
@@ -982,6 +1058,11 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           // Not final: it only means no candidate pair is left so far, and the relay or a candidate
           // that can use it may still come. The page's setup or connect timeout bounds the wait.
           // With ICE connected, it is DTLS that failed, which nothing mends.
+        } else if (!withTurn && !opened && !pathUp()) {
+          // Before the stall is due, its timer handles a connection that is still down.
+          if (stallDue) {
+            stalled();
+          }
         } else if (state === "failed" && recoveryTimer === undefined) {
           // No repeated joined in this drop: the other page is gone.
           fail("connection-failed");
@@ -1004,15 +1085,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         attachChannel(event.channel);
       };
-      ownFingerprint = fingerprintOf(cert);
-      sendSignal({ kind: "commit", hash: await commitFingerprint(ownFingerprint) }, true);
     }
-    // Chromium was seen handing the certificate to the transport asynchronously:
-    // an offer applied before that fails with "Fingerprint provided but no
-    // identity available", and the connection can't recover. getStats queues
-    // behind the hand-off (FID-194). A browser whose getStats rejects still sets
-    // up, and a real identity failure still surfaces in describe().
-    await next.getStats().catch(() => undefined);
   }
 
   sendSignal(versionMarker(FRAME_VERSION), true);
@@ -1053,6 +1126,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     },
     get answered() {
       return answered;
+    },
+    get connected() {
+      return pc?.connectionState === "connected";
     },
     get check() {
       return check;

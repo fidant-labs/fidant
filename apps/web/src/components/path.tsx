@@ -15,7 +15,7 @@ export function PathNote({ path }: { path: OpenPath }) {
         href={`/how/${kind}`}
         class="rounded-sm text-muted-foreground underline underline-offset-4"
       >
-        {t.connection.more}
+        {t.connection.more} <span class="max-[360px]:sr-only">{t.connection.about}</span>
       </Link>
     </p>
   );
@@ -30,7 +30,10 @@ export function PathLine({ path }: { path: OpenPath }) {
     <div class="mt-2 text-[0.9rem]">
       <p class="m-0 font-medium">{label}</p>
       <p class="mt-1 mb-0 text-muted-foreground">
-        {explain} <TextLink href={`/how/${kind}`}>{t.connection.more}</TextLink>
+        {explain}{" "}
+        <TextLink href={`/how/${kind}`}>
+          {t.connection.more} {t.connection.about}
+        </TextLink>
       </p>
     </div>
   );

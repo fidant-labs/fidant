@@ -2,7 +2,7 @@ import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
 import { LiveDot } from "#components/icons";
-import { buttonVariants } from "#components/ui/button";
+import { Button, buttonVariants, dropRepeat } from "#components/ui/button";
 import { Footer } from "./components/Footer.tsx";
 import { Header, LocalhostBar } from "./components/Header.tsx";
 import { Link, TextLink } from "./components/Link.tsx";
@@ -236,6 +236,17 @@ type Place = { path: string; hash: string };
 
 type Transfer = "send" | "receive" | "submit" | "request";
 
+/** Moves focus to `heading`, or to the title of the page shown. */
+function focusHeading(heading?: HTMLElement | null) {
+  const to = heading ?? document.querySelector<HTMLElement>("main:not([hidden] *) h1");
+  if (to) {
+    to.tabIndex = -1;
+    // Never scroll for focus: a link shows a new page at the top (navigate()), and on Back the
+    // browser's restored scroll position must stay (FID-692).
+    to.focus({ preventScroll: true });
+  }
+}
+
 type AppProps = {
   /** Web Crypto is available, so the send and receive pages can run. */
   secure: boolean;
@@ -251,6 +262,8 @@ type AppProps = {
   };
   /** Called once a move, Back and Forward included, has shown its page. Only the dev panel passes it. */
   onMove?: () => void;
+  /** Draws the app again from its root, which kept the first tree drawn, cleared page included (main.tsx). */
+  onClear?: () => void;
 };
 
 // ponytail: a scope that matches no href turns off preact-iso's own click handler; our Link already
@@ -265,14 +278,44 @@ export function App(props: AppProps) {
   );
 }
 
+/** The Router, given an address only once its page has loaded: a second address while it loads one itself would drop the page shown. */
+function Routed({ onRouteChange }: { onRouteChange: () => void }) {
+  const next = useLocation();
+  const [at, setAt] = useState(() => ({ next, view: viewOf(barePath(location.pathname)) }));
+  useLayoutEffect(() => {
+    const view = viewOf(barePath(location.pathname));
+    view.preload().then(() => {
+      // The last move wins: a page the user has moved past never shows.
+      if (viewOf(barePath(location.pathname)) === view) {
+        setAt((last) => (last.next === next ? last : { next, view }));
+      }
+    });
+  }, [next]);
+  return (
+    <LocationProvider.ctx.Provider value={at.next}>
+      <Router onRouteChange={onRouteChange}>
+        {/* ponytail: one route, picked by routeOf, so the page always matches the header and title;
+            preact-iso's matcher reads `/r/` differently. */}
+        {[<Route default component={at.view} />]}
+      </Router>
+    </LocationProvider.ctx.Provider>
+  );
+}
+
 /**
  * Navigation never reloads a page that holds a transfer (see `navigate`). The send, receive,
  * submit and request pages hold a transfer only in memory, so once opened they stay mounted, hidden
- * while another page shows.
+ * while another page shows, until "Clear it" unmounts one whose transfer is finished (0171).
  */
-function Layout({ secure, theme: startTheme, prerender = false, preview, onMove }: AppProps) {
+function Layout({
+  secure,
+  theme: startTheme,
+  prerender = false,
+  preview,
+  onMove,
+  onClear,
+}: AppProps) {
   const { t, lang } = useI18n();
-  // Read in render, so the Router below re-renders with each move.
   const { route: go } = useLocation();
   // The path, not just the route, so moving between /how steps renders the new step. On /how pages
   // the fragment too, so a link to an entry on the same page scrolls to it; on the send page only
@@ -293,42 +336,46 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
     return { path, hash };
   };
   const [place, setPlace] = useState<Place>(() => where(false));
-  // Read once at load, apart from `where`, which keeps fragments out: it holds after the address drops it.
-  const [chat] = useState(() => {
+  // The marker, read once at load, its target and that target's posts (0032), in one object for
+  // "Clear it" to empty: closures of old renders stay reachable and would keep the values themselves.
+  const [slack] = useState(() => {
     const loaded = routeOf(place.path);
-    return !prerender && loaded === "send" ? sendFragment(location.hash).chat : "";
+    return {
+      chat: !prerender && loaded === "send" ? sendFragment(location.hash).chat : "",
+      target: undefined as SlackTarget | undefined,
+      posts: 0,
+    };
   });
-  // One target and its five posts (decision 0032).
-  const [target, setTarget] = useState<SlackTarget | undefined>(undefined);
-  const [posts, setPosts] = useState(0);
-  const postsSent = useRef(0);
-  const [expired, setExpired] = useState(false);
+  const [, redraw] = useState({});
   useEffect(() => {
-    if (chat) {
-      slackTarget(chat, __SLACK_TARGET_KEYS__, Date.now()).then(setTarget);
+    if (slack.chat) {
+      slackTarget(slack.chat, __SLACK_TARGET_KEYS__, Date.now()).then((target) => {
+        if (target) {
+          slack.target = target;
+          redraw({});
+          setTimeout(() => {
+            // Firefox can fire up to 1 ms early, when the clock alone would still say open.
+            if (slack.target) {
+              slack.target.until = 0;
+            }
+            redraw({});
+          }, target.until - Date.now());
+        }
+      });
     }
   }, []);
-  useEffect(() => {
-    if (target) {
-      const timer = setTimeout(() => setExpired(true), target.until - Date.now());
-      return () => clearTimeout(timer);
-    }
-  }, [target]);
-  const post: ChatPost | undefined = target && {
-    where: `#${target.channel} (${target.team}.slack.com)`,
-    channel: `#${target.channel}`,
-    workspace: `${target.team}.slack.com`,
-    open: !expired && posts < POSTS_PER_TARGET,
+  const post: ChatPost | undefined = slack.target && {
+    where: `#${slack.target.channel} (${slack.target.team}.slack.com)`,
+    channel: `#${slack.target.channel}`,
+    workspace: `${slack.target.team}.slack.com`,
+    open: Date.now() < slack.target.until && slack.posts < POSTS_PER_TARGET,
     send: (text, lead) => {
-      if (Date.now() >= target.until) {
-        setExpired(true);
+      const { target } = slack;
+      redraw({});
+      if (!target || Date.now() >= target.until || slack.posts >= POSTS_PER_TARGET) {
         return undefined;
       }
-      if (postsSent.current >= POSTS_PER_TARGET) {
-        return undefined;
-      }
-      postsSent.current += 1;
-      setPosts(postsSent.current);
+      slack.posts += 1;
       return postToSlack(target, slackPostText(target, lead, text));
     },
   };
@@ -344,8 +391,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
   // "active" from the moment the request page holds a request until its file has arrived: closing the tab loses the request.
   const [requestStatus, setRequestStatus] = useState<TransferStatus>("idle");
-  // Whether each page's step 3 is its open step: the menu's live dot shows only from then on.
-  const [sendSeen, setSendSeen] = useState(false);
+  // Whether the request page's step 3 is its open step: the menu's live dot shows only from then on.
   const [requestSeen, setRequestSeen] = useState(false);
   // The submit page (a request link's /s/ page): the request's form says what it takes (decision 0107).
   const [submitStatus, setSubmitStatus] = useState<TransferStatus>("idle");
@@ -373,7 +419,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
     }
     let at = place;
     if (route !== "send") {
-      navigate(localizedPath("/send", lang) + chat);
+      navigate(localizedPath("/send", lang) + slack.chat);
       at = where(false);
       setPlace(at);
     }
@@ -392,10 +438,33 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   // The receive and submit pages' address as first opened. It holds the key, so it stays out of
   // the DOM: the link back shows only the path. The submit page parses its own in its own chunk.
   const back = useRef<Partial<Record<Transfer, string>>>({});
-  // The first transfer open on a page other than the one shown gets the link back.
-  const away = (Object.keys(statuses) as Transfer[]).find(
-    (page) => page !== route && statuses[page] === "active",
-  );
+  // The first transfer open on a page other than the one shown gets the link back, else the first finished one.
+  const find = (status: TransferStatus) =>
+    (Object.keys(statuses) as Transfer[]).find(
+      (page) => page !== route && statuses[page] === status,
+    );
+  const active = find("active");
+  const away = active ?? find("done");
+  // What "Clear it" last did on the page shown: asked about a transfer first, or cleared one.
+  const [press, setPress] = useState<{ at: Place; asked?: Transfer; cleared?: Transfer }>();
+  const pressed = press?.at === place ? press : undefined;
+  const asked = pressed?.asked === away;
+  // Unmounts the page and drops what Layout holds for it; its next visit starts afresh.
+  const clearPage = (page: Transfer) => {
+    // What arrived may exist nowhere else.
+    if (!asked && (page === "receive" || page === "request")) {
+      setPress({ at: place, asked: page });
+      return;
+    }
+    kept.current.delete(page);
+    delete back.current[page];
+    if (page === "send") {
+      Object.assign(slack, { chat: "", target: undefined, posts: 0 });
+    }
+    setPress({ at: place, cleared: page });
+    focusHeading();
+    onClear?.();
+  };
   // Passive, so it runs after SendPage strips the handoff token from the address.
   useEffect(() => {
     shown.current = location.href;
@@ -485,16 +554,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
       firstRoute.current = false;
       return;
     }
-    const heading =
-      target?.querySelector<HTMLElement>("h2") ??
-      document.querySelector<HTMLElement>("main:not([hidden] *) h1");
-    if (!heading) {
-      return;
-    }
-    heading.tabIndex = -1;
-    // Never scroll for focus: a link shows a new page at the top (navigate()), and on Back the
-    // browser's restored scroll position must stay (FID-692).
-    heading.focus({ preventScroll: true });
+    focusHeading(target?.querySelector<HTMLElement>("h2"));
   }, [place]);
 
   if (holdsTransfer) {
@@ -506,12 +566,12 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   const url = away ? (back.current[away] ?? `/${away}`) : "";
   const { send: Send, submit: Submit, receive: Receive, request: Requester } = code;
   return (
-    <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
+    <div class="flex min-h-dvh flex-col pb-(--bottom-room)">
       <LocalhostBar />
       <Header
         current={route}
         live={{
-          send: sendStatus === "active" && sendSeen,
+          send: sendStatus === "active",
           request: requestStatus === "active" && requestSeen,
         }}
       />
@@ -521,11 +581,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
       <div class="flex-1 lg:flex">
         <div class="min-w-0 lg:flex-1">
           {/* Only the transfer pages need crypto, so the others, privacy included, open even without a secure connection. */}
-          <Router onRouteChange={onRouteChange}>
-            {/* ponytail: one route, picked by routeOf, so the page always matches the header and title;
-                preact-iso's matcher reads `/r/` differently. */}
-            {[<Route default component={viewOf(barePath(location.pathname))} />]}
-          </Router>
+          <Routed onRouteChange={onRouteChange} />
           {insecureShown && <InsecurePage />}
           {secure && kept.current.has("receive") && (
             <div id="receive" hidden={route !== "receive"}>
@@ -560,10 +616,9 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
             <div hidden={route !== "send"} inert={prerender}>
               <Send
                 secret={place.hash === "#secret" ? place : undefined}
-                chat={chat}
+                chat={slack.chat}
                 post={post}
                 onStatus={setSendReport}
-                onSeen={setSendSeen}
                 newSend={{ count: newSend.count, opens: newSend.at === place }}
                 onNewSend={startNewSend}
                 preview={preview?.send}
@@ -580,23 +635,41 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
       <Footer theme={theme} onTheme={chooseTheme} />
       <div
         role="status"
-        data-pill-wrap
-        class="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4"
+        class="pointer-events-none fixed inset-x-0 bottom-(--pill-bottom) z-40 flex justify-center px-4"
       >
+        {/* Keyed, so a second clear in a row is announced too. */}
+        {pressed?.cleared && (
+          <span key={pressed.cleared} class="sr-only">
+            {t.openTransfer.cleared}
+          </span>
+        )}
         {away && (
           <div
-            data-bottom-bar
             data-pill
-            class="pointer-events-auto flex items-center gap-3 rounded-full border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4"
+            // A finished one keeps its width, so its buttons stay put when the text changes.
+            class={`${active ? "" : "flex-wrap justify-end w-136"} pointer-events-auto flex items-center gap-3 rounded-3xl border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4`}
           >
-            <LiveDot />
-            <span>{t.openTransfer[away]}</span>
+            {active && <LiveDot />}
+            <span class="grow max-sm:basis-full">
+              {active
+                ? t.openTransfer[active]
+                : asked
+                  ? t.openTransfer.unsaved
+                  : t.openTransfer.done[away]}
+            </span>
+            {!active && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onKeyDown={dropRepeat}
+                // A double click is one press.
+                onClick={(event) => event.detail < 2 && clearPage(away)}
+              >
+                {asked ? t.openTransfer.clearAnyway : t.openTransfer.clear}
+              </Button>
+            )}
             {/* Only a click goes to the whole address: `href` never holds the key. */}
-            <Link
-              href={url.split("#")[0] ?? ""}
-              to={url}
-              class={`${buttonVariants({ size: "sm" })} rounded-full`}
-            >
+            <Link href={url.split("#")[0] ?? ""} to={url} class={buttonVariants({ size: "sm" })}>
               {t.openTransfer.back}
             </Link>
           </div>

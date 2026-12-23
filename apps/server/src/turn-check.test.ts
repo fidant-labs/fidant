@@ -275,6 +275,7 @@ test("a relay's check reads its certificate at its name and turns: port before a
       tlsPort: ports[id],
     })),
     "ab".repeat(32),
+    () => undefined,
     {
       check: async ({ id }) => {
         allocated.push(id);

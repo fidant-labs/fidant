@@ -19,7 +19,7 @@ import {
   relayAddress,
   webRtcAvailable,
 } from "./peer.ts";
-import { UNMARKED_VERSION, versionMarker } from "./peer-signal.ts";
+import { relayLine, UNMARKED_VERSION, versionMarker } from "./peer-signal.ts";
 
 const candidate = {
   candidate: "candidate:1 1 udp 2122260223 192.168.1.2 54400 typ host",
@@ -249,6 +249,7 @@ async function harness(
     | "rtc"
     | "relayFallbackMs"
     | "relayFromStart"
+    | "relayAllowed"
   > = {},
 ) {
   const { linkId, secret } = createLink("https://localhost");
@@ -797,14 +798,121 @@ test("a recipient after a grant starts with the relay, and only there", async ()
     ["sender", "s", relayServers, true, stunServers],
   ] as const) {
     resetFake();
-    let adds = 0;
-    const h = await harness(side, undefined, servers, true, true, {
-      relayFromStart,
-      onRelayAdded: () => adds++,
-    });
+    const h = await harness(side, undefined, servers, true, true, { relayFromStart });
     await h.relay(ice(null));
     assert.deepEqual(lastPc().config.iceServers, expected, label);
-    assert.equal(adds, expected === relayServers ? 1 : 0, label);
+  }
+});
+
+test("the sender's offer ends with its own choice on the relay, of one length, whatever servers it has", async () => {
+  for (const servers of [relayServers, stunServers, []]) {
+    for (const [relayAllowed, line] of [
+      [true, "a=fidant-relay:yes\r\n"],
+      [false, "a=fidant-relay:off\r\n"],
+    ] as const) {
+      resetFake(SENDER_FP);
+      const h = await harness("s", undefined, servers, true, true, { relayAllowed });
+      await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+      const [offer] = (await h.signals(1)) as Array<{ sdp: string }>;
+      assert.ok(offer?.sdp.endsWith(`\r\n${line}`), line);
+    }
+  }
+  assert.equal(relayLine(true).length, relayLine(false).length);
+});
+
+test("the connection that replaces a refused relay's answers only after its own getStats round trip", async () => {
+  resetFake(RECIPIENT_FP);
+  const h = await harness("r", undefined, relayServers, true, true, { relayFromStart: true });
+  let open = () => {};
+  FakePeerConnection.statsGate = new Promise((resolve) => {
+    open = resolve;
+  });
+  const relayed = h.relay({
+    kind: "offer",
+    sdp: fakeSdp(`a=fingerprint:sha-256 ${SENDER_FP}`) + relayLine(false),
+    check: false,
+  });
+  await new Promise((resolve) => realSetTimeout(resolve, 50));
+  assert.deepEqual(lastPc().config.iceServers, stunServers);
+  assert.equal(lastPc().localDescription, null);
+  open();
+  await relayed;
+  assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
+});
+
+test("a recipient built with a relay the sender didn't allow answers on a connection without it, for good", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetFake(RECIPIENT_FP);
+  const adds: number[] = [];
+  const h = await harness("r", undefined, relayServers, true, true, {
+    relayFromStart: true,
+    onRelayAdded: () => adds.push(1),
+    onStalled: () => true,
+  });
+  const withRelay = lastPc();
+  assert.deepEqual(withRelay.config.iceServers, relayServers);
+  // A candidate that came before the offer goes to the connection that answers it.
+  await h.relay(ice(candidate.usernameFragment));
+  await h.relay({
+    kind: "offer",
+    sdp: sdpWith(SENDER_FP, candidate.usernameFragment) + relayLine(false),
+    check: false,
+  });
+  const pc = lastPc();
+  assert.notEqual(pc, withRelay);
+  assert.deepEqual([withRelay.localDescription, withRelay.remoteDescription], [null, null]);
+  assert.deepEqual(
+    [withRelay.connectionState, withRelay.onconnectionstatechange],
+    ["closed", null],
+  );
+  assert.equal(pc.certificate, withRelay.certificate, "the commit still holds");
+  assert.deepEqual(pc.config.iceServers, stunServers);
+  assert.equal(pc.added.length, 1);
+  assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
+
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
+  assert.deepEqual(h.stalls, [1], "it stalls as without TURN");
+  await h.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
+  setState(pc, "connected");
+  openChannel(pc);
+  setState(pc, "disconnected");
+  await rejoin(h);
+  assert.equal(lastPc(), pc);
+  assert.deepEqual(pc.configured, [[{ urls: [stun] }]], "a recovery gets STUN only");
+  assert.deepEqual(adds, []);
+  assert.deepEqual(h.closes, []);
+});
+
+test("a recipient that hadn't added a relay the sender didn't allow goes on without it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetFake(RECIPIENT_FP);
+  const adds: number[] = [];
+  const h = await harness("r", undefined, relayServers, true, true, {
+    onRelayAdded: () => adds.push(1),
+  });
+  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1") + relayLine(false), check: false });
+  assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
+  await h.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
+  assert.deepEqual(adds, []);
+  assert.deepEqual(lastPc().configured, []);
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
+  assert.deepEqual(h.stalls, [1], "it stalls as without TURN, so the sender can be asked");
+});
+
+test("a recipient starts with the relay when the offer allows it, and when an older sender says nothing", async () => {
+  for (const line of [relayLine(true), ""]) {
+    resetFake(RECIPIENT_FP);
+    let adds = 0;
+    const h = await harness("r", undefined, relayServers, true, true, {
+      relayFromStart: true,
+      onRelayAdded: () => adds++,
+    });
+    assert.equal(adds, 0, "not before the offer allowed it");
+    await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1") + line, check: false });
+    assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
+    assert.equal(adds, 1);
+    assert.deepEqual(lastPc().config.iceServers, relayServers);
+    assert.deepEqual(h.closes, []);
   }
 });
 
@@ -842,20 +950,67 @@ test("with TURN, a failed ICE before the channel opens is not final, before or a
   assert.deepEqual(sender.closes, []);
 });
 
-test("with TURN, a connection that fails with ICE connected closes the peer", async () => {
+test("a connection that fails with ICE connected closes the peer at once, with TURN or without", async () => {
   for (const side of ["s", "r"] as const) {
-    const h = await answeredSides[side]();
-    h.pc.iceConnectionState = "connected";
-    setState(h.pc, "failed");
-    assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+    for (const servers of [undefined, stunServers]) {
+      const h = await answeredSides[side](servers);
+      h.pc.iceConnectionState = "connected";
+      setState(h.pc, "failed");
+      assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+      assert.deepEqual(h.stalls, [], side);
+    }
   }
 });
 
-test("without TURN, a failed ICE before the channel opens closes the peer", async () => {
+test("connected says whether the connection is up, DTLS included", async () => {
+  const h = await answeredRecipient();
+  assert.equal(h.peer.connected, false);
+  setState(h.pc, "connected");
+  assert.equal(h.peer.connected, true);
+});
+
+test("without TURN, a failed ICE before the channel opens closes the peer at its stall, or at once after it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const closed = [{ reason: "connection-failed", detail: undefined }];
   for (const side of ["s", "r"] as const) {
     const h = await answeredSides[side](stunServers);
     setState(h.pc, "failed");
-    assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+    t.mock.timers.tick(RELAY_FALLBACK_MS - 1);
+    assert.deepEqual([h.stalls, h.closes], [[], []], side);
+    t.mock.timers.tick(1);
+    assert.deepEqual([h.stalls, h.closes], [[1], closed], side);
+
+    const late = await answeredSides[side](stunServers);
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    assert.deepEqual([late.stalls, late.closes], [[1], []], side);
+    setState(late.pc, "failed");
+    assert.deepEqual([late.stalls, late.closes], [[1], closed], side);
+  }
+});
+
+test("without TURN, a path that comes back before the stall is due doesn't stall", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    const h = await answeredSides[side](stunServers);
+    setState(h.pc, "failed");
+    pathUp(h.pc, "connected");
+    setState(h.pc, "connected");
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    assert.deepEqual([h.stalls, h.closes], [[], []], side);
+  }
+});
+
+test("without TURN, a path that drops before its channel opened stalls once, after the 3 s", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    const h = await answeredSides[side](stunServers);
+    const down = pathUp(h.pc, "connected");
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    assert.deepEqual(h.stalls, [], side);
+    down();
+    setState(h.pc, "disconnected");
+    setState(h.pc, "disconnected");
+    assert.deepEqual([h.stalls, h.closes], [[1], []], side);
   }
 });
 
@@ -1412,6 +1567,7 @@ test("rejoined does nothing before the channel opened", async (t) => {
   assert.deepEqual(await kinds(sender, 1), ["offer"]);
   // No deadline runs, and the fallback's rules still hold.
   setState(sender.pc, "failed");
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
   assert.deepEqual(sender.closes, [{ reason: "connection-failed", detail: undefined }]);
 
   const early = await answeredSender(stunServers);
@@ -1850,7 +2006,8 @@ test("a recipient whose page won't join again closes at once on a straight faile
   assert.equal(recipient.seen.stalled, 2);
 });
 
-test("a recipient that goes straight to failed before its channel opened closes without asking", async () => {
+test("a recipient that goes straight to failed before its channel opened closes without asking", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   resetFake(RECIPIENT_FP);
   let stalled = 0;
   const recipient = await harness("r", undefined, [], true, true, {
@@ -1861,6 +2018,7 @@ test("a recipient that goes straight to failed before its channel opened closes 
   await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
   setState(lastPc(), "connected");
   setState(lastPc(), "failed");
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
   assert.deepEqual(recipient.closes, [{ reason: "connection-failed", detail: undefined }]);
   assert.equal(stalled, 0);
 });

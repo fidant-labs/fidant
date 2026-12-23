@@ -8,7 +8,7 @@ fidant.se runs the app, and the CLI, `fidant`, sends too (`docs/features.md`). O
 
 Prerequisites:
 
-- Node 26 (see `.node-version`).
+- Node 26. CI and the releases use the exact release in `.node-version`; any Node 26 works on your computer.
 - pnpm, at the version pinned in `package.json` (`packageManager`).
 - gitleaks (`brew install gitleaks`), only if you commit. The pre-commit hook fails without it.
 - openssl, for the local certificate. macOS and Linux ship with it.
@@ -57,7 +57,7 @@ It never sees keys, file content, file names, sizes or types, with two exception
 - In a transfer, the file, its name, size and type travel only over the encrypted connection between the sender's browser or CLI and the recipient's browser or CLI. `fidant browser` first hands the file to the sender's own browser over 127.0.0.1.
 - On that connection, file sizes are padded, so the network sees only a rounded size.
 
-Server stdout is one JSON object per line, with allowlisted fields only: the event name, the first six characters of a link ID, a count of links, a message length in bytes, a reason or error code, the connection path (direct, stun, relay or failed), and the port. Messages for humans go to stderr.
+Server stdout is one JSON object per line, with allowlisted fields only: the event name, the first six characters of a link ID, a count of links, a message length in bytes, a reason or error code, the connection path (direct, stun, relay or failed), the port, and, for a relay's certificate key, the relay's ID, the key's SHA-256 and whether the server had kept that key earlier since it started. Messages for humans go to stderr.
 
 ## Known limits
 

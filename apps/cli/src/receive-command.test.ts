@@ -43,6 +43,7 @@ function harness({
   const code = runReceive({
     link: { linkId, secret },
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: ["turn:relay.test:3478"],
     folder: "/tmp/in",
     showSecret,
     waitMs,
@@ -115,14 +116,15 @@ const OFFERED =
 test("gives the receiver the link and the folder, and says what comes on stderr and the paths alone on stdout", async (t) => {
   const stdin = t.mock.getter(process, "stdin", () => assert.fail("stdin was touched"));
   const h = harness({ showSecret: false });
-  const { link, folder, showSecret, signalingUrl, confirm, ask } = h.options;
+  const { link, folder, showSecret, signalingUrl, relayUrls, confirm, ask } = h.options;
   assert.deepEqual(
-    { link, folder, showSecret, signalingUrl, confirm, ask },
+    { link, folder, showSecret, signalingUrl, relayUrls, confirm, ask },
     {
       link: { linkId, secret },
       folder: "/tmp/in",
       showSecret: false,
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: ["turn:relay.test:3478"],
       confirm: undefined,
       ask: undefined,
     },
@@ -130,6 +132,7 @@ test("gives the receiver the link and the folder, and says what comes on stderr 
   h.emit({ type: "waiting" });
   h.emit({ type: "paired" });
   h.emit({ type: "relay-wait" });
+  h.emit({ type: "relay-wait-long" });
   h.emit({ type: "accepted" });
   h.emit({
     type: "offer",
@@ -152,6 +155,8 @@ test("gives the receiver the link and the folder, and says what comes on stderr 
   assert.deepEqual(h.err().split("\n"), [
     "Connecting to the sender…",
     "Waiting for the sender to allow our relay…",
+    "The sender's page or CLI must be open, and they must answer there.",
+    "No answer yet. Contact the sender and ask them to check their page or CLI.",
     "File: a?[2J.txt",
     "Size: 400 B",
     "File: b.txt",

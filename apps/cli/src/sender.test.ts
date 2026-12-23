@@ -79,6 +79,7 @@ async function start(
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     relay,
     log: (line) => logs.push(line),
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
@@ -306,7 +307,7 @@ test("a channel that closes mid-transfer asks for a new attempt", async () => {
 });
 
 const FILE_LOST_LINE =
-  "The file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.";
+  "A file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.";
 
 test("a file that changes after the links are out stops hosting them, with one line", async () => {
   const h = await start(false);
@@ -477,8 +478,9 @@ test("allDelivered needs a recipient, and every one delivered", () => {
   assert.equal(allDelivered(as("delivered", "delivered")), true);
 });
 
-test("connects to the signaling address it was given and builds links on the origin", async () => {
-  let url = "";
+test("connects to the signaling address with the relays it was given, and builds links on the origin", async () => {
+  let given: unknown;
+  const relayUrls = ["turn:sto.relay.fidant.test:3478?transport=udp"];
   const client = {
     send: () => true,
     subscribe: () => () => {},
@@ -490,15 +492,16 @@ test("connects to the signaling address it was given and builds links on the ori
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://sto.signal.fidant.test/signal",
+    relayUrls,
     log() {},
     connect(options) {
-      url = options.url;
+      given = options;
       return client;
     },
   });
   try {
     sender.add("Anna");
-    assert.equal(url, "wss://sto.signal.fidant.test/signal");
+    assert.deepEqual(given, { url: "wss://sto.signal.fidant.test/signal", relayUrls });
     assert.match(sender.state().recipients[0]?.url ?? "", /^https:\/\/fidant\.test\/r\//);
   } finally {
     sender.close();
@@ -961,6 +964,7 @@ async function startText(text: string, from?: string): Promise<Harness> {
     text,
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     log() {},
     ...(from !== undefined && { from }),
   });
@@ -1260,6 +1264,7 @@ async function startChecked(): Promise<Harness & { numbers: [string, string][] }
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     check: true,
     onCheckNumber: (linkId, number) => numbers.push([linkId, number]),
     log: (line) => logs.push(line),
@@ -1669,6 +1674,7 @@ async function startSeveral(): Promise<Harness> {
     text: "hunter2",
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     log() {},
   });
   harness = { ...f, sender, logs: [] };
@@ -1735,6 +1741,7 @@ async function startAsking({
     onFormProblem: (linkId) => problems.push(linkId),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     log: (line) => logs.push(line),
   });
   harness = { ...f, sender, logs };
@@ -1837,6 +1844,7 @@ test("a form of more fields than the CLI fills asks for nothing and shows no lab
     onFormProblem: (linkId) => problems.push(linkId),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     log: (line) => logs.push(line),
   });
   harness = { ...f, sender, logs };

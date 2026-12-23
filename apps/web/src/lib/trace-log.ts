@@ -120,10 +120,10 @@ export type What =
   | { kind: "browserToken"; link: string }
   /** `request`: the address holds a request link, whose fragment is the requester's public key. */
   | { kind: "addressBar"; request?: true }
-  | { kind: "received"; secret: boolean }
+  | { kind: "received"; secret: boolean; count: number }
   | { kind: "newTransfer" }
   // The other browser
-  | { kind: "delivered"; secret: boolean }
+  | { kind: "delivered"; secret: boolean; count: number }
   // The connection
   | { kind: "path"; path: OpenPath };
 
@@ -258,10 +258,10 @@ export type TraceEvent =
   | { t: "relay-added"; link?: string }
   | { t: "path"; path: OpenPath; link?: string }
   | { t: "peer-closed"; link?: string }
-  | { t: "delivered"; secret: boolean }
+  | { t: "delivered"; files: number; secrets: number }
   | { t: "address-bar"; request?: true }
   | { t: "page-loaded"; link: string }
-  | { t: "received"; secret: boolean }
+  | { t: "received"; files: number; secrets: number }
   | { t: "new-transfer" };
 
 /**
@@ -637,16 +637,13 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       closeKey(`path:${prefix(event.link ?? "")}`);
       break;
     case "delivered":
-      add(
-        { kind: "delivered", secret: event.secret },
-        event.secret ? stated("tab") : { kind: "stays" },
-      );
-      break;
     case "received":
-      add(
-        { kind: "received", secret: event.secret },
-        event.secret ? stated("tab") : { kind: "stays" },
-      );
+      if (event.files > 0) {
+        add({ kind: event.t, secret: false, count: event.files }, { kind: "stays" });
+      }
+      if (event.secrets > 0) {
+        add({ kind: event.t, secret: true, count: event.secrets }, stated("tab"));
+      }
       break;
     case "address-bar":
       add(

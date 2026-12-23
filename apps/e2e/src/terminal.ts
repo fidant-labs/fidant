@@ -92,14 +92,27 @@ export const withoutKey = (text: string, secret: string, names: readonly string[
   );
 
 /**
- * Masks `error`'s message and stack with `withoutKey`, so a failure that quotes the screen or a
- * link, as a failed `waitFor`, `expect` or `goto` may, prints no key and none of `names`.
+ * Masks `error`'s message and stack, and each error in an `AggregateError`, with `withoutKey`, so
+ * a failure that quotes the screen or a link, as a failed `waitFor`, `expect` or `goto` may, prints
+ * no key and none of `names`.
  */
 export function maskError(error: unknown, secret: string, names: readonly string[] = []): void {
   if (error instanceof Error) {
-    error.message = withoutKey(error.message, secret, names);
-    if (error.stack) {
-      error.stack = withoutKey(error.stack, secret, names);
+    // Defined, not assigned: a DOMException's message has only a getter, and assigning it throws.
+    for (const field of ["message", "stack"] as const) {
+      const value = error[field];
+      if (value) {
+        Object.defineProperty(error, field, {
+          value: withoutKey(value, secret, names),
+          configurable: true,
+          writable: true,
+        });
+      }
+    }
+    if (error instanceof AggregateError) {
+      for (const each of error.errors) {
+        maskError(each, secret, names);
+      }
     }
   }
 }
@@ -229,7 +242,7 @@ export function driveTerminal(
   // `close`, not `exit`: stdio can still be open at `exit`, so the last chunk would be missed.
   // A stderr that can't be read rejects `exited`, and so `kill`, which fails the test rather than
   // let the scan of the program's stderr pass on nothing. A test that had already failed then
-  // reports that read error instead of its own.
+  // reports that read error instead of its own, unless it kills in a `withUndo` step.
   const exited = new Promise<TerminalEnded>((resolve, reject) => {
     const end = (code: number | null, signal: NodeJS.Signals | null) => {
       stopped = true;

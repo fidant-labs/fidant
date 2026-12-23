@@ -5,7 +5,11 @@ import { load } from "js-yaml";
 import {
   otherRun,
   projectName,
+  relayHost,
+  relayIp,
   serverImage,
+  turnHost,
+  turnIp,
   waitForOtherRun,
   winningJournald,
 } from "./networks.ts";
@@ -20,6 +24,18 @@ test("the project name is the one compose.yaml sets", () => {
   assert.equal(/^name: (\S+)$/m.exec(compose)?.[1], projectName);
 });
 
+test("every site address has the relays' names, so no test waits for the internet's DNS", () => {
+  const { services } = load(
+    readFileSync(new URL("../../networks/compose.yaml", import.meta.url), "utf8"),
+  ) as { services: Record<string, { "<<": { extra_hosts?: Record<string, string> } }> };
+  for (const site of ["net-a1", "net-a2", "net-b1"]) {
+    assert.deepEqual(services[site]?.["<<"].extra_hosts, {
+      [turnHost]: turnIp,
+      [relayHost]: relayIp,
+    });
+  }
+});
+
 test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .node-version's node", () => {
   const infra = readFileSync(new URL("../../../infra/src/relay.ts", import.meta.url), "utf8");
   const blueprint = /blueprintId: "ubuntu_(\d+)_(\d+)"/.exec(infra);
@@ -29,7 +45,7 @@ test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .n
   const nodeVersion = readFileSync(new URL("../../../../.node-version", import.meta.url), "utf8");
   assert.match(
     serverImage,
-    new RegExp(`^node:${nodeVersion.trim()}\\.[\\w.-]+@sha256:[0-9a-f]{64}$`),
+    new RegExp(`^node:${nodeVersion.trim()}-[\\w.-]+@sha256:[0-9a-f]{64}$`),
   );
 });
 

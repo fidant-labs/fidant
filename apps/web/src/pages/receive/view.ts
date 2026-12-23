@@ -34,8 +34,7 @@ export type View =
       /** A sent bundle's files without a blob went into the folder the recipient picked. */
       folder?: true;
     }
-  /** `bundle`: a sent bundle declined before its list of items said whether it was a file or a secret. */
-  | { s: "declined"; bundle?: true }
+  | { s: "declined" }
   | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
 
 /**
