@@ -675,6 +675,7 @@ export function SendPage({
   const fileStatus =
     !text && (hash.status === "preparing" || hash.status === "failed") ? hash.status : undefined;
   const tooLong = textLength > MAX_TEXT_LENGTH;
+  const canContinue = !!file && !tooLong && !hasRecipients;
   // The send page's items fill MAX_ITEMS, an open secret box counting as one: Add file turns off.
   const itemsFull = files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
@@ -851,18 +852,27 @@ export function SendPage({
         <Lede>{t.send.lede}</Lede>
 
         {/* It locks with the item once a link exists, so it belongs to this step. */}
-        <NameField
-          id="from"
-          class="mt-8"
-          value={from}
-          error={fromError && t.send.fromError[fromError]}
-          hint={mail ? `${t.send.fromHint} ${t.send.fromHintEmail}` : t.send.fromHint}
-          locked={hasRecipients}
-          onInput={(value) => {
-            setFrom(value);
-            setFromError("");
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canContinue) {
+              goToRecipients();
+            }
           }}
-        />
+        >
+          <NameField
+            id="from"
+            class="mt-8"
+            value={from}
+            error={fromError && t.send.fromError[fromError]}
+            hint={mail ? `${t.send.fromHint} ${t.send.fromHintEmail}` : t.send.fromHint}
+            locked={hasRecipients}
+            onInput={(value) => {
+              setFrom(value);
+              setFromError("");
+            }}
+          />
+        </form>
         {files.length > 0 && (
           <AddedFiles files={files} locked={hasRecipients} onRemove={removeFile} />
         )}
@@ -917,7 +927,7 @@ export function SendPage({
           type="button"
           id="continue"
           className="mt-4"
-          disabled={!file || tooLong || hasRecipients}
+          disabled={!canContinue}
           onClick={goToRecipients}
         >
           {t.send.continue}
