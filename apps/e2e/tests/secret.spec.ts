@@ -328,7 +328,7 @@ test("declining a text keeps the link working until a new send drops it", async 
   await expect(page.getByRole("heading", { name: "You declined", exact: true })).toBeFocused();
   await expect(
     recipientRow(sender, name).getByText(
-      `${name}'s link was opened and the secret was declined. The link still works.`,
+      `${name}'s link was opened, but the recipient declined. The link still works.`,
     ),
   ).toBeVisible();
 
@@ -379,7 +379,6 @@ test("a recipient who loses the sender during a secret's offer isn't told it was
     closed.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();
   await expect(closed.getByText("The secret comes straight from their browser")).toHaveCount(0);
-  await expect(closed.getByText("The file comes straight from the sender")).toHaveCount(0);
   await expect(closed.getByText(/^It comes straight from the sender/)).toBeVisible();
 });
 
@@ -475,7 +474,7 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
     await expect(alert).toHaveCount(1);
     await expect(alert).toHaveAttribute("data-banner", "lost-server");
     await expect(alert).toHaveText(
-      "Lost the connection to the server. Trying to reconnect… Secrets already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
+      "Lost the connection to the server. Trying to reconnect… What is already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
     );
     const header = await sender.getByRole("banner").boundingBox();
     const bar = await alert.boundingBox();

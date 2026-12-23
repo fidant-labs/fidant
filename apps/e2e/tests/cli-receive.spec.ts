@@ -307,7 +307,7 @@ test.describe("receiving with the CLI", () => {
     expect(terminal.screen()).toContain("You declined the offer, so nothing was received.");
     await expect(
       recipientRow(sender, name).getByText(
-        `${name}'s link was opened and the file was declined. The link still works.`,
+        `${name}'s link was opened, but the recipient declined. The link still works.`,
       ),
     ).toBeVisible();
     expect(await readdir(folder), "nothing is saved").toEqual([]);

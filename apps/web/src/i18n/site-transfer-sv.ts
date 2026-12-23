@@ -1,19 +1,6 @@
 // Swedish text of the transfer pages. Same keys as site-transfer-en.ts.
 
-import type { Kind, Nouns, TraceTexts, TransferText } from "./site-transfer-en.ts";
-
-const items: Nouns = {
-  file: {
-    the: "filen",
-    it: "den",
-    encrypted: "krypterad",
-  },
-  secret: {
-    the: "hemligheten",
-    it: "den",
-    encrypted: "krypterad",
-  },
-};
+import type { TraceTexts, TransferText } from "./site-transfer-en.ts";
 
 /** Ett länk-ID som loggen visar det: de 6 första tecknen och en ellips. */
 const id = (link: string) => `${link}…`;
@@ -126,12 +113,11 @@ const traces: TraceTexts = {
         ? "Förfrågningslänken, med mottagarens publika nyckel, i adressfältet och webbläsarens historik. Den innehåller ingen hemlighet."
         : "Länken, med den del som låser upp den, i adressfältet och webbläsarens historik.",
     received: ({ secret }) =>
-      secret ? "Hemligheten, i den här sidans minne." : "Filen, där du sparade den.",
-    newTransfer: () => "En ny överföring börjar här.",
-    delivered: ({ secret }) =>
       secret
-        ? "Hemligheten, kontrollerad mot det den här sidan skickade."
-        : "Filen, kontrollerad mot det den här sidan skickade.",
+        ? "Hemligheten, i den här sidans minne."
+        : "Det du fick: filer där du sparade dem, en eventuell hemlighet i den här sidans minne.",
+    newTransfer: () => "En ny överföring börjar här.",
+    delivered: () => "Det den här sidan skickade, kontrollerat när det kom fram.",
     path: ({ path }) => `Väg: ${traces.paths[path]}.`,
   },
   stated: {
@@ -199,24 +185,25 @@ export const transfer: TransferText = {
       `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
     keepOpen: "Håll fliken öppen",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
-    allDone: "Alla länkar har levererat filen",
+    allDone: "Alla länkar har levererat det du skickade",
     closeTab: "Du kan stänga fliken",
-    summary: (done: number, total: number) => `${done} av ${total} länkar har levererat filen`,
-    delivered: "Levererad",
+    summary: (done: number, total: number) =>
+      `${done} av ${total} länkar har levererat det du skickade`,
+    delivered: "Levererat",
     doneTitle: "Allt levererat",
     notifyMe: "Meddela mig",
     notifyOn: "Notiser på",
     notifyBlocked: "Notiser blockerade",
     lostServer:
-      "Anslutningen till servern bröts. Försöker ansluta igen… Filer som redan är på väg kan komma fram. Ingen ny kan ansluta förrän den är tillbaka, så håll sidan öppen.",
+      "Anslutningen till servern bröts. Försöker ansluta igen… Det som redan är på väg kan komma fram. Ingen ny kan ansluta förrän den är tillbaka, så håll sidan öppen.",
     fromLabel: "Ditt namn",
     optional: "(valfritt)",
     fromHint: "Visas för dem du skickar till.",
     fromHintEmail:
       "Om vi mejlar en länk står ditt namn också i mejlet, markerat som inte verifierat. Vår server lägger in det där och sparar det inte.",
     allowRelay: "Använd vårt relä vid behov",
-    allowRelayHint: (kind: Kind) =>
-      `Vissa nätverk stoppar direkta anslutningar. Om du bockar i det här går ${items[kind].the} då via vårt relä i Stockholm, fortfarande ${items[kind].encrypted}. Reläet ser båda IP-adresserna${kind === "file" ? " och ungefär storleken" : ""}, men kan inte öppna ${items[kind].it}. Om du låter rutan vara tom frågar sidan dig när en länk inte kan ansluta direkt och vårt relä är tillgängligt. Då kan du tillåta reläet för just den länken. Om du bockar i rutan medan länkar väntar på ditt svar tillåts reläet för alla de länkarna. Reläet ser i båda fallen varje IP-adress, eftersom varje webbläsare får veta sin offentliga adress från reläet.`,
+    allowRelayHint: (sized: boolean) =>
+      `Vissa nätverk stoppar direkta anslutningar. Om du bockar i det här går det du skickar då via vårt relä i Stockholm, fortfarande krypterat. Reläet ser båda IP-adresserna${sized ? " och ungefär storleken" : ""}, men kan inte öppna det. Om du låter rutan vara tom frågar sidan dig när en länk inte kan ansluta direkt och vårt relä är tillgängligt. Då kan du tillåta reläet för just den länken. Om du bockar i rutan medan länkar väntar på ditt svar tillåts reläet för alla de länkarna. Reläet ser i båda fallen varje IP-adress, eftersom varje webbläsare får veta sin offentliga adress från reläet.`,
     ask: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt. Den väntar på ditt svar: vill du tillåta vårt relä?`,
     allowRelayFor: (name: string) => `Tillåt vårt relä för ${name}`,
@@ -264,13 +251,13 @@ export const transfer: TransferText = {
       take: "Ta emot filen",
       other: "Välj en annan fil",
     },
-    preparing: "Gör i ordning filen…",
-    readFailed: "Det gick inte att läsa filen. Välj den igen.",
-    lostLink: "Filen kan inte skickas längre, så den här länken fungerar inte längre.",
+    preparing: "Gör i ordning för att skicka…",
+    readFailed: "Det gick inte att läsa en fil. Välj den igen.",
+    lostLink: "Det du valde kan inte skickas längre, så den här länken fungerar inte längre.",
     hashPending: "Inte klar än",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller det du skickar.",
     newSend: "Skicka ny fil eller hemlighet",
-    recipientLabel: "Vem ska få den?",
+    recipientLabel: "Vem ska få det?",
     recipientPlaceholder: "Mottagarens namn",
     add: "Lägg till mottagare",
     addCheck: "Lägg till mottagare med kontrollnummer",
@@ -283,10 +270,9 @@ export const transfer: TransferText = {
     emailLabel: "Mottagarens mejladress",
     emailError: "Skriv en giltig mejladress, till exempel namn@example.se.",
     emailNotice:
-      "Vår server ser den här länkens nyckel en gång, för att skriva mejlet. Den sparar eller loggar inte nyckeln, men vår mejltjänst och den som läser mejlet på vägen kan också se nyckeln. Länken, med nyckeln, ligger kvar i mottagarens inkorg: den som kan läsa den inkorgen kan ta emot filen. Vår server skulle också kunna ställa sig mellan er för den här länken. Välj Kontrollnummer och jämför numret med mottagaren, så ser du om servern gör det. Om du skickar länken själv slipper du allt detta.",
+      "Vår server ser den här länkens nyckel en gång, för att skriva mejlet. Den sparar eller loggar inte nyckeln, men vår mejltjänst och den som läser mejlet på vägen kan också se nyckeln. Länken, med nyckeln, ligger kvar i mottagarens inkorg: den som kan läsa den inkorgen kan ta emot det du skickar. Vår server skulle också kunna ställa sig mellan er för den här länken. Välj Kontrollnummer och jämför numret med mottagaren, så ser du om servern gör det. Om du skickar länken själv slipper du allt detta.",
     check: {
-      hint: (kind: Kind) =>
-        `Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan ${items[kind].the} skickas, så att du vet att ingen är emellan.`,
+      hint: "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan något skickas, så att du vet att ingen är emellan.",
       ask: (name: string, channel?: string) =>
         `Be ${channel ? `den som öppnade den i ${channel}` : name} läsa upp numret på sin skärm. Stämmer det?`,
       matches: "Det stämmer",
@@ -320,17 +306,17 @@ export const transfer: TransferText = {
       connecting: (name: string) => `Ansluter via länken till ${name}…`,
       offered: (name: string) => `Länken till ${name} har öppnats`,
       declined: (name: string) =>
-        `Länken till ${name} öppnades och filen avböjdes. Länken fungerar fortfarande.`,
+        `Länken till ${name} öppnades, men mottagaren tackade nej. Länken fungerar fortfarande.`,
       receiving: (name: string) => `Skickar via länken till ${name}`,
-      delivered: (name: string) => `Levererad via länken till ${name}`,
+      delivered: (name: string) => `Levererat via länken till ${name}`,
       interrupted: (name: string) =>
         `Överföringen via länken till ${name} avbröts. Länken kan öppnas igen för att försöka på nytt.`,
       failed: (name: string) =>
-        `Filen kom inte fram oskadd via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
+        `Det du skickade kom inte fram oskadat via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
       senderOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
       recipientOutdated: (name: string, channel?: string) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på filen. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
+        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
     },
     noConnect: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta till din dator. Länken fungerar fortfarande om de försöker igen.`,
@@ -369,8 +355,8 @@ export const transfer: TransferText = {
     chat: {
       title: (channel: string) => `Skicka säkert i ${channel}`,
       heading: (channel: string) => `Posta den i ${channel}`,
-      lede: (kind: Kind, channel: string) =>
-        `Varje länk går till ${channel}, och bara den första som öppnar den får ${items[kind].the}. Skapa en länk för varje person som ska få ${items[kind].it}.`,
+      lede: (channel: string) =>
+        `Varje länk går till ${channel}, och bara den första som öppnar den får det du skickar. Skapa en länk för varje person som ska få det.`,
       create: (channel: string) => `Skapa en länk till ${channel}`,
       closed:
         "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
@@ -411,7 +397,7 @@ export const transfer: TransferText = {
     from: (name: string) => `Från ${name}`,
     notVerified: "inte verifierat",
     memoryWarning:
-      "Den här webbläsaren håller hela filen i minnet tills du sparar den, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
+      "Den här webbläsaren håller allt du tar emot i minnet tills du sparar det, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
     held: "Visas när du har kontrollerat vem som skickade det.",
     bundle: {
@@ -435,10 +421,6 @@ export const transfer: TransferText = {
       declinedTitle: "Du tackade nej",
       showAgain: "Visa det igen",
       problems: {
-        offline: {
-          title: "Avsändaren är inte längre ansluten",
-          body: "Det kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Be om en ny länk.",
-        },
         lost: {
           title: "Anslutningen till avsändaren bröts",
           body: "Ingenting togs emot.",
@@ -453,7 +435,7 @@ export const transfer: TransferText = {
     },
     decline: "Tacka nej",
     offerCaption: (from: string) =>
-      `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterad, och sparas aldrig på vägen.`,
+      `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterat, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
     receivingCaption: "Tar emot från avsändaren. Ha fliken öppen tills det är klart.",
@@ -463,7 +445,7 @@ export const transfer: TransferText = {
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
     savedWhereChosen: "Den är sparad där du valde.",
     saveFile: "Spara filen",
-    doneCaption: "Skickad från avsändarens dator till din. Krypterad hela vägen.",
+    doneCaption: "Skickat från avsändarens dator till din. Krypterat hela vägen.",
     declinedTitle: "Du tackade nej till filen",
     declinedBody:
       "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändaren är ansluten.",
@@ -485,8 +467,8 @@ export const transfer: TransferText = {
       check: "Jämför kontrollnumret",
       checkWaiting: "Väntar på avsändaren",
       offer: "Redo när du är",
-      save: "Välj var den ska sparas",
-      checked: "Kontrollerad, exakt som skickad",
+      save: "Välj var det ska sparas",
+      checked: "Kontrollerat, exakt som skickat",
       stopped: "Inte mottaget",
     },
     notify: {
@@ -494,12 +476,12 @@ export const transfer: TransferText = {
       checkBody: "Läs upp det för avsändaren.",
       offerTitle: "Redo när du är",
       sentBody: "Något väntar på dig.",
-      saveTitle: "Välj var den ska sparas",
-      saveBody: "Filen kommer när du har gjort det.",
+      saveTitle: "Välj var det ska sparas",
+      saveBody: "Det kommer när du har gjort det.",
       doneBody: (secret: boolean) =>
         secret
           ? "Öppna fliken för att se den."
-          : "Vi har kontrollerat den: det är exakt filen som skickades.",
+          : "Vi har kontrollerat det: det här är exakt det som skickades.",
       stoppedTitle: "Inte mottaget",
       stoppedBody: "Öppna fliken för att se varför.",
     },
@@ -517,7 +499,7 @@ export const transfer: TransferText = {
       },
       unknown: {
         title: "Länken är inte aktiv",
-        body: "Filen kommer direkt från avsändaren, så länken fungerar bara medan avsändaren är ansluten. Be om en ny länk.",
+        body: "Det som skickas kommer direkt från avsändaren, så länken fungerar bara medan avsändaren är ansluten. Be om en ny länk.",
       },
       unbound: {
         title: "Länken fungerar inte längre",
@@ -525,7 +507,7 @@ export const transfer: TransferText = {
       },
       used: {
         title: "Länken har redan använts",
-        body: "Varje länk fungerar en gång. Om du fortfarande behöver filen kan du be avsändaren om en ny länk.",
+        body: "Varje länk fungerar en gång. Om du fortfarande behöver det som skickades kan du be avsändaren om en ny länk.",
       },
       busy: {
         title: "Länken är upptagen",
@@ -533,11 +515,11 @@ export const transfer: TransferText = {
       },
       offline: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Filen kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått den. Be om en ny länk.",
+        body: "Det kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Be om en ny länk.",
       },
       offlineReceiving: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Filen kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått den. Filen kanske inte sparades. Be om en ny länk.",
+        body: "Det kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Be om en ny länk.",
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
@@ -556,9 +538,9 @@ export const transfer: TransferText = {
         body: "Avsändaren har kanske inte märkt att anslutningen bröts, eller så är länken öppen i en annan flik. Stäng andra flikar med länken, vänta en stund och försök igen. Nedladdningen fortsätter där den avbröts om det går.",
       },
       checksum: {
-        title: "Filen kom inte fram oskadd",
-        body: "Den ändrades eller skadades på vägen, så den sparades inte. Försök igen, och säg till avsändaren om det fortsätter att hända.",
-        detail: "SHA-256-kontrollsumman för den mottagna filen stämde inte med avsändarens.",
+        title: "Det som skickades kom inte fram oskadat",
+        body: "Det ändrades eller skadades på vägen, så det sparades inte. Försök igen, och säg till avsändaren om det fortsätter att hända.",
+        detail: "SHA-256-kontrollsumman för det som kom fram stämde inte med avsändarens.",
       },
       invalid: {
         title: "Något gick fel med överföringen",
@@ -567,7 +549,7 @@ export const transfer: TransferText = {
           "En del av överföringen från avsändaren gick inte att dekryptera eller följde inte överföringsformatet.",
       },
       save: {
-        title: "Filen kunde inte sparas",
+        title: "En fil kunde inte sparas",
         body: "Kontrollera att det finns tillräckligt med utrymme på disken.",
       },
       stopped: {
@@ -575,7 +557,7 @@ export const transfer: TransferText = {
         body: "Inget sparades, och avsändaren ser att det inte kom fram.",
       },
       create: {
-        title: "Filen kunde inte skapas",
+        title: "En fil kunde inte skapas",
         body: "Försök igen, eller välj ett annat ställe att spara den på.",
       },
       connect: {
@@ -596,11 +578,11 @@ export const transfer: TransferText = {
       },
       outdated: {
         title: "Den här sidan är inaktuell",
-        body: "Ladda om sidan för att ta emot filen.",
+        body: "Ladda om sidan för att ta emot det som skickades.",
       },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
+        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
@@ -845,8 +827,6 @@ export const transfer: TransferText = {
     count: (length: number, max: number) =>
       `${length.toLocaleString("sv")} av ${max.toLocaleString("sv")} tecken.`,
     tooLong: "Korta hemligheten för att kunna dela den.",
-    lostServer:
-      "Anslutningen till servern bröts. Försöker ansluta igen… Hemligheter som redan är på väg kan komma fram. Ingen ny kan ansluta förrän den är tillbaka, så håll sidan öppen.",
     problems: {
       offline: {
         title: "Avsändarens sida är stängd",
@@ -882,19 +862,6 @@ export const transfer: TransferText = {
     },
     first: "Skriv eller klistra in hemligheten först.",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller din hemlighet.",
-    allDone: "Alla länkar har levererat hemligheten",
-    summary: (done: number, total: number) =>
-      `${done} av ${total} länkar har levererat hemligheten`,
-    emailNotice:
-      "Vår server ser den här länkens nyckel en gång, för att skriva mejlet. Den sparar eller loggar inte nyckeln, men vår mejltjänst och den som läser mejlet på vägen kan också se nyckeln. Länken, med nyckeln, ligger kvar i mottagarens inkorg: den som kan läsa den inkorgen kan ta emot hemligheten. Vår server skulle också kunna ställa sig mellan er för den här länken. Välj Kontrollnummer och jämför numret med mottagaren, så ser du om servern gör det. Om du skickar länken själv slipper du allt detta.",
-    status: {
-      declined: (name: string) =>
-        `Länken till ${name} öppnades och hemligheten avböjdes. Länken fungerar fortfarande.`,
-      failed: (name: string) =>
-        `Hemligheten kom inte fram oskadd via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
-      recipientOutdated: (name: string, channel?: string) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på hemligheten. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
-    },
     unsendable: (name: string) =>
       `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
     receivingTitle: "Öppnar hemligheten…",

@@ -52,7 +52,7 @@ const WORDS = {
     continue: "Fortsätt",
     secret: "Din hemlighet",
     name: "Ditt namn",
-    who: "Vem ska få den?",
+    who: "Vem ska få det?",
     linkFor: (name: string) => `Länk till ${name}`,
     copyFor: (name: string) => `Kopiera länken till ${name}`,
     removeFor: (name: string) => `Ta bort ${name}`,

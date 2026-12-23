@@ -84,7 +84,7 @@ export const traces: TracesText = {
           ["", "Ditt val av tema och språk, i webbläsarens lokala lagring, tills du rensar den."],
           [
             "",
-            "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara om en fil eller en hemlighet skickades och hur många länkar som har levererat (på en förfrågningslänks sida bara att det inskickade levererades till sidan hos den som bad om det), aldrig ett filnamn, en persons namn, en länk eller en nyckel. Medan en länk väntar på att du tillåter vårt relä, upp till tre till, med en fast text som inte nämner någon länk, person eller fil.",
+            "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara hur många länkar som har levererat (på en förfrågningslänks sida bara att det inskickade levererades till sidan hos den som bad om det), aldrig ett filnamn, en persons namn, en länk eller en nyckel. Medan en länk väntar på att du tillåter vårt relä, upp till tre till, med en fast text som inte nämner någon länk, person eller fil.",
           ],
           [
             "direct,relay",

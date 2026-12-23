@@ -275,7 +275,7 @@ test("the CLI drops an offer nobody takes within --wait", async ({
     ).toBeVisible();
     await expect(takeButton(recipient)).toHaveCount(0);
     await expect(recipient.getByText("Something went wrong with the transfer")).toHaveCount(0);
-    await expect(recipient.getByText("The file didn't arrive intact")).toHaveCount(0);
+    await expect(recipient.getByText("What was sent didn't arrive intact")).toHaveCount(0);
 
     await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
     // One close frame, 1000: the CLI exited only after it went out, so the server holds nothing.
