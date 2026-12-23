@@ -152,12 +152,15 @@ const traces: TraceTexts = {
       request
         ? "The request link, with the requester's public key, in the address bar and the browser's history. It holds no secret."
         : "The link, with the part that unlocks it, in the address bar and the browser's history.",
-    received: ({ secret }) =>
+    received: ({ secret, count }) =>
       secret
-        ? "The secret, in this page's memory."
-        : "What you received: files where you saved them, any secret in this page's memory.",
+        ? `The ${count === 1 ? "secret" : "secrets"}, in this page's memory.`
+        : "What you save, where you save it. A file you haven't saved is only in this page's memory.",
     newTransfer: () => "A new transfer starts here.",
-    delivered: () => "What this page sent, checked on arrival.",
+    delivered: ({ secret, count }) =>
+      count === 1
+        ? `The ${secret ? "secret" : "file this page sent"}, checked on arrival.`
+        : `The ${secret ? "secrets" : "files this page sent"}, checked on arrival.`,
     path: ({ path }) => `Route: ${traces.paths[path]}.`,
   },
   stated: {

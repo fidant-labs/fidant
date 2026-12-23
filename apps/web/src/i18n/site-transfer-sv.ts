@@ -112,12 +112,15 @@ const traces: TraceTexts = {
       request
         ? "Förfrågningslänken, med mottagarens publika nyckel, i adressfältet och webbläsarens historik. Den innehåller ingen hemlighet."
         : "Länken, med den del som låser upp den, i adressfältet och webbläsarens historik.",
-    received: ({ secret }) =>
+    received: ({ secret, count }) =>
       secret
-        ? "Hemligheten, i den här sidans minne."
-        : "Det du fick: filer där du sparade dem, en eventuell hemlighet i den här sidans minne.",
+        ? `${count === 1 ? "Hemligheten" : "Hemligheterna"}, i den här sidans minne.`
+        : "Det du sparar, där du sparar det. En fil du inte har sparat finns bara i den här sidans minne.",
     newTransfer: () => "En ny överföring börjar här.",
-    delivered: () => "Det den här sidan skickade, kontrollerat när det kom fram.",
+    delivered: ({ secret, count }) =>
+      count === 1
+        ? `${secret ? "Hemligheten" : "Filen den här sidan skickade"}, kontrollerad när den kom fram.`
+        : `${secret ? "Hemligheterna" : "Filerna den här sidan skickade"}, kontrollerade när de kom fram.`,
     path: ({ path }) => `Väg: ${traces.paths[path]}.`,
   },
   stated: {
@@ -135,7 +138,7 @@ const traces: TraceTexts = {
     cdnReports: "upp till 60 dagar i CloudFronts rapporter",
   },
   lasted: (span) => `varade ${span}`,
-  stays: "tills den raderas",
+  stays: "fram till radering",
   refused: {
     used: "länken var redan använd",
     busy: "avsändaren var upptagen med en annan mottagare",

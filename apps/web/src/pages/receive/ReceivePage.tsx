@@ -739,7 +739,9 @@ export function ReceivePage({
     }
     const words = t.receive.notify;
     if (view.s === "done") {
-      trace({ t: "received", secret: view.offer.text });
+      const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
+      const files = kinds.filter((item) => item.kind === "file").length;
+      trace({ t: "received", files, secrets: kinds.length - files });
       notify((view.offer.text ? t.secret : t.receive).doneTitle, words.doneBody(view.offer.text));
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);

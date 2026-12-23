@@ -152,6 +152,8 @@ export function SendPage({
   const filesRef = useRef<FileSource[]>([]);
   // The secret box's text, "" while it is closed.
   const secretTextRef = useRef("");
+  // The last send's items by kind. A lost file clears the page's items while a transfer can still deliver.
+  const countsRef = useRef({ files: 0, secrets: 0 });
   // The secret's wording only for a secret sent alone.
   const text = secretOpen && files.length === 0;
   const { file, going, sentFiles, fileSize, hash, preparedRef, prepare, showPrepared } =
@@ -200,7 +202,7 @@ export function SendPage({
           payload: () => preparedRef.current && { ...preparedRef.current, from: fromRef.current },
         }),
       onDelivered: ({ recipients }) => {
-        trace({ t: "delivered", secret: text });
+        trace({ t: "delivered", ...countsRef.current });
         const done = recipients.filter((r) => r.status === "delivered").length;
         const all = done === recipients.length;
         // Only fixed text and counts: the system keeps a notification outside the page.
@@ -298,6 +300,9 @@ export function SendPage({
     const typed = secretTextRef.current;
     const secretItem = textFile(typed);
     const items = typed.length > MAX_TEXT_LENGTH ? [] : secretItem ? [...next, secretItem] : next;
+    if (items.length > 0) {
+      countsRef.current = { files: next.length, secrets: secretItem ? 1 : 0 };
+    }
     if (items.length > 0 && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
       // The relay box keeps its tick, so the relay follows it.

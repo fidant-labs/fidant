@@ -734,7 +734,33 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
   }
-  await expect(barText(sender, "Every link has delivered what you sent")).toBeVisible();
+  await expect(
+    sender.getByText("Every link has delivered what you sent. You can close this tab.", {
+      exact: true,
+    }),
+  ).toBeAttached();
+  // The files and the secret each have a line, with where they are and for how long.
+  for (const [page, lines] of [
+    [
+      sender,
+      [
+        "Recipient, Disk, until deleted: The files this page sent, checked on arrival.",
+        "Recipient, Memory, until tab closes: The secret, checked on arrival.",
+      ],
+    ],
+    [
+      memory,
+      [
+        "Recipient, Disk, until deleted: What you save, where you save it.",
+        "Recipient, Memory, until tab closes: The secret, in this page's memory.",
+      ],
+    ],
+  ] as const) {
+    const log = await openTraces(page);
+    for (const line of lines) {
+      await expect(log).toContainText(line);
+    }
+  }
   // Progress counts the files alone.
   expect(await totals()).toEqual([a.bytes.length + b.bytes.length]);
 });
