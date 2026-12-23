@@ -629,7 +629,7 @@ What it can't show:
 - It covers the web client, not the signaling container's image or the CLI.
 - It checks the files this build makes, at the addresses it asks for. Files that older releases left in the bucket stay served, since a release deletes none, until a maintainer's clean deletes them or replaces a leftover `.js` file with the unregistering worker (see "The stop"), and it doesn't check them.
 - It shows that the served files match a build of the public commit. It can't show that the commit, or a package its lockfile names, is free of bad code, and it trusts the computer it runs on, with its Node, pnpm and network, and GitHub's answer for the commit.
-- `.node-version` names Node's major version, 26, and not a release of it (FID-575), so the release can build with another Node than yours, and a build with another Node or pnpm can differ with nothing wrong on the site. Compare the versions the CLI prints with those in the release run's log.
+- The release builds with the exact Node release in `.node-version` and with the pnpm in `package.json`'s `packageManager`, whose tarball it checks against the sha512 there. It doesn't check Node's download against a hash in the repository. The CLI builds with the Node and pnpm on your computer, and a build with other versions can differ with nothing wrong on the site. Compare the versions it prints with those two files.
 
 ### The stop
 

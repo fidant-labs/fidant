@@ -8,7 +8,7 @@ fidant.se runs the app, and the CLI, `fidant`, sends too (`docs/features.md`). O
 
 Prerequisites:
 
-- Node 26 (see `.node-version`).
+- Node 26. CI and the releases use the exact release in `.node-version`; any Node 26 works on your computer.
 - pnpm, at the version pinned in `package.json` (`packageManager`).
 - gitleaks (`brew install gitleaks`), only if you commit. The pre-commit hook fails without it.
 - openssl, for the local certificate. macOS and Linux ship with it.
