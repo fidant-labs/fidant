@@ -133,7 +133,7 @@ if [ "$1" = issue ]; then printf '%s\\0' "$@" >"$STUB_DIR/issue"; exit; fi
 for arg; do [ "$prev" = --jq ] && filter=$arg; prev=$arg; done
 case "$*" in
 *"repos/fidant-labs/fidant/actions/runs/1/jobs?per_page=100"*) jq -r "$filter" "$STUB_DIR/jobs.json" ;;
-*"repos/fidant-labs/fidant/issues?state=open&per_page=100"*) jq -r "$filter" "$STUB_DIR/issues.json" ;;
+*"--paginate repos/fidant-labs/fidant/issues?state=open&per_page=100"*) jq -r "$filter" "$STUB_DIR/issues.json" ;;
 *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 `;
@@ -218,6 +218,10 @@ for (const [workflow, job, title, unless] of [
       jobs.report?.if,
       `always() && (needs.${job}.result == 'failure' || needs.${job}.result == 'cancelled')${unless}`,
     );
+    const [step] = (jobs.report?.steps ?? []) as { env?: Record<string, string> }[];
+    assert.deepEqual(Object.keys(step?.env ?? {}), ["GH_TOKEN", "GH_REPO"]);
+    assert.match(step?.env?.GH_TOKEN ?? "", /^\$\{\{ github\.token \}\}$/);
+    assert.match(step?.env?.GH_REPO ?? "", /^\$\{\{ github\.repository \}\}$/);
     const body = `https://github.com/fidant-labs/fidant/actions/runs/1 on ${"a".repeat(40)}\n\nWhat to do next: https://github.com/fidant-labs/fidant/blob/main/docs/runbooks/release-failures.md`;
     const bot = { login: "github-actions[bot]" };
     const others = [
