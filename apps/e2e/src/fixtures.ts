@@ -25,7 +25,7 @@ import { observationsDir } from "./paths.ts";
 import { Recorder, RecordLog } from "./recorder.ts";
 import { assertUnlocked } from "./screen.ts";
 import { type RecordingProxy, startRecordingProxy } from "./stack/recording-proxy.ts";
-import { addStun, loopbackStun } from "./stun.ts";
+import { loopbackStun, webkitIceServers } from "./stun.ts";
 
 export { expect } from "@playwright/test";
 export type { Leaks } from "./leak-watch.ts";
@@ -386,7 +386,7 @@ async function record(
   await context.addInitScript(logPeerFailures);
   const stun = loopbackStun(context.browser()?.browserType().name());
   if (stun) {
-    await context.addInitScript(addStun, stun);
+    await context.addInitScript(webkitIceServers, stun);
   }
   // Headless WebKit and Firefox play sound, unlike Playwright's Chromium: without AudioContext
   // the send page's beep stays silent. A spec that checks the beeps adds its fake after this.
