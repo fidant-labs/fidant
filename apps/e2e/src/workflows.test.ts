@@ -138,40 +138,42 @@ case "$*" in
 esac
 `;
 
-test("nightly's report lists each job that didn't pass, one that no runner took as no runner, and says nothing when all passed", () => {
+const runReport = (workflow: string, issues: object[], jobs: object[] = []) => {
   const steps =
-    (parse("nightly.yml").jobs as Record<string, { steps?: { run?: string }[] }>).report?.steps ??
-    [];
+    (parse(workflow).jobs as Record<string, { steps?: { run?: string }[] }>).report?.steps ?? [];
   assert.equal(steps.length, 1);
-  const report = (jobs: object[]) => {
-    let result: { status: number | null; issue: string[] } = { status: null, issue: [] };
-    withDir((dir) => {
-      mkdirSync(join(dir, "bin"));
-      writeFileSync(join(dir, "bin", "gh"), reportGh, { mode: 0o755 });
-      writeFileSync(join(dir, "jobs.json"), JSON.stringify({ total_count: jobs.length, jobs }));
-      writeFileSync(
-        join(dir, "issues.json"),
-        JSON.stringify([
-          { number: 7, title: "Nightly failed", user: { login: "github-actions[bot]" } },
-        ]),
-      );
-      const { status, stderr } = bash(steps[0]?.run ?? "", dir, {
-        PATH: `${dir}/bin:${process.env.PATH}`,
-        STUB_DIR: dir,
-        GITHUB_SERVER_URL: "https://github.com",
-        GITHUB_REPOSITORY: "fidant-labs/fidant",
-        GITHUB_RUN_ID: "1",
-        GITHUB_REF_NAME: "main",
-      });
-      assert.equal(stderr, "");
-      const call = join(dir, "issue");
-      result = {
-        status,
-        issue: existsSync(call) ? readFileSync(call, "utf8").split("\0").slice(0, -1) : [],
-      };
+  let result: { status: number | null; issue: string[] } = { status: null, issue: [] };
+  withDir((dir) => {
+    mkdirSync(join(dir, "bin"));
+    writeFileSync(join(dir, "bin", "gh"), reportGh, { mode: 0o755 });
+    writeFileSync(join(dir, "jobs.json"), JSON.stringify({ total_count: jobs.length, jobs }));
+    writeFileSync(join(dir, "issues.json"), JSON.stringify(issues));
+    const { status, stderr } = bash(steps[0]?.run ?? "", dir, {
+      PATH: `${dir}/bin:${process.env.PATH}`,
+      STUB_DIR: dir,
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_REPOSITORY: "fidant-labs/fidant",
+      GITHUB_RUN_ID: "1",
+      GITHUB_REF_NAME: "main",
+      GITHUB_SHA: "a".repeat(40),
     });
-    return result;
-  };
+    assert.equal(stderr, "");
+    const call = join(dir, "issue");
+    result = {
+      status,
+      issue: existsSync(call) ? readFileSync(call, "utf8").split("\0").slice(0, -1) : [],
+    };
+  });
+  return result;
+};
+
+test("nightly's report lists each job that didn't pass, one that no runner took as no runner, and says nothing when all passed", () => {
+  const report = (jobs: object[]) =>
+    runReport(
+      "nightly.yml",
+      [{ number: 7, title: "Nightly failed", user: { login: "github-actions[bot]" } }],
+      jobs,
+    );
   const leg = (name: string, conclusion: string, runner_name: string) => ({
     name,
     status: "completed",
@@ -202,6 +204,68 @@ test("nightly's report lists each job that didn't pass, one that no runner took 
       ],
     },
   );
+});
+
+for (const [workflow, job, title, unless] of [
+  ["promote.yml", "promote", "Promote failed", ""],
+  ["release.yml", "release", "Release failed", " && needs.release.outputs.superseded != 'true'"],
+] as const) {
+  test(`${workflow} reports a failed or cancelled run with the run, its commit and the runbook, on the Actions bot's open issue or a new one`, () => {
+    const jobs = parse(workflow).jobs as Record<string, Job>;
+    assert.deepEqual(Object.keys(jobs), [job, "report"]);
+    assert.equal(jobs.report?.needs, job);
+    assert.equal(
+      jobs.report?.if,
+      `always() && (needs.${job}.result == 'failure' || needs.${job}.result == 'cancelled')${unless}`,
+    );
+    const body = `https://github.com/fidant-labs/fidant/actions/runs/1 on ${"a".repeat(40)}\n\nWhat to do next: https://github.com/fidant-labs/fidant/blob/main/docs/runbooks/release-failures.md`;
+    const bot = { login: "github-actions[bot]" };
+    const others = [
+      { number: 4, title, user: { login: "someone" } },
+      { number: 5, title, user: bot, pull_request: {} },
+      { number: 6, title: "Nightly failed", user: bot },
+    ];
+    assert.deepEqual(runReport(workflow, others), {
+      status: 0,
+      issue: ["issue", "create", "--title", title, "--body", body],
+    });
+    assert.deepEqual(runReport(workflow, [...others, { number: 7, title, user: bot }]), {
+      status: 0,
+      issue: ["issue", "comment", "7", "--body", body],
+    });
+  });
+}
+
+test("only the report jobs may write issues, and they hold no secret, environment, other write or action", () => {
+  const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
+  type Scoped = { permissions?: unknown; environment?: unknown; uses?: unknown; steps?: object[] };
+  const writesIssues = (p: unknown) =>
+    p === "write-all" ||
+    (!!p && typeof p === "object" && (p as Record<string, unknown>).issues === "write");
+  const writers: Record<string, unknown> = {};
+  for (const name of names) {
+    const workflow = parse(name);
+    assert.ok(
+      workflow.permissions && !writesIssues(workflow.permissions),
+      `${name}: permissions, whose default a repository setting decides`,
+    );
+    for (const [id, job] of Object.entries((workflow.jobs ?? {}) as Record<string, Scoped>)) {
+      if (!writesIssues(job.permissions)) {
+        continue;
+      }
+      writers[`${name} ${id}`] = job.permissions;
+      assert.equal(job.environment, undefined, `${name} ${id}`);
+      assert.equal(job.uses, undefined, `${name} ${id}`);
+      assert.ok(!(job.steps ?? []).some((step) => "uses" in step), `${name} ${id}`);
+      assert.doesNotMatch(JSON.stringify(job), /\bsecrets\b/, `${name} ${id}`);
+    }
+  }
+  assert.deepEqual(writers, {
+    "lighthouse.yml report": { issues: "write" },
+    "nightly.yml report": { actions: "read", issues: "write" },
+    "promote.yml report": { issues: "write" },
+    "release.yml report": { issues: "write" },
+  });
 });
 
 test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
