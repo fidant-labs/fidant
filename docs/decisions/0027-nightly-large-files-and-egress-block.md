@@ -94,7 +94,7 @@ Option 2 for the sink, option 2 for memory, option 2 for lookups, option 2 for p
 
 ### Dispatch the nightly by hand
 
-A run on a branch cancels a run in progress on the same branch, and the cancelled night would comment on the "Nightly failed" issue, so the first command dispatches only while no nightly run on `main` is in progress. It prints nothing either way.
+A run on a branch cancels a run in progress on the same branch, and the cancelled night would comment on the "Nightly failed" issue, so the first command dispatches only while no nightly run on `main` is in progress. It prints the new run's URL when it dispatches, and nothing when it doesn't.
 
 ```sh
 [ -z "$(gh run list --workflow nightly.yml --branch main --json status --jq '.[] | select(.status != "completed") | .status')" ] && gh workflow run nightly.yml --ref main

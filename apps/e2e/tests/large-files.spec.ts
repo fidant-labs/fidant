@@ -29,7 +29,9 @@ test.skip(
 );
 
 const GB = 1e9;
-const GiB = 1024 ** 3;
+// About twice the most either grew in 25 nights (197 MB and 74 MB).
+const MAX_GROWTH = 400e6;
+const MAX_REQUEST_GROWTH = 150e6;
 const MB = (bytes: number) => Math.round(bytes / 1e6);
 
 const sizes = [
@@ -58,7 +60,7 @@ async function withCanary(
  * Opens `link` in a recipient whose save dialog is `fakeSavePicker`, presses Receive and waits for
  * the checked file, sampling the RSS of every process this worker started (the browsers, and the
  * CLI when it sends). Expects the dialog got exactly the file's bytes, no browser download (the
- * file never went into a Blob), the checksum `hash` and less than 1 GiB of growth.
+ * file never went into a Blob), the checksum `hash` and less than `MAX_GROWTH` of growth.
  */
 async function receiveLarge(
   actor: (name: string) => Promise<Actor>,
@@ -100,7 +102,7 @@ async function receiveLarge(
   expect(downloads, "browser downloads").toBe(0);
   await expect(recipient.getByText(hash)).toBeVisible();
   expect(memory.baselineBytes).toBeGreaterThan(0);
-  expect(memory.peakBytes - memory.baselineBytes).toBeLessThan(GiB);
+  expect(memory.peakBytes - memory.baselineBytes).toBeLessThan(MAX_GROWTH);
   return recipient;
 }
 
@@ -229,7 +231,7 @@ test("fidant request saves a 1 GB file from fidant submit with bounded memory", 
     await pipeline(createReadStream(join(folder, file.name)), digest);
     expect(digest.digest("hex")).toBe(file.sha256.toString("hex"));
     expect(memory.baselineBytes).toBeGreaterThan(0);
-    expect(memory.peakBytes - memory.baselineBytes).toBeLessThan(512 * 1024 ** 2);
+    expect(memory.peakBytes - memory.baselineBytes).toBeLessThan(MAX_REQUEST_GROWTH);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
