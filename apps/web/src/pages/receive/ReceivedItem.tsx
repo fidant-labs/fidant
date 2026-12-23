@@ -4,6 +4,7 @@
 import { decodeText } from "@fidant/transfer/text-secret";
 import { cn } from "cn";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Icon } from "#components/icons";
 import { Button, buttonVariants } from "#components/ui/button";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -17,14 +18,16 @@ export function ShownText({
   blob: Blob;
   /** The box's name, the secret's by default. */
   label?: string;
-  onUnreadable(): void;
+  /** The browser couldn't read the text; without it, the error shows in the text's place. */
+  onUnreadable?: () => void;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState<string | undefined>(undefined);
+  const [unreadable, setUnreadable] = useState(false);
   const { note, copy } = useCopyNote();
 
   useEffect(() => {
-    void decodeText(blob).then(setText, onUnreadable);
+    void decodeText(blob).then(setText, onUnreadable ?? (() => setUnreadable(true)));
   }, [blob]);
 
   return (
@@ -34,7 +37,7 @@ export function ShownText({
         aria-label={label ?? t.secret.textLabel}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, so keyboard users must reach it.
         tabIndex={0}
-        translate={false}
+        translate={unreadable}
         // Select-all would take the whole page, which is not a form field: keep it to the text.
         // The phone menu's Select All still takes the page: only user-select: all would stop
         // it, and that removes partial selection, while the Copy button already copies it all.
@@ -50,9 +53,22 @@ export function ShownText({
           }
         }}
       >
-        <pre class="whitespace-pre-wrap wrap-anywhere">{text}</pre>
+        {unreadable ? (
+          <div role="alert" class="flex items-start gap-2">
+            <Icon name="alert" class="mt-0.5 size-5 flex-none text-destructive" />
+            <div>
+              <p class="m-0 font-medium">
+                {label && <span class="sr-only">{label}: </span>}
+                {t.secret.problems.save.title}
+              </p>
+              <p class="m-0 text-muted-foreground">{t.secret.problems.save.body}</p>
+            </div>
+          </div>
+        ) : (
+          <pre class="whitespace-pre-wrap wrap-anywhere">{text}</pre>
+        )}
       </section>
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3" hidden={unreadable}>
         <Button onClick={() => text !== undefined && copy(text)} disabled={text === undefined}>
           <SwapLabel
             idle={t.secret.copy}
