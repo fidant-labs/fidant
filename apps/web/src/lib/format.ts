@@ -1,5 +1,6 @@
 // Display helpers shared by the sender and recipient pages.
 
+import { FORBIDDEN_CHARACTERS } from "@fidant/protocol";
 import type { Lang } from "../i18n/language.ts";
 import type { TraceContext } from "../i18n/site-transfer-en.ts";
 import { siteText } from "../i18n/texts.ts";
@@ -43,14 +44,27 @@ export function displayName(typed: string): string {
   return /(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}]/u.test(typed) ? typed.trim() : "";
 }
 
+const EVERY_FORBIDDEN = new RegExp(FORBIDDEN_CHARACTERS, "gu");
+
+/** A refused file's name, safe to show its sender: "?" for each part that can't be sent, and cut if long. */
+export function refusedName(name: string): string {
+  const shown = [...name.replace(EVERY_FORBIDDEN, "?")];
+  return shown.length > 100 ? `${shown.slice(0, 100).join("")}…` : shown.join("");
+}
+
 /** How much of `total` the `bytes` are, from 0 to 1; 0 of an empty total. */
 export const share = (bytes: number, total: number) => (total > 0 ? Math.min(bytes / total, 1) : 0);
 
+/** "45%" ("45 %"), rounded down, so it says 100% only once all has gone. An empty file counts as done. */
+export function formatPercent(bytes: number, total: number, lang: Lang): string {
+  const percent = total > 0 ? Math.min(100, Math.floor((bytes / total) * 100)) : 100;
+  return new Intl.NumberFormat(lang, { style: "percent" }).format(percent / 100);
+}
+
 /** "45% · 1.1 MB of 2.4 MB" ("45 % · 1,1 MB av 2,4 MB"). An empty file counts as done. */
 export function formatProgress(bytes: number, total: number, lang: Lang): string {
-  const percent = total > 0 ? Math.min(100, Math.floor((bytes / total) * 100)) : 100;
   return siteText(lang).format.progress(
-    new Intl.NumberFormat(lang, { style: "percent" }).format(percent / 100),
+    formatPercent(bytes, total, lang),
     formatBytes(bytes, lang),
     formatBytes(total, lang),
   );

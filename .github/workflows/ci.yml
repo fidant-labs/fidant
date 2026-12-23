@@ -273,15 +273,19 @@ jobs:
           retention-days: 7
 
   # The one check that stands for every e2e job: it fails unless each of them succeeded, so a job that
-  # failed, was cancelled or was skipped makes it red.
+  # failed, was cancelled or was skipped makes it red. A matrix job's result can read success with a leg
+  # cancelled before any runner took it (0162), so it also reads each leg from the run's jobs.
   e2e:
     needs: [e2e-group, e2e-networks, cli-compat]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           failed=0
           for result in $RESULTS; do
@@ -291,4 +295,8 @@ jobs:
             fi
           done
           [ -n "$RESULTS" ] || { echo "::error::No e2e job results"; exit 1; }
+          legs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name != "check" and .name != "e2e" and .conclusion != "success")
+              | "::error::\(.name) ended with result \(.conclusion)"')
+          [ -z "$legs" ] || { echo "$legs"; failed=1; }
           exit "$failed"

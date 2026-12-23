@@ -2,8 +2,16 @@
 // keyboard, and a number that differs, expires or fails five times sends nothing. A recipient page
 // never reconnects or skips the check by itself.
 
-import type { Locator, Page } from "@playwright/test";
-import { delivered, expect, makeName, openTraces, recipientRow } from "../src/fixtures.ts";
+import type { Page } from "@playwright/test";
+import {
+  clearFinished,
+  delivered,
+  expect,
+  makeName,
+  openTraces,
+  recipientRow,
+  tabTo,
+} from "../src/fixtures.ts";
 import type { Signal } from "../src/interpose.ts";
 import {
   addEmailed,
@@ -34,20 +42,6 @@ async function sameNumber(sender: Page, name: string, recipient: Page): Promise<
   const theirs = await recipientNumber(recipient);
   await expect.poll(() => senderNumber(sender, name)).toBe(theirs);
   return theirs;
-}
-
-/** Presses Tab until `target` has focus, as a keyboard user would reach it. */
-async function tabTo(page: Page, target: Locator): Promise<void> {
-  // As in Safari, Tab skips buttons in WebKit on macOS, and Option+Tab reaches them.
-  const webkit = page.context().browser()?.browserType().name() === "webkit";
-  const key = webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
-  for (let i = 0; i < 60; i++) {
-    if (await target.evaluate((el) => el === document.activeElement)) {
-      break;
-    }
-    await page.keyboard.press(key);
-  }
-  await expect(target, "reached with Tab").toBeFocused();
 }
 
 /** The recipient says the numbers differ; both pages say so and nothing was offered. */
@@ -87,7 +81,7 @@ test.describe("safety number", () => {
 
     await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
     await expect(
-      recipientRow(sender, name).getByText("You said it matches. It goes once they confirm too."),
+      recipientRow(sender, name).getByText("Waiting for them to confirm too"),
     ).toBeVisible();
     // The sender's click alone sends nothing about the file.
     await expect(takeButton(recipient)).toHaveCount(0);
@@ -100,6 +94,9 @@ test.describe("safety number", () => {
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeAttached();
+    // Clearing the finished transfer takes the link's token (watchToken) with it.
+    await clearFinished(recipient, true);
+    expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
   });
 
   test("it differs: nothing is offered, and trying again gives a new number", async ({
@@ -155,7 +152,6 @@ test.describe("safety number", () => {
     await recipient.goto(link);
     await sameNumber(sender, name, recipient);
     const card = recipientRow(sender, name);
-    expect(await card.locator("[role=status]:empty").count()).toBeGreaterThan(0);
 
     const dialog = checkDialog(sender, name);
     await expect(dialog.getByRole("button", { name: `It differs for ${name}` })).toBeVisible();
@@ -164,12 +160,10 @@ test.describe("safety number", () => {
     await expect(matches).toBeEnabled();
     await tabTo(sender, matches);
     await sender.keyboard.press("Enter");
-    await expect(card.locator("[data-status]")).toBeFocused();
-    await expect(
-      card.locator("[role=status]", {
-        hasText: "You said it matches. It goes once they confirm too.",
-      }),
-    ).toBeVisible();
+    const status = card.locator("[data-status]");
+    await expect(status).toBeFocused();
+    await expect(status).toHaveAttribute("aria-live", "polite");
+    await expect(status).toHaveText("Waiting for them to confirm too");
   });
 
   test("the sender saying it differs stops both pages", async ({ demo, leaks, canary }) => {

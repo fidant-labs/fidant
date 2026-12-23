@@ -9,6 +9,7 @@ import {
   formatProgress,
   formatSpan,
   formatTimeLeft,
+  refusedName,
   toHex,
 } from "./format.ts";
 
@@ -21,6 +22,12 @@ test("displayName drops names with nothing visible to show", () => {
   assert.equal(displayName("   "), "");
   assert.equal(displayName(String.fromCodePoint(0x200b, 0x3164, 0xfeff)), "");
   assert.equal(displayName("!!!"), "");
+});
+
+test("refusedName marks what can't be sent and cuts a long name between characters", () => {
+  assert.equal(refusedName("big.bin"), "big.bin");
+  assert.equal(refusedName("a   b\u202efdp\n.exe"), "a?b?fdp?.exe");
+  assert.equal(refusedName("😀".repeat(101)), `${"😀".repeat(100)}…`);
 });
 
 test("toHex pads every byte", () => {

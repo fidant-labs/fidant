@@ -193,7 +193,8 @@
 //   and an honest server gives the recipient none either.
 // - The ask (decision 0036). `turn-up` records that the server said a relay is
 //   up for the current attempt. `stalled` means the sender's peer, which has no
-//   relay, had nothing connected RELAY_FALLBACK_MS after the answer. With
+//   relay, had nothing connected RELAY_FALLBACK_MS after the answer, or lost
+//   ICE after that with its channel not open yet (decision 0166). With
 //   `turn-up`, the attempt ends: the recipient returns to "waiting" with `ask`,
 //   the attempt's ID, and the connection is closed. No refusal is sent, so the
 //   server keeps the recipient bound while the sender is asked. It counts as a

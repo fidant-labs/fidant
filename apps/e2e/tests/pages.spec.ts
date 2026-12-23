@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
 import {
   appReady,
   barText,
@@ -5,9 +7,11 @@ import {
   chooseFile,
   continueToLinks,
   expect,
+  focusSettled,
   makeName,
   ownScripts,
   started,
+  tabTo,
   test,
 } from "../src/fixtures.ts";
 import { showButton } from "../src/transfer.ts";
@@ -140,6 +144,7 @@ test("the send page's form is inert until the app takes over, and chooseFile wai
   await page.waitForTimeout(300);
   release();
   await chosen;
+  await continueToLinks(page);
 });
 
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {
@@ -198,7 +203,7 @@ test("a path with // stays the not-found page, and its links still open their pa
   await expect(page).toHaveTitle("Page not found – Fidant");
   await page.getByRole("banner").getByRole("link", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/\/send$/);
-  await expect(page).toHaveTitle("Send a file or secret – Fidant");
+  await expect(page).toHaveTitle("Send something securely – Fidant");
   await page.goto("/r/AAAAAAAAAAAAAAAAAAAAAA//");
   await expect(page.locator("main h1")).toHaveText("This link doesn't work");
 });
@@ -240,6 +245,149 @@ test("every page but the landing and Slack app pages starts its content as far b
   }
 });
 
+const small = (count: number, from = 0) =>
+  Array.from({ length: count }, (_, i) => ({
+    name: `step-one-${from + i}.txt`,
+    mimeType: "text/plain",
+    buffer: Buffer.from("x"),
+  }));
+
+/** Opens the file dialog with `open`, picks in it, and waits for the page to settle. */
+async function pickWith(page: Page, open: () => Promise<void>, files: ReturnType<typeof small>) {
+  const chooser = page.waitForEvent("filechooser");
+  await open();
+  await (await chooser).setFiles(files);
+  await focusSettled(page);
+}
+
+const scrolled = (page: Page) => page.evaluate(() => Math.round(scrollY));
+
+for (const [width, height] of [
+  [1280, 800],
+  [390, 664],
+] as const) {
+  test(`adding files never scrolls the send page, and the add buttons shrink, ${width} px wide`, async ({
+    actor,
+    browserName,
+  }) => {
+    const { page } = await actor("sender");
+    await page.setViewportSize({ width, height });
+    await page.goto("/send");
+    await appReady(page);
+    const add = page.locator("#file");
+    const addSecret = page.locator("#add-secret");
+    const next = page.locator("#continue");
+    const rows = page.locator("#files li");
+    const heights = async () => [
+      Math.round((await add.boundingBox())?.height ?? 0),
+      Math.round((await addSecret.boundingBox())?.height ?? 0),
+    ];
+    const large = await heights();
+    expect(Math.min(...large)).toBeGreaterThan(150);
+
+    // Picked with a click. Both boxes are now buttons, tall enough for a finger.
+    const start = await scrolled(page);
+    const box = await add.boundingBox();
+    // By the mouse, since add.click() may scroll first.
+    await pickWith(page, () => page.mouse.click((box?.x ?? 0) + 40, (box?.y ?? 0) + 20), small(1));
+    await expect(rows).toHaveCount(1);
+    expect(await scrolled(page)).toBe(start);
+    // Continue takes focus only where it is on screen. Safari gives a clicked Add file none to keep.
+    const kept = browserName === "webkit" ? page.locator("body") : add;
+    await expect(width === 1280 ? next : kept).toBeFocused();
+    const compact = await heights();
+    expect(Math.max(...compact)).toBeLessThan(60);
+    expect(Math.min(...compact)).toBeGreaterThanOrEqual(44);
+
+    // Dropped on the small button. Only Chromium's protocol can drop a real file.
+    if (browserName === "chromium") {
+      await add.scrollIntoViewIfNeeded();
+      const before = await scrolled(page);
+      const path = test.info().outputPath("dropped.txt");
+      writeFileSync(path, "x");
+      const at = await add.boundingBox();
+      const cdp = await page.context().newCDPSession(page);
+      for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+        await cdp.send("Input.dispatchDragEvent", {
+          type,
+          x: (at?.x ?? 0) + 20,
+          y: (at?.y ?? 0) + 20,
+          data: { items: [], files: [path], dragOperationsMask: 1 },
+        });
+      }
+      await expect(rows).toHaveCount(2);
+      await focusSettled(page);
+      expect(await scrolled(page)).toBe(before);
+    }
+
+    // The first link locks both and changes neither's size.
+    await next.click();
+    await page.getByRole("textbox", { name: "Who is it for?" }).fill("Anna");
+    await page.keyboard.press("Enter");
+    await expect(add).toBeDisabled();
+    expect(await heights()).toEqual(compact);
+    await page.getByRole("button", { name: "Remove Anna" }).click();
+    await expect(add).toBeEnabled();
+
+    // The page is empty again without its last file.
+    while ((await rows.count()) > 0) {
+      const count = await rows.count();
+      await rows.first().getByRole("button").click();
+      await expect(rows).toHaveCount(count - 1);
+    }
+    expect(await heights()).toEqual(large);
+    await expect(add).toBeFocused();
+
+    // By keyboard, with enough files to push Add file off the screen: whatever has focus shows.
+    await page.getByLabel("Your name").focus();
+    await tabTo(page, add);
+    await pickWith(page, () => page.keyboard.press("Enter"), small(9));
+    await expect(rows).toHaveCount(9);
+    await expect(add).toBeFocused();
+    await expect(add).toBeInViewport({ ratio: 1 });
+    // The last one that fits turns Add file off, so focus can't stay there.
+    await pickWith(page, () => page.keyboard.press("Enter"), small(1, 9));
+    await expect(add).toBeDisabled();
+    await expect(next).toBeFocused();
+    await expect(next).toBeInViewport({ ratio: 1 });
+  });
+}
+
+for (const [width, height] of [
+  [1280, 500],
+  [390, 664],
+] as const) {
+  test(`a mouse pick on a scrolled send page keeps its place and a focused control, ${width} px wide`, async ({
+    actor,
+    browserName,
+  }) => {
+    const { page } = await actor("sender");
+    await page.setViewportSize({ width, height });
+    await page.goto("/send");
+    await appReady(page);
+    const add = page.locator("#file");
+    const next = page.locator("#continue");
+    // Scrolls Add file's top to `top`, then picks with a click at `y`, which never scrolls by itself.
+    const pickAt = async (top: number, y: number, files: ReturnType<typeof small>) => {
+      await add.evaluate((el, to) => scrollBy(0, el.getBoundingClientRect().top - to), top);
+      const start = await scrolled(page);
+      const x = ((await add.boundingBox())?.x ?? 0) + 40;
+      await pickWith(page, () => page.mouse.click(x, y), files);
+      expect(await scrolled(page)).toBe(start);
+    };
+    // The large box is partly under the header.
+    await pickAt(-20, 100, small(1));
+    await expect(next).toBeFocused();
+    await pickAt(100, 120, small(8, 1));
+    await expect(next).not.toBeInViewport();
+    // The tenth turns Add file off, with Continue under the bottom bar.
+    await pickAt(height - 130, height - 110, small(1, 9));
+    await expect(add).toBeDisabled();
+    // Safari gives a clicked Add file no focus to lose.
+    await expect(browserName === "webkit" ? page.locator("body") : next).toBeFocused();
+  });
+}
+
 test("the send page holds files and a secret together, with Add file and Add secret below them", async ({
   actor,
 }) => {
@@ -251,7 +399,7 @@ test("the send page holds files and a secret together, with Add file and Add sec
   await expect(page.getByLabel("Your secret")).toBeFocused();
   await expect(page.locator("footer")).not.toBeInViewport();
   // The bottom bar shows from the first step, before there is a link.
-  await expect(barText(page, "Step 1 of 3: Send a file or secret")).toBeInViewport();
+  await expect(barText(page, "Step 1 of 2: Send something securely")).toBeInViewport();
   // The traces open from an icon button at the bar's end, inside it at a phone's width too.
   const bar = page.locator("[data-page-bar]").filter({ visible: true });
   const details = bar.getByRole("button", { name: /^Traces/ });
@@ -345,8 +493,8 @@ test("the send page holds files and a secret together, with Add file and Add sec
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
   await expect(secret).toBeFocused();
   await addSecret.click();
-  await expect(page).toHaveTitle("Send a file or secret – Fidant");
-  await expect(barText(page, "Step 1 of 3: Send a file or secret")).toBeInViewport();
+  await expect(page).toHaveTitle("Send something securely – Fidant");
+  await expect(barText(page, "Step 1 of 2: Send something securely")).toBeInViewport();
   await page.setViewportSize({ width: 360, height: 1600 });
   await insideBar();
   expect(await scrollPadding()).toBe("96px");
@@ -371,10 +519,10 @@ test("the send page and the CLI's handoff page name /send as their canonical", a
   request,
 }) => {
   for (const [path, title, canonical] of [
-    ["/send", "Send a file or secret – Fidant", "https://fidant.se/send"],
-    ["/send/file", "Send a file or secret – Fidant", "https://fidant.se/send"],
-    ["/sv/skicka", "Skicka en fil eller hemlighet – Fidant", "https://fidant.se/sv/skicka"],
-    ["/sv/skicka/fil", "Skicka en fil eller hemlighet – Fidant", "https://fidant.se/sv/skicka"],
+    ["/send", "Send something securely – Fidant", "https://fidant.se/send"],
+    ["/send/file", "Send something securely – Fidant", "https://fidant.se/send"],
+    ["/sv/skicka", "Skicka säkert – Fidant", "https://fidant.se/sv/skicka"],
+    ["/sv/skicka/fil", "Skicka säkert – Fidant", "https://fidant.se/sv/skicka"],
   ] as const) {
     const html = await (await request.get(path, { maxRedirects: 0 })).text();
     expect(html, path).toContain(`<title>${title}</title>`);

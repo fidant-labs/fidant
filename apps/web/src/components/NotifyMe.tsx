@@ -74,7 +74,6 @@ export function NotifyMe({
     <div class="grid flex-none items-center justify-items-end">
       <Button
         id={`${id}-me`}
-        type="button"
         variant="outline"
         size="sm"
         // A bell alone on a phone, where the bar's text needs the room; the bell and the

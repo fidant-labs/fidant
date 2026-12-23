@@ -154,7 +154,11 @@ test("beside --pick no error names a file, or shows an option or a value it does
         `a file given with --pick can't be read; ${unnamed}.`,
       ],
       [["--pick", "Soup", dir], 1, `something given with --pick is not a file; ${unnamed}.`],
-      [["--pick", "Soup", main, refused], 1, REFUSALS.unsafe],
+      [
+        ["--pick", "Soup", main, refused],
+        1,
+        `a file given with --pick can't be sent; ${unnamed}. ${REFUSALS.unsafe}`,
+      ],
       [["--pick", "Soup", "--hotsauce"], 2, unshown],
       [["--hotsauce=salad", "--pick=Soup"], 2, unshown],
       [["--pick", "-salad"], 2, unshown],

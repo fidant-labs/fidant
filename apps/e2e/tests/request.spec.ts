@@ -34,13 +34,19 @@ import {
   breakableSender,
   canaryFile,
   choose,
+  chooseFile,
+  clearFinished,
+  continueToLinks,
+  delivered,
   expect,
   fakeSavePicker,
   test as harness,
   type Leaks,
+  leave,
   makeName,
   type Observed,
   openTraces,
+  pill,
   recordTotals,
   submission,
   submitted,
@@ -48,7 +54,16 @@ import {
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { maskError, shellQuote, type Terminal } from "../src/terminal.ts";
-import { checkDialog, makeFile, NUMBER, openSender, sha256Hex, test } from "../src/transfer.ts";
+import {
+  addRecipient,
+  checkDialog,
+  makeFile,
+  NUMBER,
+  openSender,
+  receive,
+  sha256Hex,
+  test,
+} from "../src/transfer.ts";
 
 // The Request a file page at /request (decisions 0063, 0074, 0084, 0107 and 0109) and the senders that submit to it:
 // the real CLI, `fidant submit` (FID-645), and the request link's own page, /s/<link ID>, which is
@@ -1826,6 +1841,80 @@ test("a request link's own page's one-file answer is taken into memory, saved on
   // The address bar holds the request link, which holds no secret, and the CDN saw its link ID.
   const traces = await openTraces(sender);
   await expect(traces).toContainText("The request link, with the requester's public key");
+
+  // Left for another page, both sides say the finished transfer is still there, and clear it. The
+  // requester's page may hold the only copy of what came, so it asks first.
+  await clearFinished(sender);
+  await expect(sender.getByText(file.name)).toHaveCount(0);
+  await leave(page);
+  await expect(pill(page)).toContainText("What you requested is still in this tab.");
+  await pill(page).getByRole("button", { name: "Clear it" }).focus();
+  // The second is a held key's repeat, which must not answer the question.
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(pill(page)).toContainText("What you haven't saved will be lost.");
+  await expect(page.getByText(file.name).first()).toBeAttached();
+  // Another page asks again: one press there must not clear.
+  await page.locator("header nav").getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page.locator("main:visible h1")).toBeFocused();
+  await pill(page).getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(page.getByText(file.name).first()).toBeAttached();
+  await pill(page).getByRole("button", { name: "Clear anyway" }).press("Enter");
+  await expect(pill(page)).toHaveCount(0);
+  await expect(page.getByText(file.name)).toHaveCount(0);
+  await page.goBack();
+  await expect(page.locator("main:visible h1")).toBeFocused();
+  await expect(page.getByText(file.name)).toHaveCount(0);
+});
+
+test("Clear it takes one transfer at a time and leaves the tab's others working", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Access code");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const file = makeFile(leaks, canary, 1000);
+  const goTo = (page: Page, name: string) =>
+    page.locator("header nav").getByRole("link", { name, exact: true }).click();
+  /** Sends the file from the Send page of `page`'s tab. */
+  const sendFrom = async (page: Page, name: string) => {
+    await goTo(page, "Send");
+    await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(page);
+    const link = await addRecipient(leaks, page, name);
+    await receive(demo, `recipient-${name.toLowerCase()}`, link, file, "1.0 KB");
+    await expect(delivered(page, name)).toBeAttached();
+  };
+
+  const page = await demo.open("requester");
+  const link = await ask(page, "text", label);
+  await sendFrom(page, "Anna");
+  // The request still waits for its sender while the finished send is cleared.
+  await goTo(page, "Request");
+  await expect(page.locator("main:visible h2:focus")).toHaveCount(1);
+  await pill(page).getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(pill(page)).toHaveCount(0);
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(submitted(sender)).toBeVisible();
+  await expect(page.getByText(text)).toBeVisible();
+
+  // Two finished ones in a tab: the pill names each in turn, and each clear is announced anew.
+  await sendFrom(sender, "Bo");
+  await leave(sender);
+  const cleared = sender.getByRole("status").getByText("Transfer cleared.", { exact: true });
+  await expect(pill(sender)).toContainText("What you sent is still in this tab.");
+  await pill(sender).getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(pill(sender)).toContainText("What you submitted is still in this tab.");
+  const first = await cleared.elementHandle();
+  await pill(sender).getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(pill(sender)).toHaveCount(0);
+  await expect(cleared).toHaveCount(1);
+  expect(await first?.evaluate((el) => el.isConnected), "a new announcement").toBe(false);
 });
 
 test("a one-person answer over the cap waits for Receive or Decline", async ({
@@ -2707,6 +2796,8 @@ test("a request of several fields is filled, submitted and received under each l
   );
   expect(traces).toContain("setup message");
   expect(traces).not.toContain("bytes");
+  expect(traces).toContain("The files this page sent, checked on arrival.");
+  expect(traces).toContain("The secret, checked on arrival.");
 });
 
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({
@@ -2752,6 +2843,223 @@ test("a bundle that doesn't answer the request's fields is refused, keeps nothin
   expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
   await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible();
   await expect(submitted(b)).toBeVisible();
+});
+
+/** What `fakeDisk` keeps of the requester's page: each file in the picked folder by its name, and the rest. */
+type Disk = {
+  files: Record<string, { size: number; head: number[]; open: boolean }>;
+  picks: number;
+  largestBlob: number;
+};
+
+/**
+ * Runs in the requester's page through addInitScript. A folder picker that does what
+ * `globalThis.pick` says: `cancel` closes it, `fail` picks a folder with room for 40 MiB, and
+ * anything else one that takes every write. It keeps each file's size and first bytes alone, and
+ * the size of the largest Blob the page makes, which an answer collected in memory would show in.
+ */
+function fakeDisk() {
+  const g = globalThis as unknown as {
+    disk: Disk;
+    pick?: string;
+    Blob: typeof Blob;
+    showDirectoryPicker: unknown;
+  };
+  const disk: Disk = { files: {}, picks: 0, largestBlob: 0 };
+  g.disk = disk;
+  g.Blob = class extends Blob {
+    constructor(...args: ConstructorParameters<typeof Blob>) {
+      super(...args);
+      disk.largestBlob = Math.max(disk.largestBlob, this.size);
+    }
+  };
+  g.showDirectoryPicker = async () => {
+    disk.picks++;
+    if (g.pick === "cancel") {
+      throw new DOMException("The user aborted a request.", "AbortError");
+    }
+    let room = g.pick === "fail" ? 40 * 1024 * 1024 : Infinity;
+    return {
+      getFileHandle: async (name: string, options?: { create?: boolean }) => {
+        if (!disk.files[name] && !options?.create) {
+          throw new DOMException("No such file.", "NotFoundError");
+        }
+        const file = disk.files[name] ?? { size: 0, head: [], open: false };
+        disk.files[name] = file;
+        return {
+          createWritable: async () => {
+            file.open = true;
+            return {
+              write: async (data: Uint8Array) => {
+                room -= data.byteLength;
+                if (room < 0) {
+                  throw new DOMException("No space left.", "QuotaExceededError");
+                }
+                file.size += data.byteLength;
+                file.head.push(...data.subarray(0, Math.max(0, 1000 - file.head.length)));
+              },
+              close: async () => {
+                file.open = false;
+              },
+              abort: async () => {},
+            };
+          },
+          remove: async () => {
+            delete disk.files[name];
+          },
+        };
+      },
+    };
+  };
+}
+
+const diskOf = (page: Page) => page.evaluate(() => (globalThis as unknown as { disk: Disk }).disk);
+
+/** Runs `use` with the path of a sparse file named `name`, larger than a page takes unasked for ten fields. */
+async function withLarge(name: string, use: (path: string, size: number) => Promise<void>) {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
+  const size = 33 * 1024 * 1024;
+  try {
+    await writeFile(join(dir, name), "");
+    await truncate(join(dir, name), size);
+    await use(join(dir, name), size);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** What the submit page says once the requester's page ended the transfer without a receipt. */
+const NOT_DELIVERED = /interrupted/;
+const FOLDER_NEXT = /your browser asks for a folder to save the files in/;
+
+test("a large answer to several fields goes into a picked folder, its texts to the page alone", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const small = leaks.watch(canaryFile(canary.fork("small"), { size: 500 }));
+  const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+  leaks.watchContent("text", text);
+  const labels = ["Disk image", "Door code", "Floor plan", "Spare plan"].map((words) =>
+    makeLabel(leaks, canary, words),
+  ) as [string, string, string, string];
+  const [image, code, plan, spare] = labels;
+  const page = await demo.open("recipient");
+  await page.context().addInitScript(fakeDisk);
+  await askFor(page, [
+    ["file", image],
+    ["text", code],
+    ["file", plan],
+    ["file", spare],
+  ]);
+  const link = await createLink(page);
+  await page.evaluate(() => Object.assign(globalThis, { pick: "cancel" }));
+
+  // "con" is a device name on Windows, and two fields get files of one name.
+  await withLarge("con.bin", async (path, size) => {
+    const sender = await openSubmit(demo, link, "sender");
+    await sender.getByLabel(image).setInputFiles(path);
+    await sender.getByLabel(code).fill(text);
+    await chooseFor(sender, plan, small);
+    await chooseFor(sender, spare, small);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+
+    // The offer says a folder comes next, and nothing is picked before Receive.
+    await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
+    await expect(page.getByText(FOLDER_NEXT)).toBeVisible();
+    expect((await diskOf(page)).picks).toBe(0);
+    const receive = page.getByRole("button", { name: "Receive", exact: true });
+    await expect(receive).toHaveAccessibleDescription(FOLDER_NEXT);
+    await receive.click();
+
+    // A closed folder picker leaves a button that opens it again, with nothing written.
+    const choose = page.getByRole("button", { name: "Choose a folder", exact: true });
+    await expect(choose).toHaveAccessibleDescription(/^Choose a folder to save the files in/);
+    expect((await diskOf(page)).files).toEqual({});
+    await page.evaluate(() => Object.assign(globalThis, { pick: "ok" }));
+    await choose.click();
+
+    await expect(page.getByText("Saved in the folder you chose")).toHaveCount(3, {
+      timeout: 60_000,
+    });
+    await expect(page.getByText("and it answers your request")).toBeVisible();
+    await expect(submitted(sender)).toBeVisible();
+    expect(
+      inOrder(await page.getByRole("heading", { level: 3 }).allTextContents(), labels),
+    ).toEqual(labels);
+    await expect
+      .poll(() => textOf(page.getByRole("region", { name: code, exact: true })))
+      .toBe(text);
+    const { files, largestBlob } = await diskOf(page);
+    const saved = { size: small.bytes.length, head: [...small.bytes], open: false };
+    expect(files).toEqual({
+      "_con.bin": { size, head: Array(1000).fill(0), open: false },
+      [small.name]: saved,
+      [small.name.replace(/(\.[^.]+)$/, " (1)$1")]: saved,
+    });
+    // The page never collected the files: no Blob it made is larger than the text's.
+    expect(largestBlob).toBe(Buffer.byteLength(text));
+    // Every file is on disk, so nothing is lost with the tab.
+    expect(await closing(page)).toBe(false);
+  });
+});
+
+test("a large answer that doesn't fit the form, or the disk, leaves no file and isn't delivered", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const small = leaks.watch(canaryFile(canary.fork("small"), { size: 500 }));
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const [code, first, second] = ["Door code", "Disk image", "Second image"].map((words) =>
+    makeLabel(leaks, canary, words),
+  ) as [string, string, string];
+  const page = await demo.open("recipient");
+  await page.context().addInitScript(fakeDisk);
+  await askFor(page, [
+    ["text", code],
+    ["file", first],
+    ["file", second],
+  ]);
+  const link = await createLink(page);
+
+  await withLarge("image.bin", async (path) => {
+    // A's page sees the text field as a file field, so its bundle holds three files.
+    const a = await openSubmit(demo, link, "sender", (p) =>
+      p.context().addInitScript(swapInForm, fileForText),
+    );
+    await chooseFor(a, code, small);
+    await a.getByLabel(first).setInputFiles(path);
+    await chooseFor(a, second, small);
+    await a.getByRole("button", { name: "Submit", exact: true }).click();
+    const receive = page.getByRole("button", { name: "Receive", exact: true });
+    await receive.click();
+    await expect(
+      page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
+    ).toBeVisible();
+    // Refused at the list of items, before the picker opens.
+    expect(await diskOf(page)).toMatchObject({ files: {}, picks: 0 });
+    await expect(a.getByText(NOT_DELIVERED)).toBeVisible();
+    await expect(submitted(a)).toHaveCount(0);
+    await a.close();
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    // B, with another key, is let in, and the disk fills up in its second file.
+    await page.evaluate(() => Object.assign(globalThis, { pick: "fail" }));
+    const b = await openSubmit(demo, link, "sender-b");
+    await b.getByLabel(code).fill(text);
+    await b.getByLabel(first).setInputFiles(path);
+    await b.getByLabel(second).setInputFiles(path);
+    await b.getByRole("button", { name: "Submit", exact: true }).click();
+    await receive.click();
+    await expect(page.getByRole("heading", { name: "Couldn't save to your disk" })).toBeVisible({
+      timeout: 60_000,
+    });
+    expect(await diskOf(page)).toMatchObject({ files: {}, picks: 1 });
+    await expect(b.getByText(NOT_DELIVERED)).toBeVisible();
+    await expect(submitted(b)).toHaveCount(0);
+  });
 });
 
 /** A watched string of `label`'s length, one character off, which the form doesn't offer. */
@@ -3581,6 +3889,29 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
   await fits(page, "/request with an offer");
 });
+
+harness(
+  "the request page's links wait below the fold, and the live dot comes once they are seen",
+  async ({ actor, leaks, canary }) => {
+    const { page } = await actor("recipient");
+    await page.goto("/request");
+    await addField(page, "text", makeLabel(leaks, canary, "API key"));
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Add link" }).click();
+    const links = page.getByRole("heading", { name: "Your request links" });
+    await expect(page.getByRole("status", { name: "Request link for Person 1" })).toHaveText(
+      /\/s\//,
+    );
+    await expect(links).not.toBeInViewport();
+    const liveDot = page
+      .locator("header nav")
+      .getByRole("link", { name: "Request", exact: true })
+      .locator(".animate-ping");
+    await expect(liveDot).toHaveCount(0);
+    await links.scrollIntoViewIfNeeded();
+    await expect(liveDot).toHaveCount(1);
+  },
+);
 
 harness("a request link's page waits for the requester's form", async ({ actor, baseURL }) => {
   const { page } = await actor("sender");

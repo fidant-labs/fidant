@@ -52,6 +52,7 @@ import {
   relayIp,
   remoteBrowsers,
   renumberSiteB,
+  resetRelayTls,
   restoreRoute,
   restoreSiteB,
   resumeRelay,
@@ -72,6 +73,7 @@ import {
 } from "../src/stack/networks.ts";
 import { maskError, type Terminal, withoutKey } from "../src/terminal.ts";
 import { showButton, takeButton } from "../src/transfer.ts";
+import { withUndo } from "../src/undo.ts";
 
 // Transfers between browsers in Docker networks behind NAT routers (networks/compose.yaml).
 // Run with `pnpm e2e:networks`. Sites: a1 and a2 share site A, b1 is alone in site B.
@@ -199,6 +201,27 @@ async function watchIcePasswords(leaks: Leaks, name: string, page: Page): Promis
       leaks.watchKey(`${name} ICE pwd`, pc.pwd);
     }
   }
+}
+
+/**
+ * The page made one peer connection, which ends connected with a new ICE password: an ICE restart,
+ * not a new attempt and not a route that came back by itself. The passwords go to the leak scan and
+ * never into a failure's message.
+ */
+async function expectIceRestart(leaks: Leaks, who: string, page: Page): Promise<void> {
+  const connections = await readPeerConnections(page);
+  expect(connections.length, `${who} peer connections`).toBe(1);
+  const events = connections[0]?.events ?? [];
+  for (const pwd of new Set(events.map((event) => event.pwd))) {
+    if (pwd) {
+      leaks.watchKey(`${who} ICE pwd`, pwd);
+    }
+  }
+  const before = events.find((event) => event.state === "connected")?.pwd;
+  const after = events.at(-1);
+  expect(after?.state, `${who} ends connected`).toBe("connected");
+  expect(Boolean(before && after?.pwd), `${who} has an ICE password before and after`).toBe(true);
+  expect(after?.pwd !== before, `${who} got a new ICE password`).toBe(true);
 }
 
 /** The recorder saw each browser's traffic, so the leak scan had something to scan. */
@@ -339,6 +362,7 @@ for (const row of scenarios) {
           mimeType: file.mime,
           buffer: file.bytes,
         });
+        await continueToLinks(sender.page);
         await allowRelay(sender.page);
         await sender.page.getByLabel("Who is it for?").fill(name);
         await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -421,7 +445,7 @@ for (const row of scenarios) {
       const name = makeName(leaks, canary, "Anna");
       const edge = row.staysInSite ? await captureEdge("router-a") : undefined;
 
-      try {
+      await withUndo([() => edge?.stop()], async () => {
         const sender = await actor("sender");
         await recordPeerConnections(sender.context);
         // The secret's text, or the file's SHA-256.
@@ -431,7 +455,6 @@ for (const row of scenarios) {
           leaks.watchContent("text", sent);
           await sender.page.goto("/send#secret");
           await sender.page.getByLabel("Your secret").fill(sent);
-          await continueToLinks(sender.page);
         } else {
           const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
           sent = sha256Hex(file.bytes);
@@ -442,6 +465,7 @@ for (const row of scenarios) {
             buffer: file.bytes,
           });
         }
+        await continueToLinks(sender.page);
         if (!row.ask) {
           await allowRelay(sender.page);
         }
@@ -525,9 +549,7 @@ for (const row of scenarios) {
             [],
           );
         }
-      } finally {
-        await edge?.stop();
-      }
+      });
 
       await expectSignaling(observed, baseURL);
     });
@@ -547,8 +569,7 @@ test.describe("no relay up", { tag: "@recovery" }, () => {
     canary,
   }) => {
     test.setTimeout(150_000);
-    let failure: unknown;
-    try {
+    await withUndo([relayBack], async () => {
       await routerMode("router-b", "symmetric");
       await pauseRelay();
       await expect.poll(someRelayUp, { timeout: 40_000, intervals: [1_000] }).toBe(false);
@@ -561,6 +582,7 @@ test.describe("no relay up", { tag: "@recovery" }, () => {
       await recordPeerConnections(sender.context);
       await sender.page.goto("/send");
       await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+      await continueToLinks(sender.page);
       await sender.page.getByLabel("Who is it for?").fill(name);
       await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
       const link =
@@ -618,20 +640,7 @@ test.describe("no relay up", { tag: "@recovery" }, () => {
       await expect(
         recipient.page.getByText("Waiting for the sender to allow our relay."),
       ).toHaveCount(0);
-    } catch (error) {
-      failure = error;
-      throw error;
-    } finally {
-      // An error thrown here would replace the test's own, so a relay that stays down keeps both.
-      await relayBack().catch((relayError: unknown) => {
-        throw failure === undefined
-          ? relayError
-          : new AggregateError(
-              [failure, relayError],
-              `${String(failure)}\n\nThen the relay didn't come back: ${String(relayError)}`,
-            );
-      });
-    }
+    });
   });
 });
 
@@ -656,6 +665,7 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
     await recordPeerConnections(sender.context);
     await sender.page.goto("/send");
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(sender.page);
     await sender.page.getByLabel("Who is it for?").fill(name);
     await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =
@@ -692,7 +702,7 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
     expect(await joins()).toHaveLength(1);
     // The containers are shared across the run, so the route comes back whatever happens here.
     let stalled = 0;
-    try {
+    await withUndo([restoreRoute], async () => {
       await cutRoute();
       // The recipient's browser reports the drop and its page joins again. Restored at once: the
       // sender's page must get that `joined` before its own browser reports `failed`.
@@ -701,9 +711,7 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
         .toBeGreaterThanOrEqual(2);
       // The route is cut, so nothing more arrives: the level to beat once it is back.
       stalled = await received();
-    } finally {
-      await restoreRoute();
-    }
+    });
 
     // Connected again on the same connection.
     await expect
@@ -737,28 +745,117 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
       ["sender", sender.page],
       ["recipient", recipient.page],
     ] as const) {
-      // One connection per page, which got a new ICE password: the restart, not a new attempt
-      // and not a route that came back by itself.
-      const connections = await readPeerConnections(page);
-      expect(connections.length, `${who} peer connections`).toBe(1);
-      const events = connections[0]?.events ?? [];
-      const before = events.find((event) => event.state === "connected")?.pwd;
-      const after = events.at(-1);
-      expect(before, `${who} ICE password before the cut`).toBeTruthy();
-      expect(after?.state, `${who} ends connected`).toBe("connected");
-      expect(after?.pwd, `${who} ICE password after the cut`).toBeTruthy();
-      expect(after?.pwd, `${who} ICE password after the cut`).not.toBe(before);
-      for (const pwd of new Set(events.map((event) => event.pwd))) {
-        if (pwd) {
-          leaks.watchKey(`${who} ICE pwd`, pwd);
-        }
-      }
+      await expectIceRestart(leaks, who, page);
       const gathered = (await readPeerConnections(page)).flatMap((pc) => pc.gathered);
       expect(gathered, `${who} gathered`).not.toContain("relay");
     }
     await expect
       .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
       .toMatch(/^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/);
+    await expectSignaling(observed, baseURL);
+  });
+});
+
+// Decisions 0039 and 0170: when the recipient's connection to the relay is reset and ICE has no
+// other candidate pair left, the browser goes from `connected` straight to `failed`. The recipient's
+// page asks as on `disconnected`, and an ICE restart recovers the transfer over the relay.
+test.describe("the recipient's relay connection reset mid-transfer", { tag: "@recovery" }, () => {
+  test.use({ remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 } });
+
+  test("goes straight to failed, and an ICE restart recovers the transfer", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    await withUndo([() => routerMode("router-b", "cone")], async () => {
+      await routerMode("router-b", "slow-tcp-443");
+      const size = 1024 * 1024 + 1;
+      const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
+      const name = makeName(leaks, canary, "Anna");
+
+      const sender = await actor("sender");
+      await recordPeerConnections(sender.context);
+      await sender.page.goto("/send");
+      await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+      await continueToLinks(sender.page);
+      await allowRelay(sender.page);
+      await sender.page.getByLabel("Who is it for?").fill(name);
+      await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
+      const link =
+        (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+      leaks.watchKey("link secret", new URL(link).hash.slice(1));
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(link);
+      const downloadButton = takeButton(recipient.page);
+      await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+
+      // Real wait: libwebrtc's 15 s timeout of the direct pairs; a reset before it gives `disconnected`.
+      await expect
+        .poll(
+          async () => {
+            const stats = (await readPeerConnections(recipient.page))[0]?.stats ?? [];
+            const locals = stats
+              .filter((entry) => entry.type === "candidate-pair")
+              .map((pair) => stats.find((entry) => entry.id === pair.localCandidateId));
+            return [...new Set(locals.map((local) => local?.candidateType))];
+          },
+          { timeout: 40_000 },
+        )
+        .toEqual(["relay"]);
+
+      const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
+      await downloadButton.click();
+      const joins = async () =>
+        (await observed("recipient").records()).flatMap((record) =>
+          record.type === "frame-sent" && JSON.parse(record.payload).t === "join"
+            ? [record.payload]
+            : [],
+        );
+      // Samples until the recipient verified the file: its progress must never go back.
+      const progress = expectHonestProgress(sender.page, recipient.page, size, name);
+      // Awaited below, after the reset.
+      progress.catch(() => {});
+      await expect
+        .poll(
+          async () =>
+            (
+              await recipient.page
+                .getByLabel("Download progress", { exact: true })
+                .evaluateAll((els) => els.map((el) => (el as HTMLProgressElement).value))
+            )[0] ?? 0,
+          { timeout: 30_000 },
+        )
+        .toBeGreaterThan(0);
+      expect((await joins()).length, "joins before the reset").toBe(1);
+      await resetRelayTls();
+
+      // The page asks only while the transfer runs, so a second join also shows it was cut short.
+      await expect
+        .poll(async () => (await joins()).length, { timeout: 30_000 })
+        .toBeGreaterThanOrEqual(2);
+      await progress;
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+      await expect(
+        sender.page.getByText(`The transfer through ${name}'s link was interrupted`),
+      ).toHaveCount(0);
+      expect(new Set(await joins()).size, "every join is the first one again").toBe(1);
+
+      const states = ((await readPeerConnections(recipient.page))[0]?.events ?? []).map(
+        (event) => event.state,
+      );
+      const left = states.slice(states.indexOf("connected")).find((state) => state !== "connected");
+      expect(left, `the first state after connected, in ${states.join(" ")}`).toBe("failed");
+      await expectIceRestart(leaks, "recipient", recipient.page);
+      await expectIceRestart(leaks, "sender", sender.page);
+      await expect.poll(() => pathOf(recipient.page)).toMatch(/^relay\+tls\//);
+    });
     await expectSignaling(observed, baseURL);
   });
 });
@@ -776,7 +873,7 @@ test.describe("the CLI", () => {
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
     const origin = new URL(baseURL ?? "").origin;
     const cli = await startCli("a1", { origin, file });
-    try {
+    await withUndo([() => cli.stop()], async () => {
       const printed = await cli.link;
       const link = new URL(printed);
       expect(link.origin).toBe(origin);
@@ -820,9 +917,7 @@ test.describe("the CLI", () => {
       ).toBe(true);
       expect(records.some((r) => r.type === "frame-sent")).toBe(true);
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
-    } finally {
-      await cli.stop();
-    }
+    });
   });
 
   // The CLI's relay route, which `pnpm e2e`'s loopback stack can't pin (FID-591). With
@@ -846,8 +941,16 @@ test.describe("the CLI", () => {
     const origin = new URL(baseURL ?? "").origin;
     let cli: Awaited<ReturnType<typeof startCli>> | undefined;
     let secret = "";
+    const stopCli = async (failure: unknown) => {
+      const ended = await cli?.stop();
+      if (failure && ended) {
+        // stdout is the link with its key, and stderr may hold the key too (the check below): print
+        // both with the fragment and the key masked.
+        console.error(withoutKey(`The CLI's output:\n${ended.stdout}${ended.stderr}`, secret));
+      }
+    };
     // The routers are shared across the run, so router-b goes back to its compose default.
-    try {
+    await withUndo([stopCli, () => routerMode("router-b", "cone")], async () => {
       await routerMode("router-b", "tcp-443");
       cli = await startCli("a1", { origin, file, args: ["--relay"] });
       const printed = await cli.link;
@@ -915,23 +1018,7 @@ test.describe("the CLI", () => {
       ).toBe(true);
       expect(records.some((r) => r.type === "frame-sent")).toBe(true);
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
-    } catch (error) {
-      const ended = await cli?.stop();
-      if (ended) {
-        // stdout is the link with its key, and stderr may hold the key too (the check above): print
-        // both with the fragment and the key masked.
-        const mask = (text: string) =>
-          (secret ? text.replaceAll(secret, "…") : text).replace(/#\S+/g, "#…");
-        console.error(`The CLI's output:\n${mask(ended.stdout)}${mask(ended.stderr)}`);
-      }
-      throw error;
-    } finally {
-      try {
-        await cli?.stop();
-      } finally {
-        await routerMode("router-b", "cone");
-      }
-    }
+    });
   });
 
   // The CLI's relay from its menu (decision 0041), run in a pseudo-terminal in cli-a1 with the
@@ -956,8 +1043,32 @@ test.describe("the CLI", () => {
     let menu: Terminal | undefined;
     let shown = "";
     let secret = "";
+    const stopMenu = async (failure: unknown) => {
+      // The screen shows the link with its key and the file's name in its header: print it, its
+      // stderr and any error that quotes it (a failed expect may), with the key, every fragment
+      // and the name masked, as menuScreenCaptures masks the name only on the screen.
+      maskError(failure, secret, [file.name]);
+      const ended = await menu?.kill();
+      if (!ended) {
+        return;
+      }
+      if (failure) {
+        const masked = (text: string) => withoutKey(text, secret, [file.name]);
+        console.error(`The menu's screen:\n${masked(stripVTControlCharacters(ended.transcript))}`);
+        console.error(`The CLI's stderr:\n${masked(ended.stderr)}`);
+      }
+      // In memory only, never written to observations/.
+      leaks.capture(
+        menuScreenCaptures("menu", ended.transcript, {
+          links: shown ? [shown] : [],
+          names: [file.name],
+        }),
+      );
+      // The CLI's stderr, never masked (decision 0049).
+      leaks.capture(cliOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
+    };
     // The routers are shared across the run, so router-b goes back to its compose default.
-    try {
+    await withUndo([stopMenu, () => routerMode("router-b", "cone")], async () => {
       await routerMode("router-b", "symmetric");
       menu = await startMenu("a1", { origin, file, to: ["bob"] });
 
@@ -1042,36 +1153,7 @@ test.describe("the CLI", () => {
       ).toBe(true);
       expect(records.some((r) => r.type === "frame-sent")).toBe(true);
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
-    } catch (error) {
-      // The screen shows the link with its key and the file's name in its header: print it, its
-      // stderr and any error that quotes it (a failed expect may), with the key, every fragment
-      // and the name masked, as menuScreenCaptures masks the name only on the screen.
-      maskError(error, secret, [file.name]);
-      const ended = await menu?.kill();
-      if (ended) {
-        const masked = (text: string) => withoutKey(text, secret, [file.name]);
-        console.error(`The menu's screen:\n${masked(stripVTControlCharacters(ended.transcript))}`);
-        console.error(`The CLI's stderr:\n${masked(ended.stderr)}`);
-      }
-      throw error;
-    } finally {
-      try {
-        if (menu) {
-          const ended = await menu.kill();
-          // In memory only, never written to observations/.
-          leaks.capture(
-            menuScreenCaptures("menu", ended.transcript, {
-              links: shown ? [shown] : [],
-              names: [file.name],
-            }),
-          );
-          // The CLI's stderr, never masked (decision 0049).
-          leaks.capture(cliOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
-        }
-      } finally {
-        await routerMode("router-b", "cone");
-      }
-    }
+    });
   });
 
   // The CLI can't restart ICE (node-datachannel has no restartIce), so a drop ends its attempt
@@ -1091,7 +1173,14 @@ test.describe("the CLI", () => {
     const origin = new URL(baseURL ?? "").origin;
     // No --relay: the CLI refuses the relay, so only the direct route can carry the file.
     const cli = await startCli("a1", { origin, file });
-    try {
+    const stopCli = async (failure: unknown) => {
+      const ended = await cli.stop();
+      if (failure) {
+        // stdout is the link with its key: print it with the fragment masked.
+        console.error(withoutKey(`The CLI's output:\n${ended.stdout}${ended.stderr}`, ""));
+      }
+    };
+    await withUndo([stopCli], async () => {
       const printed = await cli.link;
       leaks.watchKey("link secret from the CLI", new URL(printed).hash.slice(1));
 
@@ -1146,7 +1235,7 @@ test.describe("the CLI", () => {
       expect(await joins()).toHaveLength(1);
       // The containers are shared across the run, so the route comes back whatever happens here.
       let stalled = 0;
-      try {
+      await withUndo([restoreRoute], async () => {
         await cutRoute();
         // The recipient's browser reports the drop and its page joins again; the CLI refuses
         // that join with `turn`, and the page joins once more as a new attempt.
@@ -1154,9 +1243,7 @@ test.describe("the CLI", () => {
           .poll(async () => (await joins()).length, { timeout: 45_000 })
           .toBeGreaterThanOrEqual(2);
         stalled = values.at(-1) ?? 0;
-      } finally {
-        await restoreRoute();
-      }
+      });
 
       await progress;
       await expect(verified).toBeVisible();
@@ -1196,14 +1283,7 @@ test.describe("the CLI", () => {
         }
       }
       await expect.poll(() => pathOf(recipient.page)).toMatch(/^srflx\/(srflx|prflx)$/);
-    } catch (error) {
-      const ended = await cli.stop();
-      // stdout is the link with its key: print it with the fragment masked.
-      console.error(`The CLI's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`);
-      throw error;
-    } finally {
-      await cli.stop();
-    }
+    });
   });
 
   // The CLI as the requester (decision 0133): a drop ends its attempt too, and it joins again as a
@@ -1228,7 +1308,17 @@ test.describe("the CLI", () => {
         timeout: 60_000,
         intervals: [100],
       });
-    try {
+    const stopCli = async (failure: unknown) => {
+      maskError(failure, "", [file.name, from]);
+      const ended = await cli.stop();
+      if (failure) {
+        // stdout holds the link and its key, and the saved file's path.
+        console.error(
+          withoutKey(`The CLI's output:\n${ended.stdout}${ended.stderr}`, "", [file.name, from]),
+        );
+      }
+    };
+    await withUndo([stopCli], async () => {
       const { page } = await actor("sender");
       await recordPeerConnections(page.context());
       await page.goto(await cli.link);
@@ -1241,12 +1331,10 @@ test.describe("the CLI", () => {
       await said("Received ").toBe(true);
 
       // The containers are shared across the run, so the route comes back whatever happens here.
-      try {
+      await withUndo([restoreRoute], async () => {
         await cutRoute();
         await said("The connection to the sender dropped. Trying to continue the file").toBe(true);
-      } finally {
-        await restoreRoute();
-      }
+      });
 
       const ended = await cli.exited;
       expect(ended.stderr).toContain("Connected to the sender again. The file continues.");
@@ -1260,17 +1348,7 @@ test.describe("the CLI", () => {
       expect(await readPeerConnections(page), "sender peer connections").toHaveLength(2);
       await expect.poll(() => pathOf(page)).toMatch(/^srflx\/(srflx|prflx)$/);
       await watchIcePasswords(leaks, "sender", page);
-    } catch (error) {
-      const ended = await cli.stop();
-      // stdout holds the link and its key, and the saved file's path.
-      console.error(
-        withoutKey(`The CLI's output:\n${ended.stdout}${ended.stderr}`, "", [file.name, from]),
-      );
-      maskError(error, "", [file.name, from]);
-      throw error;
-    } finally {
-      await cli.stop();
-    }
+    });
   });
 
   // The CLI as the recipient of a page's link (decision 0146 point 11). router-b is symmetric, so
@@ -1288,13 +1366,28 @@ test.describe("the CLI", () => {
       const name = makeName(leaks, canary, "Anna");
       let cli: Awaited<ReturnType<typeof startReceive>> | undefined;
       let secret = "";
+      const stopCli = async (failure: unknown) => {
+        maskError(failure, secret, [file.name]);
+        const ended = await cli?.stop();
+        if (!ended) {
+          return;
+        }
+        if (failure) {
+          console.error(
+            `The CLI's output:\n${withoutKey(`${ended.stdout}${ended.stderr}`, secret, [file.name])}`,
+          );
+        }
+        // The CLI shows its user the file's name; the link's key belongs in neither stream.
+        leaks.capture(cliOutputCaptures("cli", ended, [], [file.name]));
+      };
       // The routers are shared across the run, so router-b goes back to its compose default.
-      try {
+      await withUndo([stopCli, () => routerMode("router-b", "cone")], async () => {
         await routerMode("router-b", "symmetric");
         const { context, page } = await actor("sender");
         await recordPeerConnections(context);
         await page.goto("/send");
         await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+        await continueToLinks(page);
         if (!ask) {
           await allowRelay(page);
         }
@@ -1327,26 +1420,7 @@ test.describe("the CLI", () => {
         expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
         await expect.poll(() => pathOf(page)).toMatch(/relay/);
         await watchIcePasswords(leaks, "sender", page);
-      } catch (error) {
-        maskError(error, secret, [file.name]);
-        const ended = await cli?.stop();
-        if (ended) {
-          console.error(
-            `The CLI's output:\n${withoutKey(`${ended.stdout}${ended.stderr}`, secret, [file.name])}`,
-          );
-        }
-        throw error;
-      } finally {
-        try {
-          const ended = await cli?.stop();
-          if (ended) {
-            // The CLI shows its user the file's name; the link's key belongs in neither stream.
-            leaks.capture(cliOutputCaptures("cli", ended, [], [file.name]));
-          }
-        } finally {
-          await routerMode("router-b", "cone");
-        }
-      }
+      });
     });
   }
 });
@@ -1379,6 +1453,7 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
     await recordPeerConnections(sender.context);
     await sender.page.goto("/send");
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(sender.page);
     // Only the new address can carry the rest of the file: the relay is off by default.
     await sender.page.getByLabel("Who is it for?").fill(name);
     await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -1418,7 +1493,7 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
     // The routers are shared across the run, so site B gets its address back whatever happens.
     const edge = await captureEdge("router-b");
     let stalled = 0;
-    try {
+    await withUndo([() => edge.stop(), restoreSiteB], async () => {
       await renumberSiteB();
       // A new socket from the new address, which took the attempt back.
       await expect
@@ -1497,36 +1572,16 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
         ["sender", sender.page],
         ["recipient", recipient.page],
       ] as const) {
-        // One connection per page, which got a new ICE password: the restart, not a new attempt.
-        const connections = await readPeerConnections(page);
-        expect(connections.length, `${who} peer connections`).toBe(1);
-        const events = connections[0]?.events ?? [];
-        const before = events.find((event) => event.state === "connected")?.pwd;
-        const after = events.at(-1);
-        expect(before, `${who} ICE password before the change`).toBeTruthy();
-        expect(after?.state, `${who} ends connected`).toBe("connected");
-        expect(after?.pwd, `${who} ICE password after the change`).toBeTruthy();
-        expect(after?.pwd, `${who} ICE password after the change`).not.toBe(before);
-        for (const pwd of new Set(events.map((event) => event.pwd))) {
-          if (pwd) {
-            leaks.watchKey(`${who} ICE pwd`, pwd);
-          }
-        }
+        await expectIceRestart(leaks, who, page);
         expect(
-          connections.flatMap((pc) => pc.gathered),
+          (await readPeerConnections(page)).flatMap((pc) => pc.gathered),
           `${who} gathered`,
         ).not.toContain("relay");
       }
       await expect
         .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
         .toMatch(/^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/);
-    } finally {
-      try {
-        await edge.stop();
-      } finally {
-        await restoreSiteB();
-      }
-    }
+    });
 
     // Each resume token may appear only in the `resume` frames about its link, and the signaling
     // container logs a `resumed` line but never a token.
@@ -1794,7 +1849,14 @@ test.describe("the relay box", () => {
     // A later file that undoes one of its values stops install.sh right after journald's restart.
     // reset-failed clears systemd's start limit, which four restarts in a few seconds reach.
     const override = "/etc/systemd/journald.conf.d/zzz-fidant-e2e.conf";
-    try {
+    const removeOverride = () =>
+      inRelay(
+        "sh",
+        "-c",
+        `rm -f ${override} /tmp/install.log && systemctl reset-failed systemd-journald \
+          && systemctl restart systemd-journald`,
+      );
+    await withUndo([removeOverride], async () => {
       for (const setting of ["ForwardToSyslog=yes", "MaxRetentionSec=1week", "MaxFileSec=1week"]) {
         await inRelay("sh", "-c", `printf '[Journal]\\n%s\\n' ${setting} >${override}`);
         expect(
@@ -1810,14 +1872,7 @@ test.describe("the relay box", () => {
           "exit 1\nfidant-relay: journald's last ForwardToSyslog, MaxRetentionSec and MaxFileSec must be no, 29day and 1day\n",
         );
       }
-    } finally {
-      await inRelay(
-        "sh",
-        "-c",
-        `rm -f ${override} /tmp/install.log && systemctl reset-failed systemd-journald \
-          && systemctl restart systemd-journald`,
-      );
-    }
+    });
   });
 
   test("keeps certbot's log for 29 days like the journal", async () => {
@@ -1858,7 +1913,7 @@ test.describe("the relay box", () => {
       const before = await written();
       await applyRelaySecret(secret);
       expect(await written()).toBe(before);
-      try {
+      await withUndo([() => applyRelaySecret(secret)], async () => {
         await applyRelaySecret(rotated);
         const state = ["current", "previous", "previous-since"].map(
           (f) => `/var/lib/fidant-relay/${f}`,
@@ -1873,16 +1928,14 @@ test.describe("the relay box", () => {
         const { types, errors } = await gather(sender, relayIce("udp", secret));
         expect(types).not.toContain("relay");
         expect(errors).toContain(401);
-      } finally {
-        await applyRelaySecret(secret);
-      }
+      });
     });
 
     test("applies a hand-out when previous-since is empty, missing, garbage, zero-led, in the future or oversized", async () => {
       const dir = "/var/lib/fidant-relay";
       const stored = () =>
         inRelay("sqlite3", `${dir}/turndb`, "SELECT value FROM turn_secret ORDER BY value");
-      try {
+      await withUndo([() => applyRelaySecret(secret)], async () => {
         const future = "echo $(( $(date +%s) + 100000 )) >";
         // Oversized: 11 digits, and 20, which is past what the shell's arithmetic can read.
         const oversized = ["echo 99999999999 >", "echo 99999999999999999999 >"];
@@ -1902,9 +1955,7 @@ test.describe("the relay box", () => {
           expect(since, lose).toBeLessThanOrEqual(now ?? 0);
           await applyRelaySecret(secret);
         }
-      } finally {
-        await applyRelaySecret(secret);
-      }
+      });
     });
 
     test("keeps its current secret when the hand-out can't be opened", async ({ actor }) => {
@@ -1958,14 +2009,12 @@ test.describe("the relay box", () => {
 
     test("relays over TLS on 443", async ({ actor }) => {
       await routerMode("router-b", "tcp-443");
-      try {
+      await withUndo([() => routerMode("router-b", "cone")], async () => {
         const [sender, recipient] = await relayPeers(actor);
         const { path, echoed } = await relayedChannel(sender, recipient, relayIce("tls", secret));
         expect(echoed).toBe(true);
         expect(path).toMatch(/^relay\+tls\//);
-      } finally {
-        await routerMode("router-b", "cone");
-      }
+      });
     });
 
     test("reloads a renewed certificate without dropping coturn", async ({ actor }) => {
@@ -2032,7 +2081,14 @@ test.describe("the relay box", () => {
           "-c",
           `timeout 5 openssl s_client -connect 127.0.0.1:443 </dev/null 2>/dev/null | ${fingerprint} 2>/dev/null || true`,
         );
-      try {
+      const restoreCertificate = () =>
+        inRelay(
+          "sh",
+          "-c",
+          `for f in turn.crt turn.key; do [ -e ${saved}/$f ] && mv ${saved}/$f ${tls}/; done; \
+            rm -rf /etc/letsencrypt/live /tmp/stub ${saved}; systemctl restart coturn`,
+        );
+      await withUndo([restoreCertificate], async () => {
         await inRelay(
           "sh",
           "-c",
@@ -2072,14 +2128,7 @@ test.describe("the relay box", () => {
         const { path, echoed } = await relayedChannel(sender, recipient, relayIce("tls", secret));
         expect(echoed).toBe(true);
         expect(path).toMatch(/^relay\+tls\//);
-      } finally {
-        await inRelay(
-          "sh",
-          "-c",
-          `for f in turn.crt turn.key; do [ -e ${saved}/$f ] && mv ${saved}/$f ${tls}/; done; \
-            rm -rf /etc/letsencrypt/live /tmp/stub ${saved}; systemctl restart coturn`,
-        );
-      }
+      });
     });
 
     test("maps its DNS name to external-ip only when the name points elsewhere", async ({
@@ -2099,7 +2148,8 @@ test.describe("the relay box", () => {
         "active\n",
       );
       await inRelay("cp", "/etc/hosts", "/tmp/hosts");
-      try {
+      // Restoring /etc/hosts alone would leave a line behind: the name then doesn't resolve.
+      await withUndo([() => resolveTo(relayIp), () => resolveTo()], async () => {
         let running = await coturnPid();
         const inode = () => inRelay("stat", "-c", "%i", "/etc/turnserver.conf");
         const before = await inode();
@@ -2131,11 +2181,7 @@ test.describe("the relay box", () => {
         await resolveTo(relayIp);
         expect(await line()).toBe("");
         expect(await coturnPid()).not.toBe(running);
-      } finally {
-        // Restoring /etc/hosts alone would leave a line behind: the name then doesn't resolve.
-        await resolveTo(relayIp);
-        await resolveTo();
-      }
+      });
       expect(await line()).toBe("");
 
       const [sender, recipient] = await relayPeers(actor);
@@ -2155,7 +2201,13 @@ test.describe("the relay box", () => {
       const before = await config();
       const running = await coturnPid();
       await inRelay("cp", "/etc/hosts", "/tmp/hosts");
-      try {
+      const restoreWriters = () =>
+        inRelay(
+          "sh",
+          "-c",
+          "cat /tmp/hosts >/etc/hosts; rm -rf /tmp/hosts /tmp/shim /tmp/shim-sleep /tmp/install.out; systemctl start fidant-relay-address.timer",
+        );
+      await withUndo([restoreWriters], async () => {
         // Its timer would write the config without the shim.
         await inRelay("systemctl", "stop", "fidant-relay-address.timer");
         await inRelay(
@@ -2196,13 +2248,7 @@ test.describe("the relay box", () => {
         ).toBe("exit 124\n+ flock -w 60 9\n");
         expect(await config()).toBe(before);
         expect(await coturnPid()).toBe(running);
-      } finally {
-        await inRelay(
-          "sh",
-          "-c",
-          "cat /tmp/hosts >/etc/hosts; rm -rf /tmp/hosts /tmp/shim /tmp/shim-sleep /tmp/install.out; systemctl start fidant-relay-address.timer",
-        );
-      }
+      });
     });
 
     test("makes the config lock 0600 whichever writer creates it", async () => {
@@ -2210,7 +2256,13 @@ test.describe("the relay box", () => {
       const mode = () => inRelay("stat", "-c", "%a %U:%G", lock);
       const before = await inRelay("sh", "-c", "sha256sum /etc/turnserver.conf");
       const running = await coturnPid();
-      try {
+      const restoreLock = () =>
+        inRelay(
+          "sh",
+          "-c",
+          "rm -rf /tmp/shim-lock; chmod 600 /run/fidant-relay-conf.lock; systemctl start fidant-relay-address.timer",
+        );
+      await withUndo([restoreLock], async () => {
         await inRelay("systemctl", "stop", "fidant-relay-address.timer");
         await inRelay("rm", "-f", lock);
         await inRelay("fidant-relay-address");
@@ -2230,13 +2282,7 @@ test.describe("the relay box", () => {
         expect(await mode()).toBe("600 root:root\n");
         expect(await inRelay("sh", "-c", "sha256sum /etc/turnserver.conf")).toBe(before);
         expect(await coturnPid()).toBe(running);
-      } finally {
-        await inRelay(
-          "sh",
-          "-c",
-          "rm -rf /tmp/shim-lock; chmod 600 /run/fidant-relay-conf.lock; systemctl start fidant-relay-address.timer",
-        );
-      }
+      });
     });
 
     test("asks Let's Encrypt for a certificate only once its name resolves", async () => {
@@ -2252,7 +2298,9 @@ test.describe("the relay box", () => {
           "-c",
           `rm -f ${marker}; PATH=/tmp:$PATH fidant-relay-cert; echo "exit $?"; ls ${marker} 2>&1; true`,
         );
-      try {
+      const restoreHosts = () =>
+        inRelay("sh", "-c", `cat /tmp/hosts-cert >/etc/hosts; rm -f /tmp/certbot ${marker}`);
+      await withUndo([restoreHosts], async () => {
         expect(await run()).toMatch(/^exit 0\n.*No such file/);
         await inRelay("sh", "-c", `echo '${relayIp} ${relayHost}' >>/etc/hosts`);
         expect(await run()).toBe(`exit 0\n${marker}\n`);
@@ -2260,9 +2308,7 @@ test.describe("the relay box", () => {
         expect(await inRelay("sh", "-c", "grep '^external-ip=' /etc/turnserver.conf || true")).toBe(
           "",
         );
-      } finally {
-        await inRelay("sh", "-c", `cat /tmp/hosts-cert >/etc/hosts; rm -f /tmp/certbot ${marker}`);
-      }
+      });
     });
 
     test("keeps secrets and client addresses out of its journal", async () => {
@@ -2354,7 +2400,7 @@ test.describe("the relay box", () => {
           ),
         ) as { id: string; up: boolean }[];
       const marker = randomBytes(8).toString("hex");
-      try {
+      await withUndo([() => applyRelaySecret(secret)], async () => {
         await pinServerCertificate();
         await serverHoldsCertificateKey();
         expect(await inRelay("cat", "/var/lib/fidant-relay/current")).toBe(`${secret}\n`);
@@ -2396,9 +2442,7 @@ test.describe("the relay box", () => {
         for (const value of [master.trim(), derived, secret]) {
           expect(lines.filter((line) => line.includes(value))).toEqual([]);
         }
-      } finally {
-        await applyRelaySecret(secret);
-      }
+      });
     });
 
     // After the hand-out test, which expects the relay down at its start.
@@ -2439,7 +2483,17 @@ test.describe("the relay box", () => {
           Buffer.from(await inRelay("sqlite3", `${dir}/turndb`, "SELECT value FROM turn_secret")),
         );
       const current = async () => sha256Hex(Buffer.from(await inRelay("cat", `${dir}/current`)));
-      try {
+      const undo = [
+        () => dropIns(),
+        () => inRelay("rmdir", dropIn),
+        () => inRelay("systemctl", "reset-failed", "fidant-relay-secret.service"),
+        // As the hand-out test left it: the group's secret current and the server's previous.
+        () => inRelay("rm", "-f", `${dir}/previous`, `${dir}/previous-since`),
+        () => applyRelaySecret(derived),
+        () => applyRelaySecret(secret),
+        () => inRelay("systemctl", "start", "fidant-relay-secret.timer"),
+      ];
+      await withUndo(undo, async () => {
         await pinServerCertificate();
         await inRelay("systemctl", "stop", "fidant-relay-secret.timer");
         // A timer run that started before the stop goes on: let it end before the drop-in.
@@ -2545,19 +2599,7 @@ test.describe("the relay box", () => {
           "saved\ncurrent unchanged\n",
         );
         expect(await coturnPid()).toBe(pid);
-      } finally {
-        try {
-          await dropIns();
-          await inRelay("rmdir", dropIn);
-          await inRelay("systemctl", "reset-failed", "fidant-relay-secret.service");
-          // As the hand-out test left it: the group's secret current and the server's previous.
-          await inRelay("rm", "-f", `${dir}/previous`, `${dir}/previous-since`);
-          await applyRelaySecret(derived);
-          await applyRelaySecret(secret);
-        } finally {
-          await inRelay("systemctl", "start", "fidant-relay-secret.timer");
-        }
-      }
+      });
     });
   });
 });
@@ -2648,15 +2690,13 @@ test.describe("the signaling image", () => {
       agent,
       forwardedFor: (index) => forged[index] ?? "",
     });
-    try {
+    await withUndo([() => a.release()], async () => {
       expect(a.codes).toEqual([...Array<number>(LIMITS.socketsPerAddress).fill(101), 429]);
       // router-a's address, which is full, before alb appends router-b's.
       const b = await signalClients("b1", 1, { origin, agent, forwardedFor: () => "198.51.100.2" });
       await b.release();
       expect(b.codes).toEqual([101]);
-    } finally {
-      await a.release();
-    }
+    });
 
     let lines: string[] = [];
     await expect
@@ -2713,6 +2753,7 @@ test.describe("pages from the edge function", () => {
       `connect-src 'self' wss://${signalHost}`,
     );
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(sender.page);
     await sender.page.getByLabel("Who is it for?").fill(name);
     await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =

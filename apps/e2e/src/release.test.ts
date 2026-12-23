@@ -180,17 +180,25 @@ test("release.yml only calls release-jobs.yml on the branch main by its full pat
   const doc = load(caller) as Record<string, unknown>;
   assert.deepEqual(doc.on, { push: { branches: ["production"] } });
   assert.deepEqual(doc.permissions, {});
-  assert.deepEqual(doc.jobs, {
-    release: {
-      permissions: { contents: "read", "id-token": "write" },
-      uses: "fidant-labs/fidant/.github/workflows/release-jobs.yml@main",
-      secrets: { FIDANT_POC_ACCOUNT: `\${{ secrets.FIDANT_POC_ACCOUNT }}` },
-    },
+  const jobs = doc.jobs as Record<string, unknown>;
+  assert.deepEqual(Object.keys(jobs), ["release", "report"]);
+  assert.deepEqual(jobs.release, {
+    permissions: { contents: "read", "id-token": "write" },
+    uses: "fidant-labs/fidant/.github/workflows/release-jobs.yml@main",
+    secrets: { FIDANT_POC_ACCOUNT: `\${{ secrets.FIDANT_POC_ACCOUNT }}` },
   });
   const called = load(workflow) as Record<string, unknown>;
   assert.deepEqual(called.on, {
-    workflow_call: { secrets: { FIDANT_POC_ACCOUNT: { required: true } } },
+    workflow_call: {
+      outputs: { superseded: { value: `\${{ jobs.release.outputs.superseded }}` } },
+      secrets: { FIDANT_POC_ACCOUNT: { required: true } },
+    },
   });
+  assert.match(
+    releaseJob,
+    /\n {4}outputs:\n {6}superseded: \$\{\{ steps\.tip\.outputs\.superseded \}\}\n {4}steps:\n/,
+  );
+  assert.match(releaseJob, /- name: Check the commit is production's tip\n {8}id: tip\n/);
   assert.deepEqual(called.permissions, {});
 });
 
@@ -253,35 +261,43 @@ test("the release job stops before it signs in when the account secret is missin
   });
 });
 
-test("a release run for any commit but production's tip refuses", () => {
+test("a release run for any commit but production's tip refuses, and only one that is behind the tip says it is superseded", () => {
   const tip = "a".repeat(40);
   const older = "c".repeat(40);
   assert.deepEqual(tipCheck(tip, `printf '${tip}\\trefs/heads/production\\n'`), {
     status: 0,
     stdout: "",
+    output: "",
   });
   assert.deepEqual(
     tipCheck(
       tip,
       `printf '${tip}\\trefs/heads/production\\n${older}\\trefs/tags/x/refs/heads/production\\n'`,
     ),
-    { status: 0, stdout: "" },
+    { status: 0, stdout: "", output: "" },
   );
   assert.deepEqual(tipCheck(older, `printf '${older}\\trefs/tags/x/refs/heads/production\\n'`), {
     status: 1,
     stdout: "::error::could not read production's tip",
+    output: "",
   });
   assert.deepEqual(tipCheck(older, `printf '${tip}\\trefs/heads/production\\n'`), {
     status: 1,
     stdout: `::error::refused ${older}: production is at ${tip}, and only its newest release runs`,
+    output: "superseded=true\n",
   });
   for (const remote of ["exit 1", "true"]) {
     assert.deepEqual(tipCheck(tip, remote), {
       status: 1,
       stdout: "::error::could not read production's tip",
+      output: "",
     });
   }
-  assert.deepEqual(tipCheck("", "true"), { status: 1, stdout: "::error::unexpected commit" });
+  assert.deepEqual(tipCheck("", "true"), {
+    status: 1,
+    stdout: "::error::unexpected commit",
+    output: "",
+  });
 });
 
 test("the release job runs each step only after every step before it succeeded, and uploads the web client last", () => {

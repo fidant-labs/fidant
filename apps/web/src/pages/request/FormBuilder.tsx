@@ -174,7 +174,6 @@ export function FormBuilder({
     <>
       <Button
         id={`${id}-up-${key}`}
-        type="button"
         variant="ghost"
         size="icon"
         disabled={locked || index === 0}
@@ -185,7 +184,6 @@ export function FormBuilder({
       </Button>
       <Button
         id={`${id}-down-${key}`}
-        type="button"
         variant="ghost"
         size="icon"
         disabled={locked || index === count - 1}
@@ -319,7 +317,6 @@ export function FormBuilder({
                 })}
                 <Button
                   id={`${id}-add-option-${item.key}`}
-                  type="button"
                   variant="outline"
                   className="gap-1.5"
                   disabled={locked || optionsFull}
@@ -350,7 +347,6 @@ export function FormBuilder({
           <Button
             key={kind}
             id={`${id}-add-${kind}`}
-            type="button"
             variant="outline"
             className="h-14 flex-1 gap-2 rounded-2xl border-2 border-dashed text-base"
             disabled={locked || full}

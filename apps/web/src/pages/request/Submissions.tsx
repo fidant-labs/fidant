@@ -46,7 +46,7 @@ export function Submissions({
           {a.count(submissions.length, max)}
         </p>
         {!done && !confirming && (
-          <Button id={`${id}-stop`} type="button" variant="outline" onClick={() => onConfirm(true)}>
+          <Button id={`${id}-stop`} variant="outline" onClick={() => onConfirm(true)}>
             {a.stop}
           </Button>
         )}
@@ -55,10 +55,10 @@ export function Submissions({
         <fieldset class="m-0 mt-3 border-0 p-0">
           <legend class="mb-3 p-0">{a.confirm}</legend>
           <div class="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="outline" onClick={onStop}>
+            <Button variant="outline" onClick={onStop}>
               {a.stopYes}
             </Button>
-            <Button id={`${id}-keep`} type="button" onClick={() => onConfirm(false)}>
+            <Button id={`${id}-keep`} onClick={() => onConfirm(false)}>
               {a.keep}
             </Button>
           </div>

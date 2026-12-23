@@ -244,6 +244,18 @@ export class CiStack extends Stack {
             `arn:aws:s3-object-lambda:*:${this.account}:accesspoint/*`,
           ],
         }),
+        deny({
+          actions: [
+            "lightsail:GetInstanceAccessDetails",
+            "lightsail:DownloadDefaultKeyPair",
+            "lightsail:CreateInstanceSnapshot",
+            "lightsail:CreateDiskSnapshot",
+            "lightsail:CreateInstancesFromSnapshot",
+            "lightsail:CreateDiskFromSnapshot",
+            "lightsail:CopySnapshot",
+            "lightsail:ExportSnapshot",
+          ],
+        }),
       ],
     });
   }

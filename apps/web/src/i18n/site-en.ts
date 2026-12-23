@@ -24,7 +24,7 @@ export const en = {
   // Browser tab titles, one per page (WCAG 2.4.2).
   tabTitles: {
     landing: "Fidant: private file transfer",
-    send: "Send a file or secret – Fidant",
+    send: "Send something securely – Fidant",
     receive: "Receive – Fidant",
     request: "Request a file – Fidant",
     submit: "Submit a file – Fidant",
@@ -58,6 +58,18 @@ export const en = {
     request: "A request for a file is still open in this tab.",
     submit: "A file you submit is still on its way from this tab.",
     back: "Go back to it",
+    /** Finished, and still in the tab. */
+    done: {
+      send: "What you sent is still in this tab.",
+      receive: "What you received is still in this tab.",
+      request: "What you requested is still in this tab.",
+      submit: "What you submitted is still in this tab.",
+    },
+    clear: "Clear it",
+    /** On a page that received something, "Clear it" asks with this first, and becomes "Clear anyway". */
+    unsaved: "What you haven't saved will be lost.",
+    clearAnyway: "Clear anyway",
+    cleared: "Transfer cleared.",
   },
   menu: {
     language: "Language",
@@ -136,18 +148,20 @@ export const en = {
       "This page is open on localhost, so the links won't work on other computers. Open the network address the server printed instead.",
   },
   connection: {
-    more: "More about how it works",
+    /** Alone on a narrow phone, where `about` would wrap. */
+    more: "More",
+    about: "about how it works",
     direct: {
       label: "Direct connection",
       explain:
-        "The file goes straight between the two devices. Each side can see the other's internet address, like on a video call.",
+        "It goes straight between the two devices. Each side can see the other's internet address, like on a video call.",
     },
     relay: {
       label: "Through our relay",
       /** Under the relay in the receive page's drawing. Every relay is in Stockholm for now. */
       place: "Relay in Stockholm",
       explain:
-        "The two networks couldn't connect directly, which is common on mobile data and office Wi-Fi. So the file goes through our relay in Stockholm. It stays locked the whole way: the relay can't open it and doesn't keep it. The relay sees both devices' internet addresses and roughly how big the file is.",
+        "The two networks couldn't connect directly, which is common on mobile data and office Wi-Fi. So it goes through our relay in Stockholm. It stays locked the whole way: the relay can't open it and doesn't keep it. The relay sees both devices' internet addresses and at most roughly how much is sent.",
     },
   },
   format: {

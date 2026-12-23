@@ -110,7 +110,7 @@ test.describe("emailed links", () => {
     const emailed = await addEmailed(leaks, sender, name, to, from);
     expect(emailed.notice.HTML).toBe("");
     expect(emailed.notice.Text).toContain(
-      `${from} (name typed by the sender, not verified) wants to send you a file or a secret.`,
+      `${from} (name typed by the sender, not verified) wants to send you something.`,
     );
 
     const recipient = await demo.open("recipient");
@@ -297,7 +297,7 @@ test.describe("emailed links", () => {
     const to = addressFor(canary, "Anna");
     await email.fill(to);
     await expect(sender.locator("#email-notice")).toContainText(
-      "anyone who can read that mailbox could receive the secret.",
+      "anyone who can read that mailbox could receive what you send.",
     );
     const emailed = await addEmailed(leaks, sender, name, to);
 
@@ -324,13 +324,14 @@ harness(
     await expect.poll(async () => (await hello()).length).toBe(1);
     const mail = (await hello())[0]?.mail;
     expect(mail).toBe(Boolean(process.env.FIDANT_E2E_MAILPIT));
-    // The add form shows once a file is chosen. The address field appears only once the sender
+    // The add form shows after Continue. The address field appears only once the sender
     // chooses to have the link emailed.
     await chooseFile(page, {
       name: "a.bin",
       mimeType: "application/octet-stream",
       buffer: Buffer.from("x"),
     });
+    await continueToLinks(page);
     await expect(page.getByLabel("Who is it for?")).toBeVisible();
     const choice = page.getByLabel("Email the link for me (less private)");
     await expect(choice).toHaveCount(mail ? 1 : 0);

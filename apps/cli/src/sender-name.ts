@@ -16,7 +16,7 @@ export function nameProblem(from: string): string | undefined {
   return undefined;
 }
 
-/** Why the trimmed name can't be sent with this file, in the send page's words; undefined when it can. */
+/** Why the trimmed name can't be sent with this file; undefined when it can. */
 export function fromProblem(
   file: { name: string; type: string; size: number },
   from: string,
@@ -26,7 +26,7 @@ export function fromProblem(
     return problem;
   }
   if (!metaFits(file, from)) {
-    return "Your name and the file name are too long together. Shorten your name or rename the file.";
+    return "Your name and a file name are too long together. Shorten your name or rename that file.";
   }
   return undefined;
 }

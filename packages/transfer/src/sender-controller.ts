@@ -451,19 +451,6 @@ export function createSenderController(options: SenderControllerOptions): Sender
         if (connections.get(linkId) !== connection) {
           return;
         }
-        // With the relay allowed, or the menu there to be asked, the stall ends this attempt,
-        // so the direct route has failed: say so now, as the page does. Refused without the
-        // menu, the attempt keeps trying until its setup timeout, which reports `failed` if
-        // nothing connects; a late direct open reports its real path instead.
-        const latest = findRecipient(state, linkId);
-        if (
-          (relay !== "refused" || asks) &&
-          latest?.status === "connecting" &&
-          latest.turn === false &&
-          latest.turnUp
-        ) {
-          sendPath(linkId, connection, "failed");
-        }
         // With the relay allowed this grants it and refuses the attempt with "turn", so the
         // recipient's page joins again. Refused, the menu is asked (`allow` answers it); without
         // the menu nobody can answer, so there is no ask: the attempt runs into its setup timeout
@@ -689,6 +676,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
     const hosted = hosting(state);
     const next = update(state, action);
     state = next.state;
+    if (action.type === "stalled" && next.effects.some((e) => e.type === "close")) {
+      // The stall ended the attempt, so the direct route failed: say so before a refusal or the close.
+      const connection = connections.get(action.linkId);
+      if (connection) {
+        sendPath(action.linkId, connection, "failed");
+      }
+    }
     for (const effect of next.effects) {
       runEffect(effect);
     }

@@ -84,7 +84,7 @@ export const traces: TracesText = {
           ["", "Ditt val av tema och språk, i webbläsarens lokala lagring, tills du rensar den."],
           [
             "",
-            "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara om en fil eller en hemlighet skickades och hur många länkar som har levererat (på en förfrågningslänks sida bara att det inskickade levererades till sidan hos den som bad om det), aldrig ett filnamn, en persons namn, en länk eller en nyckel. Medan en länk väntar på att du tillåter vårt relä, upp till tre till, med en fast text som inte nämner någon länk, person eller fil.",
+            "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara hur många länkar som har levererat (på en förfrågningslänks sida bara att det inskickade levererades till sidan hos den som bad om det), aldrig ett filnamn, en persons namn, en länk eller en nyckel. Medan en länk väntar på att du tillåter vårt relä, upp till tre till, med en fast text som inte nämner någon länk, person eller fil.",
           ],
           [
             "direct,relay",
@@ -97,6 +97,10 @@ export const traces: TracesText = {
           [
             "",
             "En logg över spåren efter den här överföringen, under Spår: när den här sidan såg varje händelse, vilken del som har vad, de första 6 tecknen i varje länk-ID och vägen. Aldrig ett filnamn, en nyckel eller en IP-adress. Bara i den här flikens minne och skickas aldrig, tills du lämnar webbplatsen, stänger fliken eller laddar om den.",
+          ],
+          [
+            "",
+            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggen och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, en lista över adresser som fliken har använt, med delen efter # och, efter ett chattkommando, Slacks svarsadress. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
           ],
         ],
       },
@@ -242,7 +246,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Att en mottagare lämnade, och att din sida stängdes, med hur många länkar den hade.",
+            "Att en mottagare lämnade, och att din sida stängdes eller att du rensade en avslutad överföring från den, med hur många länkar den hade. En länk som öppnas efter det nekas som okänd.",
           ],
           [
             "",
@@ -259,7 +263,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om vägen mellan webbläsarna bryts under överföringen och mottagarens sida frågar vår server igen: ytterligare en rad om att en mottagare anslöt, eller om att den nekades som upptagen om länken hade haft 10 anslutningsförsök under den halvminuten, eller, om avsändaren just hade gett upp, en om att den anslöt och en om att avsändaren nekade den, och rader för de nya uppkopplingsmeddelandena. Tillsammans visar de att den här länkens anslutning bröts, och när. De visar inte varför, på vems sida eller om den kom tillbaka.",
+            "Om vägen mellan webbläsarna bryts under överföringen och mottagarens sida frågar vår server igen: ytterligare en rad varje gång den frågar, en eller två gånger per avbrott, om att en mottagare anslöt, eller om att den nekades som upptagen om länken hade haft 10 anslutningsförsök under den halvminuten, eller, om avsändaren just hade gett upp, en om att den anslöt och en om att avsändaren nekade den, och rader för de nya uppkopplingsmeddelandena. Tillsammans visar de att den här länkens anslutning bröts, och när. De visar inte varför, på vems sida eller om den kom tillbaka.",
           ],
           [
             "",
@@ -393,15 +397,19 @@ export const traces: TracesText = {
           ],
           [
             "",
+            "När en överföring är avslutad och de går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt här som finns i sidans minne eller flikens sessionslagring, också en fil eller hemlighet som de inte har sparat. Den rör inte det som webbläsaren sparar: historik, med länken, webbplatsikoner, sparad session, nedladdningar, deras urklipp, notiser och, tills de laddar om eller stänger fliken, adressen som fliken öppnades på, för en länk med dess nyckel. Länkens ID finns också kvar i flikens minne tills dess.",
+          ],
+          [
+            "",
             "Flikens ikon som den senast var, en grön prick medan överföringen pågick, en bock när den kommit fram eller en röd stoppskylt där sidan behövde en säker anslutning, bland webbläsarens sparade webbplatsikoner, bredvid historikposten för varje sida fliken visade, länken också, tills historiken rensas. I vårt test på en dator sparade Chrome den senaste ikonen, Firefox och Safari verkade bara spara den som en sida öppnades med, och ett privat fönster i dem sparade ingen. Andra webbläsare har inte testats. Om de valt Ljust eller Mörkt under Tema visar en logga som sparas där det valet, som webbläsaren ändå sparar.",
           ],
           [
             "",
-            "Om de tillåter notiser: en notis när filen eller hemligheten är redo, när kontrollnumret är klart, när den har kommit fram och när den inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och om det är en fil eller en hemlighet, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
+            "Om de tillåter notiser: en notis när något är redo att tas emot, när de ska välja var det ska sparas, när kontrollnumret är klart, när det har kommit fram och när det inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och, när det har kommit fram, om det var en hemlighet som skickades ensam, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sina etiketter och alternativ, deras namn om de har angett det, avsändarens publika nyckel och dess fingeravtryck, på en länk med kontrollnummer den aktuella anslutningens nummer och deras svar för den avsändaren och, när den ber om flera filer, texter och val eller sidan tog emot svaret utan deras klick, allt som avsändaren skickade, eller, vid en gruppförfrågan, varje svars texter och filer med avsändarens namn, bara i flikens minne, tills fliken stängs eller laddas om, de tar bort länken eller de gör en ny förfrågan. Deras namn finns kvar tills fliken stängs eller laddas om. En fil som sidan tog emot utan deras klick, eller en grupps fil, hamnar på deras disk först när de trycker på Ladda ner, och då där webbläsaren sparar nedladdningar. En förfrågningslänk eller mallänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel. Om de öppnade sidan från en mallänk finns också mallens etiketter och alternativ och, om den är för en grupp, det valet, efter #t= i adressfältet och webbläsarens historik. Var de än sparar eller delar en mallänk, till exempel i ett bokmärke, en anteckning eller en chatt, kan alla som läser den läsa allt det, men den innehåller varken deras namn eller någon nyckel och kan inte öppna en förfrågan.",
+            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sina etiketter och alternativ, deras namn om de har angett det, avsändarens publika nyckel och dess fingeravtryck, på en länk med kontrollnummer den aktuella anslutningens nummer och deras svar för den avsändaren och, när sidan tog emot svaret utan deras klick, allt som avsändaren skickade, eller av ett större svar texterna och, i en webbläsare som inte kan spara direkt till disk, filerna, eller, vid en gruppförfrågan, varje svars texter och filer med avsändarens namn, bara i flikens minne, tills fliken stängs eller laddas om, de tar bort länken eller de gör en ny förfrågan. Deras namn finns kvar tills fliken stängs eller laddas om. En fil som sidan tog emot utan deras klick, eller en grupps fil, hamnar på deras disk först när de trycker på Ladda ner, och då där webbläsaren sparar nedladdningar. Filerna i ett större svar sparas där de valde, eller i mappen de valde, eller, i en webbläsare som inte kan spara direkt till disk, där webbläsaren sparar nedladdningar. En förfrågningslänk eller mallänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel. Om de öppnade sidan från en mallänk finns också mallens etiketter och alternativ och, om den är för en grupp, det valet, efter #t= i adressfältet och webbläsarens historik. Var de än sparar eller delar en mallänk, till exempel i ett bokmärke, en anteckning eller en chatt, kan alla som läser den läsa allt det, men den innehåller varken deras namn eller någon nyckel och kan inte öppna en förfrågan.",
           ],
           [
             "",

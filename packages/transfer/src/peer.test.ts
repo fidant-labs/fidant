@@ -842,20 +842,67 @@ test("with TURN, a failed ICE before the channel opens is not final, before or a
   assert.deepEqual(sender.closes, []);
 });
 
-test("with TURN, a connection that fails with ICE connected closes the peer", async () => {
+test("a connection that fails with ICE connected closes the peer at once, with TURN or without", async () => {
   for (const side of ["s", "r"] as const) {
-    const h = await answeredSides[side]();
-    h.pc.iceConnectionState = "connected";
-    setState(h.pc, "failed");
-    assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+    for (const servers of [undefined, stunServers]) {
+      const h = await answeredSides[side](servers);
+      h.pc.iceConnectionState = "connected";
+      setState(h.pc, "failed");
+      assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+      assert.deepEqual(h.stalls, [], side);
+    }
   }
 });
 
-test("without TURN, a failed ICE before the channel opens closes the peer", async () => {
+test("connected says whether the connection is up, DTLS included", async () => {
+  const h = await answeredRecipient();
+  assert.equal(h.peer.connected, false);
+  setState(h.pc, "connected");
+  assert.equal(h.peer.connected, true);
+});
+
+test("without TURN, a failed ICE before the channel opens closes the peer at its stall, or at once after it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const closed = [{ reason: "connection-failed", detail: undefined }];
   for (const side of ["s", "r"] as const) {
     const h = await answeredSides[side](stunServers);
     setState(h.pc, "failed");
-    assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+    t.mock.timers.tick(RELAY_FALLBACK_MS - 1);
+    assert.deepEqual([h.stalls, h.closes], [[], []], side);
+    t.mock.timers.tick(1);
+    assert.deepEqual([h.stalls, h.closes], [[1], closed], side);
+
+    const late = await answeredSides[side](stunServers);
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    assert.deepEqual([late.stalls, late.closes], [[1], []], side);
+    setState(late.pc, "failed");
+    assert.deepEqual([late.stalls, late.closes], [[1], closed], side);
+  }
+});
+
+test("without TURN, a path that comes back before the stall is due doesn't stall", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    const h = await answeredSides[side](stunServers);
+    setState(h.pc, "failed");
+    pathUp(h.pc, "connected");
+    setState(h.pc, "connected");
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    assert.deepEqual([h.stalls, h.closes], [[], []], side);
+  }
+});
+
+test("without TURN, a path that drops before its channel opened stalls once, after the 3 s", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    const h = await answeredSides[side](stunServers);
+    const down = pathUp(h.pc, "connected");
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    assert.deepEqual(h.stalls, [], side);
+    down();
+    setState(h.pc, "disconnected");
+    setState(h.pc, "disconnected");
+    assert.deepEqual([h.stalls, h.closes], [[1], []], side);
   }
 });
 
@@ -1412,6 +1459,7 @@ test("rejoined does nothing before the channel opened", async (t) => {
   assert.deepEqual(await kinds(sender, 1), ["offer"]);
   // No deadline runs, and the fallback's rules still hold.
   setState(sender.pc, "failed");
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
   assert.deepEqual(sender.closes, [{ reason: "connection-failed", detail: undefined }]);
 
   const early = await answeredSender(stunServers);
@@ -1850,7 +1898,8 @@ test("a recipient whose page won't join again closes at once on a straight faile
   assert.equal(recipient.seen.stalled, 2);
 });
 
-test("a recipient that goes straight to failed before its channel opened closes without asking", async () => {
+test("a recipient that goes straight to failed before its channel opened closes without asking", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   resetFake(RECIPIENT_FP);
   let stalled = 0;
   const recipient = await harness("r", undefined, [], true, true, {
@@ -1861,6 +1910,7 @@ test("a recipient that goes straight to failed before its channel opened closes 
   await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
   setState(lastPc(), "connected");
   setState(lastPc(), "failed");
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
   assert.deepEqual(recipient.closes, [{ reason: "connection-failed", detail: undefined }]);
   assert.equal(stalled, 0);
 });
