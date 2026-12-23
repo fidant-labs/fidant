@@ -29,7 +29,7 @@ test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .n
   const nodeVersion = readFileSync(new URL("../../../../.node-version", import.meta.url), "utf8");
   assert.match(
     serverImage,
-    new RegExp(`^node:${nodeVersion.trim()}\\.[\\w.-]+@sha256:[0-9a-f]{64}$`),
+    new RegExp(`^node:${nodeVersion.trim()}-[\\w.-]+@sha256:[0-9a-f]{64}$`),
   );
 });
 

@@ -23,10 +23,11 @@ const printSlack = [
 ];
 
 test("the image is .node-version's node by digest, sets no ENV and runs as node", () => {
+  assert.match(nodeVersion, /^\d+\.\d+\.\d+$/);
   const images = [...dockerfile.matchAll(/^FROM (\S+)/gm)].map((match) => match[1]);
   assert.ok(images.length > 0);
   for (const image of images) {
-    assert.match(image ?? "", new RegExp(`^node:${nodeVersion}\\.[\\w.-]+@sha256:[0-9a-f]{64}$`));
+    assert.match(image ?? "", new RegExp(`^node:${nodeVersion}-[\\w.-]+@sha256:[0-9a-f]{64}$`));
   }
   assert.doesNotMatch(dockerfile, /^ENV /m);
   const last = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
