@@ -100,7 +100,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa den. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten och loggen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp och notiser.",
+            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggen och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, adressen som fliken öppnades på, med delen efter #. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
           ],
         ],
       },
@@ -397,7 +397,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När en överföring är avslutad och de går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa den. Då försvinner redan där allt här som finns i sidans minne eller flikens sessionslagring, också en fil eller hemlighet som de inte har sparat. Den rör inte det som webbläsaren sparar: historik, med länken, webbplatsikoner, nedladdningar, deras urklipp och notiser.",
+            "När en överföring är avslutad och de går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt här som finns i sidans minne eller flikens sessionslagring, också en fil eller hemlighet som de inte har sparat. Den rör inte det som webbläsaren sparar: historik, med länken, webbplatsikoner, sparad session, nedladdningar, deras urklipp, notiser och, tills de laddar om eller stänger fliken, adressen som fliken öppnades på, för en länk med dess nyckel. Länkens ID finns också kvar i flikens minne tills dess.",
           ],
           [
             "",

@@ -106,7 +106,7 @@ export const traces = {
           ],
           [
             "",
-            "Once a transfer is finished and you move to another page of the site, a bar there offers Clear it. It ends sooner everything above that stays in this tab's memory: the links, their keys, the names, the secret and the log. It doesn't touch what your browser keeps: its history, page icons, saved session, your clipboard and notifications.",
+            "Once a transfer is finished and you move to another page of the site, a bar there offers Clear it. It ends sooner everything above that stays in this tab's memory: the links, their keys, the names, the secret, the log and, from a chat command, the channel. It doesn't touch what your browser keeps: its history, page icons, saved session, your clipboard, notifications and, until you reload or close the tab, the address the tab was opened at, with the part after #. A link ID, without its key, can also stay in the tab's memory until then, such as that of a request link the tab was opened at.",
           ],
         ],
       },
@@ -399,7 +399,7 @@ export const traces = {
           ],
           [
             "",
-            "Once a transfer is finished and they move to another page of the site, a bar there offers Clear it. It ends sooner everything here that stays in the page's memory or the tab's session storage, a file or secret they haven't saved included. It doesn't touch what the browser keeps: its history, with the link, page icons, downloads, their clipboard and notifications.",
+            "Once a transfer is finished and they move to another page of the site, a bar there offers Clear it. It ends sooner everything here that stays in the page's memory or the tab's session storage, a file or secret they haven't saved included. It doesn't touch what the browser keeps: its history, with the link, page icons, saved session, downloads, their clipboard, notifications and, until they reload or close the tab, the address the tab was opened at, for a link with its key. That link's ID also stays in the tab's memory until then.",
           ],
           [
             "",
