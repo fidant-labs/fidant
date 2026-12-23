@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { createPublicKey, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
+import {
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  type KeyObject,
+  sign,
+} from "node:crypto";
 import {
   chmodSync,
   mkdtempSync,
@@ -333,11 +339,12 @@ const certKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey;
 /** A certificate read that always finds the relay's key. */
 const read = async () => certKey;
 /** Lets settled checks update the relays' states. */
+const noLog = () => undefined;
 const settle = () => new Promise((done) => setImmediate(done));
 
 test("offers the first relay up in list order, with credentials from its own secret", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_700_000_000_000 });
-  const relays = startRelays([at("aa"), at("bb"), at("cc")], master, {
+  const relays = startRelays([at("aa"), at("bb"), at("cc")], master, noLog, {
     read,
     check: async ({ id }) => id !== "aa",
   });
@@ -357,7 +364,10 @@ test("offers the first relay up in list order, with credentials from its own sec
 
 test("offers only the first listed relay's STUN URLs, with no credentials, when none is up", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const relays = startRelays([at("aa"), at("bb")], master, { read, check: async () => false });
+  const relays = startRelays([at("aa"), at("bb")], master, noLog, {
+    read,
+    check: async () => false,
+  });
   t.after(relays.stop);
   const stun = [{ urls: ["stun:aa.test:3478"] }];
   assert.deepEqual(relays.ice(true), stun);
@@ -366,7 +376,7 @@ test("offers only the first listed relay's STUN URLs, with no credentials, when 
   assert.deepEqual(relays.ice(true), stun);
   assert.deepEqual(relays.ice(false), stun);
   assert.equal(relays.up(), false);
-  const none = startRelays([], master);
+  const none = startRelays([], master, noLog);
   t.after(none.stop);
   assert.deepEqual(none.ice(true), []);
   assert.equal(none.up(), false);
@@ -375,7 +385,7 @@ test("offers only the first listed relay's STUN URLs, with no credentials, when 
 test("checks every interval, and a relay goes down after two failed checks in a row", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const outcomes = [true, false, false, true];
-  const relays = startRelays([at("aa"), at("bb")], master, {
+  const relays = startRelays([at("aa"), at("bb")], master, noLog, {
     read,
     check: async ({ id }) => id === "bb" || (outcomes.shift() ?? false),
     intervalMs: 1_000,
@@ -410,7 +420,7 @@ test("a failed certificate read fails the check without an allocation", async (t
     read,
   ];
   let allocations = 0;
-  const relays = startRelays([at("aa")], master, {
+  const relays = startRelays([at("aa")], master, noLog, {
     read: () => (reads.shift() ?? read)(),
     check: async () => {
       allocations += 1;
@@ -436,7 +446,7 @@ test("a failed read drops the kept key and a failed allocation keeps it", async 
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const reads: (KeyObject | undefined)[] = [publicKey, publicKey, undefined];
   const checks = [true, false, true];
-  const relays = startRelays([at("aa")], master, {
+  const relays = startRelays([at("aa")], master, noLog, {
     read: async () => reads.shift(),
     check: async () => checks.shift() ?? true,
     intervalMs: 1_000,
@@ -456,6 +466,40 @@ test("a failed read drops the kept key and a failed allocation keeps it", async 
   assert.deepEqual(claims, ["secret", "secret", 403]);
 });
 
+test("logs each change of a relay's kept key, and marks a key it kept before as returned", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const newKey = () => generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey;
+  const [ours, theirs, renewed] = [newKey(), newKey(), newKey()];
+  const other = newKey();
+  const reads = [ours, ours, undefined, ours, theirs, undefined, ours, ours, renewed, ours];
+  const lines: unknown[] = [];
+  let round = 0;
+  const relays = startRelays([at("aa"), at("bb")], master, (...line) => lines.push([round, line]), {
+    read: async ({ id }) => (id === "aa" ? reads[round] : other),
+    check: async () => false,
+    intervalMs: 1_000,
+  });
+  t.after(relays.stop);
+  await settle();
+  for (round = 1; round < reads.length; round += 1) {
+    t.mock.timers.tick(1_000);
+    await settle();
+  }
+  const sha256 = (key: KeyObject) =>
+    createHash("sha256")
+      .update(key.export({ type: "spki", format: "der" }))
+      .digest("hex");
+  const line = (relay: string, key: KeyObject) => ({ relay, keySha256: sha256(key) });
+  assert.deepEqual(lines, [
+    [0, ["relay-key", line("aa", ours)]],
+    [0, ["relay-key", line("bb", other)]],
+    [4, ["relay-key", line("aa", theirs)]],
+    [6, ["relay-key", { ...line("aa", ours), returned: true }]],
+    [8, ["relay-key", line("aa", renewed)]],
+    [9, ["relay-key", { ...line("aa", ours), returned: true }]],
+  ]);
+});
+
 test("a check that throws or rejects counts as a failure", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const checks: (() => Promise<boolean>)[] = [
@@ -465,7 +509,7 @@ test("a check that throws or rejects counts as a failure", async (t) => {
     },
     () => Promise.reject(new Error("rejected")),
   ];
-  const relays = startRelays([at("aa")], master, {
+  const relays = startRelays([at("aa")], master, noLog, {
     read,
     check: () => (checks.shift() ?? (async () => true))(),
     intervalMs: 1_000,
@@ -486,7 +530,7 @@ test("skips a relay whose last check hasn't finished, and stop ends the checks",
   t.mock.timers.enable({ apis: ["setInterval"] });
   const calls: Record<string, number> = { aa: 0, bb: 0 };
   let finish = () => {};
-  const relays = startRelays([at("aa"), at("bb")], master, {
+  const relays = startRelays([at("aa"), at("bb")], master, noLog, {
     read,
     check: ({ id }) => {
       calls[id] = (calls[id] ?? 0) + 1;

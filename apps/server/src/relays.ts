@@ -1,4 +1,4 @@
-import { createPublicKey, type KeyObject, randomBytes, verify } from "node:crypto";
+import { createHash, createPublicKey, type KeyObject, randomBytes, verify } from "node:crypto";
 import {
   closeSync,
   fsyncSync,
@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { type IceServer, parseIceServers } from "@fidant/protocol";
 import { relaySecret, sealRelaySecret } from "./relay-secret.ts";
+import type { Logger } from "./signaling.ts";
 import { iceServersFor } from "./turn.ts";
 import { readCertKey, turnAllocates } from "./turn-check.ts";
 
@@ -216,13 +217,20 @@ export function loadRelays(
 
 export type Relays = ReturnType<typeof startRelays>;
 
+const spkiSha256 = (key: KeyObject) =>
+  createHash("sha256")
+    .update(key.export({ type: "spki", format: "der" }))
+    .digest("hex");
+
 /**
  * Checks each relay now and every `intervalMs`, and offers the first one up in list order. A check
- * reads the relay's certificate key and keeps it, then allocates; a failed read fails the check.
+ * reads the relay's certificate key and keeps it, then allocates; a failed read fails the check. A
+ * kept key that differs from the last one kept is logged (docs/decisions/0163-certificate-transparency-for-relay-names.md).
  */
 export function startRelays(
   relays: Relay[],
   master: string,
+  log: Logger,
   {
     read = (relay: Relay) => readCertKey(relay.host, relay.tlsPort),
     check = (relay: Relay) => turnAllocates(relay.host, relay.port, relaySecret(master, relay.id)),
@@ -238,9 +246,21 @@ export function startRelays(
     relay,
     ice: { urls: relay.urls, secret: relaySecret(master, relay.id) },
     certKey: undefined as KeyObject | undefined,
+    /** The SHA-256 of each key kept since the start, the last one kept last. */
+    keptKeys: [] as string[],
     state: down,
     checking: false,
   }));
+  const logChange = (entry: (typeof entries)[number], key: KeyObject) => {
+    const keySha256 = spkiSha256(key);
+    if (keySha256 === entry.keptKeys.at(-1)) {
+      return;
+    }
+    const earlier = entry.keptKeys.filter((kept) => kept !== keySha256);
+    const returned = earlier.length < entry.keptKeys.length;
+    entry.keptKeys = [...earlier, keySha256];
+    log("relay-key", { relay: entry.relay.id, keySha256, ...(returned && { returned }) });
+  };
   const checkAll = () => {
     for (const entry of entries) {
       if (entry.checking) {
@@ -253,7 +273,11 @@ export function startRelays(
         .catch(() => undefined)
         .then((key) => {
           entry.certKey = key;
-          return key !== undefined && check(entry.relay);
+          if (key === undefined) {
+            return false;
+          }
+          logChange(entry, key);
+          return check(entry.relay);
         })
         .catch(() => false)
         .then((ok) => {

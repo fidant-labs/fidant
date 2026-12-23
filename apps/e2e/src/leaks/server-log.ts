@@ -10,7 +10,8 @@ import {
 
 /**
  * The values server stdout may carry (0001, "Server stdout"). Every field is an enum value, a
- * 6-character link prefix or a count, so no free text can reach the log.
+ * 6-character link prefix, a count, a relay's ID or the SHA-256 of a relay's certificate key, so no
+ * free text can reach the log.
  */
 export interface LogAllowlist {
   events: ReadonlySet<string>;
@@ -31,7 +32,10 @@ export type LogRule =
   | "port"
   | "reason"
   | "code"
-  | "path";
+  | "path"
+  | "relay"
+  | "keySha256"
+  | "returned";
 
 export interface LogViolation {
   /** 1-based, as editors count. */
@@ -66,6 +70,8 @@ export const serverLogAllowlist: LogAllowlist = {
 
 const excerptLength = 120;
 const linkPattern = /^[A-Za-z0-9_-]{6}$/;
+const relayPattern = /^[a-z][a-z0-9]{1,15}$/;
+const sha256Pattern = /^[0-9a-f]{64}$/;
 const counts = ["links", "bytes", "port"] as const;
 // Keyed like the /privacy page's field list, so a new LogFields key fails the typecheck here too.
 const allowedKeys = new Set(
@@ -78,12 +84,15 @@ const allowedKeys = new Set(
     code: true,
     port: true,
     path: true,
+    relay: true,
+    keySha256: true,
+    returned: true,
   } satisfies Record<"event" | keyof LogFields, true>),
 );
 
 /**
  * Checks server stdout line by line: each non-empty line is one JSON object with only the
- * allowed keys, and each value is an allowed enum value, a link prefix or a non-negative integer.
+ * allowed keys, and each value has the form its field allows.
  * Reports every broken rule; an empty result means the log is clean.
  */
 export function checkServerLog(lines: string[], allowlist: LogAllowlist): LogViolation[] {
@@ -111,7 +120,7 @@ export function checkServerLog(lines: string[], allowlist: LogAllowlist): LogVio
         report("key", `unknown key ${quote(key)}`);
       }
     }
-    const { event, link, reason, code, path } = fields;
+    const { event, link, reason, code, path, relay, keySha256 } = fields;
     if (typeof event !== "string" || !allowlist.events.has(event)) {
       report("event", event === undefined ? "no event" : `unknown event ${quote(event)}`);
     }
@@ -132,6 +141,18 @@ export function checkServerLog(lines: string[], allowlist: LogAllowlist): LogVio
     }
     if ("path" in fields && (typeof path !== "string" || !allowlist.paths.has(path))) {
       report("path", `unknown path ${quote(path)}`);
+    }
+    if ("relay" in fields && (typeof relay !== "string" || !relayPattern.test(relay))) {
+      report("relay", "relay is not a relay ID");
+    }
+    if (
+      "keySha256" in fields &&
+      (event !== "relay-key" || typeof keySha256 !== "string" || !sha256Pattern.test(keySha256))
+    ) {
+      report("keySha256", "keySha256 is not a relay-key line's SHA-256 in hex");
+    }
+    if ("returned" in fields && fields.returned !== true) {
+      report("returned", "returned is not true");
     }
   });
   return violations;

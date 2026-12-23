@@ -39,6 +39,18 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "where on its machine the server can be reached (its port number)",
     "To confirm the server started where it should.",
   ],
+  relay: [
+    "which of our relays a line about a relay's certificate is for",
+    "To know which relay to look at. It never says that a transfer used the relay.",
+  ],
+  keySha256: [
+    "a hash of the public key in our relay's certificate, when that key changes",
+    "To see if someone else answered in our relay's place, and when. It is not the key to a file.",
+  ],
+  returned: [
+    "that our relay's certificate went back to a key it had before",
+    "To warn us, because someone else may have stood in for our relay for a while.",
+  ],
 };
 
 export const info = {
