@@ -242,14 +242,6 @@ export function SendPage({
     });
   };
 
-  const onAllow = (linkId: string) => {
-    controllerRef.current?.allow(linkId);
-    // The button is gone with the ask; its card's status line takes the focus it held.
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>(`[data-status="${linkId}"]`)?.focus(),
-    );
-  };
-
   const onLater = (linkId: string, later: boolean) =>
     setChecks((all) => {
       const view = all[linkId];
@@ -988,7 +980,7 @@ export function SendPage({
             fileSize={fileSize}
             statusText={statusText}
             onRemove={onRemove}
-            onAllow={onAllow}
+            onAllow={(linkId) => controllerRef.current?.allow(linkId)}
             checks={checks}
             onCheck={onCheck}
             onLater={onLater}

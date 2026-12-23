@@ -4,8 +4,9 @@
 // before Submit, because the requester's form can't arrive until it is solved.
 
 import type { Recipient } from "@fidant/transfer/sender-state";
+import { useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
-import { Button } from "#components/ui/button";
+import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
@@ -16,37 +17,35 @@ import { share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 import { problemOf, statusOf } from "./submit-status.ts";
 
-/** The relay question's answer. */
-function AllowRelay({ onAllow }: { onAllow(): void }) {
-  const { t } = useI18n();
-  return (
-    <Button type="button" onClick={onAllow}>
-      {t.submit.allowRelay}
-    </Button>
-  );
-}
-
 /** A connection problem before Submit. Always rendered, so the sentence is announced when it appears. */
 export function SubmitNotice({
   recipient,
   usedUp,
   onAllow,
+  passFocus,
 }: {
   recipient: Recipient | undefined;
   usedUp: boolean;
   onAllow(): void;
+  passFocus(): void;
 }) {
   const { t } = useI18n();
   const problem = problemOf(recipient, t.submit, usedUp);
+  const asked = recipient?.ask !== undefined;
   return (
     <div class={problem ? "my-8" : undefined}>
-      <p class="m-0 flex items-center gap-1.5 text-destructive empty:sr-only" aria-live="polite">
-        {problem && <Icon name="alert" />}
+      <p
+        class={`m-0 flex items-center gap-1.5 empty:sr-only ${asked ? "font-medium" : "text-destructive"}`}
+        aria-live="polite"
+      >
+        {problem && <Icon name={asked ? "bell" : "alert"} />}
         {problem && <span>{problem}</span>}
       </p>
-      {recipient?.ask !== undefined && (
+      {asked && (
         <div class="mt-3">
-          <AllowRelay onAllow={onAllow} />
+          <AllowButton onAllow={onAllow} passFocus={passFocus}>
+            {t.submit.allowRelay}
+          </AllowButton>
         </div>
       )}
     </div>
@@ -120,7 +119,9 @@ export function SubmissionCard({
 }) {
   const { t } = useI18n();
   const problem = problemOf(recipient, t.submit, usedUp);
+  const asked = recipient?.ask !== undefined;
   const status = recipient?.status ?? "waiting";
+  const statusRef = useRef<HTMLParagraphElement>(null);
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
   return (
@@ -145,12 +146,16 @@ export function SubmissionCard({
       }
     >
       <p
-        id="submit-status"
+        ref={statusRef}
         tabIndex={-1}
-        class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] wrap-anywhere outline-none ${problem ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
+        class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] wrap-anywhere outline-none ${asked ? "font-medium" : problem ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
         aria-live="polite"
       >
-        {problem ? <Icon name="alert" /> : status === "declined" && <Icon name="declined" />}
+        {problem ? (
+          <Icon name={asked ? "bell" : "alert"} />
+        ) : (
+          status === "declined" && <Icon name="declined" />
+        )}
         <span>{problem ?? statusOf(recipient, t.submit, usedUp)}</span>
       </p>
       {recipient?.path && <PathNote path={recipient.path} />}
@@ -158,9 +163,14 @@ export function SubmissionCard({
         <SentLine label={t.submit.progress} sent={sent} size={size} />
       )}
       {!usedUp && <KeyCheck fingerprint={fingerprint} number={number} />}
-      {recipient?.ask !== undefined && (
+      {asked && (
         <div class="mt-auto flex justify-end pt-3">
-          <AllowRelay onAllow={onAllow} />
+          <AllowButton
+            onAllow={onAllow}
+            passFocus={() => statusRef.current?.focus({ preventScroll: true })}
+          >
+            {t.submit.allowRelay}
+          </AllowButton>
         </div>
       )}
     </ItemCard>
