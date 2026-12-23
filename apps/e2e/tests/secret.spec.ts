@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Download, Page } from "@playwright/test";
 import {
   type Actor,
@@ -15,7 +16,7 @@ import {
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
-import { SECRET_OFFER, showButton } from "../src/transfer.ts";
+import { SECRET_OFFER, sha256Hex, showButton } from "../src/transfer.ts";
 
 /** A watched text, unique to this run, long enough that any 16 bytes of it count. */
 function makeText(leaks: Leaks, canary: SeededRandom): string {
@@ -508,8 +509,8 @@ for (const [title, withFile] of [
     const name = makeName(leaks, canary, "Jon");
     const { page: sender } = await actor("sender");
     await sender.goto("/send#secret");
-    if (withFile) {
-      const file = leaks.watch(canaryFile(canary.fork("file"), { size: 321 }));
+    const file = withFile ? leaks.watch(canaryFile(canary.fork("file"), { size: 321 })) : undefined;
+    if (file) {
       await sender
         .getByLabel("Add file")
         .setInputFiles({ name: file.name, mimeType: file.mime, buffer: Buffer.from(file.bytes) });
@@ -534,8 +535,25 @@ for (const [title, withFile] of [
       () => (globalThis as { failRead?: () => void }).failRead !== undefined,
     );
     await expect(page.getByRole("button", { name: "Copy secret" })).toBeDisabled();
+    const box = page.getByRole("region", { name: "The secret", exact: true });
+    if (file) {
+      await box.focus();
+    }
     await page.evaluate(() => (globalThis as { failRead?: () => void }).failRead?.());
-    await expect(page.getByRole("heading", { name: "The secret couldn't be shown" })).toBeFocused();
+    if (file) {
+      await expect(page.getByRole("alert")).toHaveCount(1);
+      await expect(box.getByRole("alert")).toContainText("The secret couldn't be shown");
+      await expect(box).toBeFocused();
+      const downloading = page.waitForEvent("download");
+      await page.getByRole("link", { name: "Download", exact: true }).click();
+      const saved = await downloading;
+      expect(saved.suggestedFilename().normalize()).toBe(file.name);
+      expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
+    } else {
+      await expect(
+        page.getByRole("heading", { name: "The secret couldn't be shown" }),
+      ).toBeFocused();
+    }
     await expect(page.getByRole("button", { name: "Copy secret" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expect(delivered(sender, name)).toBeAttached();
