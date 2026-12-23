@@ -29,7 +29,7 @@ test.skip(
 );
 
 const GB = 1e9;
-// About twice the most either grew in 25 nights (197 MB and 74 MB).
+// About twice the most each grew in the nightly: 197 MB in 25 nights, and 74 MB in 14 for fidant request.
 const MAX_GROWTH = 400e6;
 const MAX_REQUEST_GROWTH = 150e6;
 const MB = (bytes: number) => Math.round(bytes / 1e6);
