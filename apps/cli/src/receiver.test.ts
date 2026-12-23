@@ -2965,6 +2965,8 @@ async function waitsForRelay(t: TestContext) {
   const h = await startLink();
   const { peer, attempt } = await pairLink(h);
   h.receive({ t: "turn-up", link: h.link.linkId, attempt });
+  // A stall comes after the peer's answer.
+  h.receive({ t: "relay", link: h.link.linkId, data: NUMBER_ON });
   peer?.onSetupStalled?.();
   return { h, peer };
 }
