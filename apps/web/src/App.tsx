@@ -1,4 +1,4 @@
-import type { Component, FunctionComponent } from "preact";
+import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
 import { LiveDot } from "#components/icons";
@@ -278,19 +278,27 @@ export function App(props: AppProps) {
   );
 }
 
-type RoutedProps = { onRouteChange: () => void };
-
-/** The Router, drawn again only for a new address: another draw while the next page loads would drop the page shown. */
-function Routed(this: Component<RoutedProps>, _: RoutedProps) {
-  this.shouldComponentUpdate = () => false;
-  // Preact draws a context's readers when it changes, whatever shouldComponentUpdate says.
-  useLocation();
+/** The Router, given an address only once its page has loaded: a second address while it loads one itself would drop the page shown. */
+function Routed({ onRouteChange }: { onRouteChange: () => void }) {
+  const next = useLocation();
+  const [at, setAt] = useState(() => ({ next, view: viewOf(barePath(location.pathname)) }));
+  useLayoutEffect(() => {
+    const view = viewOf(barePath(location.pathname));
+    view.preload().then(() => {
+      // The last move wins: a page the user has moved past never shows.
+      if (viewOf(barePath(location.pathname)) === view) {
+        setAt((last) => (last.next === next ? last : { next, view }));
+      }
+    });
+  }, [next]);
   return (
-    <Router onRouteChange={() => this.props.onRouteChange()}>
-      {/* ponytail: one route, picked by routeOf, so the page always matches the header and title;
-          preact-iso's matcher reads `/r/` differently. */}
-      {[<Route default component={viewOf(barePath(location.pathname))} />]}
-    </Router>
+    <LocationProvider.ctx.Provider value={at.next}>
+      <Router onRouteChange={onRouteChange}>
+        {/* ponytail: one route, picked by routeOf, so the page always matches the header and title;
+            preact-iso's matcher reads `/r/` differently. */}
+        {[<Route default component={at.view} />]}
+      </Router>
+    </LocationProvider.ctx.Provider>
   );
 }
 
