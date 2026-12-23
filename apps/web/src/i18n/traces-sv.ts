@@ -84,7 +84,7 @@ export const traces: TracesText = {
           ["", "Ditt val av tema och språk, i webbläsarens lokala lagring, tills du rensar den."],
           [
             "",
-            "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara om en fil eller en hemlighet skickades och hur många länkar som har levererat (på en förfrågningslänks sida bara att det inskickade levererades till sidan hos den som bad om det), aldrig ett filnamn, en persons namn, en länk eller en nyckel. Medan en länk väntar på att du tillåter vårt relä, upp till tre till, med en fast text som inte nämner någon länk, person eller fil.",
+            "Om du tillåter notiser: en notis för varje leverans, som din enhets notislista visar och sparar. Den säger bara hur många länkar som har levererat (på en förfrågningslänks sida bara att det inskickade levererades till sidan hos den som bad om det), aldrig ett filnamn, en persons namn, en länk eller en nyckel. Medan en länk väntar på att du tillåter vårt relä, upp till tre till, med en fast text som inte nämner någon länk, person eller fil.",
           ],
           [
             "direct,relay",
@@ -405,7 +405,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de tillåter notiser: en notis när filen eller hemligheten är redo, när kontrollnumret är klart, när den har kommit fram och när den inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och om det är en fil eller en hemlighet, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
+            "Om de tillåter notiser: en notis när något är redo att tas emot, när de ska välja var det ska sparas, när kontrollnumret är klart, när det har kommit fram och när det inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och, när det har kommit fram, om det var en hemlighet som skickades ensam, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
           ],
           [
             "",

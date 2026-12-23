@@ -36,7 +36,7 @@ const WORDS = {
     continue: "Fortsätt",
     secret: "Din hemlighet",
     name: "Ditt namn",
-    who: "Vem ska få den?",
+    who: "Vem ska få det?",
     kinds: { plain: "Länk", check: "Kontrollnummer" },
     add: { plain: "Lägg till mottagare", check: "Lägg till mottagare med kontrollnummer" },
     recipients: "Mottagare",

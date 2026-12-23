@@ -150,13 +150,13 @@ export const sv: BaseMessages = {
     direct: {
       label: "Direkt anslutning",
       explain:
-        "Filen går direkt mellan de två enheterna. Varje sida kan se den andras internetadress, precis som i ett videosamtal.",
+        "Det går direkt mellan de två enheterna. Varje sida kan se den andras internetadress, precis som i ett videosamtal.",
     },
     relay: {
       label: "Via vårt relä",
       place: "Relä i Stockholm",
       explain:
-        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går filen via vårt relä i Stockholm. Den är låst hela vägen: reläet kan inte öppna den och sparar den inte. Reläet ser båda enheternas internetadresser och ungefär hur stor filen är.",
+        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går det via vårt relä i Stockholm. Det är låst hela vägen: reläet kan inte öppna det och sparar det inte. Reläet ser båda enheternas internetadresser och som mest ungefär hur mycket som skickas.",
     },
   },
   format: {

@@ -90,7 +90,7 @@ export const traces = {
           ],
           [
             "",
-            "If you allow notifications: a notification for each delivery, shown and kept by your device's notification list. It says only whether a file or a secret was sent and how many links have delivered (on a request link's page, only that the submission was delivered to the requester's page), never a file name, a person's name, a link or a key. While a link waits for you to allow our relay, up to three more, with a fixed text that names no link, person or file.",
+            "If you allow notifications: a notification for each delivery, shown and kept by your device's notification list. It says only how many links have delivered (on a request link's page, only that the submission was delivered to the requester's page), never a file name, a person's name, a link or a key. While a link waits for you to allow our relay, up to three more, with a fixed text that names no link, person or file.",
           ],
           [
             "direct,relay",
@@ -407,7 +407,7 @@ export const traces = {
           ],
           [
             "",
-            "If they allow notifications: a notification when the file or secret is ready, when the safety number is ready, when it arrived and when it wasn't received, shown and kept by their device's notification list. It says only which of these moments it is and whether it is a file or a secret, never a file name, a person's name, a link or a key.",
+            "If they allow notifications: a notification when something is ready to receive, when they have to choose where to save it, when the safety number is ready, when it arrived and when it wasn't received, shown and kept by their device's notification list. It says only which of these moments it is and, once it arrived, whether it was a secret sent alone, never a file name, a person's name, a link or a key.",
           ],
           [
             "",

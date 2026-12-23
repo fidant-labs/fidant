@@ -2794,6 +2794,8 @@ test("a request of several fields is filled, submitted and received under each l
   );
   expect(traces).toContain("setup message");
   expect(traces).not.toContain("bytes");
+  expect(traces).toContain("The files this page sent, checked on arrival.");
+  expect(traces).toContain("The secret, checked on arrival.");
 });
 
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({

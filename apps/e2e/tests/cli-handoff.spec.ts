@@ -528,7 +528,7 @@ test("once the CLI stops, the page stops hosting the handed file's links", async
       "The CLI stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the CLI again, or remove everyone and choose the file here.",
     );
     await expect(
-      sender.getByText("The file can't be sent any more, so this link no longer works."),
+      sender.getByText("What you chose can't be sent any more, so this link no longer works."),
     ).toBeVisible();
     await expect(sender.getByRole("button", { name: "Add recipient", exact: true })).toBeDisabled();
 

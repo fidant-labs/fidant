@@ -297,9 +297,7 @@ export function ReceivePage({
       case "received":
       case "declined":
         // A received end's view, with what arrived, is set by `received` before the attempt ends so.
-        return (
-          own(attempt).result ?? { s: "declined", ...(own(attempt).bundle && { bundle: true }) }
-        );
+        return own(attempt).result ?? { s: "declined" };
       case "stopped":
         return { s: "failed", problem: "stopped" };
       case "failed":
@@ -749,7 +747,9 @@ export function ReceivePage({
     }
     const words = t.receive.notify;
     if (view.s === "done") {
-      trace({ t: "received", secret: view.offer.text });
+      const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
+      const files = kinds.filter((item) => item.kind === "file").length;
+      trace({ t: "received", files, secrets: kinds.length - files });
       notify((view.offer.text ? t.secret : t.receive).doneTitle, words.doneBody(view.offer.text));
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
@@ -925,7 +925,7 @@ export function ReceivePage({
       body = <DoneStep {...file} view={view} holdFile={holdFile} setView={setView} />;
       break;
     case "declined":
-      body = <DeclinedStep view={view} heading={Heading} onShowAgain={startAgain} />;
+      body = <DeclinedStep heading={Heading} onShowAgain={startAgain} />;
       break;
     case "failed":
       body = (
@@ -1010,7 +1010,7 @@ function ReceiveBar({
       case "done":
         return [words.doneTitle, bar.checked];
       case "declined":
-        return [view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle, undefined];
+        return [t.receive.sent.declinedTitle, undefined];
       case "refused":
       case "failed":
         return [bar.stopped, undefined];

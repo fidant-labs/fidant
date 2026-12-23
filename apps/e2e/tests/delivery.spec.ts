@@ -91,9 +91,7 @@ test("delivers a file to two recipients with a verified checksum", async ({
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
     // The receive page also explains the connection, with nothing to open.
     if (!cards.some((card) => card === scope)) {
-      await expect(
-        scope.getByText("The file goes straight between the two devices."),
-      ).toBeVisible();
+      await expect(scope.getByText("It goes straight between the two devices.")).toBeVisible();
     }
     await expect(scope.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
       "href",
@@ -625,12 +623,12 @@ test("the sender's name must fit with the file name, and stray drops are ignored
   const name = makeName(leaks, canary, "Anna");
   await page.getByLabel("Who is it for?").fill(name);
   await page.getByRole("button", { name: "Add recipient", exact: true }).click();
-  await expect(page.getByText("Your name and the file name are too long together")).toBeVisible();
+  await expect(page.getByText("Your name and a file name are too long together")).toBeVisible();
   await expect(page.getByRole("list", { name: "Recipients" })).toHaveCount(0);
 
   const from = makeName(leaks, canary, "Al");
   await page.getByLabel("Your name").fill(from);
-  await expect(page.getByText("Your name and the file name are too long together")).toHaveCount(0);
+  await expect(page.getByText("Your name and a file name are too long together")).toHaveCount(0);
   const link = await addRecipient(leaks, page, name);
   await expect(page.getByLabel("Your name")).toBeDisabled();
 
@@ -774,6 +772,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     timeout: 60_000,
   });
   await expect(memory.getByText(hash)).toBeVisible();
+  await expect(memory.getByText("It goes straight between the two devices.")).toBeVisible();
   const downloads = memory.getByRole("link", { name: "Download", exact: true });
   await expect(downloads).toHaveCount(2);
   for (const [i, file] of files.entries()) {
@@ -817,6 +816,33 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   await expect.poll(() => inFolder.evaluate((el) => el.textContent)).toBe(text);
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
+  }
+  await expect(
+    sender.getByText("Every link has delivered what you sent. You can close this tab.", {
+      exact: true,
+    }),
+  ).toBeAttached();
+  // The files and the secret each have a line, with where they are and for how long.
+  for (const [page, lines] of [
+    [
+      sender,
+      [
+        "Recipient, Disk, until deleted: The files this page sent, checked on arrival.",
+        "Recipient, Memory, until tab closes: The secret, checked on arrival.",
+      ],
+    ],
+    [
+      memory,
+      [
+        "Recipient, Disk, until deleted: What you save, where you save it.",
+        "Recipient, Memory, until tab closes: The secret, in this page's memory.",
+      ],
+    ],
+  ] as const) {
+    const log = await openTraces(page);
+    for (const line of lines) {
+      await expect(log).toContainText(line);
+    }
   }
   // Progress counts the files alone.
   expect(await totals()).toEqual([a.bytes.length + b.bytes.length]);

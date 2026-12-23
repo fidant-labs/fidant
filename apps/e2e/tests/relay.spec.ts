@@ -153,9 +153,7 @@ for (const transport of ["udp", "tcp"] as const) {
       await expect(page.getByText("Through our relay", { exact: true })).toBeVisible();
       // The receive page also explains the relay, with nothing to open.
       if (page === recipient) {
-        await expect(
-          page.getByText("So the file goes through our relay in Stockholm."),
-        ).toBeVisible();
+        await expect(page.getByText("So it goes through our relay in Stockholm.")).toBeVisible();
       }
       await expect(page.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
         "href",

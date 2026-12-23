@@ -110,7 +110,7 @@ test("a declined offer shows as declined, and the link can be reopened", async (
   expect(await offerHeading.evaluate((h) => h.isConnected)).toBe(false);
   await expect(
     recipientRow(sender, name).getByText(
-      `${name}'s link was opened and the file was declined. The link still works.`,
+      `${name}'s link was opened, but the recipient declined. The link still works.`,
     ),
   ).toBeVisible();
   await expect(sender.getByRole("button", { name: `Copy link for ${name}` })).toBeVisible();
@@ -325,7 +325,7 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   const bo = await join("Bo", true);
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
-  await expect(bo.getByText("The file may not have been saved.")).toBeVisible();
+  await expect(bo.getByText("It may not have been saved.")).toBeVisible();
 });
 
 test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({
@@ -399,7 +399,7 @@ test("a picked file that is deleted leaves the send, or stops the links once the
     for (const name of [anna, bo]) {
       await expect(
         recipientRow(sender, name).getByText(
-          "The file can't be sent any more, so this link no longer works.",
+          "What you chose can't be sent any more, so this link no longer works.",
         ),
       ).toBeVisible();
     }
@@ -822,7 +822,7 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
 
   // Out of space on the second write: the file is aborted and removed, never closed.
   await pick("fail");
-  await problem("The file couldn't be saved", "Check that there's enough space on your disk.");
+  await problem("Couldn't save to your disk", "Check that there's enough space on your disk.");
   expect(await saved()).toEqual(["pick", "write", "write", "abort", "remove"]);
   // The sender had started sending, so the drop shows as interrupted.
   await expect(interrupted).toBeVisible();

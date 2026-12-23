@@ -29,7 +29,6 @@ export function RecipientForm({
   onSubmit,
   forChat,
   mail,
-  text,
   off,
   problem,
 }: {
@@ -41,8 +40,6 @@ export function RecipientForm({
   forChat: string | undefined;
   /** The server sends mail, so the form offers the email choice. */
   mail: boolean;
-  /** A secret goes alone, so the wording is a secret's. */
-  text: boolean;
   /** Nobody can be added: there is nothing to send, or the list is full. */
   off: boolean;
   /** Why nobody can be added, if the form says so. */
@@ -115,8 +112,7 @@ export function RecipientForm({
               <>
                 <Alert role="note" id="email-notice">
                   <AlertDescription>
-                    {text ? t.secret.emailNotice : t.send.emailNotice}{" "}
-                    <TextLink href="/how/link">{t.send.emailMore}</TextLink>
+                    {t.send.emailNotice} <TextLink href="/how/link">{t.send.emailMore}</TextLink>
                   </AlertDescription>
                 </Alert>
                 <Label htmlFor="recipient-email">{t.send.emailLabel}</Label>
@@ -158,7 +154,7 @@ export function RecipientForm({
       </FormRows>
       {!off && fields.linkKind === "check" && (
         <Hint id="check-hint" class="mb-0">
-          {t.send.check.hint(text ? "secret" : "file")}
+          {t.send.check.hint}
         </Hint>
       )}
       {problem && <Hint id="recipient-hint">{problem}</Hint>}
@@ -174,7 +170,7 @@ export function ConnectionOptions({
 }: {
   allowRelay: boolean;
   onChange(allow: boolean): void;
-  /** A secret goes alone, so the wording is a secret's. */
+  /** A secret goes alone, padded, so the relay can't tell its size. */
   text: boolean;
 }) {
   const { t } = useI18n();
@@ -195,7 +191,7 @@ export function ConnectionOptions({
             {t.send.allowRelay}
           </Label>
           <Hint id="allow-relay-description" class="m-0 leading-snug">
-            {t.send.allowRelayHint(text ? "secret" : "file")}
+            {t.send.allowRelayHint(!text)}
           </Hint>
         </div>
       </div>

@@ -593,7 +593,7 @@ export const STATES: readonly DevState[] = [
     view: { s: "save", offer: FILE_OFFER },
     path: "direct",
   }),
-  receive("Receive", "Something declined", { view: { s: "declined", bundle: true } }),
+  receive("Receive", "Something declined", { view: { s: "declined" } }),
   receive("Receive", "Receiving a secret", {
     view: { s: "receiving", offer: TEXT_OFFER, bytes: 0 },
     path: "direct",
