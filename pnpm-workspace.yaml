@@ -6,4 +6,4 @@ allowBuilds:
   esbuild: false
   lefthook: false
 catalog:
-  "@playwright/test": 1.66.0
+  "@playwright/test": 1.66.1
