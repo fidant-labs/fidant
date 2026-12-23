@@ -3582,6 +3582,29 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await fits(page, "/request with an offer");
 });
 
+harness(
+  "the request page's links wait below the fold, and the live dot comes once they are seen",
+  async ({ actor, leaks, canary }) => {
+    const { page } = await actor("recipient");
+    await page.goto("/request");
+    await addField(page, "text", makeLabel(leaks, canary, "API key"));
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Add link" }).click();
+    const links = page.getByRole("heading", { name: "Your request links" });
+    await expect(page.getByRole("status", { name: "Request link for Person 1" })).toHaveText(
+      /\/s\//,
+    );
+    await expect(links).not.toBeInViewport();
+    const liveDot = page
+      .locator("header nav")
+      .getByRole("link", { name: "Request", exact: true })
+      .locator(".animate-ping");
+    await expect(liveDot).toHaveCount(0);
+    await links.scrollIntoViewIfNeeded();
+    await expect(liveDot).toHaveCount(1);
+  },
+);
+
 harness("a request link's page waits for the requester's form", async ({ actor, baseURL }) => {
   const { page } = await actor("sender");
   // A valid request whose requester's page never joins: the form never comes.
