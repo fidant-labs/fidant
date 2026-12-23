@@ -784,11 +784,6 @@ async function startNetworks(): Promise<RunningService> {
     // Left over from a run of this checkout that was killed: global setup's waitForOtherRun has
     // waited out any other checkout's run, or refused it.
     down();
-    await Promise.all([fetchImages(), timed("web build", buildPages(pagesDir))]);
-    await timed(
-      "stack up",
-      run("docker", [...compose, "up", "-d", "--wait", "--wait-timeout", "120"]),
-    );
     const relays = [
       { id: "net", urls: turnUrls },
       {
@@ -802,6 +797,11 @@ async function startNetworks(): Promise<RunningService> {
       },
     ];
     await writeFile(relaysFile, JSON.stringify(relays));
+    await Promise.all([fetchImages(), timed("web build", buildPages(pagesDir, relaysFile))]);
+    await timed(
+      "stack up",
+      run("docker", [...compose, "up", "-d", "--wait", "--wait-timeout", "120"]),
+    );
   } catch (error) {
     await stop();
     throw error;
@@ -832,15 +832,15 @@ async function timed<T>(step: string, work: Promise<T>): Promise<T> {
   return result;
 }
 
-/** The web build the release uploads, with the signaling address from apps/web/signals.json. */
-async function buildPages(outDir: string): Promise<void> {
+/** The web build the release uploads, with the signaling address from apps/web/signals.json and the run's relays. */
+async function buildPages(outDir: string, relaysFile: string): Promise<void> {
   const vite = join(repo, "apps", "web", "node_modules", "vite", "bin", "vite.js");
   await run(
     process.execPath,
     [vite, "build", "--outDir", outDir, "--emptyOutDir", "--logLevel", "error"],
     {
       cwd: join(repo, "apps", "web"),
-      env: { ...process.env, SIGNALS_FILE: "signals.json" },
+      env: { ...process.env, SIGNALS_FILE: "signals.json", RELAYS_FILE: relaysFile },
       maxBuffer: 64 * 1024 * 1024,
     },
   );

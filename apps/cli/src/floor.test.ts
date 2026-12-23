@@ -69,6 +69,17 @@ test("extra fields in the file are ignored", async () => {
   assert.deepEqual(await floorFor(body), { kind: "behind", current: "0.3.0" });
 });
 
+test("the relays the pages name come with every floor that lets the CLI go on", async () => {
+  const relays = ["turns:sto.relay.fidant.se:443?transport=tcp"];
+  const body = (minimum: string, current: string) => JSON.stringify({ minimum, current, relays });
+  assert.deepEqual(await floorFor(body("0.1.0", "0.2.0")), { kind: "ok", relays });
+  assert.deepEqual(await floorFor(body("0.1.0", "0.3.0")), {
+    kind: "behind",
+    current: "0.3.0",
+    relays,
+  });
+});
+
 test("a fetch that throws gives today's reach text", async () => {
   const failing = (code: string) =>
     (async () => {

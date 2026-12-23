@@ -43,6 +43,7 @@ function harness({
   const code = runReceive({
     link: { linkId, secret },
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: ["turn:relay.test:3478"],
     folder: "/tmp/in",
     showSecret,
     waitMs,
@@ -115,14 +116,15 @@ const OFFERED =
 test("gives the receiver the link and the folder, and says what comes on stderr and the paths alone on stdout", async (t) => {
   const stdin = t.mock.getter(process, "stdin", () => assert.fail("stdin was touched"));
   const h = harness({ showSecret: false });
-  const { link, folder, showSecret, signalingUrl, confirm, ask } = h.options;
+  const { link, folder, showSecret, signalingUrl, relayUrls, confirm, ask } = h.options;
   assert.deepEqual(
-    { link, folder, showSecret, signalingUrl, confirm, ask },
+    { link, folder, showSecret, signalingUrl, relayUrls, confirm, ask },
     {
       link: { linkId, secret },
       folder: "/tmp/in",
       showSecret: false,
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: ["turn:relay.test:3478"],
       confirm: undefined,
       ask: undefined,
     },

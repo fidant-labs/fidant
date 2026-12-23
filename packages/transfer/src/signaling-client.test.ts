@@ -67,6 +67,7 @@ test("tells onMessage each message sent and received, before subscribers, and no
   const seen: unknown[] = [];
   const client = connectSignaling({
     url: "wss://x/signal",
+    relayUrls: undefined,
     onMessage: (...args) => seen.push(args),
   });
   client.subscribe((message) => seen.push(["subscriber", message.t]));
@@ -80,6 +81,44 @@ test("tells onMessage each message sent and received, before subscribers, and no
     ["received", { t: "relay", link: LINK, data: "abc" }],
     ["subscriber", "relay"],
   ]);
+});
+
+test("a joined keeps only the relays the pages name, and its stun: URLs", () => {
+  const stun = "stun:other.test:3478";
+  const turn = "turn:relay.test:3478?transport=udp";
+  const turns = "turns:relay.test:443?transport=tcp";
+  const credentials = { username: "u", credential: "c" };
+  const joinedWith = (urls: string[], relayUrls: string[] | undefined) => {
+    const seen: unknown[] = [];
+    const client = connectSignaling({ url: "wss://x/signal", relayUrls });
+    client.subscribe((message) => {
+      seen.push(message.t === "joined" && [message.turn, message.iceServers]);
+    });
+    const iceServers = [{ urls, ...credentials }];
+    receive({ t: "joined", link: LINK, attempt: LINK, iceServers, turn: true });
+    return seen[0];
+  };
+  const all = [stun, turn, turns];
+  assert.deepEqual(joinedWith(all, [turn, turns]), [true, [{ urls: all, ...credentials }]]);
+  assert.deepEqual(joinedWith(all, [turns]), [true, [{ urls: [stun, turns], ...credentials }]]);
+  for (const other of [
+    "turn:evil.test:3478?transport=udp",
+    "turn:relay.test:3479?transport=udp",
+    "turn:relay.test:3478?transport=udp@evil.test",
+  ]) {
+    assert.deepEqual(joinedWith([stun, other], [turn]), [
+      false,
+      [{ urls: [stun], ...credentials }],
+    ]);
+    assert.deepEqual(joinedWith([other], [turn]), [false, []], "no server is left");
+  }
+  assert.deepEqual(
+    joinedWith([stun], [turn]),
+    [false, [{ urls: [stun], ...credentials }]],
+    "`turn` true with no relay's URL",
+  );
+  assert.deepEqual(joinedWith(all, []), [false, [{ urls: [stun], ...credentials }]]);
+  assert.deepEqual(joinedWith([turn], undefined), [true, [{ urls: [turn], ...credentials }]]);
 });
 
 test("retryDelay waits a random time up to 1 s × 2^failures, capped at 30 s", () => {
@@ -108,7 +147,7 @@ test("retryDelay waits a random time up to 1 s × 2^failures, capped at 30 s", (
 test("reconnects after a drop and keeps its listeners", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(Math, "random", () => 1);
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   const events: string[] = [];
   client.onOpen(() => events.push("open"));
   client.onClose(({ code, byClient }) => events.push(`close ${code} ${byClient}`));
@@ -128,7 +167,7 @@ test("reconnects after a drop and keeps its listeners", (t) => {
 test("a failed connect doubles the next wait, and a stable open resets it", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(Math, "random", () => 1);
-  connectSignaling({ url: "wss://x/signal" });
+  connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   drop();
   t.mock.timers.tick(1999);
   assert.equal(created, 1);
@@ -149,7 +188,7 @@ test("a failed connect doubles the next wait, and a stable open resets it", (t) 
 test("a close with 4012 or 1012 reconnects at once and resets the wait", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(Math, "random", () => 1);
-  connectSignaling({ url: "wss://x/signal" });
+  connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   drop();
   t.mock.timers.tick(2000);
   assert.equal(created, 2);
@@ -171,7 +210,7 @@ test("a close with 4012 or 1012 reconnects at once and resets the wait", (t) => 
 test("a socket that opens and drops at once still backs off", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(Math, "random", () => 1);
-  connectSignaling({ url: "wss://x/signal" });
+  connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   open();
   drop(1008);
   t.mock.timers.tick(1999);
@@ -189,7 +228,7 @@ test("a socket that opens and drops at once still backs off", (t) => {
 test("a socket that stayed open for STABLE_MS retries within 1 s", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(Math, "random", () => 1);
-  connectSignaling({ url: "wss://x/signal" });
+  connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   drop();
   t.mock.timers.tick(2000);
   open();
@@ -201,7 +240,7 @@ test("a socket that stayed open for STABLE_MS retries within 1 s", (t) => {
 
 test("close() from an onClose listener stops the retry", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   client.onClose(() => client.close());
   open();
   drop();
@@ -211,7 +250,7 @@ test("close() from an onClose listener stops the retry", (t) => {
 
 test("close() during the wait stops reconnecting", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   const closes: boolean[] = [];
   client.onClose(({ byClient }) => closes.push(byClient));
   open();
@@ -224,7 +263,7 @@ test("close() during the wait stops reconnecting", (t) => {
 
 test("close() on an open socket reports byClient and does not reconnect", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   const closes: boolean[] = [];
   client.onClose(({ byClient }) => closes.push(byClient));
   open();
@@ -239,7 +278,7 @@ test("a socket the CSP blocks fails once the page has its listeners, then backs 
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(Math, "random", () => 1);
   FakeWebSocket.throws = 2;
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   const events: string[] = [];
   client.onOpen(() => events.push("open"));
   client.onClose(({ code, byClient }) => events.push(`close ${code} ${byClient}`));
@@ -263,7 +302,7 @@ test("a socket the CSP blocks fails once the page has its listeners, then backs 
 test("a socket that reports error and never close fails once and retries once", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(Math, "random", () => 1);
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   const closes: string[] = [];
   client.onClose(({ code, byClient }) => closes.push(`${code} ${byClient}`));
   const first = fake;
@@ -283,7 +322,7 @@ test("a socket that reports error and never close fails once and retries once", 
 test("close() while a blocked socket's failure waits reports nothing and stops", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   FakeWebSocket.throws = 1;
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   const closes: boolean[] = [];
   client.onClose(({ byClient }) => closes.push(byClient));
   client.close();
@@ -296,7 +335,7 @@ test("Firefox's CSP block, a thrown non-Error, fails once and retries", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(Math, "random", () => 1);
   FakeWebSocket.firefoxBlock = true;
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   const events: string[] = [];
   client.onClose(({ code, byClient }) => events.push(`close ${code} ${byClient}`));
   t.mock.timers.tick(0);
@@ -317,7 +356,7 @@ function watch(promise: Promise<void>) {
 }
 
 test("close() resolves only once the open socket's close event has run", async () => {
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   open();
   const closed = watch(client.close());
   await settle();
@@ -329,7 +368,7 @@ test("close() resolves only once the open socket's close event has run", async (
 
 test("close() during the retry wait resolves at once", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   open();
   drop();
   const closed = watch(client.close());
@@ -338,7 +377,7 @@ test("close() during the retry wait resolves at once", async (t) => {
 });
 
 test("close() on a connecting socket resolves on its error", async () => {
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   const closed = watch(client.close());
   await settle();
   assert.equal(closed.done, false);
@@ -362,7 +401,7 @@ test("close() resolves even when an onClose listener throws", async (t) => {
       return add.call(this, type, listener);
     },
   );
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   client.onClose(() => {
     throw new Error("a listener fails");
   });
@@ -378,7 +417,7 @@ test("close() resolves even when an onClose listener throws", async (t) => {
 });
 
 test("a second close() returns the same promise", () => {
-  const client = connectSignaling({ url: "wss://x/signal" });
+  const client = connectSignaling({ url: "wss://x/signal", relayUrls: undefined });
   open();
   const first = client.close();
   assert.equal(client.close(), first);

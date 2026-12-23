@@ -15,6 +15,7 @@ import { deliver, LINK_PROBLEMS, reporter } from "./request-command.ts";
 import type { SendIO } from "./send-command.ts";
 import type { SendLink } from "./send-link.ts";
 import { formatBytes } from "./send-words.ts";
+import type { SignalingServer } from "./signaling.ts";
 import { terminalRun } from "./terminal-run.ts";
 
 const processIO: SendIO = {
@@ -26,6 +27,7 @@ const processIO: SendIO = {
 export async function runReceive(options: {
   link: SendLink;
   signalingUrl: string;
+  relayUrls: SignalingServer["relayUrls"];
   /** An existing, writable folder, as realpath gave it. */
   folder: string;
   /** Show a secret on stdout instead of saving it: for a terminal there, with no folder named. */
@@ -65,6 +67,7 @@ export async function runReceive(options: {
     folder: options.folder,
     showSecret: options.showSecret,
     signalingUrl: options.signalingUrl,
+    relayUrls: options.relayUrls,
     onEvent(event) {
       if (event.type === "waiting" && state.unanswered) {
         // As in runRequest: only a connection that dropped brings the run back here.

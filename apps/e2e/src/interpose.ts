@@ -34,30 +34,28 @@ type Middle = {
  * what the page sends, an `edit` that returns nothing drops the message, and `toPage` sends the page
  * a message of the server's own. Register it before the page loads. A page route takes precedence
  * over the recorder's context route, which then no longer blocks the sockets this one matches, so
- * match only the stack's own. The recorder still sees the frames on the wire, as the server sends
+ * match only the stack's own: by default the page's host's, or `url`'s. The recorder still sees the frames on the wire, as the server sends
  * and receives them: what the page sends after `edit`, what the server sends before it, and nothing
  * that `toPage` sends.
  */
 export function tamperSignal(
   page: Page,
   edit: (message: Signal, sent: boolean, toPage: (message: Signal) => void) => Signal | undefined,
+  // A relative pattern resolves against baseURL, so this matches only the stack's own socket.
+  url = "/signal",
 ) {
-  return page.routeWebSocket(
-    // A relative pattern resolves against baseURL, so this matches only the stack's own socket.
-    "/signal",
-    (ws) => {
-      const server = ws.connectToServer();
-      const toPage = (message: Signal) => ws.send(JSON.stringify(message));
-      const pass = (text: string | Buffer, sent: boolean) => {
-        const message = edit(JSON.parse(text.toString()) as Signal, sent, toPage);
-        if (message) {
-          (sent ? server : ws).send(JSON.stringify(message));
-        }
-      };
-      ws.onMessage((text) => pass(text, true));
-      server.onMessage((text) => pass(text, false));
-    },
-  );
+  return page.routeWebSocket(url, (ws) => {
+    const server = ws.connectToServer();
+    const toPage = (message: Signal) => ws.send(JSON.stringify(message));
+    const pass = (text: string | Buffer, sent: boolean) => {
+      const message = edit(JSON.parse(text.toString()) as Signal, sent, toPage);
+      if (message) {
+        (sent ? server : ws).send(JSON.stringify(message));
+      }
+    };
+    ws.onMessage((text) => pass(text, true));
+    server.onMessage((text) => pass(text, false));
+  });
 }
 
 /**

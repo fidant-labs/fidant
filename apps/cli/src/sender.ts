@@ -99,12 +99,13 @@ import {
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
-import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
+import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { hashSource } from "./hash.ts";
 import { openPathSource, type PathSource } from "./path-source.ts";
 import { type ChoiceField, givenAnswer } from "./pick.ts";
 import { NodeRTC } from "./rtc.ts";
+import type { SignalingServer } from "./signaling.ts";
 
 /**
  * What to send: the files at `paths`, in order, then a secret `text` (at most MAX_TEXT_LENGTH
@@ -124,6 +125,7 @@ export type SenderOptions = SenderInput & {
   origin: string;
   /** Like wss://fidant.se/signal: the signaling server the origin's pages use (signaling.ts). */
   signalingUrl: string;
+  relayUrls: SignalingServer["relayUrls"];
   /** Whether our relay may carry a transfer that can't connect directly. */
   relay?: boolean;
   /**
@@ -180,7 +182,7 @@ export type SenderOptions = SenderInput & {
    */
   onRefused?(): void;
   /** For tests: the signaling client, the peer and the peer connection class. */
-  connect?: (options: { url: string }) => SignalingClient;
+  connect?: typeof connectSignaling;
   createPeer?: typeof createSenderPeer;
   rtc?: typeof RTCPeerConnection;
   /** For tests: how long an attempt may take to open. SETUP_TIMEOUT_MS without it. */
@@ -525,7 +527,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const createPeer = options.createPeer ?? createSenderPeer;
   const baseRtc = options.rtc ?? NodeRTC;
   const closeWaitMs = options.closeWaitMs ?? CLOSE_WAIT_MS;
-  const signaling = connect({ url: options.signalingUrl });
+  const signaling = connect({ url: options.signalingUrl, relayUrls: options.relayUrls });
 
   const nameOf = (linkId: string) =>
     findRecipient(controller.state(), linkId)?.name || "The recipient";

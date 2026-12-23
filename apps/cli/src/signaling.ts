@@ -14,6 +14,25 @@ const TIMEOUT_MS = 10_000;
 
 type Signaling = { url: string } | { problem: string };
 
+/** The signaling server a run connects to, and what it takes from it. */
+export type SignalingServer = {
+  /** Like wss://fidant.se/signal: the one the origin's pages use, unless --signaling names another. */
+  signalingUrl: string;
+  /** The only relay URLs taken from it, or undefined to take any (0167). */
+  relayUrls: readonly string[] | undefined;
+};
+
+/**
+ * The relays the origin's pages name in /cli.json. A server `named` with --signaling has relays of
+ * its own, which they don't name.
+ */
+export function relaysOf(
+  floor: { relays?: string[] | undefined },
+  named: string | undefined,
+): SignalingServer["relayUrls"] {
+  return named ? undefined : floor.relays;
+}
+
 /**
  * The address when the origin publishes no list. fidant.se's pages, served from
  * the CDN since the cutover, use the committed list's first entry, even before a

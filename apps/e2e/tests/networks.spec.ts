@@ -27,15 +27,17 @@ import {
   type Leaks,
   makeName,
   type Observed,
+  openTraces,
   submitted,
   test,
 } from "../src/fixtures.ts";
 import { readPeerConnections, recordPeerConnections, selectedPair } from "../src/ice.ts";
+import { type Signal, tamperSignal } from "../src/interpose.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { cliOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { checkServerLog, serverLogAllowlist } from "../src/leaks/server-log.ts";
 import { coturnLog, serverStdoutLog, signalLog } from "../src/paths.ts";
-import { allocations, reportedPaths } from "../src/relay.ts";
+import { allocations, peerList, reportedPaths, watchPeers } from "../src/relay.ts";
 import {
   albIp,
   applyRelaySecret,
@@ -2735,7 +2737,7 @@ test.describe("pages from the edge function", () => {
     remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
   });
 
-  test("open signaling on the image's name, and a direct transfer completes", async ({
+  test("open signaling on the image's name, take no relay but those they name, and a direct transfer completes", async ({
     actor,
     observed,
     leaks,
@@ -2746,14 +2748,47 @@ test.describe("pages from the edge function", () => {
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
     const name = makeName(leaks, canary, "Anna");
 
+    // A hostile server grants the relay and offers one that the pages don't name (0167).
+    const foreign = "turn:relay.evil.example:3478?transport=udp";
+    const offerForeign = async ({ context, page }: Actor) => {
+      await context.addInitScript(watchPeers, null);
+      let joins = 0;
+      await tamperSignal(
+        page,
+        (message, sent, toPage) => {
+          if (sent && message.t === "join" && ++joins === 1) {
+            toPage({ t: "refused", reason: "turn" } as Signal);
+            return undefined;
+          }
+          if (message.t !== "joined" || sent) {
+            return message;
+          }
+          const { iceServers } = message as Signal & { iceServers: object[] };
+          const evil = { urls: [foreign], username: "u", credential: "c" };
+          return { ...message, turn: true, iceServers: [...iceServers, evil] } as Signal;
+        },
+        `wss://${signalHost}/signal`,
+      );
+    };
+
     const sender = await actor("sender");
     await recordPeerConnections(sender.context);
+    await offerForeign(sender);
     const page = await sender.page.goto("/send");
     expect(page?.headers()["content-security-policy"]).toContain(
       `connect-src 'self' wss://${signalHost}`,
     );
+    // The CLI reads the relays that these pages take from the same build.
+    const relays = JSON.parse(await readFile(process.env.FIDANT_E2E_RELAYS_FILE ?? "", "utf8")) as {
+      urls: string[];
+    }[];
+    const cliJson = await sender.page.evaluate(() => fetch("/cli.json").then((r) => r.json()));
+    expect(cliJson.relays).toEqual(
+      relays.flatMap(({ urls }) => urls).filter((url) => !url.startsWith("stun:")),
+    );
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
     await continueToLinks(sender.page);
+    await allowRelay(sender.page);
     await sender.page.getByLabel("Who is it for?").fill(name);
     await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =
@@ -2763,6 +2798,7 @@ test.describe("pages from the edge function", () => {
 
     const recipient = await actor("recipient");
     await recordPeerConnections(recipient.context);
+    await offerForeign(recipient);
     await recipient.page.goto(link);
     const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
     const downloadButton = takeButton(recipient.page);
@@ -2780,6 +2816,17 @@ test.describe("pages from the edge function", () => {
     for (const who of ["sender", "recipient"]) {
       const sockets = (await observed(who).records()).filter((r) => r.type === "websocket-open");
       expect([...new Set(sockets.map((r) => new URL(r.url).host))], who).toEqual([signalHost]);
+    }
+
+    for (const { page } of [sender, recipient]) {
+      const urls = await peerList(page, "iceUrls");
+      expect(urls?.some((url) => url.startsWith("stun:"))).toBe(true);
+      expect(urls).not.toContain(foreign);
+      // A sender's page hands its connection a relay only 3 s later, but lists the credentials of
+      // any it took at once.
+      const log = await openTraces(page);
+      await expect(log).toContainText(/Connection, [^:]*: Route: /);
+      await expect(log).not.toContainText("Relay credentials from our server.");
     }
 
     expect(await sender.page.evaluate(() => fetch("/signal").then((r) => r.status))).toBe(404);

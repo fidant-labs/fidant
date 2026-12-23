@@ -85,10 +85,11 @@ function harness(
   h.controller = createReceiverController({
     ...target,
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     connect: () => {
       const socket = fakes();
       sockets.push(socket);
-      return socket.seams.connect({ url: "wss://fidant.test/signal" });
+      return socket.seams.connect({ url: "wss://fidant.test/signal", relayUrls: undefined });
     },
     createPeer: (options) => {
       const socket = h.socket();
@@ -1402,6 +1403,25 @@ test("without restarts the relay is used from the start exactly when `joined` sa
   assert.equal(other.h.peers[0]?.options.relayFromStart, false);
 });
 
+test("each attempt's client takes only the relays the pages name", async (t) => {
+  const given: unknown[] = [];
+  const relayUrls = ["turn:relay.test:3478"];
+  const h = harness(
+    t,
+    { link: createLink("https://fidant.test") },
+    {
+      relayUrls,
+      connect: (options) => {
+        given.push(options.relayUrls);
+        return fakes().seams.connect(options);
+      },
+    },
+  );
+  h.controller.start();
+  await until(() => given.length > 0, "the client");
+  assert.deepEqual(given, [relayUrls]);
+});
+
 test("without restarts a turn before the channel opens starts a new attempt, and one after is a loss", async (t) => {
   const { h } = await cliLink(t);
   h.socket().open();
@@ -1712,7 +1732,8 @@ test("continue: an attempt joins on its socket's first open only, and a new atte
     { link: { linkId: link.linkId, secret: link.secret } },
     {
       ...carrying({ accepted: false }),
-      connect: () => shared.seams.connect({ url: "wss://fidant.test/signal" }),
+      connect: () =>
+        shared.seams.connect({ url: "wss://fidant.test/signal", relayUrls: undefined }),
     },
   );
   const joins = () => shared.sent.filter((m) => m.t === "join");

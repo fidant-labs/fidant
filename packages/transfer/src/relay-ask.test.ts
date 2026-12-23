@@ -135,6 +135,7 @@ async function answered(t: TestContext, { turnUp = true, asks = true } = {}) {
   const recipient = createReceiverController({
     link: { linkId, secret },
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     capabilities: ALL_CAPABILITIES,
     rtc: rtc("recipient"),
     connect: () => {

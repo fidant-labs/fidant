@@ -52,6 +52,7 @@ export function buildEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...kept,
     SIGNALS_FILE: "signals.json",
+    RELAYS_FILE: undefined,
     FIDANT_E2E_SLACK_KEY: undefined,
     NODE_ENV: undefined,
   };

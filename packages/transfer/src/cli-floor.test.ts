@@ -67,6 +67,16 @@ test("parseCliFile reads what cliFile writes", () => {
   });
 });
 
+test("the relays go through cliFile and parseCliFile, and anything but a list of strings is left out", () => {
+  const relays = ["turn:sto.relay.fidant.se:3478?transport=udp"];
+  assert.deepEqual(parseCliFile(cliFile("0.3.0", "0.2.0", relays))?.relays, relays);
+  assert.deepEqual(parseCliFile(cliFile("0.3.0", "0.2.0", []))?.relays, []);
+  for (const other of ['"turn:x"', "[1]", "null", "{}"]) {
+    const text = `{"minimum":"0.1.0","current":"0.2.0","relays":${other}}`;
+    assert.deepEqual(parseCliFile(text), { minimum: "0.1.0", current: "0.2.0" }, other);
+  }
+});
+
 test("parseCliFile ignores extra fields", () => {
   assert.deepEqual(parseCliFile('{"minimum":"0.1.0","current":"0.2.0","later":{"x":1}}'), {
     minimum: "0.1.0",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fallbackSignaling, findSignaling, MAX_SIGNALS_BYTES } from "./signaling.ts";
+import { fallbackSignaling, findSignaling, MAX_SIGNALS_BYTES, relaysOf } from "./signaling.ts";
 
 const ORIGIN = "https://fidant.test";
 const LIST = JSON.stringify([{ id: "sto", url: "wss://sto.signal.fidant.test/signal" }]);
@@ -136,4 +136,12 @@ test("a network error gives reachProblem's words, as the floor check does", asyn
     problemOf(await findSignaling(ORIGIN, timeout.fetcher)),
     "Can't reach https://fidant.test (timeout).",
   );
+});
+
+test("the relays the pages name hold for their own signaling server, not for one named with --signaling", () => {
+  const relays = ["turn:relay.test:3478"];
+  assert.deepEqual(relaysOf({ relays }, undefined), relays);
+  assert.deepEqual(relaysOf({ relays: [] }, undefined), [], "no relay: none is taken");
+  assert.equal(relaysOf({ relays }, "wss://other.test/signal"), undefined);
+  assert.equal(relaysOf({}, undefined), undefined);
 });

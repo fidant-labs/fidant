@@ -107,6 +107,7 @@ async function start(
     request,
     folder: options.folder === null ? undefined : (options.folder ?? dir),
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     onEvent: (event) => {
       events.push(event);
       onEvent?.(event);
@@ -2578,6 +2579,7 @@ async function startLink(
     link,
     folder: dir,
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
     onEvent: (event) => events.push(event),
     mark,
     ...options,

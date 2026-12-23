@@ -433,6 +433,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       signalKey,
       iceServers,
       check: recipient.check === true,
+      relayAllowed: recipient.relayAllowed === true,
       ...(options.rtc && { rtc: options.rtc }),
       onPath,
       onOffer() {
