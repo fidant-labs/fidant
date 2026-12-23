@@ -262,6 +262,8 @@ export const transfer: TransferText = {
     lostLink: "Det du valde kan inte skickas längre, så den här länken fungerar inte längre.",
     hashPending: "Inte klar än",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller det du skickar.",
+    lockedDone:
+      "Om du vill ändra ditt namn eller det du skickar väljer du Skicka ny fil eller hemlighet i den gröna raden längst ner.",
     newSend: "Skicka ny fil eller hemlighet",
     recipientLabel: "Vem ska få det?",
     recipientPlaceholder: "Mottagarens namn",
