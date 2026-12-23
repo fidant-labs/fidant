@@ -94,6 +94,8 @@ export type Sink = {
   close(): Promise<Blob | undefined>;
   /** Discards everything written so far. Safe to call more than once; after close() the finished file stays. */
   abort(): Promise<void>;
+  /** As abort(), but removes the file after close() too: a bundle keeps all its files or none (0174). */
+  discard?(): Promise<void>;
 };
 
 /** CHUNKs the sender may have sent beyond those the sink has written. */

@@ -119,8 +119,9 @@ export class FileSystemSink {
     if (this.state !== "open") {
       throw new Error("sink is closed");
     }
-    this.state = "closed";
+    // "closed" only once it is: a close that fails, as on a full disk, leaves abort() to remove the file.
     await this.writable.close();
+    this.state = "closed";
     return undefined;
   }
 
@@ -132,6 +133,14 @@ export class FileSystemSink {
     try {
       await this.writable.abort();
     } catch {}
+    await this.remove();
+  }
+
+  async discard(): Promise<void> {
+    await (this.state === "closed" ? this.remove() : this.abort());
+  }
+
+  private async remove(): Promise<void> {
     try {
       await this.handle?.remove?.();
     } catch {}

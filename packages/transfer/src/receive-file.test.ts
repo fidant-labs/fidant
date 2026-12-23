@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { type TestContext, test } from "node:test";
 import { encodeBase64url } from "./base64url.ts";
-import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink } from "./bundle.ts";
+import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink, bundleOf } from "./bundle.ts";
 import type { Field } from "./form.ts";
 import {
   encodeEnd,
@@ -34,6 +34,7 @@ import {
   type Sink,
 } from "./receive-file.ts";
 import { type FileSource, type FrameChannel, type SendResult, sendFile } from "./send-file.ts";
+import { TEXT_NAME, TEXT_TYPE } from "./text-secret.ts";
 
 /** The real clock, so that frames still travel and waits still end in a test that mocks setTimeout. */
 const realTimeout = setTimeout;
@@ -768,6 +769,43 @@ test("a BundleSink's invalid bundle fails as invalid, not as a save failure", as
   assert.equal(opened, 0);
   r.pair.close();
   await assert.rejects(r.sending, "no RECEIPT");
+});
+
+test("a file that can't be closed is discarded and gets no receipt", async () => {
+  const sink = new RecordingSink();
+  sink.close = () => Promise.reject(new Error("disk full"));
+  const r = run({ bytes: new Uint8Array(randomBytes(1000)), sink });
+  await assert.rejects(r.receiving, failedWith("save"));
+  assert.equal(sink.aborted, true);
+  r.pair.close();
+  await assert.rejects(r.sending, "no RECEIPT");
+});
+
+test("an answer whose pick its form doesn't offer gets no receipt, and its file is discarded", async () => {
+  const fields: Field[] = [
+    { kind: "file", label: "Photo" },
+    { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+  ];
+  const answer = async (pick: string) => {
+    const file = bundleOf([
+      new File(["abc"], "a.jpg", { type: "image/jpeg" }),
+      new File([pick], TEXT_NAME, { type: TEXT_TYPE }),
+    ]);
+    const items = [new RecordingSink(), new RecordingSink()];
+    const sink = new BundleSink({ size: file.size, fields, open: async () => items });
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return { photo: items[0], r: run({ bytes, file, sink }) };
+  };
+  const good = await answer("M");
+  assert.equal((await good.r.receiving).type, "received");
+  assert.deepEqual(await good.r.sending, { type: "receipt", match: true });
+  assert.equal(good.photo?.closed, true);
+
+  const bad = await answer("X");
+  await assert.rejects(bad.r.receiving, failedWith("mismatch"));
+  assert.deepEqual([bad.photo?.closed, bad.photo?.aborted], [false, true]);
+  bad.r.pair.close();
+  await assert.rejects(bad.r.sending, "no RECEIPT");
 });
 
 test("a lost connection keeps the sink, the checksum so far and the position", async () => {

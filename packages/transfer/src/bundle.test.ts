@@ -194,11 +194,11 @@ class ItemSink implements Sink {
 }
 
 /** A BundleSink over `size` bytes whose item sinks are recorded in `opened`. */
-function sinkFor(size: number, maxItems = 1) {
+function sinkFor(size: number, takes: number | readonly Field[] = 1) {
   const opened: { entries: BundleEntry[]; sinks: ItemSink[] }[] = [];
   const sink = new BundleSink({
     size,
-    maxItems,
+    ...(typeof takes === "number" ? { maxItems: takes } : { fields: takes }),
     open: async (entries) => {
       const sinks = entries.map(() => new ItemSink());
       opened.push({ entries, sinks });
@@ -329,6 +329,101 @@ test("BundleSink takes up to MAX_ITEMS items, at most one of them a text", async
     await assert.rejects(sink.write(new Uint8Array(await blob.arrayBuffer())), isInvalid, name);
     assert.equal(opened.length, 0, `${name}: no item sink opened`);
   }
+});
+
+const isMismatch = (error: unknown) => error instanceof ReceiveError && error.reason === "mismatch";
+
+test("BundleSink with a form refuses items that don't answer it as a mismatch, before opening any sink", async () => {
+  const form: Field[] = [
+    { kind: "text", label: "Note" },
+    { kind: "text", label: "Code" },
+    { kind: "file", label: "ID" },
+  ];
+  const text = [TEXT_NAME, TEXT_TYPE, 2];
+  const file = ["a.pdf", "application/pdf", 3];
+  const good = raw([text, text, file], ["hi", "yo", "abc"]);
+  const { sink, opened } = sinkFor(good.size, form);
+  await sink.write(new Uint8Array(await good.arrayBuffer()));
+  await sink.close();
+  assert.deepEqual(await Promise.all(sink.blobs.map((b) => b?.text())), ["hi", "yo", "abc"]);
+  assert.equal(opened.length, 1);
+
+  const refused: [string, Blob][] = [
+    ["one item short", raw([text, text], ["hi", "yo"])],
+    ["one item over", raw([text, text, file, file], ["hi", "yo", "abc", "abc"])],
+    ["a file for a text", raw([text, file, file], ["hi", "abc", "abc"])],
+    ["a text for a file", raw([text, text, text], ["hi", "yo", "hi"])],
+    ["another order", raw([file, text, text], ["abc", "hi", "yo"])],
+    ["sizes short of META's size", raw([text, text, file], ["hi", "yo", "abcd"])],
+    ["sizes past META's size", raw([text, text, file], ["hi", "yo", "ab"])],
+    [
+      "a text over its limit",
+      raw(
+        [text, [TEXT_NAME, TEXT_TYPE, MAX_TEXT_BYTES + 1], file],
+        ["hi", new Uint8Array(MAX_TEXT_BYTES + 1), "abc"],
+      ),
+    ],
+    ["a name fileProblem refuses", raw([text, text, ["a\u202eb", "", 3]], ["hi", "yo", "abc"])],
+    ["no manifest", new Blob([new Uint8Array([0, 0, 0, 1, 0x5b, 1, 2, 3])])],
+    ["a manifest over 16 KiB", raw([text, text, file], ["hi", "yo", "abc"], 16 * 1024)],
+  ];
+  for (const [name, blob] of refused) {
+    const { sink, opened } = sinkFor(blob.size, form);
+    await assert.rejects(sink.write(new Uint8Array(await blob.arrayBuffer())), isMismatch, name);
+    assert.equal(opened.length, 0, `${name}: no item sink opened`);
+  }
+});
+
+test("BundleSink refuses a pick its choice field doesn't offer once it is in, before any file is kept", async () => {
+  const size: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M"] };
+  const file: Field = { kind: "file", label: "Photo" };
+  const photo = ["a.jpg", "image/jpeg", 3];
+  const pick = (text: string) => [TEXT_NAME, TEXT_TYPE, text.length];
+  const good = raw([pick("M"), photo], ["M", "abc"]);
+  const right = sinkFor(good.size, [size, file]);
+  await right.sink.write(new Uint8Array(await good.arrayBuffer()));
+  assert.equal(right.opened[0]?.sinks[1]?.closed, false, "the file waits for END's checksum");
+  await right.sink.close();
+  assert.deepEqual(await Promise.all(right.sink.blobs.map((b) => b?.text())), ["M", "abc"]);
+
+  // An empty pick has no bytes to write, and is refused as soon as the list is in.
+  for (const wrong of ["X", ""]) {
+    const first = raw([pick(wrong), photo], [wrong, "abc"]);
+    const early = sinkFor(first.size, [size, file]);
+    await assert.rejects(early.sink.write(new Uint8Array(await first.arrayBuffer())), isMismatch);
+    assert.deepEqual(early.opened[0]?.sinks[1]?.parts, [], "no byte of the file was written");
+
+    const last = raw([photo, pick(wrong)], ["abc", wrong]);
+    const late = sinkFor(last.size, [file, size]);
+    await assert.rejects(late.sink.write(new Uint8Array(await last.arrayBuffer())), isMismatch);
+    await late.sink.abort();
+    const kept = late.opened[0]?.sinks[0];
+    assert.deepEqual([kept?.closed, kept?.aborted], [false, true], "the file is discarded");
+  }
+});
+
+test("a bundle whose second file can't be closed discards the first one too", async () => {
+  const file = ["a.pdf", "application/pdf", 3];
+  const bytes = new Uint8Array(await raw([file, file], ["abc", "abc"]).arrayBuffer());
+  const log: string[] = [];
+  const item = (name: string, close: () => Promise<undefined>): Sink => ({
+    write: async () => {},
+    close,
+    abort: async () => void log.push(`abort ${name}`),
+    discard: async () => void log.push(`discard ${name}`),
+  });
+  const sink = new BundleSink({
+    size: bytes.length,
+    maxItems: 2,
+    open: async () => [
+      item("1", async () => undefined),
+      item("2", () => Promise.reject(new Error("disk full"))),
+    ],
+  });
+  await sink.write(bytes);
+  await assert.rejects(sink.close(), /disk full/);
+  await sink.abort();
+  assert.deepEqual(log, ["discard 1", "discard 2"]);
 });
 
 test("BundleSink.abort rejects a write waiting for the item sinks, and discards them when they come", async () => {

@@ -104,6 +104,27 @@ test("FileSystemSink removes the picked file on abort, not after close", async (
   assert.deepEqual(done.log, ["close"]);
 });
 
+test("FileSystemSink removes a file whose close failed, and on discard one already closed", async () => {
+  const log: string[] = [];
+  const sinkOf = (close: () => Promise<void>) =>
+    new FileSystemSink(
+      { ...fakeWritable().writable, close },
+      {
+        createWritable: async () => fakeWritable().writable,
+        remove: async () => void log.push("remove"),
+      },
+    );
+  const full = sinkOf(() => Promise.reject(new DOMException("No space.", "QuotaExceededError")));
+  await assert.rejects(full.close(), { name: "QuotaExceededError" });
+  await full.abort();
+  assert.deepEqual(log, ["remove"]);
+
+  const done = sinkOf(async () => {});
+  await done.close();
+  await done.discard();
+  assert.deepEqual(log, ["remove", "remove"]);
+});
+
 test("createSink falls back to a BlobSink without showSaveFilePicker", async () => {
   assert.equal(canPickSaveFile(), false);
   assert.ok((await createSink("a.bin")) instanceof BlobSink);

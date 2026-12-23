@@ -136,7 +136,7 @@ export function maxGroupBundleBytes(fields: readonly Field[]): number {
 /**
  * Whether a manifest's entries answer `fields` exactly (0109 point 3): one per field, in order, a
  * text for a text or choice field and a file the send page would take for a file field. The receive
- * page checks it in readBundle, the CLI on the streamed manifest.
+ * page checks it in BundleSink, or for a group in readBundle, the CLI on the streamed manifest.
  */
 export function entriesAnswer(fields: readonly Field[], entries: readonly BundleEntry[]): boolean {
   return (
@@ -152,8 +152,7 @@ export function entriesAnswer(fields: readonly Field[], entries: readonly Bundle
 
 /**
  * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
- * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal. Only a
- * recipient that holds the answers in memory can run it.
+ * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
  */
 export async function answersChoices(
   fields: readonly Field[],
@@ -200,22 +199,46 @@ export async function readBundle(
   return offset === blob.size ? items : undefined;
 }
 
+/** Whether a send may hold `entries`: at most `maxItems`, at most one of them a secret, and files the send page would take. */
+function maySend(entries: readonly BundleEntry[], maxItems: number): boolean {
+  return (
+    entries.length <= maxItems &&
+    entries.filter((entry) => entry.type === TEXT_TYPE).length <= 1 &&
+    entries.every((entry) =>
+      entry.type === TEXT_TYPE ? isTextOffer(entry) : fileProblem(entry) === "",
+    )
+  );
+}
+
 export type BundleSinkOptions = {
   /** META's size: the whole bundle's, header included. */
   size: number;
-  /** The most items the bundle may hold. */
-  maxItems: number;
   /**
    * One sink per entry, in order, called once the manifest checks out. Must reject when the
    * attempt ends: receiveFile waits for a pending write before it aborts the sink.
    */
   open(entries: BundleEntry[]): Promise<Sink[]>;
-};
+} & (
+  | {
+      /** The most items the bundle may hold, at most one of them a text. */
+      maxItems: number;
+      fields?: undefined;
+    }
+  | {
+      maxItems?: undefined;
+      /**
+       * A request's form, which the bundle must answer (0174): its manifest before `open`
+       * (entriesAnswer), and each choice once its text is in, while abort() can still remove
+       * every file. Anything else throws ReceiveError("mismatch").
+       */
+      fields: readonly Field[];
+    }
+);
 
 /**
  * Reads a bundle as it streams (0111 point 4): buffers the header, checks the manifest, then
  * writes each item to its own sink and closes the sinks only in close(), after END's checksum has matched. Anything
- * wrong with the bundle throws ReceiveError("invalid").
+ * wrong with the bundle throws ReceiveError("invalid"), or with `fields` "mismatch".
  */
 export class BundleSink implements Sink {
   /** What each item's sink returned from close(), in order. */
@@ -257,8 +280,10 @@ export class BundleSink implements Sink {
       throw invalid("the bundle ended before its items did");
     }
     // Only now, after END's checksum, does an item's sink keep its file: until then abort() can still remove it.
-    for (const sink of this.sinks as Sink[]) {
-      this.blobs.push(await sink.close());
+    for (const [i, sink] of (this.sinks as Sink[]).entries()) {
+      if (!(i in this.blobs)) {
+        this.blobs[i] = await sink.close();
+      }
     }
     this.closed = true;
     return this.blobs.length === 1 ? this.blobs[0] : undefined;
@@ -269,7 +294,9 @@ export class BundleSink implements Sink {
       return;
     }
     this.stopped.abort(new Error("the bundle was discarded"));
-    await Promise.all((this.sinks ?? []).map((sink) => sink.abort().catch(() => {})));
+    await Promise.all(
+      (this.sinks ?? []).map((sink) => (sink.discard ?? sink.abort).call(sink).catch(() => {})),
+    );
   }
 
   /** Buffers the header; once it is complete, checks it, opens the item sinks and returns the bytes after it. */
@@ -283,23 +310,19 @@ export class BundleSink implements Sink {
     }
     const length = new DataView(bytes.buffer).getUint32(0);
     if (length > MAX_MANIFEST_BYTES || 4 + length > this.options.size) {
-      throw invalid("the bundle's manifest is too long");
+      throw this.refused("the bundle's manifest is too long");
     }
     if (bytes.length < 4 + length) {
       return undefined;
     }
     const entries = parseManifest(bytes.subarray(4, 4 + length));
+    const { fields, maxItems, size } = this.options;
     if (
-      !entries ||
-      entries.length === 0 ||
-      entries.length > this.options.maxItems ||
-      entries.filter((entry) => entry.type === TEXT_TYPE).length > 1 ||
-      !entries.every((entry) =>
-        entry.type === TEXT_TYPE ? isTextOffer(entry) : fileProblem(entry) === "",
-      ) ||
-      entries.reduce((sum, entry) => sum + entry.size, 4 + length) !== this.options.size
+      !entries?.length ||
+      !(fields ? entriesAnswer(fields, entries) : maySend(entries, maxItems)) ||
+      entries.reduce((sum, entry) => sum + entry.size, 4 + length) !== size
     ) {
-      throw invalid("the bundle's manifest is not valid");
+      throw this.refused("the bundle's manifest is not valid");
     }
     const opening = this.options.open(entries);
     // Sinks that arrive after abort() are discarded.
@@ -318,8 +341,12 @@ export class BundleSink implements Sink {
     this.buffered = new Uint8Array(0);
     this.offset = 4 + length;
     this.itemEnd = this.offset + (entries[0] as BundleEntry).size;
-    this.skipFull();
+    await this.skipFull();
     return bytes.subarray(4 + length);
+  }
+
+  private refused(message: string): ReceiveError {
+    return this.options.fields ? new ReceiveError("mismatch", message) : invalid(message);
   }
 
   /** Writes bytes after the header to the items they belong to. */
@@ -335,14 +362,22 @@ export class BundleSink implements Sink {
       await sink.write(chunk.subarray(at, at + take));
       at += take;
       this.offset += take;
-      this.skipFull();
+      await this.skipFull();
     }
   }
 
-  /** Moves past every complete item, empty items included. Their sinks close only in close(). */
-  private skipFull(): void {
+  /** Moves past every complete item, empty items included. Their sinks close only in close(), but for a form's choice, closed and checked here. */
+  private async skipFull(): Promise<void> {
     const entries = this.manifest as BundleEntry[];
     while (this.item < entries.length && this.offset === this.itemEnd) {
+      const field = this.options.fields?.[this.item];
+      if (field?.kind === "choice") {
+        const blob = await (this.sinks as Sink[])[this.item]?.close();
+        this.blobs[this.item] = blob;
+        if (!blob || !(await answersChoices([field], [blob]))) {
+          throw this.refused("a choice isn't one of its field's options");
+        }
+      }
       this.item++;
       this.itemEnd += entries[this.item]?.size ?? 0;
     }
