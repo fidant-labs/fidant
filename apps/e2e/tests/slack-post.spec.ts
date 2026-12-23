@@ -240,6 +240,7 @@ async function create(
     (await page.getByLabel(WORDS[lang].linkFor(label), { exact: true }).textContent()) ?? "";
   watchLink(leaks, label, link, posted);
   await expect(card(page, label).getByText(WORDS[lang].unposted, { exact: true })).toBeVisible();
+  await expect(announced(page, `${label}: ${WORDS[lang].unposted}`)).toHaveCount(1);
   return link;
 }
 
@@ -263,6 +264,9 @@ async function add(
 const card = (page: Page, name: string) =>
   page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
 
+const announced = (page: Page, text: string) =>
+  page.locator("p.sr-only[role=status]", { hasText: text });
+
 /** Posts `name`'s card and expects it to say so at the same height, with copying still offered. */
 async function post(page: Page, lang: Lang, name: string): Promise<void> {
   const words = WORDS[lang];
@@ -279,6 +283,7 @@ async function post(page: Page, lang: Lang, name: string): Promise<void> {
   const note = card(page, name).getByText(words.posted);
   await expect(note).toBeFocused();
   await expect(note).toHaveAttribute("aria-live", "polite");
+  await expect(announced(page, words.unposted)).toHaveCount(0);
   await expect(card(page, name).getByText(words.waiting, { exact: true })).toBeVisible();
   await expect(button).toHaveCount(0);
   await expect(page.getByRole("button", { name: words.copyFor(name), exact: true })).toBeVisible();
