@@ -77,7 +77,7 @@ test("each connection gets its own certificate", async () => {
   assert.notEqual(fingerprints[0], fingerprints[1]);
 });
 
-// node-datachannel 0.33.7 can lose a connection that comes up while the sender applies the answer (FID-971); without the sender's candidates none does.
+// node-datachannel 0.33.7 can lose a connection that comes up while the sender applies the answer (FID-973); without the sender's candidates none does.
 class NoCandidatesRTC extends NodeRTC {
   override async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
     const sdp = (description.sdp ?? "").replace(/^a=candidate:.*\r?\n/gm, "");
