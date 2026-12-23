@@ -345,21 +345,38 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
   await expect(pill(sender)).toContainText("still on its way");
   await expect(clear(sender)).toHaveCount(0);
   await pill(sender).getByRole("link", { name: "Go back to it" }).click();
-  const { page: recipient } = await receive(demo, "recipient", link, file, "1.0 KB", from);
-  await expect(delivered(sender, anna)).toBeAttached();
-
   await leave(sender);
+
+  // The next page's script is held back, so the send finishes and is cleared while it loads.
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await sender.route(/\/assets\/HowPage-[\w-]{8}\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const heading = sender.locator("main:visible h1");
+  const last = await heading.innerText();
+  const requested = sender.waitForRequest(/\/assets\/HowPage-[\w-]{8}\.js$/);
+  await sender.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await requested;
+  const { page: recipient } = await receive(demo, "recipient", link, file, "1.0 KB", from);
   await expect(pill(sender)).toContainText("What you sent is still in this tab.");
+  await expect(heading).toHaveText(last);
   await expect(sender.getByText(link)).toBeAttached();
   await clear(sender).press("Enter");
   await expect(pill(sender)).toHaveCount(0);
   await expect(sender.getByText(link)).toHaveCount(0);
-  await expect(sender.locator("main:visible h1")).toBeFocused();
+  await expect(heading).toHaveText(last);
+  await expect(heading).toBeFocused();
   await expect(sender.getByRole("status").filter({ hasText: "Transfer cleared." })).toHaveCount(1);
+  release();
+  await expect(heading).toHaveText("What Fidant is");
+  await expect(heading).toBeFocused();
   await expect(sender.locator('link[rel="icon"][type="image/svg+xml"]')).not.toHaveAttribute(
     "href",
     /M9%2016\.5l5/,
   );
+  await sender.goBack();
+  await expect(heading).toHaveText(last);
   await sender.goBack();
   await expect(sender).toHaveURL(/\/send$/);
   await expect(sender.getByLabel("Add file")).toBeEnabled();
