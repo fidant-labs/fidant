@@ -177,8 +177,9 @@ export function SubmitPage({
           },
         }),
       onDelivered: () => {
-        const only = formRef.current && singleField(formRef.current);
-        trace({ t: "delivered", secret: only?.kind === "text" });
+        const fields = formRef.current ?? [];
+        const files = fields.filter((field) => field.kind === "file").length;
+        trace({ t: "delivered", files, secrets: fields.length - files });
         // A group's page lets go of the link once delivered, so a late join isn't refused `used`
         // by it (0108 point 5). Its card stays delivered.
         if (groupRef.current) {
@@ -268,7 +269,10 @@ export function SubmitPage({
   }, [preview]);
 
   const status: TransferStatus = unfinished ? "active" : delivered ? "done" : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  useEffect(() => {
+    onStatus(status);
+    return () => onStatus("idle");
+  }, [onStatus, status]);
   const notifyMe = useNotifyMe(id("notify"), submitted);
 
   const onFileChange = (event: Event) => {
@@ -445,7 +449,6 @@ export function SubmitPage({
               }}
             />
             <Button
-              type="button"
               className="mt-4"
               disabled={!file || submitted || outdated || formChanged || recipient?.locked}
               onClick={onSubmit}

@@ -385,7 +385,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     }
     fileGone = true;
     log(
-      "The file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.",
+      "A file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.",
     );
     controller.fileLost();
   };

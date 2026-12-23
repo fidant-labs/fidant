@@ -170,6 +170,8 @@ export type ReceiverEvent =
   | { type: "accepted" }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
+  /** That wait has lasted a minute. */
+  | { type: "relay-wait-long" }
   /**
    * The manifest named the files, one per field in the form's order, and their sinks are claimed;
    * the first starts arriving. `size` is their total. Names, sizes and from are the sender's. A
@@ -487,6 +489,7 @@ function receive(
           break;
         case "paired":
         case "relay-wait":
+        case "relay-wait-long":
         case "dropped":
           onEvent({ type: event.type });
           break;

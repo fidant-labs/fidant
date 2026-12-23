@@ -15,8 +15,8 @@ const TEXT = {
   en: {
     noticeSubject: "A link for you on Fidant",
     named: (name: string) =>
-      `${name} (name typed by the sender, not verified) wants to send you a file or a secret.`,
-    someone: "Someone wants to send you a file or a secret.",
+      `${name} (name typed by the sender, not verified) wants to send you something.`,
+    someone: "Someone wants to send you something.",
     open: "Open this link to get it:",
     noticeEnd: [
       "What they send is not stored anywhere. The link works only while the sender's page is open.",
@@ -32,9 +32,9 @@ const TEXT = {
   sv: {
     noticeSubject: "En länk till dig på Fidant",
     named: (name: string) =>
-      `${name} (namn som avsändaren skrivit in, inte verifierat) vill skicka en fil eller en hemlighet till dig.`,
-    someone: "Någon vill skicka en fil eller en hemlighet till dig.",
-    open: "Öppna länken för att hämta den:",
+      `${name} (namn som avsändaren skrivit in, inte verifierat) vill skicka något till dig.`,
+    someone: "Någon vill skicka något till dig.",
+    open: "Öppna länken för att hämta det:",
     noticeEnd: [
       "Det som skickas sparas inte någonstans. Länken fungerar bara medan avsändarens sida är öppen.",
       "Be om en kod på länkens sida. Vi mejlar den till den här adressen.",

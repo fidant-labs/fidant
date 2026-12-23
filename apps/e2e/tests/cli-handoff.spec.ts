@@ -189,6 +189,8 @@ test("the CLI hands a file to the send page, which sends it", async ({
     loopback(`http://127.0.0.1:${port}`);
 
     const sender = await demo.open("sender");
+    // Tall enough that Continue is on screen, so it takes focus.
+    await sender.setViewportSize({ width: 1280, height: 1000 });
     await sender.goto(cli.address);
     // The page takes the token out of the address at once.
     await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
@@ -503,8 +505,17 @@ test("once the CLI stops, the page stops hosting the handed file's links", async
     const { port } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
     loopback(`http://127.0.0.1:${port}`);
     const sender = await demo.open("sender");
+    await sender.setViewportSize({ width: 390, height: 500 });
     await sender.goto(cli.address);
-    await question(sender).getByRole("button", { name: "Take the file" }).click();
+    const take = question(sender).getByRole("button", { name: "Take the file" });
+    // Just above the bottom bar, which then covers Continue: focus goes from the button to Add file.
+    await take.evaluate((el) =>
+      scrollBy(0, el.getBoundingClientRect().bottom - (innerHeight - 80)),
+    );
+    // By the mouse, since take.click() may scroll first.
+    const box = await take.boundingBox();
+    await sender.mouse.click((box?.x ?? 0) + 20, (box?.y ?? 0) + 10);
+    await expect(sender.locator("#file")).toBeFocused();
     await expect.poll(cli.output).toContain(handedLine);
     await continueToLinks(sender);
     const name = makeName(leaks, canary, "Anna");
@@ -517,7 +528,7 @@ test("once the CLI stops, the page stops hosting the handed file's links", async
       "The CLI stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the CLI again, or remove everyone and choose the file here.",
     );
     await expect(
-      sender.getByText("The file can't be sent any more, so this link no longer works."),
+      sender.getByText("What you chose can't be sent any more, so this link no longer works."),
     ).toBeVisible();
     await expect(sender.getByRole("button", { name: "Add recipient", exact: true })).toBeDisabled();
 

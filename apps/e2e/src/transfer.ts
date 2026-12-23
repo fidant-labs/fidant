@@ -7,6 +7,7 @@ import {
   appReady,
   canaryFile,
   chooseFile,
+  continueToLinks,
   expect,
   test as harness,
   type Leaks,
@@ -184,7 +185,7 @@ export function makeFile(leaks: Leaks, canary: SeededRandom, size: number): Cana
   return leaks.watch(canaryFile(canary.fork("file"), { size }));
 }
 
-/** Opens the sender page, runs `setup` on it before it loads, types the sender's name if given, and chooses the file. */
+/** Opens the sender page, runs `setup` on it before it loads, types the sender's name if given, chooses the file and continues to step 2. */
 export async function openSender(
   demo: Demo,
   file: CanaryFile,
@@ -203,6 +204,7 @@ export async function openSender(
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(page);
   await page.getByRole("button", { name: /^Traces/ }).click();
   await expect(page.getByText(await bundleHash(file))).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();

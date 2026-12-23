@@ -364,6 +364,7 @@ for (const row of scenarios) {
           mimeType: file.mime,
           buffer: file.bytes,
         });
+        await continueToLinks(sender.page);
         await allowRelay(sender.page);
         await sender.page.getByLabel("Who is it for?").fill(name);
         await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -456,7 +457,6 @@ for (const row of scenarios) {
           leaks.watchContent("text", sent);
           await sender.page.goto("/send#secret");
           await sender.page.getByLabel("Your secret").fill(sent);
-          await continueToLinks(sender.page);
         } else {
           const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
           sent = sha256Hex(file.bytes);
@@ -467,6 +467,7 @@ for (const row of scenarios) {
             buffer: file.bytes,
           });
         }
+        await continueToLinks(sender.page);
         if (!row.ask) {
           await allowRelay(sender.page);
         }
@@ -583,6 +584,7 @@ test.describe("no relay up", { tag: "@recovery" }, () => {
       await recordPeerConnections(sender.context);
       await sender.page.goto("/send");
       await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+      await continueToLinks(sender.page);
       await sender.page.getByLabel("Who is it for?").fill(name);
       await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
       const link =
@@ -665,6 +667,7 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
     await recordPeerConnections(sender.context);
     await sender.page.goto("/send");
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(sender.page);
     await sender.page.getByLabel("Who is it for?").fill(name);
     await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =
@@ -778,6 +781,7 @@ test.describe("the recipient's relay connection reset mid-transfer", { tag: "@re
       await recordPeerConnections(sender.context);
       await sender.page.goto("/send");
       await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+      await continueToLinks(sender.page);
       await allowRelay(sender.page);
       await sender.page.getByLabel("Who is it for?").fill(name);
       await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -1385,6 +1389,7 @@ test.describe("the CLI", () => {
         await recordPeerConnections(context);
         await page.goto("/send");
         await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+        await continueToLinks(page);
         if (!ask) {
           await allowRelay(page);
         }
@@ -1450,6 +1455,7 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
     await recordPeerConnections(sender.context);
     await sender.page.goto("/send");
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(sender.page);
     // Only the new address can carry the rest of the file: the relay is off by default.
     await sender.page.getByLabel("Who is it for?").fill(name);
     await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -2781,6 +2787,7 @@ test.describe("pages from the edge function", () => {
       relays.flatMap(({ urls }) => urls).filter((url) => !url.startsWith("stun:")),
     );
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(sender.page);
     await allowRelay(sender.page);
     await sender.page.getByLabel("Who is it for?").fill(name);
     await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();

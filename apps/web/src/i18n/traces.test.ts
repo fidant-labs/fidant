@@ -88,13 +88,17 @@ const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
   browserToken: [{ kind: "browserToken", link: "abc123" }],
   addressBar: [{ kind: "addressBar" }, { kind: "addressBar", request: true }],
   received: [
-    { kind: "received", secret: false },
-    { kind: "received", secret: true },
+    { kind: "received", secret: false, count: 1 },
+    { kind: "received", secret: false, count: 2 },
+    { kind: "received", secret: true, count: 1 },
+    { kind: "received", secret: true, count: 2 },
   ],
   newTransfer: [{ kind: "newTransfer" }],
   delivered: [
-    { kind: "delivered", secret: false },
-    { kind: "delivered", secret: true },
+    { kind: "delivered", secret: false, count: 1 },
+    { kind: "delivered", secret: false, count: 2 },
+    { kind: "delivered", secret: true, count: 1 },
+    { kind: "delivered", secret: true, count: 2 },
   ],
   path: (["direct", "stun", "relay"] as const).map((path) => ({ kind: "path" as const, path })),
 };
@@ -194,14 +198,14 @@ test("each documented end reads as a short duration", () => {
       assert.equal(line.duration, expected[lang][how], `${lang} ${how}`);
     }
   }
-  const delivered: What = { kind: "delivered", secret: false };
+  const delivered: What = { kind: "delivered", secret: false, count: 1 };
   assert.equal(
     describeTrace({ at: 0, what: delivered, until: { kind: "stays" } }, "sender", "en").duration,
     "until deleted",
   );
   assert.equal(
     describeTrace({ at: 0, what: delivered, until: { kind: "stays" } }, "sender", "sv").duration,
-    "tills den raderas",
+    "fram till radering",
   );
 });
 
@@ -241,7 +245,7 @@ test("lines show link IDs as their prefix and an ellipsis, and sizes in words", 
 });
 
 test("the browsers are named by their role, relative to this page", () => {
-  const delivered: What = { kind: "delivered", secret: false };
+  const delivered: What = { kind: "delivered", secret: false, count: 1 };
   assert.deepEqual(placeOf(delivered, "sender"), { who: "recipient", where: "disk" });
   assert.deepEqual(placeOf(delivered, "recipient"), { who: "sender", where: "disk" });
   assert.deepEqual(placeOf({ kind: "linkKey", link: "abc123" }, "recipient"), {
@@ -258,9 +262,9 @@ test("the browsers are named by their role, relative to this page", () => {
 });
 
 test("a received or delivered secret stays in memory, a file on disk", () => {
-  assert.equal(placeOf({ kind: "received", secret: false }, "recipient")?.where, "disk");
-  assert.equal(placeOf({ kind: "received", secret: true }, "recipient")?.where, "memory");
-  assert.equal(placeOf({ kind: "delivered", secret: true }, "sender")?.where, "memory");
+  assert.equal(placeOf({ kind: "received", secret: false, count: 1 }, "recipient")?.where, "disk");
+  assert.equal(placeOf({ kind: "received", secret: true, count: 1 }, "recipient")?.where, "memory");
+  assert.equal(placeOf({ kind: "delivered", secret: true, count: 1 }, "sender")?.where, "memory");
 });
 
 test("server log lines are the server's log, its state its memory, and the relay's memory", () => {

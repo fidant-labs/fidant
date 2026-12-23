@@ -1006,7 +1006,10 @@ if (sending) {
     const refusal = fileRefusal(meta);
     if (refusal) {
       // Named only among several files, and never beside --secret or --pick.
-      fail(files.length > 1 && !unnamed ? `${printable(name)}: ${refusal}` : refusal);
+      const which = unnamed
+        ? `a file given with ${unnamed.flag} can't be sent; ${unnamed.why}. `
+        : `${printable(name)}: `;
+      fail(files.length > 1 ? which + refusal : refusal);
     }
     metas.push(meta);
   }

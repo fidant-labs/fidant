@@ -629,7 +629,47 @@ export async function appReady(page: Page): Promise<void> {
 export const started = (page: Page) =>
   expect(page.locator('[data-banner="localhost"]')).toBeVisible();
 
-/** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to Continue a frame later, which would otherwise take the focus from a field being filled, and continues to step 2. */
+/** Waits until the send page has moved focus for a file it took, a frame after it took it: to Continue, if that is on screen. Without the wait it could take the focus from a field being filled. */
+export const focusSettled = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+
+/** The pill about a transfer on a page other than the one shown. */
+export const pill = (page: Page) => page.locator("[data-pill]");
+
+/** Goes to the front page and waits for the focus it moves, which would take a key meant for the pill. */
+export async function leave(page: Page): Promise<void> {
+  await page.locator("header").getByRole("link", { name: "Fidant" }).click();
+  await expect(page.locator("main:visible h1")).toBeFocused();
+}
+
+/** Goes to the front page and clears the finished transfer its pill names. With `asks`, the page received something, so it asks first. */
+export async function clearFinished(page: Page, asks = false): Promise<void> {
+  await leave(page);
+  await pill(page).getByRole("button", { name: "Clear it" }).press("Enter");
+  if (asks) {
+    await pill(page).getByRole("button", { name: "Clear anyway" }).press("Enter");
+  }
+  await expect(pill(page)).toHaveCount(0);
+}
+
+/** Presses Tab until `target` has focus, as a keyboard user would reach it. */
+export async function tabTo(page: Page, target: Locator): Promise<void> {
+  // As in Safari, Tab skips buttons in WebKit on macOS, and Option+Tab reaches them.
+  const webkit = page.context().browser()?.browserType().name() === "webkit";
+  const key = webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  for (let i = 0; i < 60; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) {
+      break;
+    }
+    await page.keyboard.press(key);
+  }
+  await expect(target, "reached with Tab").toBeFocused();
+}
+
+/** Chooses a file the send page accepts, by its path or as name, type and bytes. Stays on step 1; `continueToLinks` opens step 2. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
@@ -638,8 +678,7 @@ export async function chooseFile(
   const input = page.getByLabel("Add file");
   await input.focus();
   await input.setInputFiles(file);
-  await expect(page.locator("#continue")).toBeFocused();
-  await continueToLinks(page);
+  await focusSettled(page);
 }
 
 /** The text the send page's bottom bar shows, which screen readers don't get from the bar itself. Its other texts are in the page but hidden, keeping their space. */
@@ -680,14 +719,14 @@ async function expectStepAtTop(heading: Locator): Promise<void> {
     .toBe("at the top");
 }
 
-/** Ticks "Use our relay if needed" on the send page, after a file is chosen or a secret typed; a no-op when it is already ticked. A test that needs a relayed path calls it. */
+/** Ticks "Use our relay if needed" on step 2 of the send page, so after `continueToLinks`; a no-op when it is already ticked. A test that needs a relayed path calls it. */
 export async function allowRelay(page: Page): Promise<void> {
   const box = page.getByLabel("Use our relay if needed");
   if (await box.isVisible()) {
     await box.check();
     return;
   }
-  // Enter, not a click: the page glides after a file is chosen, so a pointer click can miss.
+  // Enter, not a click: the page glides after Continue, so a pointer click can miss.
   const options = page.getByText("Connection options", { exact: true });
   await options.press("Enter");
   await box.check();

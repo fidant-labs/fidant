@@ -65,10 +65,13 @@ if (root && !document.documentElement.hidden && !unrouted) {
     }
     throw error;
   }
-  render(
-    <I18nProvider initial={lang}>
-      <Root secure={hasSecureCrypto()} theme={initialTheme()} />
-    </I18nProvider>,
-    root,
-  );
+  // Drawn again after "Clear it": the root keeps the first tree drawn, with the pages it opened, until the next.
+  const draw = () =>
+    render(
+      <I18nProvider initial={lang}>
+        <Root secure={hasSecureCrypto()} theme={initialTheme()} onClear={draw} />
+      </I18nProvider>,
+      root,
+    );
+  draw();
 }

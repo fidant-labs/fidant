@@ -19,17 +19,18 @@ import {
 } from "@fidant/transfer/request-pin";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
-import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
+import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
+import { writeSession } from "../../lib/session.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
@@ -144,6 +145,8 @@ export function RequestLink({
       current = false;
     };
   }, []);
+  // The relay grant the receive page kept for this link goes with the card.
+  useEffect(() => () => made && writeSession(`grant:${made.linkId}`, undefined), [made]);
   // Each dev panel state replaces the card's state in place.
   useEffect(() => {
     if (!preview) {
@@ -421,17 +424,12 @@ export function RequestLink({
         {/* Copy at the card's lower right, as on the send page. */}
         <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3 empty:hidden">
           {comparable && (
-            <Button
-              type="button"
-              aria-label={t.send.check.compareFor(name)}
-              onClick={() => onCompare(linkKey)}
-            >
+            <Button aria-label={t.send.check.compareFor(name)} onClick={() => onCompare(linkKey)}>
               {t.send.check.compare}
             </Button>
           )}
           {!done && (
             <Button
-              type="button"
               disabled={!made}
               aria-label={t.send.copyFor(name)}
               onClick={() => made && copy(made.url)}

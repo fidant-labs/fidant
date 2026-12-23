@@ -46,7 +46,6 @@ export function FormActions({
     <>
       <div class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button
-          type="button"
           size="lg"
           disabled={draft.why !== "" || locked}
           aria-describedby={draft.why ? `${id}-why` : undefined}
@@ -55,7 +54,6 @@ export function FormActions({
           {t.send.continue}
         </Button>
         <Button
-          type="button"
           size="lg"
           variant="outline"
           disabled={draft.why !== ""}

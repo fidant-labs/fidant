@@ -63,7 +63,7 @@ function shownPage(): DevState["page"] | undefined {
   return path === "/send" || path === "/send/file" ? "send" : undefined;
 }
 
-export function DevApp(props: { secure: boolean; theme: Theme }) {
+export function DevApp(props: { secure: boolean; theme: Theme; onClear: () => void }) {
   const { lang } = useI18n();
   const [index, setIndex] = useState(() => Number(readSession(STATE_KEY) ?? -1));
   const [open, setOpen] = useState(() => readSession(OPEN_KEY) !== "no");
@@ -277,6 +277,14 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
               {PAGE_NAMES[p]}
             </button>
           ))}
+          {/* Leaves the picked state's page, which shows the pill for its active or finished transfer. */}
+          <button
+            type="button"
+            class="flex-1 rounded px-2 py-1 hover:bg-muted"
+            onClick={() => navigate(localizedPath("/", lang))}
+          >
+            Leave
+          </button>
         </nav>
         <nav aria-label="States" class="flex-1 overflow-y-auto p-2">
           {!page && (

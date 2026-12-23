@@ -47,7 +47,6 @@ export function BarShell({
 }) {
   return (
     <div
-      data-bottom-bar
       data-page-bar
       // White on emerald-700 is 5.5:1.
       class={`fixed inset-x-0 bottom-0 z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${done ? "text-white" : ""}`}

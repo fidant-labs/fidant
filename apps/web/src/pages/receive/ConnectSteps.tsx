@@ -1,6 +1,7 @@
 // The receive page's steps before the offer: connecting, the emailed code and the safety number.
 
 import type { Field } from "@fidant/transfer/form";
+import { CONTACT_AFTER_MS } from "@fidant/transfer/receiver-controller";
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
@@ -12,9 +13,6 @@ import { Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import type { HeadingTag, View } from "./view.ts";
-
-/** When a wait for the relay says to contact the sender: the same for every size of file. */
-const CONTACT_AFTER_MS = 60_000;
 
 export function ConnectingStep({
   view,
@@ -120,12 +118,7 @@ export function VerifyStep({
     <>
       <Heading level={heading}>{verify.title}</Heading>
       <Lede>{verify.body(view.to)}</Lede>
-      <Button
-        type="button"
-        size="lg"
-        variant={view.asked ? "outline" : "default"}
-        onClick={onSendCode}
-      >
+      <Button size="lg" variant={view.asked ? "outline" : "default"} onClick={onSendCode}>
         {verify.send}
       </Button>
       {view.asked && (
@@ -177,10 +170,10 @@ export function CheckStep({
           <>
             <p class="m-0">{check.read}</p>
             <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <Button type="button" size="lg" onClick={() => onCheck(true)}>
+              <Button size="lg" onClick={() => onCheck(true)}>
                 {check.matches}
               </Button>
-              <Button type="button" size="lg" variant="outline" onClick={() => onCheck(false)}>
+              <Button size="lg" variant="outline" onClick={() => onCheck(false)}>
                 {check.differs}
               </Button>
             </div>

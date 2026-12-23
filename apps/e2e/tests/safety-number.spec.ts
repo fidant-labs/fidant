@@ -2,8 +2,16 @@
 // keyboard, and a number that differs, expires or fails five times sends nothing. A recipient page
 // never reconnects or skips the check by itself.
 
-import type { Locator, Page } from "@playwright/test";
-import { delivered, expect, makeName, openTraces, recipientRow } from "../src/fixtures.ts";
+import type { Page } from "@playwright/test";
+import {
+  clearFinished,
+  delivered,
+  expect,
+  makeName,
+  openTraces,
+  recipientRow,
+  tabTo,
+} from "../src/fixtures.ts";
 import type { Signal } from "../src/interpose.ts";
 import {
   addEmailed,
@@ -34,20 +42,6 @@ async function sameNumber(sender: Page, name: string, recipient: Page): Promise<
   const theirs = await recipientNumber(recipient);
   await expect.poll(() => senderNumber(sender, name)).toBe(theirs);
   return theirs;
-}
-
-/** Presses Tab until `target` has focus, as a keyboard user would reach it. */
-async function tabTo(page: Page, target: Locator): Promise<void> {
-  // As in Safari, Tab skips buttons in WebKit on macOS, and Option+Tab reaches them.
-  const webkit = page.context().browser()?.browserType().name() === "webkit";
-  const key = webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
-  for (let i = 0; i < 60; i++) {
-    if (await target.evaluate((el) => el === document.activeElement)) {
-      break;
-    }
-    await page.keyboard.press(key);
-  }
-  await expect(target, "reached with Tab").toBeFocused();
 }
 
 /** The recipient says the numbers differ; both pages say so and nothing was offered. */
@@ -100,6 +94,9 @@ test.describe("safety number", () => {
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeAttached();
+    // Clearing the finished transfer takes the link's token (watchToken) with it.
+    await clearFinished(recipient, true);
+    expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
   });
 
   test("it differs: nothing is offered, and trying again gives a new number", async ({

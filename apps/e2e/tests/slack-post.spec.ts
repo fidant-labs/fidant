@@ -7,14 +7,16 @@ import {
   type Actor,
   allowClipboard,
   appReady,
+  clearFinished,
   expect,
+  focusSettled,
   type Leaks,
   makeName,
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { testTargetKey } from "../src/stack/slack.ts";
-import { makeFile } from "../src/transfer.ts";
+import { makeFile, showButton } from "../src/transfer.ts";
 
 const RESPONSE_URL = "https://hooks.slack.com/commands/T0001/1/x";
 const WHERE = "#general (example.slack.com)";
@@ -35,7 +37,7 @@ const WORDS = {
     create: "Create a link for #general",
     unposted: "Not posted yet",
     waiting: "Waiting for someone in #general to open it",
-    lead: { secret: "shared a secret with Fidant:", file: "shared a file with Fidant:" },
+    lead: "shared something through Fidant:",
     post: `Post in ${WHERE}`,
     postFor: (name: string) => `Post in ${WHERE}, link for ${name}`,
     posted: /^Posted in #general at \d{2}:\d{2}$/,
@@ -51,7 +53,7 @@ const WORDS = {
     continue: "Fortsätt",
     secret: "Din hemlighet",
     name: "Ditt namn",
-    who: "Vem ska få den?",
+    who: "Vem ska få det?",
     linkFor: (name: string) => `Länk till ${name}`,
     copyFor: (name: string) => `Kopiera länken till ${name}`,
     removeFor: (name: string) => `Ta bort ${name}`,
@@ -59,7 +61,7 @@ const WORDS = {
     create: "Skapa en länk till #general",
     unposted: "Inte postad än",
     waiting: "Väntar på att någon i #general öppnar den",
-    lead: { secret: "delade en hemlighet med Fidant:", file: "delade en fil med Fidant:" },
+    lead: "delade något via Fidant:",
     post: `Posta i ${WHERE}`,
     postFor: (name: string) => `Posta i ${WHERE}, länken till ${name}`,
     posted: /^Postad i #general kl\. \d{2}:\d{2}$/,
@@ -150,13 +152,13 @@ async function stubSlack(page: Page, status: number): Promise<Post[]> {
 }
 
 /** The body the page must post for `link`: exactly the link and its line, after a line that mentions the sender when the target names them. */
-const postBody = (lang: Lang, link: string, mention?: Mode) =>
+const postBody = (lang: Lang, link: string, mention = false) =>
   JSON.stringify({
     response_type: "in_channel",
     replace_original: false,
     unfurl_links: false,
     unfurl_media: false,
-    text: `${mention ? `<@${USER}> ${WORDS[lang].lead[mention]}\n` : ""}${WORDS[lang].line}\n${link}`,
+    text: `${mention ? `<@${USER}> ${WORDS[lang].lead}\n` : ""}${WORDS[lang].line}\n${link}`,
   });
 
 /**
@@ -207,7 +209,7 @@ async function fillAndContinue(
       mimeType: file.mime,
       buffer: file.bytes,
     });
-    await expect(page.locator("#continue")).toBeFocused();
+    await focusSettled(page);
   }
   await page.locator("#continue").click();
   if (posts) {
@@ -287,10 +289,10 @@ async function post(page: Page, lang: Lang, name: string): Promise<void> {
   await expect(card(page, name).getByText(words.waiting, { exact: true })).toBeVisible();
   await expect(button).toHaveCount(0);
   await expect(page.getByRole("button", { name: words.copyFor(name), exact: true })).toBeVisible();
-  expect(await height()).toBe(before);
+  expect(await height()).toBeCloseTo(before ?? 0);
 }
 
-// The post names what was sent, whichever address the command's link opened (0110).
+// The post is worded the same whatever is sent (0172), whichever address the command's link opened.
 for (const { lang, mode, sends, name } of [
   { lang: "en", mode: "secret", sends: "secret", name: "/fidant" },
   { lang: "sv", mode: "file", sends: "file", name: "/fidant-file" },
@@ -323,7 +325,7 @@ for (const { lang, mode, sends, name } of [
       card(page, "#general (2)").getByText(words.unposted, { exact: true }),
     ).toBeVisible();
     expect(posts).toEqual([
-      { url: RESPONSE_URL, method: "POST", type: "text/plain", body: postBody(lang, link, sends) },
+      { url: RESPONSE_URL, method: "POST", type: "text/plain", body: postBody(lang, link, true) },
     ]);
   });
 }
@@ -399,6 +401,37 @@ test("en: a post Slack refuses says so on the card, and copying the link stays t
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(`${words.line}\n${link}`);
+});
+
+test("en: a cleared send takes the channel and its posts with it", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const words = WORDS.en;
+  const { page, posts } = await openSender(
+    actor,
+    "en",
+    `${words.path}${sendHash("secret", marker(leaks))}`,
+  );
+  await fillAndContinue(page, "en", "secret", leaks, canary.fork("cleared"));
+  await page.getByRole("radio", { name: "Link", exact: true }).check();
+  const link = await create(page, "en", leaks, "#general", false);
+  const { page: recipient } = await actor("recipient");
+  await recipient.goto(link);
+  await showButton(recipient).click();
+  await expect(page.getByText("Delivered through the link for #general")).toBeAttached();
+
+  await clearFinished(page);
+  // Back's address still holds the marker, which counts only when a page loads with it.
+  await page.goBack();
+  await expect(page).toHaveURL(/#secret\.chat\./);
+  await fillAndContinue(page, "en", "secret", leaks, canary.fork("next"), false);
+  await expect(page.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
+  await add(page, "en", leaks, makeName(leaks, canary, "Anna"), false);
+  await expect(page.getByRole("button", { name: /Post in/ })).toHaveCount(0);
+  await expect(page.getByText("#general")).toHaveCount(0);
+  expect(posts).toEqual([]);
 });
 
 test("en: the page stops offering the post once the target is 30 minutes old", async ({

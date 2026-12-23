@@ -344,6 +344,10 @@ export const STATES: readonly DevState[] = [
   send(1, "File name not allowed", () => ({ fileError: "unsafe" })),
   send(1, "File name too long", () => ({ fileError: "tooLong" })),
   send(1, "File too big", () => ({ fileError: "tooBig" })),
+  send(1, "One of several files too big", () => ({
+    file: FILE,
+    fileError: { problem: "tooBig", name: "backup.tar" },
+  })),
   send(1, "File from the CLI lost", () => ({ fileError: "localLost" })),
   send(2, "File could not be read after links", () => ({
     sender: build([
@@ -593,7 +597,7 @@ export const STATES: readonly DevState[] = [
     view: { s: "save", offer: FILE_OFFER },
     path: "direct",
   }),
-  receive("Receive", "Something declined", { view: { s: "declined", bundle: true } }),
+  receive("Receive", "Something declined", { view: { s: "declined" } }),
   receive("Receive", "Receiving a secret", {
     view: { s: "receiving", offer: TEXT_OFFER, bytes: 0 },
     path: "direct",

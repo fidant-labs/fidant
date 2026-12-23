@@ -20,7 +20,7 @@ export const sv: BaseMessages = {
   product: "Fidant",
   tabTitles: {
     landing: "Fidant: privat filöverföring",
-    send: "Skicka en fil eller hemlighet – Fidant",
+    send: "Skicka säkert – Fidant",
     receive: "Ta emot – Fidant",
     request: "Be om en fil – Fidant",
     submit: "Skicka in en fil – Fidant",
@@ -54,6 +54,16 @@ export const sv: BaseMessages = {
     request: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
     submit: "Det du skickar in är fortfarande på väg från den här fliken.",
     back: "Gå tillbaka",
+    done: {
+      send: "Det du skickade finns kvar i den här fliken.",
+      receive: "Det du tog emot finns kvar i den här fliken.",
+      request: "Det du bad om finns kvar i den här fliken.",
+      submit: "Det du skickade in finns kvar i den här fliken.",
+    },
+    clear: "Rensa det",
+    unsaved: "Det du inte har sparat går förlorat.",
+    clearAnyway: "Rensa ändå",
+    cleared: "Överföringen har rensats.",
   },
   menu: {
     language: "Språk",
@@ -140,13 +150,13 @@ export const sv: BaseMessages = {
     direct: {
       label: "Direkt anslutning",
       explain:
-        "Filen går direkt mellan de två enheterna. Varje sida kan se den andras internetadress, precis som i ett videosamtal.",
+        "Det går direkt mellan de två enheterna. Varje sida kan se den andras internetadress, precis som i ett videosamtal.",
     },
     relay: {
       label: "Via vårt relä",
       place: "Relä i Stockholm",
       explain:
-        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går filen via vårt relä i Stockholm. Den är låst hela vägen: reläet kan inte öppna den och sparar den inte. Reläet ser båda enheternas internetadresser och ungefär hur stor filen är.",
+        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går det via vårt relä i Stockholm. Det är låst hela vägen: reläet kan inte öppna det och sparar det inte. Reläet ser båda enheternas internetadresser och som mest ungefär hur mycket som skickas.",
     },
   },
   format: {

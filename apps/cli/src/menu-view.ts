@@ -74,7 +74,7 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
-  [FILE_LOST]: "the file can't be read any more, so this link no longer works",
+  [FILE_LOST]: "a file can't be read any more, so this link no longer works",
 });
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how

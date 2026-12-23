@@ -61,17 +61,19 @@ for (const recipients of [1, 3]) {
           cli = await startHandoff(new URL(baseURL ?? "").origin, file.path);
           const { port } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
           loopback(`http://127.0.0.1:${port}`);
+          // Tall enough that Continue is on screen, so it takes focus.
+          await sender.setViewportSize({ width: 1280, height: 1000 });
           await sender.goto(cli.address);
           await sender.getByRole("button", { name: "Take the file" }).click();
           await expect(
             sender.getByRole("status").filter({ hasText: "File chosen:" }),
           ).toContainText(file.name);
           await expect(sender.locator("#continue")).toBeFocused();
-          await continueToLinks(sender);
         }
+        await continueToLinks(sender);
         // The checksum reads the whole file once before any recipient joins; it isn't timed.
         await sender.getByRole("button", { name: /^Traces/ }).click();
-        await expect(sender.getByText(await bundleHash(file))).toBeVisible(wait);
+        await expect(sender.getByText(await bundleHash({ ...file, mime: "" }))).toBeVisible(wait);
         await sender.getByRole("button", { name: "Close" }).click();
 
         const names = ["Anna", "Bo", "Cleo"]

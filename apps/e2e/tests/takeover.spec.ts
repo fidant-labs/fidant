@@ -8,6 +8,7 @@ import {
   type CuttableSignal,
   canaryFile,
   chooseFile,
+  continueToLinks,
   cuttableSignal,
   delivered,
   expect,
@@ -81,6 +82,7 @@ for (const { lost, stallFirst } of variants) {
       (globalThis as { holdAt?: number }).holdAt = 10;
     });
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(sender.page);
     const who = sender.page.getByLabel("Who is it for?");
     await who.fill(name);
     await who.press("Enter");

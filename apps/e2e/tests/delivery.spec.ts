@@ -14,8 +14,10 @@ import {
   expect,
   fakeFolderPicker,
   test as harness,
+  leave,
   makeName,
   openTraces,
+  pill,
   recipientRow,
   recordTotals,
 } from "../src/fixtures.ts";
@@ -88,9 +90,7 @@ test("delivers a file to two recipients with a verified checksum", async ({
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
     // The receive page also explains the connection, with nothing to open.
     if (!cards.some((card) => card === scope)) {
-      await expect(
-        scope.getByText("The file goes straight between the two devices."),
-      ).toBeVisible();
+      await expect(scope.getByText("It goes straight between the two devices.")).toBeVisible();
     }
     await expect(scope.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
       "href",
@@ -180,6 +180,18 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const again = sender.getByRole("button", { name: "Send a new file or secret" });
   // Only once nothing is on its way.
   await expect(again).toHaveCount(0);
+  // The locked name's hint names the way out there is, and changing it moves nothing below it.
+  const removeHint = sender.getByText("Remove everyone to change your name or what you send.");
+  const againHint = sender.getByText(
+    "To change your name or what you send, choose Send a new file or secret in the green bar at the bottom.",
+  );
+  const step2Top = () =>
+    sender
+      .locator("#recipients")
+      .evaluate((step) => step.getBoundingClientRect().top + window.scrollY);
+  await expect(removeHint).toBeVisible();
+  await expect(againHint).toBeHidden();
+  const topWhileSending = await step2Top();
   // On its way, so the file can't be swapped for a secret until the new send below. The header's
   // Send shows a live dot from the first link on.
   await expect(addSecret).toBeDisabled();
@@ -199,6 +211,17 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   // locked until the send is cleared.
   await expect(liveDot).toHaveCount(0);
   await expect(addSecret).toBeDisabled();
+  await expect(againHint).toBeVisible();
+  await expect(removeHint).toBeHidden();
+  expect(await step2Top()).toBe(topWhileSending);
+  // With one more link on its way neither hint is true: Anna's can't be removed, and the button is gone.
+  const dora = makeName(leaks, canary, "Dora");
+  await addRecipient(leaks, sender, dora);
+  await expect(again).toHaveCount(0);
+  await expect(againHint).toBeHidden();
+  await expect(removeHint).toBeHidden();
+  await sender.getByRole("button", { name: `Remove ${dora}` }).click();
+  await expect(againHint).toBeVisible();
   // Choices the new send puts back: the relay, ticked here, goes to the server at once.
   await allowRelay(sender);
   await expect.poll(async () => (await hosts()).at(-1)?.turn).toBe(true);
@@ -257,8 +280,13 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
     };
     requestAnimationFrame(sample);
   }, first.name);
+  const cleared = sender.getByRole("status").filter({
+    hasText: "Ready for a new file or secret. The old links are gone from this page.",
+  });
+  await expect(cleared).toHaveCount(0);
   await again.click();
   await expect(sender.getByLabel("Add file")).toBeFocused();
+  await expect(cleared).toHaveCount(1);
   const frames = () =>
     sender.evaluate(() => (window as unknown as { newSendFrames: Frames }).newSendFrames);
   await expect.poll(async () => (await frames()).done).toBe(true);
@@ -280,6 +308,7 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
+  await continueToLinks(sender);
   // Each choice is back to its default.
   await expect(who).toHaveValue("");
   await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
@@ -311,6 +340,108 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const late = await demo.open("recipient-3");
   await late.goto(firstLink);
   await expect(late.getByText("This link isn't active")).toBeVisible();
+  // Said again for the next new send, because the region was emptied in between.
+  await expect(cleared).toHaveCount(0);
+  await again.click();
+  await expect(cleared).toHaveCount(1);
+});
+
+/** Which of `texts` are in a heap snapshot of `page`, which only Chromium takes. */
+async function inHeap(page: Page, texts: string[]): Promise<string[]> {
+  const cdp = await page.context().newCDPSession(page);
+  let heap = "";
+  cdp.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => {
+    heap += chunk;
+  });
+  await cdp.send("HeapProfiler.collectGarbage");
+  await cdp.send("HeapProfiler.takeHeapSnapshot");
+  await cdp.detach();
+  return texts.filter((text) => heap.includes(text));
+}
+
+test("a finished transfer still in the tab says so on other pages, and Clear it empties its page", async ({
+  demo,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  const file = makeFile(leaks, canary, 1000);
+  const from = makeName(leaks, canary, "David");
+  const sender = await openSender(demo, file, from);
+  const anna = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, anna);
+  const clear = (page: Page) => pill(page).getByRole("button", { name: /^Clear/ });
+
+  // On its way, the send can only be gone back to.
+  await leave(sender);
+  await expect(pill(sender)).toContainText("still on its way");
+  await expect(clear(sender)).toHaveCount(0);
+  await pill(sender).getByRole("link", { name: "Go back to it" }).click();
+  await leave(sender);
+
+  // The next page's script is held back, so the send finishes and is cleared while it loads.
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await sender.route(/\/assets\/HowPage-[\w-]{8}\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const heading = sender.locator("main:visible h1");
+  const last = await heading.innerText();
+  const requested = sender.waitForRequest(/\/assets\/HowPage-[\w-]{8}\.js$/);
+  await sender.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await requested;
+  const { page: recipient } = await receive(demo, "recipient", link, file, "1.0 KB", from);
+  await expect(pill(sender)).toContainText("What you sent is still in this tab.");
+  await expect(heading).toHaveText(last);
+  await expect(sender.getByText(link)).toBeAttached();
+  await clear(sender).press("Enter");
+  await expect(pill(sender)).toHaveCount(0);
+  await expect(sender.getByText(link)).toHaveCount(0);
+  await expect(heading).toHaveText(last);
+  await expect(heading).toBeFocused();
+  await expect(sender.getByRole("status").filter({ hasText: "Transfer cleared." })).toHaveCount(1);
+  release();
+  await expect(heading).toHaveText("What Fidant is");
+  await expect(heading).toBeFocused();
+  await expect(sender.locator('link[rel="icon"][type="image/svg+xml"]')).not.toHaveAttribute(
+    "href",
+    /M9%2016\.5l5/,
+  );
+  await sender.goBack();
+  await expect(heading).toHaveText(last);
+  await sender.goBack();
+  await expect(sender).toHaveURL(/\/send$/);
+  await expect(sender.getByLabel("Add file")).toBeEnabled();
+  await expect(sender.locator("#from")).toHaveValue("");
+  await expect(sender.getByText(file.name)).toHaveCount(0);
+  await expect(sender.getByRole("region", { name: "Add recipients" })).toHaveCount(0);
+
+  // The received file may exist nowhere else, so its page asks first.
+  await leave(recipient);
+  await expect(pill(recipient)).toContainText("What you received is still in this tab.");
+  const backAt = async () =>
+    (await pill(recipient).getByRole("link", { name: "Go back to it" }).boundingBox())?.x;
+  const at = await backAt();
+  await clear(recipient).dblclick();
+  await expect(pill(recipient)).toContainText("What you haven't saved will be lost.");
+  await expect(clear(recipient)).toHaveText("Clear anyway");
+  expect(await backAt(), "the buttons stay under the pointer").toBe(at);
+  await expect(recipient.getByText(file.name)).toHaveCount(1);
+  // Not the sender's page: Playwright holds its file input, and with it the page's state (0171).
+  const kept = [file.name.split("-räk")[0] ?? "", from];
+  if (browserName === "chromium") {
+    expect(await inHeap(recipient, kept)).toEqual(kept);
+  }
+  await clear(recipient).click();
+  await expect(pill(recipient)).toHaveCount(0);
+  await expect(recipient.getByText(file.name)).toHaveCount(0);
+  if (browserName === "chromium") {
+    await expect.poll(() => inHeap(recipient, kept)).toEqual([]);
+  }
+
+  // The sender's page no longer hosts the link, so going back to it finds nothing.
+  await recipient.goBack();
+  await expect(recipient.getByText("This link isn't active")).toBeVisible();
 });
 
 test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, baseURL }) => {
@@ -434,9 +565,7 @@ for (const width of [320, 360, 390]) {
     await from.press("Enter");
     await expect(from).toBeFocused();
     await expect(who).toHaveCount(0);
-    const add = sender.getByLabel("Add file");
-    await add.setInputFiles({ name: file.name, mimeType: file.mime, buffer: file.bytes });
-    await expect(sender.locator("#continue")).toBeFocused();
+    await chooseFile(sender, { name: file.name, mimeType: file.mime, buffer: file.bytes });
     await from.press("Enter");
     await expect(who).toBeFocused();
 
@@ -512,6 +641,7 @@ test("the sender's name must fit with the file name, and stray drops are ignored
   await appReady(page);
   await page.getByLabel("Your name").fill("x".repeat(100));
   await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+  await continueToLinks(page);
   // Focus moved on to step 2, so the status region says which file was taken.
   await expect(page.getByRole("status").filter({ hasText: "File chosen:" })).toHaveText(
     `File chosen: ${file.name}, 5 bytes`,
@@ -541,12 +671,12 @@ test("the sender's name must fit with the file name, and stray drops are ignored
   const name = makeName(leaks, canary, "Anna");
   await page.getByLabel("Who is it for?").fill(name);
   await page.getByRole("button", { name: "Add recipient", exact: true }).click();
-  await expect(page.getByText("Your name and the file name are too long together")).toBeVisible();
+  await expect(page.getByText("Your name and a file name are too long together")).toBeVisible();
   await expect(page.getByRole("list", { name: "Recipients" })).toHaveCount(0);
 
   const from = makeName(leaks, canary, "Al");
   await page.getByLabel("Your name").fill(from);
-  await expect(page.getByText("Your name and the file name are too long together")).toHaveCount(0);
+  await expect(page.getByText("Your name and a file name are too long together")).toHaveCount(0);
   const link = await addRecipient(leaks, page, name);
   await expect(page.getByLabel("Your name")).toBeDisabled();
 
@@ -652,8 +782,18 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     ),
   ).toBeVisible();
   await expect(listed).toHaveCount(0);
+  // So is a pick with a file that can't be sent, and the error says which when there are others.
+  const refused = { name: "x   y.txt", mimeType: "text/plain", buffer: Buffer.from("x") };
+  const fileError = sender.locator("#file-error");
+  await addFile.setInputFiles(refused);
+  await expect(fileError).toHaveText(/^This file name contains /);
+  await addFile.setInputFiles([upload(a), refused]);
+  await expect(fileError).toHaveText(/^x\?y\.txt: This file name contains /);
+  await expect(listed).toHaveCount(0);
   // Two at once, then one more, which goes again.
   await addFile.setInputFiles([upload(a), upload(b)]);
+  await addFile.setInputFiles(refused);
+  await expect(fileError).toHaveText(/^x\?y\.txt: /);
   await addFile.setInputFiles(upload(extra));
   await expect(listed).toHaveCount(3);
   await sender.getByRole("button", { name: `Remove ${extra.name}` }).click();
@@ -690,6 +830,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     timeout: 60_000,
   });
   await expect(memory.getByText(hash)).toBeVisible();
+  await expect(memory.getByText("It goes straight between the two devices.")).toBeVisible();
   const downloads = memory.getByRole("link", { name: "Download", exact: true });
   await expect(downloads).toHaveCount(2);
   for (const [i, file] of files.entries()) {
@@ -733,6 +874,33 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   await expect.poll(() => inFolder.evaluate((el) => el.textContent)).toBe(text);
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
+  }
+  await expect(
+    sender.getByText("Every link has delivered what you sent. You can close this tab.", {
+      exact: true,
+    }),
+  ).toBeAttached();
+  // The files and the secret each have a line, with where they are and for how long.
+  for (const [page, lines] of [
+    [
+      sender,
+      [
+        "Recipient, Disk, until deleted: The files this page sent, checked on arrival.",
+        "Recipient, Memory, until tab closes: The secret, checked on arrival.",
+      ],
+    ],
+    [
+      memory,
+      [
+        "Recipient, Disk, until deleted: What you save, where you save it.",
+        "Recipient, Memory, until tab closes: The secret, in this page's memory.",
+      ],
+    ],
+  ] as const) {
+    const log = await openTraces(page);
+    for (const line of lines) {
+      await expect(log).toContainText(line);
+    }
   }
   // Progress counts the files alone.
   expect(await totals()).toEqual([a.bytes.length + b.bytes.length]);

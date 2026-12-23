@@ -388,22 +388,31 @@ export function reporter(
   let shown = -1;
   let size = 0;
   let dropped = false;
-  let relaySaid = false;
+  const said = new Set<string>();
+  /** After a drop the sender is the same one, and every new attempt may wait for the relay. */
+  const oncePerDrop = (line: string) => {
+    if (!said.has(line)) {
+      log(line);
+    }
+    if (dropped) {
+      said.add(line);
+    }
+  };
   return (event) => {
     switch (event.type) {
       case "sender-key":
         log(fingerprintLine(event.fingerprint));
         break;
       case "relay-wait":
-        // After a drop the sender is the same one, and every new attempt may say it.
-        if (!relaySaid) {
-          log("Waiting for the sender to allow our relay…");
-        }
-        relaySaid = dropped;
+        oncePerDrop("Waiting for the sender to allow our relay…");
+        oncePerDrop("The sender's page or CLI must be open, and they must answer there.");
+        break;
+      case "relay-wait-long":
+        oncePerDrop("No answer yet. Contact the sender and ask them to check their page or CLI.");
         break;
       case "dropped":
         dropped = true;
-        relaySaid = false;
+        said.clear();
         log(
           `The connection to the sender dropped. Trying to continue the ${thing} for ${GIVE_UP_MS / 60_000} minutes…`,
         );

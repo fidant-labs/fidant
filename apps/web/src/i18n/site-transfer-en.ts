@@ -5,12 +5,6 @@
 import type { ConnectionPath, ErrorCode, LoggedRefusal } from "@fidant/protocol";
 import type { Role, Stated, What, Where, Who } from "../lib/trace-log.ts";
 
-/** What the page shares. */
-export type Kind = "file" | "secret";
-
-/** The words for what the page shares. Swedish needs `encrypted` to agree with it. */
-export type Nouns = Record<Kind, { the: string; it: string; encrypted: string }>;
-
 /** What the trace log's text needs besides a line: whose page it is, and how to write a size. */
 export type TraceContext = { role: Role; size: (bytes: number) => string };
 
@@ -42,19 +36,6 @@ export type TraceTexts = {
   refused: Record<LoggedRefusal, string>;
   errors: Record<ErrorCode, string>;
   paths: Record<ConnectionPath, string>;
-};
-
-const items: Nouns = {
-  file: {
-    the: "the file",
-    it: "it",
-    encrypted: "encrypted",
-  },
-  secret: {
-    the: "the secret",
-    it: "it",
-    encrypted: "encrypted",
-  },
 };
 
 /** A link ID as the log shows it: its 6-character prefix and an ellipsis. */
@@ -171,13 +152,15 @@ const traces: TraceTexts = {
       request
         ? "The request link, with the requester's public key, in the address bar and the browser's history. It holds no secret."
         : "The link, with the part that unlocks it, in the address bar and the browser's history.",
-    received: ({ secret }) =>
-      secret ? "The secret, in this page's memory." : "The file, where you saved it.",
-    newTransfer: () => "A new transfer starts here.",
-    delivered: ({ secret }) =>
+    received: ({ secret, count }) =>
       secret
-        ? "The secret, checked against what this page sent."
-        : "The file, checked against what this page sent.",
+        ? `The ${count === 1 ? "secret" : "secrets"}, in this page's memory.`
+        : "What you save, where you save it. A file you haven't saved is only in this page's memory.",
+    newTransfer: () => "A new transfer starts here.",
+    delivered: ({ secret, count }) =>
+      secret
+        ? `The ${count === 1 ? "secret" : "secrets"}, checked on arrival.`
+        : `The ${count === 1 ? "file" : "files"} this page sent, checked on arrival. A file they haven't saved is only in their page's memory.`,
     path: ({ path }) => `Route: ${traces.paths[path]}.`,
   },
   stated: {
@@ -221,8 +204,8 @@ const traces: TraceTexts = {
 export const transfer = {
   send: {
     continue: "Continue",
-    title: "Send a file or secret",
-    lede: "Add a file or a secret, then add each person you want to send it to. It goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
+    title: "Send something securely",
+    lede: "Add files, a secret or both, then make a link for each person. It all goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
     addFile: "Add file",
     addSecret: "Add secret",
     step: (n: number, of: number) => `Step ${n} of ${of}`,
@@ -246,24 +229,26 @@ export const transfer = {
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
     keepOpen: "Keep the tab open",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
-    allDone: "Every link has delivered the file",
+    allDone: "Every link has delivered what you sent",
     closeTab: "You can close this tab",
     notifyMe: "Notify me",
     notifyOn: "Notifications on",
     notifyBlocked: "Notifications blocked",
-    summary: (done: number, total: number) => `${done} of ${total} links have delivered the file`,
+    summary: (done: number, total: number) =>
+      `${done} of ${total} links have delivered what you sent`,
     delivered: "Delivered",
     doneTitle: "All delivered",
     lostServer:
-      "Lost the connection to the server. Trying to reconnect… Files already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
+      "Lost the connection to the server. Trying to reconnect… Anything already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
     fromLabel: "Your name",
     optional: "(optional)",
     fromHint: "Shown to the people you send to.",
     fromHintEmail:
       "If we email a link, your name also goes in that email, marked as not verified. Our server puts it there and doesn't keep it.",
     allowRelay: "Use our relay if needed",
-    allowRelayHint: (kind: Kind) =>
-      `Some networks block direct connections. Tick this and ${items[kind].the} then goes through our relay in Stockholm, still encrypted. The relay sees both IP addresses${kind === "file" ? " and roughly the size" : ""}, but can't open ${items[kind].it}. Leave it unticked and this page asks you when a link can't connect directly and our relay is available. You can then allow the relay for that link. Tick it while links are asking and the relay is allowed for all of them. Either way the relay sees each IP address, because each browser learns its public address from the relay.`,
+    /** `sized`: the relay can tell roughly how much goes. A secret sent alone is padded. */
+    allowRelayHint: (sized: boolean) =>
+      `Some networks block direct connections. Tick this and what you send goes through our relay in Stockholm when that happens, still encrypted. The relay sees both IP addresses${sized ? " and roughly the size" : ""}, but can't open it. Leave it unticked and this page asks you when a link can't connect directly and our relay is available. You can then allow the relay for that link. Tick it while links are asking and the relay is allowed for all of them. Either way the relay sees each IP address, because each browser learns its public address from the relay.`,
     ask: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly. It is waiting for your answer: allow our relay?`,
     allowRelayFor: (name: string) => `Allow our relay for ${name}`,
@@ -273,7 +258,7 @@ export const transfer = {
       unsafe:
         "Your name contains characters that can't be sent, or three or more spaces in a row. Remove them and try again.",
       tooLong:
-        "Your name and the file name are too long together. Shorten your name or rename the file.",
+        "Your name and a file name are too long together. Shorten your name or rename that file.",
     },
     chooseFile: "Choose a file",
     orDrop: "or drop here",
@@ -312,12 +297,15 @@ export const transfer = {
       take: "Take the file",
       other: "Choose another file",
     },
-    preparing: "Getting the file ready…",
-    readFailed: "Couldn't read the file. Choose it again.",
-    lostLink: "The file can't be sent any more, so this link no longer works.",
+    preparing: "Preparing…",
+    readFailed: "Couldn't read a file you chose. Choose it again.",
+    lostLink: "What you chose can't be sent any more, so this link no longer works.",
     hashPending: "Not ready yet",
     locked: "Remove everyone to change your name or what you send.",
+    lockedDone:
+      "To change your name or what you send, choose Send a new file or secret in the green bar at the bottom.",
     newSend: "Send a new file or secret",
+    cleared: "Ready for a new file or secret. The old links are gone from this page.",
     recipientLabel: "Who is it for?",
     recipientPlaceholder: "Their name",
     add: "Add recipient",
@@ -331,10 +319,9 @@ export const transfer = {
     emailLabel: "Their email address",
     emailError: "Enter a valid email address, like name@example.com.",
     emailNotice:
-      "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive the file. For this link, our server could also put itself between you and the recipient. To see if it does, choose Safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
+      "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive what you send. For this link, our server could also put itself between you and the recipient. To see if it does, choose Safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
     check: {
-      hint: (kind: Kind) =>
-        `With a safety number, you compare 6 digits with them by phone or in person before ${items[kind].the} is sent, so you know nobody is in between.`,
+      hint: "With a safety number, you compare 6 digits with them by phone or in person before anything is sent, so you know nobody is in between.",
       ask: (name: string, channel?: string) =>
         `Ask ${channel ? `whoever opened it in ${channel}` : name} to read the number on their screen. Does it match?`,
       matches: "It matches",
@@ -368,17 +355,17 @@ export const transfer = {
       connecting: (name: string) => `Connecting through ${name}'s link…`,
       offered: (name: string) => `${name}'s link has been opened`,
       declined: (name: string, channel?: string) =>
-        `${LinkOf(name, channel)} was opened and the file was declined. The link still works.`,
+        `${LinkOf(name, channel)} was opened, but the recipient declined. The link still works.`,
       receiving: (name: string, channel?: string) => `Sending through ${linkOf(name, channel)}`,
       delivered: (name: string, channel?: string) => `Delivered through ${linkOf(name, channel)}`,
       interrupted: (name: string, channel?: string) =>
         `The transfer through ${linkOf(name, channel)} was interrupted. The link can be opened again to retry.`,
       failed: (name: string, channel?: string) =>
-        `The file didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
+        `What you sent didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
       recipientOutdated: (name: string, channel?: string) =>
-        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with the file. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
+        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
     },
     noConnect: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect to your computer. The link still works if they try again.`,
@@ -417,10 +404,10 @@ export const transfer = {
     },
     /** A page opened from a chat with a target it can post to. `channel` is the channel alone, as `#general`. */
     chat: {
-      title: (channel: string) => `Send a file or secret in ${channel}`,
+      title: (channel: string) => `Send something securely in ${channel}`,
       heading: (channel: string) => `Post it in ${channel}`,
-      lede: (kind: Kind, channel: string) =>
-        `Each link goes to ${channel}, and only the first person who opens it gets ${items[kind].the}. Create one link for each person who should get it.`,
+      lede: (channel: string) =>
+        `Each link goes to ${channel}, and only the first person who opens it gets what you send. Create one link for each person who should get it.`,
       create: (channel: string) => `Create a link for ${channel}`,
       closed:
         "Slack takes no more posts from this command, so name each recipient and send them their link.",
@@ -429,9 +416,8 @@ export const transfer = {
       opened: (channel: string) => `Opened in ${channel}`,
       /** `time` is the local time, as 14:32. */
       posted: (channel: string, time: string) => `Posted in ${channel} at ${time}`,
-      /** After a mention of the sender, on the post's first line. */
-      lead: (kind: Kind): string =>
-        kind === "file" ? "shared a file with Fidant:" : "shared a secret with Fidant:",
+      /** After a mention of the sender, on the post's first line. The same for every send, so the chat isn't told what goes. */
+      lead: "shared something through Fidant:",
     },
   },
   receive: {
@@ -470,7 +456,7 @@ export const transfer = {
     /** Beside the sender's typed name, which nobody checks. */
     notVerified: "not verified",
     memoryWarning:
-      "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
+      "This browser keeps everything you receive in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
     /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
     held: "Shown once you have checked who sent it.",
@@ -502,10 +488,6 @@ export const transfer = {
       showAgain: "Show it again",
       /** Problems that end the attempt before the list says whether it is a file or a secret. */
       problems: {
-        offline: {
-          title: "The sender is no longer connected",
-          body: "It comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
-        },
         lost: {
           title: "The connection to the sender was lost",
           body: "Nothing was received.",
@@ -530,10 +512,8 @@ export const transfer = {
     savedWhereChosen: "It's saved where you chose.",
     saveFile: "Save file",
     doneCaption: "Sent from the sender's computer to yours. Encrypted the whole way.",
-    declinedTitle: "You declined the file",
     declinedBody:
       "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
-    showAgain: "Show the file again",
     tryAgain: "Try again",
     check: {
       heading: "Safety number",
@@ -563,11 +543,9 @@ export const transfer = {
       offerTitle: "Ready when you are",
       sentBody: "Something is waiting for you.",
       saveTitle: "Choose where to save",
-      saveBody: "The file arrives once you have.",
+      saveBody: "The download starts once you have.",
       doneBody: (secret: boolean): string =>
-        secret
-          ? "Open the tab to see it."
-          : "We checked it: this is exactly the file that was sent.",
+        secret ? "Open the tab to see it." : "We checked it: this is exactly what was sent.",
       stoppedTitle: "Not received",
       stoppedBody: "Open the tab to see why.",
     },
@@ -584,7 +562,7 @@ export const transfer = {
       },
       unknown: {
         title: "This link isn't active",
-        body: "The file comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
+        body: "What you receive comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
       },
       unbound: {
         title: "This link no longer works",
@@ -592,7 +570,7 @@ export const transfer = {
       },
       used: {
         title: "This link has already been used",
-        body: "Each link works once. If you still need the file, ask the sender for a new link.",
+        body: "Each link works once. If you still need what was sent, ask the sender for a new link.",
       },
       busy: {
         title: "This link is busy",
@@ -600,11 +578,11 @@ export const transfer = {
       },
       offline: {
         title: "The sender is no longer connected",
-        body: "The file comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
+        body: "What they send comes straight from them, so they have to stay connected until you have it. Ask them for a new link.",
       },
       offlineReceiving: {
         title: "The sender is no longer connected",
-        body: "The file comes straight from the sender, so they have to stay connected until you have it. The file may not have been saved. Ask them for a new link.",
+        body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Ask them for a new link.",
       },
       lost: {
         title: "The connection to the sender was lost",
@@ -623,9 +601,9 @@ export const transfer = {
         body: "The sender may not have noticed that the connection dropped, or the link is open in another tab. Close any other tab with this link, wait a moment and try again. The download continues where it stopped if it can.",
       },
       checksum: {
-        title: "The file didn't arrive intact",
+        title: "What was sent didn't arrive intact",
         body: "It was changed or damaged on the way, so it was not saved. Try again, and tell the sender if it keeps happening.",
-        detail: "The SHA-256 checksum of the received file did not match the sender's.",
+        detail: "The SHA-256 checksum of what arrived did not match the sender's.",
       },
       invalid: {
         title: "Something went wrong with the transfer",
@@ -633,16 +611,12 @@ export const transfer = {
         detail: "A frame from the sender failed to decrypt or broke the transfer format.",
       },
       save: {
-        title: "The file couldn't be saved",
+        title: "Couldn't save to your disk",
         body: "Check that there's enough space on your disk.",
       },
       stopped: {
         title: "You stopped the download",
         body: "Nothing was saved, and the sender sees that it didn't arrive.",
-      },
-      create: {
-        title: "The file couldn't be created",
-        body: "Try again, or choose another place to save it.",
       },
       connect: {
         title: "Couldn't connect to the sender's computer",
@@ -662,11 +636,11 @@ export const transfer = {
       },
       outdated: {
         title: "This page is out of date",
-        body: "Reload the page to receive the file.",
+        body: "Reload the page to receive what was sent.",
       },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
       },
       taken: {
         title: "Another sender connected to this request",
@@ -934,8 +908,6 @@ export const transfer = {
     count: (length: number, max: number) =>
       `${length.toLocaleString("en-US")} of ${max.toLocaleString("en-US")} characters.`,
     tooLong: "Shorten the secret to share it.",
-    lostServer:
-      "Lost the connection to the server. Trying to reconnect… Secrets already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
     // Only the problems after an offer whose file wording would be wrong; the rest come from receive.problems.
     problems: {
       offline: {
@@ -970,20 +942,6 @@ export const transfer = {
       },
     },
     first: "Write or paste the secret first.",
-    locked: "Remove everyone to change your name or secret.",
-    allDone: "Every link has delivered the secret",
-    summary: (done: number, total: number) => `${done} of ${total} links have delivered the secret`,
-    emailNotice:
-      "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive the secret. For this link, our server could also put itself between you and the recipient. To see if it does, choose Safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
-    // Only the statuses whose file wording would be wrong; the rest come from send.status.
-    status: {
-      declined: (name: string, channel?: string) =>
-        `${LinkOf(name, channel)} was opened and the secret was declined. The link still works.`,
-      failed: (name: string, channel?: string) =>
-        `The secret didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
-      recipientOutdated: (name: string, channel?: string) =>
-        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with the secret. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
-    },
     unsendable: (name: string, channel?: string) =>
       `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
     receivingTitle: "Opening the secret…",

@@ -27,7 +27,6 @@ export function AllowButton({
   return (
     <Button
       ref={ref}
-      type="button"
       onClick={() => {
         // Safari doesn't focus a button that is clicked.
         ref.current?.focus();

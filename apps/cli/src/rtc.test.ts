@@ -82,6 +82,15 @@ test("each connection gets its own certificate", async () => {
   assert.notEqual(fingerprints[0], fingerprints[1]);
 });
 
+// node-datachannel 0.33.7 can lose a connection that comes up while the sender applies the answer (FID-973); without the sender's candidates none does.
+class NoCandidatesRTC extends NodeRTC {
+  override async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    const sdp = (description.sdp ?? "").replace(/^a=candidate:.*\r?\n/gm, "");
+    await super.setRemoteDescription({ ...description, sdp });
+  }
+  override async addIceCandidate(): Promise<void> {}
+}
+
 /** Pairs a sender and a recipient, each with its own options, until both channels open. */
 async function pair(own: Partial<Record<"s" | "r", Partial<PeerOptions>>> = {}) {
   const { linkId, secret } = createLink("https://localhost");
@@ -107,7 +116,7 @@ async function pair(own: Partial<Record<"s" | "r", Partial<PeerOptions>>> = {}) 
       attempt,
       signalKey,
       iceServers: [],
-      rtc: NodeRTC,
+      rtc: side === "r" ? NoCandidatesRTC : NodeRTC,
       ...own[side],
       onOpen: (channel, info) => resolve([channel, info]),
       onClose: (reason, detail) => reject(new Error(`${side} closed: ${reason} ${detail ?? ""}`)),

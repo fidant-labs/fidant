@@ -1,8 +1,10 @@
+import { readFile } from "node:fs/promises";
 import type { Download, Page } from "@playwright/test";
 import {
   type Actor,
   allowClipboard,
   breakableSender,
+  canaryFile,
   continueToLinks,
   delivered,
   expect,
@@ -14,7 +16,7 @@ import {
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
-import { SECRET_OFFER, showButton } from "../src/transfer.ts";
+import { SECRET_OFFER, sha256Hex, showButton } from "../src/transfer.ts";
 
 /** A watched text, unique to this run, long enough that any 16 bytes of it count. */
 function makeText(leaks: Leaks, canary: SeededRandom): string {
@@ -98,7 +100,7 @@ test("a text goes from the send page to the recipient, who shows and copies it",
 
   const { page: sender } = await actor("sender");
   await sender.goto("/send");
-  await expect(sender).toHaveTitle("Send a file or secret – Fidant");
+  await expect(sender).toHaveTitle("Send something securely – Fidant");
   const addSecret = sender.getByRole("button", { name: "Add secret" });
   await expect(addSecret).toHaveAttribute("aria-expanded", "false");
   await addSecret.click();
@@ -328,7 +330,7 @@ test("declining a text keeps the link working until a new send drops it", async 
   await expect(page.getByRole("heading", { name: "You declined", exact: true })).toBeFocused();
   await expect(
     recipientRow(sender, name).getByText(
-      `${name}'s link was opened and the secret was declined. The link still works.`,
+      `${name}'s link was opened, but the recipient declined. The link still works.`,
     ),
   ).toBeVisible();
 
@@ -379,8 +381,7 @@ test("a recipient who loses the sender during a secret's offer isn't told it was
     closed.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();
   await expect(closed.getByText("The secret comes straight from their browser")).toHaveCount(0);
-  await expect(closed.getByText("The file comes straight from the sender")).toHaveCount(0);
-  await expect(closed.getByText(/^It comes straight from the sender/)).toBeVisible();
+  await expect(closed.getByText(/^What they send comes straight from them/)).toBeVisible();
 });
 
 for (const check of [false, true]) {
@@ -475,7 +476,7 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
     await expect(alert).toHaveCount(1);
     await expect(alert).toHaveAttribute("data-banner", "lost-server");
     await expect(alert).toHaveText(
-      "Lost the connection to the server. Trying to reconnect… Secrets already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
+      "Lost the connection to the server. Trying to reconnect… Anything already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
     );
     const header = await sender.getByRole("banner").boundingBox();
     const bar = await alert.boundingBox();
@@ -499,35 +500,62 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
   await expectOneBar();
 });
 
-test("a recipient whose browser can't read the received text is told so, with nothing to copy", async ({
-  actor,
-  leaks,
-  canary,
-}) => {
-  const text = makeText(leaks, canary);
-  const name = makeName(leaks, canary, "Jon");
-  const { page: sender } = await actor("sender");
-  await sender.goto("/send#secret");
-  const link = await share(leaks, sender, text, "", name);
+for (const [title, withFile] of [
+  ["a recipient whose browser can't read the received text", false],
+  ["a recipient whose browser can't read the text received with a file", true],
+] as const) {
+  test(`${title} is told so, with nothing to copy`, async ({ actor, leaks, canary }) => {
+    const text = makeText(leaks, canary);
+    const name = makeName(leaks, canary, "Jon");
+    const { page: sender } = await actor("sender");
+    await sender.goto("/send#secret");
+    const file = withFile ? leaks.watch(canaryFile(canary.fork("file"), { size: 321 })) : undefined;
+    if (file) {
+      await sender
+        .getByLabel("Add file")
+        .setInputFiles({ name: file.name, mimeType: file.mime, buffer: Buffer.from(file.bytes) });
+    }
+    const link = await share(leaks, sender, text, "", name);
 
-  const { page } = await openRecipient(actor, link);
-  const show = showButton(page);
-  await expect(show).toBeVisible();
-  // decodeText is the only Blob.arrayBuffer() caller on the recipient's side.
-  await page.evaluate(() => {
-    Blob.prototype.arrayBuffer = () =>
-      new Promise((_, reject) => {
-        (globalThis as { failRead?: () => void }).failRead = () => reject(new Error("unreadable"));
-      });
+    const { page } = await openRecipient(actor, link);
+    const show = showButton(page);
+    await expect(show).toBeVisible();
+    // decodeText is the only Blob.arrayBuffer() caller on the recipient's side.
+    await page.evaluate(() => {
+      // The file then goes to memory, with no save dialog to answer.
+      Reflect.deleteProperty(globalThis, "showSaveFilePicker");
+      Blob.prototype.arrayBuffer = () =>
+        new Promise((_, reject) => {
+          (globalThis as { failRead?: () => void }).failRead = () =>
+            reject(new Error("unreadable"));
+        });
+    });
+    await show.click();
+    await page.waitForFunction(
+      () => (globalThis as { failRead?: () => void }).failRead !== undefined,
+    );
+    await expect(page.getByRole("button", { name: "Copy secret" })).toBeDisabled();
+    const box = page.getByRole("region", { name: "The secret", exact: true });
+    if (file) {
+      await box.focus();
+    }
+    await page.evaluate(() => (globalThis as { failRead?: () => void }).failRead?.());
+    if (file) {
+      await expect(page.getByRole("alert")).toHaveCount(1);
+      await expect(box.getByRole("alert")).toContainText("The secret couldn't be shown");
+      await expect(box).toBeFocused();
+      const downloading = page.waitForEvent("download");
+      await page.getByRole("link", { name: "Download", exact: true }).click();
+      const saved = await downloading;
+      expect(saved.suggestedFilename().normalize()).toBe(file.name);
+      expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
+    } else {
+      await expect(
+        page.getByRole("heading", { name: "The secret couldn't be shown" }),
+      ).toBeFocused();
+    }
+    await expect(page.getByRole("button", { name: "Copy secret" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await expect(delivered(sender, name)).toBeAttached();
   });
-  await show.click();
-  await page.waitForFunction(
-    () => (globalThis as { failRead?: () => void }).failRead !== undefined,
-  );
-  await expect(page.getByRole("button", { name: "Copy secret" })).toBeDisabled();
-  await page.evaluate(() => (globalThis as { failRead?: () => void }).failRead?.());
-  await expect(page.getByRole("heading", { name: "The secret couldn't be shown" })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Copy secret" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
-  await expect(delivered(sender, name)).toBeAttached();
-});
+}
