@@ -100,7 +100,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggen och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, adressen som fliken öppnades på, med delen efter #. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
+            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggen och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, en lista över adresser som fliken har använt, med delen efter # och, efter ett chattkommando, Slacks svarsadress. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
           ],
         ],
       },
@@ -246,7 +246,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Att en mottagare lämnade, och att din sida stängdes eller att du rensade en avslutad överföring från den, med hur många länkar den hade.",
+            "Att en mottagare lämnade, och att din sida stängdes eller att du rensade en avslutad överföring från den, med hur många länkar den hade. En länk som öppnas efter det nekas som okänd.",
           ],
           [
             "",

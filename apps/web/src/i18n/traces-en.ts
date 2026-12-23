@@ -106,7 +106,7 @@ export const traces = {
           ],
           [
             "",
-            "Once a transfer is finished and you move to another page of the site, a bar there offers Clear it. It ends sooner everything above that stays in this tab's memory: the links, their keys, the names, the secret, the log and, from a chat command, the channel. It doesn't touch what your browser keeps: its history, page icons, saved session, your clipboard, notifications and, until you reload or close the tab, the address the tab was opened at, with the part after #. A link ID, without its key, can also stay in the tab's memory until then, such as that of a request link the tab was opened at.",
+            "Once a transfer is finished and you move to another page of the site, a bar there offers Clear it. It ends sooner everything above that stays in this tab's memory: the links, their keys, the names, the secret, the log and, from a chat command, the channel. It doesn't touch what your browser keeps: its history, page icons, saved session, your clipboard, notifications and, until you reload or close the tab, a list of addresses the tab has used, with the part after # and, after a chat command, Slack's reply address. A link ID, without its key, can also stay in the tab's memory until then, such as that of a request link the tab was opened at.",
           ],
         ],
       },
@@ -252,7 +252,7 @@ export const traces = {
           ],
           [
             "",
-            "That a recipient left, and that your page closed, or that you cleared a finished transfer from it, with how many links it had.",
+            "That a recipient left, and that your page closed, or that you cleared a finished transfer from it, with how many links it had. A link opened after that is refused as unknown.",
           ],
           [
             "",
