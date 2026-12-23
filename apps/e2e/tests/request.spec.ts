@@ -2930,7 +2930,7 @@ async function withLarge(name: string, use: (path: string, size: number) => Prom
 
 /** What the submit page says once the requester's page ended the transfer without a receipt. */
 const NOT_DELIVERED = /interrupted/;
-const FOLDER_NEXT = "your browser asks for a folder to save its files in";
+const FOLDER_NEXT = /your browser asks for a folder to save the files in/;
 
 test("a large answer to several fields goes into a picked folder, its texts to the page alone", async ({
   demo,
@@ -2968,11 +2968,13 @@ test("a large answer to several fields goes into a picked folder, its texts to t
     await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
     await expect(page.getByText(FOLDER_NEXT)).toBeVisible();
     expect((await diskOf(page)).picks).toBe(0);
-    await page.getByRole("button", { name: "Receive", exact: true }).click();
+    const receive = page.getByRole("button", { name: "Receive", exact: true });
+    await expect(receive).toHaveAccessibleDescription(FOLDER_NEXT);
+    await receive.click();
 
     // A closed folder picker leaves a button that opens it again, with nothing written.
     const choose = page.getByRole("button", { name: "Choose a folder", exact: true });
-    await expect(choose).toBeVisible();
+    await expect(choose).toHaveAccessibleDescription(/^Choose a folder to save the files in/);
     expect((await diskOf(page)).files).toEqual({});
     await page.evaluate(() => Object.assign(globalThis, { pick: "ok" }));
     await choose.click();
@@ -2996,7 +2998,7 @@ test("a large answer to several fields goes into a picked folder, its texts to t
       [small.name.replace(/(\.[^.]+)$/, " (1)$1")]: saved,
     });
     // The page never collected the files: no Blob it made is larger than the text's.
-    expect(largestBlob).toBeLessThanOrEqual(Buffer.byteLength(text));
+    expect(largestBlob).toBe(Buffer.byteLength(text));
     // Every file is on disk, so nothing is lost with the tab.
     expect(await closing(page)).toBe(false);
   });

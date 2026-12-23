@@ -466,7 +466,7 @@ export const transfer = {
       receive: "Receive",
       /** Under Receive, when the files go to a folder the requester picks (decision 0174). */
       folderNext:
-        "This reply is large. When you press Receive, your browser asks for a folder to save its files in.",
+        "This reply is large. When you press Receive, your browser asks for a folder to save the files in.",
       verified: "We checked it: this is exactly what was sent, and it answers your request.",
     },
     /**

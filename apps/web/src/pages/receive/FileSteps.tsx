@@ -5,7 +5,7 @@ import { type Field, singleField } from "@fidant/transfer/form";
 import type { OpenPath } from "@fidant/transfer/peer";
 import { takesOffer } from "@fidant/transfer/receive-guards";
 import type { ComponentChildren } from "preact";
-import type { Dispatch, StateUpdater } from "preact/hooks";
+import { type Dispatch, type StateUpdater, useId } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Direct, type DirectState } from "../../components/Direct.tsx";
@@ -217,6 +217,7 @@ export function OfferStep({
   onDecline(): void;
 }) {
   const { t } = useI18n();
+  const id = useId();
   const { offer } = view;
   const { fields } = file;
   const files = fields?.filter((f) => f.kind === "file").length ?? 0;
@@ -226,7 +227,13 @@ export function OfferStep({
       <OfferBox view={view} fields={fields} group={file.group}>
         <div class="flex flex-col gap-3">
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Button size="lg" className="w-full sm:w-auto" onClick={onReceive} disabled={holdFile}>
+            <Button
+              size="lg"
+              className="w-full sm:w-auto"
+              onClick={onReceive}
+              disabled={holdFile}
+              aria-describedby={folder ? `${id}-folder` : undefined}
+            >
               <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
             </Button>
             <Button
@@ -242,7 +249,11 @@ export function OfferStep({
           {offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
             <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
           )}
-          {folder && <p class="m-0 text-muted-foreground">{t.receive.bundle.folderNext}</p>}
+          {folder && (
+            <p id={`${id}-folder`} class="m-0 text-muted-foreground">
+              {t.receive.bundle.folderNext}
+            </p>
+          )}
         </div>
       </OfferBox>
     </FileStep>
@@ -263,6 +274,7 @@ export function SaveStep({
   onStop(): void;
 }) {
   const { t } = useI18n();
+  const id = useId();
   return (
     <FileStep {...file} view={view}>
       <OfferBox view={view} fields={file.fields} group={file.group}>
@@ -273,6 +285,7 @@ export function SaveStep({
               className="h-auto min-h-9 w-full py-1.5 whitespace-normal wrap-anywhere sm:w-auto"
               onClick={onSave}
               disabled={picking}
+              aria-describedby={`${id}-where`}
             >
               <Icon name="download" class="size-4" />{" "}
               {view.folder
@@ -289,7 +302,7 @@ export function SaveStep({
               {t.receive.sent.stop}
             </Button>
           </div>
-          <p class="m-0 text-muted-foreground">
+          <p id={`${id}-where`} class="m-0 text-muted-foreground">
             {view.folder ? t.receive.sent.folderBody : t.receive.sent.saveBody}
           </p>
         </div>
