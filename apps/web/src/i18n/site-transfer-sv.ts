@@ -118,9 +118,12 @@ const traces: TraceTexts = {
         : "Det du sparar, där du sparar det. En fil du inte har sparat finns bara i den här sidans minne.",
     newTransfer: () => "En ny överföring börjar här.",
     delivered: ({ secret, count }) =>
-      count === 1
+      (count === 1
         ? `${secret ? "Hemligheten" : "Filen den här sidan skickade"}, kontrollerad när den kom fram.`
-        : `${secret ? "Hemligheterna" : "Filerna den här sidan skickade"}, kontrollerade när de kom fram.`,
+        : `${secret ? "Hemligheterna" : "Filerna den här sidan skickade"}, kontrollerade när de kom fram.`) +
+      (secret
+        ? ""
+        : " En fil som mottagaren inte har sparat finns bara i minnet på mottagarens sida."),
     path: ({ path }) => `Väg: ${traces.paths[path]}.`,
   },
   stated: {

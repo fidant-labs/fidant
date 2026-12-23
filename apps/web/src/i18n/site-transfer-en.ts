@@ -158,9 +158,9 @@ const traces: TraceTexts = {
         : "What you save, where you save it. A file you haven't saved is only in this page's memory.",
     newTransfer: () => "A new transfer starts here.",
     delivered: ({ secret, count }) =>
-      count === 1
-        ? `The ${secret ? "secret" : "file this page sent"}, checked on arrival.`
-        : `The ${secret ? "secrets" : "files this page sent"}, checked on arrival.`,
+      secret
+        ? `The ${count === 1 ? "secret" : "secrets"}, checked on arrival.`
+        : `The ${count === 1 ? "file" : "files"} this page sent, checked on arrival. A file they haven't saved is only in their page's memory.`,
     path: ({ path }) => `Route: ${traces.paths[path]}.`,
   },
   stated: {
