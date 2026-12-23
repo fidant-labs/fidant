@@ -24,14 +24,25 @@ export function stunOf(list: { urls: string[] }[]): string | undefined {
 }
 
 /**
- * Init script: adds `url` to every peer connection's ICE servers. Init scripts added after it,
- * such as `watchPeers` in `relay.ts`, wrap it, so they see the app's config without `url`.
+ * Init script: adds `url` to every peer connection's ICE servers, and drops the relay's turn: UDP
+ * URL by name, which the local list also has by address. WebKit sends both from one socket, so the
+ * one can take the other's answers and the relay never works (FID-959). Init scripts added after
+ * it, such as `watchPeers` in `relay.ts`, wrap it, so they see the app's own config.
  */
-export function addStun(url: string) {
+export function webkitIceServers(url: string) {
   const Native = globalThis.RTCPeerConnection;
+  const byName = /^turn:localhost:\d+\?transport=udp$/;
   const withStun = (config: RTCConfiguration): RTCConfiguration => ({
     ...config,
-    iceServers: [...(config.iceServers ?? []), { urls: url }],
+    iceServers: [
+      ...(config.iceServers ?? [])
+        .map((server) => ({
+          ...server,
+          urls: [server.urls].flat().filter((known) => !byName.test(known)),
+        }))
+        .filter((server) => server.urls.length > 0),
+      { urls: url },
+    ],
   });
   globalThis.RTCPeerConnection = class extends Native {
     constructor(config: RTCConfiguration = {}) {
