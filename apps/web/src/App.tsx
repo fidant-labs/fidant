@@ -330,7 +330,13 @@ function Layout({
         if (target) {
           slack.target = target;
           redraw({});
-          setTimeout(() => redraw({}), target.until - Date.now());
+          setTimeout(() => {
+            // Firefox can fire up to 1 ms early, when the clock alone would still say open.
+            if (slack.target) {
+              slack.target.until = 0;
+            }
+            redraw({});
+          }, target.until - Date.now());
         }
       });
     }
@@ -622,7 +628,7 @@ function Layout({
           <div
             data-pill
             // A finished one keeps its width, so its buttons stay put when the text changes.
-            class={`${active ? "" : "flex-wrap justify-end sm:w-136"} pointer-events-auto flex items-center gap-3 rounded-3xl border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4`}
+            class={`${active ? "" : "flex-wrap justify-end w-136"} pointer-events-auto flex items-center gap-3 rounded-3xl border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4`}
           >
             {active && <LiveDot />}
             <span class="grow max-sm:basis-full">
