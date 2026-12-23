@@ -344,8 +344,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
   // "active" from the moment the request page holds a request until its file has arrived: closing the tab loses the request.
   const [requestStatus, setRequestStatus] = useState<TransferStatus>("idle");
-  // Whether each page's step 3 is its open step: the menu's live dot shows only from then on.
-  const [sendSeen, setSendSeen] = useState(false);
+  // Whether the request page's step 3 is its open step: the menu's live dot shows only from then on.
   const [requestSeen, setRequestSeen] = useState(false);
   // The submit page (a request link's /s/ page): the request's form says what it takes (decision 0107).
   const [submitStatus, setSubmitStatus] = useState<TransferStatus>("idle");
@@ -511,7 +510,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
       <Header
         current={route}
         live={{
-          send: sendStatus === "active" && sendSeen,
+          send: sendStatus === "active",
           request: requestStatus === "active" && requestSeen,
         }}
       />
@@ -563,7 +562,6 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
                 chat={chat}
                 post={post}
                 onStatus={setSendReport}
-                onSeen={setSendSeen}
                 newSend={{ count: newSend.count, opens: newSend.at === place }}
                 onNewSend={startNewSend}
                 preview={preview?.send}

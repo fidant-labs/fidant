@@ -179,13 +179,10 @@ export const transfer: TransferText = {
     lede: "Lägg till en fil eller en hemlighet och sedan varje person du vill skicka den till. Den går från den här webbläsaren till dem, krypterad, och laddas aldrig upp eller sparas på vägen.",
     addFile: "Lägg till fil",
     addSecret: "Lägg till hemlighet",
-    step: (n: number, of = 3) => `Steg ${n} av ${of}`,
+    step: (n: number, of: number) => `Steg ${n} av ${of}`,
     peopleHeading: "Lägg till mottagare",
     peopleLede:
       "Lägg till varje person du vill skicka till. Var och en får en egen länk, som fungerar en gång.",
-    linksHeading: "Dela länkarna",
-    linksLede:
-      "Skicka varje person deras egen länk, till exempel i en chatt eller ett mejl. Håll den här sidan öppen tills alla har tagit emot den.",
     change: "Byt",
     connectionOptions: "Anslutningsalternativ",
     addEmail: "Lägg till mottagare och mejla länk",
@@ -378,8 +375,6 @@ export const transfer: TransferText = {
       create: (channel: string) => `Skapa en länk till ${channel}`,
       closed:
         "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
-      linksLede: (channel: string) =>
-        `Posta varje länk i ${channel}, eller kopiera den. Håll sidan öppen tills alla har fått den.`,
       unposted: "Inte postad än",
       waiting: (channel: string) => `Väntar på att någon i ${channel} öppnar den`,
       opened: (channel: string) => `Öppnad i ${channel}`,

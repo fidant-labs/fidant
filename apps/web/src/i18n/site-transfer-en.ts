@@ -225,13 +225,10 @@ export const transfer = {
     lede: "Add a file or a secret, then add each person you want to send it to. It goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
     addFile: "Add file",
     addSecret: "Add secret",
-    step: (n: number, of = 3) => `Step ${n} of ${of}`,
+    step: (n: number, of: number) => `Step ${n} of ${of}`,
     peopleHeading: "Add recipients",
     peopleLede:
       "Add each person you want to send to. Each one gets their own link, which works once.",
-    linksHeading: "Share the links",
-    linksLede:
-      "Send each person their own link, for example in a chat or an email. Keep this page open until everyone has received it.",
     change: "Change",
     connectionOptions: "Connection options",
     addEmail: "Add recipient and email link",
@@ -428,8 +425,6 @@ export const transfer = {
       create: (channel: string) => `Create a link for ${channel}`,
       closed:
         "Slack takes no more posts from this command, so name each recipient and send them their link.",
-      linksLede: (channel: string) =>
-        `Post each link in ${channel}, or copy it. Keep this page open until everyone has it.`,
       unposted: "Not posted yet",
       waiting: (channel: string) => `Waiting for someone in ${channel} to open it`,
       opened: (channel: string) => `Opened in ${channel}`,

@@ -37,8 +37,8 @@ export function Page({
 /**
  * A step after the first on the send, request and submit pages, set off by a line. `last`: the
  * last step shown, tall enough to the page's end that a glide always brings its top to its scroll margin.
- * `active`: the open step, where the menu's link to the send or request page scrolls (App). Step 3
- * opens once the sender or requester has seen it, so a new link doesn't pull them past step 2.
+ * `active`: the open step, where the menu's link to the send or request page scrolls (App). The
+ * request page's step 3 opens once the requester has seen it, so a new link doesn't pull them past step 2.
  */
 export function StepSection({
   last,
@@ -59,7 +59,7 @@ export function StepSection({
 }
 
 /**
- * Step 3 of the send and request pages, the links, which waits below the fold until the person
+ * Step 3 of the request page, the links, which waits below the fold until the person
  * continues or scrolls to it. `section` finds it while `shown`. Once its heading is on screen, it is
  * the open step (`seenLinks`), which `onSeen` hears. Once its top reaches the top (`atLinks`), step 2
  * lets go of the height that kept it out of view: by then a scroll or a glide has arrived, so the
