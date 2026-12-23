@@ -15,8 +15,10 @@ import {
   fakeFolderPicker,
   focusSettled,
   test as harness,
+  leave,
   makeName,
   openTraces,
+  pill,
   recipientRow,
   recordTotals,
 } from "../src/fixtures.ts";
@@ -314,21 +316,31 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   await expect(late.getByText("This link isn't active")).toBeVisible();
 });
 
+/** Which of `texts` are in a heap snapshot of `page`, which only Chromium takes. */
+async function inHeap(page: Page, texts: string[]): Promise<string[]> {
+  const cdp = await page.context().newCDPSession(page);
+  let heap = "";
+  cdp.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => {
+    heap += chunk;
+  });
+  await cdp.send("HeapProfiler.collectGarbage");
+  await cdp.send("HeapProfiler.takeHeapSnapshot");
+  await cdp.detach();
+  return texts.filter((text) => heap.includes(text));
+}
+
 test("a finished transfer still in the tab says so on other pages, and Clear it empties its page", async ({
   demo,
   leaks,
   canary,
+  browserName,
 }) => {
   const file = makeFile(leaks, canary, 1000);
   const from = makeName(leaks, canary, "David");
   const sender = await openSender(demo, file, from);
   const anna = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, anna);
-  const pill = (page: Page) => page.locator("[data-pill]");
-  const clear = (page: Page) => pill(page).getByRole("button", { name: "Clear it" });
-  const leave = (page: Page) =>
-    page.locator("header").getByRole("link", { name: "Fidant" }).click();
-  const finished = "A finished transfer is still in this tab.";
+  const clear = (page: Page) => pill(page).getByRole("button", { name: /^Clear/ });
 
   // On its way, the send can only be gone back to.
   await leave(sender);
@@ -339,7 +351,7 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
   await expect(delivered(sender, anna)).toBeAttached();
 
   await leave(sender);
-  await expect(pill(sender)).toContainText(finished);
+  await expect(pill(sender)).toContainText("What you sent is still in this tab.");
   await expect(sender.getByText(link)).toBeAttached();
   await clear(sender).press("Enter");
   await expect(pill(sender)).toHaveCount(0);
@@ -359,13 +371,26 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
 
   // The received file may exist nowhere else, so its page asks first.
   await leave(recipient);
-  await expect(pill(recipient)).toContainText(finished);
+  await expect(pill(recipient)).toContainText("What you received is still in this tab.");
+  const backAt = async () =>
+    (await pill(recipient).getByRole("link", { name: "Go back to it" }).boundingBox())?.x;
+  const at = await backAt();
   await clear(recipient).dblclick();
   await expect(pill(recipient)).toContainText("What you haven't saved will be lost.");
+  await expect(clear(recipient)).toHaveText("Clear anyway");
+  expect(await backAt(), "the buttons stay under the pointer").toBe(at);
   await expect(recipient.getByText(file.name)).toHaveCount(1);
+  // Not the sender's page: Playwright holds its file input, and with it the page's state (0171).
+  const kept = [file.name.split("-räk")[0] ?? "", from];
+  if (browserName === "chromium") {
+    expect(await inHeap(recipient, kept)).toEqual(kept);
+  }
   await clear(recipient).click();
   await expect(pill(recipient)).toHaveCount(0);
   await expect(recipient.getByText(file.name)).toHaveCount(0);
+  if (browserName === "chromium") {
+    await expect.poll(() => inHeap(recipient, kept)).toEqual([]);
+  }
 
   // The sender's page no longer hosts the link, so going back to it finds nothing.
   await recipient.goBack();

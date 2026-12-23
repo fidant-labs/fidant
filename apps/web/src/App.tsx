@@ -262,7 +262,7 @@ type AppProps = {
   };
   /** Called once a move, Back and Forward included, has shown its page. Only the dev panel passes it. */
   onMove?: () => void;
-  /** Draws the app again from its root, so nothing of a cleared page stays reachable (main.tsx). */
+  /** Draws the app again from its root, which kept the first tree drawn, cleared page included (main.tsx). */
   onClear?: () => void;
 };
 
@@ -419,12 +419,14 @@ function Layout({
   const active = find("active");
   const away = active ?? find("done");
   // What "Clear it" last did on the page shown: asked about a transfer first, or cleared one.
-  const [pressed, setPressed] = useState<Transfer | "cleared">();
-  // Unmounts the page, and with it all it holds; its next visit starts afresh.
+  const [press, setPress] = useState<{ at: Place; asked?: Transfer; cleared?: Transfer }>();
+  const pressed = press?.at === place ? press : undefined;
+  const asked = pressed?.asked === away;
+  // Unmounts the page and drops what Layout holds for it; its next visit starts afresh.
   const clearPage = (page: Transfer) => {
     // What arrived may exist nowhere else.
-    if (pressed !== page && (page === "receive" || page === "request")) {
-      setPressed(page);
+    if (!asked && (page === "receive" || page === "request")) {
+      setPress({ at: place, asked: page });
       return;
     }
     kept.current.delete(page);
@@ -433,15 +435,13 @@ function Layout({
       setChat("");
       setTarget(undefined);
     }
-    setPressed("cleared");
+    setPress({ at: place, cleared: page });
     focusHeading();
-    // After the render that drops the page.
-    setTimeout(() => onClear?.());
+    onClear?.();
   };
   // Passive, so it runs after SendPage strips the handoff token from the address.
   useEffect(() => {
     shown.current = location.href;
-    setPressed(undefined);
     onMove?.();
   }, [place]);
   // Before paint, so a load that fails just after a switch restores the address in the new language.
@@ -615,34 +615,39 @@ function Layout({
         role="status"
         class="pointer-events-none fixed inset-x-0 bottom-(--pill-bottom) z-40 flex justify-center px-4"
       >
-        {pressed === "cleared" && <span class="sr-only">{t.openTransfer.cleared}</span>}
+        {/* Keyed, so a second clear in a row is announced too. */}
+        {pressed?.cleared && (
+          <span key={pressed.cleared} class="sr-only">
+            {t.openTransfer.cleared}
+          </span>
+        )}
         {away && (
           <div
             data-pill
-            class={`${active ? "rounded-full" : "flex-wrap justify-end rounded-3xl"} pointer-events-auto flex items-center gap-3 border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4`}
+            // A finished one keeps its width, so its buttons stay put when the text changes.
+            class={`${active ? "" : "flex-wrap justify-end sm:w-136"} pointer-events-auto flex items-center gap-3 rounded-3xl border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4`}
           >
             {active && <LiveDot />}
-            <span class="max-sm:basis-full">
-              {t.openTransfer[active ?? (pressed === away ? "unsaved" : "done")]}
+            <span class="grow max-sm:basis-full">
+              {active
+                ? t.openTransfer[active]
+                : asked
+                  ? t.openTransfer.unsaved
+                  : t.openTransfer.done[away]}
             </span>
             {!active && (
               <Button
                 variant="ghost"
                 size="sm"
-                className="rounded-full"
                 onKeyDown={dropRepeat}
                 // A double click is one press.
                 onClick={(event) => event.detail < 2 && clearPage(away)}
               >
-                {t.openTransfer.clear}
+                {asked ? t.openTransfer.clearAnyway : t.openTransfer.clear}
               </Button>
             )}
             {/* Only a click goes to the whole address: `href` never holds the key. */}
-            <Link
-              href={url.split("#")[0] ?? ""}
-              to={url}
-              class={`${buttonVariants({ size: "sm" })} rounded-full`}
-            >
+            <Link href={url.split("#")[0] ?? ""} to={url} class={buttonVariants({ size: "sm" })}>
               {t.openTransfer.back}
             </Link>
           </div>
