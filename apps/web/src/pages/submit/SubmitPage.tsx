@@ -268,7 +268,10 @@ export function SubmitPage({
   }, [preview]);
 
   const status: TransferStatus = unfinished ? "active" : delivered ? "done" : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  useEffect(() => {
+    onStatus(status);
+    return () => onStatus("idle");
+  }, [onStatus, status]);
   const notifyMe = useNotifyMe(id("notify"), submitted);
 
   const onFileChange = (event: Event) => {

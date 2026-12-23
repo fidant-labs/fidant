@@ -98,6 +98,10 @@ export const traces: TracesText = {
             "",
             "En logg över spåren efter den här överföringen, under Spår: när den här sidan såg varje händelse, vilken del som har vad, de första 6 tecknen i varje länk-ID och vägen. Aldrig ett filnamn, en nyckel eller en IP-adress. Bara i den här flikens minne och skickas aldrig, tills du lämnar webbplatsen, stänger fliken eller laddar om den.",
           ],
+          [
+            "",
+            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa den. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten och loggen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp och notiser.",
+          ],
         ],
       },
       channel: {
@@ -242,7 +246,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Att en mottagare lämnade, och att din sida stängdes, med hur många länkar den hade.",
+            "Att en mottagare lämnade, och att din sida stängdes eller att du rensade en avslutad överföring från den, med hur många länkar den hade.",
           ],
           [
             "",
@@ -390,6 +394,10 @@ export const traces: TracesText = {
           [
             "",
             "En logg över spåren efter den här överföringen, under Spår: när deras sida såg varje händelse, vilken del som har vad, de första 6 tecknen i länk-ID:t och vägen. Aldrig ett filnamn, en nyckel eller en IP-adress. Bara i sidans minne och skickas aldrig, tills de lämnar webbplatsen, stänger fliken eller laddar om den.",
+          ],
+          [
+            "",
+            "När en överföring är avslutad och de går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa den. Då försvinner redan där allt här som finns i sidans minne eller flikens sessionslagring, också en fil eller hemlighet som de inte har sparat. Den rör inte det som webbläsaren sparar: historik, med länken, webbplatsikoner, nedladdningar, deras urklipp och notiser.",
           ],
           [
             "",

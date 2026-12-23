@@ -30,6 +30,7 @@ import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
+import { writeSession } from "../../lib/session.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
@@ -144,6 +145,8 @@ export function RequestLink({
       current = false;
     };
   }, []);
+  // The relay grant the receive page kept for this link goes with the card.
+  useEffect(() => () => made && writeSession(`grant:${made.linkId}`, undefined), [made]);
   // Each dev panel state replaces the card's state in place.
   useEffect(() => {
     if (!preview) {

@@ -2,7 +2,7 @@ import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
 import { LiveDot } from "#components/icons";
-import { buttonVariants } from "#components/ui/button";
+import { Button, buttonVariants, dropRepeat } from "#components/ui/button";
 import { Footer } from "./components/Footer.tsx";
 import { Header, LocalhostBar } from "./components/Header.tsx";
 import { Link, TextLink } from "./components/Link.tsx";
@@ -236,6 +236,17 @@ type Place = { path: string; hash: string };
 
 type Transfer = "send" | "receive" | "submit" | "request";
 
+/** Moves focus to `heading`, or to the title of the page shown. */
+function focusHeading(heading?: HTMLElement | null) {
+  const to = heading ?? document.querySelector<HTMLElement>("main:not([hidden] *) h1");
+  if (to) {
+    to.tabIndex = -1;
+    // Never scroll for focus: a link shows a new page at the top (navigate()), and on Back the
+    // browser's restored scroll position must stay (FID-692).
+    to.focus({ preventScroll: true });
+  }
+}
+
 type AppProps = {
   /** Web Crypto is available, so the send and receive pages can run. */
   secure: boolean;
@@ -251,6 +262,8 @@ type AppProps = {
   };
   /** Called once a move, Back and Forward included, has shown its page. Only the dev panel passes it. */
   onMove?: () => void;
+  /** Draws the app again from its root, so nothing of a cleared page stays reachable (main.tsx). */
+  onClear?: () => void;
 };
 
 // ponytail: a scope that matches no href turns off preact-iso's own click handler; our Link already
@@ -268,9 +281,16 @@ export function App(props: AppProps) {
 /**
  * Navigation never reloads a page that holds a transfer (see `navigate`). The send, receive,
  * submit and request pages hold a transfer only in memory, so once opened they stay mounted, hidden
- * while another page shows.
+ * while another page shows, until "Clear it" unmounts one whose transfer is finished (0171).
  */
-function Layout({ secure, theme: startTheme, prerender = false, preview, onMove }: AppProps) {
+function Layout({
+  secure,
+  theme: startTheme,
+  prerender = false,
+  preview,
+  onMove,
+  onClear,
+}: AppProps) {
   const { t, lang } = useI18n();
   // Read in render, so the Router below re-renders with each move.
   const { route: go } = useLocation();
@@ -294,7 +314,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   };
   const [place, setPlace] = useState<Place>(() => where(false));
   // Read once at load, apart from `where`, which keeps fragments out: it holds after the address drops it.
-  const [chat] = useState(() => {
+  const [chat, setChat] = useState(() => {
     const loaded = routeOf(place.path);
     return !prerender && loaded === "send" ? sendFragment(location.hash).chat : "";
   });
@@ -391,13 +411,37 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   // The receive and submit pages' address as first opened. It holds the key, so it stays out of
   // the DOM: the link back shows only the path. The submit page parses its own in its own chunk.
   const back = useRef<Partial<Record<Transfer, string>>>({});
-  // The first transfer open on a page other than the one shown gets the link back.
-  const away = (Object.keys(statuses) as Transfer[]).find(
-    (page) => page !== route && statuses[page] === "active",
-  );
+  // The first transfer open on a page other than the one shown gets the link back, else the first finished one.
+  const find = (status: TransferStatus) =>
+    (Object.keys(statuses) as Transfer[]).find(
+      (page) => page !== route && statuses[page] === status,
+    );
+  const active = find("active");
+  const away = active ?? find("done");
+  // What "Clear it" last did on the page shown: asked about a transfer first, or cleared one.
+  const [pressed, setPressed] = useState<Transfer | "cleared">();
+  // Unmounts the page, and with it all it holds; its next visit starts afresh.
+  const clearPage = (page: Transfer) => {
+    // What arrived may exist nowhere else.
+    if (pressed !== page && (page === "receive" || page === "request")) {
+      setPressed(page);
+      return;
+    }
+    kept.current.delete(page);
+    delete back.current[page];
+    if (page === "send") {
+      setChat("");
+      setTarget(undefined);
+    }
+    setPressed("cleared");
+    focusHeading();
+    // After the render that drops the page.
+    setTimeout(() => onClear?.());
+  };
   // Passive, so it runs after SendPage strips the handoff token from the address.
   useEffect(() => {
     shown.current = location.href;
+    setPressed(undefined);
     onMove?.();
   }, [place]);
   // Before paint, so a load that fails just after a switch restores the address in the new language.
@@ -484,16 +528,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
       firstRoute.current = false;
       return;
     }
-    const heading =
-      target?.querySelector<HTMLElement>("h2") ??
-      document.querySelector<HTMLElement>("main:not([hidden] *) h1");
-    if (!heading) {
-      return;
-    }
-    heading.tabIndex = -1;
-    // Never scroll for focus: a link shows a new page at the top (navigate()), and on Back the
-    // browser's restored scroll position must stay (FID-692).
-    heading.focus({ preventScroll: true });
+    focusHeading(target?.querySelector<HTMLElement>("h2"));
   }, [place]);
 
   if (holdsTransfer) {
@@ -505,7 +540,7 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
   const url = away ? (back.current[away] ?? `/${away}`) : "";
   const { send: Send, submit: Submit, receive: Receive, request: Requester } = code;
   return (
-    <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
+    <div class="flex min-h-dvh flex-col pb-(--bottom-room)">
       <LocalhostBar />
       <Header
         current={route}
@@ -578,17 +613,31 @@ function Layout({ secure, theme: startTheme, prerender = false, preview, onMove 
       <Footer theme={theme} onTheme={chooseTheme} />
       <div
         role="status"
-        data-pill-wrap
-        class="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4"
+        class="pointer-events-none fixed inset-x-0 bottom-(--pill-bottom) z-40 flex justify-center px-4"
       >
+        {pressed === "cleared" && <span class="sr-only">{t.openTransfer.cleared}</span>}
         {away && (
           <div
-            data-bottom-bar
             data-pill
-            class="pointer-events-auto flex items-center gap-3 rounded-full border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4"
+            class={`${active ? "rounded-full" : "flex-wrap justify-end rounded-3xl"} pointer-events-auto flex items-center gap-3 border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4`}
           >
-            <LiveDot />
-            <span>{t.openTransfer[away]}</span>
+            {active && <LiveDot />}
+            <span class="max-sm:basis-full">
+              {t.openTransfer[active ?? (pressed === away ? "unsaved" : "done")]}
+            </span>
+            {!active && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="rounded-full"
+                onKeyDown={dropRepeat}
+                // A double click is one press.
+                onClick={(event) => event.detail < 2 && clearPage(away)}
+              >
+                {t.openTransfer.clear}
+              </Button>
+            )}
             {/* Only a click goes to the whole address: `href` never holds the key. */}
             <Link
               href={url.split("#")[0] ?? ""}

@@ -54,6 +54,10 @@ export const sv: BaseMessages = {
     request: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
     submit: "Det du skickar in är fortfarande på väg från den här fliken.",
     back: "Gå tillbaka",
+    done: "En avslutad överföring finns kvar i den här fliken.",
+    clear: "Rensa den",
+    unsaved: "Det du inte har sparat går förlorat.",
+    cleared: "Överföringen har rensats.",
   },
   menu: {
     language: "Språk",
