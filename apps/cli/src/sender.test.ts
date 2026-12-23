@@ -306,7 +306,7 @@ test("a channel that closes mid-transfer asks for a new attempt", async () => {
 });
 
 const FILE_LOST_LINE =
-  "The file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.";
+  "A file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.";
 
 test("a file that changes after the links are out stops hosting them, with one line", async () => {
   const h = await start(false);

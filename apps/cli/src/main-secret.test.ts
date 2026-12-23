@@ -96,6 +96,10 @@ test("a file given with --secret is never named in an error, in case it is the s
       ],
       [["--secret", dir], `fidant: something given with --secret is not a file; ${unnamed}.\n`],
       [["--secret", refused], `fidant: ${REFUSALS.unsafe}\n`],
+      [
+        ["--secret", main, refused],
+        `fidant: a file given with --secret can't be sent; ${unnamed}. ${REFUSALS.unsafe}\n`,
+      ],
       [["--secret", ...Array<string>(10).fill("hunter2")], undefined],
     ] as const) {
       const label = args.join(" ");

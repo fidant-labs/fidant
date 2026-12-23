@@ -25,5 +25,8 @@ test("refuses a name that doesn't fit in META with the file's name", () => {
     long = { ...long, name: `n${long.name}` };
   }
   assert.equal(fromProblem(long, ""), undefined);
-  assert.match(fromProblem(long, from) ?? "", /too long together/);
+  assert.equal(
+    fromProblem(long, from),
+    "Your name and a file name are too long together. Shorten your name or rename that file.",
+  );
 });
