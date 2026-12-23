@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import {
   canaryFile,
   chooseFile,
+  continueToLinks,
   delivered,
   expect,
   type Leaks,
@@ -109,6 +110,7 @@ for (const variant of ["a=Fingerprint:sha-256", "a=fingerprint sha-256"]) {
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10 }));
     await sender.goto("/send");
     await chooseFile(sender, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(sender);
     const name = makeName(leaks, canary, "Anna");
     const to = `anna-${base32Token(canary.fork("address"), 8).toLowerCase()}@example.com`;
     const link = await addEmailed(leaks, sender, name, to);

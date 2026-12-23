@@ -10,6 +10,7 @@ import { type Cli, needsCliAfter, startCli } from "../src/cli.ts";
 import {
   type Actor,
   chooseFile,
+  continueToLinks,
   delivered,
   expect,
   fakeSavePicker,
@@ -118,6 +119,7 @@ for (const { gb, minutes } of sizes) {
       const { page: sender } = await actor("sender");
       await sender.goto("/send");
       await chooseFile(sender, file.path);
+      await continueToLinks(sender);
       await sender.getByRole("button", { name: /^Traces/ }).click();
       await expect(sender.getByText(hash)).toBeVisible({ timeout: gb * 2 * 60_000 });
       await sender.getByRole("button", { name: "Close" }).click();

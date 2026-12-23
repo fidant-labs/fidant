@@ -5,6 +5,7 @@ import {
   type Actor,
   canaryFile,
   chooseFile,
+  continueToLinks,
   expect,
   type Leaks,
   makeName,
@@ -170,10 +171,11 @@ const seenBare = (page: Page, name: string) =>
 
 const bareAttempt = () => randomBytes(16).toString("base64url");
 
-/** Loads the send page with `file` chosen. */
+/** Loads the send page with `file` chosen and step 2 open. */
 async function openSend(page: Page, file: CanaryFile): Promise<void> {
   await page.goto("/send");
   await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+  await continueToLinks(page);
 }
 
 /** Adds a recipient with a plain link and returns the link, with its secret watched. */
