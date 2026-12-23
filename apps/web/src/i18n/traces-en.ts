@@ -281,6 +281,10 @@ export const traces = {
           ],
           [
             "",
+            "When our server starts or our relay's certificate gets another key: a line with the relay's ID, a hash of that public key and, if our server had seen that key there earlier since it started, a mark that it came back. It holds no trace of your transfer.",
+          ],
+          [
+            "",
             "If the recipient requested the file on the Request a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so. On a group request, which collects from anyone with the link, the same lines come again for each submission, under the same 6 characters: when a sender's page opens and connects, when the requester's page waits for the next sender, when the sender's page lets go of the link while its person fills in the form or after the requester's page stopped its submission, and when the sender presses Submit. Up to 4 senders connect at once, so their lines mix. So our server can count the submit pages opened and the submissions, and see when each came and how many overlap. Link IDs and times aren't secret.",
           ],
         ],

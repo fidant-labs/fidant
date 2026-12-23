@@ -275,6 +275,10 @@ export const traces: TracesText = {
           ],
           [
             "",
+            "När vår server startar eller vårt reläs certifikat får en annan nyckel: en rad med reläets ID, en kontrollsumma av den publika nyckeln och, om vår server hade sett nyckeln där tidigare sedan den startade, en markering om att den kom tillbaka. Den innehåller inga spår av din överföring.",
+          ],
+          [
+            "",
             "Om mottagaren bad om filen på sidan Be om en fil: en rad varje gång sidan börjar vänta på en avsändare, med länkens 6 första tecken. Stängs sidan innan en avsändare ansluter säger ingen rad det. Vid en gruppförfrågan, som samlar in från alla som har länken, kommer samma rader igen för varje svar, under samma 6 tecken: när en avsändares sida öppnas och ansluter, när mottagarens sida väntar på nästa avsändare, när avsändarens sida släpper länken medan personen fyller i formuläret eller när mottagarens sida har stoppat svaret och när avsändaren trycker på Skicka in. Upp till 4 avsändare ansluter samtidigt, så deras rader blandas. Så kan vår server räkna de sidor för att skicka in som öppnats och svaren, och se när vart och ett kom och hur många som skickar samtidigt. Länk-ID:n och tidpunkter är inte hemliga.",
           ],
         ],

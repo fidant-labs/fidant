@@ -21,6 +21,7 @@ import {
   mailDomain,
   overageUsdPerGb,
   relayCapRoleName,
+  relayKeyReturns,
   relayOverageBudgetUsd,
   relays,
   requestAddress,
@@ -379,6 +380,19 @@ export class BoxStack extends Stack {
         comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         evaluationPeriods: 3,
         datapointsToAlarm: 3,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
+      new cloudwatch.Alarm(this, "RelayKeyWentBack", {
+        alarmName: "Fidant relay key went back",
+        metric: new cloudwatch.Metric({
+          namespace: relayKeyReturns.metricNamespace,
+          metricName: relayKeyReturns.metricName,
+          statistic: cloudwatch.Stats.SUM,
+          period: Duration.minutes(5),
+        }),
+        threshold: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       }),
       ...relays.map(
