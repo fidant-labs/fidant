@@ -185,6 +185,7 @@ class ItemSink implements Sink {
     this.parts.push(chunk.slice());
   }
   async close(): Promise<Blob> {
+    assert.ok(!this.closed, "a second close");
     this.closed = true;
     return new Blob(this.parts as Uint8Array<ArrayBuffer>[]);
   }
