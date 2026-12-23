@@ -13,7 +13,6 @@ import {
   delivered,
   expect,
   fakeFolderPicker,
-  focusSettled,
   test as harness,
   makeName,
   openTraces,
@@ -436,9 +435,7 @@ for (const width of [320, 360, 390]) {
     await from.press("Enter");
     await expect(from).toBeFocused();
     await expect(who).toHaveCount(0);
-    const add = sender.getByLabel("Add file");
-    await add.setInputFiles({ name: file.name, mimeType: file.mime, buffer: file.bytes });
-    await focusSettled(sender);
+    await chooseFile(sender, { name: file.name, mimeType: file.mime, buffer: file.bytes });
     await from.press("Enter");
     await expect(who).toBeFocused();
 
