@@ -1307,11 +1307,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (resumable) {
         attempt.resuming = true;
       }
-      // DECLINE or RECEIPT: the page's peer lingers for delays.linger, the CLI's until the sender
-      // closes the channel, at most that long.
-      const linger: boolean | Promise<void> = carries
-        ? new Promise((resolve) => channel.addEventListener("close", () => resolve()))
-        : true;
+      // DECLINE or RECEIPT: the peer lingers until the sender closes the channel, for delays.linger at most.
+      const linger = new Promise<void>((resolve) =>
+        channel.addEventListener("close", () => resolve()),
+      );
       // With "continue", what an attempt that is no longer current received still ends the run.
       const settle = (end: ReceiverEnd, lingers: boolean | Promise<void> = false) =>
         carries && latest !== attempt ? endRun(end) : finish(end, lingers);

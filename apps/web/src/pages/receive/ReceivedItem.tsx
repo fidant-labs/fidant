@@ -66,11 +66,7 @@ export function ShownText({
         )}
       </section>
       <div class="flex flex-wrap items-center gap-3" hidden={unreadable}>
-        <Button
-          type="button"
-          onClick={() => text !== undefined && copy(text)}
-          disabled={text === undefined}
-        >
+        <Button onClick={() => text !== undefined && copy(text)} disabled={text === undefined}>
           <SwapLabel
             idle={t.secret.copy}
             active={t.secret.copyNote.copied}

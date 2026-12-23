@@ -224,7 +224,10 @@ export function ReceivePage({
       : view.s === "done"
         ? "done"
         : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  useEffect(() => {
+    onStatus(status);
+    return () => onStatus("idle");
+  }, [onStatus, status]);
   // A request page waits for its sender too, and its link stops working once the tab goes. Once
   // done, it still asks while a file it holds in memory was never downloaded (decision 0121 point 6).
   const downloading =
@@ -698,6 +701,11 @@ export function ReceivePage({
       removeEventListener("pagehide", onPageHide);
       // An ended attempt's timers check the controller's latest attempt, so they do nothing once it is closed.
       controllerRef.current?.close();
+      // A request's card drops its own (RequestLink), since a group's pages share one grant.
+      if (link && !request) {
+        writeSession(`grant:${link.linkId}`, undefined);
+        writeSession(`token:${link.linkId}`, undefined);
+      }
     };
   }, [preview === undefined]);
   // Answering the number pins its sender key, so only Wait for a new sender lets another in (0120).

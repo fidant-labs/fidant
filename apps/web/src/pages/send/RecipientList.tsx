@@ -28,14 +28,14 @@ import {
 } from "@fidant/transfer/sender-state";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { SentLine, LinkSteps as Steps } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
-import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
+import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatPercent, share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
@@ -394,7 +394,6 @@ function RecipientRow({
               )}
               {onCompare && (
                 <Button
-                  type="button"
                   className="ms-auto"
                   aria-label={t.send.check.compareFor(name)}
                   onClick={onCompare}
@@ -421,7 +420,6 @@ function RecipientRow({
               {passable && post && (
                 <div class="grid max-w-full items-center">
                   <Button
-                    type="button"
                     variant={asked ? "outline" : "default"}
                     className={`h-auto min-h-8 max-w-full py-1 whitespace-normal wrap-anywhere [grid-area:1/1] ${postable ? "" : "invisible"}`}
                     aria-label={t.send.post.toFor(post.where, name)}
@@ -442,7 +440,6 @@ function RecipientRow({
               )}
               {passable && (
                 <Button
-                  type="button"
                   // One main button per card: while the sender is asked, that is the answer, and while a post is offered or after it, the post.
                   variant={asked || postable || postState === "posted" ? "outline" : "default"}
                   aria-label={t.send.copyFor(name)}
@@ -457,7 +454,6 @@ function RecipientRow({
               )}
               {passable && canShare && (
                 <Button
-                  type="button"
                   variant="outline"
                   aria-label={t.send.shareFor(name)}
                   // One text, not text and url: some share targets keep only the url.

@@ -225,17 +225,10 @@ export function OfferStep({
       <OfferBox view={view} fields={file.fields} memory={memory}>
         <div class="flex flex-col gap-3">
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Button
-              type="button"
-              size="lg"
-              className="w-full sm:w-auto"
-              onClick={onReceive}
-              disabled={holdFile}
-            >
+            <Button size="lg" className="w-full sm:w-auto" onClick={onReceive} disabled={holdFile}>
               <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
             </Button>
             <Button
-              type="button"
               variant="ghost"
               size="lg"
               className="w-full sm:w-auto"
@@ -276,7 +269,6 @@ export function SaveStep({
         <div class="flex flex-col gap-3">
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Button
-              type="button"
               size="lg"
               className="h-auto min-h-9 w-full py-1.5 whitespace-normal wrap-anywhere sm:w-auto"
               onClick={onSave}
@@ -288,7 +280,6 @@ export function SaveStep({
                 : t.receive.sent.save(view.file ?? view.offer.name)}
             </Button>
             <Button
-              type="button"
               variant="ghost"
               size="lg"
               className="w-full sm:w-auto"
@@ -390,7 +381,7 @@ export function DoneStep({
                         <span class="text-muted-foreground">{formatBytes(item.size, lang)}</span>
                       </p>
                       {item.blob && holdFile ? (
-                        <Button type="button" variant="outline" disabled>
+                        <Button variant="outline" disabled>
                           {t.receive.download}
                         </Button>
                       ) : item.blob ? (
@@ -435,7 +426,7 @@ export function DoneStep({
               </div>
               {view.blob &&
                 (holdFile ? (
-                  <Button type="button" variant="outline" disabled>
+                  <Button variant="outline" disabled>
                     {t.receive.saveFile}
                   </Button>
                 ) : (
