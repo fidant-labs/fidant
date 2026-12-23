@@ -1854,6 +1854,11 @@ test("a request link's own page's one-file answer is taken into memory, saved on
   await page.keyboard.up("Enter");
   await expect(pill(page)).toContainText("What you haven't saved will be lost.");
   await expect(page.getByText(file.name).first()).toBeAttached();
+  // Another page asks again: one press there must not clear.
+  await page.locator("header nav").getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page.locator("main:visible h1")).toBeFocused();
+  await pill(page).getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(page.getByText(file.name).first()).toBeAttached();
   await pill(page).getByRole("button", { name: "Clear anyway" }).press("Enter");
   await expect(pill(page)).toHaveCount(0);
   await expect(page.getByText(file.name)).toHaveCount(0);
