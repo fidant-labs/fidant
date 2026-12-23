@@ -404,7 +404,7 @@ function RecipientRow({
             </div>
           )}
           {/* Reversed, so the main button stays first for the keyboard and sits outermost for the thumb. */}
-          {passable && (
+          {(passable || asked) && (
             <div
               class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${open ? "" : "invisible"}`}
             >
@@ -413,7 +413,7 @@ function RecipientRow({
                   {t.send.allowRelayFor(name)}
                 </Button>
               )}
-              {post && (
+              {passable && post && (
                 <div class="grid max-w-full items-center">
                   <Button
                     type="button"
@@ -435,20 +435,22 @@ function RecipientRow({
                   </p>
                 </div>
               )}
-              <Button
-                type="button"
-                // One main button per card: while the sender is asked, that is the answer, and while a post is offered or after it, the post.
-                variant={asked || postable || postState === "posted" ? "outline" : "default"}
-                aria-label={t.send.copyFor(name)}
-                onClick={() => copy(passed)}
-              >
-                <SwapLabel
-                  idle={t.send.copy}
-                  active={t.send.copyNote.copied}
-                  on={note === "copied"}
-                />
-              </Button>
-              {canShare && (
+              {passable && (
+                <Button
+                  type="button"
+                  // One main button per card: while the sender is asked, that is the answer, and while a post is offered or after it, the post.
+                  variant={asked || postable || postState === "posted" ? "outline" : "default"}
+                  aria-label={t.send.copyFor(name)}
+                  onClick={() => copy(passed)}
+                >
+                  <SwapLabel
+                    idle={t.send.copy}
+                    active={t.send.copyNote.copied}
+                    on={note === "copied"}
+                  />
+                </Button>
+              )}
+              {passable && canShare && (
                 <Button
                   type="button"
                   variant="outline"
