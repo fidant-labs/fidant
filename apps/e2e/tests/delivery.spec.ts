@@ -13,7 +13,6 @@ import {
   delivered,
   expect,
   fakeFolderPicker,
-  focusSettled,
   test as harness,
   leave,
   makeName,
@@ -281,6 +280,7 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
+  await continueToLinks(sender);
   // Each choice is back to its default.
   await expect(who).toHaveValue("");
   await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
@@ -533,9 +533,7 @@ for (const width of [320, 360, 390]) {
     await from.press("Enter");
     await expect(from).toBeFocused();
     await expect(who).toHaveCount(0);
-    const add = sender.getByLabel("Add file");
-    await add.setInputFiles({ name: file.name, mimeType: file.mime, buffer: file.bytes });
-    await focusSettled(sender);
+    await chooseFile(sender, { name: file.name, mimeType: file.mime, buffer: file.bytes });
     await from.press("Enter");
     await expect(who).toBeFocused();
 
@@ -611,6 +609,7 @@ test("the sender's name must fit with the file name, and stray drops are ignored
   await appReady(page);
   await page.getByLabel("Your name").fill("x".repeat(100));
   await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+  await continueToLinks(page);
   // Focus moved on to step 2, so the status region says which file was taken.
   await expect(page.getByRole("status").filter({ hasText: "File chosen:" })).toHaveText(
     `File chosen: ${file.name}, 5 bytes`,

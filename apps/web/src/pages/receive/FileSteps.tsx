@@ -372,11 +372,7 @@ export function DoneStep({
                   {item.kind !== "file" && item.blob && holdFile ? (
                     <p class="m-0 text-muted-foreground">{t.receive.held}</p>
                   ) : item.kind !== "file" && item.blob ? (
-                    <ShownText
-                      blob={item.blob}
-                      {...(item.label && { label: item.label })}
-                      onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
-                    />
+                    <ShownText blob={item.blob} {...(item.label && { label: item.label })} />
                   ) : (
                     <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <p class="m-0 flex min-w-0 flex-wrap gap-x-1.5">

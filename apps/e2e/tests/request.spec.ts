@@ -36,6 +36,7 @@ import {
   choose,
   chooseFile,
   clearFinished,
+  continueToLinks,
   delivered,
   expect,
   fakeSavePicker,
@@ -1882,6 +1883,7 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   const sendFrom = async (page: Page, name: string) => {
     await goTo(page, "Send");
     await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await continueToLinks(page);
     const link = await addRecipient(leaks, page, name);
     await receive(demo, `recipient-${name.toLowerCase()}`, link, file, "1.0 KB");
     await expect(delivered(page, name)).toBeAttached();

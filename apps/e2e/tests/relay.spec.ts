@@ -12,6 +12,7 @@ import {
   canaryKey,
   chooseFile,
   clearFinished,
+  continueToLinks,
   expect,
   type Leaks,
   type Observed,
@@ -124,6 +125,7 @@ for (const transport of ["udp", "tcp"] as const) {
       mimeType: file.mime,
       buffer: file.bytes,
     });
+    await continueToLinks(sender);
     await allowRelay(sender);
     await sender.getByLabel("Who is it for?").fill("Anna");
     await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -266,6 +268,7 @@ async function asked(
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   // The relay is off unless the sender allows it.
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -588,6 +591,7 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
@@ -655,6 +659,7 @@ test("a recipient whose direct route connects while it waits for the relay leave
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
@@ -776,6 +781,7 @@ test("a sender whose setup fails with the relay off shows a failed connection", 
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
