@@ -88,7 +88,6 @@ import {
   type ReceiverHooks,
 } from "@fidant/transfer/receiver-controller";
 import { keyFingerprint, type Request } from "@fidant/transfer/request";
-import type { connectSignaling } from "@fidant/transfer/signaling-client";
 import { isTextOffer, TEXT_NAME } from "@fidant/transfer/text-secret";
 import { NodeRTC } from "./rtc.ts";
 import { createFileSink } from "./save-file.ts";
@@ -292,7 +291,7 @@ export type ReceiverOptions = {
     signal: AbortSignal,
   ): Promise<boolean>;
   /** For tests. */
-  connect?: typeof connectSignaling;
+  connect?: NonNullable<ReceiverControllerOptions["connect"]>;
   createPeer?: ReceiverControllerOptions["createPeer"];
   rtc?: typeof RTCPeerConnection;
   mark?: Parameters<typeof createFileSink>[2];
