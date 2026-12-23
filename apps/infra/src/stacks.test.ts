@@ -2418,14 +2418,8 @@ test("a relay whose certificate key went back to an earlier one emails the alert
   const box = appBox();
   const [alarm] = alarmsNamed(box, "Fidant relay key went back");
   assert.ok(alarm);
-  assert.deepEqual(
-    {
-      MetricNamespace: alarm.Namespace,
-      MetricName: alarm.MetricName,
-      Dimensions: alarm.Dimensions,
-    },
-    { ...metric, Dimensions: undefined },
-  );
+  assert.deepEqual({ MetricNamespace: alarm.Namespace, MetricName: alarm.MetricName }, metric);
+  assert.equal(alarm.Dimensions, undefined);
   assert.equal(alarm.Statistic, "Sum");
   assert.equal(alarm.Period, 300);
   assert.equal(alarm.Threshold, 1);

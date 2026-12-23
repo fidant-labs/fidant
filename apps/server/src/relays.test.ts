@@ -338,8 +338,8 @@ const at = (id: string): Relay => ({
 const certKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey;
 /** A certificate read that always finds the relay's key. */
 const read = async () => certKey;
-/** Lets settled checks update the relays' states. */
 const noLog = () => undefined;
+/** Lets settled checks update the relays' states. */
 const settle = () => new Promise((done) => setImmediate(done));
 
 test("offers the first relay up in list order, with credentials from its own secret", async (t) => {
@@ -471,7 +471,7 @@ test("logs each change of a relay's kept key, and marks a key it kept before as 
   const newKey = () => generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey;
   const [ours, theirs, renewed] = [newKey(), newKey(), newKey()];
   const other = newKey();
-  const reads = [ours, ours, undefined, ours, theirs, undefined, ours, ours, renewed, ours];
+  const reads = [ours, ours, undefined, ours, theirs, undefined, ours, ours, renewed, ours, theirs];
   const lines: unknown[] = [];
   let round = 0;
   const relays = startRelays([at("aa"), at("bb")], master, (...line) => lines.push([round, line]), {
@@ -497,6 +497,7 @@ test("logs each change of a relay's kept key, and marks a key it kept before as 
     [6, ["relay-key", { ...line("aa", ours), returned: true }]],
     [8, ["relay-key", line("aa", renewed)]],
     [9, ["relay-key", { ...line("aa", ours), returned: true }]],
+    [10, ["relay-key", { ...line("aa", theirs), returned: true }]],
   ]);
 });
 
