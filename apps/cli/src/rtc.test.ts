@@ -169,8 +169,9 @@ async function fakeRelay(password = "") {
   });
   socket.bind(0, "127.0.0.1");
   await once(socket, "listening");
+  socket.unref();
   const at = `127.0.0.1:${socket.address().port}`;
-  return { at, users, packets: () => packets, close: () => socket.close() };
+  return { at, users, packets: () => packets };
 }
 
 const turn = (at: string, username = "u", credential = "c"): RTCIceServer[] => [
@@ -233,7 +234,6 @@ test("a recipient built with the relay connects directly and sends it nothing on
     assert.deepEqual(added, ["allowed"]);
   } finally {
     unknown.close();
-    relay.close();
   }
 });
 
@@ -253,9 +253,7 @@ test("ICE credentials reach the relay as they are, and none names another host",
       assert.deepEqual([...relay.users], [username]);
     } finally {
       pc.close();
-      relay.close();
     }
   }
   assert.equal(other.packets(), 0);
-  other.close();
 });
