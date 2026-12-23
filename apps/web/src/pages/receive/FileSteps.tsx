@@ -3,6 +3,7 @@
 
 import { type Field, singleField } from "@fidant/transfer/form";
 import type { OpenPath } from "@fidant/transfer/peer";
+import { takesOffer } from "@fidant/transfer/receive-guards";
 import type { ComponentChildren } from "preact";
 import type { Dispatch, StateUpdater } from "preact/hooks";
 import { Icon } from "#components/icons";
@@ -12,7 +13,7 @@ import { PathLine } from "../../components/path.tsx";
 import { Hint, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
-import { BLOB_WARN_BYTES, canPickSaveFile } from "../../lib/sink.ts";
+import { BLOB_WARN_BYTES, canPickFolder, canPickSaveFile } from "../../lib/sink.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import type { HeadingTag, Offer, View } from "./view.ts";
@@ -24,8 +25,8 @@ type FileStepProps = {
   heading: HeadingTag;
   /** A request's form, when the page waits on one. */
   fields: readonly Field[] | undefined;
-  /** The page takes the whole bundle into memory, and checks it there. */
-  memory: boolean;
+  /** A group request's page, whose card lists the submission in place of these steps. */
+  group: boolean;
   /** Opened from a link Fidant emailed. */
   emailed: boolean;
   path: OpenPath | undefined;
@@ -36,7 +37,6 @@ function FileStep({
   view,
   heading,
   fields,
-  memory,
   emailed,
   path,
   children,
@@ -63,8 +63,7 @@ function FileStep({
       </StepLabel>
       {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
       <Heading level={heading}>
-        {(fields && singleField(fields)?.label) ??
-          (memory ? t.receive.bundle.title : t.receive.sent.title)}
+        {fields ? (singleField(fields)?.label ?? t.receive.bundle.title) : t.receive.sent.title}
         {status && <span class="sr-only">: {status}</span>}
       </Heading>
       {children}
@@ -103,13 +102,13 @@ function FileStep({
 function OfferBox({
   view,
   fields,
-  memory,
+  group,
   children,
 }: {
   view: FileView;
   /** A request's form, when the page waits on one, whose card is the box already. */
   fields: readonly Field[] | undefined;
-  memory: boolean;
+  group: boolean;
   children: ComponentChildren;
 }) {
   const { t, lang } = useI18n();
@@ -118,8 +117,8 @@ function OfferBox({
   const untilDone = view.s === "done" ? "invisible" : "";
   // Every request's offer shows the total size and lists its form (decision 0114 point 4); a
   // one-field form's label is the heading already, so only a longer form lists them. Once done,
-  // a streamed answer names its file as a send does (undefined), and a bundle in memory or a
-  // sent bundle of several items lists its items (false).
+  // a streamed answer of one item names its file as a send does (undefined), and any other lists
+  // its items (false).
   let head: ComponentChildren;
   if (fields && view.s !== "done") {
     head = (
@@ -136,7 +135,7 @@ function OfferBox({
         <p class="m-0 text-muted-foreground">{formatBytes(offer.size, lang)}</p>
       </>
     );
-  } else if ((fields && memory) || (view.s === "done" && view.items)) {
+  } else if (group || (view.s === "done" && view.items)) {
     head = false;
   }
   return (
@@ -218,11 +217,17 @@ export function OfferStep({
   onDecline(): void;
 }) {
   const { t } = useI18n();
-  const { memory } = file;
   const { offer } = view;
+  const { fields } = file;
+  // Such a reply opens the folder picker on Receive; one the page takes itself goes to memory.
+  const folder =
+    fields !== undefined &&
+    fields.filter((f) => f.kind === "file").length > 1 &&
+    !takesOffer(fields, offer) &&
+    canPickFolder();
   return (
     <FileStep {...file} view={view}>
-      <OfferBox view={view} fields={file.fields} memory={memory}>
+      <OfferBox view={view} fields={fields} group={file.group}>
         <div class="flex flex-col gap-3">
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Button size="lg" className="w-full sm:w-auto" onClick={onReceive} disabled={holdFile}>
@@ -238,11 +243,10 @@ export function OfferStep({
               {t.receive.decline}
             </Button>
           </div>
-          {offer.size > BLOB_WARN_BYTES && (memory || !canPickSaveFile()) && (
-            <p class="m-0 text-muted-foreground">
-              {memory ? t.receive.bundle.memoryWarning : t.receive.memoryWarning}
-            </p>
+          {offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
+            <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
           )}
+          {folder && <p class="m-0 text-muted-foreground">{t.receive.bundle.folderNext}</p>}
         </div>
       </OfferBox>
     </FileStep>
@@ -265,7 +269,7 @@ export function SaveStep({
   const { t } = useI18n();
   return (
     <FileStep {...file} view={view}>
-      <OfferBox view={view} fields={file.fields} memory={file.memory}>
+      <OfferBox view={view} fields={file.fields} group={file.group}>
         <div class="flex flex-col gap-3">
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Button
@@ -306,7 +310,7 @@ export function ReceivingStep({
   const { offer } = view;
   return (
     <FileStep {...file} view={view}>
-      <OfferBox view={view} fields={file.fields} memory={file.memory}>
+      <OfferBox view={view} fields={file.fields} group={file.group}>
         {offer.text ? (
           <p class="m-0 text-muted-foreground">{t.secret.receivingTitle}</p>
         ) : (
@@ -357,12 +361,12 @@ export function DoneStep({
           </>
         )
       ) : (
-        <OfferBox view={view} fields={file.fields} memory={file.memory}>
+        <OfferBox view={view} fields={file.fields} group={file.group}>
           {view.items ? (
             <div class="flex flex-col gap-4">
               <p class="m-0 flex items-start gap-2 font-medium">
                 <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
-                {offer.bundle ? t.receive.sent.verified : t.receive.bundle.verified}
+                {file.fields ? t.receive.bundle.verified : t.receive.sent.verified}
               </p>
               {view.items.map((item, i) => (
                 <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">

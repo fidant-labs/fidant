@@ -206,11 +206,11 @@
 // page's own or the pin refuses ends the attempt with no answer and no candidates.
 //
 // Every request answer is a bundle (decision 0114), and its offer lists the form's labels. A
-// one-to-one request of one field takes it as a sent bundle: the page's first take (its own under
-// the cap below, or Receive), then openBundle, which fails an item that isn't its field's kind
-// as "mismatch" before anything is written, and a choice field's text is checked before RECEIPT.
-// A form of several fields, and a group request, take it into memory and check it with
-// readBundle, and its choices, before RECEIPT.
+// one-to-one request takes it as a sent bundle: the page's first take (its own under the cap
+// below, or Receive), then a BundleSink with the form's fields, which fails a list of items that
+// doesn't answer them as "mismatch" before openBundle, and a wrong pick once its text is in, so
+// before any file is kept (decision 0174). A group request takes it into memory and checks it
+// with readBundle, and its choices, before RECEIPT.
 //
 // A one-to-one request takes an answer no larger than maxGroupBundleBytes at its offer without a
 // click (takesOffer, decision 0121), pinning its sender then, unless `holdFile` holds it (a typed
