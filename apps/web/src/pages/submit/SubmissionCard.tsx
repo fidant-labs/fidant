@@ -4,6 +4,7 @@
 // before Submit, because the requester's form can't arrive until it is solved.
 
 import type { Recipient } from "@fidant/transfer/sender-state";
+import { useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
@@ -16,25 +17,17 @@ import { share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 import { problemOf, statusOf } from "./submit-status.ts";
 
-/** The relay question's answer. The element with the ID `next` takes the button's focus when the question ends. */
-function AllowRelay({ onAllow, next }: { onAllow(): void; next: string }) {
-  const { t } = useI18n();
-  return (
-    <AllowButton onAllow={onAllow} focusNext={() => document.getElementById(next)}>
-      {t.submit.allowRelay}
-    </AllowButton>
-  );
-}
-
 /** A connection problem before Submit. Always rendered, so the sentence is announced when it appears. */
 export function SubmitNotice({
   recipient,
   usedUp,
   onAllow,
+  passFocus,
 }: {
   recipient: Recipient | undefined;
   usedUp: boolean;
   onAllow(): void;
+  passFocus(): void;
 }) {
   const { t } = useI18n();
   const problem = problemOf(recipient, t.submit, usedUp);
@@ -50,7 +43,9 @@ export function SubmitNotice({
       </p>
       {asked && (
         <div class="mt-3">
-          <AllowRelay onAllow={onAllow} next="submit-title" />
+          <AllowButton onAllow={onAllow} passFocus={passFocus}>
+            {t.submit.allowRelay}
+          </AllowButton>
         </div>
       )}
     </div>
@@ -126,6 +121,7 @@ export function SubmissionCard({
   const problem = problemOf(recipient, t.submit, usedUp);
   const asked = recipient?.ask !== undefined;
   const status = recipient?.status ?? "waiting";
+  const statusRef = useRef<HTMLParagraphElement>(null);
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
   return (
@@ -150,7 +146,7 @@ export function SubmissionCard({
       }
     >
       <p
-        id="submit-status"
+        ref={statusRef}
         tabIndex={-1}
         class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] wrap-anywhere outline-none ${asked ? "font-medium" : problem ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
         aria-live="polite"
@@ -169,7 +165,12 @@ export function SubmissionCard({
       {!usedUp && <KeyCheck fingerprint={fingerprint} number={number} />}
       {asked && (
         <div class="mt-auto flex justify-end pt-3">
-          <AllowRelay onAllow={onAllow} next="submit-status" />
+          <AllowButton
+            onAllow={onAllow}
+            passFocus={() => statusRef.current?.focus({ preventScroll: true })}
+          >
+            {t.submit.allowRelay}
+          </AllowButton>
         </div>
       )}
     </ItemCard>

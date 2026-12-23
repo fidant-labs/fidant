@@ -6,12 +6,12 @@ import { Button } from "#components/ui/button";
 
 export function AllowButton({
   onAllow,
-  focusNext,
+  passFocus,
   children,
 }: {
   onAllow(): void;
-  /** What takes focus when the ask ends, however it ends, while this button has it. */
-  focusNext(): HTMLElement | null;
+  /** Moves focus on when the ask ends, however it ends, while this button has it. */
+  passFocus(): void;
   children: ComponentChildren;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -19,7 +19,7 @@ export function AllowButton({
   useLayoutEffect(
     () => () => {
       if (ref.current && ref.current === document.activeElement) {
-        focusNext()?.focus({ preventScroll: true });
+        passFocus();
       }
     },
     [],
@@ -28,9 +28,9 @@ export function AllowButton({
     <Button
       ref={ref}
       type="button"
-      onClick={(event: MouseEvent) => {
+      onClick={() => {
         // Safari doesn't focus a button that is clicked.
-        (event.currentTarget as HTMLElement).focus();
+        ref.current?.focus();
         onAllow();
       }}
     >

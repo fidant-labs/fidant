@@ -4,8 +4,7 @@
 //
 // A link that couldn't connect directly while a relay is up asks the sender to allow our relay
 // (decision 0036): the status line says so, and the button sits outside it, so a screen reader
-// hears the sentence once. Focus stays where the sender has it. The line has a bell and the text's own
-// colour: red and the alert icon are for what failed.
+// hears the sentence once. Focus stays where the sender has it.
 //
 // Only the status sentence, the email line, the safety number and the check's
 // confirmation sit in live regions, so screen readers hear "Sending through
@@ -426,7 +425,10 @@ function RecipientRow({
               class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${open ? "" : "invisible"}`}
             >
               {asked && (
-                <AllowButton onAllow={() => onAllow(linkId)} focusNext={() => statusRef.current}>
+                <AllowButton
+                  onAllow={() => onAllow(linkId)}
+                  passFocus={() => statusRef.current?.focus({ preventScroll: true })}
+                >
                   {t.send.allowRelayFor(name)}
                 </AllowButton>
               )}

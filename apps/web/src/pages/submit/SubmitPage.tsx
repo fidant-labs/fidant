@@ -61,6 +61,7 @@ const LINK_NAME = "request";
 
 /** Beside a kept send page, whose elements have the same names. */
 const id = (name: string) => `submit-${name}`;
+const focusTitle = () => document.getElementById(id("title"))?.focus();
 
 /** A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing. */
 export type SubmitPreview = {
@@ -333,7 +334,7 @@ export function SubmitPage({
     if (!groupRef.current || (link && controllerRef.current?.usedUp(link.linkId))) {
       void hostHere();
     }
-    requestAnimationFrame(() => document.getElementById(id("title"))?.focus());
+    requestAnimationFrame(focusTitle);
   };
 
   const onAllow = () => {
@@ -475,6 +476,7 @@ export function SubmitPage({
           recipient={submitted || blocked ? undefined : recipient}
           usedUp={usedUp}
           onAllow={onAllow}
+          passFocus={focusTitle}
         />
         {form && fillable && (
           <>
