@@ -301,6 +301,10 @@ async function asked(
     sender.getByRole("list", { name: "Recipients" }).getByText("couldn't connect directly"),
   ).toBeVisible();
   await expect(allow).not.toBeFocused();
+  // What the page said when the link was added is gone, or it would contradict the ask.
+  await expect(
+    sender.locator("p.sr-only[role=status]", { hasText: "Waiting for Anna's link" }),
+  ).toHaveCount(0);
   const linkId = (await hosts()).at(-1)?.links;
   return { file, sender, recipient, allow, linkId, hosts };
 }

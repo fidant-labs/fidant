@@ -718,6 +718,15 @@ export function SendPage({
   // effect, so even if the effect ran in the render where App bumps the count, it would report the
   // old one and App would read it as idle.
   useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
+  // The added link, until it is opened, posted or removed: after that the card says more than the cue.
+  const added =
+    cue?.kind === "added" &&
+    sender.recipients.find((r) => r.name === cue.name && r.status === "waiting" && !r.ask);
+  useEffect(() => {
+    if (cue?.kind === "added" && !added) {
+      setCue(null);
+    }
+  }, [cue, added]);
   // Asked only once there is a link to wait for.
   const notifyMe = useNotifyMe("notify", hasRecipients);
   const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
@@ -942,7 +951,15 @@ export function SendPage({
             onLater={onLater}
             visible={shown}
             chat={chat !== ""}
-            post={post}
+            post={
+              post && {
+                ...post,
+                send(body, lead) {
+                  setCue(null);
+                  return post.send(body, lead);
+                },
+              }
+            }
             channelLinks={channelLinks}
             postLead={t.send.chat.lead(text ? "secret" : "file")}
           />
@@ -961,9 +978,10 @@ export function SendPage({
       <p class="sr-only" role="status">
         {cue?.kind === "file" && t.send.fileChosen(cue.name, formatBytes(cue.size, lang))}
         {cue?.kind === "files" && t.send.filesChosen(cue.count, formatBytes(cue.size, lang))}
-        {cue?.kind === "added" &&
-          sender.recipients.some((r) => r.name === cue.name && r.status === "waiting") &&
-          statusText.waiting(cue.name)}
+        {added &&
+          (channelLinks.has(added.linkId)
+            ? `${added.name}: ${t.send.chat.unposted}`
+            : statusText.waiting(added.name))}
       </p>
       <p class="sr-only" role="status">
         {(unfinished || allDone) && barText}
