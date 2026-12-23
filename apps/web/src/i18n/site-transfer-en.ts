@@ -265,7 +265,7 @@ export const transfer = {
     allowRelayHint: (kind: Kind) =>
       `Some networks block direct connections. Tick this and ${items[kind].the} then goes through our relay in Stockholm, still encrypted. The relay sees both IP addresses${kind === "file" ? " and roughly the size" : ""}, but can't open ${items[kind].it}. Leave it unticked and this page asks you when a link can't connect directly and our relay is available. You can then allow the relay for that link. Tick it while links are asking and the relay is allowed for all of them. Either way the relay sees each IP address, because each browser learns its public address from the relay.`,
     ask: (name: string, channel?: string) =>
-      `${LinkOf(name, channel)} was opened but couldn't connect directly. It is waiting for you to allow our relay.`,
+      `${LinkOf(name, channel)} was opened but couldn't connect directly. It is waiting for your answer: allow our relay?`,
     allowRelayFor: (name: string) => `Allow our relay for ${name}`,
     askTitle: "A link is waiting for you",
     askBody: "It couldn't connect directly. Open Fidant to allow our relay.",
@@ -915,7 +915,7 @@ export const transfer = {
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>
         `The connection to the requester's page ended ${times} times, so this page won't connect again. Reload it, then submit again.`,
-      ask: "Couldn't connect directly to the requester's page. It is waiting for you to allow our relay.",
+      ask: "Couldn't connect directly to the requester's page. It is waiting for your answer: allow our relay?",
       noRelay:
         "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",
       noConnect:

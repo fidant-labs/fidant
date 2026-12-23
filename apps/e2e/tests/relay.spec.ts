@@ -301,6 +301,8 @@ async function asked(
     sender.getByRole("list", { name: "Recipients" }).getByText("couldn't connect directly"),
   ).toBeVisible();
   await expect(allow).not.toBeFocused();
+  // A question, not a failure: only a failure's line is red.
+  await expect(sender.locator("[data-status]")).not.toHaveClass(/text-destructive/);
   // What the page said when the link was added is gone, or it would contradict the ask.
   await expect(
     sender.locator("p.sr-only[role=status]", { hasText: "Waiting for Anna's link" }),

@@ -4,7 +4,8 @@
 //
 // A link that couldn't connect directly while a relay is up asks the sender to allow our relay
 // (decision 0036): the status line says so, and the button sits outside it, so a screen reader
-// hears the sentence once. Focus stays where the sender has it.
+// hears the sentence once. Focus stays where the sender has it. The line has a bell and the text's own
+// colour: red and the alert icon are for what failed.
 //
 // Only the status sentence, the email line, the safety number and the check's
 // confirmation sit in live regions, so screen readers hear "Sending through
@@ -22,7 +23,6 @@ import {
   INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
-  type RecipientStatus,
   SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
   unmarked,
@@ -43,11 +43,6 @@ import { formatPercent, share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-
-const STATUS_COLOR: Partial<Record<RecipientStatus, string>> = {
-  failed: "text-destructive",
-  declined: "text-muted-foreground",
-};
 
 type StatusText = Messages["send"]["status"];
 
@@ -211,7 +206,8 @@ function RecipientRow({
   const shareable = open && passable;
   const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
   const asked = ask !== undefined;
-  const blocked = asked || noRelay || noConnect;
+  const failed =
+    !asked && (status === "failed" || noRelay || noConnect || checkFailed || error === INTERRUPTED);
   const lost = open && unbound;
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
   // Keyed to the link, so a link swapped in after a refused email starts unposted.
@@ -352,14 +348,17 @@ function RecipientRow({
           tabIndex={-1}
           // The waiting line's text, invisible, holds its space.
           data-waiting={channel ? t.send.chat.waiting(channel) : statusText.waiting(name)}
-          class={`mt-2 mb-0 grid text-[0.9rem] wrap-anywhere outline-none after:invisible after:[grid-area:1/1] after:content-[attr(data-waiting)] ${blocked || checkFailed || error === INTERRUPTED ? "text-destructive" : (STATUS_COLOR[status] ?? "")}`}
+          class={`mt-2 mb-0 grid text-[0.9rem] wrap-anywhere outline-none after:invisible after:[grid-area:1/1] after:content-[attr(data-waiting)] ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
           aria-live="polite"
         >
           <span class="flex items-center gap-1.5 self-start [grid-area:1/1]">
-            {(status === "failed" || blocked || checkFailed || error === INTERRUPTED) && (
+            {asked ? (
+              <Icon name="bell" />
+            ) : failed ? (
               <Icon name="alert" />
+            ) : (
+              status === "declined" && <Icon name="declined" />
             )}
-            {status === "declined" && !blocked && <Icon name="declined" />}
             <span>
               {asked
                 ? t.send.ask(name, channel)
