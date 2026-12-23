@@ -65,6 +65,10 @@ x-router: &router
 # Holds a site address and the network namespace its browser joins.
 x-host: &host
   <<: *tools
+  # The relays' names, for whatever shares this namespace, so no lookup leaves for the internet.
+  extra_hosts:
+    turn.fidant.test: 198.51.100.20
+    sto.relay.fidant.test: 198.51.100.40
   command: ["sh", "-c", "ip route replace default via $$ROUTER && exec sleep infinity"]
   healthcheck:
     test: ["CMD-SHELL", 'ip route | grep -q "^default via $$ROUTER "']
