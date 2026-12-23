@@ -202,6 +202,27 @@ async function watchIcePasswords(leaks: Leaks, name: string, page: Page): Promis
   }
 }
 
+/**
+ * The page made one peer connection, connected again on it with a new ICE password: an ICE restart,
+ * not a new attempt and not a route that came back by itself. The passwords go to the leak scan and
+ * never into a failure's message.
+ */
+async function expectIceRestart(leaks: Leaks, who: string, page: Page): Promise<void> {
+  const connections = await readPeerConnections(page);
+  expect(connections.length, `${who} peer connections`).toBe(1);
+  const events = connections[0]?.events ?? [];
+  for (const pwd of new Set(events.map((event) => event.pwd))) {
+    if (pwd) {
+      leaks.watchKey(`${who} ICE pwd`, pwd);
+    }
+  }
+  const before = events.find((event) => event.state === "connected")?.pwd;
+  const after = events.at(-1);
+  expect(after?.state, `${who} ends connected`).toBe("connected");
+  expect(Boolean(before && after?.pwd), `${who} has an ICE password before and after`).toBe(true);
+  expect(after?.pwd !== before, `${who} got a new ICE password`).toBe(true);
+}
+
 /** The recorder saw each browser's traffic, so the leak scan had something to scan. */
 async function expectSignaling(observed: (name: string) => Observed, baseURL: string | undefined) {
   for (const name of ["sender", "recipient"]) {
@@ -720,22 +741,7 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
       ["sender", sender.page],
       ["recipient", recipient.page],
     ] as const) {
-      // One connection per page, which got a new ICE password: the restart, not a new attempt
-      // and not a route that came back by itself.
-      const connections = await readPeerConnections(page);
-      expect(connections.length, `${who} peer connections`).toBe(1);
-      const events = connections[0]?.events ?? [];
-      const before = events.find((event) => event.state === "connected")?.pwd;
-      const after = events.at(-1);
-      expect(before, `${who} ICE password before the cut`).toBeTruthy();
-      expect(after?.state, `${who} ends connected`).toBe("connected");
-      expect(after?.pwd, `${who} ICE password after the cut`).toBeTruthy();
-      expect(after?.pwd, `${who} ICE password after the cut`).not.toBe(before);
-      for (const pwd of new Set(events.map((event) => event.pwd))) {
-        if (pwd) {
-          leaks.watchKey(`${who} ICE pwd`, pwd);
-        }
-      }
+      await expectIceRestart(leaks, who, page);
       const gathered = (await readPeerConnections(page)).flatMap((pc) => pc.gathered);
       expect(gathered, `${who} gathered`).not.toContain("relay");
     }
@@ -1456,23 +1462,9 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
         ["sender", sender.page],
         ["recipient", recipient.page],
       ] as const) {
-        // One connection per page, which got a new ICE password: the restart, not a new attempt.
-        const connections = await readPeerConnections(page);
-        expect(connections.length, `${who} peer connections`).toBe(1);
-        const events = connections[0]?.events ?? [];
-        const before = events.find((event) => event.state === "connected")?.pwd;
-        const after = events.at(-1);
-        expect(before, `${who} ICE password before the change`).toBeTruthy();
-        expect(after?.state, `${who} ends connected`).toBe("connected");
-        expect(after?.pwd, `${who} ICE password after the change`).toBeTruthy();
-        expect(after?.pwd, `${who} ICE password after the change`).not.toBe(before);
-        for (const pwd of new Set(events.map((event) => event.pwd))) {
-          if (pwd) {
-            leaks.watchKey(`${who} ICE pwd`, pwd);
-          }
-        }
+        await expectIceRestart(leaks, who, page);
         expect(
-          connections.flatMap((pc) => pc.gathered),
+          (await readPeerConnections(page)).flatMap((pc) => pc.gathered),
           `${who} gathered`,
         ).not.toContain("relay");
       }
