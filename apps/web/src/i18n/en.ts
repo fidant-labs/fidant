@@ -786,7 +786,7 @@ export const en = {
             id: "receive",
             heading: "Receiving",
             body: [
-              "Open the link you were sent. The sender's tab must still be open. Your browser unlocks what you were sent with the key in the link and checks that it arrived intact.",
+              "Open the link you were sent. The sender's tab must still be open. Your browser uses the key in the link to unlock what you were sent, and checks that it arrived intact.",
             ],
           },
         ],

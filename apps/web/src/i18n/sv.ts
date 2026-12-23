@@ -777,7 +777,7 @@ export const sv: { technical: Technical } = {
             id: "receive",
             heading: "Att ta emot",
             body: [
-              "Öppna länken du fick. Avsändarens flik måste fortfarande vara öppen. Din webbläsare låser upp det du fick med nyckeln i länken och kontrollerar att det kom fram oskadat.",
+              "Öppna länken du fick. Avsändarens flik måste fortfarande vara öppen. Din webbläsare använder nyckeln i länken för att låsa upp det du fick och kontrollerar att det kom fram oskadat.",
             ],
           },
         ],
