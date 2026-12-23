@@ -71,9 +71,14 @@ type Cue =
 export type ErrorOf<K extends "fromError" | "fileError" | "nameError"> =
   keyof Messages["send"][K] | "";
 
-/** An error under Add file: its key, with the file's name when it is one of several. */
+/** An error under Add file. A refused pick also gives the file's name when it is one of several. */
 type FileError =
-  ErrorOf<"fileError"> | { problem: keyof Messages["send"]["fileError"]; name: string };
+  | ErrorOf<"fileError">
+  | {
+      problem: keyof Messages["send"]["fileError"];
+      name?: string | undefined;
+      noneAdded?: boolean;
+    };
 
 /** What the page last reported: its status, and the new send it had cleared up to. */
 export type SendReport = { status: TransferStatus; newSend: number };
@@ -364,9 +369,11 @@ export function SendPage({
         ? "tooMany"
         : "";
     if (problem) {
-      setFileError(
-        refused && next.length > 1 ? { problem, name: refusedName(refused.name) } : problem,
-      );
+      setFileError({
+        problem,
+        name: refused && next.length > 1 ? refusedName(refused.name) : undefined,
+        noneAdded: chosen.length > 1,
+      });
       return false;
     }
     setFileError("");
@@ -935,8 +942,13 @@ export function SendPage({
               t.send.fileError[fileError]
             ) : (
               <>
-                <bdi class="wrap-anywhere">{fileError.name}</bdi>:{" "}
+                {fileError.name && (
+                  <>
+                    <bdi class="wrap-anywhere">{fileError.name}</bdi>:{" "}
+                  </>
+                )}
                 {t.send.fileError[fileError.problem]}
+                {fileError.noneAdded && ` ${t.send.noneAdded}`}
               </>
             )}
           </FieldError>

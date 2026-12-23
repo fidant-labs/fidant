@@ -346,7 +346,7 @@ export const STATES: readonly DevState[] = [
   send(1, "File too big", () => ({ fileError: "tooBig" })),
   send(1, "One of several files too big", () => ({
     file: FILE,
-    fileError: { problem: "tooBig", name: "backup.tar" },
+    fileError: { problem: "tooBig", name: "backup.tar", noneAdded: true },
   })),
   send(1, "File from the CLI lost", () => ({ fileError: "localLost" })),
   send(2, "File could not be read after links", () => ({

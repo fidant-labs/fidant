@@ -286,6 +286,8 @@ export const transfer = {
       localSafari:
         "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
     },
+    /** After the error, when the refused pick held several files. */
+    noneAdded: "None of the files you just chose were added.",
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
     filesChosen: (count: number, size: string) => `${count} files chosen, ${size}`,
     removeSecret: "Remove secret",
