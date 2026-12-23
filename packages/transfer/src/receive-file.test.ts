@@ -771,14 +771,26 @@ test("a BundleSink's invalid bundle fails as invalid, not as a save failure", as
   await assert.rejects(r.sending, "no RECEIPT");
 });
 
+/** A channel pair, and `heard`, which closes it and resolves with the kinds of the frames the recipient sent on it. */
+function heardPair() {
+  const kinds: (number | undefined)[] = [];
+  const pair = channelPair({ afterToSender: (frame) => kinds.push(frame[1]) });
+  const heard = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    pair.close();
+    return kinds;
+  };
+  return { pair, heard };
+}
+
 test("a file that can't be closed is discarded and gets no receipt", async () => {
   const sink = new RecordingSink();
   sink.close = () => Promise.reject(new Error("disk full"));
-  const r = run({ bytes: new Uint8Array(randomBytes(1000)), sink });
+  const { pair, heard } = heardPair();
+  const r = run({ bytes: new Uint8Array(randomBytes(1000)), sink, pair });
   await assert.rejects(r.receiving, failedWith("save"));
   assert.equal(sink.aborted, true);
-  r.pair.close();
-  await assert.rejects(r.sending, "no RECEIPT");
+  assert.deepEqual(await heard(), [RecipientKind.ACCEPT, RecipientKind.CREDIT]);
 });
 
 test("an answer whose pick its form doesn't offer gets no receipt, and its file is discarded", async () => {
@@ -794,7 +806,8 @@ test("an answer whose pick its form doesn't offer gets no receipt, and its file 
     const items = [new RecordingSink(), new RecordingSink()];
     const sink = new BundleSink({ size: file.size, fields, open: async () => items });
     const bytes = new Uint8Array(await file.arrayBuffer());
-    return { photo: items[0], r: run({ bytes, file, sink }) };
+    const { pair, heard } = heardPair();
+    return { photo: items[0], heard, r: run({ bytes, file, sink, pair }) };
   };
   const good = await answer("M");
   assert.equal((await good.r.receiving).type, "received");
@@ -804,8 +817,7 @@ test("an answer whose pick its form doesn't offer gets no receipt, and its file 
   const bad = await answer("X");
   await assert.rejects(bad.r.receiving, failedWith("mismatch"));
   assert.deepEqual([bad.photo?.closed, bad.photo?.aborted], [false, true]);
-  bad.r.pair.close();
-  await assert.rejects(bad.r.sending, "no RECEIPT");
+  assert.deepEqual(await bad.heard(), [RecipientKind.ACCEPT, RecipientKind.CREDIT]);
 });
 
 test("a lost connection keeps the sink, the checksum so far and the position", async () => {
