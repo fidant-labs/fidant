@@ -52,6 +52,7 @@ import {
   relayIp,
   remoteBrowsers,
   renumberSiteB,
+  resetRelayTls,
   restoreRoute,
   restoreSiteB,
   resumeRelay,
@@ -200,6 +201,27 @@ async function watchIcePasswords(leaks: Leaks, name: string, page: Page): Promis
       leaks.watchKey(`${name} ICE pwd`, pc.pwd);
     }
   }
+}
+
+/**
+ * The page made one peer connection, which ends connected with a new ICE password: an ICE restart,
+ * not a new attempt and not a route that came back by itself. The passwords go to the leak scan and
+ * never into a failure's message.
+ */
+async function expectIceRestart(leaks: Leaks, who: string, page: Page): Promise<void> {
+  const connections = await readPeerConnections(page);
+  expect(connections.length, `${who} peer connections`).toBe(1);
+  const events = connections[0]?.events ?? [];
+  for (const pwd of new Set(events.map((event) => event.pwd))) {
+    if (pwd) {
+      leaks.watchKey(`${who} ICE pwd`, pwd);
+    }
+  }
+  const before = events.find((event) => event.state === "connected")?.pwd;
+  const after = events.at(-1);
+  expect(after?.state, `${who} ends connected`).toBe("connected");
+  expect(Boolean(before && after?.pwd), `${who} has an ICE password before and after`).toBe(true);
+  expect(after?.pwd !== before, `${who} got a new ICE password`).toBe(true);
 }
 
 /** The recorder saw each browser's traffic, so the leak scan had something to scan. */
@@ -720,28 +742,116 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
       ["sender", sender.page],
       ["recipient", recipient.page],
     ] as const) {
-      // One connection per page, which got a new ICE password: the restart, not a new attempt
-      // and not a route that came back by itself.
-      const connections = await readPeerConnections(page);
-      expect(connections.length, `${who} peer connections`).toBe(1);
-      const events = connections[0]?.events ?? [];
-      const before = events.find((event) => event.state === "connected")?.pwd;
-      const after = events.at(-1);
-      expect(before, `${who} ICE password before the cut`).toBeTruthy();
-      expect(after?.state, `${who} ends connected`).toBe("connected");
-      expect(after?.pwd, `${who} ICE password after the cut`).toBeTruthy();
-      expect(after?.pwd, `${who} ICE password after the cut`).not.toBe(before);
-      for (const pwd of new Set(events.map((event) => event.pwd))) {
-        if (pwd) {
-          leaks.watchKey(`${who} ICE pwd`, pwd);
-        }
-      }
+      await expectIceRestart(leaks, who, page);
       const gathered = (await readPeerConnections(page)).flatMap((pc) => pc.gathered);
       expect(gathered, `${who} gathered`).not.toContain("relay");
     }
     await expect
       .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
       .toMatch(/^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/);
+    await expectSignaling(observed, baseURL);
+  });
+});
+
+// Decisions 0039 and 0170: when the recipient's connection to the relay is reset and ICE has no
+// other candidate pair left, the browser goes from `connected` straight to `failed`. The recipient's
+// page asks as on `disconnected`, and an ICE restart recovers the transfer over the relay.
+test.describe("the recipient's relay connection reset mid-transfer", { tag: "@recovery" }, () => {
+  test.use({ remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 } });
+
+  test("goes straight to failed, and an ICE restart recovers the transfer", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    await withUndo([() => routerMode("router-b", "cone")], async () => {
+      await routerMode("router-b", "slow-tcp-443");
+      const size = 1024 * 1024 + 1;
+      const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
+      const name = makeName(leaks, canary, "Anna");
+
+      const sender = await actor("sender");
+      await recordPeerConnections(sender.context);
+      await sender.page.goto("/send");
+      await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+      await allowRelay(sender.page);
+      await sender.page.getByLabel("Who is it for?").fill(name);
+      await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
+      const link =
+        (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+      leaks.watchKey("link secret", new URL(link).hash.slice(1));
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(link);
+      const downloadButton = takeButton(recipient.page);
+      await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+
+      // Real wait: libwebrtc's 15 s timeout of the direct pairs; a reset before it gives `disconnected`.
+      await expect
+        .poll(
+          async () => {
+            const stats = (await readPeerConnections(recipient.page))[0]?.stats ?? [];
+            const locals = stats
+              .filter((entry) => entry.type === "candidate-pair")
+              .map((pair) => stats.find((entry) => entry.id === pair.localCandidateId));
+            return [...new Set(locals.map((local) => local?.candidateType))];
+          },
+          { timeout: 40_000 },
+        )
+        .toEqual(["relay"]);
+
+      const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
+      await downloadButton.click();
+      const joins = async () =>
+        (await observed("recipient").records()).flatMap((record) =>
+          record.type === "frame-sent" && JSON.parse(record.payload).t === "join"
+            ? [record.payload]
+            : [],
+        );
+      // Samples until the recipient verified the file: its progress must never go back.
+      const progress = expectHonestProgress(sender.page, recipient.page, size, name);
+      // Awaited below, after the reset.
+      progress.catch(() => {});
+      await expect
+        .poll(
+          async () =>
+            (
+              await recipient.page
+                .getByLabel("Download progress", { exact: true })
+                .evaluateAll((els) => els.map((el) => (el as HTMLProgressElement).value))
+            )[0] ?? 0,
+          { timeout: 30_000 },
+        )
+        .toBeGreaterThan(0);
+      expect((await joins()).length, "joins before the reset").toBe(1);
+      await resetRelayTls();
+
+      // The page asks only while the transfer runs, so a second join also shows it was cut short.
+      await expect
+        .poll(async () => (await joins()).length, { timeout: 30_000 })
+        .toBeGreaterThanOrEqual(2);
+      await progress;
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+      await expect(
+        sender.page.getByText(`The transfer through ${name}'s link was interrupted`),
+      ).toHaveCount(0);
+      expect(new Set(await joins()).size, "every join is the first one again").toBe(1);
+
+      const states = ((await readPeerConnections(recipient.page))[0]?.events ?? []).map(
+        (event) => event.state,
+      );
+      const left = states.slice(states.indexOf("connected")).find((state) => state !== "connected");
+      expect(left, `the first state after connected, in ${states.join(" ")}`).toBe("failed");
+      await expectIceRestart(leaks, "recipient", recipient.page);
+      await expectIceRestart(leaks, "sender", sender.page);
+      await expect.poll(() => pathOf(recipient.page)).toMatch(/^relay\+tls\//);
+    });
     await expectSignaling(observed, baseURL);
   });
 });
@@ -1456,23 +1566,9 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
         ["sender", sender.page],
         ["recipient", recipient.page],
       ] as const) {
-        // One connection per page, which got a new ICE password: the restart, not a new attempt.
-        const connections = await readPeerConnections(page);
-        expect(connections.length, `${who} peer connections`).toBe(1);
-        const events = connections[0]?.events ?? [];
-        const before = events.find((event) => event.state === "connected")?.pwd;
-        const after = events.at(-1);
-        expect(before, `${who} ICE password before the change`).toBeTruthy();
-        expect(after?.state, `${who} ends connected`).toBe("connected");
-        expect(after?.pwd, `${who} ICE password after the change`).toBeTruthy();
-        expect(after?.pwd, `${who} ICE password after the change`).not.toBe(before);
-        for (const pwd of new Set(events.map((event) => event.pwd))) {
-          if (pwd) {
-            leaks.watchKey(`${who} ICE pwd`, pwd);
-          }
-        }
+        await expectIceRestart(leaks, who, page);
         expect(
-          connections.flatMap((pc) => pc.gathered),
+          (await readPeerConnections(page)).flatMap((pc) => pc.gathered),
           `${who} gathered`,
         ).not.toContain("relay");
       }
