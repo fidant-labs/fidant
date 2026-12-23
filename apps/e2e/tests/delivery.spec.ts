@@ -214,7 +214,7 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   await expect(againHint).toBeVisible();
   await expect(removeHint).toBeHidden();
   expect(await step2Top()).toBe(topWhileSending);
-  // With one more link on its way there is no way out: Anna's can't be removed, and the button is gone.
+  // With one more link on its way neither hint is true: Anna's can't be removed, and the button is gone.
   const dora = makeName(leaks, canary, "Dora");
   await addRecipient(leaks, sender, dora);
   await expect(again).toHaveCount(0);
