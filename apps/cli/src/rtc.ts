@@ -21,6 +21,9 @@
 //   Nor can a recipient here take a restart-offer: libdatachannel refuses a
 //   remote offer with new ICE credentials ("Invalid ICE settings from remote
 //   SDP"; checked against Chromium's restartIce).
+// - ICE credentials: the library builds `turn:<user>:<password>@<host>` from them and reads that
+//   again, so an "@" in one, which the signaling server picks, would name another host. Here both
+//   are percent-encoded, which the library undoes after it has split the URL.
 // - The fingerprint check stays on: libdatachannel refuses a DTLS certificate
 //   that differs from the remote SDP's fingerprint.
 
@@ -34,9 +37,18 @@ const pems = new WeakMap<RTCCertificate, { certificatePemFile: string; keyPemFil
 
 class NodeRTCPeerConnection extends Polyfill {
   constructor(config: RTCConfiguration = {}) {
-    const { certificates, ...rest } = config;
+    const { certificates, iceServers, ...rest } = config;
     const pem = certificates?.[0] && pems.get(certificates[0]);
-    super({ ...rest, ...pem, disableFingerprintVerification: false } as RTCConfiguration);
+    super({
+      ...rest,
+      iceServers: iceServers?.map(({ urls, username = "", credential = "" }) => ({
+        urls,
+        username: encodeURIComponent(username),
+        credential: encodeURIComponent(credential),
+      })),
+      ...pem,
+      disableFingerprintVerification: false,
+    } as RTCConfiguration);
   }
 
   /** libdatachannel writes candidates as SDP lines, "a=candidate:…"; browsers expect "candidate:…". */
