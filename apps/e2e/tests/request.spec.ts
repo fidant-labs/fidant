@@ -1826,6 +1826,27 @@ test("a request link's own page's one-file answer is taken into memory, saved on
   // The address bar holds the request link, which holds no secret, and the CDN saw its link ID.
   const traces = await openTraces(sender);
   await expect(traces).toContainText("The request link, with the requester's public key");
+
+  // Left for another page, both sides say the finished transfer is still there, and clear it. The
+  // requester's page may hold the only copy of what came, so it asks first.
+  for (const [side, presses] of [
+    [sender, 1],
+    [page, 2],
+  ] as const) {
+    await side.locator("header").getByRole("link", { name: "Fidant" }).click();
+    const pill = side.locator("[data-pill]");
+    await expect(pill).toContainText("A finished transfer is still in this tab.");
+    await expect(side.getByText(file.name).first()).toBeAttached();
+    for (let i = 0; i < presses; i++) {
+      await expect(pill).toHaveCount(1);
+      await pill.getByRole("button", { name: "Clear it" }).press("Enter");
+    }
+    await expect(pill).toHaveCount(0);
+    await expect(side.getByText(file.name)).toHaveCount(0);
+  }
+  await page.goBack();
+  await expect(page.locator("main:visible h1")).toBeFocused();
+  await expect(page.getByText(file.name)).toHaveCount(0);
 });
 
 test("a one-person answer over the cap waits for Receive or Decline", async ({

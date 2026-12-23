@@ -313,6 +313,64 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   await expect(late.getByText("This link isn't active")).toBeVisible();
 });
 
+test("a finished transfer still in the tab says so on other pages, and Clear it empties its page", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 1000);
+  const from = makeName(leaks, canary, "David");
+  const sender = await openSender(demo, file, from);
+  const anna = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, anna);
+  const pill = (page: Page) => page.locator("[data-pill]");
+  const clear = (page: Page) => pill(page).getByRole("button", { name: "Clear it" });
+  const leave = (page: Page) =>
+    page.locator("header").getByRole("link", { name: "Fidant" }).click();
+  const finished = "A finished transfer is still in this tab.";
+
+  // On its way, the send can only be gone back to.
+  await leave(sender);
+  await expect(pill(sender)).toContainText("still on its way");
+  await expect(clear(sender)).toHaveCount(0);
+  await pill(sender).getByRole("link", { name: "Go back to it" }).click();
+  const { page: recipient } = await receive(demo, "recipient", link, file, "1.0 KB", from);
+  await expect(delivered(sender, anna)).toBeAttached();
+
+  await leave(sender);
+  await expect(pill(sender)).toContainText(finished);
+  await expect(sender.getByText(link)).toBeAttached();
+  await clear(sender).press("Enter");
+  await expect(pill(sender)).toHaveCount(0);
+  await expect(sender.getByText(link)).toHaveCount(0);
+  await expect(sender.locator("main:visible h1")).toBeFocused();
+  await expect(sender.getByRole("status").filter({ hasText: "Transfer cleared." })).toHaveCount(1);
+  await expect(sender.locator('link[rel="icon"][type="image/svg+xml"]')).not.toHaveAttribute(
+    "href",
+    /M9%2016\.5l5/,
+  );
+  await sender.goBack();
+  await expect(sender).toHaveURL(/\/send$/);
+  await expect(sender.getByLabel("Add file")).toBeEnabled();
+  await expect(sender.locator("#from")).toHaveValue("");
+  await expect(sender.getByText(file.name)).toHaveCount(0);
+  await expect(sender.getByRole("region", { name: "Add recipients" })).toHaveCount(0);
+
+  // The received file may exist nowhere else, so its page asks first.
+  await leave(recipient);
+  await expect(pill(recipient)).toContainText(finished);
+  await clear(recipient).dblclick();
+  await expect(pill(recipient)).toContainText("What you haven't saved will be lost.");
+  await expect(recipient.getByText(file.name)).toHaveCount(1);
+  await clear(recipient).click();
+  await expect(pill(recipient)).toHaveCount(0);
+  await expect(recipient.getByText(file.name)).toHaveCount(0);
+
+  // The sender's page no longer hosts the link, so going back to it finds nothing.
+  await recipient.goBack();
+  await expect(recipient.getByText("This link isn't active")).toBeVisible();
+});
+
 test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, baseURL }) => {
   const file = makeFile(leaks, canary, 100_001);
   // Records the sender's notifications, with the page out of focus so it sends them.
