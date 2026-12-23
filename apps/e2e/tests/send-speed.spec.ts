@@ -69,11 +69,11 @@ for (const recipients of [1, 3]) {
             sender.getByRole("status").filter({ hasText: "File chosen:" }),
           ).toContainText(file.name);
           await expect(sender.locator("#continue")).toBeFocused();
-          await continueToLinks(sender);
         }
+        await continueToLinks(sender);
         // The checksum reads the whole file once before any recipient joins; it isn't timed.
         await sender.getByRole("button", { name: /^Traces/ }).click();
-        await expect(sender.getByText(await bundleHash(file))).toBeVisible(wait);
+        await expect(sender.getByText(await bundleHash({ ...file, mime: "" }))).toBeVisible(wait);
         await sender.getByRole("button", { name: "Close" }).click();
 
         const names = ["Anna", "Bo", "Cleo"]

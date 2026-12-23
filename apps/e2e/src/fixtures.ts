@@ -669,7 +669,7 @@ export async function tabTo(page: Page, target: Locator): Promise<void> {
   await expect(target, "reached with Tab").toBeFocused();
 }
 
-/** Chooses a file the send page accepts, by its path or as name, type and bytes, and continues to step 2. */
+/** Chooses a file the send page accepts, by its path or as name, type and bytes. Stays on step 1; `continueToLinks` opens step 2. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
@@ -679,7 +679,6 @@ export async function chooseFile(
   await input.focus();
   await input.setInputFiles(file);
   await focusSettled(page);
-  await continueToLinks(page);
 }
 
 /** The text the send page's bottom bar shows, which screen readers don't get from the bar itself. Its other texts are in the page but hidden, keeping their space. */
@@ -720,14 +719,14 @@ async function expectStepAtTop(heading: Locator): Promise<void> {
     .toBe("at the top");
 }
 
-/** Ticks "Use our relay if needed" on the send page, after a file is chosen or a secret typed; a no-op when it is already ticked. A test that needs a relayed path calls it. */
+/** Ticks "Use our relay if needed" on step 2 of the send page, so after `continueToLinks`; a no-op when it is already ticked. A test that needs a relayed path calls it. */
 export async function allowRelay(page: Page): Promise<void> {
   const box = page.getByLabel("Use our relay if needed");
   if (await box.isVisible()) {
     await box.check();
     return;
   }
-  // Enter, not a click: the page glides after a file is chosen, so a pointer click can miss.
+  // Enter, not a click: the page glides after Continue, so a pointer click can miss.
   const options = page.getByText("Connection options", { exact: true });
   await options.press("Enter");
   await box.check();
