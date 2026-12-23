@@ -27,7 +27,7 @@ import {
   TOO_SMALL_FOR_TEXT,
   unmarked,
 } from "@fidant/transfer/sender-state";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
@@ -258,6 +258,14 @@ function RecipientRow({
       noteRef.current?.focus();
     }
   }, [postNote]);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const shareRef = useRef<HTMLDivElement>(null);
+  // Before the paint: the browser drops focus from what is hidden then.
+  useLayoutEffect(() => {
+    if (!open && shareRef.current?.contains(document.activeElement)) {
+      statusRef.current?.focus({ preventScroll: true });
+    }
+  }, [open]);
   const onPost = async (event: MouseEvent) => {
     const button = event.currentTarget;
     if (!post || postState !== undefined) {
@@ -331,6 +339,7 @@ function RecipientRow({
           }}
         />
         <p
+          ref={statusRef}
           data-status={linkId}
           tabIndex={-1}
           // The waiting line's text, invisible, holds its space.
@@ -406,6 +415,7 @@ function RecipientRow({
           {/* Reversed, so the main button stays first for the keyboard and sits outermost for the thumb. */}
           {(passable || asked) && (
             <div
+              ref={shareRef}
               class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${open ? "" : "invisible"}`}
             >
               {asked && (

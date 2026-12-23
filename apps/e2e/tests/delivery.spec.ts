@@ -569,6 +569,7 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
   const card = recipientRow(sender, name);
+  await card.getByRole("button", { name: `Copy link for ${name}` }).focus();
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
@@ -576,6 +577,8 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   await expect(download).toBeVisible();
   const opened = card.getByText(`${name}'s link has been opened`);
   await expect(opened).toBeVisible();
+  // The share buttons are gone, so the status line has the focus one of them held.
+  await expect(card.locator("[data-status]")).toBeFocused();
 
   // A remounted receive page would rejoin from the same URL, so only node identity tells it apart.
   const kept = [await card.elementHandle(), await recipient.locator("#receive h1").elementHandle()];
