@@ -776,24 +776,24 @@ test("sends two files and a secret on one link, to memory and into a picked fold
       buffer: Buffer.from([i]),
     })),
   );
-  await expect(
-    sender.getByText(
-      "One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some.",
-    ),
-  ).toBeVisible();
+  const fileError = sender.locator("#file-error");
+  const noneAdded = "None of the files you just chose were added.";
+  await expect(fileError).toHaveText(
+    `One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some. ${noneAdded}`,
+  );
   await expect(listed).toHaveCount(0);
   // So is a pick with a file that can't be sent, and the error says which when there are others.
   const refused = { name: "x   y.txt", mimeType: "text/plain", buffer: Buffer.from("x") };
-  const fileError = sender.locator("#file-error");
   await addFile.setInputFiles(refused);
-  await expect(fileError).toHaveText(/^This file name contains /);
+  await expect(fileError).toHaveText(/^This file name contains .* try again\.$/);
   await addFile.setInputFiles([upload(a), refused]);
   await expect(fileError).toHaveText(/^x\?y\.txt: This file name contains /);
+  await expect(fileError).toContainText(noneAdded);
   await expect(listed).toHaveCount(0);
   // Two at once, then one more, which goes again.
   await addFile.setInputFiles([upload(a), upload(b)]);
   await addFile.setInputFiles(refused);
-  await expect(fileError).toHaveText(/^x\?y\.txt: /);
+  await expect(fileError).toHaveText(/^x\?y\.txt: .* try again\.$/);
   await addFile.setInputFiles(upload(extra));
   await expect(listed).toHaveCount(3);
   await sender.getByRole("button", { name: `Remove ${extra.name}` }).click();

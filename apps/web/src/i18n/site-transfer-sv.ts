@@ -246,6 +246,7 @@ export const transfer: TransferText = {
       localSafari:
         "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör fidant send <fil> för att skicka filen från terminalen.",
     },
+    noneAdded: "Ingen av filerna du just valde lades till.",
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
     filesChosen: (count: number, size: string) => `${count} filer valda, ${size}`,
     removeSecret: "Ta bort hemligheten",
