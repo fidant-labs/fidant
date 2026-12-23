@@ -136,7 +136,9 @@ export const en = {
       "This page is open on localhost, so the links won't work on other computers. Open the network address the server printed instead.",
   },
   connection: {
-    more: "More about how it works",
+    /** Alone on a narrow phone, where `about` would wrap. */
+    more: "More",
+    about: "about how it works",
     direct: {
       label: "Direct connection",
       explain:

@@ -350,9 +350,7 @@ test.describe("receiving with the CLI", () => {
     // The link still works: a new run is a new connection, with a new number.
     const { terminal, folder, stdout } = await compare([file.name, from]);
     await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
-    await expect(
-      row.getByText("You said it matches. It goes once they confirm too."),
-    ).toBeVisible();
+    await expect(row.getByText("Waiting for them to confirm too")).toBeVisible();
     const before = terminal.screen();
     expect(before, "nothing of the offer is shown yet").not.toContain("Offered:");
     expect(before.includes(from), "nor who sends it").toBe(false);

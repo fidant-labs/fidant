@@ -1,6 +1,7 @@
 // The receive page's steps before the offer: connecting, the emailed code and the safety number.
 
 import type { Field } from "@fidant/transfer/form";
+import { useEffect, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
@@ -11,6 +12,9 @@ import { Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import type { HeadingTag, View } from "./view.ts";
+
+/** When a wait for the relay says to contact the sender: the same for every size of file. */
+const CONTACT_AFTER_MS = 60_000;
 
 export function ConnectingStep({
   view,
@@ -23,6 +27,17 @@ export function ConnectingStep({
   fields: readonly Field[] | undefined;
 }) {
   const { t } = useI18n();
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    if (!view.asking) {
+      return;
+    }
+    const timer = setTimeout(() => setLong(true), CONTACT_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      setLong(false);
+    };
+  }, [view.asking]);
   return fields ? (
     // In the request's card: what it waits for, field by field.
     <>
@@ -31,6 +46,9 @@ export function ConnectingStep({
       </Heading>
       <Hint class="mt-1 mb-0 empty:sr-only" role="status">
         {view.asking && t.receive.askingRelay}
+      </Hint>
+      <Hint class="mt-1 mb-0 empty:sr-only" role="status">
+        {view.asking && long && t.receive.askingLong}
       </Hint>
       <ul class="m-0 mt-3 flex list-none flex-col gap-2 p-0">
         {fields.map((f, i) => (
@@ -57,6 +75,9 @@ export function ConnectingStep({
         {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
         <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
           {view.asking ? t.receive.askingRelay : view.waiting && t.receive.waiting.body}
+        </p>
+        <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
+          {view.asking && long && t.receive.askingLong}
         </p>
       </div>
       {/* Where the offer will be, the same shape, so it arrives without the page jumping. Nothing to read. */}

@@ -135,7 +135,8 @@ export const sv: BaseMessages = {
       "Sidan är öppnad på localhost, så länkarna fungerar inte på andra datorer. Öppna i stället nätverksadressen som servern skrev ut.",
   },
   connection: {
-    more: "Mer om hur det fungerar",
+    more: "Mer",
+    about: "om hur det fungerar",
     direct: {
       label: "Direkt anslutning",
       explain:

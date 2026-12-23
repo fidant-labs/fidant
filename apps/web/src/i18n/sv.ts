@@ -749,7 +749,7 @@ export const sv: { technical: Technical } = {
       },
       send: {
         title: "Skicka en fil eller hemlighet",
-        lede: "Skicka en fil eller en hemlighet i tre steg. Inget konto, och inget laddas upp.",
+        lede: "Skicka en fil eller en hemlighet från din webbläsare. Inget konto, och inget laddas upp.",
         sections: [
           {
             id: "choose",

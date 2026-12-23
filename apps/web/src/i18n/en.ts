@@ -758,7 +758,7 @@ export const en = {
       /** /how/send: the short version, for someone who just wants to send something. */
       send: {
         title: "Send a file or secret",
-        lede: "Send a file or a secret in three steps. No account, and nothing is uploaded.",
+        lede: "Send a file or a secret from your browser. No account, and nothing is uploaded.",
         sections: [
           {
             id: "choose",

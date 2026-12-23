@@ -219,7 +219,6 @@ test("a text goes from the send page to the recipient, who shows and copies it",
   await expect(field).toHaveCount(0);
   await addSecret.click();
   await expect(field).toHaveValue("");
-  await expect(sender.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
   await expect(recipientRow(sender, name)).toHaveCount(0);
   await expect(sender.locator("#from")).toHaveValue(from);
 });
@@ -255,8 +254,7 @@ test("a pasted text over 10,000 characters stays whole and can't be shared until
     "12,000 of 10,000 characters. Shorten the secret to share it. Up to 10,000 characters.",
   );
   await expect(add).toBeDisabled();
-  // Step 1's Continue; step 2's comes after it.
-  await expect(sender.getByRole("button", { name: "Continue" }).first()).toBeDisabled();
+  await expect(sender.getByRole("button", { name: "Continue" })).toBeDisabled();
   await expect(sender.locator("#recipient-name")).toBeDisabled();
   await expect(sender.locator("#recipient-hint")).toHaveText("Shorten the secret to share it.");
   await expect(sender.getByText("Write or paste the secret first.")).toHaveCount(0);

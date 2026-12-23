@@ -22,14 +22,14 @@ import {
   INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
-  type RecipientStatus,
   SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
   unmarked,
 } from "@fidant/transfer/sender-state";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
+import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
@@ -38,21 +38,10 @@ import { PathNote } from "../../components/path.tsx";
 import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { share } from "../../lib/format.ts";
+import { formatPercent, share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-
-const STATUS_COLOR: Partial<Record<RecipientStatus, string>> = {
-  failed: "text-destructive",
-  declined: "text-muted-foreground",
-};
-
-// ponytail: fixed heights, measured at 390 px and 360 px in both languages, where a chat page's line takes two lines; a status longer than three lines outgrows them
-const MIN_HEIGHT = {
-  plain: { link: "min-h-63", chat: "min-h-72" },
-  email: { link: "min-h-69", chat: "min-h-78" },
-};
 
 type StatusText = Messages["send"]["status"];
 
@@ -96,6 +85,8 @@ type Props = {
   channelLinks: ReadonlySet<string>;
   /** What the post says after its mention of the sender, as `shared a secret with Fidant:`. */
   postLead: string;
+  /** A card's Post button is about to post. */
+  onPosting(): void;
 };
 
 export function RecipientList({
@@ -112,6 +103,7 @@ export function RecipientList({
   post,
   channelLinks,
   postLead,
+  onPosting,
 }: Props) {
   const { t } = useI18n();
   const unanswered = (r: Recipient) =>
@@ -145,6 +137,7 @@ export function RecipientList({
             post={post}
             channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
             postLead={postLead}
+            onPosting={onPosting}
           />
         ))}
       </ul>
@@ -182,6 +175,7 @@ type RowProps = {
   /** The channel this card was made for, or undefined for a card made for a person. */
   channel: string | undefined;
   postLead: string;
+  onPosting(): void;
 };
 
 function RecipientRow({
@@ -196,6 +190,7 @@ function RecipientRow({
   post,
   channel,
   postLead,
+  onPosting,
 }: RowProps) {
   const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
     recipient;
@@ -206,10 +201,12 @@ function RecipientRow({
 
   const open = status === "waiting" || status === "declined" || status === "failed";
   // A link the server may still email, or whose email binding died, is not to be shared.
-  const shareable = open && !unmarked(recipient) && !unbound && !recipient.locked;
+  const passable = !unmarked(recipient) && !unbound && !recipient.locked;
+  const shareable = open && passable;
   const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
   const asked = ask !== undefined;
-  const blocked = asked || noRelay || noConnect;
+  const failed =
+    !asked && (status === "failed" || noRelay || noConnect || checkFailed || error === INTERRUPTED);
   const lost = open && unbound;
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
   // Keyed to the link, so a link swapped in after a refused email starts unposted.
@@ -223,19 +220,18 @@ function RecipientRow({
     post !== undefined &&
     shareable &&
     (postState === "sending" || (postState === undefined && post.open));
-  const postNote = !post
-    ? ""
-    : postState === "posted"
-      ? t.send.chat.posted(
-          post.channel,
-          new Intl.DateTimeFormat(lang, {
-            hour: "2-digit",
-            minute: "2-digit",
-            hourCycle: "h23",
-          }).format(posting?.at),
-        )
-      : !shareable
-        ? ""
+  const postNote =
+    !post || !shareable
+      ? ""
+      : postState === "posted"
+        ? t.send.chat.posted(
+            post.channel,
+            new Intl.DateTimeFormat(lang, {
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23",
+            }).format(posting?.at),
+          )
         : postState === "failed"
           ? t.send.post.failed(post.where)
           : postState === undefined && !post.open
@@ -247,11 +243,14 @@ function RecipientRow({
       ? postState === "posted"
         ? t.send.chat.waiting(channel)
         : t.send.chat.unposted
-      : status === "connecting" || status === "offered"
+      : status === "connecting" || status === "checking" || status === "offered"
         ? t.send.chat.opened(channel)
-        : status === "checking"
-          ? t.send.chat.checking(channel)
-          : undefined;
+        : undefined;
+  // During the check, its dialog or the Compare number button says the rest.
+  const statusLine =
+    status === "checking" && check?.said
+      ? t.send.check.waiting
+      : (chatStatus ?? statusText[status === "checking" ? "offered" : status](name, channel));
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The post button goes once it has answered, so the note takes its focus.
   const noteTakesFocus = useRef(false);
@@ -261,11 +260,20 @@ function RecipientRow({
       noteRef.current?.focus();
     }
   }, [postNote]);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const shareRef = useRef<HTMLDivElement>(null);
+  // Before the paint: the browser drops focus from what is hidden then.
+  useLayoutEffect(() => {
+    if (!open && shareRef.current?.contains(document.activeElement)) {
+      statusRef.current?.focus({ preventScroll: true });
+    }
+  }, [open]);
   const onPost = async (event: MouseEvent) => {
     const button = event.currentTarget;
     if (!post || postState !== undefined) {
       return;
     }
+    onPosting();
     const sent = post.send(passed, postLead);
     if (!sent) {
       noteTakesFocus.current = document.activeElement === button;
@@ -278,14 +286,17 @@ function RecipientRow({
   };
   return (
     <li class="min-w-0">
-      {/* The least height fits every state a link passes through on its way to delivered, so the
-          cards below never move. Only a long error makes a card taller. A delivered link is used
-          up, so there is nothing left to take back. */}
+      {/* The card keeps the height it has while the link waits: its status line and its bottom row
+          hold the waiting ones' space, so the cards below never move. Only a long error, the relay's
+          ask and an emailed link's own lines make a card taller (decision 0168). A delivered link is
+          used up, so there is nothing left to take back. */}
       <ItemCard
-        class={MIN_HEIGHT[email ? "email" : "plain"][chat ? "chat" : "link"]}
         title={name}
         actions={
-          status !== "delivered" && (
+          status === "delivered" ? (
+            // Remove's width, so a long name keeps its lines.
+            <span class="w-8" />
+          ) : (
             <RemoveButton
               aria-label={t.send.removeFor(name, channel)}
               data-remove={linkId}
@@ -298,7 +309,7 @@ function RecipientRow({
       >
         {/* Always under the name, so the card keeps its shape. Not for a link that must not be
               passed on: one the server may still email, one whose email binding died, a locked one. */}
-        {!unmarked(recipient) && !unbound && !recipient.locked && (
+        {passable && (
           <>
             {chat && (
               <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
@@ -318,41 +329,60 @@ function RecipientRow({
           check={recipient.check === true}
           sent={share(bytesSent, fileSize)}
           stopped={stoppedAt(status, error)}
+          names={{
+            receiving: (
+              <>
+                {t.send.steps.receiving}
+                {/* On a phone the figure under the steps wouldn't fit beside the connection line. */}
+                {status === "receiving" && fileSize > 0 && (
+                  <span class="ms-1 sm:hidden">{formatPercent(bytesSent, fileSize, lang)}</span>
+                )}
+              </>
+            ),
+          }}
         />
         <p
+          ref={statusRef}
           data-status={linkId}
           tabIndex={-1}
-          class={`mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] wrap-anywhere outline-none ${blocked || checkFailed || error === INTERRUPTED ? "text-destructive" : (STATUS_COLOR[status] ?? "")}`}
+          // The waiting line's text, invisible, holds its space.
+          data-waiting={channel ? t.send.chat.waiting(channel) : statusText.waiting(name)}
+          class={`mt-2 mb-0 grid text-[0.9rem] wrap-anywhere outline-none after:invisible after:[grid-area:1/1] after:content-[attr(data-waiting)] ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
           aria-live="polite"
         >
-          {(status === "failed" || blocked || checkFailed || error === INTERRUPTED) && (
-            <Icon name="alert" />
-          )}
-          {status === "declined" && !blocked && <Icon name="declined" />}
-          <span>
-            {asked
-              ? t.send.ask(name, channel)
-              : noRelay
-                ? t.send.noRelay(name, channel)
-                : noConnect
-                  ? t.send.noConnect(name, channel)
-                  : error === INTERRUPTED
-                    ? statusText.interrupted(name, channel)
-                    : error === TOO_SMALL_FOR_TEXT
-                      ? t.secret.unsendable(name, channel)
-                      : error === CHECK_DIFFERS
-                        ? t.send.check.differed
-                        : error === CHECK_EXPIRED
-                          ? t.send.check.expired
-                          : error === CHECK_LIMIT
-                            ? t.send.check.limit(CHECK_ATTEMPTS, channel)
-                            : error === SENDER_OUTDATED
-                              ? statusText.senderOutdated(name, channel)
-                              : error === RECIPIENT_OUTDATED
-                                ? statusText.recipientOutdated(name, channel)
-                                : error === FILE_LOST
-                                  ? t.send.lostLink
-                                  : (chatStatus ?? statusText[status](name, channel))}
+          <span class="flex items-center gap-1.5 self-start [grid-area:1/1]">
+            {asked ? (
+              <Icon name="bell" />
+            ) : failed ? (
+              <Icon name="alert" />
+            ) : (
+              status === "declined" && <Icon name="declined" />
+            )}
+            <span>
+              {asked
+                ? t.send.ask(name, channel)
+                : noRelay
+                  ? t.send.noRelay(name, channel)
+                  : noConnect
+                    ? t.send.noConnect(name, channel)
+                    : error === INTERRUPTED
+                      ? statusText.interrupted(name, channel)
+                      : error === TOO_SMALL_FOR_TEXT
+                        ? t.secret.unsendable(name, channel)
+                        : error === CHECK_DIFFERS
+                          ? t.send.check.differed
+                          : error === CHECK_EXPIRED
+                            ? t.send.check.expired
+                            : error === CHECK_LIMIT
+                              ? t.send.check.limit(CHECK_ATTEMPTS, channel)
+                              : error === SENDER_OUTDATED
+                                ? statusText.senderOutdated(name, channel)
+                                : error === RECIPIENT_OUTDATED
+                                  ? statusText.recipientOutdated(name, channel)
+                                  : error === FILE_LOST
+                                    ? t.send.lostLink
+                                    : statusLine}
+            </span>
           </span>
         </p>
         {email && mail && (
@@ -363,82 +393,101 @@ function RecipientRow({
             {t.send.mail[lost ? "lost" : mail](maskAddress(email))}
           </p>
         )}
-        {post && (
-          <p
-            ref={noteRef}
-            tabIndex={-1}
-            aria-live="polite"
-            class={`mt-1 mb-0 text-[0.9rem] wrap-anywhere outline-none empty:sr-only ${postState === "failed" ? "text-destructive" : "text-muted-foreground"}`}
-          >
-            {postNote || null}
-          </p>
-        )}
-        {path && <PathNote path={path} />}
-        {status === "checking" && (
-          <p class="mt-2 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
-            {check?.said && t.send.check.waiting}
-          </p>
-        )}
-        {status === "receiving" && fileSize > 0 && (
-          <SentLine label={t.send.progressFor(name)} sent={bytesSent} size={fileSize} />
-        )}
-        {/* Every button but Remove in one row at the card's lower right. Reversed, so the main one
-              stays first for the keyboard and sits outermost for the thumb. */}
-        <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
-          {asked && (
-            <Button type="button" onClick={() => onAllow(linkId)}>
-              {t.send.allowRelayFor(name)}
-            </Button>
-          )}
-          {onCompare && (
-            <Button type="button" aria-label={t.send.check.compareFor(name)} onClick={onCompare}>
-              {t.send.check.compare}
-            </Button>
-          )}
-          {postable && (
-            <Button
-              type="button"
-              variant={asked ? "outline" : "default"}
-              className="h-auto min-h-8 max-w-full py-1 whitespace-normal wrap-anywhere"
-              aria-label={t.send.post.toFor(post.where, name)}
-              aria-disabled={postState === "sending"}
-              onClick={onPost}
+        {/* The share buttons while the link can be opened, its connection while it moves. The hidden
+            buttons keep their space. */}
+        <div class="grid min-h-11 items-end pt-3">
+          {!open && (
+            <div
+              class={`flex flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:1/1] [&_p]:m-0 ${onCompare ? "max-sm:items-center max-sm:[&_p]:grid max-sm:[&_p]:text-xs" : ""}`}
             >
-              {t.send.post.to(post.where)}
-            </Button>
+              {path && <PathNote path={path} />}
+              {status === "receiving" && fileSize > 0 && (
+                <div class="max-sm:sr-only">
+                  <SentLine label={t.send.progressFor(name)} sent={bytesSent} size={fileSize} />
+                </div>
+              )}
+              {onCompare && (
+                <Button
+                  type="button"
+                  className="ms-auto"
+                  aria-label={t.send.check.compareFor(name)}
+                  onClick={onCompare}
+                >
+                  {t.send.check.compare}
+                </Button>
+              )}
+            </div>
           )}
-          {shareable && (
-            <Button
-              type="button"
-              // One main button per card: while the sender is asked, that is the answer, and while a post is offered or after it, the post.
-              variant={asked || postable || postState === "posted" ? "outline" : "default"}
-              aria-label={t.send.copyFor(name)}
-              onClick={() => copy(passed)}
+          {/* Reversed, so the main button stays first for the keyboard and sits outermost for the thumb. */}
+          {(passable || asked) && (
+            <div
+              ref={shareRef}
+              class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${open ? "" : "invisible"}`}
             >
-              <SwapLabel
-                idle={t.send.copy}
-                active={t.send.copyNote.copied}
-                on={note === "copied"}
-              />
-            </Button>
+              {asked && (
+                <AllowButton
+                  onAllow={() => onAllow(linkId)}
+                  passFocus={() => statusRef.current?.focus({ preventScroll: true })}
+                >
+                  {t.send.allowRelayFor(name)}
+                </AllowButton>
+              )}
+              {passable && post && (
+                <div class="grid max-w-full items-center">
+                  <Button
+                    type="button"
+                    variant={asked ? "outline" : "default"}
+                    className={`h-auto min-h-8 max-w-full py-1 whitespace-normal wrap-anywhere [grid-area:1/1] ${postable ? "" : "invisible"}`}
+                    aria-label={t.send.post.toFor(post.where, name)}
+                    aria-disabled={postState === "sending"}
+                    onClick={onPost}
+                  >
+                    {t.send.post.to(post.where)}
+                  </Button>
+                  <p
+                    ref={noteRef}
+                    tabIndex={-1}
+                    aria-live="polite"
+                    class={`m-0 text-end text-[0.9rem] wrap-anywhere outline-none [grid-area:1/1] empty:sr-only ${postState === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+                  >
+                    {postNote || null}
+                  </p>
+                </div>
+              )}
+              {passable && (
+                <Button
+                  type="button"
+                  // One main button per card: while the sender is asked, that is the answer, and while a post is offered or after it, the post.
+                  variant={asked || postable || postState === "posted" ? "outline" : "default"}
+                  aria-label={t.send.copyFor(name)}
+                  onClick={() => copy(passed)}
+                >
+                  <SwapLabel
+                    idle={t.send.copy}
+                    active={t.send.copyNote.copied}
+                    on={note === "copied"}
+                  />
+                </Button>
+              )}
+              {passable && canShare && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label={t.send.shareFor(name)}
+                  // One text, not text and url: some share targets keep only the url.
+                  onClick={() => navigator.share(chat ? { text: passed } : { url }).catch(() => {})}
+                >
+                  {t.send.share}
+                </Button>
+              )}
+              <span
+                class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+                role="status"
+              >
+                {note && t.send.copyNote[note]}
+              </span>
+            </div>
           )}
-          {shareable && canShare && (
-            <Button
-              type="button"
-              variant="outline"
-              aria-label={t.send.shareFor(name)}
-              // One text, not text and url: some share targets keep only the url.
-              onClick={() => navigator.share(chat ? { text: passed } : { url }).catch(() => {})}
-            >
-              {t.send.share}
-            </Button>
-          )}
-          <span
-            class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-            role="status"
-          >
-            {note && t.send.copyNote[note]}
-          </span>
         </div>
       </ItemCard>
     </li>

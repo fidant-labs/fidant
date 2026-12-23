@@ -1,5 +1,5 @@
-// The form of the send page's step 2, which adds a recipient, and the connection options under it.
-// The page (SendPage.tsx) keeps their state, checks what is typed, adds the link and sets the relay.
+// The form of the send page's step 2, which adds a recipient, and the connection options, under the
+// cards. The page (SendPage.tsx) keeps their state, checks what is typed, adds the link and sets the relay.
 
 import { MAX_ADDRESS } from "@fidant/protocol";
 import { Alert, AlertDescription } from "#components/ui/alert";
