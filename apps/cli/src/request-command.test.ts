@@ -262,7 +262,9 @@ test("--wait stops at the accept and never cuts off a transfer under way", async
 
 const DROPPED =
   "The connection to the sender dropped. Trying to continue the file for 2 minutes…\n";
-const RELAY = "Waiting for the sender to allow our relay…\n";
+const RELAY =
+  "Waiting for the sender to allow our relay…\nThe sender's page or CLI must be open, and they must answer there.\n";
+const RELAY_LONG = "No answer yet. Contact the sender and ask them to check their page or CLI.\n";
 
 /** The accept and a file of 1000 bytes, as the receiver reports them; then stderr starts over. */
 function accepted(h: ReturnType<typeof harness>) {
@@ -329,15 +331,20 @@ test("after a drop, the wait for the sender to allow our relay is said once, and
   await h.ready();
   // Before the accept each connection may be another sender's.
   h.emit({ type: "relay-wait" });
+  h.emit({ type: "relay-wait-long" });
   h.emit({ type: "relay-wait" });
-  assert.equal(h.err(), RELAY + RELAY);
+  h.emit({ type: "relay-wait-long" });
+  assert.equal(h.err(), (RELAY + RELAY_LONG).repeat(2));
   const err = accepted(h);
   for (let drop = 0; drop < 2; drop++) {
     h.emit({ type: "dropped" });
     h.emit({ type: "relay-wait" });
+    h.emit({ type: "relay-wait-long" });
     h.emit({ type: "relay-wait" });
+    h.emit({ type: "relay-wait-long" });
   }
-  assert.equal(err(), (DROPPED + RELAY).repeat(2));
+  assert.equal(err(), (DROPPED + RELAY + RELAY_LONG).repeat(2));
+  assert.deepEqual(h.out, [URL_LINE]);
   h.finish({ type: "stopped" });
   await h.code;
 });
@@ -961,6 +968,7 @@ test("--group numbers each submission at its accept and prints each path once, a
     "Submission 1: File: a?[2J?.txt",
     "Submission 1: Size: 1.0 kB",
     "Waiting for the sender to allow our relay…",
+    "The sender's page or CLI must be open, and they must answer there.",
     `Submission 2: Sender's key fingerprint: ${"b".repeat(22)}`,
     "Submission 2: File: b.txt",
     "Submission 2: Size: 1.0 kB",

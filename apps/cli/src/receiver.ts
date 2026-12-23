@@ -170,6 +170,8 @@ export type ReceiverEvent =
   | { type: "accepted" }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
+  /** That wait has lasted CONTACT_AFTER_MS. */
+  | { type: "relay-wait-long" }
   /**
    * The manifest named the files, one per field in the form's order, and their sinks are claimed;
    * the first starts arriving. `size` is their total. Names, sizes and from are the sender's. A
@@ -229,6 +231,9 @@ function memorySink() {
   };
   return { sink, discard, secret: () => Buffer.concat(held) };
 }
+
+/** When a wait for the relay says to contact the sender: the same for every size of file. */
+const CONTACT_AFTER_MS = 60_000;
 
 /** What a file system answers to a name it can't take. */
 const NAME_CODES = new Set(["ENAMETOOLONG", "EILSEQ", "EINVAL"]);
@@ -401,6 +406,11 @@ function receive(
   let saveProblem: "save" | "name" = "save";
   /** The manifest's files were over maxSize, which fails the reply as `mismatch`. */
   let tooBig = false;
+  let relayWait: ReturnType<typeof setTimeout> | undefined;
+  const relayWaitOver = () => {
+    clearTimeout(relayWait);
+    relayWait = undefined;
+  };
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -411,6 +421,7 @@ function receive(
     if (result) {
       return;
     }
+    relayWaitOver();
     result = end.type === "error" && saidDiffers ? { type: "error", problem: "differs" } : end;
     const settled = result;
     void Promise.all([controller.close(), ...settling])
@@ -486,8 +497,17 @@ function receive(
         case "join":
           onEvent({ type: "waiting" });
           break;
-        case "paired":
         case "relay-wait":
+          onEvent({ type: "relay-wait" });
+          relayWait ??= setTimeout(() => onEvent({ type: "relay-wait-long" }), CONTACT_AFTER_MS);
+          break;
+        // A new attempt, a channel that opened after all, or a refusal, whose attempt closes its socket.
+        case "waiting":
+        case "connecting":
+        case "socket-closed":
+          relayWaitOver();
+          break;
+        case "paired":
         case "dropped":
           onEvent({ type: event.type });
           break;
