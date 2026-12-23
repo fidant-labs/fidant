@@ -88,7 +88,7 @@ import {
   type ReceiverHooks,
 } from "@fidant/transfer/receiver-controller";
 import { keyFingerprint, type Request } from "@fidant/transfer/request";
-import type { SignalingClient } from "@fidant/transfer/signaling-client";
+import type { connectSignaling } from "@fidant/transfer/signaling-client";
 import { isTextOffer, TEXT_NAME } from "@fidant/transfer/text-secret";
 import { NodeRTC } from "./rtc.ts";
 import { createFileSink } from "./save-file.ts";
@@ -265,6 +265,8 @@ export type ReceiverOptions = {
   from?: string;
   /** Like wss://fidant.se/signal. */
   signalingUrl: string;
+  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
+  relayUrls?: readonly string[] | undefined;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
   group?: boolean;
   /** The most bytes the files may have together (0136). Never set with `group` or SECRET_FORM: main.ts refuses it. */
@@ -290,7 +292,7 @@ export type ReceiverOptions = {
     signal: AbortSignal,
   ): Promise<boolean>;
   /** For tests. */
-  connect?: (options: { url: string }) => SignalingClient;
+  connect?: typeof connectSignaling;
   createPeer?: ReceiverControllerOptions["createPeer"];
   rtc?: typeof RTCPeerConnection;
   mark?: Parameters<typeof createFileSink>[2];
@@ -473,6 +475,7 @@ function receive(
               },
         }),
     signalingUrl: options.signalingUrl,
+    relayUrls: options.relayUrls,
     capabilities: CLI_CAPABILITIES,
     afterLoss: "continue",
     accepted: () => accepted,

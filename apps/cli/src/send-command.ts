@@ -75,6 +75,8 @@ export async function runSend(
   options: SenderInput & {
     origin: string;
     signalingUrl: string;
+    /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
+    relayUrls?: readonly string[] | undefined;
     /** How long to wait for each recipient to start the download (see send.ts), validated by waitMilliseconds. */
     waitMs: number;
     relay?: boolean;
@@ -306,6 +308,7 @@ export async function runSend(
       ...input,
       origin: options.origin,
       signalingUrl: options.signalingUrl,
+      relayUrls: options.relayUrls,
       relay: options.relay ?? false,
       ...(options.from && { from: options.from }),
       waitMs: options.waitMs,

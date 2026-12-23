@@ -404,8 +404,14 @@ async function writableFolder(
  */
 const canAsk = () => isatty(0) && isatty(2) && isForeground(process.pid);
 
+type SignalingServer = { signalingUrl: string; relayUrls: string[] | undefined };
+
+/** A server named with --signaling has relays of its own, which the origin's pages don't name. */
+const relaysOf = (floor: { relays?: string[] | undefined }) =>
+  values.signaling ? undefined : floor.relays;
+
 /** The floor check (readFloor) and then the signaling server's address, or the end of the run. */
-async function reachServer(origin: string): Promise<string> {
+async function reachServer(origin: string): Promise<SignalingServer> {
   const floor = await readFloor(origin);
   if (floor.unreachable) {
     fail(floor.unreachable);
@@ -415,7 +421,9 @@ async function reachServer(origin: string): Promise<string> {
   }
   const { findSignaling } = await import("./signaling.ts");
   const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
-  return "problem" in found ? fail(found.problem) : found.url;
+  return "problem" in found
+    ? fail(found.problem)
+    : { signalingUrl: found.url, relayUrls: relaysOf(floor) };
 }
 
 /** Said with each usage error of fidant receive about an argument or an option (0146 point 2). */
@@ -459,12 +467,12 @@ async function receiveCommand(): Promise<never> {
   if ("problem" in link) {
     usageError(link.problem);
   }
-  const signalingUrl = await reachServer(origin);
+  const server = await reachServer(origin);
   const { runReceive } = await import("./receive-command.ts");
   process.exit(
     await runReceive({
       link,
-      signalingUrl,
+      ...server,
       folder,
       // 0143 point 2.
       showSecret: !named && isatty(1),
@@ -565,12 +573,12 @@ async function requestCommand(): Promise<never> {
     );
   }
   showTitle();
-  const signalingUrl = await reachServer(origin);
+  const server = await reachServer(origin);
   const { runRequest } = await import("./request-command.ts");
   process.exit(
     await runRequest({
       origin,
-      signalingUrl,
+      ...server,
       folder,
       secret,
       ...(fields && { fields }),
@@ -938,7 +946,9 @@ if (sending && Object.keys(process.env).some((name) => name.startsWith("FIDANT_T
  * any socket, listen, prompt or handoff. Gives reachProblem's text when the origin gave no answer,
  * and the line to print when a newer CLI is available.
  */
-async function readFloor(origin: string): Promise<{ unreachable?: string; notice?: string }> {
+async function readFloor(
+  origin: string,
+): Promise<{ unreachable?: string; notice?: string; relays?: string[] | undefined }> {
   const { behindText, belowText, checkFloor } = await import("./floor.ts");
   const floor = await checkFloor(origin, cli.version);
   switch (floor.kind) {
@@ -947,9 +957,12 @@ async function readFloor(origin: string): Promise<{ unreachable?: string; notice
     case "unreachable":
       return { unreachable: floor.problem };
     case "behind":
-      return { notice: `fidant: ${behindText(cli.version, floor.current)}` };
+      return {
+        notice: `fidant: ${behindText(cli.version, floor.current)}`,
+        relays: floor.relays,
+      };
     case "ok":
-      return {};
+      return { relays: floor.relays };
   }
 }
 
@@ -1035,7 +1048,7 @@ if (sending) {
   if ("problem" in found) {
     fail(found.problem);
   }
-  const signalingUrl = found.url;
+  const server: SignalingServer = { signalingUrl: found.url, relayUrls: relaysOf(floor) };
   let sender: import("./sender.ts").SenderSeams | undefined;
   if (testHooks) {
     const { testSeams } = await import("./test-hooks.ts");
@@ -1047,7 +1060,7 @@ if (sending) {
       files,
       ...(text !== undefined && { text }),
       origin,
-      signalingUrl,
+      ...server,
       relay,
       names,
       from,
@@ -1079,7 +1092,7 @@ if (sending) {
       ...(text !== undefined && { text }),
       picks,
       origin,
-      signalingUrl,
+      ...server,
       waitMs,
       relay,
       from,

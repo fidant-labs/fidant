@@ -62,6 +62,7 @@ function harness(
   const code = runRequest({
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: ["turn:relay.test:3478"],
     ...answer,
     waitMs,
     upgrade: "upgrade it",
@@ -858,7 +859,7 @@ test("--max-size reaches the receiver, and a larger file exits 21 with no second
   assert.deepEqual(h.out, [URL_LINE]);
 });
 
-test("--from reaches every receiver, and no output, a group's on the real collector too", async () => {
+test("the relays the pages name and --from reach every receiver, and no output, a group's on the real collector too", async () => {
   for (const answer of [
     { ...FILE, from: "Anna" },
     { ...SAVE_SECRET, from: "Anna" },
@@ -867,6 +868,7 @@ test("--from reaches every receiver, and no output, a group's on the real collec
     const h = harness(60_000, true, undefined, undefined, answer);
     await h.ready();
     assert.equal(h.options()?.from, "Anna");
+    assert.deepEqual(h.options()?.relayUrls, ["turn:relay.test:3478"]);
     assert.equal(h.options()?.group, answer.group);
     h.events.emit("SIGINT", "SIGINT");
     assert.equal(await h.code, SIGNAL_EXIT.SIGINT);

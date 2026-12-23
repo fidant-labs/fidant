@@ -17,7 +17,7 @@ import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { beep, notify } from "./notify.ts";
-import { defaultSignalingUrl } from "./signaling-list.ts";
+import { defaultSignalingUrl, namedRelayUrls } from "./signaling-list.ts";
 import { type TraceEvent, type TraceLog, useTraceLog } from "./trace-log.ts";
 
 /** How long the server may stay unreachable before the page says so. */
@@ -84,6 +84,7 @@ export function useSender(page: {
     const controller = page.connect({
       signaling: connectSignaling({
         url: defaultSignalingUrl(),
+        relayUrls: namedRelayUrls(),
         // Only feeds the trace log.
         onMessage,
       }),

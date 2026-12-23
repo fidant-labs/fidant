@@ -26,6 +26,8 @@ const processIO: SendIO = {
 export async function runReceive(options: {
   link: SendLink;
   signalingUrl: string;
+  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
+  relayUrls?: readonly string[] | undefined;
   /** An existing, writable folder, as realpath gave it. */
   folder: string;
   /** Show a secret on stdout instead of saving it: for a terminal there, with no folder named. */
@@ -65,6 +67,7 @@ export async function runReceive(options: {
     folder: options.folder,
     showSecret: options.showSecret,
     signalingUrl: options.signalingUrl,
+    relayUrls: options.relayUrls,
     onEvent(event) {
       if (event.type === "waiting" && state.unanswered) {
         // As in runRequest: only a connection that dropped brings the run back here.

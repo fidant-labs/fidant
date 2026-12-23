@@ -925,12 +925,14 @@ async function submitting(
     ...(input ?? { paths: [join(dir, "file.txt")] }),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
+    relayUrls: ["turn:relay.test:3478"],
     waitMs: WAIT_MS,
     target: answer,
     ...more,
     sender: {
       ...f.seams,
       connect(options) {
+        assert.deepEqual(options.relayUrls, ["turn:relay.test:3478"]);
         connected();
         return f.seams.connect(options);
       },

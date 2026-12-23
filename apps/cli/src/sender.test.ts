@@ -477,8 +477,9 @@ test("allDelivered needs a recipient, and every one delivered", () => {
   assert.equal(allDelivered(as("delivered", "delivered")), true);
 });
 
-test("connects to the signaling address it was given and builds links on the origin", async () => {
-  let url = "";
+test("connects to the signaling address with the relays it was given, and builds links on the origin", async () => {
+  let given: unknown;
+  const relayUrls = ["turn:sto.relay.fidant.test:3478?transport=udp"];
   const client = {
     send: () => true,
     subscribe: () => () => {},
@@ -490,15 +491,16 @@ test("connects to the signaling address it was given and builds links on the ori
     paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://sto.signal.fidant.test/signal",
+    relayUrls,
     log() {},
     connect(options) {
-      url = options.url;
+      given = options;
       return client;
     },
   });
   try {
     sender.add("Anna");
-    assert.equal(url, "wss://sto.signal.fidant.test/signal");
+    assert.deepEqual(given, { url: "wss://sto.signal.fidant.test/signal", relayUrls });
     assert.match(sender.state().recipients[0]?.url ?? "", /^https:\/\/fidant\.test\/r\//);
   } finally {
     sender.close();

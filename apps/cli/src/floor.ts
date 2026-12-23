@@ -9,6 +9,9 @@
 // an older build may serve no floor. So the floor is no kill switch for a release with a security
 // hole: an origin, a proxy or a network that drops the file lets every CLI go on.
 //
+// The same file names the relays the pages know. The CLI then takes no other from the signaling
+// server (0167), and any when the file names none.
+//
 // Nothing from the body or from an error reaches the output, since text from the network can
 // carry terminal escapes. Only fixed texts, the CLI's own version, the origin and versions
 // that pass isVersion (digits and dots) are printed.
@@ -29,9 +32,9 @@ export type Floor =
   /** This CLI is older than the floor `minimum`. */
   | { kind: "below"; minimum: string }
   /** Supported, but older than the newest CLI, `current`. */
-  | { kind: "behind"; current: string }
+  | { kind: "behind"; current: string; relays?: string[] }
   /** Up to date, newer, or no usable floor (fails open). */
-  | { kind: "ok" };
+  | { kind: "ok"; relays?: string[] };
 
 const OK: Floor = { kind: "ok" };
 
@@ -66,10 +69,11 @@ export async function checkFloor(
     if (compareVersions(version, file.minimum) < 0) {
       return { kind: "below", minimum: file.minimum };
     }
+    const known = file.relays && { relays: file.relays };
     if (compareVersions(version, file.current) < 0) {
-      return { kind: "behind", current: file.current };
+      return { kind: "behind", current: file.current, ...known };
     }
-    return OK;
+    return { kind: "ok", ...known };
   } catch {
     // A body that fails or times out while read, or isn't UTF-8.
     return OK;

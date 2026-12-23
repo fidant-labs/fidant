@@ -82,6 +82,39 @@ test("tells onMessage each message sent and received, before subscribers, and no
   ]);
 });
 
+test("a joined keeps only the relays the pages name, and its stun: URLs", () => {
+  const stun = "stun:other.test:3478";
+  const turn = "turn:relay.test:3478?transport=udp";
+  const turns = "turns:relay.test:443?transport=tcp";
+  const credentials = { username: "u", credential: "c" };
+  const joinedWith = (urls: string[], relayUrls: string[] | undefined) => {
+    const seen: unknown[] = [];
+    const client = connectSignaling({ url: "wss://x/signal", relayUrls });
+    client.subscribe((message) => {
+      seen.push(message.t === "joined" && [message.turn, message.iceServers]);
+    });
+    const iceServers = [{ urls, ...credentials }];
+    receive({ t: "joined", link: LINK, attempt: LINK, iceServers, turn: true });
+    return seen[0];
+  };
+  const all = [stun, turn, turns];
+  assert.deepEqual(joinedWith(all, [turn, turns]), [true, [{ urls: all, ...credentials }]]);
+  assert.deepEqual(joinedWith(all, [turns]), [true, [{ urls: [stun, turns], ...credentials }]]);
+  for (const other of [
+    "turn:evil.test:3478?transport=udp",
+    "turn:relay.test:3479?transport=udp",
+    "turn:relay.test:3478?transport=udp@evil.test",
+  ]) {
+    assert.deepEqual(joinedWith([stun, other], [turn]), [
+      false,
+      [{ urls: [stun], ...credentials }],
+    ]);
+    assert.deepEqual(joinedWith([other], [turn]), [false, []], "no server is left");
+  }
+  assert.deepEqual(joinedWith(all, []), [false, [{ urls: [stun], ...credentials }]]);
+  assert.deepEqual(joinedWith([turn], undefined), [true, [{ urls: [turn], ...credentials }]]);
+});
+
 test("retryDelay waits a random time up to 1 s × 2^failures, capped at 30 s", () => {
   assert.equal(
     retryDelay(0, () => 0),

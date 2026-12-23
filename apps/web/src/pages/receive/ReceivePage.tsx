@@ -51,7 +51,7 @@ import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
 import { notify } from "../../lib/notify.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
 import { readSession, writeSession } from "../../lib/session.ts";
-import { defaultSignalingUrl } from "../../lib/signaling-list.ts";
+import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
 import {
   BlobSink,
   canPickFolder,
@@ -360,6 +360,7 @@ export function ReceivePage({
           }
         : { link: from }),
       signalingUrl: defaultSignalingUrl(),
+      relayUrls: namedRelayUrls(),
       onMessage,
       certificate: recipientCertificate,
       session: {

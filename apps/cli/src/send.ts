@@ -53,6 +53,8 @@ export type SendOptions = SenderInput & {
   origin: string;
   /** The signaling server to host the links on. */
   signalingUrl: string;
+  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
+  relayUrls?: readonly string[] | undefined;
   relay?: boolean;
   /** The sender's own name, shown to the recipient. */
   from?: string;
@@ -256,6 +258,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     ...input,
     origin: options.origin,
     signalingUrl: options.signalingUrl,
+    relayUrls: options.relayUrls,
     relay: options.relay ?? false,
     ...(options.from && { from: options.from }),
     log: options.log,

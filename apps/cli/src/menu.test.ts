@@ -257,6 +257,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
       text,
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
+      relayUrls: ["turn:relay.test:3478"],
       names: ["Anna"],
       from: "Erik",
     },
@@ -277,6 +278,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
   assert.equal(given[0]?.text, text);
   assert.deepEqual(given[0]?.paths, []);
   assert.equal(given[0]?.from, "Erik");
+  assert.deepEqual(given[0]?.relayUrls, ["turn:relay.test:3478"]);
   const screen = fake.screen.join("");
   assert.ok(
     screen.includes("\x1b[H  fidant\x1b[K\r\n  Secret\x1b[K\r\n"),

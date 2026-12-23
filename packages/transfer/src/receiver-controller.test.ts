@@ -1380,6 +1380,25 @@ test("without restarts the relay is used from the start exactly when `joined` sa
   assert.equal(other.h.peers[0]?.options.relayFromStart, false);
 });
 
+test("each attempt's client takes only the relays the pages name", async (t) => {
+  const given: unknown[] = [];
+  const relayUrls = ["turn:relay.test:3478"];
+  const h = harness(
+    t,
+    { link: createLink("https://fidant.test") },
+    {
+      relayUrls,
+      connect: (options) => {
+        given.push(options.relayUrls);
+        return fakes().seams.connect(options);
+      },
+    },
+  );
+  h.controller.start();
+  await until(() => given.length > 0, "the client");
+  assert.deepEqual(given, [relayUrls]);
+});
+
 test("without restarts a turn before the channel opens starts a new attempt, and one after is a loss", async (t) => {
   const { h } = await cliLink(t);
   h.socket().open();

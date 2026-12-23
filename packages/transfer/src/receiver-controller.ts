@@ -504,6 +504,8 @@ export type ReceiverControllerOptions = (
 ) & {
   /** Like wss://fidant.se/signal: each attempt opens its own client on it. */
   signalingUrl: string;
+  /** The relay URLs the pages name, for each attempt's client. */
+  relayUrls?: SignalingOptions["relayUrls"];
   /** Sees each message each attempt's client sends and receives, for the page's traces. */
   onMessage?: SignalingOptions["onMessage"];
   capabilities: readonly ReceiverCapability[];
@@ -803,6 +805,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     const id = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
     const signaling = connect({
       url: options.signalingUrl,
+      relayUrls: options.relayUrls,
       ...(options.onMessage && { onMessage: options.onMessage }),
     });
     const abort = new AbortController();

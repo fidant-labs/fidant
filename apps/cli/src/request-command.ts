@@ -71,6 +71,8 @@ type Words = {
 export async function runRequest(options: {
   origin: string;
   signalingUrl: string;
+  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
+  relayUrls?: readonly string[] | undefined;
   /** An existing, writable folder, as realpath gave it, or undefined to show the secret on stdout. */
   folder: string | undefined;
   /** Ask for a secret instead of files (0143). main.ts never gives `fields` with it, and always gives files a folder. */
@@ -141,6 +143,7 @@ export async function runRequest(options: {
     folder: options.folder,
     fields,
     signalingUrl: options.signalingUrl,
+    relayUrls: options.relayUrls,
     ...(options.from && { from: options.from }),
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   };

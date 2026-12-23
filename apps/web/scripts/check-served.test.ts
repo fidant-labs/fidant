@@ -148,10 +148,12 @@ test("the build env drops what the release does not set and keeps the rest", () 
     NODE_ENV: "development",
     VITE_X: "y",
     SIGNALS_FILE: "other.json",
+    RELAYS_FILE: "other-relays.json",
   });
   assert.equal(env.PATH, "/bin");
   assert.equal(env.HOME, "/h");
   assert.equal(env.SIGNALS_FILE, "signals.json");
+  assert.equal(env.RELAYS_FILE, undefined);
   assert.equal(env.FIDANT_E2E_SLACK_KEY, undefined);
   assert.equal(env.NODE_ENV, undefined);
   assert.equal("VITE_X" in env, false);

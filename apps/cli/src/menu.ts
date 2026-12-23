@@ -43,6 +43,8 @@ export type MenuOptions = MenuInput & {
   origin: string;
   /** The signaling server to host the links on. */
   signalingUrl: string;
+  /** The only relay URLs taken from the signaling server, from the origin's /cli.json (0167). */
+  relayUrls?: readonly string[] | undefined;
   relay?: boolean;
   /** Recipients to start with, from --to. */
   names?: readonly string[];
@@ -236,6 +238,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       ...input,
       origin: options.origin,
       signalingUrl: options.signalingUrl,
+      relayUrls: options.relayUrls,
       relay,
       // The menu answers the ask to allow our relay for one link (r).
       asks: true,
