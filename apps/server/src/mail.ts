@@ -100,7 +100,9 @@ export function smtpMailer(config: {
   });
   return async (mail) => {
     try {
-      await transport.sendMail({ from: config.from, to: mail.to, ...compose(mail) });
+      // As an object: nodemailer parses a string again, and refuses some addresses our parser takes.
+      const to = { name: "", address: mail.to };
+      await transport.sendMail({ from: config.from, to, ...compose(mail) });
     } catch {
       // SMTP errors can quote the address, so none of it travels further.
       throw new Error("mail not sent");
