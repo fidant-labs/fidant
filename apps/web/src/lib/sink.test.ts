@@ -9,6 +9,7 @@ import {
   createFolderSinks,
   createSink,
   FileSystemSink,
+  filesGoTo,
   isPickerCancel,
   isPickerLapsed,
   type SaveWritable,
@@ -102,6 +103,43 @@ test("FileSystemSink removes the picked file on abort, not after close", async (
   await kept.close();
   await kept.abort();
   assert.deepEqual(done.log, ["close"]);
+});
+
+test("FileSystemSink removes a file whose close failed, and on discard one already closed", async () => {
+  const log: string[] = [];
+  const sinkOf = (close: () => Promise<void>) =>
+    new FileSystemSink(
+      { ...fakeWritable().writable, close },
+      {
+        createWritable: async () => fakeWritable().writable,
+        remove: async () => void log.push("remove"),
+      },
+    );
+  const full = sinkOf(() => Promise.reject(new DOMException("No space.", "QuotaExceededError")));
+  await assert.rejects(full.close(), { name: "QuotaExceededError" });
+  await full.abort();
+  assert.deepEqual(log, ["remove"]);
+
+  const done = sinkOf(async () => {});
+  await done.close();
+  await done.discard();
+  assert.deepEqual(log, ["remove", "remove"]);
+});
+
+test("a second discard leaves a new file of the same name alone", async (t) => {
+  const g = globalThis as { showDirectoryPicker?: ShowDirectoryPicker };
+  t.after(() => {
+    delete g.showDirectoryPicker;
+  });
+  const folder = fakeFolder([]);
+  g.showDirectoryPicker = folder.picker;
+  const [sink] = (await createFolderSinks(["a.txt"])) as [FileSystemSink];
+  await sink.close();
+  await sink.discard();
+  assert.deepEqual([...folder.files.keys()], []);
+  folder.files.set("a.txt", "new");
+  await sink.discard();
+  assert.deepEqual([...folder.files], [["a.txt", "new"]]);
 });
 
 test("createSink falls back to a BlobSink without showSaveFilePicker", async () => {
@@ -212,6 +250,37 @@ test("createFolderSinks saves each file under a new name in the picked folder", 
     "b (1).bin": "3",
     "_._c": "4",
   });
+});
+
+test("filesGoTo picks a folder, the save dialog or memory", (t) => {
+  const g = globalThis as {
+    showSaveFilePicker?: ShowSaveFilePicker;
+    showDirectoryPicker?: ShowDirectoryPicker;
+  };
+  t.after(() => {
+    delete g.showSaveFilePicker;
+    delete g.showDirectoryPicker;
+  });
+  const cases: [string, number, boolean, ("save" | "folder")[], ReturnType<typeof filesGoTo>][] = [
+    ["several files", 2, false, ["save", "folder"], "folder"],
+    ["several files, no folder picker", 2, false, ["save"], "memory"],
+    ["one file and texts", 1, false, ["save", "folder"], "dialog"],
+    ["one file and texts, no save dialog", 1, false, ["folder"], "memory"],
+    ["only texts", 0, false, ["save", "folder"], "memory"],
+    ["several files taken unasked", 2, true, ["save", "folder"], "memory"],
+    ["one file taken unasked", 1, true, ["save", "folder"], "memory"],
+  ];
+  for (const [name, files, unasked, pickers, expected] of cases) {
+    delete g.showSaveFilePicker;
+    delete g.showDirectoryPicker;
+    if (pickers.includes("save")) {
+      g.showSaveFilePicker = async () => ({ createWritable: async () => fakeWritable().writable });
+    }
+    if (pickers.includes("folder")) {
+      g.showDirectoryPicker = fakeFolder([]).picker;
+    }
+    assert.equal(filesGoTo(files, unasked), expected, name);
+  }
 });
 
 test("createFolderSinks removes the files it made when one can't be made", async (t) => {

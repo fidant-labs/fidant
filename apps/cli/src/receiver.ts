@@ -71,11 +71,11 @@
 
 import {
   type BundleEntry,
-  BundleSink,
   entriesAnswer,
   MAX_ITEMS,
   maxTextBundleBytes,
 } from "@fidant/transfer/bundle";
+import { BundleSink } from "@fidant/transfer/bundle-sink";
 import type { Field } from "@fidant/transfer/form";
 import type { Link } from "@fidant/transfer/link";
 import { type FileOffer, ReceiveError, type Sink } from "@fidant/transfer/receive-file";
