@@ -1362,6 +1362,20 @@ test("FidantCi in each account holds the deploy boundary, attached to nothing, t
             `arn:aws:s3-object-lambda:*:${pocAccount}:accesspoint/*`,
           ],
         },
+        {
+          Action: [
+            "lightsail:GetInstanceAccessDetails",
+            "lightsail:DownloadDefaultKeyPair",
+            "lightsail:CreateInstanceSnapshot",
+            "lightsail:CreateDiskSnapshot",
+            "lightsail:CreateInstancesFromSnapshot",
+            "lightsail:CreateDiskFromSnapshot",
+            "lightsail:CopySnapshot",
+            "lightsail:ExportSnapshot",
+          ],
+          Effect: "Deny",
+          Resource: "*",
+        },
       ],
     },
   };

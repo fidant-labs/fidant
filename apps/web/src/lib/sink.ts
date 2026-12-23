@@ -119,8 +119,9 @@ export class FileSystemSink {
     if (this.state !== "open") {
       throw new Error("sink is closed");
     }
-    this.state = "closed";
+    // "closed" only once it is: a close that fails, as on a full disk, leaves abort() to remove the file.
     await this.writable.close();
+    this.state = "closed";
     return undefined;
   }
 
@@ -132,6 +133,18 @@ export class FileSystemSink {
     try {
       await this.writable.abort();
     } catch {}
+    await this.remove();
+  }
+
+  async discard(): Promise<void> {
+    if (this.state !== "closed") {
+      return this.abort();
+    }
+    this.state = "aborted";
+    await this.remove();
+  }
+
+  private async remove(): Promise<void> {
     try {
       await this.handle?.remove?.();
     } catch {}
@@ -200,6 +213,20 @@ function folderPicker(): ShowDirectoryPicker | undefined {
 /** True if several received files can be saved into a folder the user picks. */
 export function canPickFolder(): boolean {
   return folderPicker() !== undefined;
+}
+
+/**
+ * Where a transfer's `files` files go, in this browser: into a folder, through the save dialog, or
+ * to memory, as all of it does when the page takes it `unasked` (decisions 0111, 0121 and 0174).
+ */
+export function filesGoTo(files: number, unasked: boolean): "folder" | "dialog" | "memory" {
+  if (unasked || files === 0) {
+    return "memory";
+  }
+  if (files === 1) {
+    return canPickSaveFile() ? "dialog" : "memory";
+  }
+  return canPickFolder() ? "folder" : "memory";
 }
 
 /**

@@ -171,8 +171,8 @@
 // - When the data channel opens, receiveFile runs the transfer. The offer
 //   screen resolves its decision with a Sink (Receive) or undefined (Decline);
 //   a one-to-one request's page resolves it itself for an answer under the cap.
-//   Every transfer is a bundle (decision 0114). A form of several fields or a
-//   group request takes it into memory and reads it once it has arrived;
+//   Every transfer is a bundle (decision 0114). A group request takes it into
+//   memory and reads it once it has arrived;
 //   otherwise Receive, or the page itself, accepts it with a BundleSink, and its list of items, in
 //   the first CHUNK, picks each item's sink (openBundle): a secret to memory, one file to a
 //   save dialog, several to a folder the recipient picks, or to memory without a folder
@@ -206,11 +206,11 @@
 // page's own or the pin refuses ends the attempt with no answer and no candidates.
 //
 // Every request answer is a bundle (decision 0114), and its offer lists the form's labels. A
-// one-to-one request of one field takes it as a sent bundle: the page's first take (its own under
-// the cap below, or Receive), then openBundle, which fails an item that isn't its field's kind
-// as "mismatch" before anything is written, and a choice field's text is checked before RECEIPT.
-// A form of several fields, and a group request, take it into memory and check it with
-// readBundle, and its choices, before RECEIPT.
+// one-to-one request takes it as a sent bundle: the page's first take (its own under the cap
+// below, or Receive), then a BundleSink with the form's fields, which fails a list of items that
+// doesn't answer them as "mismatch" before openBundle, and a wrong pick once its text is in, so
+// before any file is kept (decision 0174). A group request takes it into memory and checks it
+// with readBundle, and its choices, before RECEIPT.
 //
 // A one-to-one request takes an answer no larger than maxGroupBundleBytes at its offer without a
 // click (takesOffer, decision 0121), pinning its sender then, unless `holdFile` holds it (a typed
@@ -243,7 +243,8 @@ import type {
   ServerMessage,
 } from "@fidant/protocol";
 import { encodeBase64url } from "./base64url.ts";
-import { type BundleEntry, BundleSink } from "./bundle.ts";
+import type { BundleEntry } from "./bundle.ts";
+import { BundleSink } from "./bundle-sink.ts";
 import type { Field } from "./form.ts";
 import { deriveSignalKey } from "./keys.ts";
 import { LINK_ID_BYTES } from "./link.ts";

@@ -6,6 +6,45 @@ import { choose, expect, ownScripts, started, test } from "../src/fixtures.ts";
 
 const shown = (page: Page) => page.locator("main:not([hidden] *) h1").first();
 
+/** Holds back a page's script: `requested` resolves once the app asks for it, `release` lets it arrive. */
+async function hold(page: Page, script: string) {
+  const file = new RegExp(`/assets/${script}-[\\w-]{8}\\.js$`);
+  const { promise: held, resolve } = Promise.withResolvers<void>();
+  await page.route(file, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const requested = page.waitForRequest(file);
+  return {
+    requested,
+    release: async () => {
+      resolve();
+      await (await (await requested).response())?.finished();
+    },
+  };
+}
+
+/** Every title on screen from now on, up to the frame it is read in: "" for none, without repeats in a row. */
+async function titlesShown(page: Page) {
+  await page.evaluate(() => {
+    const titles: string[] = [];
+    const sample = () => {
+      const title = document.querySelector("#app main:not([hidden] *) h1")?.textContent ?? "";
+      if (title !== titles.at(-1)) {
+        titles.push(title);
+      }
+      requestAnimationFrame(sample);
+    };
+    sample();
+    Object.assign(window, { titles });
+  });
+  return () =>
+    page.evaluate(async () => {
+      await new Promise(requestAnimationFrame);
+      return (window as unknown as { titles: string[] }).titles;
+    });
+}
+
 test("a page loads only its own language, and a switch loads the other in place", async ({
   page,
 }) => {
@@ -151,6 +190,80 @@ test("a theme or language change while the next page loads keeps the last page o
   await expect(page).toHaveURL(/\/sv\/hur$/);
   await page.goBack();
   await expect(shown(page)).toHaveText("Integritet");
+});
+
+for (const first of ["overtaken", "newest"] as const) {
+  test(`clicks on more links before their pages have loaded keep the last page on screen, the ${first} script first`, async ({
+    page,
+  }) => {
+    const how = await hold(page, "HowPage");
+    const request = await hold(page, "RequestPage");
+    const send = await hold(page, "SendPage");
+    const menu = page.locator("header nav");
+    await page.goto("/privacy");
+    await started(page);
+    const titles = await titlesShown(page);
+    await menu.getByRole("link", { name: "How it works" }).click();
+    await how.requested;
+    await menu.getByRole("link", { name: "Request", exact: true }).click();
+    await request.requested;
+    await menu.getByRole("link", { name: "Send", exact: true }).click();
+    await send.requested;
+    await expect(page).toHaveURL(/\/send$/);
+    if (first === "overtaken") {
+      await how.release();
+      await request.release();
+    }
+    await expect(shown(page)).toHaveText("Privacy");
+    await expect(page).toHaveTitle(/^Privacy/);
+    await expect(menu.locator("[aria-current=page]")).toHaveText("Privacy");
+    await send.release();
+    await expect(shown(page)).toHaveText("Send something securely");
+    await expect(shown(page)).toBeFocused();
+    await expect(menu.locator("[aria-current=page]")).toHaveText("Send");
+    await how.release();
+    await request.release();
+    expect(await titles()).toEqual(["Privacy", "Send something securely"]);
+    await page.goBack();
+    await expect(shown(page)).toHaveText("Request a file");
+    await page.goBack();
+    await expect(shown(page)).toHaveText("What Fidant is");
+  });
+}
+
+test("Back and Forward work while other pages load, and a link to the page shown keeps it", async ({
+  page,
+}) => {
+  const how = await hold(page, "HowPage");
+  const send = await hold(page, "SendPage");
+  const menu = page.locator("header nav");
+  await page.goto("/privacy");
+  await started(page);
+  const titles = await titlesShown(page);
+  await menu.getByRole("link", { name: "How it works" }).click();
+  await how.requested;
+  await menu.getByRole("link", { name: "Send", exact: true }).click();
+  await send.requested;
+  await menu.getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/send$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/how$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await how.release();
+  await expect(shown(page)).toHaveText("Privacy");
+  await page.goForward();
+  await expect(shown(page)).toHaveText("What Fidant is");
+  expect(await titles()).toEqual(["Privacy", "What Fidant is"]);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/send$/);
+  await expect(shown(page)).toHaveText("What Fidant is");
+  await send.release();
+  await expect(shown(page)).toHaveText("Send something securely");
+  await expect(menu.locator("[aria-current=page]")).toHaveText("Send");
+  expect(await titles()).toEqual(["Privacy", "What Fidant is", "Send something securely"]);
 });
 
 for (const path of [

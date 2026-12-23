@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
-import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
+import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
+import { BundleSink } from "./bundle-sink.ts";
 import { createLink } from "./link.ts";
 import type { Peer } from "./peer.ts";
 import { GROUP_OFFER_MS, type Sink } from "./receive-file.ts";

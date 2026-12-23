@@ -464,8 +464,9 @@ export const transfer = {
     bundle: {
       title: "The sender answered your request",
       receive: "Receive",
-      memoryWarning:
-        "This page keeps everything the sender sends in memory until you save it, which can slow down or crash the tab.",
+      /** Under Receive, when the files go to a folder the requester picks (decision 0174). */
+      folderNext:
+        "This reply is large. When you press Receive, your browser asks for a folder to save the files in.",
       verified: "We checked it: this is exactly what was sent, and it answers your request.",
     },
     /**

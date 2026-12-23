@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { type TestContext, test } from "node:test";
 import { encodeBase64url } from "./base64url.ts";
-import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink } from "./bundle.ts";
+import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf } from "./bundle.ts";
+import { BundleSink } from "./bundle-sink.ts";
 import type { Field } from "./form.ts";
 import {
   encodeEnd,
@@ -34,6 +35,7 @@ import {
   type Sink,
 } from "./receive-file.ts";
 import { type FileSource, type FrameChannel, type SendResult, sendFile } from "./send-file.ts";
+import { TEXT_NAME, TEXT_TYPE } from "./text-secret.ts";
 
 /** The real clock, so that frames still travel and waits still end in a test that mocks setTimeout. */
 const realTimeout = setTimeout;
@@ -768,6 +770,134 @@ test("a BundleSink's invalid bundle fails as invalid, not as a save failure", as
   assert.equal(opened, 0);
   r.pair.close();
   await assert.rejects(r.sending, "no RECEIPT");
+});
+
+/** A channel pair, and `heard`, which closes it and resolves with the kinds of the frames the recipient sent on it. */
+function heardPair(t: TestContext) {
+  const kinds: (number | undefined)[] = [];
+  const pair = channelPair({ afterToSender: (frame) => kinds.push(frame[1]) });
+  // A failed assertion would otherwise leave the sender waiting and the run going.
+  t.after(() => pair.close());
+  const heard = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    pair.close();
+    return kinds;
+  };
+  return { pair, heard };
+}
+
+test("a file that can't be closed is discarded and gets no receipt", async (t) => {
+  const sink = new RecordingSink();
+  sink.close = () => Promise.reject(new Error("disk full"));
+  const { pair, heard } = heardPair(t);
+  const r = run({ bytes: new Uint8Array(randomBytes(1000)), sink, pair });
+  await assert.rejects(r.receiving, failedWith("save"));
+  assert.equal(sink.aborted, true);
+  assert.deepEqual(await heard(), [RecipientKind.ACCEPT, RecipientKind.CREDIT]);
+});
+
+test("an answer whose pick its form doesn't offer gets no receipt, and its file is discarded", async (t) => {
+  const fields: Field[] = [
+    { kind: "file", label: "Photo" },
+    { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+  ];
+  const answer = async (pick: string) => {
+    const file = bundleOf([
+      new File(["abc"], "a.jpg", { type: "image/jpeg" }),
+      new File([pick], TEXT_NAME, { type: TEXT_TYPE }),
+    ]);
+    const items = [new RecordingSink(), new RecordingSink()];
+    const sink = new BundleSink({ size: file.size, fields, open: async () => items });
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const { pair, heard } = heardPair(t);
+    return { photo: items[0], heard, r: run({ bytes, file, sink, pair }) };
+  };
+  const good = await answer("M");
+  assert.equal((await good.r.receiving).type, "received");
+  assert.deepEqual(await good.r.sending, { type: "receipt", match: true });
+  assert.equal(good.photo?.closed, true);
+
+  const bad = await answer("X");
+  await assert.rejects(bad.r.receiving, failedWith("mismatch"));
+  assert.deepEqual([bad.photo?.closed, bad.photo?.aborted], [false, true]);
+  assert.deepEqual(await bad.heard(), [RecipientKind.ACCEPT, RecipientKind.CREDIT]);
+});
+
+/** An answer to a form of a file, a choice and two more files, and a BundleSink that takes it. */
+async function largeAnswer() {
+  const fields: Field[] = [
+    { kind: "file", label: "Photo" },
+    { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+    { kind: "file", label: "Front" },
+    { kind: "file", label: "Back" },
+  ];
+  const parts = [1, 2, 3].map(() => new Uint8Array(randomBytes(200_000)));
+  const [photo, front, back] = parts.map((part, i) => new File([part], `${i}.bin`)) as [
+    File,
+    File,
+    File,
+  ];
+  const file = bundleOf([photo, new File(["M"], TEXT_NAME, { type: TEXT_TYPE }), front, back]);
+  const items = fields.map(() => new RecordingSink()) as [
+    RecordingSink,
+    RecordingSink,
+    RecordingSink,
+    RecordingSink,
+  ];
+  const opened: number[] = [];
+  const sink = new BundleSink({
+    size: file.size,
+    fields,
+    open: async (entries) => {
+      opened.push(entries.length);
+      return items;
+    },
+  });
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return { sent: { bytes, file, sink }, items, opened, parts };
+}
+
+test("a connection lost in a file after a checked choice keeps every file open, and the next attempt finishes them", async (t) => {
+  const { sent, items, opened, parts } = await largeAnswer();
+  const pair = channelPair();
+  t.after(() => pair.close());
+  const front = items[2];
+  front.onWrite = () => {
+    if (front.writes === 2) {
+      pair.close();
+    }
+  };
+  const lost = await run({ ...sent, pair }).receiving.catch((error: unknown) => error);
+  assert.ok(lost instanceof ReceiveError && lost.resumable, String(lost));
+  assert.deepEqual(
+    items.map((item) => [item.closed, item.aborted]),
+    [
+      [false, false],
+      [true, false],
+      [false, false],
+      [false, false],
+    ],
+  );
+  const again = run({ ...sent, resumable: lost.resumable });
+  t.after(() => again.pair.close());
+  assert.equal((await again.receiving).type, "received");
+  assert.deepEqual(opened, [4], "the files are made once");
+  const [photo, , ...sides] = await Promise.all(
+    sent.sink.blobs.map(async (blob) => new Uint8Array(await (blob as Blob).arrayBuffer())),
+  );
+  assert.deepEqual([photo, ...sides], parts);
+});
+
+test("a disk that fills in the last file discards every file, and no receipt goes out", async (t) => {
+  const { sent, items } = await largeAnswer();
+  items[3].write = () => Promise.reject(new DOMException("No space.", "QuotaExceededError"));
+  const { pair, heard } = heardPair(t);
+  await assert.rejects(run({ ...sent, pair }).receiving, failedWith("save"));
+  assert.deepEqual(
+    items.map((item) => item.aborted),
+    [true, true, true, true],
+  );
+  assert.equal((await heard()).includes(RecipientKind.RECEIPT), false);
 });
 
 test("a lost connection keeps the sink, the checksum so far and the position", async () => {

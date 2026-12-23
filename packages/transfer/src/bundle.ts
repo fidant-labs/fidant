@@ -9,9 +9,8 @@
 
 import { type Field, type FieldKind, isChoiceAnswer } from "./form.ts";
 import { fileProblem } from "./frames.ts";
-import { ReceiveError, type Sink } from "./receive-file.ts";
-import { abortable, type FileSource } from "./send-file.ts";
-import { decodeText, isTextOffer, MAX_TEXT_BYTES, TEXT_TYPE } from "./text-secret.ts";
+import type { FileSource } from "./send-file.ts";
+import { decodeText, isTextOffer, MAX_TEXT_BYTES } from "./text-secret.ts";
 
 export const BUNDLE_NAME = "bundle";
 export const BUNDLE_TYPE = "application/x-fidant-bundle";
@@ -20,7 +19,7 @@ export function isBundle(offer: { name: string; type: string }): boolean {
   return offer.name === BUNDLE_NAME && offer.type === BUNDLE_TYPE;
 }
 
-const MAX_MANIFEST_BYTES = 16 * 1024;
+export const MAX_MANIFEST_BYTES = 16 * 1024;
 /** The most items one send may hold, at most one of them a secret. */
 export const MAX_ITEMS = 10;
 
@@ -84,7 +83,7 @@ export function bundleSource(items: readonly FileSource[]): FileSource {
 }
 
 /** The entries of a manifest's bytes, or undefined unless it is a JSON list of [name, type, size]. */
-function parseManifest(bytes: Uint8Array): BundleEntry[] | undefined {
+export function parseManifest(bytes: Uint8Array): BundleEntry[] | undefined {
   let manifest: unknown;
   try {
     manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -136,7 +135,7 @@ export function maxGroupBundleBytes(fields: readonly Field[]): number {
 /**
  * Whether a manifest's entries answer `fields` exactly (0109 point 3): one per field, in order, a
  * text for a text or choice field and a file the send page would take for a file field. The receive
- * page checks it in readBundle, the CLI on the streamed manifest.
+ * page checks it in BundleSink, or for a group in readBundle, the CLI on the streamed manifest.
  */
 export function entriesAnswer(fields: readonly Field[], entries: readonly BundleEntry[]): boolean {
   return (
@@ -152,8 +151,7 @@ export function entriesAnswer(fields: readonly Field[], entries: readonly Bundle
 
 /**
  * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
- * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal. Only a
- * recipient that holds the answers in memory can run it.
+ * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
  */
 export async function answersChoices(
   fields: readonly Field[],
@@ -198,157 +196,4 @@ export async function readBundle(
     offset += size;
   }
   return offset === blob.size ? items : undefined;
-}
-
-export type BundleSinkOptions = {
-  /** META's size: the whole bundle's, header included. */
-  size: number;
-  /** The most items the bundle may hold. */
-  maxItems: number;
-  /**
-   * One sink per entry, in order, called once the manifest checks out. Must reject when the
-   * attempt ends: receiveFile waits for a pending write before it aborts the sink.
-   */
-  open(entries: BundleEntry[]): Promise<Sink[]>;
-};
-
-/**
- * Reads a bundle as it streams (0111 point 4): buffers the header, checks the manifest, then
- * writes each item to its own sink and closes the sinks only in close(), after END's checksum has matched. Anything
- * wrong with the bundle throws ReceiveError("invalid").
- */
-export class BundleSink implements Sink {
-  /** What each item's sink returned from close(), in order. */
-  readonly blobs: (Blob | undefined)[] = [];
-  private readonly options: BundleSinkOptions;
-  private buffered = new Uint8Array(0);
-  private manifest: BundleEntry[] | undefined;
-  private sinks: Sink[] | undefined;
-  /** Bytes of the bundle written so far, once the header is in. */
-  private offset = 0;
-  private item = 0;
-  private itemEnd = 0;
-  private readonly stopped = new AbortController();
-  private closed = false;
-
-  constructor(options: BundleSinkOptions) {
-    this.options = options;
-  }
-
-  /** The manifest's entries, once the header checked out: set before any item's byte is written. */
-  get entries(): readonly BundleEntry[] | undefined {
-    return this.manifest;
-  }
-
-  async write(chunk: Uint8Array): Promise<void> {
-    this.stopped.signal.throwIfAborted();
-    let rest: Uint8Array | undefined = chunk;
-    if (!this.sinks) {
-      rest = await this.readHeader(chunk);
-    }
-    if (rest) {
-      await this.route(rest);
-    }
-  }
-
-  /** Resolves with what the lone item's sink returned; undefined for any other count (FID-774 reads `blobs`). */
-  async close(): Promise<Blob | undefined> {
-    if (!this.manifest || this.item < this.manifest.length) {
-      throw invalid("the bundle ended before its items did");
-    }
-    // Only now, after END's checksum, does an item's sink keep its file: until then abort() can still remove it.
-    for (const sink of this.sinks as Sink[]) {
-      this.blobs.push(await sink.close());
-    }
-    this.closed = true;
-    return this.blobs.length === 1 ? this.blobs[0] : undefined;
-  }
-
-  async abort(): Promise<void> {
-    if (this.closed) {
-      return;
-    }
-    this.stopped.abort(new Error("the bundle was discarded"));
-    await Promise.all((this.sinks ?? []).map((sink) => sink.abort().catch(() => {})));
-  }
-
-  /** Buffers the header; once it is complete, checks it, opens the item sinks and returns the bytes after it. */
-  private async readHeader(chunk: Uint8Array): Promise<Uint8Array | undefined> {
-    const bytes = new Uint8Array(this.buffered.length + chunk.length);
-    bytes.set(this.buffered);
-    bytes.set(chunk, this.buffered.length);
-    this.buffered = bytes;
-    if (bytes.length < 4) {
-      return undefined;
-    }
-    const length = new DataView(bytes.buffer).getUint32(0);
-    if (length > MAX_MANIFEST_BYTES || 4 + length > this.options.size) {
-      throw invalid("the bundle's manifest is too long");
-    }
-    if (bytes.length < 4 + length) {
-      return undefined;
-    }
-    const entries = parseManifest(bytes.subarray(4, 4 + length));
-    if (
-      !entries ||
-      entries.length === 0 ||
-      entries.length > this.options.maxItems ||
-      entries.filter((entry) => entry.type === TEXT_TYPE).length > 1 ||
-      !entries.every((entry) =>
-        entry.type === TEXT_TYPE ? isTextOffer(entry) : fileProblem(entry) === "",
-      ) ||
-      entries.reduce((sum, entry) => sum + entry.size, 4 + length) !== this.options.size
-    ) {
-      throw invalid("the bundle's manifest is not valid");
-    }
-    const opening = this.options.open(entries);
-    // Sinks that arrive after abort() are discarded.
-    opening.then(
-      (late) => {
-        if (this.stopped.signal.aborted) {
-          for (const sink of late) {
-            void sink.abort().catch(() => {});
-          }
-        }
-      },
-      () => {},
-    );
-    this.sinks = await abortable(opening, this.stopped.signal);
-    this.manifest = entries;
-    this.buffered = new Uint8Array(0);
-    this.offset = 4 + length;
-    this.itemEnd = this.offset + (entries[0] as BundleEntry).size;
-    this.skipFull();
-    return bytes.subarray(4 + length);
-  }
-
-  /** Writes bytes after the header to the items they belong to. */
-  private async route(chunk: Uint8Array): Promise<void> {
-    const sinks = this.sinks as Sink[];
-    let at = 0;
-    while (at < chunk.length) {
-      const sink = sinks[this.item];
-      if (!sink) {
-        throw invalid("the bundle runs past its items");
-      }
-      const take = Math.min(chunk.length - at, this.itemEnd - this.offset);
-      await sink.write(chunk.subarray(at, at + take));
-      at += take;
-      this.offset += take;
-      this.skipFull();
-    }
-  }
-
-  /** Moves past every complete item, empty items included. Their sinks close only in close(). */
-  private skipFull(): void {
-    const entries = this.manifest as BundleEntry[];
-    while (this.item < entries.length && this.offset === this.itemEnd) {
-      this.item++;
-      this.itemEnd += entries[this.item]?.size ?? 0;
-    }
-  }
-}
-
-function invalid(message: string): ReceiveError {
-  return new ReceiveError("invalid", message);
 }

@@ -412,8 +412,8 @@ export const transfer: TransferText = {
     bundle: {
       title: "Avsändaren har svarat på din förfrågan",
       receive: "Ta emot",
-      memoryWarning:
-        "Sidan håller allt som avsändaren skickar i minnet tills du sparar det, vilket kan göra fliken långsam eller få den att krascha.",
+      folderNext:
+        "Det här svaret är stort. När du trycker på Ta emot frågar webbläsaren efter en mapp att spara filerna i.",
       verified:
         "Vi har kontrollerat det: det här är exakt det som skickades, och det svarar på din förfrågan.",
     },

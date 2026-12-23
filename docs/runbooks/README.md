@@ -18,7 +18,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `mail-sending.md`      | SES sending: turning mail on, pausing, checking and resuming                                                                          |
 | `mail-receiving.md`    | Receiving mail at `limit@relay.fidant.se` and checking it end to end                                                                  |
 | `promote-by-hand.md`   | Promoting a commit to `production` by hand                                                                                            |
-| `release-failures.md`  | A skipped server image, moving `live` back, and the stops that work without a promotion                                               |
+| `release-failures.md`  | The issue a failed run opens, a skipped server image, moving `live` back, and the stops that work without a promotion                 |
 | `malicious-release.md` | Taking a bad release off fidant.se with `malicious-release.sh`: stop, clean the bucket, lift                                          |
 | `malicious-commit.md`  | Ending the AWS sessions a bad commit could take, removing its ways back in, and replacing the server's four secrets                   |
 | `agent-app.md`         | The `fidant-agent` App's keys: how a session acts as the App, setting up a laptop, what to do if a key leaks, and taking the App back |

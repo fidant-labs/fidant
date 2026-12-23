@@ -21,3 +21,30 @@ jobs:
     uses: fidant-labs/fidant/.github/workflows/release-jobs.yml@main
     secrets:
       FIDANT_POC_ACCOUNT: ${{ secrets.FIDANT_POC_ACCOUNT }}
+
+  # One open issue collects every failed run. A run that refused because production moved on comments nothing: the newer run reports its own failure.
+  report:
+    needs: release
+    if: always() && (needs.release.result == 'failure' || needs.release.result == 'cancelled') && needs.release.outputs.superseded != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Comment on the open "Release failed" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID on $GITHUB_SHA"$'\n\n'"What to do next: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/release-failures.md"
+          # Anyone can open an issue with this title, so only one the Actions bot opened counts.
+          issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Release failed" and .user.login == "github-actions[bot]") | .number' | sed -n 1p)
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Release failed" --body "$body"
+          fi
