@@ -7,16 +7,14 @@ import { Icon } from "./icons.tsx";
 
 /** The icon and words of a box that adds something: a large one, or `compact`, a button's height with the icon beside the words. */
 export const addFace = (compact: boolean | undefined) =>
-  compact
-    ? "flex items-center justify-center gap-2 px-4 py-2.5 text-center"
-    : "flex flex-col items-center justify-center gap-3 px-4 py-10 text-center sm:py-14 lg:py-20";
+  `flex items-center justify-center px-4 text-center ${compact ? "gap-2 py-2.5" : "flex-col gap-3 py-10 sm:py-14 lg:py-20"}`;
 
 export function AddIcon({ name, compact }: { name: "file" | "key"; compact: boolean | undefined }) {
-  return compact ? (
-    <Icon name={name} class="size-5 flex-none text-foreground" />
-  ) : (
-    <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-      <Icon name={name} class="size-7" />
+  return (
+    <span
+      class={`inline-flex items-center justify-center text-foreground ${compact ? "" : "size-14 rounded-xl bg-muted"}`}
+    >
+      <Icon name={name} class={compact ? "size-5" : "size-7"} />
     </span>
   );
 }
@@ -37,7 +35,14 @@ export function FileDrop({
   action: string;
   /** Undefined takes the input away and leaves the box as it is; a disabled one stays and dims it. */
   input:
-    | { multiple?: boolean; required?: boolean; disabled?: boolean; onChange(event: Event): void }
+    | {
+        multiple?: boolean;
+        required?: boolean;
+        disabled?: boolean;
+        onClick?(event: MouseEvent): void;
+        onDrop?(): void;
+        onChange(event: Event): void;
+      }
     | undefined;
   /** The id of the error on the page about the file, while there is one. */
   errorId: string | undefined;

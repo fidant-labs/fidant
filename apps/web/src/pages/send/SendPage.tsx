@@ -49,7 +49,7 @@ import {
   takesHandoff,
   unreachable,
 } from "../../lib/local-file.ts";
-import { glideTo, onScreen } from "../../lib/navigate.ts";
+import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
@@ -100,6 +100,15 @@ export type SendPreview = {
   /** The sender clicked Continue, so step 2 shows. Defaults to whether the list has a link. */
   continued?: boolean;
 };
+
+/** Whether a key press or a pointer made the click. */
+const addedBy = (click: MouseEvent) => (click.detail === 0 ? "key" : "pointer");
+
+/** Whether the middle of `el` shows: on screen, and under neither the header nor the bottom bar. */
+function onScreen(el: HTMLElement): boolean {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+}
 
 export function SendPage({
   secret,
@@ -308,23 +317,35 @@ export function SendPage({
     prepare(items, !!secretItem && next.length === 0, loseFile);
   };
 
-  // After a file is added, focus moves to Continue only if that is on screen, so the page doesn't
-  // scroll. If not, it stays where it was, but the focus of a keyboard user, or of a button that went
-  // away, goes to Add file, which scrolls into view if the new rows pushed it off the screen.
-  const focusNext = () => {
+  /**
+   * Focus after the next render, which may take away or turn off what has it. After an add, by a
+   * `key` or a `pointer`, it goes to Continue only if that is on screen, so the page stays still. Any
+   * other focus lost, and a keyboard user's, goes to the first of Add file, Continue and the secret's
+   * box that is on, and scrolls there unless a pointer added.
+   */
+  const keepFocus = (added?: "key" | "pointer") => {
     const focused = document.activeElement;
-    const keyboard = focused?.matches("#file:focus-visible");
+    const top = scrollY;
     requestAnimationFrame(() => {
-      const next = document.getElementById("continue");
-      const add = document.getElementById("file");
-      if (next && onScreen(next)) {
+      if (added) {
+        // Undoes scroll anchoring, which follows the shrinking boxes past the new rows.
+        scrollTo({ top, behavior: "instant" });
+        if (scrollY < top - 1) {
+          // The page is too short for that now.
+          document.querySelector("#files li:last-child")?.scrollIntoView({ block: "nearest" });
+        }
+      }
+      const on = (id: string) => document.querySelector<HTMLElement>(`#${id}:enabled`);
+      const next = on("continue");
+      if (added && next && onScreen(next)) {
         next.focus({ preventScroll: true });
-      } else if (keyboard || !focused?.isConnected) {
-        // Add file is off once the items are full.
-        const target = add?.matches(":disabled") ? next : add;
+      } else if (added === "key" || !focused?.isConnected || focused.matches(":disabled")) {
+        const target = on("file") ?? next ?? on("text");
         target?.focus({ preventScroll: true });
-        // Add file often has focus already, and focusing it again shows nothing.
-        target?.scrollIntoView({ block: "nearest" });
+        if (added !== "pointer") {
+          // Add file often has focus already, and focusing it again shows nothing.
+          target?.scrollIntoView({ block: "nearest" });
+        }
       }
     });
   };
@@ -333,7 +354,7 @@ export function SendPage({
    * Takes chosen files, from the picker or the CLI, after the send's files. A pick is taken whole
    * or refused whole, with an error, and a refused one changes nothing. False when refused.
    */
-  const choose = (chosen: readonly FileSource[]): boolean => {
+  const choose = (chosen: readonly FileSource[], by: "key" | "pointer"): boolean => {
     const next = [...filesRef.current, ...chosen];
     const problem =
       chosen.map(fileProblem).find(Boolean) ??
@@ -354,7 +375,7 @@ export function SendPage({
           : { kind: "files", count: chosen.length, size: chosen.reduce((n, f) => n + f.size, 0) },
     );
     if (first) {
-      focusNext();
+      keepFocus(by);
     }
     return true;
   };
@@ -374,17 +395,6 @@ export function SendPage({
       input.value = "";
     }
     setFileError("");
-  };
-
-  // Whatever had focus may go or be disabled with the next render, which would drop focus to the
-  // body: it goes to Add file then.
-  const keepFocus = () => {
-    const focused = document.activeElement;
-    requestAnimationFrame(() => {
-      if (focused && (!focused.isConnected || focused.matches(":disabled"))) {
-        document.getElementById("file")?.focus();
-      }
-    });
   };
 
   /**
@@ -457,7 +467,7 @@ export function SendPage({
   };
 
   // Take the file: it becomes the page's file, and only now does the page read from it.
-  const takeHanded = (handed: HandedFile) => {
+  const takeHanded = (handed: HandedFile, event: MouseEvent) => {
     // Lost or dropped since this render, or a dev preview.
     if (!handoffRef.current) {
       return;
@@ -466,17 +476,19 @@ export function SendPage({
     setFromCli(undefined);
     // Never refused: the page checked the file before it asked, and adding anything since ends the
     // question.
-    choose([handed]);
+    choose([handed], addedBy(event));
     heldRef.current = handed;
   };
 
+  // What opened the file dialog, or a drop: `:focus-visible` can't tell while the dialog closes.
+  const pickedBy = useRef<"key" | "pointer">("pointer");
   const onFileChange = (event: Event) => {
     dropHandoff();
     const input = event.currentTarget as HTMLInputElement;
     // Copied first: clearing the input empties its list.
     const picked = Array.from(input.files ?? []);
     // The page lists what it took, so its input stays empty for the next pick.
-    choose(picked);
+    choose(picked, pickedBy.current);
     input.value = "";
   };
 
@@ -807,7 +819,17 @@ export function SendPage({
     <FileDrop
       id="file"
       action={t.send.addFile}
-      input={{ multiple: true, disabled: off, onChange: onFileChange }}
+      input={{
+        multiple: true,
+        disabled: off,
+        onClick: (event) => {
+          pickedBy.current = addedBy(event);
+        },
+        onDrop: () => {
+          pickedBy.current = "pointer";
+        },
+        onChange: onFileChange,
+      }}
       errorId={fileError ? "file-error" : undefined}
       compact={compact}
     >
