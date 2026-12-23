@@ -257,8 +257,13 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
     };
     requestAnimationFrame(sample);
   }, first.name);
+  const cleared = sender.getByRole("status").filter({
+    hasText: "Ready for a new file or secret. The old links are gone from this page.",
+  });
+  await expect(cleared).toHaveCount(0);
   await again.click();
   await expect(sender.getByLabel("Add file")).toBeFocused();
+  await expect(cleared).toHaveCount(1);
   const frames = () =>
     sender.evaluate(() => (window as unknown as { newSendFrames: Frames }).newSendFrames);
   await expect.poll(async () => (await frames()).done).toBe(true);
@@ -312,6 +317,10 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const late = await demo.open("recipient-3");
   await late.goto(firstLink);
   await expect(late.getByText("This link isn't active")).toBeVisible();
+  // Said again for the next new send, because the region was emptied in between.
+  await expect(cleared).toHaveCount(0);
+  await again.click();
+  await expect(cleared).toHaveCount(1);
 });
 
 /** Which of `texts` are in a heap snapshot of `page`, which only Chromium takes. */
