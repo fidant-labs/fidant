@@ -260,6 +260,10 @@ async function pickWith(page: Page, open: () => Promise<void>, files: ReturnType
   await focusSettled(page);
 }
 
+/** Safari gives a control clicked with the mouse no focus; Playwright's WebKit on Linux does. */
+const clickFocuses = (browserName: string) =>
+  browserName !== "webkit" || process.platform !== "darwin";
+
 const scrolled = (page: Page) => page.evaluate(() => Math.round(scrollY));
 
 for (const [width, height] of [
@@ -292,8 +296,8 @@ for (const [width, height] of [
     await pickWith(page, () => page.mouse.click((box?.x ?? 0) + 40, (box?.y ?? 0) + 20), small(1));
     await expect(rows).toHaveCount(1);
     expect(await scrolled(page)).toBe(start);
-    // Continue takes focus only where it is on screen. Safari gives a clicked Add file none to keep.
-    const kept = browserName === "webkit" ? page.locator("body") : add;
+    // Continue takes focus only where it is on screen.
+    const kept = clickFocuses(browserName) ? add : page.locator("body");
     await expect(width === 1280 ? next : kept).toBeFocused();
     const compact = await heights();
     expect(Math.max(...compact)).toBeLessThan(60);
@@ -383,8 +387,8 @@ for (const [width, height] of [
     // The tenth turns Add file off, with Continue under the bottom bar.
     await pickAt(height - 130, height - 110, small(1, 9));
     await expect(add).toBeDisabled();
-    // Safari gives a clicked Add file no focus to lose.
-    await expect(browserName === "webkit" ? page.locator("body") : next).toBeFocused();
+    // Without focus on Add file there is none to move.
+    await expect(clickFocuses(browserName) ? next : page.locator("body")).toBeFocused();
   });
 }
 
