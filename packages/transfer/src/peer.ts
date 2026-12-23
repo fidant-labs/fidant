@@ -59,8 +59,9 @@
 // the sender's restart-offer or the next candidate that would connect (FID-869).
 // A peer without TURN servers holds such a "failed" until its stall (onSetupStalled), so the
 // sender can be asked for the relay, and closes then. If ICE is connected when the stall is due
-// but drops before the channel opens, the peer stalls at that drop. The CLI's library reports a
-// lost connection as "closed" instead, which counts as "failed" here (decision 0166).
+// but drops before the channel opens, the peer stalls at that drop. The CLI's library reports that
+// drop as "closed". Before the stall is due, its "closed" can also be a DTLS failure, which the
+// relay can't mend, so the peer closes at once (decision 0166).
 //
 // The version marker (peer-signal.ts) is an `ice` signal whose empty candidate has the username
 // fragment "fidant-v<FRAME_VERSION>". The sender reads the recipient's before the
@@ -958,7 +959,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
 
     next.onconnectionstatechange = () => {
       const state = next.connectionState;
-      if (state === "closed" && (withTurn || opened || pathUp())) {
+      if (state === "closed" && (withTurn || opened || !stallDue || pathUp())) {
         fail("connection-closed");
       } else if (state === "connected") {
         dropped = false;
