@@ -938,18 +938,20 @@ export async function cuttableSignal(page: Page): Promise<CuttableSignal> {
  * `fail` picks a file whose second write runs out of space, and anything else picks a file that
  * takes every write. Each write it takes adds its bytes to `globalThis.written`, and to
  * `globalThis.chunks` when a test set that to an array, and each call is logged to
- * `globalThis.saved`, starting with the dialog itself (`pick`).
+ * `globalThis.saved`, starting with the dialog itself (`pick`). The file has the name the page
+ * suggested, or `globalThis.typed` as if the user changed it.
  */
 export function fakeSavePicker() {
   const g = globalThis as {
     pick?: string;
     saved?: string[];
+    typed?: string;
     written?: number;
     chunks?: Uint8Array[];
     showSaveFilePicker?: unknown;
   };
   const log = (call: string) => g.saved?.push(call);
-  g.showSaveFilePicker = async () => {
+  g.showSaveFilePicker = async (options?: { suggestedName?: string }) => {
     log("pick");
     const mode = g.pick;
     if (mode === "cancel") {
@@ -964,6 +966,7 @@ export function fakeSavePicker() {
     }
     let writes = 0;
     return {
+      name: g.typed ?? options?.suggestedName,
       createWritable: async () => ({
         write: async (data: Uint8Array) => {
           log("write");
@@ -999,6 +1002,7 @@ export function fakeFolderPicker() {
         folder[name] = [];
       }
       return {
+        name,
         createWritable: async () => ({
           write: async (data: Uint8Array) => {
             const bytes = folder[name] ?? [];

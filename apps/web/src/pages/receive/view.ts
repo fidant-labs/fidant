@@ -31,6 +31,8 @@ export type View =
       sha256: string;
       /** A bundle's items, each under its field's label (decision 0109), or a sent bundle's, unlabelled. */
       items?: DoneItem[];
+      /** A lone file's name on disk, when it isn't the sender's. */
+      savedAs?: string | undefined;
       /** A sent bundle's files without a blob went into the folder the recipient picked. */
       folder?: true;
     }
@@ -39,9 +41,13 @@ export type View =
 
 /**
  * A received bundle's item; a sent bundle's file saved by the browser has no blob. `saved`: its
- * Download was pressed.
+ * Download was pressed. `savedAs`: its name on disk, when it isn't the sender's.
  */
-export type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob; saved?: true };
+export type DoneItem = Omit<BundleItem, "blob"> & {
+  blob?: Blob;
+  saved?: true;
+  savedAs?: string | undefined;
+};
 
 /** The level of a step's heading: h1, or h2 on a request, under the Request a file page's h1. */
 export type HeadingTag = "h1" | "h2";
