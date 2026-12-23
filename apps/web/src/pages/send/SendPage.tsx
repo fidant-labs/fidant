@@ -39,7 +39,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
-import { formatBytes, share } from "../../lib/format.ts";
+import { formatBytes, refusedName, share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
 import {
   blocksLoopback,
@@ -71,6 +71,10 @@ type Cue =
 export type ErrorOf<K extends "fromError" | "fileError" | "nameError"> =
   keyof Messages["send"][K] | "";
 
+/** An error under Add file: its key, with the file's name when it is one of several. */
+type FileError =
+  ErrorOf<"fileError"> | { problem: keyof Messages["send"]["fileError"]; name: string };
+
 /** What the page last reported: its status, and the new send it had cleared up to. */
 export type SendReport = { status: TransferStatus; newSend: number };
 
@@ -92,7 +96,7 @@ export type SendPreview = {
   /** The link's verification. Defaults to a safety number when email is chosen or the page has `#chat`, else plain. */
   linkKind?: LinkKind;
   from?: string;
-  fileError?: ErrorOf<"fileError">;
+  fileError?: FileError;
   /** The file from the CLI that the page asks about. */
   handed?: HandedFile;
   nameError?: ErrorOf<"nameError">;
@@ -174,7 +178,7 @@ export function SendPage({
     setFields((all) => ({ ...all, ...patch }));
   // Each open check's number, by link ID: on screen only, gone with its connection.
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
-  const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
+  const [fileError, setFileError] = useState<FileError>("");
   // "waiting" while the page waits for the file from the CLI, which may wait for the browser's
   // question about reaching this device (FID-671). Then that file, while the page asks whether to
   // take it (decision 0099).
@@ -353,13 +357,19 @@ export function SendPage({
    */
   const choose = (chosen: readonly FileSource[], byKey: boolean): boolean => {
     const next = [...filesRef.current, ...chosen];
-    const problem =
-      chosen.map(fileProblem).find(Boolean) ??
-      (next.length + (secretOpen ? 1 : 0) > MAX_ITEMS ? "tooMany" : "");
-    setFileError(problem);
+    const refused = chosen.find(fileProblem);
+    const problem = refused
+      ? fileProblem(refused)
+      : next.length + (secretOpen ? 1 : 0) > MAX_ITEMS
+        ? "tooMany"
+        : "";
     if (problem) {
+      setFileError(
+        refused && next.length > 1 ? { problem, name: refusedName(refused.name) } : problem,
+      );
       return false;
     }
+    setFileError("");
     if (chosen.length > 0) {
       setItems(next);
     }
@@ -921,22 +931,32 @@ export function SendPage({
         </div>
         {fileError && (
           <FieldError id="file-error" role="alert">
-            {t.send.fileError[fileError]}
+            {typeof fileError === "string" ? (
+              t.send.fileError[fileError]
+            ) : (
+              <>
+                <bdi class="wrap-anywhere">{fileError.name}</bdi>:{" "}
+                {t.send.fileError[fileError.problem]}
+              </>
+            )}
           </FieldError>
         )}
         <Button id="continue" className="mt-4" disabled={!canContinue} onClick={goToRecipients}>
           {t.send.continue}
         </Button>
-        {(file || text) && (
-          // One line that is always there: the file's status, then the lock's hint. Both share a
-          // grid cell and the hidden one keeps its space, so neither moves the page (see SwapLabel).
-          // Once a link has delivered, Send a new file or secret in the bottom bar is the way out instead.
-          // Its first line sits in the gap above step 2, so it adds nothing to the gap.
+        {(file || text || hasRecipients) && (
+          // Always there: the file's status, then the lock's hint. All share a grid cell and the
+          // hidden ones keep their space, so none moves the page (see SwapLabel). While only some links
+          // have delivered neither hint is true: those have no Remove, and the bar's button isn't there
+          // yet. Its first line sits in the gap above step 2.
           <Hint class="mt-2 -mb-[calc(0.5rem+1lh)] grid">
             <span
               class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
               {t.send.locked}
+            </span>
+            <span class={`col-start-1 row-start-1 ${allDone ? "" : "invisible"}`}>
+              {t.send.lockedDone}
             </span>
             {fileStatus === "preparing" && (
               <span class="col-start-1 row-start-1" role="status">

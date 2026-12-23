@@ -1,5 +1,6 @@
 // Display helpers shared by the sender and recipient pages.
 
+import { FORBIDDEN_CHARACTERS } from "@fidant/protocol";
 import type { Lang } from "../i18n/language.ts";
 import type { TraceContext } from "../i18n/site-transfer-en.ts";
 import { siteText } from "../i18n/texts.ts";
@@ -41,6 +42,14 @@ export function formatBytes(bytes: number, lang: Lang): string {
 /** A name typed by someone else, trimmed, or "" if it has no letter or digit to show. */
 export function displayName(typed: string): string {
   return /(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}]/u.test(typed) ? typed.trim() : "";
+}
+
+const EVERY_FORBIDDEN = new RegExp(FORBIDDEN_CHARACTERS, "gu");
+
+/** A refused file's name, safe to show its sender: "?" for each part that can't be sent, and cut if long. */
+export function refusedName(name: string): string {
+  const shown = [...name.replace(EVERY_FORBIDDEN, "?")];
+  return shown.length > 100 ? `${shown.slice(0, 100).join("")}…` : shown.join("");
 }
 
 /** How much of `total` the `bytes` are, from 0 to 1; 0 of an empty total. */

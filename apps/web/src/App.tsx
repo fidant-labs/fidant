@@ -1,4 +1,4 @@
-import type { FunctionComponent } from "preact";
+import type { Component, FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LocationProvider, lazy, Route, Router, useLocation } from "preact-iso";
 import { LiveDot } from "#components/icons";
@@ -278,6 +278,22 @@ export function App(props: AppProps) {
   );
 }
 
+type RoutedProps = { onRouteChange: () => void };
+
+/** The Router, drawn again only for a new address: another draw while the next page loads would drop the page shown. */
+function Routed(this: Component<RoutedProps>, _: RoutedProps) {
+  this.shouldComponentUpdate = () => false;
+  // Preact draws a context's readers when it changes, whatever shouldComponentUpdate says.
+  useLocation();
+  return (
+    <Router onRouteChange={() => this.props.onRouteChange()}>
+      {/* ponytail: one route, picked by routeOf, so the page always matches the header and title;
+          preact-iso's matcher reads `/r/` differently. */}
+      {[<Route default component={viewOf(barePath(location.pathname))} />]}
+    </Router>
+  );
+}
+
 /**
  * Navigation never reloads a page that holds a transfer (see `navigate`). The send, receive,
  * submit and request pages hold a transfer only in memory, so once opened they stay mounted, hidden
@@ -292,7 +308,6 @@ function Layout({
   onClear,
 }: AppProps) {
   const { t, lang } = useI18n();
-  // Read in render, so the Router below re-renders with each move.
   const { route: go } = useLocation();
   // The path, not just the route, so moving between /how steps renders the new step. On /how pages
   // the fragment too, so a link to an entry on the same page scrolls to it; on the send page only
@@ -558,11 +573,7 @@ function Layout({
       <div class="flex-1 lg:flex">
         <div class="min-w-0 lg:flex-1">
           {/* Only the transfer pages need crypto, so the others, privacy included, open even without a secure connection. */}
-          <Router onRouteChange={onRouteChange}>
-            {/* ponytail: one route, picked by routeOf, so the page always matches the header and title;
-                preact-iso's matcher reads `/r/` differently. */}
-            {[<Route default component={viewOf(barePath(location.pathname))} />]}
-          </Router>
+          <Routed onRouteChange={onRouteChange} />
           {insecureShown && <InsecurePage />}
           {secure && kept.current.has("receive") && (
             <div id="receive" hidden={route !== "receive"}>
