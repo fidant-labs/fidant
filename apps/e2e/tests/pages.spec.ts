@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import {
   appReady,
   barText,
@@ -5,6 +6,7 @@ import {
   chooseFile,
   continueToLinks,
   expect,
+  focusSettled,
   makeName,
   ownScripts,
   started,
@@ -239,6 +241,107 @@ test("every page but the landing and Slack app pages starts its content as far b
     expect(below, `${width} px`).toEqual(Object.fromEntries(paths.map((path) => [path, about])));
   }
 });
+
+for (const [width, height] of [
+  [1280, 720],
+  [390, 664],
+] as const) {
+  test(`adding files never scrolls the send page, and the add buttons shrink, ${width} px wide`, async ({
+    actor,
+    browserName,
+  }) => {
+    const { page } = await actor("sender");
+    await page.setViewportSize({ width, height });
+    await page.goto("/send");
+    await appReady(page);
+    const add = page.locator("#file");
+    const addSecret = page.locator("#add-secret");
+    const next = page.locator("#continue");
+    const rows = page.locator("#files li");
+    const small = (count: number, from = 0) =>
+      Array.from({ length: count }, (_, i) => ({
+        name: `step-one-${from + i}.txt`,
+        mimeType: "text/plain",
+        buffer: Buffer.from("x"),
+      }));
+    const scrolled = async () => {
+      await focusSettled(page);
+      return page.evaluate(() => Math.round(scrollY));
+    };
+    const heights = async () => [
+      Math.round((await add.boundingBox())?.height ?? 0),
+      Math.round((await addSecret.boundingBox())?.height ?? 0),
+    ];
+    const pick = async (open: () => Promise<void>, files: ReturnType<typeof small>) => {
+      const chooser = page.waitForEvent("filechooser");
+      await open();
+      await (await chooser).setFiles(files);
+    };
+    const large = await heights();
+    expect(Math.min(...large)).toBeGreaterThan(150);
+
+    // Picked with a click. Both boxes are now buttons, tall enough for a finger.
+    await add.click({ trial: true });
+    const start = await scrolled();
+    await pick(() => add.click(), small(1));
+    await expect(rows).toHaveCount(1);
+    expect(await scrolled()).toBe(start);
+    const compact = await heights();
+    expect(Math.max(...compact)).toBeLessThan(60);
+    expect(Math.min(...compact)).toBeGreaterThanOrEqual(44);
+
+    // Dropped on the small button. Only Chromium's protocol can drop a real file.
+    if (browserName === "chromium") {
+      const path = test.info().outputPath("dropped.txt");
+      writeFileSync(path, "x");
+      const at = await add.boundingBox();
+      const cdp = await page.context().newCDPSession(page);
+      for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+        await cdp.send("Input.dispatchDragEvent", {
+          type,
+          x: (at?.x ?? 0) + 20,
+          y: (at?.y ?? 0) + 20,
+          data: { items: [], files: [path], dragOperationsMask: 1 },
+        });
+      }
+      await expect(rows).toHaveCount(2);
+      expect(await scrolled()).toBe(start);
+    }
+
+    // The first link locks both and changes neither's size.
+    await next.click();
+    await page.getByRole("textbox", { name: "Who is it for?" }).fill("Anna");
+    await page.keyboard.press("Enter");
+    await expect(add).toBeDisabled();
+    expect(await heights()).toEqual(compact);
+    await page.getByRole("button", { name: "Remove Anna" }).click();
+    await expect(add).toBeEnabled();
+
+    // The page is empty again without its last file.
+    while ((await rows.count()) > 0) {
+      const count = await rows.count();
+      await rows.first().getByRole("button").click();
+      await expect(rows).toHaveCount(count - 1);
+    }
+    expect(await heights()).toEqual(large);
+    await expect(add).toBeFocused();
+
+    // By keyboard, with enough files to push Add file off the screen: whatever has focus shows.
+    await page.getByLabel("Your name").focus();
+    await page.keyboard.press("Tab");
+    await expect(add).toBeFocused();
+    await pick(() => page.keyboard.press("Enter"), small(9));
+    await expect(rows).toHaveCount(9);
+    await scrolled();
+    await expect(add).toBeFocused();
+    await expect(add).toBeInViewport({ ratio: 1 });
+    // The last one that fits turns Add file off, so focus can't stay there.
+    await pick(() => page.keyboard.press("Enter"), small(1, 9));
+    await expect(add).toBeDisabled();
+    await expect(next).toBeFocused();
+    await expect(next).toBeInViewport({ ratio: 1 });
+  });
+}
 
 test("the send page holds files and a secret together, with Add file and Add secret below them", async ({
   actor,

@@ -5,12 +5,29 @@ import type { ComponentChildren } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
 import { Icon } from "./icons.tsx";
 
+/** The icon and words of a box that adds something: a large one, or `compact`, a button's height with the icon beside the words. */
+export const addFace = (compact: boolean | undefined) =>
+  compact
+    ? "flex items-center justify-center gap-2 px-4 py-2.5 text-center"
+    : "flex flex-col items-center justify-center gap-3 px-4 py-10 text-center sm:py-14 lg:py-20";
+
+export function AddIcon({ name, compact }: { name: "file" | "key"; compact: boolean | undefined }) {
+  return compact ? (
+    <Icon name={name} class="size-5 flex-none text-foreground" />
+  ) : (
+    <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
+      <Icon name={name} class="size-7" />
+    </span>
+  );
+}
+
 export function FileDrop({
   id,
   action,
   input,
   errorId,
   chosen,
+  compact,
   class: className,
   children,
 }: {
@@ -26,6 +43,8 @@ export function FileDrop({
   errorId: string | undefined;
   /** The chosen file, in place of the words. */
   chosen?: ComponentChildren;
+  /** A button's height instead of the large box. */
+  compact?: boolean;
   class?: string;
   /** Under the words, in the box. */
   children?: ComponentChildren;
@@ -34,7 +53,8 @@ export function FileDrop({
   return (
     <div
       class={cn(
-        "relative flex flex-col justify-center rounded-2xl border-2",
+        "relative flex flex-col justify-center border-2",
+        compact ? "rounded-lg" : "rounded-2xl",
         chosen ? "border-solid" : "border-dashed",
         "border-border bg-card",
         input &&
@@ -56,13 +76,8 @@ export function FileDrop({
         />
       )}
       {chosen || (
-        <label
-          for={id}
-          class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
-        >
-          <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-            <Icon name="file" class="size-7" />
-          </span>
+        <label for={id} class={`${addFace(compact)} text-muted-foreground`}>
+          <AddIcon name="file" compact={compact} />
           <span>
             <strong class="text-foreground">{action}</strong> {t.send.orDrop}
           </span>

@@ -24,9 +24,8 @@ import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sende
 import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
-import { FileDrop } from "../../components/FileDrop.tsx";
+import { AddIcon, addFace, FileDrop } from "../../components/FileDrop.tsx";
 import { StepTitle } from "../../components/headings.tsx";
 import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
@@ -798,6 +797,9 @@ export function SendPage({
   // The file the page asks about, if any.
   const asked = fromCli === "waiting" ? undefined : fromCli;
 
+  // The add boxes are large only while the page is empty. A page with links isn't, even once a lost
+  // file has taken its items.
+  const compact = files.length > 0 || secretOpen || hasRecipients;
   // The added files are listed above it, so it never shows one. It stays, off, while the list locks
   // the items or they are full, so nothing moves.
   const off = hasRecipients || itemsFull;
@@ -807,6 +809,7 @@ export function SendPage({
       action={t.send.addFile}
       input={{ multiple: true, disabled: off, onChange: onFileChange }}
       errorId={fileError ? "file-error" : undefined}
+      compact={compact}
     >
       {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
           the browser's question about this device (FID-671). */}
@@ -895,11 +898,9 @@ export function SendPage({
             aria-controls={secretOpen ? "text" : undefined}
             disabled={hasRecipients || (itemsFull && !secretOpen)}
             onClick={openSecret}
-            class={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-4 py-10 text-center transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:py-14 lg:py-20`}
+            class={`${addFace(compact)} ${compact ? "rounded-lg" : "rounded-2xl"} border-2 border-dashed border-border bg-card transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50`}
           >
-            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-              <Icon name="key" class="size-7" />
-            </span>
+            <AddIcon name="key" compact={compact} />
             <strong class="text-foreground">{t.send.addSecret}</strong>
           </button>
         </div>
