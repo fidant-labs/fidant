@@ -231,7 +231,9 @@ for (const first of ["overtaken", "newest"] as const) {
   });
 }
 
-test("Back, Forward and a link to the page shown work while other pages load", async ({ page }) => {
+test("Back and Forward work while other pages load, and a link to the page shown keeps it", async ({
+  page,
+}) => {
   const how = await hold(page, "HowPage");
   const send = await hold(page, "SendPage");
   const menu = page.locator("header nav");
