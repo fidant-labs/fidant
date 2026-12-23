@@ -265,6 +265,7 @@ export const transfer: TransferText = {
     lockedDone:
       "Om du vill ändra ditt namn eller det du skickar väljer du Skicka ny fil eller hemlighet i den gröna raden längst ner.",
     newSend: "Skicka ny fil eller hemlighet",
+    cleared: "Redo för en ny fil eller hemlighet. De gamla länkarna är borta från sidan.",
     recipientLabel: "Vem ska få det?",
     recipientPlaceholder: "Mottagarens namn",
     add: "Lägg till mottagare",
