@@ -1049,6 +1049,17 @@ test("an attempt that stalled and ends while connecting under a refused relay ma
   }
 });
 
+test("an attempt that stalled without the relay its sender allowed marks the recipient noRelay", () => {
+  const { state: s0, linkId } = withRecipient();
+  const { state } = run(
+    s0,
+    { ...joined(linkId, A, false), allowRelay: true } as SenderAction,
+    { type: "stalled", linkId },
+    { type: "timeout", linkId },
+  );
+  assert.equal(findRecipient(state, linkId)?.noRelay, true);
+});
+
 test("noRelay is not set under an allowed relay, without a stall, or once the channel opened", () => {
   const cases: Array<{ turn: boolean; steps: Array<"stalled" | "channel-open" | "accepted"> }> = [
     { turn: true, steps: ["stalled"] },

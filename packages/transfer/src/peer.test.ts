@@ -820,6 +820,26 @@ test("the sender's offer ends with its own choice on the relay, of one length, w
   assert.equal(relayLine(true).length, relayLine(false).length);
 });
 
+test("the connection that replaces a refused relay's answers only after its own getStats round trip", async () => {
+  resetFake(RECIPIENT_FP);
+  const h = await harness("r", undefined, relayServers, true, true, { relayFromStart: true });
+  let open = () => {};
+  FakePeerConnection.statsGate = new Promise((resolve) => {
+    open = resolve;
+  });
+  const relayed = h.relay({
+    kind: "offer",
+    sdp: fakeSdp(`a=fingerprint:sha-256 ${SENDER_FP}`) + relayLine(false),
+    check: false,
+  });
+  await new Promise((resolve) => realSetTimeout(resolve, 50));
+  assert.deepEqual(lastPc().config.iceServers, stunServers);
+  assert.equal(lastPc().localDescription, null);
+  open();
+  await relayed;
+  assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
+});
+
 test("a recipient built with a relay the sender didn't allow answers on a connection without it, for good", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   resetFake(RECIPIENT_FP);
