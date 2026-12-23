@@ -406,6 +406,49 @@ test("ci.yml's e2e job needs every job but check and fails unless each one succe
   assert.doesNotMatch(steps[0]?.run ?? "", /\$\{\{/, "no expression inside the shell");
 });
 
+test("ci.yml's e2e job fails on any leg that didn't succeed, one no runner took included, whatever check reads", () => {
+  const jobs = ciJobs();
+  const run = (legs: object[]) => {
+    let result: { status: number | null; stdout: string } = { status: null, stdout: "" };
+    withDir((dir) => {
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "bin", "gh"), reportGh, { mode: 0o755 });
+      writeFileSync(
+        join(dir, "jobs.json"),
+        JSON.stringify({ total_count: legs.length, jobs: legs }),
+      );
+      const { status, stdout, stderr } = bash(jobs.e2e?.steps?.[0]?.run ?? "", dir, {
+        PATH: `${dir}/bin:${process.env.PATH}`,
+        STUB_DIR: dir,
+        RESULTS: "success success success",
+        GITHUB_REPOSITORY: "fidant-labs/fidant",
+        GITHUB_RUN_ID: "1",
+      });
+      assert.equal(stderr, "");
+      result = { status, stdout };
+    });
+    return result;
+  };
+  const leg = (name: string, conclusion: string | null, runner_name = "GitHub Actions 1") => ({
+    name,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    runner_name,
+  });
+  const passed = [
+    leg(jobs.check?.name ?? "check", "failure"),
+    leg("e2e-transfer", "success"),
+    leg("e2e-networks-paths", "success"),
+    leg("cli-compat", "success"),
+    leg(jobs.e2e?.name ?? "e2e", null),
+  ];
+  assert.deepEqual(run(passed), { status: 0, stdout: "" });
+  assert.deepEqual(run([...passed, leg("e2e-trust", "cancelled", "")]), {
+    status: 1,
+    stdout: "::error::e2e-trust ended with result cancelled\n",
+  });
+});
+
 test("ci.yml's e2e-group job runs each group in src/groups.ts once", () => {
   const job = ciJobs()["e2e-group"];
   assert.ok(job, "no e2e-group job");
