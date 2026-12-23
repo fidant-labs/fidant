@@ -5,7 +5,7 @@
 - Linear: FID-783
 - Features: request, send
 
-This record amends 0109 (`0109-request-bundles.md`), 0111 (`0111-every-send-a-bundle.md`), 0114 (`0114-every-transfer-a-bundle.md`), 0115 (`0115-request-choice-fields.md`) and 0121 (`0121-take-one-person-answers-unasked.md`): read the points of them that "Replacements" below lists with those replacements, from FID-783's merge. It is about one-person request links. A group link keeps every rule it has. No frame, message, link or log field changes, and nothing in what counts as a leak.
+This record amends 0109 (`0109-request-bundles.md`), 0111 (`0111-every-send-a-bundle.md`), 0114 (`0114-every-transfer-a-bundle.md`), 0115 (`0115-request-choice-fields.md`), 0116 (`0116-group-links-collect-files.md`), 0121 (`0121-take-one-person-answers-unasked.md`) and 0122 (`0122-tab-memory-budget-for-group-links.md`): read the points of them that "Replacements" below lists with those replacements, from FID-783's merge. It is about one-person request links, except point 4, which also changes `/r/`. A group link keeps every rule it has. No frame, message, link or log field changes, and nothing in what counts as a leak.
 
 ## Context
 
@@ -20,11 +20,12 @@ This record amends 0109 (`0109-request-bundles.md`), 0111 (`0111-every-send-a-bu
 
 When the folder is picked:
 
-| Option                                                 | For                                                                  | Against                                                                                           |
-| ------------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| A. On Receive, as `/r/` does (chosen)                  | One mechanism. The click exists, and only a large answer asks at all | A sender with a large answer waits until the requester is back, as before                         |
-| B. When the link is made                               | A large answer needs no click later                                  | Asks everyone for a folder, for answers that mostly fit in memory, before anyone knows the sender |
-| C. On Receive, with every file kept in memory until it | Nothing waits for the requester                                      | The memory problem this record is to solve                                                        |
+| Option                                                     | For                                                                  | Against                                                                                           |
+| ---------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| A. On Receive, as `/r/` does (chosen)                      | One mechanism. The click exists, and only a large answer asks at all | A sender with a large answer waits until the requester is back, as before                         |
+| B. When the link is made                                   | A large answer needs no click later                                  | Asks everyone for a folder, for answers that mostly fit in memory, before anyone knows the sender |
+| C. On Receive, with every file kept in memory until it     | Nothing waits for the requester                                      | The memory problem this record is to solve                                                        |
+| D. Never: first into the browser's own file storage (OPFS) | Needs no click while the answer arrives                              | Every file is written twice, and an unencrypted copy can stay in the site's storage after a crash |
 
 Where the answer is checked against the form:
 
@@ -33,6 +34,8 @@ Where the answer is checked against the form:
 | A. In `BundleSink`, which gets the form (chosen)         | One check, in the shared core, before any file is made, with unit tests | `BundleSink` knows about forms                  |
 | B. In the page, when `BundleSink` opens the items' sinks | `BundleSink` stays as it is                                             | It refuses two texts before the page sees them  |
 | C. After the last byte, as before                        | No change                                                               | The files are closed by then, so they'd be kept |
+
+`fidant request` does B today, in the function that makes its files, and keeps its own check. So an answer with more items than the form has fields, or with a list that can't be read, is `invalid` there and a `mismatch` on the page.
 
 A choice whose text arrives after a file:
 
@@ -59,10 +62,14 @@ A choice whose text arrives after a file:
 | 0109   | Point 6, as 0121 amends it: Receive takes a larger bundle "into memory (`BlobSink`), with or without a save picker"                                      | It streams as on `/r/` (point 1)                                                                                                                                 |
 | 0109   | "Consequences": "A form of several fields holds the whole answer in the requester's tab memory", and "A bundle is received in full before it is checked" | Only an answer the page takes by itself, a group's, and one in a browser without the pickers. The list of items is checked before anything else (points 1 and 3) |
 | 0111   | Point 4: `BundleSink` ends every bundle that breaks a rule as invalid                                                                                    | With a request's form, as a `mismatch` (point 3)                                                                                                                 |
+| 0111   | Point 4: a bundle that fails "aborts the item's sink and removes the file the picker made, where the browser can"                                        | The same for every file of the bundle, also those already finished, and also when one of them can't be finished, on `/r/` too (point 4)                          |
 | 0114   | Point 5: "A form of several fields, and a group request, stay in memory"                                                                                 | A group request does. A form of several fields streams (point 1)                                                                                                 |
 | 0114   | "Consequences": "streaming it into a picked folder is FID-783"                                                                                           | Done here                                                                                                                                                        |
+| 0114   | "Consequences": "a bundle, read as it streams or, for a form of several fields and a group request, in memory"                                           | In memory only for a group request. An answer the page takes by itself is read as it streams, with its items kept in memory (points 1 and 6)                     |
+| 0116   | "Consequences": "Streaming a group's files into a picked folder, past the memory caps, is left to FID-783 (Option C)"                                    | Not done here. It is a decision of its own ("Consequences")                                                                                                      |
 | 0121   | Point 1: "`readBundle` and `answersChoices` before RECEIPT"                                                                                              | `BundleSink`'s check, before RECEIPT too (points 3 and 6)                                                                                                        |
 | 0121   | Point 5: Receive "streams a file to the save picker or to memory"                                                                                        | Also several files to a folder (point 1)                                                                                                                         |
+| 0122   | "Consequences": "Streaming a group's files into a picked folder, past the ceiling, is still FID-783"                                                     | Not done here. It is a decision of its own ("Consequences")                                                                                                      |
 | 0115   | Point 6: a one-person answer's choices are checked through `receiveFile`'s `check`                                                                       | By `BundleSink`, as each arrives (point 3). A group's are still checked through `check`                                                                          |
 
 ## Consequences
@@ -71,5 +78,7 @@ A choice whose text arrives after a file:
 - A wrong answer is refused at its list of items, not after its last byte.
 - A wrong pick that comes after a file is refused after that file's bytes. Only a broken or hostile sender sends one.
 - The folder holds empty files while the answer arrives. If the tab closes meanwhile, what the browser does with them is not tested, as on `/r/` (FID-322).
-- Nothing in the folder says which file answers which field. The page lists that until its card is removed.
+- Nothing in the folder says which file answers which field. Until the link's card is removed or the tab closes, the page lists each field with the name the sender gave its file. The folder can hold the file under another name: two files of one name become `name.ext` and `name (1).ext`, and the page doesn't say which is which.
+- One full-disk error now loses every file of that transfer, on `/r/` and on a request. Before, `/r/` kept the files it had already finished, and a request held every file in memory, each with its own Download button.
+- When the connection drops after the files are finished but before RECEIPT is sent, the files stay in the folder and the sender hears that the transfer was interrupted, as on `/r/` before. A new try into the same folder saves "(1)" copies.
 - A group link could use a folder too, picked when the link is made: every submission after that arrives without a click. It needs that step, a limit on what strangers may write to the disk unseen, a way to tell the submissions' files apart, and new rules for the memory the link reserves (0122). That is a decision of its own.
