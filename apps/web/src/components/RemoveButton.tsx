@@ -8,7 +8,7 @@ import { Button } from "#components/ui/button";
 /** An × button; its `aria-label` names what it removes. */
 export function RemoveButton(props: Omit<ComponentProps<typeof Button>, "children">) {
   return (
-    <Button type="button" variant="ghost" size="icon" {...props}>
+    <Button variant="ghost" size="icon" {...props}>
       <Icon name="x" />
     </Button>
   );

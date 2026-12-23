@@ -448,7 +448,6 @@ export function SubmitPage({
               }}
             />
             <Button
-              type="button"
               className="mt-4"
               disabled={!file || submitted || outdated || formChanged || recipient?.locked}
               onClick={onSubmit}

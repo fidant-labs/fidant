@@ -35,10 +35,12 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  type = "button",
   ...props
 }: ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
   return (
     <button
+      type={type}
       data-slot="button"
       data-variant={variant}
       data-size={size}

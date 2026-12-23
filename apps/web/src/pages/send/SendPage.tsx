@@ -926,13 +926,7 @@ export function SendPage({
             {t.send.fileError[fileError]}
           </FieldError>
         )}
-        <Button
-          type="button"
-          id="continue"
-          className="mt-4"
-          disabled={!canContinue}
-          onClick={goToRecipients}
-        >
+        <Button id="continue" className="mt-4" disabled={!canContinue} onClick={goToRecipients}>
           {t.send.continue}
         </Button>
         {(file || text) && (

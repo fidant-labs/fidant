@@ -120,12 +120,7 @@ export function VerifyStep({
     <>
       <Heading level={heading}>{verify.title}</Heading>
       <Lede>{verify.body(view.to)}</Lede>
-      <Button
-        type="button"
-        size="lg"
-        variant={view.asked ? "outline" : "default"}
-        onClick={onSendCode}
-      >
+      <Button size="lg" variant={view.asked ? "outline" : "default"} onClick={onSendCode}>
         {verify.send}
       </Button>
       {view.asked && (
@@ -177,10 +172,10 @@ export function CheckStep({
           <>
             <p class="m-0">{check.read}</p>
             <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <Button type="button" size="lg" onClick={() => onCheck(true)}>
+              <Button size="lg" onClick={() => onCheck(true)}>
                 {check.matches}
               </Button>
-              <Button type="button" size="lg" variant="outline" onClick={() => onCheck(false)}>
+              <Button size="lg" variant="outline" onClick={() => onCheck(false)}>
                 {check.differs}
               </Button>
             </div>

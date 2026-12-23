@@ -456,7 +456,6 @@ export function RequestPage({
             }
           />
           <Button
-            type="button"
             size="lg"
             className="mt-6"
             id={`${id}-next`}
@@ -499,7 +498,7 @@ export function RequestPage({
             ))}
           </ul>
           {allDone ? (
-            <Button type="button" className="mt-4" onClick={askAgain}>
+            <Button className="mt-4" onClick={askAgain}>
               {links.every((link) => link.group) ? a.group.again : a.askAgain}
             </Button>
           ) : (

@@ -140,10 +140,8 @@ export function HandedQuestion({
       </div>
       {asked && (
         <div class="mt-4 flex flex-wrap gap-3">
-          <Button type="button" onClick={(event) => onTake(asked, event)}>
-            {t.send.handed.take}
-          </Button>
-          <Button type="button" variant="outline" onClick={onOther}>
+          <Button onClick={(event) => onTake(asked, event)}>{t.send.handed.take}</Button>
+          <Button variant="outline" onClick={onOther}>
             {t.send.handed.other}
           </Button>
         </div>

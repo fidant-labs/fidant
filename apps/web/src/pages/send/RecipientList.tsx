@@ -408,7 +408,6 @@ function RecipientRow({
               )}
               {onCompare && (
                 <Button
-                  type="button"
                   className="ms-auto"
                   aria-label={t.send.check.compareFor(name)}
                   onClick={onCompare}
@@ -435,7 +434,6 @@ function RecipientRow({
               {passable && post && (
                 <div class="grid max-w-full items-center">
                   <Button
-                    type="button"
                     variant={asked ? "outline" : "default"}
                     className={`h-auto min-h-8 max-w-full py-1 whitespace-normal wrap-anywhere [grid-area:1/1] ${postable ? "" : "invisible"}`}
                     aria-label={t.send.post.toFor(post.where, name)}
@@ -456,7 +454,6 @@ function RecipientRow({
               )}
               {passable && (
                 <Button
-                  type="button"
                   // One main button per card: while the sender is asked, that is the answer, and while a post is offered or after it, the post.
                   variant={asked || postable || postState === "posted" ? "outline" : "default"}
                   aria-label={t.send.copyFor(name)}
@@ -471,7 +468,6 @@ function RecipientRow({
               )}
               {passable && canShare && (
                 <Button
-                  type="button"
                   variant="outline"
                   aria-label={t.send.shareFor(name)}
                   // One text, not text and url: some share targets keep only the url.

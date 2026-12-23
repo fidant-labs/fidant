@@ -627,7 +627,6 @@ function Layout({
             </span>
             {!active && (
               <Button
-                type="button"
                 variant="ghost"
                 size="sm"
                 className="rounded-full"

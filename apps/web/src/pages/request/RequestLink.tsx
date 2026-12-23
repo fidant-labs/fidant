@@ -424,17 +424,12 @@ export function RequestLink({
         {/* Copy at the card's lower right, as on the send page. */}
         <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3 empty:hidden">
           {comparable && (
-            <Button
-              type="button"
-              aria-label={t.send.check.compareFor(name)}
-              onClick={() => onCompare(linkKey)}
-            >
+            <Button aria-label={t.send.check.compareFor(name)} onClick={() => onCompare(linkKey)}>
               {t.send.check.compare}
             </Button>
           )}
           {!done && (
             <Button
-              type="button"
               disabled={!made}
               aria-label={t.send.copyFor(name)}
               onClick={() => made && copy(made.url)}

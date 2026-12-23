@@ -137,7 +137,6 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
           <p class="mt-3 mb-0 text-[0.9rem]">{texts.ask(asking.id, asking.name)}</p>
           <div class="mt-6 flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2">
             <Button
-              type="button"
               aria-label={texts.matchesFor(asking.name)}
               disabled={!armed}
               onClick={(event) => answer(event, asking.id, true, asking.number)}
@@ -145,7 +144,6 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
               {texts.matches}
             </Button>
             <Button
-              type="button"
               variant="outline"
               aria-label={texts.differsFor(asking.name)}
               disabled={!armed}
@@ -153,11 +151,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
             >
               {texts.differs}
             </Button>
-            <Button
-              type="button"
-              variant="link"
-              onClick={(event) => event.detail <= 1 && onLater(asking.id)}
-            >
+            <Button variant="link" onClick={(event) => event.detail <= 1 && onLater(asking.id)}>
               {texts.later}
             </Button>
           </div>
