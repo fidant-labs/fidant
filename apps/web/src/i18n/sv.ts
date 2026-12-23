@@ -760,7 +760,7 @@ export const sv: { technical: Technical } = {
           },
           {
             id: "recipients",
-            heading: "Lägg till vem den är till",
+            heading: "Lägg till mottagare",
             body: [
               "Lägg till varje person du skickar till. Varje person får en egen länk som fungerar en gång.",
             ],
@@ -770,14 +770,14 @@ export const sv: { technical: Technical } = {
             heading: "Dela länken och låt fliken vara öppen",
             body: [
               "Skicka varje länk själv, till exempel via mejl eller chatt, och bara till den den är till: alla som har länken kan öppna den.",
-              "När de öppnar den går filen direkt från din webbläsare till deras. Det finns inget postkontor emellan: filen sparas inte på vägen, så låt fliken vara öppen tills den har kommit fram.",
+              "När de öppnar den går det du skickar direkt från din webbläsare till deras. Det finns inget postkontor emellan: det sparas inte på vägen, så låt fliken vara öppen tills det har kommit fram.",
             ],
           },
           {
             id: "receive",
             heading: "Att ta emot",
             body: [
-              "Öppna länken du fick. Avsändarens flik måste fortfarande vara öppen. Din webbläsare låser upp filen med nyckeln i länken och kontrollerar att den kom fram oskadd.",
+              "Öppna länken du fick. Avsändarens flik måste fortfarande vara öppen. Din webbläsare låser upp det du fick med nyckeln i länken och kontrollerar att det kom fram oskadat.",
             ],
           },
         ],

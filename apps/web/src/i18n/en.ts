@@ -779,14 +779,14 @@ export const en = {
             heading: "Share the link, and keep the tab open",
             body: [
               "Send each link yourself, for example by email or chat, and only to the person it is for: anyone with the link can open it.",
-              "When they open it, the file goes straight from your browser to theirs. There is no post office in between: the file isn't stored along the way, so keep your tab open until it has arrived.",
+              "When they open it, what you sent goes straight from your browser to theirs. There is no post office in between: it isn't stored along the way, so keep your tab open until it has arrived.",
             ],
           },
           {
             id: "receive",
             heading: "Receiving",
             body: [
-              "Open the link you were sent. The sender's tab must still be open. Your browser unlocks the file with the key in the link and checks that it arrived intact.",
+              "Open the link you were sent. The sender's tab must still be open. Your browser unlocks what you were sent with the key in the link and checks that it arrived intact.",
             ],
           },
         ],
