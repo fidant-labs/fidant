@@ -650,18 +650,17 @@ export const barText = (page: Page, text: string) =>
 export async function continueToLinks(page: Page): Promise<void> {
   const heading = page.getByRole("heading", { name: "Add recipients" });
   await expect(heading).toHaveCount(0);
-  await expect(barText(page, "Step 2 of 3: Add recipients")).toHaveCount(0);
+  await expect(barText(page, "Step 2 of 2: Add recipients")).toHaveCount(0);
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(barText(page, "Step 2 of 3: Add recipients")).toBeInViewport();
+  await expect(barText(page, "Step 2 of 2: Add recipients")).toBeInViewport();
   await expect(page.getByRole("textbox", { name: "Who is it for?" })).toBeFocused();
   await expectStepAtTop(heading);
   // The whole heading, not just a pixel of it, is on screen.
   await expect(heading).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
 }
 
 /** Expects the glide to the step that `heading` heads to have ended with the step's top at its scroll margin, and the heading just under the header. */
-export async function expectStepAtTop(heading: Locator): Promise<void> {
+async function expectStepAtTop(heading: Locator): Promise<void> {
   await expect
     .poll(() =>
       heading.evaluate((element) => {

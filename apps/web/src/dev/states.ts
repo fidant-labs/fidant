@@ -138,8 +138,7 @@ function sending(people: Person[], more: SendPreview = {}, later = true): SendPr
 /** The send page's steps, which head its states in the panel; a secret's states sit in the same steps. */
 const SEND_STEPS = {
   1: "Step 1 · What to send",
-  2: "Step 2 · Who to send to",
-  3: "Step 3 · Links",
+  2: "Step 2 · Recipients and links",
 } as const;
 type SendStep = keyof typeof SEND_STEPS;
 /** A step's problems, which the panel lists under the step's own states. */
@@ -346,14 +345,14 @@ export const STATES: readonly DevState[] = [
   send(1, "File name too long", () => ({ fileError: "tooLong" })),
   send(1, "File too big", () => ({ fileError: "tooBig" })),
   send(1, "File from the CLI lost", () => ({ fileError: "localLost" })),
-  send(3, "File could not be read after links", () => ({
+  send(2, "File could not be read after links", () => ({
     sender: build([
       { name: "Anna", steps: DELIVERED },
       { name: "Erik", steps: [fileLost] },
     ]),
     fileError: "pickedLostLinks",
   })),
-  send(3, "File from the CLI lost after links", () => ({
+  send(2, "File from the CLI lost after links", () => ({
     sender: build([
       { name: "Anna", steps: DELIVERED },
       { name: "Erik", steps: [fileLost] },
@@ -382,10 +381,7 @@ export const STATES: readonly DevState[] = [
     continued: true,
     linkKind: "check",
   })),
-  send(2, "One added", () => sending([{ name: "Anna" }], { atLinks: false })),
-  send(2, "Several added", () =>
-    sending([{ name: "Anna" }, { name: "Bo" }, { name: "Carl" }], { atLinks: false }),
-  ),
+  send(2, "Several added", () => sending([{ name: "Anna" }, { name: "Bo" }, { name: "Carl" }])),
   send(2, "Email offered", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
@@ -399,9 +395,9 @@ export const STATES: readonly DevState[] = [
     useEmail: true,
     continued: true,
   })),
-  send(3, "Waiting for the recipient", () => sending([{ name: "Anna" }])),
-  send(3, "Connecting", () => sending([{ name: "Anna", steps: [joined()] }])),
-  send(3, "Safety number", () =>
+  send(2, "Waiting for the recipient", () => sending([{ name: "Anna" }])),
+  send(2, "Connecting", () => sending([{ name: "Anna", steps: [joined()] }])),
+  send(2, "Safety number", () =>
     sending(
       [
         { name: "Anna", check: true, steps: [joined(), on("channel-open")] },
@@ -411,12 +407,12 @@ export const STATES: readonly DevState[] = [
       false,
     ),
   ),
-  send(3, "Asked to allow the relay", () =>
+  send(2, "Asked to allow the relay", () =>
     sending([{ name: "Anna", steps: [joined(false), turnUp, on("stalled")] }]),
   ),
-  send(3, "Offered", () => sending([{ name: "Anna", steps: OPEN }])),
-  send(3, "Sending", () => sending([{ name: "Anna", steps: SENDING }], { from: "Anna Lind" })),
-  send(3, "Sending through the relay", () =>
+  send(2, "Offered", () => sending([{ name: "Anna", steps: OPEN }])),
+  send(2, "Sending", () => sending([{ name: "Anna", steps: SENDING }], { from: "Anna Lind" })),
+  send(2, "Sending through the relay", () =>
     sending([
       {
         name: "Anna",
@@ -424,17 +420,17 @@ export const STATES: readonly DevState[] = [
       },
     ]),
   ),
-  send(3, "Delivered to one", () =>
+  send(2, "Delivered to one", () =>
     sending([{ name: "Anna", steps: DELIVERED }], { from: "Peter" }),
   ),
-  send(3, "Delivered to all", () =>
+  send(2, "Delivered to all", () =>
     sending([
       { name: "Anna", steps: DELIVERED },
       { name: "Björn", steps: DELIVERED },
       { name: "Cecilia", steps: DELIVERED },
     ]),
   ),
-  send(3, "Every link status", () =>
+  send(2, "Every link status", () =>
     sending([
       { name: "Waiting" },
       { name: "Connecting", steps: [joined()] },
@@ -445,7 +441,7 @@ export const STATES: readonly DevState[] = [
       { name: "Declined", steps: [...OPEN, on("declined")] },
     ]),
   ),
-  send(3, "Every link problem", () =>
+  send(2, "Every link problem", () =>
     sending([
       { name: "Checksum differed", steps: [...SENDING, receipt(false)] },
       { name: "Interrupted", steps: [...SENDING, on("dropped")] },
@@ -469,7 +465,7 @@ export const STATES: readonly DevState[] = [
       { name: "Their page is older", steps: [joined(), outdated("recipient")] },
     ]),
   ),
-  send(3, "Every email status", () =>
+  send(2, "Every email status", () =>
     sending(
       [
         { name: "Sending", email: "anna@example.se" },
@@ -487,7 +483,7 @@ export const STATES: readonly DevState[] = [
     ),
   ),
   // `server-lost` unbinds every emailed link at once, so it gets a state of its own.
-  send(3, "Server unreachable, emailed link lost", () =>
+  send(2, "Server unreachable, emailed link lost", () =>
     sending(
       [
         { name: "Anna" },
@@ -496,7 +492,7 @@ export const STATES: readonly DevState[] = [
       { mail: true, lostServer: true },
     ),
   ),
-  send(3, "Server unreachable", () => sending([{ name: "Anna" }], { lostServer: true })),
+  send(2, "Server unreachable", () => sending([{ name: "Anna" }], { lostServer: true })),
   send(1, "Server unreachable before Continue", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
@@ -532,10 +528,9 @@ export const STATES: readonly DevState[] = [
     preview: () => ({ file: textFile(LONG_SECRET), text: LONG_SECRET }),
   },
   secret(2, "Empty", () => ({ continued: true })),
-  secret(2, "One added", () => ({ sender: build([{ name: "Anna" }]), atLinks: false })),
   secret(2, "Safety number chosen", () => ({ continued: true, linkKind: "check" })),
-  secret(3, "Waiting for the recipient", () => ({ sender: build([{ name: "Anna" }]) })),
-  secret(3, "Every link status", () => ({
+  secret(2, "Waiting for the recipient", () => ({ sender: build([{ name: "Anna" }]) })),
+  secret(2, "Every link status", () => ({
     sender: build([
       { name: "Waiting" },
       { name: "Connecting", steps: [joined()] },
@@ -546,10 +541,10 @@ export const STATES: readonly DevState[] = [
       { name: "Connection too small", steps: [joined(), on("unsendable")] },
     ]),
   })),
-  secret(3, "Delivered to all", () => ({
+  secret(2, "Delivered to all", () => ({
     sender: build([{ name: "Anna", steps: [...OPEN, on("accepted"), receipt(true)] }]),
   })),
-  secret(3, "Server unreachable", () => ({ sender: build([{ name: "Anna" }]), lostServer: true })),
+  secret(2, "Server unreachable", () => ({ sender: build([{ name: "Anna" }]), lostServer: true })),
   secret(1, "Server unreachable before Continue", () => ({ lostServer: true })),
 
   receive("Receive", "Link malformed", {}),
