@@ -277,7 +277,7 @@ export class BundleSink implements Sink {
   /** Resolves with what the lone item's sink returned; undefined for any other count (FID-774 reads `blobs`). */
   async close(): Promise<Blob | undefined> {
     if (!this.manifest || this.item < this.manifest.length) {
-      throw invalid("the bundle ended before its items did");
+      throw this.refused("the bundle ended before its items did");
     }
     // Only now, after END's checksum, does an item's sink keep its file: until then abort() can still remove it.
     for (const [i, sink] of (this.sinks as Sink[]).entries()) {
@@ -346,7 +346,7 @@ export class BundleSink implements Sink {
   }
 
   private refused(message: string): ReceiveError {
-    return this.options.fields ? new ReceiveError("mismatch", message) : invalid(message);
+    return new ReceiveError(this.options.fields ? "mismatch" : "invalid", message);
   }
 
   /** Writes bytes after the header to the items they belong to. */
@@ -356,7 +356,7 @@ export class BundleSink implements Sink {
     while (at < chunk.length) {
       const sink = sinks[this.item];
       if (!sink) {
-        throw invalid("the bundle runs past its items");
+        throw this.refused("the bundle runs past its items");
       }
       const take = Math.min(chunk.length - at, this.itemEnd - this.offset);
       await sink.write(chunk.subarray(at, at + take));
@@ -382,8 +382,4 @@ export class BundleSink implements Sink {
       this.itemEnd += entries[this.item]?.size ?? 0;
     }
   }
-}
-
-function invalid(message: string): ReceiveError {
-  return new ReceiveError("invalid", message);
 }

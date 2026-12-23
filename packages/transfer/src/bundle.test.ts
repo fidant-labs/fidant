@@ -374,6 +374,18 @@ test("BundleSink with a form refuses items that don't answer it as a mismatch, b
   }
 });
 
+test("BundleSink with a form refuses a bundle that ends early or runs past its items as a mismatch", async () => {
+  const good = raw([["a.pdf", "application/pdf", 3]], ["abc"]);
+  const bytes = new Uint8Array(await good.arrayBuffer());
+  const form: Field[] = [{ kind: "file", label: "ID" }];
+  const short = sinkFor(good.size, form).sink;
+  await short.write(bytes.subarray(0, -1));
+  await assert.rejects(short.close(), isMismatch);
+  const long = sinkFor(good.size, form).sink;
+  await long.write(bytes);
+  await assert.rejects(long.write(new Uint8Array(1)), isMismatch);
+});
+
 test("BundleSink refuses a pick its choice field doesn't offer once it is in, before any file is kept", async () => {
   const size: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M"] };
   const file: Field = { kind: "file", label: "Photo" };
