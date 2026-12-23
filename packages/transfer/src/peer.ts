@@ -10,7 +10,7 @@
 //   server → sender      joined {link, attempt, iceServers, turn}   (sender: createSenderPeer)
 //   sender → recipient   relay seal_s(versionMarker(FRAME_VERSION))
 //   sender               waits for the commit, then makes the offer
-//   sender → recipient   relay seal_s({kind:"offer", sdp, check})   its last line says whether the relay is allowed
+//   sender → recipient   relay seal_s({kind:"offer", sdp, check})   its last line says whether the sender allows the relay
 //   recipient → sender   relay seal_r({kind:"answer", sdp})   its fingerprint must match the commit
 //   both directions      relay seal({kind:"ice", candidate})   (trickle; null = end)
 //   sender → recipient   relay seal_s({kind:"restart-offer", sdp})   (TURN fallback, at most once; see below)
@@ -44,8 +44,9 @@
 // connection with the TURN servers already, so it counts as having added the
 // relay, and a later restart-offer adds nothing. No ICE agent contacts a TURN
 // server before its first local description, so nothing is reserved until the
-// offer came. One that says the sender didn't allow the relay closes a peer
-// built with it, and any other goes on as if `joined` had no TURN URL (0167).
+// offer came. When it says the sender didn't allow the relay, the recipient goes
+// on as if `joined` had no TURN URL: a connection built with one is replaced
+// first by one without, on the same certificate, since the CLI's can't change (0167).
 // The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
 // "connected" ends. A deadline started while the connection was still
 // connected starts again in full when the connection next leaves "connected".
@@ -181,6 +182,11 @@ export type PeerOptions = {
   /** Sender only: whether this recipient's safety number is on. The recipient reads it from the offer. */
   check?: boolean;
   /**
+   * Sender only: whether the sender allows our relay for this attempt, which its offer
+   * tells the recipient. `iceServers` can lack TURN with it: the relay is down, or unknown here.
+   */
+  relayAllowed?: boolean;
+  /**
    * Recipient only: the certificate from recipientCertificate, made for this
    * attempt. The peer commits to it instead of making its own. Never reuse one
    * across attempts: each connection gets a fresh certificate.
@@ -200,8 +206,8 @@ export type PeerOptions = {
   /**
    * Recipient only: build the connection with every server from `joined`,
    * TURN included, instead of STUN only. Set it on an attempt that follows a
-   * grant, so the recipient reserves its own relay at once. Ignored without a
-   * TURN URL and on the sender.
+   * grant, so the recipient reserves its own relay as soon as it answers, unless
+   * the offer refuses the relay. Ignored without a TURN URL and on the sender.
    */
   relayFromStart?: boolean;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
@@ -244,8 +250,9 @@ export type PeerOptions = {
   /**
    * This side added the relay's TURN servers to the connection: the sender's
    * fallback, the recipient taking its restart-offer, or a recipient built with
-   * relayFromStart. Called once per add that the browser accepted, and at most
-   * once per connection on the recipient; a recovery never adds it.
+   * relayFromStart, once it has an answer to an offer that didn't refuse the
+   * relay. Called once per add that the browser accepted, and at most once per
+   * connection on the recipient; a recovery never adds it.
    */
   onRelayAdded?(): void;
   /** Sender only: called once, when signaling took the offer, so the other end can learn this connection's safety number. */
@@ -460,6 +467,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   let stallReported = false;
   /** Whether this connection got the TURN servers; a recovery uses TURN only then. */
   let relayAdded = false;
+  /** Set on a recipient built with the relay: replaces its connection with a STUN-only one. */
+  let dropRelay: (() => Promise<void>) | undefined;
   /** Recipient: it called onStalled. Sender: it got a rejoined. The once-only restart rules end here. */
   let recovers = false;
   /**
@@ -494,11 +503,15 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       channel.close();
     }
     if (pc) {
-      pc.onicecandidate = null;
-      pc.onconnectionstatechange = null;
-      pc.ondatachannel = null;
-      pc.close();
+      release(pc);
     }
+  }
+
+  function release(old: RTCPeerConnection): void {
+    old.onicecandidate = null;
+    old.onconnectionstatechange = null;
+    old.ondatachannel = null;
+    old.close();
   }
 
   function connection(): RTCPeerConnection {
@@ -691,7 +704,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         commit = payload.hash;
         const offer = await describe("offer");
         offerFingerprint = offer.fingerprint;
-        const sdp = offer.sdp + relayLine(withTurn);
+        const sdp = offer.sdp + relayLine(options.relayAllowed === true);
         sendSignal({ kind: "offer", sdp, check }, true, options.onOffer);
         return;
       }
@@ -702,10 +715,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         await checkVersion();
         gotOffer = true;
         if (withTurn && payload.sdp.includes(relayLine(false))) {
-          if (relayAdded) {
-            throw new PeerError("bad-signal", "the sender didn't allow the relay in joined");
-          }
           withTurn = false;
+          await dropRelay?.();
         }
         const theirs = remoteFingerprint(payload.sdp);
         check = payload.check;
@@ -713,6 +724,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         const answer = await describe("answer");
         if (answer.fingerprint !== ownFingerprint) {
           throw new PeerError("setup-failed", "the answer names another certificate");
+        }
+        if (relayAdded) {
+          options.onRelayAdded?.();
         }
         sendSignal({ kind: "answer", sdp: answer.sdp }, true);
         answered = true;
@@ -955,12 +969,42 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       iceServers: withRelay ? options.iceServers : stunOnly,
       certificates: [cert],
     });
-    pc = next;
+    use(next);
     if (withRelay) {
       relayAdded = true;
-      options.onRelayAdded?.();
+      dropRelay = async () => {
+        if (closed) {
+          return;
+        }
+        relayAdded = false;
+        release(next);
+        use(new rtc({ iceServers: stunOnly, certificates: [cert] }));
+        await certificateReady();
+      };
     }
+    if (side === "r") {
+      ownFingerprint = fingerprintOf(cert);
+      sendSignal({ kind: "commit", hash: await commitFingerprint(ownFingerprint) }, true);
+    }
+    await certificateReady();
+  }
 
+  /**
+   * Chromium was seen handing the certificate to the transport asynchronously:
+   * an offer applied before that fails with "Fingerprint provided but no
+   * identity available", and the connection can't recover. getStats queues
+   * behind the hand-off (FID-194). A browser whose getStats rejects still sets
+   * up, and a real identity failure still surfaces in describe().
+   */
+  async function certificateReady(): Promise<void> {
+    await connection()
+      .getStats()
+      .catch(() => undefined);
+  }
+
+  /** Makes `next` this peer's connection, with its handlers and, on the sender, its channel. */
+  function use(next: RTCPeerConnection): void {
+    pc = next;
     next.onicecandidate = (event) => {
       sendSignal(
         { kind: "ice", candidate: event.candidate ? toCandidate(event.candidate) : null },
@@ -1041,15 +1085,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         attachChannel(event.channel);
       };
-      ownFingerprint = fingerprintOf(cert);
-      sendSignal({ kind: "commit", hash: await commitFingerprint(ownFingerprint) }, true);
     }
-    // Chromium was seen handing the certificate to the transport asynchronously:
-    // an offer applied before that fails with "Fingerprint provided but no
-    // identity available", and the connection can't recover. getStats queues
-    // behind the hand-off (FID-194). A browser whose getStats rejects still sets
-    // up, and a real identity failure still surfaces in describe().
-    await next.getStats().catch(() => undefined);
   }
 
   sendSignal(versionMarker(FRAME_VERSION), true);

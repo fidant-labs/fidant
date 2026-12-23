@@ -62,7 +62,7 @@ function statusOf(state: SenderState, linkId: string) {
 }
 
 function joined(linkId: string, attempt: string, turn = true): SenderAction {
-  return { type: "joined", linkId, attempt, iceServers: [], turn, allowRelay: true };
+  return { type: "joined", linkId, attempt, iceServers: [], turn, allowRelay: turn };
 }
 
 /** A join from a sender that can't restart ICE (the CLI). */
@@ -130,9 +130,11 @@ test("a relay refused by the sender or the server starts without TURN servers", 
     assert.deepEqual(joined.effects, [
       { type: "start", linkId, attempt: A, iceServers: [{ urls: ["stun:127.0.0.1:3478"] }] },
     ]);
-    // The backstop keys on the same choice: a relay path still ends the attempt.
+    // The backstop and the offer's word are the sender's own choice alone: a relay this build
+    // doesn't know, which the recipient does, still carries the file.
+    assert.equal(findRecipient(joined.state, linkId)?.relayAllowed, allowRelay);
     const relayed = update(joined.state, { type: "path", linkId, attempt: A, path: "relay" });
-    assert.equal(statusOf(relayed.state, linkId), "waiting", `turn ${turn}`);
+    assert.equal(statusOf(relayed.state, linkId), allowRelay ? "connecting" : "waiting");
   }
 });
 
@@ -354,6 +356,7 @@ test("a granted link keeps its relay on the new attempt after a turn refusal", (
   });
   assert.deepEqual(next.effects, [{ type: "start", linkId, attempt: C, iceServers: TURN }]);
   assert.equal(findRecipient(next.state, linkId)?.turn, true);
+  assert.equal(findRecipient(next.state, linkId)?.relayAllowed, true, "the grant is a choice too");
 });
 
 test("a drop with rejoin refuses with turn once the channel opened, and with drop before or with the check", () => {
@@ -476,7 +479,7 @@ test("a join again after the attempt ended starts nothing", () => {
   ]);
 });
 
-test("a join again under a refused relay restarts with only STUN URLs, and a relay path still ends it", () => {
+test("a join again under a refused relay restarts with only STUN URLs, and a relay path ends it unless the sender allows one", () => {
   const mixed = {
     urls: ["stun:127.0.0.1:3478", "turn:127.0.0.1:3478?transport=udp"],
     username: "1700000000",
@@ -504,10 +507,14 @@ test("a join again under a refused relay restarts with only STUN URLs, and a rel
     assert.deepEqual(result.effects, [{ type: "restart", linkId, iceServers: stun }], label);
     assert.deepEqual(
       findRecipient(result.state, linkId),
-      { ...findRecipient(state, linkId), turn: false },
+      { ...findRecipient(state, linkId), relayAllowed: allowRelay, turn: false },
       label,
     );
     const relayed = update(result.state, { type: "path", linkId, attempt: A, path: "relay" });
+    if (allowRelay) {
+      assert.deepEqual(relayed.effects, [], label);
+      continue;
+    }
     // It never stalled, so it shows as a failed connection, not a refused relay (decision 0036).
     assert.equal(findRecipient(relayed.state, linkId)?.noConnect, true, label);
     assert.deepEqual(relayed.effects, [

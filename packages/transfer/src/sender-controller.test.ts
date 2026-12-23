@@ -38,7 +38,7 @@ import type { SignalingClose } from "./signaling-client.ts";
 import { MAX_TEXT_BYTES } from "./text-secret.ts";
 
 const options = (f: ReturnType<typeof fakes>) => ({
-  signaling: f.seams.connect({ url: "wss://fidant.test/signal" }),
+  signaling: f.seams.connect({ url: "wss://fidant.test/signal", relayUrls: undefined }),
   origin: "https://fidant.test",
   payload: () => undefined,
   relay: "refused" as const,
@@ -86,7 +86,7 @@ function start(
 ): Harness {
   const f = fakes();
   const log: Entry[] = [];
-  const base = f.seams.connect({ url: "wss://fidant.test/signal" });
+  const base = f.seams.connect({ url: "wss://fidant.test/signal", relayUrls: undefined });
   const closeListeners: ((info: SignalingClose) => void)[] = [];
   const signaling = {
     ...base,
@@ -239,6 +239,7 @@ for (const relay of ["refused", "on-stall"] as const) {
       },
     );
     assert.equal(hasTurn(peer.iceServers), false);
+    assert.equal(peer.relayAllowed, false);
     assert.equal(h.recipient()?.turn, false);
   });
 }
@@ -252,7 +253,24 @@ test("relay allowed: hosts with turn true, joins with allowRelay, and the first 
   const joined = joinedAction(h);
   assert.equal(joined?.type === "joined" && joined.allowRelay, true);
   assert.equal(hasTurn(peer.iceServers), true);
+  assert.equal(peer.relayAllowed, true);
   assert.equal(h.recipient()?.turn, true);
+});
+
+test("relay allowed, but the one offered is down or not named by this build: the peer still says it is allowed, and its use ends nothing", async (t) => {
+  const h = start(t, { relay: "allowed" });
+  h.open();
+  const linkId = added(h);
+  // As the signaling client hands it on without the relays the pages don't name.
+  const iceServers = SERVERS.slice(0, 1);
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers, turn: false });
+  const peer = await peersMade(h, 1);
+  assert.equal(peer.relayAllowed, true);
+  // The recipient's own relay, which this side doesn't know.
+  peer.onPath?.("relay");
+  assert.equal(peer.closed, false);
+  assert.equal(h.recipient()?.path, "relay");
+  assert.deepEqual(h.sent.at(-1), { t: "path", link: linkId, path: "relay" });
 });
 
 test("relay refused without asks: a stall sends nothing, keeps the attempt and only marks it", async (t) => {
@@ -296,6 +314,13 @@ test("relay refused with asks: a stall reports the path failed, closes the attem
     { t: "host", links: [linkId], turn: false, turnLinks: [linkId] },
     { t: "refuse", link: linkId, attempt: A1, reason: "turn" },
   ]);
+  // The grant is the link's, so a box that is ticked and unticked again doesn't take it back.
+  h.controller.setRelay(true);
+  h.controller.setRelay(false);
+  const second = await h.join(linkId, A2);
+  assert.deepEqual([peer.relayAllowed, second.relayAllowed], [false, true]);
+  const other = added(h);
+  assert.equal((await h.join(other, A1)).relayAllowed, false, "nor give it to another link");
 });
 
 for (const asks of [false, true]) {
@@ -322,6 +347,7 @@ for (const asks of [false, true]) {
     assert.equal(h.recipient()?.ask, undefined);
     const second = await h.join(linkId, A2);
     assert.equal(hasTurn(second.iceServers), true, "the granted link's next attempt has TURN");
+    assert.deepEqual([first.relayAllowed, second.relayAllowed], [false, true]);
   });
 }
 

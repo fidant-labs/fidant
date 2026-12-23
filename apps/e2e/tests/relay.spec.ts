@@ -19,7 +19,7 @@ import {
   test,
 } from "../src/fixtures.ts";
 import { holdSignal, type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
-import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
+import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { coturnLog, serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 import {
   allocations,
@@ -31,7 +31,7 @@ import {
   sizeOf,
   watchPeers,
 } from "../src/relay.ts";
-import { takeButton } from "../src/transfer.ts";
+import { download, takeButton } from "../src/transfer.ts";
 
 // Recipients may use only relay candidates, once over UDP and once over TCP; the leak check scans coturn's log.
 
@@ -103,6 +103,45 @@ function recordAlerts() {
 }
 const alertsOf = (page: Page) =>
   page.evaluate(() => (window as unknown as { alerts: Alerts }).alerts);
+
+/** Chooses `file` on the send page, with the relay allowed or not, and returns Anna's link. */
+async function hostFor(sender: Page, file: CanaryFile, leaks: Leaks, relay = false) {
+  await sender.goto("/send");
+  await chooseFile(sender, {
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  if (relay) {
+    await allowRelay(sender);
+  }
+  await sender.getByLabel("Who is it for?").fill("Anna");
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
+  leaks.watchKey("link secret", new URL(link).hash.slice(1));
+  return link;
+}
+
+/**
+ * Opens a recipient that starts with the relay: its first join is answered with a forged grant, and
+ * the `joined` of the next one goes through `edit`.
+ */
+async function grantedRecipient(
+  actor: (name: string) => Promise<Actor>,
+  edit: (joined: Signal) => Signal,
+): Promise<Page> {
+  const { context, page } = await actor("recipient");
+  await context.addInitScript(watchPeers, null);
+  let joins = 0;
+  await tamperSignal(page, (message, sent, toPage) => {
+    if (sent && message.t === "join" && ++joins === 1) {
+      toPage({ t: "refused", reason: "turn" } as Signal);
+      return undefined;
+    }
+    return message.t === "joined" && !sent ? edit(message) : message;
+  });
+  return page;
+}
 
 for (const transport of ["udp", "tcp"] as const) {
   test(`a transfer forced through the TURN relay over ${transport}`, async ({
@@ -727,9 +766,11 @@ test("a recipient's page restarts at most 4 times on a forged relay refusal, the
   expect(joins.length, "joins after the click").toBe(10);
 });
 
+const relayAdded = "Added to this connection, so it can see both browsers' IP addresses";
+
 // Our server sends `refused` and `joined` in plain text, so it can forge a grant on any link and name
 // a relay with working credentials. The sender's offer, sealed, says that it allowed none (0167).
-test("a recipient given a relay the sender never allowed reserves no address on it", async ({
+test("a recipient given a relay the sender never allowed gets the file directly and reserves no address", async ({
   actor,
   leaks,
   canary,
@@ -737,44 +778,54 @@ test("a recipient given a relay the sender never allowed reserves no address on 
   const coturnStart = await sizeOf(coturnLog);
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
   const { page: sender } = await actor("sender");
-  await sender.goto("/send");
-  await chooseFile(sender, {
-    name: file.name,
-    mimeType: file.mime,
-    buffer: file.bytes,
-  });
-  await sender.getByLabel("Who is it for?").fill("Anna");
-  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
-  const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
-  leaks.watchKey("link secret", new URL(link).hash.slice(1));
+  const link = await hostFor(sender, file, leaks);
 
   const master = (await readFile(process.env.FIDANT_E2E_RELAY_MASTER_FILE ?? "", "utf8")).trim();
   const relay = {
     urls: await locUrls(),
     ...turnCredentials(relaySecret(master, "loc"), Date.now(), "forged"),
   };
-  const recipient = await relayOnly(actor, "recipient", "udp");
-  let joins = 0;
-  await tamperSignal(recipient, (message, sent, toPage) => {
-    if (sent && message.t === "join" && ++joins === 1) {
-      toPage({ t: "refused", reason: "turn" } as Signal);
-      return undefined;
-    }
-    return message.t === "joined" && !sent
-      ? ({ ...message, turn: true, iceServers: [relay] } as Signal)
-      : message;
-  });
+  const recipient = await grantedRecipient(
+    actor,
+    (joined) => ({ ...joined, turn: true, iceServers: [relay] }) as Signal,
+  );
   await recipient.goto(link);
-  await expect(recipient.getByText("Couldn't connect to the sender's computer")).toBeVisible({
-    timeout: 20_000,
-  });
-  expect(joins, "joins").toBe(2);
+  expect(sha256Hex(await download(recipient, file))).toBe(sha256Hex(file.bytes));
   expect(await peerList(recipient, "iceUrls"), "the page was given the relay").toContain(
     relay.urls?.[0],
   );
+  const log = await openTraces(recipient);
+  await expect(log).toContainText(/Connection, [^:]*: Route: /);
+  await expect(log).not.toContainText("Route: through our relay");
+  await expect(log).not.toContainText(relayAdded);
   // Only this test's: another worker's transfers may use the relay meanwhile.
   const forged = (await allocations(coturnStart)).filter((line) => line.includes(":forged>"));
   expect(forged).toEqual([]);
+});
+
+// The page's signaling client drops a relay it doesn't name (signaling-client.ts), as a page opened
+// before that relay was added does. Its offer still says that the sender allows the relay (0167).
+test("a sender whose page doesn't know the relay it allowed still sends to a recipient that starts with it", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
+  const { context, page: sender } = await actor("sender");
+  await context.addInitScript(watchPeers, null);
+  await tamperSignal(sender, (message, sent) =>
+    message.t === "joined" && !sent
+      ? ({ ...message, turn: false, iceServers: [] } as Signal)
+      : message,
+  );
+  const link = await hostFor(sender, file, leaks, true);
+
+  const recipient = await grantedRecipient(actor, (joined) => joined);
+  await recipient.goto(link);
+  expect(sha256Hex(await download(recipient, file))).toBe(sha256Hex(file.bytes));
+  expect(await peerList(sender, "iceUrls"), "the sender has no relay").toEqual([]);
+  expect(await peerList(recipient, "iceUrls")).toContain((await locUrls())?.[0]);
+  await expect(await openTraces(recipient)).toContainText(relayAdded);
 });
 
 test("a sender whose setup fails with the relay off shows a failed connection", async ({
