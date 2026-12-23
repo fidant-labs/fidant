@@ -58,6 +58,18 @@ export const en = {
     request: "A request for a file is still open in this tab.",
     submit: "A file you submit is still on its way from this tab.",
     back: "Go back to it",
+    /** Finished, and still in the tab. */
+    done: {
+      send: "What you sent is still in this tab.",
+      receive: "What you received is still in this tab.",
+      request: "What you requested is still in this tab.",
+      submit: "What you submitted is still in this tab.",
+    },
+    clear: "Clear it",
+    /** On a page that received something, "Clear it" asks with this first, and becomes "Clear anyway". */
+    unsaved: "What you haven't saved will be lost.",
+    clearAnyway: "Clear anyway",
+    cleared: "Transfer cleared.",
   },
   menu: {
     language: "Language",

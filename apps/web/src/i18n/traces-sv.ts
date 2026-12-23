@@ -98,6 +98,10 @@ export const traces: TracesText = {
             "",
             "En logg över spåren efter den här överföringen, under Spår: när den här sidan såg varje händelse, vilken del som har vad, de första 6 tecknen i varje länk-ID och vägen. Aldrig ett filnamn, en nyckel eller en IP-adress. Bara i den här flikens minne och skickas aldrig, tills du lämnar webbplatsen, stänger fliken eller laddar om den.",
           ],
+          [
+            "",
+            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggen och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, en lista över adresser som fliken har använt, med delen efter # och, efter ett chattkommando, Slacks svarsadress. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
+          ],
         ],
       },
       channel: {
@@ -242,7 +246,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Att en mottagare lämnade, och att din sida stängdes, med hur många länkar den hade.",
+            "Att en mottagare lämnade, och att din sida stängdes eller att du rensade en avslutad överföring från den, med hur många länkar den hade. En länk som öppnas efter det nekas som okänd.",
           ],
           [
             "",
@@ -390,6 +394,10 @@ export const traces: TracesText = {
           [
             "",
             "En logg över spåren efter den här överföringen, under Spår: när deras sida såg varje händelse, vilken del som har vad, de första 6 tecknen i länk-ID:t och vägen. Aldrig ett filnamn, en nyckel eller en IP-adress. Bara i sidans minne och skickas aldrig, tills de lämnar webbplatsen, stänger fliken eller laddar om den.",
+          ],
+          [
+            "",
+            "När en överföring är avslutad och de går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt här som finns i sidans minne eller flikens sessionslagring, också en fil eller hemlighet som de inte har sparat. Den rör inte det som webbläsaren sparar: historik, med länken, webbplatsikoner, sparad session, nedladdningar, deras urklipp, notiser och, tills de laddar om eller stänger fliken, adressen som fliken öppnades på, för en länk med dess nyckel. Länkens ID finns också kvar i flikens minne tills dess.",
           ],
           [
             "",

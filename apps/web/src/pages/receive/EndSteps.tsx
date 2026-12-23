@@ -25,7 +25,7 @@ function problemText(
 function WaitAgain({ onClick }: { onClick(): void }) {
   const { t } = useI18n();
   return (
-    <Button type="button" size="lg" onClick={onClick}>
+    <Button size="lg" onClick={onClick}>
       {t.receive.waitAgain}
     </Button>
   );
@@ -43,7 +43,7 @@ export function DeclinedStep({
     <>
       <Heading level={heading}>{t.receive.sent.declinedTitle}</Heading>
       <Lede>{t.receive.declinedBody}</Lede>
-      <Button type="button" size="lg" variant="outline" onClick={onShowAgain}>
+      <Button size="lg" variant="outline" onClick={onShowAgain}>
         {t.receive.sent.showAgain}
       </Button>
     </>
@@ -91,7 +91,7 @@ export function FailedStep({
         <WaitAgain onClick={onWaitAgain} />
       ) : (
         view.problem !== "browser" && (
-          <Button type="button" size="lg" onClick={onTryAgain}>
+          <Button size="lg" onClick={onTryAgain}>
             {t.receive.tryAgain}
           </Button>
         )

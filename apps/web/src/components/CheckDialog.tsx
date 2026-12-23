@@ -6,9 +6,8 @@
 // or put off, the element marked `data-status` with the check's ID.
 
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { CheckNumber } from "./CheckNumber.tsx";
-import { dropRepeat } from "./RemoveButton.tsx";
 
 // How long a dialog shows a check before its answer buttons work: a click or tap already on its way
 // to the previous check's button must not answer this one.
@@ -138,7 +137,6 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
           <p class="mt-3 mb-0 text-[0.9rem]">{texts.ask(asking.id, asking.name)}</p>
           <div class="mt-6 flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2">
             <Button
-              type="button"
               aria-label={texts.matchesFor(asking.name)}
               disabled={!armed}
               onClick={(event) => answer(event, asking.id, true, asking.number)}
@@ -146,7 +144,6 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
               {texts.matches}
             </Button>
             <Button
-              type="button"
               variant="outline"
               aria-label={texts.differsFor(asking.name)}
               disabled={!armed}
@@ -154,11 +151,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
             >
               {texts.differs}
             </Button>
-            <Button
-              type="button"
-              variant="link"
-              onClick={(event) => event.detail <= 1 && onLater(asking.id)}
-            >
+            <Button variant="link" onClick={(event) => event.detail <= 1 && onLater(asking.id)}>
               {texts.later}
             </Button>
           </div>

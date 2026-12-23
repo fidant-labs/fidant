@@ -636,6 +636,25 @@ export const focusSettled = (page: Page) =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 
+/** The pill about a transfer on a page other than the one shown. */
+export const pill = (page: Page) => page.locator("[data-pill]");
+
+/** Goes to the front page and waits for the focus it moves, which would take a key meant for the pill. */
+export async function leave(page: Page): Promise<void> {
+  await page.locator("header").getByRole("link", { name: "Fidant" }).click();
+  await expect(page.locator("main:visible h1")).toBeFocused();
+}
+
+/** Goes to the front page and clears the finished transfer its pill names. With `asks`, the page received something, so it asks first. */
+export async function clearFinished(page: Page, asks = false): Promise<void> {
+  await leave(page);
+  await pill(page).getByRole("button", { name: "Clear it" }).press("Enter");
+  if (asks) {
+    await pill(page).getByRole("button", { name: "Clear anyway" }).press("Enter");
+  }
+  await expect(pill(page)).toHaveCount(0);
+}
+
 /** Presses Tab until `target` has focus, as a keyboard user would reach it. */
 export async function tabTo(page: Page, target: Locator): Promise<void> {
   // As in Safari, Tab skips buttons in WebKit on macOS, and Option+Tab reaches them.

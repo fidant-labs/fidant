@@ -3,7 +3,15 @@
 // never reconnects or skips the check by itself.
 
 import type { Page } from "@playwright/test";
-import { delivered, expect, makeName, openTraces, recipientRow, tabTo } from "../src/fixtures.ts";
+import {
+  clearFinished,
+  delivered,
+  expect,
+  makeName,
+  openTraces,
+  recipientRow,
+  tabTo,
+} from "../src/fixtures.ts";
 import type { Signal } from "../src/interpose.ts";
 import {
   addEmailed,
@@ -86,6 +94,9 @@ test.describe("safety number", () => {
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeAttached();
+    // Clearing the finished transfer takes the link's token (watchToken) with it.
+    await clearFinished(recipient, true);
+    expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
   });
 
   test("it differs: nothing is offered, and trying again gives a new number", async ({

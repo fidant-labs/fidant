@@ -207,8 +207,8 @@ function sendBundle(
     request,
     check,
   }: { secret: string; size: number; request: boolean; check?: string },
+  { sender, recipient } = channelPair(),
 ): Promise<SendResult> {
-  const { sender, recipient } = channelPair();
   const payload = {
     file: {
       name: BUNDLE_NAME,
@@ -1236,6 +1236,27 @@ test("a linger promise closes the peer before delays.linger", async (t) => {
   await settle();
   assert.equal(fake?.closed, false, "the peer lingers");
   closeChannel();
+  await settle();
+  assert.equal(fake?.closed, true);
+});
+
+test("a page's peer lingers after DECLINE only until the sender closes the channel", async (t) => {
+  const link = createLink("https://fidant.test");
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    { receive: () => ({ offer: async () => undefined, onResume() {}, onProgress() {} }) },
+  );
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  const channels = channelPair();
+  const sent = sendBundle(h, { secret: link.secret, size: 1, request: false }, channels);
+  assert.deepEqual(await sent, { type: "declined" });
+  await until(() => h.ends.length > 0, "the decline");
+  const fake = h.socket().peers[0];
+  assert.equal(fake?.closed, false, "the peer lingers");
+  channels.sender.close();
   await settle();
   assert.equal(fake?.closed, true);
 });

@@ -744,7 +744,10 @@ export function SendPage({
   // this render had cleared up to, taken from render state, never from a ref read inside the
   // effect, so even if the effect ran in the render where App bumps the count, it would report the
   // old one and App would read it as idle.
-  useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
+  useEffect(() => {
+    onStatus({ status, newSend: cleared });
+    return () => onStatus({ status: "idle", newSend: cleared });
+  }, [onStatus, status, cleared]);
   // The added link, until it is opened, posted or removed: after that the card says more than the cue.
   const added =
     cue?.kind === "added" &&
@@ -920,13 +923,7 @@ export function SendPage({
             {t.send.fileError[fileError]}
           </FieldError>
         )}
-        <Button
-          type="button"
-          id="continue"
-          className="mt-4"
-          disabled={!canContinue}
-          onClick={goToRecipients}
-        >
+        <Button id="continue" className="mt-4" disabled={!canContinue} onClick={goToRecipients}>
           {t.send.continue}
         </Button>
         {(file || text) && (

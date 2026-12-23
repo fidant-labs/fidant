@@ -104,6 +104,10 @@ export const traces = {
             "",
             "A log of this transfer's traces, under Traces: when this page saw each event, which part holds what, the first 6 characters of each link ID and the route. Never a file name, key or IP address. Only in this tab's memory and never sent, until you leave the site, close the tab or reload it.",
           ],
+          [
+            "",
+            "Once a transfer is finished and you move to another page of the site, a bar there offers Clear it. It ends sooner everything above that stays in this tab's memory: the links, their keys, the names, the secret, the log and, from a chat command, the channel. It doesn't touch what your browser keeps: its history, page icons, saved session, your clipboard, notifications and, until you reload or close the tab, a list of addresses the tab has used, with the part after # and, after a chat command, Slack's reply address. A link ID, without its key, can also stay in the tab's memory until then, such as that of a request link the tab was opened at.",
+          ],
         ],
       },
       channel: {
@@ -246,7 +250,10 @@ export const traces = {
             "",
             "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, another page is connected to it, your page doesn't have that link, or your page ended the attempt. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
           ],
-          ["", "That a recipient left, and that your page closed, with how many links it had."],
+          [
+            "",
+            "That a recipient left, and that your page closed, or that you cleared a finished transfer from it, with how many links it had. A link opened after that is refused as unknown.",
+          ],
           [
             "",
             "If you choose Send a new file or secret: a line that your page now offers no links. If an old link is opened after that, our server refuses it as unknown, and logs that.",
@@ -389,6 +396,10 @@ export const traces = {
           [
             "",
             "A log of this transfer's traces, under Traces: when their page saw each event, which part holds what, the first 6 characters of the link ID and the route. Never a file name, key or IP address. Only in the page's memory and never sent, until they leave the site, close the tab or reload it.",
+          ],
+          [
+            "",
+            "Once a transfer is finished and they move to another page of the site, a bar there offers Clear it. It ends sooner everything here that stays in the page's memory or the tab's session storage, a file or secret they haven't saved included. It doesn't touch what the browser keeps: its history, with the link, page icons, saved session, downloads, their clipboard, notifications and, until they reload or close the tab, the address the tab was opened at, for a link with its key. That link's ID also stays in the tab's memory until then.",
           ],
           [
             "",
