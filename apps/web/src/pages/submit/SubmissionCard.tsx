@@ -5,7 +5,7 @@
 
 import type { Recipient } from "@fidant/transfer/sender-state";
 import { Icon } from "#components/icons";
-import { Button } from "#components/ui/button";
+import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
@@ -16,13 +16,13 @@ import { share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 import { problemOf, statusOf } from "./submit-status.ts";
 
-/** The relay question's answer. */
-function AllowRelay({ onAllow }: { onAllow(): void }) {
+/** The relay question's answer. The element with the ID `next` takes the button's focus when the question ends. */
+function AllowRelay({ onAllow, next }: { onAllow(): void; next: string }) {
   const { t } = useI18n();
   return (
-    <Button type="button" onClick={onAllow}>
+    <AllowButton onAllow={onAllow} focusNext={() => document.getElementById(next)}>
       {t.submit.allowRelay}
-    </Button>
+    </AllowButton>
   );
 }
 
@@ -46,7 +46,7 @@ export function SubmitNotice({
       </p>
       {recipient?.ask !== undefined && (
         <div class="mt-3">
-          <AllowRelay onAllow={onAllow} />
+          <AllowRelay onAllow={onAllow} next="submit-title" />
         </div>
       )}
     </div>
@@ -160,7 +160,7 @@ export function SubmissionCard({
       {!usedUp && <KeyCheck fingerprint={fingerprint} number={number} />}
       {recipient?.ask !== undefined && (
         <div class="mt-auto flex justify-end pt-3">
-          <AllowRelay onAllow={onAllow} />
+          <AllowRelay onAllow={onAllow} next="submit-status" />
         </div>
       )}
     </ItemCard>

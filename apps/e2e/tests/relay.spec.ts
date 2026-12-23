@@ -385,6 +385,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
 
   await allow.click();
   await expect(allow).toHaveCount(0);
+  await expect(sender.locator("[data-status]")).toBeFocused();
   // Allowing ends the alerts: the open notification closes.
   await expect.poll(async () => (await alertsOf(sender)).notes[2]?.closed).toBe(true);
   // The grant goes out on `host` before the refusal that ends the waiting attempt.
@@ -539,12 +540,17 @@ for (const end of ["leaves", "is removed"] as const) {
     await expect.poll(async () => (await alertsOf(sender)).beeps).toEqual([1]);
 
     if (end === "leaves") {
+      await allow.focus();
       // Closing the tab closes its socket cleanly, so the server tells the sender `left` at once.
       await recipient.close();
     } else {
       await sender.getByRole("button", { name: "Remove Anna", exact: true }).click();
     }
     await expect(allow).toHaveCount(0);
+    if (end === "leaves") {
+      // The button went without a press, and the card's status line has the focus it held.
+      await expect(sender.locator("[data-status]")).toBeFocused();
+    }
     // The open notification closes, and the alerts a minute and five minutes on never go off.
     await expect.poll(async () => (await alertsOf(sender)).notes[0]?.closed).toBe(true);
     await sender.clock.fastForward(300_000);
@@ -813,6 +819,7 @@ test("the submit page asks for the relay before the requester's form can arrive"
 
   // Allowed, the form arrives over the relay, and what is filled in goes the same way.
   await allow.click();
+  await expect(sender.getByRole("heading", { level: 1 })).toBeFocused();
   await sender.getByLabel(label).fill(text, { timeout: 30_000 });
   await expect(allow).toHaveCount(0);
   await sender.getByRole("button", { name: "Submit", exact: true }).click();

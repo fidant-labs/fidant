@@ -341,10 +341,6 @@ export function SubmitPage({
       return;
     }
     controllerRef.current?.allow(asking);
-    // The button goes with the ask; the status line, or before Submit the page's title, takes its focus.
-    requestAnimationFrame(() =>
-      document.getElementById(id(submittedRef.current ? "status" : "title"))?.focus(),
-    );
   };
 
   if (broken) {

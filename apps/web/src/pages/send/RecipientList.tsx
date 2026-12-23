@@ -30,6 +30,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
+import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
@@ -426,9 +427,9 @@ function RecipientRow({
               class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${open ? "" : "invisible"}`}
             >
               {asked && (
-                <Button type="button" onClick={() => onAllow(linkId)}>
+                <AllowButton onAllow={() => onAllow(linkId)} focusNext={() => statusRef.current}>
                   {t.send.allowRelayFor(name)}
-                </Button>
+                </AllowButton>
               )}
               {passable && post && (
                 <div class="grid max-w-full items-center">
