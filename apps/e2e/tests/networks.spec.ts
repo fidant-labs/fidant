@@ -422,7 +422,7 @@ for (const row of scenarios) {
       const name = makeName(leaks, canary, "Anna");
       const edge = row.staysInSite ? await captureEdge("router-a") : undefined;
 
-      await withUndo([async () => edge?.stop()], async () => {
+      await withUndo([() => edge?.stop()], async () => {
         const sender = await actor("sender");
         await recordPeerConnections(sender.context);
         // The secret's text, or the file's SHA-256.
@@ -832,9 +832,7 @@ test.describe("the CLI", () => {
       if (failure && ended) {
         // stdout is the link with its key, and stderr may hold the key too (the check below): print
         // both with the fragment and the key masked.
-        const mask = (text: string) =>
-          (secret ? text.replaceAll(secret, "…") : text).replace(/#\S+/g, "#…");
-        console.error(`The CLI's output:\n${mask(ended.stdout)}${mask(ended.stderr)}`);
+        console.error(withoutKey(`The CLI's output:\n${ended.stdout}${ended.stderr}`, secret));
       }
     };
     // The routers are shared across the run, so router-b goes back to its compose default.
@@ -1065,7 +1063,7 @@ test.describe("the CLI", () => {
       const ended = await cli.stop();
       if (failure) {
         // stdout is the link with its key: print it with the fragment masked.
-        console.error(`The CLI's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`);
+        console.error(withoutKey(`The CLI's output:\n${ended.stdout}${ended.stderr}`, ""));
       }
     };
     await withUndo([stopCli], async () => {

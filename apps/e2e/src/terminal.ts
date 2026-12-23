@@ -92,8 +92,9 @@ export const withoutKey = (text: string, secret: string, names: readonly string[
   );
 
 /**
- * Masks `error`'s message and stack, and each error in an `AggregateError`, with `withoutKey`, so a failure that quotes the screen or a
- * link, as a failed `waitFor`, `expect` or `goto` may, prints no key and none of `names`.
+ * Masks `error`'s message and stack, and each error in an `AggregateError`, with `withoutKey`, so
+ * a failure that quotes the screen or a link, as a failed `waitFor`, `expect` or `goto` may, prints
+ * no key and none of `names`.
  */
 export function maskError(error: unknown, secret: string, names: readonly string[] = []): void {
   if (error instanceof Error) {
