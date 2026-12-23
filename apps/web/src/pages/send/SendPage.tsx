@@ -50,7 +50,7 @@ import {
   takesHandoff,
   unreachable,
 } from "../../lib/local-file.ts";
-import { glideTo } from "../../lib/navigate.ts";
+import { glideTo, onScreen } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
@@ -309,6 +309,27 @@ export function SendPage({
     prepare(items, !!secretItem && next.length === 0, loseFile);
   };
 
+  // After a file is added, focus moves to Continue only if that is on screen, so the page doesn't
+  // scroll. If not, it stays where it was, but the focus of a keyboard user, or of a button that went
+  // away, goes to Add file, which scrolls into view if the new rows pushed it off the screen.
+  const focusNext = () => {
+    const focused = document.activeElement;
+    const keyboard = focused?.matches("#file:focus-visible");
+    requestAnimationFrame(() => {
+      const next = document.getElementById("continue");
+      const add = document.getElementById("file");
+      if (next && onScreen(next)) {
+        next.focus({ preventScroll: true });
+      } else if (keyboard || !focused?.isConnected) {
+        // Add file is off once the items are full.
+        const target = add?.matches(":disabled") ? next : add;
+        target?.focus({ preventScroll: true });
+        // Add file often has focus already, and focusing it again shows nothing.
+        target?.scrollIntoView({ block: "nearest" });
+      }
+    });
+  };
+
   /**
    * Takes chosen files, from the picker or the CLI, after the send's files. A pick is taken whole
    * or refused whole, with an error, and a refused one changes nothing. False when refused.
@@ -334,8 +355,7 @@ export function SendPage({
           : { kind: "files", count: chosen.length, size: chosen.reduce((n, f) => n + f.size, 0) },
     );
     if (first) {
-      // The next control of this step.
-      requestAnimationFrame(() => document.getElementById("continue")?.focus());
+      focusNext();
     }
     return true;
   };

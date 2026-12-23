@@ -37,6 +37,12 @@ export function glideTo(el: HTMLElement) {
   requestAnimationFrame(step);
 }
 
+/** Whether the middle of `el` shows: on screen, and under neither the header nor the bottom bar. */
+export function onScreen(el: HTMLElement): boolean {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+}
+
 let route: ((url: string) => void) | undefined;
 
 /** Layout hands over preact-iso's `route`, so its Router scrolls to the top once the new page shows. */
