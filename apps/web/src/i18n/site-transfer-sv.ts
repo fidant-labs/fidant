@@ -263,6 +263,7 @@ export const transfer: TransferText = {
     hashPending: "Inte klar än",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller det du skickar.",
     newSend: "Skicka ny fil eller hemlighet",
+    cleared: "Redo för en ny fil eller hemlighet. De gamla länkarna är borta från sidan.",
     recipientLabel: "Vem ska få det?",
     recipientPlaceholder: "Mottagarens namn",
     add: "Lägg till mottagare",

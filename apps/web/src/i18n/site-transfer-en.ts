@@ -303,6 +303,7 @@ export const transfer = {
     hashPending: "Not ready yet",
     locked: "Remove everyone to change your name or what you send.",
     newSend: "Send a new file or secret",
+    cleared: "Ready for a new file or secret. The old links are gone from this page.",
     recipientLabel: "Who is it for?",
     recipientPlaceholder: "Their name",
     add: "Add recipient",

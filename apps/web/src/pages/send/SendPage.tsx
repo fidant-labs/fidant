@@ -64,6 +64,7 @@ type Cue =
   | { kind: "file"; name: string; size: number }
   | { kind: "files"; count: number; size: number }
   | { kind: "added"; name: string }
+  | { kind: "cleared" }
   | null;
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
@@ -675,7 +676,7 @@ export function SendPage({
     setFromError("");
     notifyMe.clear();
     setContinued(false);
-    setCue(null);
+    setCue({ kind: "cleared" });
   };
   // The page a new send opened glides to its top and focuses its file picker.
   const takeFocus = () => {
@@ -1016,6 +1017,7 @@ export function SendPage({
           (channelLinks.has(added.linkId)
             ? `${added.name}: ${t.send.chat.unposted}`
             : t.send.status.waiting(added.name))}
+        {cue?.kind === "cleared" && t.send.cleared}
       </p>
       <p class="sr-only" role="status">
         {(unfinished || allDone) && barText}
