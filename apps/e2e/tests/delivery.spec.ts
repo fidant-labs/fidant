@@ -89,9 +89,7 @@ test("delivers a file to two recipients with a verified checksum", async ({
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
     // The receive page also explains the connection, with nothing to open.
     if (!cards.some((card) => card === scope)) {
-      await expect(
-        scope.getByText("The file goes straight between the two devices."),
-      ).toBeVisible();
+      await expect(scope.getByText("It goes straight between the two devices.")).toBeVisible();
     }
     await expect(scope.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
       "href",
@@ -691,6 +689,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     timeout: 60_000,
   });
   await expect(memory.getByText(hash)).toBeVisible();
+  await expect(memory.getByText("It goes straight between the two devices.")).toBeVisible();
   const downloads = memory.getByRole("link", { name: "Download", exact: true });
   await expect(downloads).toHaveCount(2);
   for (const [i, file] of files.entries()) {
@@ -735,6 +734,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
   }
+  await expect(barText(sender, "Every link has delivered what you sent")).toBeVisible();
   // Progress counts the files alone.
   expect(await totals()).toEqual([a.bytes.length + b.bytes.length]);
 });
