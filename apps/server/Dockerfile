@@ -6,7 +6,12 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/
 COPY packages/protocol/package.json packages/protocol/
-RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
+# npm ignores packageManager's sha512, so sha512sum checks it.
+RUN manager=$(node -p 'require("./package.json").packageManager') \
+  && version=${manager#pnpm@} && version=${version%%+*} \
+  && wget -qO /tmp/pnpm.tgz "https://registry.npmjs.org/pnpm/-/pnpm-$version.tgz" \
+  && echo "${manager#*+sha512.}  /tmp/pnpm.tgz" | sha512sum -c - \
+  && npm install --global /tmp/pnpm.tgz \
   && pnpm install --frozen-lockfile --prod --ignore-scripts --filter @fidant/server...
 COPY apps/server/src apps/server/src
 COPY apps/server/relays.json apps/server/entrypoint.sh apps/server/

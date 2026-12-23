@@ -68,10 +68,10 @@ export function git(cwd: string, ...args: string[]): string {
   return stdout.trim();
 }
 
-export function withDir(body: (dir: string) => void): void {
+export function withDir<T>(body: (dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), "release-"));
   try {
-    body(dir);
+    return body(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
