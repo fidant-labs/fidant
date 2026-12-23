@@ -176,7 +176,7 @@ export const transfer: TransferText = {
   send: {
     continue: "Fortsätt",
     title: "Skicka säkert",
-    lede: "Lägg till filer, en hemlighet eller båda delarna, och sedan varje person du vill skicka till. Allt går från den här webbläsaren till dem, krypterat, och laddas aldrig upp eller sparas på vägen.",
+    lede: "Lägg till filer, en hemlighet eller båda delarna, och gör sedan en länk för varje person. Allt går från den här webbläsaren till dem, krypterat, och laddas aldrig upp eller sparas på vägen.",
     addFile: "Lägg till fil",
     addSecret: "Lägg till hemlighet",
     step: (n: number, of: number) => `Steg ${n} av ${of}`,

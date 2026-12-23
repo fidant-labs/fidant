@@ -222,7 +222,7 @@ export const transfer = {
   send: {
     continue: "Continue",
     title: "Send something securely",
-    lede: "Add files, a secret or both, then add each person you want to send to. It all goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
+    lede: "Add files, a secret or both, then make a link for each person. It all goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
     addFile: "Add file",
     addSecret: "Add secret",
     step: (n: number, of: number) => `Step ${n} of ${of}`,
