@@ -12,7 +12,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `certificates.md`      | `FidantPagesCerts` and `FidantSignalCerts`, and reading their validation records                                                      |
 | `dnssec-ds-records.md` | Signing the zones and setting the DS records at the registrar                                                                         |
 | `production-branch.md` | Creating the `production` branch                                                                                                      |
-| `relay-box.md`         | The Stockholm relay box, its secrets and replacing it                                                                                 |
+| `relay-box.md`         | The Stockholm relay box, its secrets, replacing it and two of its alarms                                                              |
 | `signaling.md`         | `FidantSignal`, the relay master and checking the running image                                                                       |
 | `pages.md`             | `FidantPages`, `FidantPagesBucket` and the edge function                                                                              |
 | `mail-sending.md`      | SES sending: turning mail on, pausing, checking and resuming                                                                          |

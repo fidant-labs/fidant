@@ -1,8 +1,8 @@
 # 0163: Whether to watch Certificate Transparency for relay names
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-22
-- Linear: FID-863
+- Linear: FID-863, built by FID-961
 - Features: relay, hosting
 
 0139 (`0139-relay-proves-its-name.md`) left Certificate Transparency unwatched for relay names and named FID-863 for the question (0139, "Certificate Transparency"). 0149 (`0149-who-reads-the-relay-lists.md`), which is Proposed, left detecting a second party at a relay's name to it too (0149, "Also weighed: detection on top"). The other records that cite 0139 (0150, 0151, 0152 and 0158) change neither its check nor what it says of Certificate Transparency.
@@ -38,7 +38,7 @@ Also weighed for G: an alarm when a relay's statements keep failing to verify wh
 
 ## Decision
 
-Option G. Nothing watches Certificate Transparency for relay names, neither a hosted service nor one of ours. Instead the server records which certificate key it trusts for each relay, and an alarm tells the maintainers when it goes back to a key it trusted before. This record merges as Proposed and builds nothing. The pull request that builds the log and the alarm sets it Accepted, and 0139 is read with the replacements below from that merge.
+Option G. Nothing watches Certificate Transparency for relay names, neither a hosted service nor one of ours. Instead the server records which certificate key it trusts for each relay, and an alarm tells the maintainers when it goes back to a key it trusted before. This record merged as Proposed and built nothing (#626). FID-961's pull request builds the log and the alarm and sets it Accepted, and 0139 is read with the replacements below from that merge.
 
 ### Why no monitor
 
@@ -49,15 +49,15 @@ Option G. Nothing watches Certificate Transparency for relay names, neither a ho
 
 ### The log and the alarm
 
-- When the key the check keeps for a relay differs from the last key it kept for that relay, the first after the task starts included, the server writes one line with the relay's ID and the key's digest: the SHA-256 of its Subject Public Key Info in DER, as 64 hex characters, the digest SSLMate's API gives as `pubkey_sha256` (Context). The digest is of the key, not the certificate, because statements verify against the key. A failed read writes nothing, and nor does a check that keeps the same key. The pull request names the event and its fields in `packages/protocol/src/server-log.ts`.
-- When the new key is one the check kept for that relay earlier since the task started, the line marks it as a return. The server keeps a short list of each relay's keys for that, in memory only.
-- `FidantSignal` gets a metric filter on its log group that counts returns, and an alarm, "Fidant relay key went back", that mails the maintainers as the relay alarms do.
-- Not verified: that coturn's reload on `USR2` (`fidant-relay-cert-installed` in `apps/infra/relay/install.sh`) never lets the check read the old certificate after the new one. The pull request shows it before the alarm mails anyone. If it can happen, the log ships alone and the alarm waits for a rule that tells a reload from a second party.
+- When the key the check keeps for a relay differs from the last key it kept for that relay, the first after the task starts included, the server writes one line with the relay's ID and the key's digest: the SHA-256 of its Subject Public Key Info in DER, as 64 hex characters, the digest SSLMate's API gives as `pubkey_sha256` (Context). The digest is of the key, not the certificate, because statements verify against the key. A failed read writes nothing, and nor does a check that keeps the same key. The event is `relay-key`, with the fields `relay` and `keySha256` (`packages/protocol/src/server-log.ts`).
+- When the new key is one the check kept for that relay earlier since the task started, the line marks it as a return, with `returned: true`. The server keeps the digest of each relay's keys for that, in memory only (`startRelays` in `apps/server/src/relays.ts`). The list doesn't outlive the task: each release and each deploy that replaces the task starts it empty, and only the log group's 14 days of lines show a return across a restart, to a reader and not to the alarm.
+- `FidantSignal` gets a metric filter on its log group that counts returns, and an alarm, "Fidant relay key went back", mails the maintainers as the relay alarms do. As proposed, `FidantSignal` held the alarm too. It is in `FidantApp` instead, beside the relay alarms, and reads the filter's metric by name (`relayKeyReturns` in `apps/infra/src/config.ts`), because the topic "Fidant relay" that mails their alerts is there. A topic of `FidantSignal`'s own would mail nobody until a maintainer opened its confirmation link, and its `Subscribe` call would set off "Fidant AWS data shared out" (0087). A reference from `FidantSignal` to `FidantApp`'s topic would make `cdk deploy FidantSignal` deploy `FidantApp` too, beside the job that does.
+- A renewal sets off no alarm: coturn's reload on `USR2` (`fidant-relay-cert-installed` in `apps/infra/relay/install.sh`) doesn't let the check read the old certificate after the new one. FID-961 measured it on 2026-12-23 with Ubuntu 24.04's coturn 4.6.1 in a container, with 27 threads and the relay's TLS settings. Over 80 reloads, each with a new key moved into place and signalled as the hook does it, 16 parallel loops of the server's own `readCertKey` made about 278,000 reads. No read that started after a read had returned the new key got the old one, and none that started 100 ms or more after the signal did. coturn's source agrees: the reload hands each thread the new certificate in turn, and each thread wakes the next (`update_ssl_ctx` in `src/apps/relay/netengine.c`, https://github.com/coturn/coturn/blob/4.6.1/src/apps/relay/netengine.c, read 2026-12-23), while the checks are 60 seconds apart. Not measured: a renewal on the Lightsail box itself.
 - A deploy that rolls back after moving the relay's static IP brings the old box and its key back, and sets the alarm off. The newest `deploy-infra.yml` run shows the rollback.
 
 ### What it adds to the traces
 
-The pull request that builds it updates, as Invariants in `AGENTS.md` asks:
+FID-961's pull request updates, as Invariants in `AGENTS.md` asks:
 
 - "Every server log line" in `docs/how-fidant-works.md`: a row for the event, with its fields and a path for the relay check, and its fields in the list of fields. `packages/protocol/src/transfer-paths.test.ts` fails until it does.
 - "Where traces are kept": in the row of the server's log, one more line per relay at each start of the task, each renewal, each box replacement and each return; and the new metric filter and alarm.
@@ -79,8 +79,9 @@ The line holds a relay's ID, which `/relay-status` already shows, a digest of a 
 ## Consequences
 
 - No fee, no third party and no machine. Nothing changes for starting a relay box, and the project still runs fully local: the log and the rule for a return are tested with `node:test`.
-- Until the pull request that builds it merges, nothing changes: the server logs nothing about relays' certificates, and 0139 stands as it is.
+- Until FID-961's pull request merges, nothing changes: the server logs nothing about relays' certificates, and 0139 stands as it is.
 - What stays unseen, after that pull request too: a certificate for a relay name that nobody presented to the server; a party that stays at a relay name through the registrar, the `.se` registry or a route hijack; a holder of one of our unexpired certificate keys, such as anyone with a copy of the box's disk or coturn's `turnserver` user (0139); a second party at a relay name whose hold ends after our box renews or is replaced (our key, theirs, then a new key of ours, never kept, so no return and no alarm), which our box can bring about during a hijack when the party forwards port 80 to the box's static IP, or the hijack covers only the server's route while Let's Encrypt's perspectives still reach the box, and renewal dates are public in the logs; a certificate that no log holds, since Node checks no signed timestamps; and a return that spans a replacement of the signaling task, whose list of keys starts empty, though the log still shows it to a reader.
-- That pull request touches `apps/infra` for the metric filter and the alarm, so it needs a `maintainers` approval for sensitive paths and deploys `FidantSignal` (`AGENTS.md`, Merging and Commands).
+- That pull request touches `apps/infra`, so it needs a `maintainers` approval for sensitive paths (`AGENTS.md`, Merging). Its merge changes two stacks, `FidantSignal` (the metric filter) and `FidantApp` (the alarm), and `deploy-infra.yml` deploys both. It needs no deploy by hand: the server makes no AWS call for the log, `FidantCi` and `FidantWatch` don't change, and `fidant-deploy-boundary` denies neither resource. The relay box isn't replaced.
+- A maintainer who gets the alarm follows "Fidant relay key went back" in `docs/runbooks/relay-box.md`.
 - Revisit this record when a relay runs where `FidantWatch` can't see its name or address move (0151), when a relay's secret gives more than use of the relay and 0043's lists, or when a monitor can learn our certificates without a person or a credential on the box.
 - Only relay names are decided here. The certificates for the pages' and the signaling names come from ACM and guard the served code and signaling, a larger stake than a relay's secret; whether to watch the logs for them is a separate question.
