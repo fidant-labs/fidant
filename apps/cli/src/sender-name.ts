@@ -16,7 +16,7 @@ export function nameProblem(from: string): string | undefined {
   return undefined;
 }
 
-/** Why the trimmed name can't be sent with this file, in the send page's words; undefined when it can. */
+/** Why the trimmed name can't be sent with this file; undefined when it can. */
 export function fromProblem(
   file: { name: string; type: string; size: number },
   from: string,

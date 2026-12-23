@@ -236,7 +236,7 @@ export const transfer = {
     delivered: "Delivered",
     doneTitle: "All delivered",
     lostServer:
-      "Lost the connection to the server. Trying to reconnect… What is already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
+      "Lost the connection to the server. Trying to reconnect… Anything already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
     fromLabel: "Your name",
     optional: "(optional)",
     fromHint: "Shown to the people you send to.",
@@ -245,7 +245,7 @@ export const transfer = {
     allowRelay: "Use our relay if needed",
     /** `sized`: the relay can tell roughly how much goes. A secret sent alone is padded. */
     allowRelayHint: (sized: boolean) =>
-      `Some networks block direct connections. Tick this and what you send then goes through our relay in Stockholm, still encrypted. The relay sees both IP addresses${sized ? " and roughly the size" : ""}, but can't open it. Leave it unticked and this page asks you when a link can't connect directly and our relay is available. You can then allow the relay for that link. Tick it while links are asking and the relay is allowed for all of them. Either way the relay sees each IP address, because each browser learns its public address from the relay.`,
+      `Some networks block direct connections. Tick this and everything you send then goes through our relay in Stockholm, still encrypted. The relay sees both IP addresses${sized ? " and roughly the size" : ""}, but can't open it. Leave it unticked and this page asks you when a link can't connect directly and our relay is available. You can then allow the relay for that link. Tick it while links are asking and the relay is allowed for all of them. Either way the relay sees each IP address, because each browser learns its public address from the relay.`,
     ask: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly. It is waiting for your answer: allow our relay?`,
     allowRelayFor: (name: string) => `Allow our relay for ${name}`,
@@ -255,7 +255,7 @@ export const transfer = {
       unsafe:
         "Your name contains characters that can't be sent, or three or more spaces in a row. Remove them and try again.",
       tooLong:
-        "Your name and the file name are too long together. Shorten your name or rename the file.",
+        "Your name and a file name are too long together. Shorten your name or rename that file.",
     },
     chooseFile: "Choose a file",
     orDrop: "or drop here",
@@ -294,8 +294,8 @@ export const transfer = {
       take: "Take the file",
       other: "Choose another file",
     },
-    preparing: "Getting ready to send…",
-    readFailed: "Couldn't read a file. Choose it again.",
+    preparing: "Preparing…",
+    readFailed: "Couldn't read a file you chose. Choose it again.",
     lostLink: "What you chose can't be sent any more, so this link no longer works.",
     hashPending: "Not ready yet",
     locked: "Remove everyone to change your name or what you send.",
@@ -506,10 +506,8 @@ export const transfer = {
     savedWhereChosen: "It's saved where you chose.",
     saveFile: "Save file",
     doneCaption: "Sent from the sender's computer to yours. Encrypted the whole way.",
-    declinedTitle: "You declined the file",
     declinedBody:
       "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
-    showAgain: "Show the file again",
     tryAgain: "Try again",
     check: {
       heading: "Safety number",
@@ -539,7 +537,7 @@ export const transfer = {
       offerTitle: "Ready when you are",
       sentBody: "Something is waiting for you.",
       saveTitle: "Choose where to save",
-      saveBody: "It arrives once you have.",
+      saveBody: "The download starts once you have.",
       doneBody: (secret: boolean): string =>
         secret ? "Open the tab to see it." : "We checked it: this is exactly what was sent.",
       stoppedTitle: "Not received",
@@ -558,7 +556,7 @@ export const transfer = {
       },
       unknown: {
         title: "This link isn't active",
-        body: "What is sent comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
+        body: "What you receive comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
       },
       unbound: {
         title: "This link no longer works",
@@ -574,11 +572,11 @@ export const transfer = {
       },
       offline: {
         title: "The sender is no longer connected",
-        body: "It comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
+        body: "What they send comes straight from them, so they have to stay connected until you have it. Ask them for a new link.",
       },
       offlineReceiving: {
         title: "The sender is no longer connected",
-        body: "It comes straight from the sender, so they have to stay connected until you have it. It may not have been saved. Ask them for a new link.",
+        body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Ask them for a new link.",
       },
       lost: {
         title: "The connection to the sender was lost",
@@ -607,16 +605,12 @@ export const transfer = {
         detail: "A frame from the sender failed to decrypt or broke the transfer format.",
       },
       save: {
-        title: "A file couldn't be saved",
+        title: "Couldn't save to your disk",
         body: "Check that there's enough space on your disk.",
       },
       stopped: {
         title: "You stopped the download",
         body: "Nothing was saved, and the sender sees that it didn't arrive.",
-      },
-      create: {
-        title: "A file couldn't be created",
-        body: "Try again, or choose another place to save it.",
       },
       connect: {
         title: "Couldn't connect to the sender's computer",
@@ -942,7 +936,6 @@ export const transfer = {
       },
     },
     first: "Write or paste the secret first.",
-    locked: "Remove everyone to change your name or secret.",
     unsendable: (name: string, channel?: string) =>
       `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
     receivingTitle: "Opening the secret…",

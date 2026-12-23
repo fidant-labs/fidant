@@ -822,7 +822,7 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
 
   // Out of space on the second write: the file is aborted and removed, never closed.
   await pick("fail");
-  await problem("A file couldn't be saved", "Check that there's enough space on your disk.");
+  await problem("Couldn't save to your disk", "Check that there's enough space on your disk.");
   expect(await saved()).toEqual(["pick", "write", "write", "abort", "remove"]);
   // The sender had started sending, so the drop shows as interrupted.
   await expect(interrupted).toBeVisible();

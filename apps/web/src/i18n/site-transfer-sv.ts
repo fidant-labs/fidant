@@ -203,7 +203,7 @@ export const transfer: TransferText = {
       "Om vi mejlar en länk står ditt namn också i mejlet, markerat som inte verifierat. Vår server lägger in det där och sparar det inte.",
     allowRelay: "Använd vårt relä vid behov",
     allowRelayHint: (sized: boolean) =>
-      `Vissa nätverk stoppar direkta anslutningar. Om du bockar i det här går det du skickar då via vårt relä i Stockholm, fortfarande krypterat. Reläet ser båda IP-adresserna${sized ? " och ungefär storleken" : ""}, men kan inte öppna det. Om du låter rutan vara tom frågar sidan dig när en länk inte kan ansluta direkt och vårt relä är tillgängligt. Då kan du tillåta reläet för just den länken. Om du bockar i rutan medan länkar väntar på ditt svar tillåts reläet för alla de länkarna. Reläet ser i båda fallen varje IP-adress, eftersom varje webbläsare får veta sin offentliga adress från reläet.`,
+      `Vissa nätverk stoppar direkta anslutningar. Om du bockar i det här skickas allt då via vårt relä i Stockholm, fortfarande krypterat. Reläet ser båda IP-adresserna${sized ? " och ungefär storleken" : ""}, men kan inte öppna det. Om du låter rutan vara tom frågar sidan dig när en länk inte kan ansluta direkt och vårt relä är tillgängligt. Då kan du tillåta reläet för just den länken. Om du bockar i rutan medan länkar väntar på ditt svar tillåts reläet för alla de länkarna. Reläet ser i båda fallen varje IP-adress, eftersom varje webbläsare får veta sin offentliga adress från reläet.`,
     ask: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt. Den väntar på ditt svar: vill du tillåta vårt relä?`,
     allowRelayFor: (name: string) => `Tillåt vårt relä för ${name}`,
@@ -213,7 +213,7 @@ export const transfer: TransferText = {
       unsafe:
         "Ditt namn innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem och försök igen.",
       tooLong:
-        "Ditt namn och filnamnet är för långa tillsammans. Korta ditt namn eller byt namn på filen.",
+        "Ditt namn och ett av filnamnen är för långa tillsammans. Korta ditt namn eller byt namn på den filen.",
     },
     chooseFile: "Välj en fil",
     orDrop: "eller släpp här",
@@ -251,8 +251,8 @@ export const transfer: TransferText = {
       take: "Ta emot filen",
       other: "Välj en annan fil",
     },
-    preparing: "Gör i ordning för att skicka…",
-    readFailed: "Det gick inte att läsa en fil. Välj den igen.",
+    preparing: "Förbereder…",
+    readFailed: "Det gick inte att läsa en fil du valde. Välj den igen.",
     lostLink: "Det du valde kan inte skickas längre, så den här länken fungerar inte längre.",
     hashPending: "Inte klar än",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller det du skickar.",
@@ -446,10 +446,8 @@ export const transfer: TransferText = {
     savedWhereChosen: "Den är sparad där du valde.",
     saveFile: "Spara filen",
     doneCaption: "Skickat från avsändarens dator till din. Krypterat hela vägen.",
-    declinedTitle: "Du tackade nej till filen",
     declinedBody:
       "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändaren är ansluten.",
-    showAgain: "Visa filen igen",
     tryAgain: "Försök igen",
     check: {
       heading: "Kontrollnummer",
@@ -467,8 +465,8 @@ export const transfer: TransferText = {
       check: "Jämför kontrollnumret",
       checkWaiting: "Väntar på avsändaren",
       offer: "Redo när du är",
-      save: "Välj var det ska sparas",
-      checked: "Kontrollerat, exakt som skickat",
+      save: "Välj var du vill spara",
+      checked: "Kontrollerat, exakt det som skickades",
       stopped: "Inte mottaget",
     },
     notify: {
@@ -476,8 +474,8 @@ export const transfer: TransferText = {
       checkBody: "Läs upp det för avsändaren.",
       offerTitle: "Redo när du är",
       sentBody: "Något väntar på dig.",
-      saveTitle: "Välj var det ska sparas",
-      saveBody: "Det kommer när du har gjort det.",
+      saveTitle: "Välj var du vill spara",
+      saveBody: "Nedladdningen börjar när du har valt.",
       doneBody: (secret: boolean) =>
         secret
           ? "Öppna fliken för att se den."
@@ -499,7 +497,7 @@ export const transfer: TransferText = {
       },
       unknown: {
         title: "Länken är inte aktiv",
-        body: "Det som skickas kommer direkt från avsändaren, så länken fungerar bara medan avsändaren är ansluten. Be om en ny länk.",
+        body: "Det du tar emot kommer direkt från avsändaren, så länken fungerar bara medan avsändaren är ansluten. Be om en ny länk.",
       },
       unbound: {
         title: "Länken fungerar inte längre",
@@ -515,11 +513,11 @@ export const transfer: TransferText = {
       },
       offline: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Be om en ny länk.",
+        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Be om en ny länk.",
       },
       offlineReceiving: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Be om en ny länk.",
+        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Be om en ny länk.",
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
@@ -549,16 +547,12 @@ export const transfer: TransferText = {
           "En del av överföringen från avsändaren gick inte att dekryptera eller följde inte överföringsformatet.",
       },
       save: {
-        title: "En fil kunde inte sparas",
+        title: "Det gick inte att spara på disken",
         body: "Kontrollera att det finns tillräckligt med utrymme på disken.",
       },
       stopped: {
         title: "Du avbröt nedladdningen",
         body: "Inget sparades, och avsändaren ser att det inte kom fram.",
-      },
-      create: {
-        title: "En fil kunde inte skapas",
-        body: "Försök igen, eller välj ett annat ställe att spara den på.",
       },
       connect: {
         title: "Det gick inte att ansluta till avsändarens dator",
@@ -861,7 +855,6 @@ export const transfer: TransferText = {
       },
     },
     first: "Skriv eller klistra in hemligheten först.",
-    locked: "Ta bort alla mottagare för att ändra ditt namn eller din hemlighet.",
     unsendable: (name: string) =>
       `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
     receivingTitle: "Öppnar hemligheten…",

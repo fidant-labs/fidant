@@ -933,7 +933,7 @@ export function SendPage({
             <span
               class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
-              {(text ? t.secret : t.send).locked}
+              {t.send.locked}
             </span>
             {fileStatus === "preparing" && (
               <span class="col-start-1 row-start-1" role="status">
