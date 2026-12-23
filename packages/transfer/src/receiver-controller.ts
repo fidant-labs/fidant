@@ -1092,7 +1092,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     const armConnectTimeout = () => {
       clearTimeout(connectTimer);
       connectTimer = setTimeout(() => {
-        // A sender that isn't asked by now has refused this attempt, or its channel is open.
+        // SETUP_TIMEOUT_MS is over: a sender that isn't asked has refused, or its channel is open.
         if (attempt.peer?.answered && !attempt.peer.connected && waitForRelay()) {
           return;
         }

@@ -58,8 +58,9 @@
 // candidate pair so far, the browser says "failed" within milliseconds, before
 // the sender's restart-offer or the next candidate that would connect (FID-869).
 // A peer without TURN servers holds such a "failed" until its stall (onSetupStalled), so the
-// sender can be asked for the relay, and closes then. Until its channel opens, one whose ICE was
-// connected at that moment stalls when it drops after it (decision 0166).
+// sender can be asked for the relay, and closes then. If ICE is connected when the stall is due
+// but drops before the channel opens, the peer stalls at that drop. The CLI's library reports a
+// lost connection as "closed" instead, which counts as "failed" here (decision 0166).
 //
 // The version marker (peer-signal.ts) is an `ice` signal whose empty candidate has the username
 // fragment "fidant-v<FRAME_VERSION>". The sender reads the recipient's before the
@@ -210,7 +211,7 @@ export type PeerOptions = {
    * Nothing has connected relayFallbackMs after the answer, or ICE dropped later
    * than that and before the channel opened, and this peer got no TURN URL to
    * add. Called at most once. The peer stays as it is, unless its connection
-   * reports "failed", then or later: it closes with "connection-failed" after this call.
+   * reports "failed" or "closed", then or later: it closes with "connection-failed" after this call.
    */
   onSetupStalled?(): void;
   /**
@@ -827,7 +828,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       stallReported = true;
       options.onSetupStalled?.();
     }
-    if (!closed && connection().connectionState === "failed") {
+    if (["failed", "closed"].includes(connection().connectionState)) {
       fail("connection-failed");
     }
   }
@@ -957,7 +958,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
 
     next.onconnectionstatechange = () => {
       const state = next.connectionState;
-      if (state === "closed") {
+      if (state === "closed" && (withTurn || opened || pathUp())) {
         fail("connection-closed");
       } else if (state === "connected") {
         dropped = false;
@@ -977,7 +978,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
             }
           });
         }
-      } else if (state === "disconnected" || state === "failed") {
+      } else if (state === "disconnected" || state === "failed" || state === "closed") {
         if (deadlineEarly) {
           startDeadline(false);
         }

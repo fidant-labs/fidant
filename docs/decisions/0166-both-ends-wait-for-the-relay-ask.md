@@ -12,7 +12,7 @@ This record amends 0036 (`0036-relay-off-by-default.md`) and 0144 (`0144-failed-
 - When the sender hasn't allowed our relay, each end decides on its own, 3 s after the answer, whether the attempt stalled (0036). The test is whether ICE connected, and the two ends can answer it differently.
 - If the recipient's ICE connected and the sender's didn't, the sender is asked to allow the relay and closes its connection. The recipient saw no stall, so it ends with "Couldn't connect to the sender's computer" while the sender's card still asks.
 - A browser can also report ICE `failed` within those 3 s. A peer without TURN servers closed at once then (0144), before its stall. The recipient's page showed a failure and left, or the sender's refused the attempt, and the sender was never asked.
-- Both rules are in `packages/transfer`, so pages and the CLI have the same fault.
+- Both rules are in `packages/transfer`, so pages and the CLI have the same fault. The CLI's library, node-datachannel, reports a lost connection as `closed`, never `disconnected` or `failed`, and a peer closed at once on that too.
 - The recipient's end isn't told that the sender is asked. It knows only that a relay is up (`turn-up`), and that the sender's end hasn't refused the attempt.
 
 ## Options considered
@@ -27,8 +27,8 @@ This record amends 0036 (`0036-relay-off-by-default.md`) and 0144 (`0144-failed-
 
 Option C.
 
-1. Before its data channel opens, a peer without TURN servers doesn't close when its connection reports `failed` sooner than 3 s after the answer, while ICE isn't connected. If the connection is still down at the 3 s, the attempt stalls as in 0036, and a peer whose connection has failed then closes.
-2. If ICE is connected at the 3 s but drops ("disconnected" or "failed") before the channel opens, the attempt stalls at that drop. An attempt still stalls at most once.
+1. Before its data channel opens, a peer without TURN servers doesn't close when its connection reports `failed` sooner than 3 s after the answer, while ICE isn't connected. If the connection is still down at the 3 s, the attempt stalls as in 0036, and a peer whose connection has failed then closes. `closed`, which only the CLI's library reports on its own, counts as `failed` here.
+2. If ICE is connected at the 3 s but drops (`disconnected`, `failed` or `closed`) before the channel opens, the attempt stalls at that drop. An attempt still stalls at most once.
 3. When the recipient's 30 s connect timeout runs out, the recipient waits for the sender as after a stall if `turn-up` came, it has answered the offer, and its connection isn't up. The sender's setup timeout is 20 s, so by then the sender has refused the attempt or is asked. A connection that is up, DTLS included, can belong to a sender whose channel opened and who isn't asked, so that one still ends as a failure.
 4. No message, field, log line or limit changes, so the CLI's version and floor stay as they are.
 
@@ -51,5 +51,6 @@ The wait ends as 0036 says. A sender that isn't asked ends it too: its setup tim
 - With no relay up, a connection that fails within 3 s of the answer ends at those 3 s. Both pages then say what they say after any stall with no relay up, which names the relay, and not only that they couldn't connect.
 - The recipient can say it waits for the sender while the sender's own end still tries to connect, for at most the sender's 20 s, as before this record.
 - An older page or released CLI on the other end behaves as before. An older recipient still leaves on an early `failed`, or at its 30 s, and its `left` takes the ask away. An older sender whose own ICE fails early still refuses the attempt, and the waiting recipient then shows the failure.
+- Known limit: the CLI's library can go on reading `connected` for about 30 s after the sender's end is gone without a word. When its 30 s timeout runs out while the connection still reads so, `fidant receive` or `fidant request` ends the attempt as before, also while the sender is asked, and its `left` takes the ask away.
 - Not measured: how long each browser takes to report the drop after the sender closed its connection. The 30 s rule bounds it.
-- Checks: `packages/transfer/src/relay-ask.test.ts` runs both controllers and peers against each other, with `peer.test.ts` and `receiver-controller.test.ts` beside it. No end-to-end test was added.
+- Checks: `packages/transfer/src/relay-ask.test.ts` runs both controllers and peers against each other, with `peer.test.ts` and `receiver-controller.test.ts` beside it. No end-to-end test was added; the two tests in `apps/e2e/tests/cli-relay.spec.ts` no longer let Firefox stop before the grant.

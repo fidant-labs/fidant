@@ -842,13 +842,23 @@ test("with TURN, a failed ICE before the channel opens is not final, before or a
   assert.deepEqual(sender.closes, []);
 });
 
-test("with TURN, a connection that fails with ICE connected closes the peer", async () => {
+test("a connection that fails with ICE connected closes the peer at once, with TURN or without", async () => {
   for (const side of ["s", "r"] as const) {
-    const h = await answeredSides[side]();
-    h.pc.iceConnectionState = "connected";
-    setState(h.pc, "failed");
-    assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+    for (const servers of [undefined, stunServers]) {
+      const h = await answeredSides[side](servers);
+      h.pc.iceConnectionState = "connected";
+      setState(h.pc, "failed");
+      assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
+      assert.deepEqual(h.stalls, [], side);
+    }
   }
+});
+
+test("connected says whether the connection is up, DTLS included", async () => {
+  const h = await answeredRecipient();
+  assert.equal(h.peer.connected, false);
+  setState(h.pc, "connected");
+  assert.equal(h.peer.connected, true);
 });
 
 test("without TURN, a failed ICE before the channel opens closes the peer at its stall, or at once after it", async (t) => {

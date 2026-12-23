@@ -172,7 +172,6 @@ async function answered(t: TestContext, { turnUp = true, asks = true } = {}) {
     asked: () => sender.state().recipients[0]?.ask !== undefined,
     waits: () => ends.length === 0 && events.some((event) => event.type === "relay-wait"),
     ends,
-    events,
   };
 }
 
@@ -229,6 +228,25 @@ test("an ICE that fails within 3 s of the answer, on either end or both, still a
   }
 });
 
+// node-datachannel, the CLI's library, reports a lost connection as "closed" on both states.
+test("a connection the library reports closed, on either end, asks the sender like a failed one", async (t) => {
+  for (const [side, at] of [
+    ["recipient", 0],
+    ["recipient", RELAY_FALLBACK_MS],
+    ["sender", RELAY_FALLBACK_MS],
+  ] as const) {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const h = await answered(t);
+    h[side].report("connected");
+    await pass(t, at);
+    h[side].report("closed");
+    await pass(t, RELAY_FALLBACK_MS);
+    await pass(t, 60_000);
+    assert.deepEqual([h.ends, h.asked(), h.waits()], [[], true, true], `${side} at ${at}`);
+    t.mock.timers.reset();
+  }
+});
+
 test("a recipient whose ICE failed waits only until the sender, whose ICE connected, gives up", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await answered(t);
@@ -242,6 +260,7 @@ test("a recipient whose ICE failed waits only until the sender, whose ICE connec
 test("no recipient waits for a sender who won't be asked", async (t) => {
   for (const [label, options, ice, connection] of [
     ["no relay is up", { turnUp: false }, "failed", "failed"],
+    ["no relay is up, the library closed", { turnUp: false }, "closed", "closed"],
     ["no relay is up, ICE connected", { turnUp: false }, "connected", "connecting"],
     ["nobody can answer", { asks: false }, "failed", "failed"],
     ["nobody can answer, ICE connected", { asks: false }, "connected", "connecting"],
