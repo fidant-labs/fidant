@@ -36,7 +36,7 @@ For the refused releases:
 
 ### Replacement to 0023
 
-- In the bullet that starts "`.github/workflows/release.yml` runs on a push to the `production` branch", read "and only calls `.github/workflows/release-jobs.yml`" as "and calls `.github/workflows/release-jobs.yml`, and its only other job, `report`, opens an issue when that call fails or is cancelled (0169)".
+- In the bullet that starts "`.github/workflows/release.yml` runs on a push to the `production` branch", read "and only calls `.github/workflows/release-jobs.yml`" as "and calls `.github/workflows/release-jobs.yml`, and its only other job, `report`, opens an issue when that call fails or is cancelled (0169)". In that bullet and wherever 0023 says that the jobs come from `main`, "the jobs" are the jobs of `release-jobs.yml`: `report` comes from the pushed commit's own `release.yml`.
 
 ### Replacement to 0086
 
@@ -45,8 +45,7 @@ For the refused releases:
 ## Consequences
 
 - GitHub notifies whoever watches the repository's issues, as for "Nightly failed". A maintainer who doesn't watch them gets nothing.
-- These runs comment nothing: a run cancelled while it waits, by hand, by a newer promote run or by a full queue, because it has no jobs; a run GitHub can't start, for example with an invalid workflow file; a release that refused because `production` had moved on; and a failure whose `report` job fails or gets no runner.
+- These runs comment nothing: a run cancelled while it waits, by hand, by a newer promote run or by a full queue, because it has no jobs; a run that is force-cancelled, which skips `always()` jobs too; a run GitHub can't start, for example with an invalid workflow file; a release that refused because `production` had moved on; and a failure whose `report` job fails or gets no runner.
 - A push to `production` that starts no run at all opens no issue either. The promote check in `AGENTS.md`, Releasing, and the last check in `docs/runbooks/promote-by-hand.md` still show it.
 - `report` runs inside its workflow's concurrency group, so after a failure the next run waits for it, at most the 5 minutes of its timeout once it has a runner.
-- When FID-331 deletes `promote.yml`, its `report` job goes with it. The one in `release.yml` stays.
 - Nothing has shown the two jobs on GitHub yet: the tests run their step with a stand-in for `gh`. The first failed run is the first real try, and the first refused release shows whether the output arrives.
