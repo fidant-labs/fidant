@@ -217,7 +217,7 @@ test("a failed recipient reads in the CLI's words, not the page's", async () => 
   const lost = { recipients: [recipient("Anna", { status: "failed", error: sst.FILE_LOST })] };
   assert.match(
     render({ menu, file, sender: lost, style: plain, upgrade }).join("\n"),
-    /the file can't be read any more, so this link no longer works$/m,
+    /a file can't be read any more, so this link no longer works$/m,
   );
 });
 

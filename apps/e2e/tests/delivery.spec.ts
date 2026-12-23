@@ -180,6 +180,18 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const again = sender.getByRole("button", { name: "Send a new file or secret" });
   // Only once nothing is on its way.
   await expect(again).toHaveCount(0);
+  // The locked name's hint names the way out there is, and changing it moves nothing below it.
+  const removeHint = sender.getByText("Remove everyone to change your name or what you send.");
+  const againHint = sender.getByText(
+    "To change your name or what you send, choose Send a new file or secret in the green bar at the bottom.",
+  );
+  const step2Top = () =>
+    sender
+      .locator("#recipients")
+      .evaluate((step) => step.getBoundingClientRect().top + window.scrollY);
+  await expect(removeHint).toBeVisible();
+  await expect(againHint).toBeHidden();
+  const topWhileSending = await step2Top();
   // On its way, so the file can't be swapped for a secret until the new send below. The header's
   // Send shows a live dot from the first link on.
   await expect(addSecret).toBeDisabled();
@@ -199,6 +211,17 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   // locked until the send is cleared.
   await expect(liveDot).toHaveCount(0);
   await expect(addSecret).toBeDisabled();
+  await expect(againHint).toBeVisible();
+  await expect(removeHint).toBeHidden();
+  expect(await step2Top()).toBe(topWhileSending);
+  // With one more link on its way neither hint is true: Anna's can't be removed, and the button is gone.
+  const dora = makeName(leaks, canary, "Dora");
+  await addRecipient(leaks, sender, dora);
+  await expect(again).toHaveCount(0);
+  await expect(againHint).toBeHidden();
+  await expect(removeHint).toBeHidden();
+  await sender.getByRole("button", { name: `Remove ${dora}` }).click();
+  await expect(againHint).toBeVisible();
   // Choices the new send puts back: the relay, ticked here, goes to the server at once.
   await allowRelay(sender);
   await expect.poll(async () => (await hosts()).at(-1)?.turn).toBe(true);
@@ -257,8 +280,13 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
     };
     requestAnimationFrame(sample);
   }, first.name);
+  const cleared = sender.getByRole("status").filter({
+    hasText: "Ready for a new file or secret. The old links are gone from this page.",
+  });
+  await expect(cleared).toHaveCount(0);
   await again.click();
   await expect(sender.getByLabel("Add file")).toBeFocused();
+  await expect(cleared).toHaveCount(1);
   const frames = () =>
     sender.evaluate(() => (window as unknown as { newSendFrames: Frames }).newSendFrames);
   await expect.poll(async () => (await frames()).done).toBe(true);
@@ -312,6 +340,10 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const late = await demo.open("recipient-3");
   await late.goto(firstLink);
   await expect(late.getByText("This link isn't active")).toBeVisible();
+  // Said again for the next new send, because the region was emptied in between.
+  await expect(cleared).toHaveCount(0);
+  await again.click();
+  await expect(cleared).toHaveCount(1);
 });
 
 /** Which of `texts` are in a heap snapshot of `page`, which only Chromium takes. */
@@ -345,21 +377,38 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
   await expect(pill(sender)).toContainText("still on its way");
   await expect(clear(sender)).toHaveCount(0);
   await pill(sender).getByRole("link", { name: "Go back to it" }).click();
-  const { page: recipient } = await receive(demo, "recipient", link, file, "1.0 KB", from);
-  await expect(delivered(sender, anna)).toBeAttached();
-
   await leave(sender);
+
+  // The next page's script is held back, so the send finishes and is cleared while it loads.
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await sender.route(/\/assets\/HowPage-[\w-]{8}\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const heading = sender.locator("main:visible h1");
+  const last = await heading.innerText();
+  const requested = sender.waitForRequest(/\/assets\/HowPage-[\w-]{8}\.js$/);
+  await sender.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await requested;
+  const { page: recipient } = await receive(demo, "recipient", link, file, "1.0 KB", from);
   await expect(pill(sender)).toContainText("What you sent is still in this tab.");
+  await expect(heading).toHaveText(last);
   await expect(sender.getByText(link)).toBeAttached();
   await clear(sender).press("Enter");
   await expect(pill(sender)).toHaveCount(0);
   await expect(sender.getByText(link)).toHaveCount(0);
-  await expect(sender.locator("main:visible h1")).toBeFocused();
+  await expect(heading).toHaveText(last);
+  await expect(heading).toBeFocused();
   await expect(sender.getByRole("status").filter({ hasText: "Transfer cleared." })).toHaveCount(1);
+  release();
+  await expect(heading).toHaveText("What Fidant is");
+  await expect(heading).toBeFocused();
   await expect(sender.locator('link[rel="icon"][type="image/svg+xml"]')).not.toHaveAttribute(
     "href",
     /M9%2016\.5l5/,
   );
+  await sender.goBack();
+  await expect(heading).toHaveText(last);
   await sender.goBack();
   await expect(sender).toHaveURL(/\/send$/);
   await expect(sender.getByLabel("Add file")).toBeEnabled();
@@ -733,8 +782,18 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     ),
   ).toBeVisible();
   await expect(listed).toHaveCount(0);
+  // So is a pick with a file that can't be sent, and the error says which when there are others.
+  const refused = { name: "x   y.txt", mimeType: "text/plain", buffer: Buffer.from("x") };
+  const fileError = sender.locator("#file-error");
+  await addFile.setInputFiles(refused);
+  await expect(fileError).toHaveText(/^This file name contains /);
+  await addFile.setInputFiles([upload(a), refused]);
+  await expect(fileError).toHaveText(/^x\?y\.txt: This file name contains /);
+  await expect(listed).toHaveCount(0);
   // Two at once, then one more, which goes again.
   await addFile.setInputFiles([upload(a), upload(b)]);
+  await addFile.setInputFiles(refused);
+  await expect(fileError).toHaveText(/^x\?y\.txt: /);
   await addFile.setInputFiles(upload(extra));
   await expect(listed).toHaveCount(3);
   await sender.getByRole("button", { name: `Remove ${extra.name}` }).click();

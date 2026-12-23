@@ -26,7 +26,7 @@ export function fromProblem(
     return problem;
   }
   if (!metaFits(file, from)) {
-    return "Your name and the file name are too long together. Shorten your name or rename the file.";
+    return "Your name and a file name are too long together. Shorten your name or rename that file.";
   }
   return undefined;
 }
