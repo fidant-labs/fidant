@@ -302,6 +302,8 @@ export const transfer = {
     lostLink: "What you chose can't be sent any more, so this link no longer works.",
     hashPending: "Not ready yet",
     locked: "Remove everyone to change your name or what you send.",
+    lockedDone:
+      "To change your name or what you send, choose Send a new file or secret in the green bar at the bottom.",
     newSend: "Send a new file or secret",
     cleared: "Ready for a new file or secret. The old links are gone from this page.",
     recipientLabel: "Who is it for?",

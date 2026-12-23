@@ -927,16 +927,19 @@ export function SendPage({
         <Button id="continue" className="mt-4" disabled={!canContinue} onClick={goToRecipients}>
           {t.send.continue}
         </Button>
-        {(file || text) && (
-          // One line that is always there: the file's status, then the lock's hint. Both share a
-          // grid cell and the hidden one keeps its space, so neither moves the page (see SwapLabel).
-          // Once a link has delivered, Send a new file or secret in the bottom bar is the way out instead.
-          // Its first line sits in the gap above step 2, so it adds nothing to the gap.
+        {(file || text || hasRecipients) && (
+          // Always there: the file's status, then the lock's hint. All share a grid cell and the
+          // hidden ones keep their space, so none moves the page (see SwapLabel). While only some links
+          // have delivered neither hint is true: those have no Remove, and the bar's button isn't there
+          // yet. Its first line sits in the gap above step 2.
           <Hint class="mt-2 -mb-[calc(0.5rem+1lh)] grid">
             <span
               class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
               {t.send.locked}
+            </span>
+            <span class={`col-start-1 row-start-1 ${allDone ? "" : "invisible"}`}>
+              {t.send.lockedDone}
             </span>
             {fileStatus === "preparing" && (
               <span class="col-start-1 row-start-1" role="status">

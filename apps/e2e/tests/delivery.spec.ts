@@ -180,6 +180,18 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const again = sender.getByRole("button", { name: "Send a new file or secret" });
   // Only once nothing is on its way.
   await expect(again).toHaveCount(0);
+  // The locked name's hint names the way out there is, and changing it moves nothing below it.
+  const removeHint = sender.getByText("Remove everyone to change your name or what you send.");
+  const againHint = sender.getByText(
+    "To change your name or what you send, choose Send a new file or secret in the green bar at the bottom.",
+  );
+  const step2Top = () =>
+    sender
+      .locator("#recipients")
+      .evaluate((step) => step.getBoundingClientRect().top + window.scrollY);
+  await expect(removeHint).toBeVisible();
+  await expect(againHint).toBeHidden();
+  const topWhileSending = await step2Top();
   // On its way, so the file can't be swapped for a secret until the new send below. The header's
   // Send shows a live dot from the first link on.
   await expect(addSecret).toBeDisabled();
@@ -199,6 +211,17 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   // locked until the send is cleared.
   await expect(liveDot).toHaveCount(0);
   await expect(addSecret).toBeDisabled();
+  await expect(againHint).toBeVisible();
+  await expect(removeHint).toBeHidden();
+  expect(await step2Top()).toBe(topWhileSending);
+  // With one more link on its way neither hint is true: Anna's can't be removed, and the button is gone.
+  const dora = makeName(leaks, canary, "Dora");
+  await addRecipient(leaks, sender, dora);
+  await expect(again).toHaveCount(0);
+  await expect(againHint).toBeHidden();
+  await expect(removeHint).toBeHidden();
+  await sender.getByRole("button", { name: `Remove ${dora}` }).click();
+  await expect(againHint).toBeVisible();
   // Choices the new send puts back: the relay, ticked here, goes to the server at once.
   await allowRelay(sender);
   await expect.poll(async () => (await hosts()).at(-1)?.turn).toBe(true);
