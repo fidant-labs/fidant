@@ -27,9 +27,12 @@ test("the project name is the one compose.yaml sets", () => {
 test("every site address has the relays' names, so no test waits for the internet's DNS", () => {
   const { services } = load(
     readFileSync(new URL("../../networks/compose.yaml", import.meta.url), "utf8"),
-  ) as { services: Record<string, { extra_hosts?: Record<string, string> }> };
+  ) as { services: Record<string, { "<<": { extra_hosts?: Record<string, string> } }> };
   for (const site of ["net-a1", "net-a2", "net-b1"]) {
-    assert.deepEqual(services[site]?.extra_hosts, { [turnHost]: turnIp, [relayHost]: relayIp });
+    assert.deepEqual(services[site]?.["<<"].extra_hosts, {
+      [turnHost]: turnIp,
+      [relayHost]: relayIp,
+    });
   }
 });
 
