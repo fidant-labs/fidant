@@ -36,9 +36,15 @@ How a card keeps one height:
 ## Decision
 
 1. **Two steps.** Step 1 is what to send, step 2 is the recipients and their links. The cards are under the form. Enter in "Your name" does what Continue does, and nothing while Continue is off.
-2. **After Add**, focus stays in the name field, and a screen reader hears that the link waits. If the first card isn't whole on screen, the page scrolls just far enough to show it. A later card doesn't scroll the page, because a longer list would take the name field off the screen.
-3. **One height.** A card is as tall as while its link waits, in every state on the way to delivered. What shows only while the link waits and what shows only while it moves take turns in one row at the bottom: the buttons that share the link, or the connection and the progress. On a phone the percentage is beside the step's name instead. During the safety number's check the row holds only "Compare number", when the sender has put the check off, and the status line says when the sender has confirmed. A long error may still make a card taller.
+2. **After Add**, focus stays in the name field, and a screen reader hears that the link waits, or, for one made for a channel, that it isn't posted yet. If the first card isn't whole on screen, the page scrolls just far enough to show it. A later card doesn't scroll the page, because a longer list would take the name field off the screen.
+3. **One height.** A card is as tall as while its link waits, in every state on the way to delivered. What shows only while the link waits and what shows only while it moves take turns in one row at the bottom: the buttons that share the link, or the connection and the progress. On a phone the percentage is beside the step's name instead. The connection shows from the moment it is known, during the safety number's check too, with "Compare number" beside it when the sender has put the check off. On a phone narrower than 360 px its link says only "More". Texts that show on the way to delivered are no longer than the waiting line, so during the check the status line says that the link has been opened, then "Waiting for them to confirm too".
+
+   Three things may still make a card taller:
+   - A long error.
+   - The relay's ask (0036). It needs the sender, it isn't on the normal way to delivered, and room for it would be empty space on every waiting card.
+   - An emailed link's own lines: the link, which shows only once it may be passed on, and the mail's status. Mail is off, so this is accepted for now and settled before mail is turned on.
 4. **Slack.** "Posted in #<channel> at <time>" takes the post button's place, and shows while the link can be opened.
+5. **Focus.** When a link is opened while one of its share buttons, or the note after a post, has focus, the card's status line takes it.
 
 The Request a file page keeps its three steps (0112).
 
@@ -52,4 +58,4 @@ The Request a file page keeps its three steps (0112).
 
 - The text that told the sender to pass each link on and to keep the page open is gone with step 3. The bottom bar still says "Keep the tab open", and closing the tab asks first.
 - The menu's live dot beside Send shows from the first link, not once the sender has reached step 3.
-- A new state that a link passes through on the way to delivered fits in the waiting state's height, or the cards jump. `apps/e2e/tests/delivery.spec.ts` checks a safety-number card on a 360 px phone.
+- A new state that a link passes through on the way to delivered fits in the waiting state's height, or the cards jump. `apps/e2e/tests/delivery.spec.ts` checks a safety-number card on phones 320, 360 and 390 px wide, in English.

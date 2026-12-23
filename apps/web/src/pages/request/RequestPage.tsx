@@ -324,7 +324,7 @@ export function RequestPage({
   };
 
   const hasLinks = links.length > 0;
-  // Step 3 waits below the fold, as on the send page, until the requester continues or scrolls to it.
+  // Step 3 waits below the fold until the requester continues or scrolls to it.
   const { atLinks, setAtLinks, seenLinks, setSeenLinks } = useLinksStep(
     () => linksHeading.current?.parentElement,
     hasLinks,
