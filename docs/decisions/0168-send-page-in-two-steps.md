@@ -42,7 +42,7 @@ How a card keeps one height:
    Three things may still make a card taller:
    - A long error.
    - The relay's ask (0036). It needs the sender, it isn't on the normal way to delivered, and room for it would be empty space on every waiting card.
-   - An emailed link's own lines: the link, which shows only once it may be passed on, and the mail's status. Mail is off, so this is accepted for now and settled before mail is turned on.
+   - An emailed link's own lines: the link, which shows only once it may be passed on, and the mail's status. Mail is off, so this is accepted for now and settled before mail is turned on (FID-963).
 4. **Slack.** "Posted in #<channel> at <time>" takes the post button's place, and shows while the link can be opened.
 5. **Focus.** When a link is opened while one of its share buttons, or the note after a post, has focus, the card's status line takes it.
 
