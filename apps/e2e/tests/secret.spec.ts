@@ -3,6 +3,7 @@ import {
   type Actor,
   allowClipboard,
   breakableSender,
+  canaryFile,
   continueToLinks,
   delivered,
   expect,
@@ -498,35 +499,45 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
   await expectOneBar();
 });
 
-test("a recipient whose browser can't read the received text is told so, with nothing to copy", async ({
-  actor,
-  leaks,
-  canary,
-}) => {
-  const text = makeText(leaks, canary);
-  const name = makeName(leaks, canary, "Jon");
-  const { page: sender } = await actor("sender");
-  await sender.goto("/send#secret");
-  const link = await share(leaks, sender, text, "", name);
+for (const [title, withFile] of [
+  ["a recipient whose browser can't read the received text", false],
+  ["a recipient whose browser can't read the text received with a file", true],
+] as const) {
+  test(`${title} is told so, with nothing to copy`, async ({ actor, leaks, canary }) => {
+    const text = makeText(leaks, canary);
+    const name = makeName(leaks, canary, "Jon");
+    const { page: sender } = await actor("sender");
+    await sender.goto("/send#secret");
+    if (withFile) {
+      const file = leaks.watch(canaryFile(canary.fork("file"), { size: 321 }));
+      await sender
+        .getByLabel("Add file")
+        .setInputFiles({ name: file.name, mimeType: file.mime, buffer: Buffer.from(file.bytes) });
+    }
+    const link = await share(leaks, sender, text, "", name);
 
-  const { page } = await openRecipient(actor, link);
-  const show = showButton(page);
-  await expect(show).toBeVisible();
-  // decodeText is the only Blob.arrayBuffer() caller on the recipient's side.
-  await page.evaluate(() => {
-    Blob.prototype.arrayBuffer = () =>
-      new Promise((_, reject) => {
-        (globalThis as { failRead?: () => void }).failRead = () => reject(new Error("unreadable"));
-      });
+    const { page } = await openRecipient(actor, link);
+    const show = showButton(page);
+    await expect(show).toBeVisible();
+    // decodeText is the only Blob.arrayBuffer() caller on the recipient's side.
+    await page.evaluate(() => {
+      // The file then goes to memory, with no save dialog to answer.
+      Reflect.deleteProperty(globalThis, "showSaveFilePicker");
+      Blob.prototype.arrayBuffer = () =>
+        new Promise((_, reject) => {
+          (globalThis as { failRead?: () => void }).failRead = () =>
+            reject(new Error("unreadable"));
+        });
+    });
+    await show.click();
+    await page.waitForFunction(
+      () => (globalThis as { failRead?: () => void }).failRead !== undefined,
+    );
+    await expect(page.getByRole("button", { name: "Copy secret" })).toBeDisabled();
+    await page.evaluate(() => (globalThis as { failRead?: () => void }).failRead?.());
+    await expect(page.getByRole("heading", { name: "The secret couldn't be shown" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Copy secret" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await expect(delivered(sender, name)).toBeAttached();
   });
-  await show.click();
-  await page.waitForFunction(
-    () => (globalThis as { failRead?: () => void }).failRead !== undefined,
-  );
-  await expect(page.getByRole("button", { name: "Copy secret" })).toBeDisabled();
-  await page.evaluate(() => (globalThis as { failRead?: () => void }).failRead?.());
-  await expect(page.getByRole("heading", { name: "The secret couldn't be shown" })).toBeFocused();
-  await expect(page.getByRole("button", { name: "Copy secret" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
-  await expect(delivered(sender, name)).toBeAttached();
-});
+}
