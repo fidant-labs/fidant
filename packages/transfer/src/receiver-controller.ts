@@ -314,6 +314,9 @@ const DELAYS = {
   closeWait: 1000,
 };
 
+/** When a wait for our relay says to contact the sender: the same for every size of file. */
+export const CONTACT_AFTER_MS = 60_000;
+
 /** How many new attempts follow a socket that drops after opening, or a channel stuck on "connecting", before giving up. */
 const MAX_REJOINS = 4;
 
@@ -395,6 +398,8 @@ export type ReceiverEvent =
   | { type: "code"; result: CodeResult }
   /** The setup stalled with our relay up, which the sender hasn't allowed (decision 0036). */
   | { type: "relay-wait" }
+  /** That wait has lasted CONTACT_AFTER_MS. */
+  | { type: "relay-wait-long" }
   /** How the browsers reached each other, once the channel opened and after each recovery. */
   | { type: "path"; path: OpenPath }
   /** The peer added the relay's TURN servers. */
@@ -1084,6 +1089,14 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         return false;
       }
       attempt.stalled = true;
+      if (!attempt.asking) {
+        attempt.timers.push(
+          setTimeout(
+            () => !attempt.channelOpen && emit({ type: "relay-wait-long" }),
+            CONTACT_AFTER_MS,
+          ),
+        );
+      }
       attempt.asking = true;
       clearTimeout(connectTimer);
       emit({ type: "relay-wait" });
