@@ -65,6 +65,7 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(page);
   await page.getByLabel("Who is it for?").fill(name);
   await page.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = await page.getByLabel(`Link for ${name}`, { exact: true }).textContent();

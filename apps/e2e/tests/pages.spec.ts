@@ -144,6 +144,7 @@ test("the send page's form is inert until the app takes over, and chooseFile wai
   await page.waitForTimeout(300);
   release();
   await chosen;
+  await continueToLinks(page);
 });
 
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {

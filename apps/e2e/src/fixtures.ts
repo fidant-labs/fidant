@@ -650,7 +650,7 @@ export async function tabTo(page: Page, target: Locator): Promise<void> {
   await expect(target, "reached with Tab").toBeFocused();
 }
 
-/** Chooses a file the send page accepts, by its path or as name, type and bytes, and continues to step 2. */
+/** Chooses a file the send page accepts, by its path or as name, type and bytes. Step 2 opens only with `continueToLinks`. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
@@ -660,7 +660,6 @@ export async function chooseFile(
   await input.focus();
   await input.setInputFiles(file);
   await focusSettled(page);
-  await continueToLinks(page);
 }
 
 /** The text the send page's bottom bar shows, which screen readers don't get from the bar itself. Its other texts are in the page but hidden, keeping their space. */
