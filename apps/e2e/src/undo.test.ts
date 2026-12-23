@@ -62,3 +62,19 @@ test("a link's fragment is masked in the body's error and in an undo step's", as
     },
   );
 });
+
+test("a DOMException, whose message can't be assigned, is masked and skips no undo step", async () => {
+  let undone = false;
+  await assert.rejects(
+    withUndo(
+      [
+        () => {
+          undone = true;
+        },
+      ],
+      fail(new DOMException("stopped at https://a.test/r/1#BODYKEY", "AbortError")),
+    ),
+    { name: "AbortError", message: "stopped at https://a.test/r/1#…" },
+  );
+  assert.equal(undone, true);
+});

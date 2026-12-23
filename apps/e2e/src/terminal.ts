@@ -98,9 +98,16 @@ export const withoutKey = (text: string, secret: string, names: readonly string[
  */
 export function maskError(error: unknown, secret: string, names: readonly string[] = []): void {
   if (error instanceof Error) {
-    error.message = withoutKey(error.message, secret, names);
-    if (error.stack) {
-      error.stack = withoutKey(error.stack, secret, names);
+    // Defined, not assigned: a DOMException's message has only a getter, and assigning it throws.
+    for (const field of ["message", "stack"] as const) {
+      const value = error[field];
+      if (value) {
+        Object.defineProperty(error, field, {
+          value: withoutKey(value, secret, names),
+          configurable: true,
+          writable: true,
+        });
+      }
     }
     if (error instanceof AggregateError) {
       for (const each of error.errors) {
