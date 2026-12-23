@@ -126,6 +126,33 @@ test("moving between pages keeps the last page on screen until the next one's sc
   ).toEqual([]);
 });
 
+test("a theme or language change while the next page loads keeps the last page on screen", async ({
+  page,
+}) => {
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route(/\/assets\/HowPage-[\w-]{8}\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/privacy");
+  await started(page);
+  const requested = page.waitForRequest(/\/assets\/HowPage-[\w-]{8}\.js$/);
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await requested;
+  await choose(page, "Theme", "Dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(shown(page)).toHaveText("Privacy");
+  await expect(page.locator("footer").getByRole("button", { name: "Theme" })).toBeFocused();
+  await choose(page, "Language", "Svenska");
+  await expect(shown(page)).toHaveText("Integritet");
+  release();
+  await expect(shown(page)).toHaveText("Vad Fidant är");
+  await expect(shown(page)).toBeFocused();
+  await expect(page).toHaveURL(/\/sv\/hur$/);
+  await page.goBack();
+  await expect(shown(page)).toHaveText("Integritet");
+});
+
 for (const path of [
   "/",
   "/how",
