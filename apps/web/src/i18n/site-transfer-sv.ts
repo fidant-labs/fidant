@@ -469,7 +469,7 @@ export const transfer: TransferText = {
       checkWaiting: "Väntar på avsändaren",
       offer: "Redo när du är",
       save: "Välj var du vill spara",
-      checked: "Kontrollerat, exakt det som skickades",
+      checked: "Kontrollerat och oförändrat",
       stopped: "Inte mottaget",
     },
     notify: {
