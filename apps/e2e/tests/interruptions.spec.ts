@@ -828,13 +828,17 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await expect(interrupted).toBeVisible();
   await tryAgain.click();
 
-  // Picked and written in full.
+  // Picked under another name, and written in full.
+  const typed = `my ${file.name}`;
+  await recipient.evaluate((name) => Object.assign(globalThis, { typed: name }), typed);
   await pick("ok");
   await expect(recipient.getByRole("heading", { name: "Download complete" })).toBeFocused({
     timeout: 60_000,
   });
   await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible();
-  await expect(recipient.getByText("It's saved where you chose.")).toBeVisible();
+  await expect(recipient.getByText("Saved where you chose, as")).toHaveText(
+    `Saved where you chose, as ${typed}`,
+  );
   expect(await saved()).toEqual(["pick", "write", "write", "write", "close"]);
   await expect(delivered(sender, name)).toBeAttached();
   expect(downloads, "browser downloads").toBe(0);
@@ -875,6 +879,7 @@ test("a recipient whose click lapsed before the save dialog saves from the Save 
     timeout: 60_000,
   });
   await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible();
+  await expect(recipient.getByText("It's saved where you chose.")).toBeVisible();
   expect(await saved()).toEqual(["pick", "pick", "write", "write", "write", "close"]);
   const written = await recipient.evaluate(async () => {
     const chunks = (globalThis as { chunks?: Uint8Array<ArrayBuffer>[] }).chunks ?? [];

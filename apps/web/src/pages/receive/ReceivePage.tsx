@@ -56,6 +56,7 @@ import {
   filesGoTo,
   isPickerCancel,
   isPickerLapsed,
+  savedAs,
 } from "../../lib/sink.ts";
 import { type TraceLog as Log, useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
@@ -260,9 +261,16 @@ export function ReceivePage({
   // A sent bundle's lone item, once its list arrived, so a resumed attempt shows it instead of the bundle.
   const itemRef = useRef<Offer | undefined>(undefined);
   // A sent bundle of several items, or one taken unasked into memory (`memory`): its sink, and once
-  // its list arrived, the list and where the files went.
+  // its list arrived, the list and where the files went. `savedAs`: each item's, for a lone file too.
   const sentRef = useRef<
-    { sink: BundleSink; entries?: BundleEntry[]; folder?: true; memory?: true } | undefined
+    | {
+        sink: BundleSink;
+        entries?: BundleEntry[];
+        folder?: true;
+        memory?: true;
+        savedAs?: (string | undefined)[];
+      }
+    | undefined
   >(undefined);
   // The latest holdFile, for an offer that arrives between renders.
   const holdRef = useRef(holdFile);
@@ -502,7 +510,11 @@ export function ReceivePage({
           state.save = undefined;
           startReceiving(item, 0);
           let next = 0;
-          resolve(entries.map((e) => (!isTextOffer(e) && picked[next++]) || new BlobSink()));
+          const sinks = entries.map((e) => (!isTextOffer(e) && picked[next++]) || new BlobSink());
+          if (sentRef.current) {
+            sentRef.current.savedAs = entries.map((e, i) => savedAs(sinks[i] as Sink, e.name));
+          }
+          resolve(sinks);
         };
         const file = files[0];
         if (!file || to === "memory") {
@@ -645,14 +657,15 @@ export function ReceivePage({
             // A one-field form's label is the card's heading already.
             const label =
               (request && !singleField(request.fields) && request.fields[i]?.label) || "";
-            return { label, kind, name, type, size, ...(blob && { blob }) };
+            const saved = sent.savedAs?.[i];
+            return { label, kind, name, type, size, savedAs: saved, ...(blob && { blob }) };
           });
           state.result = {
             s: "done",
             offer: offered,
             blob: result.blob,
             sha256,
-            ...(listed && { items: listed }),
+            ...(listed ? { items: listed } : { savedAs: sentRef.current?.savedAs?.[0] }),
             ...(sent?.folder && { folder: true }),
           };
         }

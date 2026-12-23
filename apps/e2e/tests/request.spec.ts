@@ -2887,6 +2887,7 @@ function fakeDisk() {
         const file = disk.files[name] ?? { size: 0, head: [], open: false };
         disk.files[name] = file;
         return {
+          name,
           createWritable: async () => {
             file.open = true;
             return {
@@ -2983,6 +2984,20 @@ test("a large answer to several fields goes into a picked folder, its texts to t
       timeout: 60_000,
     });
     await expect(page.getByText("and it answers your request")).toBeVisible();
+    // Only a file whose name on disk isn't its sender's says so, in its own field's section.
+    for (const [label, name] of [
+      [image, "_con.bin"],
+      [spare, small.name.replace(/(\.[^.]+)$/, " (1)$1")],
+    ] as const) {
+      // The innermost: the request's card is a section too.
+      const section = page
+        .locator("section", { has: page.getByRole("heading", { name: label }) })
+        .last();
+      await expect(section.getByText("Saved in the folder you chose")).toHaveText(
+        `Saved in the folder you chose, as ${name}`,
+      );
+    }
+    await expect(page.getByText("Saved in the folder you chose, as")).toHaveCount(2);
     await expect(submitted(sender)).toBeVisible();
     expect(
       inOrder(await page.getByRole("heading", { level: 3 }).allTextContents(), labels),

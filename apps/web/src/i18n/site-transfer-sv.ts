@@ -425,6 +425,7 @@ export const transfer: TransferText = {
       chooseFolder: "Välj en mapp",
       folderBody: "Välj en mapp att spara filerna i. De kommer när du har gjort det.",
       savedInFolder: "Sparad i mappen du valde",
+      savedInFolderAs: "Sparad i mappen du valde, som",
       verified: "Vi har kontrollerat det: det här är exakt det som skickades.",
       stop: "Avbryt",
       declinedTitle: "Du tackade nej",
@@ -453,6 +454,7 @@ export const transfer: TransferText = {
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
     savedWhereChosen: "Den är sparad där du valde.",
+    savedWhereChosenAs: "Sparad där du valde, som",
     saveFile: "Spara filen",
     doneCaption: "Skickat från avsändarens dator till din. Krypterat hela vägen.",
     declinedBody:

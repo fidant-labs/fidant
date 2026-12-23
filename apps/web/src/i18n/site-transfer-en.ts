@@ -483,6 +483,8 @@ export const transfer = {
       chooseFolder: "Choose a folder",
       folderBody: "Choose a folder to save the files in. They arrive once you have.",
       savedInFolder: "Saved in the folder you chose",
+      /** The name the file got there follows, in quotes, when it isn't the sender's. */
+      savedInFolderAs: "Saved in the folder you chose, as",
       verified: "We checked it: this is exactly what was sent.",
       stop: "Stop",
       declinedTitle: "You declined",
@@ -511,6 +513,8 @@ export const transfer = {
     autoDownload: "Your browser should be saving it now. Didn't see it?",
     onceNotice: "This link works once, and only while the sender stays connected.",
     savedWhereChosen: "It's saved where you chose.",
+    /** As savedInFolderAs, for one file. */
+    savedWhereChosenAs: "Saved where you chose, as",
     saveFile: "Save file",
     doneCaption: "Sent from the sender's computer to yours. Encrypted the whole way.",
     declinedBody:
