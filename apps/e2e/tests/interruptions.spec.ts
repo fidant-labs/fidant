@@ -98,6 +98,7 @@ test("a declined offer shows as declined, and the link can be reopened", async (
   const decline = recipient.getByRole("button", { name: "Decline" });
   await expect(decline).toBeVisible();
   const offerHeading = await recipient.locator("#receive h1").elementHandle();
+  await expect(recipient.locator("#receive h1")).toBeFocused();
   // From the keyboard, so the browser would show a focus ring on the next focused element.
   await decline.focus();
   await recipient.keyboard.press("Enter");

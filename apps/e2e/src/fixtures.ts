@@ -726,12 +726,12 @@ export async function allowRelay(page: Page): Promise<void> {
     await box.check();
     return;
   }
-  // Enter, not a click: the page glides after Continue, so a pointer click can miss.
+  // Dispatched: the page may still glide, so a pointer click can miss, or move focus, so a key can land elsewhere.
   const options = page.getByText("Connection options", { exact: true });
-  await options.press("Enter");
+  await options.dispatchEvent("click");
   await box.check();
   // Folded again: left open, "Show details" takes over its open state once every link has delivered.
-  await options.press("Enter");
+  await options.dispatchEvent("click");
 }
 
 /** Runs in the page through addInitScript, so it may use nothing from this module: `cut()` closes its peers, `stalled` (set after `stallAt` CHUNKs) drops what its channels send, `held` queues it for `release()`, and `sent` counts frames by kind. */
