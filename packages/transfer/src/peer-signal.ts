@@ -109,6 +109,10 @@ export function parseSignalPayload(value: unknown): SignalPayload | undefined {
   }
 }
 
+/** Ends the sender's offer SDP: its sealed word on our relay (0167). Peers from before it, and browsers, ignore the line. */
+export const relayLine = (allowed: boolean): string =>
+  `a=fidant-relay:${allowed ? "yes" : "no"}\r\n`;
+
 /** The frame version assumed for a page that sends no version marker, as no page from before the check does. */
 export const UNMARKED_VERSION = 3;
 

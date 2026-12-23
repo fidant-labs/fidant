@@ -19,7 +19,7 @@ import {
   relayAddress,
   webRtcAvailable,
 } from "./peer.ts";
-import { UNMARKED_VERSION, versionMarker } from "./peer-signal.ts";
+import { relayLine, UNMARKED_VERSION, versionMarker } from "./peer-signal.ts";
 
 const candidate = {
   candidate: "candidate:1 1 udp 2122260223 192.168.1.2 54400 typ host",
@@ -805,6 +805,58 @@ test("a recipient after a grant starts with the relay, and only there", async ()
     await h.relay(ice(null));
     assert.deepEqual(lastPc().config.iceServers, expected, label);
     assert.equal(adds, expected === relayServers ? 1 : 0, label);
+  }
+});
+
+test("the sender's offer ends with whether its connection may use the relay", async () => {
+  for (const [servers, line] of [
+    [relayServers, "a=fidant-relay:yes\r\n"],
+    [stunServers, "a=fidant-relay:no\r\n"],
+  ] as const) {
+    resetFake(SENDER_FP);
+    const h = await harness("s", undefined, servers);
+    await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+    const [offer] = (await h.signals(1)) as Array<{ sdp: string }>;
+    assert.ok(offer?.sdp.endsWith(`\r\n${line}`), line);
+  }
+});
+
+test("a recipient given a relay the sender didn't allow closes before it reserves an address", async () => {
+  resetFake(RECIPIENT_FP);
+  const h = await harness("r", undefined, relayServers, true, true, { relayFromStart: true });
+  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1") + relayLine(false), check: false });
+  assert.deepEqual(await kinds(h, 1), ["commit"]);
+  assert.deepEqual(
+    h.closes.map(({ reason }) => reason),
+    ["bad-signal"],
+  );
+  assert.equal(lastPc().localDescription, null, "nothing gathered candidates");
+});
+
+test("a recipient that hadn't added a relay the sender didn't allow goes on without it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetFake(RECIPIENT_FP);
+  const adds: number[] = [];
+  const h = await harness("r", undefined, relayServers, true, true, {
+    onRelayAdded: () => adds.push(1),
+  });
+  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1") + relayLine(false), check: false });
+  assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
+  await h.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
+  assert.deepEqual(adds, []);
+  assert.deepEqual(lastPc().configured, []);
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
+  assert.deepEqual(h.stalls, [1], "it stalls as without TURN, so the sender can be asked");
+});
+
+test("a recipient starts with the relay when the offer allows it, and when an older sender says nothing", async () => {
+  for (const line of [relayLine(true), ""]) {
+    resetFake(RECIPIENT_FP);
+    const h = await harness("r", undefined, relayServers, true, true, { relayFromStart: true });
+    await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1") + line, check: false });
+    assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
+    assert.deepEqual(lastPc().config.iceServers, relayServers);
+    assert.deepEqual(h.closes, []);
   }
 });
 

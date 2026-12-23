@@ -10,7 +10,7 @@
 //   server → sender      joined {link, attempt, iceServers, turn}   (sender: createSenderPeer)
 //   sender → recipient   relay seal_s(versionMarker(FRAME_VERSION))
 //   sender               waits for the commit, then makes the offer
-//   sender → recipient   relay seal_s({kind:"offer", sdp, check})
+//   sender → recipient   relay seal_s({kind:"offer", sdp, check})   its last line says whether the relay is allowed
 //   recipient → sender   relay seal_r({kind:"answer", sdp})   its fingerprint must match the commit
 //   both directions      relay seal({kind:"ice", candidate})   (trickle; null = end)
 //   sender → recipient   relay seal_s({kind:"restart-offer", sdp})   (TURN fallback, at most once; see below)
@@ -42,7 +42,10 @@
 // only if this connection had added the relay; otherwise only their STUN URLs.
 // A recipient given relayFromStart (an attempt after a grant) builds its
 // connection with the TURN servers already, so it counts as having added the
-// relay, and a later restart-offer adds nothing.
+// relay, and a later restart-offer adds nothing. No ICE agent contacts a TURN
+// server before its first local description, so nothing is reserved until the
+// offer came. One that says the sender didn't allow the relay closes a peer
+// built with it, and any other goes on as if `joined` had no TURN URL (0167).
 // The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
 // "connected" ends. A deadline started while the connection was still
 // connected starts again in full when the connection next leaves "connected".
@@ -107,6 +110,7 @@ import {
   CHANNEL_LABEL,
   markedVersion,
   parseSignalPayload,
+  relayLine,
   type SignalCandidate,
   type SignalPayload,
   UNMARKED_VERSION,
@@ -420,7 +424,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   const { signaling, linkId, attempt, signalKey } = options;
   const other: Direction = side === "s" ? "r" : "s";
   const stunOnly = stunOf(options.iceServers);
-  const withTurn = hasTurn(options.iceServers);
+  let withTurn = hasTurn(options.iceServers);
   const relayFallbackMs = options.relayFallbackMs ?? RELAY_FALLBACK_MS;
 
   let pc: RTCPeerConnection | undefined;
@@ -687,7 +691,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         commit = payload.hash;
         const offer = await describe("offer");
         offerFingerprint = offer.fingerprint;
-        sendSignal({ kind: "offer", sdp: offer.sdp, check }, true, options.onOffer);
+        const sdp = offer.sdp + relayLine(withTurn);
+        sendSignal({ kind: "offer", sdp, check }, true, options.onOffer);
         return;
       }
       case "offer": {
@@ -696,6 +701,12 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         await checkVersion();
         gotOffer = true;
+        if (withTurn && payload.sdp.includes(relayLine(false))) {
+          if (relayAdded) {
+            throw new PeerError("bad-signal", "the sender didn't allow the relay in joined");
+          }
+          withTurn = false;
+        }
         const theirs = remoteFingerprint(payload.sdp);
         check = payload.check;
         await setRemote("offer", payload.sdp, theirs);
