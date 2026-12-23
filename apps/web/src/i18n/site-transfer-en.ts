@@ -248,7 +248,7 @@ export const transfer = {
     allowRelay: "Use our relay if needed",
     /** `sized`: the relay can tell roughly how much goes. A secret sent alone is padded. */
     allowRelayHint: (sized: boolean) =>
-      `Some networks block direct connections. Tick this and everything you send then goes through our relay in Stockholm, still encrypted. The relay sees both IP addresses${sized ? " and roughly the size" : ""}, but can't open it. Leave it unticked and this page asks you when a link can't connect directly and our relay is available. You can then allow the relay for that link. Tick it while links are asking and the relay is allowed for all of them. Either way the relay sees each IP address, because each browser learns its public address from the relay.`,
+      `Some networks block direct connections. Tick this and what you send goes through our relay in Stockholm when that happens, still encrypted. The relay sees both IP addresses${sized ? " and roughly the size" : ""}, but can't open it. Leave it unticked and this page asks you when a link can't connect directly and our relay is available. You can then allow the relay for that link. Tick it while links are asking and the relay is allowed for all of them. Either way the relay sees each IP address, because each browser learns its public address from the relay.`,
     ask: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly. It is waiting for your answer: allow our relay?`,
     allowRelayFor: (name: string) => `Allow our relay for ${name}`,

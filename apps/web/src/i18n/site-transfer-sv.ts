@@ -206,7 +206,7 @@ export const transfer: TransferText = {
       "Om vi mejlar en länk står ditt namn också i mejlet, markerat som inte verifierat. Vår server lägger in det där och sparar det inte.",
     allowRelay: "Använd vårt relä vid behov",
     allowRelayHint: (sized: boolean) =>
-      `Vissa nätverk stoppar direkta anslutningar. Om du bockar i det här skickas allt då via vårt relä i Stockholm, fortfarande krypterat. Reläet ser båda IP-adresserna${sized ? " och ungefär storleken" : ""}, men kan inte öppna det. Om du låter rutan vara tom frågar sidan dig när en länk inte kan ansluta direkt och vårt relä är tillgängligt. Då kan du tillåta reläet för just den länken. Om du bockar i rutan medan länkar väntar på ditt svar tillåts reläet för alla de länkarna. Reläet ser i båda fallen varje IP-adress, eftersom varje webbläsare får veta sin offentliga adress från reläet.`,
+      `Vissa nätverk stoppar direkta anslutningar. Om du bockar i det här skickas allt via vårt relä i Stockholm när det händer, fortfarande krypterat. Reläet ser båda IP-adresserna${sized ? " och ungefär storleken" : ""}, men kan inte öppna det. Om du låter rutan vara tom frågar sidan dig när en länk inte kan ansluta direkt och vårt relä är tillgängligt. Då kan du tillåta reläet för just den länken. Om du bockar i rutan medan länkar väntar på ditt svar tillåts reläet för alla de länkarna. Reläet ser i båda fallen varje IP-adress, eftersom varje webbläsare får veta sin offentliga adress från reläet.`,
     ask: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt. Den väntar på ditt svar: vill du tillåta vårt relä?`,
     allowRelayFor: (name: string) => `Tillåt vårt relä för ${name}`,
