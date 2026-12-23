@@ -7,6 +7,7 @@ import {
   type Actor,
   allowClipboard,
   appReady,
+  clearFinished,
   expect,
   focusSettled,
   type Leaks,
@@ -15,7 +16,7 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { testTargetKey } from "../src/stack/slack.ts";
-import { makeFile } from "../src/transfer.ts";
+import { makeFile, showButton } from "../src/transfer.ts";
 
 const RESPONSE_URL = "https://hooks.slack.com/commands/T0001/1/x";
 const WHERE = "#general (example.slack.com)";
@@ -400,6 +401,37 @@ test("en: a post Slack refuses says so on the card, and copying the link stays t
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(`${words.line}\n${link}`);
+});
+
+test("en: a cleared send takes the channel and its posts with it", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const words = WORDS.en;
+  const { page, posts } = await openSender(
+    actor,
+    "en",
+    `${words.path}${sendHash("secret", marker(leaks))}`,
+  );
+  await fillAndContinue(page, "en", "secret", leaks, canary.fork("cleared"));
+  await page.getByRole("radio", { name: "Link", exact: true }).check();
+  const link = await create(page, "en", leaks, "#general", false);
+  const { page: recipient } = await actor("recipient");
+  await recipient.goto(link);
+  await showButton(recipient).click();
+  await expect(page.getByText("Delivered through the link for #general")).toBeAttached();
+
+  await clearFinished(page);
+  // Back's address still holds the marker, which counts only when a page loads with it.
+  await page.goBack();
+  await expect(page).toHaveURL(/#secret\.chat\./);
+  await fillAndContinue(page, "en", "secret", leaks, canary.fork("next"), false);
+  await expect(page.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
+  await add(page, "en", leaks, makeName(leaks, canary, "Anna"), false);
+  await expect(page.getByRole("button", { name: /Post in/ })).toHaveCount(0);
+  await expect(page.getByText("#general")).toHaveCount(0);
+  expect(posts).toEqual([]);
 });
 
 test("en: the page stops offering the post once the target is 30 minutes old", async ({

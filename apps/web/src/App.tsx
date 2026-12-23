@@ -313,42 +313,40 @@ function Layout({
     return { path, hash };
   };
   const [place, setPlace] = useState<Place>(() => where(false));
-  // Read once at load, apart from `where`, which keeps fragments out: it holds after the address drops it.
-  const [chat, setChat] = useState(() => {
+  // The marker, read once at load, its target and that target's posts (0032), in one object for
+  // "Clear it" to empty: closures of old renders stay reachable and would keep the values themselves.
+  const [slack] = useState(() => {
     const loaded = routeOf(place.path);
-    return !prerender && loaded === "send" ? sendFragment(location.hash).chat : "";
+    return {
+      chat: !prerender && loaded === "send" ? sendFragment(location.hash).chat : "",
+      target: undefined as SlackTarget | undefined,
+      posts: 0,
+    };
   });
-  // One target and its five posts (decision 0032).
-  const [target, setTarget] = useState<SlackTarget | undefined>(undefined);
-  const [posts, setPosts] = useState(0);
-  const postsSent = useRef(0);
-  const [expired, setExpired] = useState(false);
+  const [, redraw] = useState({});
   useEffect(() => {
-    if (chat) {
-      slackTarget(chat, __SLACK_TARGET_KEYS__, Date.now()).then(setTarget);
+    if (slack.chat) {
+      slackTarget(slack.chat, __SLACK_TARGET_KEYS__, Date.now()).then((target) => {
+        if (target) {
+          slack.target = target;
+          redraw({});
+          setTimeout(() => redraw({}), target.until - Date.now());
+        }
+      });
     }
   }, []);
-  useEffect(() => {
-    if (target) {
-      const timer = setTimeout(() => setExpired(true), target.until - Date.now());
-      return () => clearTimeout(timer);
-    }
-  }, [target]);
-  const post: ChatPost | undefined = target && {
-    where: `#${target.channel} (${target.team}.slack.com)`,
-    channel: `#${target.channel}`,
-    workspace: `${target.team}.slack.com`,
-    open: !expired && posts < POSTS_PER_TARGET,
+  const post: ChatPost | undefined = slack.target && {
+    where: `#${slack.target.channel} (${slack.target.team}.slack.com)`,
+    channel: `#${slack.target.channel}`,
+    workspace: `${slack.target.team}.slack.com`,
+    open: Date.now() < slack.target.until && slack.posts < POSTS_PER_TARGET,
     send: (text, lead) => {
-      if (Date.now() >= target.until) {
-        setExpired(true);
+      const { target } = slack;
+      redraw({});
+      if (!target || Date.now() >= target.until || slack.posts >= POSTS_PER_TARGET) {
         return undefined;
       }
-      if (postsSent.current >= POSTS_PER_TARGET) {
-        return undefined;
-      }
-      postsSent.current += 1;
-      setPosts(postsSent.current);
+      slack.posts += 1;
       return postToSlack(target, slackPostText(target, lead, text));
     },
   };
@@ -392,7 +390,7 @@ function Layout({
     }
     let at = place;
     if (route !== "send") {
-      navigate(localizedPath("/send", lang) + chat);
+      navigate(localizedPath("/send", lang) + slack.chat);
       at = where(false);
       setPlace(at);
     }
@@ -432,8 +430,7 @@ function Layout({
     kept.current.delete(page);
     delete back.current[page];
     if (page === "send") {
-      setChat("");
-      setTarget(undefined);
+      Object.assign(slack, { chat: "", target: undefined, posts: 0 });
     }
     setPress({ at: place, cleared: page });
     focusHeading();
@@ -594,7 +591,7 @@ function Layout({
             <div hidden={route !== "send"} inert={prerender}>
               <Send
                 secret={place.hash === "#secret" ? place : undefined}
-                chat={chat}
+                chat={slack.chat}
                 post={post}
                 onStatus={setSendReport}
                 newSend={{ count: newSend.count, opens: newSend.at === place }}
