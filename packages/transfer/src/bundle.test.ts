@@ -5,7 +5,6 @@ import {
   BUNDLE_NAME,
   BUNDLE_TYPE,
   type BundleEntry,
-  BundleSink,
   bundleOf,
   bundleSource,
   entriesAnswer,
@@ -16,6 +15,7 @@ import {
   maxTextBundleBytes,
   readBundle,
 } from "./bundle.ts";
+import { BundleSink } from "./bundle-sink.ts";
 import type { Field } from "./form.ts";
 import { MAX_CHUNK_BYTES, paddedLength } from "./frames.ts";
 import { ReceiveError, type Sink } from "./receive-file.ts";

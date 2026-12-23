@@ -243,7 +243,8 @@ import type {
   ServerMessage,
 } from "@fidant/protocol";
 import { encodeBase64url } from "./base64url.ts";
-import { type BundleEntry, BundleSink } from "./bundle.ts";
+import type { BundleEntry } from "./bundle.ts";
+import { BundleSink } from "./bundle-sink.ts";
 import type { Field } from "./form.ts";
 import { deriveSignalKey } from "./keys.ts";
 import { LINK_ID_BYTES } from "./link.ts";

@@ -15,11 +15,11 @@ import { isLinkId } from "@fidant/protocol";
 import {
   answersChoices,
   type BundleEntry,
-  BundleSink,
   isBundle,
   MAX_ITEMS,
   readBundle,
 } from "@fidant/transfer/bundle";
+import { BundleSink } from "@fidant/transfer/bundle-sink";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { type OpenPath, recipientCertificate, webRtcAvailable } from "@fidant/transfer/peer";

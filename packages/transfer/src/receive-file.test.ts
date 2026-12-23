@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { type TestContext, test } from "node:test";
 import { encodeBase64url } from "./base64url.ts";
-import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink, bundleOf } from "./bundle.ts";
+import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf } from "./bundle.ts";
+import { BundleSink } from "./bundle-sink.ts";
 import type { Field } from "./form.ts";
 import {
   encodeEnd,
