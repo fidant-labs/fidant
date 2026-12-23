@@ -733,15 +733,18 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     ),
   ).toBeVisible();
   await expect(listed).toHaveCount(0);
-  // So is a pick with a file that can't be sent, and the error says which.
-  await addFile.setInputFiles([
-    upload(a),
-    { name: "x   y.txt", mimeType: "text/plain", buffer: Buffer.from("x") },
-  ]);
-  await expect(sender.locator("#file-error")).toHaveText(/^x\?y\.txt: This file name contains /);
+  // So is a pick with a file that can't be sent, and the error says which when there are others.
+  const refused = { name: "x   y.txt", mimeType: "text/plain", buffer: Buffer.from("x") };
+  const fileError = sender.locator("#file-error");
+  await addFile.setInputFiles(refused);
+  await expect(fileError).toHaveText(/^This file name contains /);
+  await addFile.setInputFiles([upload(a), refused]);
+  await expect(fileError).toHaveText(/^x\?y\.txt: This file name contains /);
   await expect(listed).toHaveCount(0);
   // Two at once, then one more, which goes again.
   await addFile.setInputFiles([upload(a), upload(b)]);
+  await addFile.setInputFiles(refused);
+  await expect(fileError).toHaveText(/^x\?y\.txt: /);
   await addFile.setInputFiles(upload(extra));
   await expect(listed).toHaveCount(3);
   await sender.getByRole("button", { name: `Remove ${extra.name}` }).click();
