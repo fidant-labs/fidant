@@ -65,7 +65,7 @@ x-router: &router
 # Holds a site address and the network namespace its browser joins.
 x-host: &host
   <<: *tools
-  # The relays' names, for whatever shares this namespace, so no lookup leaves for the internet.
+  # The relays' names, for whatever shares this namespace, so looking them up never asks the internet's DNS.
   extra_hosts:
     turn.fidant.test: 198.51.100.20
     sto.relay.fidant.test: 198.51.100.40

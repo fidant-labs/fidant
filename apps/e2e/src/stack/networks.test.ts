@@ -5,7 +5,11 @@ import { load } from "js-yaml";
 import {
   otherRun,
   projectName,
+  relayHost,
+  relayIp,
   serverImage,
+  turnHost,
+  turnIp,
   waitForOtherRun,
   winningJournald,
 } from "./networks.ts";
@@ -18,6 +22,15 @@ const stopped = { Name: "fidant-e2e", Status: "exited(9)", ConfigFiles: theirs }
 test("the project name is the one compose.yaml sets", () => {
   const compose = readFileSync(new URL("../../networks/compose.yaml", import.meta.url), "utf8");
   assert.equal(/^name: (\S+)$/m.exec(compose)?.[1], projectName);
+});
+
+test("every site address has the relays' names, so no test waits for the internet's DNS", () => {
+  const { services } = load(
+    readFileSync(new URL("../../networks/compose.yaml", import.meta.url), "utf8"),
+  ) as { services: Record<string, { extra_hosts?: Record<string, string> }> };
+  for (const site of ["net-a1", "net-a2", "net-b1"]) {
+    assert.deepEqual(services[site]?.extra_hosts, { [turnHost]: turnIp, [relayHost]: relayIp });
+  }
 });
 
 test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .node-version's node", () => {
