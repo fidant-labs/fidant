@@ -9,10 +9,14 @@ import { Icon } from "./icons.tsx";
 export const addFace = (compact: boolean | undefined) =>
   `flex items-center justify-center px-4 text-center ${compact ? "gap-2 py-2.5" : "flex-col gap-3 py-10 sm:py-14 lg:py-20"}`;
 
+/** The edge, fill and focus ring of such a box, which shows the ring with `outline-3`. */
+export const addBox = (compact: boolean | undefined) =>
+  `border-2 border-border bg-card outline-offset-2 outline-primary transition-colors ${compact ? "rounded-lg" : "rounded-2xl"}`;
+
 export function AddIcon({ name, compact }: { name: "file" | "key"; compact: boolean | undefined }) {
   return (
     <span
-      class={`inline-flex items-center justify-center text-foreground ${compact ? "" : "size-14 rounded-xl bg-muted"}`}
+      class={`grid place-items-center text-foreground ${compact ? "" : "size-14 rounded-xl bg-muted"}`}
     >
       <Icon name={name} class={compact ? "size-5" : "size-7"} />
     </span>
@@ -58,14 +62,13 @@ export function FileDrop({
   return (
     <div
       class={cn(
-        "relative flex flex-col justify-center border-2",
-        compact ? "rounded-lg" : "rounded-2xl",
+        "relative flex flex-col justify-center",
+        addBox(compact),
         chosen ? "border-solid" : "border-dashed",
-        "border-border bg-card",
         input &&
           (input.disabled
             ? "opacity-50"
-            : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"),
+            : "focus-within:outline-3 hover:border-foreground/40 hover:bg-muted/40"),
         className,
       )}
     >
