@@ -858,6 +858,11 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   await expect(folder.getByText("Saved in the folder you chose")).toHaveCount(2, {
     timeout: 60_000,
   });
+  const second = a.name.replace(/(\.[^.]+)$/, " (1)$1");
+  await expect(folder.getByText("Saved in the folder you chose")).toHaveText([
+    `Saved in the folder you chose, as ${second}`,
+    "Saved in the folder you chose",
+  ]);
   const written = await folder.evaluate(
     () => (globalThis as { folder?: Record<string, number[]> }).folder ?? {},
   );
@@ -867,7 +872,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   ]);
   expect(Object.fromEntries(hex)).toEqual({
     [a.name]: "",
-    [a.name.replace(/(\.[^.]+)$/, " (1)$1")]: Buffer.from(a.bytes).toString("hex"),
+    [second]: Buffer.from(a.bytes).toString("hex"),
     [b.name]: Buffer.from(b.bytes).toString("hex"),
   });
   const inFolder = folder.getByRole("region", { name: "The secret", exact: true });

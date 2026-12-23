@@ -15,6 +15,7 @@ import {
   type SaveWritable,
   type ShowDirectoryPicker,
   type ShowSaveFilePicker,
+  savedAs,
 } from "./sink.ts";
 
 test("BlobSink keeps every byte in order across folds", async () => {
@@ -86,6 +87,7 @@ test("FileSystemSink writes through and aborts only while open", async () => {
 
 test("FileSystemSink removes the picked file on abort, not after close", async () => {
   const handleFor = (f: ReturnType<typeof fakeWritable>) => ({
+    name: "a.bin",
     createWritable: async () => f.writable,
     async remove() {
       f.log.push("remove");
@@ -111,6 +113,7 @@ test("FileSystemSink removes a file whose close failed, and on discard one alrea
     new FileSystemSink(
       { ...fakeWritable().writable, close },
       {
+        name: "a.bin",
         createWritable: async () => fakeWritable().writable,
         remove: async () => void log.push("remove"),
       },
@@ -156,12 +159,15 @@ test("createSink opens the save picker synchronously", async (t) => {
   const fake = fakeWritable();
   g.showSaveFilePicker = async (options) => {
     names.push(options?.suggestedName);
-    return { createWritable: async () => fake.writable };
+    return { name: "mine.bin", createWritable: async () => fake.writable };
   };
   assert.equal(canPickSaveFile(), true);
   const pending = createSink("report.bin");
   assert.deepEqual(names, ["report.bin"]);
-  assert.ok((await pending) instanceof FileSystemSink);
+  const sink = await pending;
+  assert.ok(sink instanceof FileSystemSink);
+  assert.equal(savedAs(sink, "report.bin"), "mine.bin");
+  assert.equal(savedAs(sink, "mine.bin"), undefined);
 
   g.showSaveFilePicker = async () => {
     throw new DOMException("The user aborted a request.", "AbortError");
@@ -210,6 +216,7 @@ function fakeFolder(existing: string[], failOn?: string) {
           files.set(name, "");
         }
         return {
+          name,
           createWritable: async () => ({
             async write(data) {
               files.set(name, `${files.get(name)}${data.length}`);
@@ -252,6 +259,34 @@ test("createFolderSinks saves each file under a new name in the picked folder", 
   });
 });
 
+test("savedAs gives a file's name in the folder only when it isn't the sender's", async (t) => {
+  const g = globalThis as { showDirectoryPicker?: ShowDirectoryPicker };
+  t.after(() => {
+    delete g.showDirectoryPicker;
+  });
+  g.showDirectoryPicker = fakeFolder([]).picker;
+  const long = `${"å".repeat(200)}.pdf`;
+  const cases: [string, string | undefined][] = [
+    ["plan.pdf", undefined],
+    ["plan.pdf", "plan (1).pdf"],
+    ["CON.txt", "_CON.txt"],
+    ["..", "file"],
+    ["a\u202eb\u0007.txt", "a\u202eb_.txt"],
+    [long, `${"å".repeat(125)}.pdf`],
+  ];
+  const names = cases.map(([name]) => name);
+  const sinks = await createFolderSinks(names);
+  assert.deepEqual(
+    sinks.map((sink, i) => [names[i], savedAs(sink, names[i] as string)]),
+    cases,
+  );
+  // One name in two Unicode forms looks the same, so there is nothing to tell.
+  const [composed] = (await createFolderSinks(["\u00e5.txt"])) as [FileSystemSink];
+  assert.equal(savedAs(composed, "a\u030a.txt"), undefined);
+  // Memory: the browser names the download.
+  assert.equal(savedAs(new BlobSink(), "plan.pdf"), undefined);
+});
+
 test("filesGoTo picks a folder, the save dialog or memory", (t) => {
   const g = globalThis as {
     showSaveFilePicker?: ShowSaveFilePicker;
@@ -274,7 +309,10 @@ test("filesGoTo picks a folder, the save dialog or memory", (t) => {
     delete g.showSaveFilePicker;
     delete g.showDirectoryPicker;
     if (pickers.includes("save")) {
-      g.showSaveFilePicker = async () => ({ createWritable: async () => fakeWritable().writable });
+      g.showSaveFilePicker = async () => ({
+        name: "a.bin",
+        createWritable: async () => fakeWritable().writable,
+      });
     }
     if (pickers.includes("folder")) {
       g.showDirectoryPicker = fakeFolder([]).picker;

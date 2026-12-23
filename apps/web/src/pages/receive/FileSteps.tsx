@@ -341,6 +341,22 @@ export function ReceivingStep({
   );
 }
 
+/** Where the browser saved a file, with the `name` it got there when it isn't the sender's. */
+function SavedWhere({ folder, name }: { folder?: true | undefined; name: string | undefined }) {
+  const { t } = useI18n();
+  if (name === undefined) {
+    return folder ? t.receive.sent.savedInFolder : t.receive.savedWhereChosen;
+  }
+  return (
+    <span class="wrap-anywhere">
+      {folder ? t.receive.sent.savedInFolderAs : t.receive.savedWhereChosenAs}{" "}
+      <q>
+        <bdi dir="ltr">{name}</bdi>
+      </q>
+    </span>
+  );
+}
+
 export function DoneStep({
   view,
   holdFile,
@@ -418,7 +434,7 @@ export function DoneStep({
                         />
                       ) : (
                         <p class="m-0 text-muted-foreground">
-                          {view.folder ? t.receive.sent.savedInFolder : t.receive.savedWhereChosen}
+                          <SavedWhere folder={view.folder} name={item.savedAs} />
                         </p>
                       )}
                     </div>
@@ -434,7 +450,7 @@ export function DoneStep({
                   {t.receive.verified}
                 </p>
                 <p class="mt-1 mb-0 pl-7 text-muted-foreground">
-                  {view.blob ? t.receive.autoDownload : t.receive.savedWhereChosen}
+                  {view.blob ? t.receive.autoDownload : <SavedWhere name={view.savedAs} />}
                 </p>
               </div>
               {view.blob &&
