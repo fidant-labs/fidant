@@ -105,7 +105,7 @@ export async function slackTarget(
   };
 }
 
-/** The post's text: with a user, a line that mentions them and `lead`, such as "shared a secret with Fidant:", comes first. */
+/** The post's text: with a user, a line that mentions them and `lead`, such as "shared something with Fidant:", comes first. */
 export function slackPostText(target: SlackTarget, lead: string, text: string): string {
   return target.user ? `<@${target.user}> ${lead}\n${text}` : text;
 }

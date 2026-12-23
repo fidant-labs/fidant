@@ -429,9 +429,8 @@ export const transfer = {
       opened: (channel: string) => `Opened in ${channel}`,
       /** `time` is the local time, as 14:32. */
       posted: (channel: string, time: string) => `Posted in ${channel} at ${time}`,
-      /** After a mention of the sender, on the post's first line. */
-      lead: (kind: Kind): string =>
-        kind === "file" ? "shared a file with Fidant:" : "shared a secret with Fidant:",
+      /** After a mention of the sender, on the post's first line. The same for every send, so the chat isn't told what goes. */
+      lead: "shared something with Fidant:",
     },
   },
   receive: {

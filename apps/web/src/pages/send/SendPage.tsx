@@ -988,7 +988,6 @@ export function SendPage({
             chat={chat !== ""}
             post={post}
             channelLinks={channelLinks}
-            postLead={t.send.chat.lead(text ? "secret" : "file")}
             onPosting={() => setCue(null)}
           />
           <ConnectionOptions

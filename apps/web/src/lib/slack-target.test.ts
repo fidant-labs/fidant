@@ -50,11 +50,11 @@ test("a version 2 target carries the user its post mentions, and a version 1 tar
 
 test("only a version 2 target's post mentions its user, before the lead, on a line of its own", () => {
   const target = { responseUrl: url, channel: "general", team: "acme", until: now };
-  const lead = "shared a secret with Fidant:";
+  const lead = "shared something with Fidant:";
   assert.equal(slackPostText(target, lead, "line\nlink"), "line\nlink");
   assert.equal(
     slackPostText({ ...target, user: "U0001" }, lead, "line\nlink"),
-    "<@U0001> shared a secret with Fidant:\nline\nlink",
+    "<@U0001> shared something with Fidant:\nline\nlink",
   );
 });
 
