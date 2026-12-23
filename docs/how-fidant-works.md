@@ -653,7 +653,7 @@ gh attestation verify "fidant-$v.tgz" --repo fidant-labs/fidant --signer-workflo
 
 For 0.3.0 or an older version, pass `--signer-workflow fidant-labs/fidant/.github/workflows/command-release.yml` instead.
 
-`gh release verify-asset "v$v" "fidant-$v.tgz" --repo fidant-labs/homebrew-tap` checks the file against the tap's own release attestation. After such a deletion it fails, and `gh attestation verify` on the cached file still runs.
+`gh release verify-asset "v$v" "fidant-$v.tgz" --repo fidant-labs/homebrew-tap` checks the file against the tap's own release attestation. Whether it still succeeds after such a deletion hasn't been tried, so don't take a success as proof that the release still stands.
 
 What it can't show:
 
