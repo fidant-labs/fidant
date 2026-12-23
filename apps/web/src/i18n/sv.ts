@@ -748,14 +748,14 @@ export const sv: { technical: Technical } = {
         ],
       },
       send: {
-        title: "Skicka en fil eller hemlighet",
-        lede: "Skicka en fil eller en hemlighet från din webbläsare. Inget konto, och inget laddas upp.",
+        title: "Skicka filer och hemligheter",
+        lede: "Skicka filer, en hemlighet eller båda delarna från din webbläsare. Inget konto, och inget laddas upp.",
         sections: [
           {
             id: "choose",
-            heading: "Välj en fil eller skriv en hemlighet",
+            heading: "Välj vad du skickar",
             body: [
-              "Öppna Skicka-sidan och lägg till en fil, eller lägg till en hemlighet och skriv texten. Den stannar på din dator och krypteras i din webbläsare.",
+              "Öppna Skicka-sidan och lägg till filer, en hemlighet eller båda delarna. De stannar på din dator och krypteras i din webbläsare.",
             ],
           },
           {

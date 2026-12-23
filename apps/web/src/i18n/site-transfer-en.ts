@@ -221,8 +221,8 @@ const traces: TraceTexts = {
 export const transfer = {
   send: {
     continue: "Continue",
-    title: "Send a file or secret",
-    lede: "Add a file or a secret, then add each person you want to send it to. It goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
+    title: "Send something securely",
+    lede: "Add files, a secret or both, then add each person you want to send to. It all goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
     addFile: "Add file",
     addSecret: "Add secret",
     step: (n: number, of: number) => `Step ${n} of ${of}`,
@@ -417,7 +417,7 @@ export const transfer = {
     },
     /** A page opened from a chat with a target it can post to. `channel` is the channel alone, as `#general`. */
     chat: {
-      title: (channel: string) => `Send a file or secret in ${channel}`,
+      title: (channel: string) => `Send something securely in ${channel}`,
       heading: (channel: string) => `Post it in ${channel}`,
       lede: (kind: Kind, channel: string) =>
         `Each link goes to ${channel}, and only the first person who opens it gets ${items[kind].the}. Create one link for each person who should get it.`,

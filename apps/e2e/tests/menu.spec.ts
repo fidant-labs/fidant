@@ -165,9 +165,9 @@ test("the menu's Send and the landing page's button open /send", async ({ page }
   await expect(page).toHaveURL(/\/send$/);
   await expect(page.getByLabel("Add file")).toBeAttached();
   // The tab title follows in-app navigation and a language switch.
-  await expect(page).toHaveTitle("Send a file or secret – Fidant");
+  await expect(page).toHaveTitle("Send something securely – Fidant");
   await choose(page, "Language", "Svenska");
-  await expect(page).toHaveTitle("Skicka en fil eller hemlighet – Fidant");
+  await expect(page).toHaveTitle("Skicka säkert – Fidant");
   expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
 });
 

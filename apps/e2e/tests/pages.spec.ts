@@ -198,7 +198,7 @@ test("a path with // stays the not-found page, and its links still open their pa
   await expect(page).toHaveTitle("Page not found – Fidant");
   await page.getByRole("banner").getByRole("link", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/\/send$/);
-  await expect(page).toHaveTitle("Send a file or secret – Fidant");
+  await expect(page).toHaveTitle("Send something securely – Fidant");
   await page.goto("/r/AAAAAAAAAAAAAAAAAAAAAA//");
   await expect(page.locator("main h1")).toHaveText("This link doesn't work");
 });
@@ -251,7 +251,7 @@ test("the send page holds files and a secret together, with Add file and Add sec
   await expect(page.getByLabel("Your secret")).toBeFocused();
   await expect(page.locator("footer")).not.toBeInViewport();
   // The bottom bar shows from the first step, before there is a link.
-  await expect(barText(page, "Step 1 of 2: Send a file or secret")).toBeInViewport();
+  await expect(barText(page, "Step 1 of 2: Send something securely")).toBeInViewport();
   // The traces open from an icon button at the bar's end, inside it at a phone's width too.
   const bar = page.locator("[data-page-bar]").filter({ visible: true });
   const details = bar.getByRole("button", { name: /^Traces/ });
@@ -345,8 +345,8 @@ test("the send page holds files and a secret together, with Add file and Add sec
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
   await expect(secret).toBeFocused();
   await addSecret.click();
-  await expect(page).toHaveTitle("Send a file or secret – Fidant");
-  await expect(barText(page, "Step 1 of 2: Send a file or secret")).toBeInViewport();
+  await expect(page).toHaveTitle("Send something securely – Fidant");
+  await expect(barText(page, "Step 1 of 2: Send something securely")).toBeInViewport();
   await page.setViewportSize({ width: 360, height: 1600 });
   await insideBar();
   expect(await scrollPadding()).toBe("96px");
@@ -371,10 +371,10 @@ test("the send page and the CLI's handoff page name /send as their canonical", a
   request,
 }) => {
   for (const [path, title, canonical] of [
-    ["/send", "Send a file or secret – Fidant", "https://fidant.se/send"],
-    ["/send/file", "Send a file or secret – Fidant", "https://fidant.se/send"],
-    ["/sv/skicka", "Skicka en fil eller hemlighet – Fidant", "https://fidant.se/sv/skicka"],
-    ["/sv/skicka/fil", "Skicka en fil eller hemlighet – Fidant", "https://fidant.se/sv/skicka"],
+    ["/send", "Send something securely – Fidant", "https://fidant.se/send"],
+    ["/send/file", "Send something securely – Fidant", "https://fidant.se/send"],
+    ["/sv/skicka", "Skicka säkert – Fidant", "https://fidant.se/sv/skicka"],
+    ["/sv/skicka/fil", "Skicka säkert – Fidant", "https://fidant.se/sv/skicka"],
   ] as const) {
     const html = await (await request.get(path, { maxRedirects: 0 })).text();
     expect(html, path).toContain(`<title>${title}</title>`);

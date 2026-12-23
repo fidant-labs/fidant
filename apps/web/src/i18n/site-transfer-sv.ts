@@ -175,8 +175,8 @@ const traces: TraceTexts = {
 export const transfer: TransferText = {
   send: {
     continue: "Fortsätt",
-    title: "Skicka en fil eller hemlighet",
-    lede: "Lägg till en fil eller en hemlighet och sedan varje person du vill skicka den till. Den går från den här webbläsaren till dem, krypterad, och laddas aldrig upp eller sparas på vägen.",
+    title: "Skicka säkert",
+    lede: "Lägg till filer, en hemlighet eller båda delarna, och sedan varje person du vill skicka till. Allt går från den här webbläsaren till dem, krypterat, och laddas aldrig upp eller sparas på vägen.",
     addFile: "Lägg till fil",
     addSecret: "Lägg till hemlighet",
     step: (n: number, of: number) => `Steg ${n} av ${of}`,
@@ -367,7 +367,7 @@ export const transfer: TransferText = {
       over: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
     },
     chat: {
-      title: (channel: string) => `Skicka en fil eller hemlighet i ${channel}`,
+      title: (channel: string) => `Skicka säkert i ${channel}`,
       heading: (channel: string) => `Posta den i ${channel}`,
       lede: (kind: Kind, channel: string) =>
         `Varje länk går till ${channel}, och bara den första som öppnar den får ${items[kind].the}. Skapa en länk för varje person som ska få ${items[kind].it}.`,

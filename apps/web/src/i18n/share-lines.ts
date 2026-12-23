@@ -6,7 +6,7 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
   en: {
     "/": "Encrypted in your browser, never stored along the way, and only someone with the link can open it.",
     "/send":
-      "Choose a file or a secret and who gets it. It goes to them encrypted and is never uploaded.",
+      "Add files, a secret or both, and who gets them. They go encrypted and are never uploaded.",
     "/request":
       "Make a link that asks someone to send you a file, such as a CI job, straight to this tab.",
     "/how":
@@ -71,7 +71,7 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
   sv: {
     "/": "Krypteras i din webbläsare, sparas aldrig på vägen och kan bara öppnas av den som har länken.",
     "/send":
-      "Välj en fil eller en hemlighet och vem som får den. Den går krypterad till dem och laddas aldrig upp.",
+      "Lägg till filer, en hemlighet eller båda delarna, och välj vem som får dem. De går krypterade och laddas aldrig upp.",
     "/request":
       "Gör en länk som ber någon, till exempel ett CI-jobb, skicka en fil direkt till den här fliken.",
     "/how":

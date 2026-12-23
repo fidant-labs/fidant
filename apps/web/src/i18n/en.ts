@@ -757,14 +757,14 @@ export const en = {
       },
       /** /how/send: the short version, for someone who just wants to send something. */
       send: {
-        title: "Send a file or secret",
-        lede: "Send a file or a secret from your browser. No account, and nothing is uploaded.",
+        title: "Send files and secrets",
+        lede: "Send files, a secret or both from your browser. No account, and nothing is uploaded.",
         sections: [
           {
             id: "choose",
-            heading: "Choose a file or write a secret",
+            heading: "Choose what to send",
             body: [
-              "Open the send page and add a file, or add a secret and type the text. It stays on your computer and is encrypted in your browser.",
+              "Open the send page and add files, a secret or both. They stay on your computer and are encrypted in your browser.",
             ],
           },
           {
