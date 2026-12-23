@@ -114,6 +114,7 @@ async function hostFor(sender: Page, file: CanaryFile, leaks: Leaks, relay = fal
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   if (relay) {
     await allowRelay(sender);
   }
