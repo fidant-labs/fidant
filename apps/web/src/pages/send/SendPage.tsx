@@ -951,17 +951,10 @@ export function SendPage({
             onLater={onLater}
             visible={shown}
             chat={chat !== ""}
-            post={
-              post && {
-                ...post,
-                send(body, lead) {
-                  setCue(null);
-                  return post.send(body, lead);
-                },
-              }
-            }
+            post={post}
             channelLinks={channelLinks}
             postLead={t.send.chat.lead(text ? "secret" : "file")}
+            onPosting={() => setCue(null)}
           />
           <ConnectionOptions
             allowRelay={allowRelay}

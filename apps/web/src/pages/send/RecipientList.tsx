@@ -90,6 +90,8 @@ type Props = {
   channelLinks: ReadonlySet<string>;
   /** What the post says after its mention of the sender, as `shared a secret with Fidant:`. */
   postLead: string;
+  /** A card's Post button is about to post. */
+  onPosting(): void;
 };
 
 export function RecipientList({
@@ -106,6 +108,7 @@ export function RecipientList({
   post,
   channelLinks,
   postLead,
+  onPosting,
 }: Props) {
   const { t } = useI18n();
   const unanswered = (r: Recipient) =>
@@ -139,6 +142,7 @@ export function RecipientList({
             post={post}
             channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
             postLead={postLead}
+            onPosting={onPosting}
           />
         ))}
       </ul>
@@ -176,6 +180,7 @@ type RowProps = {
   /** The channel this card was made for, or undefined for a card made for a person. */
   channel: string | undefined;
   postLead: string;
+  onPosting(): void;
 };
 
 function RecipientRow({
@@ -190,6 +195,7 @@ function RecipientRow({
   post,
   channel,
   postLead,
+  onPosting,
 }: RowProps) {
   const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
     recipient;
@@ -271,6 +277,7 @@ function RecipientRow({
     if (!post || postState !== undefined) {
       return;
     }
+    onPosting();
     const sent = post.send(passed, postLead);
     if (!sent) {
       noteTakesFocus.current = document.activeElement === button;
