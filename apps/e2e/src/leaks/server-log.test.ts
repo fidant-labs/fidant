@@ -127,8 +127,10 @@ test("fails a relay, a key digest or a return that isn't one", () => {
       line({ event: "relay-key", relay: "sto", keySha256: "0F".repeat(32) }),
       line({ event: "joined", link: "abcdef", keySha256 }),
       line({ event: "relay-key", relay: "sto", keySha256, returned: false }),
+      line({ event: "joined", link: "abcdef", relay: "sto" }),
+      line({ event: "joined", link: "abcdef", returned: true }),
     ),
-    ["relay", "keySha256", "keySha256", "returned"],
+    ["relay", "keySha256", "keySha256", "returned", "relay", "returned"],
   );
 });
 

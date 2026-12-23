@@ -142,8 +142,11 @@ export function checkServerLog(lines: string[], allowlist: LogAllowlist): LogVio
     if ("path" in fields && (typeof path !== "string" || !allowlist.paths.has(path))) {
       report("path", `unknown path ${quote(path)}`);
     }
-    if ("relay" in fields && (typeof relay !== "string" || !relayPattern.test(relay))) {
-      report("relay", "relay is not a relay ID");
+    if (
+      "relay" in fields &&
+      (event !== "relay-key" || typeof relay !== "string" || !relayPattern.test(relay))
+    ) {
+      report("relay", "relay is not a relay-key line's relay ID");
     }
     if (
       "keySha256" in fields &&
@@ -151,8 +154,8 @@ export function checkServerLog(lines: string[], allowlist: LogAllowlist): LogVio
     ) {
       report("keySha256", "keySha256 is not a relay-key line's SHA-256 in hex");
     }
-    if ("returned" in fields && fields.returned !== true) {
-      report("returned", "returned is not true");
+    if ("returned" in fields && (event !== "relay-key" || fields.returned !== true)) {
+      report("returned", "returned is not a relay-key line's true");
     }
   });
   return violations;
