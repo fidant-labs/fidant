@@ -155,7 +155,6 @@ test.describe("safety number", () => {
     await recipient.goto(link);
     await sameNumber(sender, name, recipient);
     const card = recipientRow(sender, name);
-    expect(await card.locator("[role=status]:empty").count()).toBeGreaterThan(0);
 
     const dialog = checkDialog(sender, name);
     await expect(dialog.getByRole("button", { name: `It differs for ${name}` })).toBeVisible();
@@ -164,12 +163,10 @@ test.describe("safety number", () => {
     await expect(matches).toBeEnabled();
     await tabTo(sender, matches);
     await sender.keyboard.press("Enter");
-    await expect(card.locator("[data-status]")).toBeFocused();
-    await expect(
-      card.locator("[role=status]", {
-        hasText: "You said it matches. It goes once they confirm too.",
-      }),
-    ).toBeVisible();
+    const status = card.locator("[data-status]");
+    await expect(status).toBeFocused();
+    await expect(status).toHaveAttribute("aria-live", "polite");
+    await expect(status).toHaveText("You said it matches. It goes once they confirm too.");
   });
 
   test("the sender saying it differs stops both pages", async ({ demo, leaks, canary }) => {

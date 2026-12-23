@@ -24,6 +24,7 @@ import {
   addRecipient,
   addressFor,
   bundleHash,
+  checkDialog,
   type Demo,
   download,
   FILE_OFFER,
@@ -32,6 +33,7 @@ import {
   messages,
   openSender,
   receive,
+  recipientNumber,
   sha256Hex,
   takeButton,
   test,
@@ -412,6 +414,69 @@ harness("a held Enter on Remove removes only one recipient", async ({ actor, lea
   await expect(sender.getByText("Enter a name.")).toHaveCount(0);
   await expect(proceed).toBeEnabled();
 });
+
+// How many lines each state's text takes, which would change the card's height, depends on the width.
+for (const width of [360, 390]) {
+  test(`on a ${width} px phone, Enter in Your name continues, and a card shows its buttons at once and keeps its height until delivered`, async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const file = makeFile(leaks, canary, 1000);
+    const sender = await demo.open("sender");
+    await sender.setViewportSize({ width, height: 740 });
+    await sender.goto("/send");
+    await appReady(sender);
+    const from = sender.getByLabel("Your name");
+    const who = sender.getByLabel("Who is it for?");
+    await from.fill(makeName(leaks, canary, "David"));
+    // Nothing to send yet, so Continue is off and Enter does nothing.
+    await from.press("Enter");
+    await expect(from).toBeFocused();
+    await expect(who).toHaveCount(0);
+    const add = sender.getByLabel("Add file");
+    await add.setInputFiles({ name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await expect(sender.locator("#continue")).toBeFocused();
+    await from.press("Enter");
+    await expect(who).toBeFocused();
+
+    // The safety number's card has the most states.
+    await sender.getByRole("radio", { name: "Safety number" }).check();
+    const name = makeName(leaks, canary, "Anna");
+    await who.fill(name);
+    await who.press("Enter");
+    const card = recipientRow(sender, name);
+    const link = (await card.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+    leaks.watchKey(`link secret for ${name}`, new URL(link).hash.slice(1));
+    // Whole, above the bottom bar, with the field for the next name still on screen.
+    const copy = card.getByRole("button", { name: `Copy link for ${name}` });
+    const bar = sender.locator("[data-page-bar]").filter({ visible: true });
+    const gap = async () =>
+      ((await bar.boundingBox())?.y ?? 0) -
+      ((await copy.boundingBox())?.y ?? 0) -
+      ((await copy.boundingBox())?.height ?? 0);
+    await expect.poll(gap).toBeGreaterThan(0);
+    await expect(who).toBeInViewport({ ratio: 1 });
+    await expect(who).toBeFocused();
+
+    const heights = await card.evaluateHandle((element) => {
+      const seen = new Set<number>();
+      new ResizeObserver(() => seen.add(element.getBoundingClientRect().height)).observe(element);
+      return seen;
+    });
+    const recipient = await demo.open("recipient");
+    await recipient.goto(link);
+    await recipientNumber(recipient);
+    await checkDialog(sender, name).getByRole("button", { name: "Not now" }).click();
+    await card.getByRole("button", { name: `Compare number for ${name}` }).click();
+    await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
+    await expect(card.getByText("You said it matches.")).toBeVisible();
+    await recipient.getByRole("button", { name: "They said it matches" }).click();
+    await download(recipient, file);
+    await expect(delivered(sender, name)).toBeVisible();
+    expect(await heights.evaluate((seen) => [...seen])).toHaveLength(1);
+  });
+}
 
 test("the sender's name must fit with the file name, and stray drops are ignored", async ({
   demo,

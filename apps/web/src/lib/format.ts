@@ -46,11 +46,16 @@ export function displayName(typed: string): string {
 /** How much of `total` the `bytes` are, from 0 to 1; 0 of an empty total. */
 export const share = (bytes: number, total: number) => (total > 0 ? Math.min(bytes / total, 1) : 0);
 
+/** "45%" ("45 %"), rounded down, so it says 100% only once all has gone. An empty file counts as done. */
+export function formatPercent(bytes: number, total: number, lang: Lang): string {
+  const percent = total > 0 ? Math.min(100, Math.floor((bytes / total) * 100)) : 100;
+  return new Intl.NumberFormat(lang, { style: "percent" }).format(percent / 100);
+}
+
 /** "45% · 1.1 MB of 2.4 MB" ("45 % · 1,1 MB av 2,4 MB"). An empty file counts as done. */
 export function formatProgress(bytes: number, total: number, lang: Lang): string {
-  const percent = total > 0 ? Math.min(100, Math.floor((bytes / total) * 100)) : 100;
   return siteText(lang).format.progress(
-    new Intl.NumberFormat(lang, { style: "percent" }).format(percent / 100),
+    formatPercent(bytes, total, lang),
     formatBytes(bytes, lang),
     formatBytes(total, lang),
   );

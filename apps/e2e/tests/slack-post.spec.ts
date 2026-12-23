@@ -263,7 +263,7 @@ async function add(
 const card = (page: Page, name: string) =>
   page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
 
-/** Posts `name`'s card and expects it to say so, with copying still offered. */
+/** Posts `name`'s card and expects it to say so at the same height, with copying still offered. */
 async function post(page: Page, lang: Lang, name: string): Promise<void> {
   const words = WORDS[lang];
   const button = page.getByRole("button", { name: words.postFor(name), exact: true });
@@ -272,6 +272,8 @@ async function post(page: Page, lang: Lang, name: string): Promise<void> {
     "childNodes.length",
     0,
   );
+  const height = async () => (await card(page, name).boundingBox())?.height;
+  const before = await height();
   // From the keyboard, as WebKit on macOS gives a clicked button no focus to pass on to the note.
   await button.press("Enter");
   const note = card(page, name).getByText(words.posted);
@@ -280,6 +282,7 @@ async function post(page: Page, lang: Lang, name: string): Promise<void> {
   await expect(card(page, name).getByText(words.waiting, { exact: true })).toBeVisible();
   await expect(button).toHaveCount(0);
   await expect(page.getByRole("button", { name: words.copyFor(name), exact: true })).toBeVisible();
+  expect(await height()).toBe(before);
 }
 
 // The post names what was sent, whichever address the command's link opened (0110).
