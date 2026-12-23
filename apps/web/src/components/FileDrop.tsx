@@ -5,12 +5,31 @@ import type { ComponentChildren } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
 import { Icon } from "./icons.tsx";
 
+/** The icon and words of a box that adds something: a large one, or `compact`, a button's height with the icon beside the words. */
+export const addFace = (compact: boolean | undefined) =>
+  `flex items-center justify-center px-4 text-center ${compact ? "gap-2 py-2.5" : "flex-col gap-3 py-10 sm:py-14 lg:py-20"}`;
+
+/** The edge, fill and focus ring of such a box, which shows the ring with `outline-3`. */
+export const addBox = (compact: boolean | undefined) =>
+  `border-2 border-border bg-card outline-offset-2 outline-primary transition-colors ${compact ? "rounded-lg" : "rounded-2xl"}`;
+
+export function AddIcon({ name, compact }: { name: "file" | "key"; compact: boolean | undefined }) {
+  return (
+    <span
+      class={`grid place-items-center text-foreground ${compact ? "" : "size-14 rounded-xl bg-muted"}`}
+    >
+      <Icon name={name} class={compact ? "size-5" : "size-7"} />
+    </span>
+  );
+}
+
 export function FileDrop({
   id,
   action,
   input,
   errorId,
   chosen,
+  compact,
   class: className,
   children,
 }: {
@@ -20,12 +39,21 @@ export function FileDrop({
   action: string;
   /** Undefined takes the input away and leaves the box as it is; a disabled one stays and dims it. */
   input:
-    | { multiple?: boolean; required?: boolean; disabled?: boolean; onChange(event: Event): void }
+    | {
+        multiple?: boolean;
+        required?: boolean;
+        disabled?: boolean;
+        onClick?(event: MouseEvent): void;
+        onDrop?(): void;
+        onChange(event: Event): void;
+      }
     | undefined;
   /** The id of the error on the page about the file, while there is one. */
   errorId: string | undefined;
   /** The chosen file, in place of the words. */
   chosen?: ComponentChildren;
+  /** A button's height instead of the large box. */
+  compact?: boolean;
   class?: string;
   /** Under the words, in the box. */
   children?: ComponentChildren;
@@ -34,13 +62,13 @@ export function FileDrop({
   return (
     <div
       class={cn(
-        "relative flex flex-col justify-center rounded-2xl border-2",
+        "relative flex flex-col justify-center",
+        addBox(compact),
         chosen ? "border-solid" : "border-dashed",
-        "border-border bg-card",
         input &&
           (input.disabled
             ? "opacity-50"
-            : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"),
+            : "focus-within:outline-3 hover:border-foreground/40 hover:bg-muted/40"),
         className,
       )}
     >
@@ -56,13 +84,8 @@ export function FileDrop({
         />
       )}
       {chosen || (
-        <label
-          for={id}
-          class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
-        >
-          <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-            <Icon name="file" class="size-7" />
-          </span>
+        <label for={id} class={`${addFace(compact)} text-muted-foreground`}>
+          <AddIcon name="file" compact={compact} />
           <span>
             <strong class="text-foreground">{action}</strong> {t.send.orDrop}
           </span>

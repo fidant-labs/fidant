@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
   allowRelay,
   appReady,
@@ -12,11 +12,12 @@ import {
   continueToLinks,
   delivered,
   expect,
-  expectStepAtTop,
   fakeFolderPicker,
   test as harness,
+  leave,
   makeName,
   openTraces,
+  pill,
   recipientRow,
   recordTotals,
 } from "../src/fixtures.ts";
@@ -25,6 +26,7 @@ import {
   addRecipient,
   addressFor,
   bundleHash,
+  checkDialog,
   type Demo,
   download,
   FILE_OFFER,
@@ -33,6 +35,7 @@ import {
   messages,
   openSender,
   receive,
+  recipientNumber,
   sha256Hex,
   takeButton,
   test,
@@ -47,65 +50,6 @@ import {
 
 // The 8 MiB transfer and its leak scan take longer than Playwright's default.
 test.describe.configure({ timeout: 90_000 });
-
-/** Measures step 2 (the region `recipients`) against the window, and step 3, whose heading is `links`. */
-async function measureSteps(recipients: Locator, links: Locator) {
-  const step2 = await recipients.evaluate((step) => step.getBoundingClientRect().height);
-  const step3 = await links.evaluate((heading) => {
-    const step = heading.closest("section");
-    if (!step) {
-      throw new Error("Share the links is in no section");
-    }
-    return {
-      view: window.innerHeight,
-      margin: parseFloat(getComputedStyle(step).scrollMarginTop),
-      linksTop: step.getBoundingClientRect().top,
-    };
-  });
-  return { step2, ...step3 };
-}
-
-/**
- * Whether step 2 still fills the window below the header, so step 3 waits below the fold. Step 2's
- * min-height leaves room for the header by the same 4rem as step 3's scroll margin.
- */
-async function step2Fills(recipients: Locator, links: Locator): Promise<boolean> {
-  const { step2, view, margin } = await measureSteps(recipients, links);
-  return step2 >= view - margin - 1;
-}
-
-/**
- * Records step 3's top, step 2's height and the scroll position on each scroll, before the page
- * reacts to it, and on each resize of step 2, after the page has scrolled back.
- */
-async function recordSteps(recipients: Locator, links: Locator) {
-  const step2 = await recipients.elementHandle();
-  return links.evaluateHandle((heading, step2) => {
-    const step3 = heading.closest("section");
-    if (!step3) {
-      throw new Error("Share the links is in no section");
-    }
-    const samples: { top: number; h2: number; y: number }[] = [];
-    const sample = () => {
-      samples.push({
-        top: step3.getBoundingClientRect().top,
-        h2: step2.getBoundingClientRect().height,
-        y: scrollY,
-      });
-    };
-    // On the document, so it runs before the page's own listener on the window.
-    document.addEventListener("scroll", sample, { passive: true });
-    const observer = new ResizeObserver(sample);
-    observer.observe(step2);
-    return {
-      samples,
-      stop: () => {
-        document.removeEventListener("scroll", sample);
-        observer.disconnect();
-      },
-    };
-  }, step2);
-}
 
 test("delivers a file to two recipients with a verified checksum", async ({
   demo,
@@ -146,9 +90,7 @@ test("delivers a file to two recipients with a verified checksum", async ({
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
     // The receive page also explains the connection, with nothing to open.
     if (!cards.some((card) => card === scope)) {
-      await expect(
-        scope.getByText("The file goes straight between the two devices."),
-      ).toBeVisible();
+      await expect(scope.getByText("It goes straight between the two devices.")).toBeVisible();
     }
     await expect(scope.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
       "href",
@@ -235,27 +177,28 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   await expect(sender.getByText(first.name, { exact: true })).toBeVisible();
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
-  // Step 2 still fills the window, so step 3 waits below the fold.
-  const recipients = sender.getByRole("region", { name: "Add recipients" });
-  const links = sender.getByRole("heading", { name: "Share the links" });
-  await expect(links).not.toBeInViewport();
-  await expect.poll(() => step2Fills(recipients, links)).toBe(true);
   const again = sender.getByRole("button", { name: "Send a new file or secret" });
   // Only once nothing is on its way.
   await expect(again).toHaveCount(0);
-  // Step 2's Continue leads to the links until the sender has reached them and one of them moves.
-  const toLinks = recipients.getByRole("button", { name: "Continue" });
-  await expect(toLinks).toBeEnabled();
+  // The locked name's hint names the way out there is, and changing it moves nothing below it.
+  const removeHint = sender.getByText("Remove everyone to change your name or what you send.");
+  const againHint = sender.getByText(
+    "To change your name or what you send, choose Send a new file or secret in the green bar at the bottom.",
+  );
+  const step2Top = () =>
+    sender
+      .locator("#recipients")
+      .evaluate((step) => step.getBoundingClientRect().top + window.scrollY);
+  await expect(removeHint).toBeVisible();
+  await expect(againHint).toBeHidden();
+  const topWhileSending = await step2Top();
   // On its way, so the file can't be swapped for a secret until the new send below. The header's
-  // Send shows a live dot only once step 3's heading has been on screen.
+  // Send shows a live dot from the first link on.
   await expect(addSecret).toBeDisabled();
   const liveDot = sender
     .locator("header nav")
     .getByRole("link", { name: "Send", exact: true })
     .locator(".animate-ping");
-  await expect(liveDot).toHaveCount(0);
-  // Into view, centred, so step 3's top stays short of the top and step 2 keeps its height.
-  await links.scrollIntoViewIfNeeded();
   await expect(liveDot).toHaveCount(1);
   // An answer to Notify me, which the new send clears; asked only while a link is on its way.
   await sender.getByRole("button", { name: "Notify me" }).click();
@@ -268,23 +211,17 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   // locked until the send is cleared.
   await expect(liveDot).toHaveCount(0);
   await expect(addSecret).toBeDisabled();
-  // Step 3 is still below the fold, so Continue still leads there.
-  await expect(toLinks).toBeEnabled();
-  // Paging down from Continue until step 3 reaches the top turns Continue off under the focus,
-  // which goes to the first card, as a click would send it, not to the page. The card has
-  // delivered and has no button left, so its status line takes it.
-  await toLinks.focus();
-  await expect(async () => {
-    await sender.keyboard.press("PageDown");
-    await expect(toLinks).toBeDisabled({ timeout: 500 });
-  }).toPass();
-  await expect(
-    sender.locator("[data-status]", { hasText: `Delivered through ${anna}'s link` }),
-  ).toBeFocused();
-  // Reaching step 3 closes the gap below step 2.
-  // Step 2 drops its min-height, so nothing but its own content holds step 3 below the fold. Its
-  // height isn't compared with the window: its content alone can be as tall as the window.
-  await expect(recipients).toHaveCSS("min-height", "0px");
+  await expect(againHint).toBeVisible();
+  await expect(removeHint).toBeHidden();
+  expect(await step2Top()).toBe(topWhileSending);
+  // With one more link on its way neither hint is true: Anna's can't be removed, and the button is gone.
+  const dora = makeName(leaks, canary, "Dora");
+  await addRecipient(leaks, sender, dora);
+  await expect(again).toHaveCount(0);
+  await expect(againHint).toBeHidden();
+  await expect(removeHint).toBeHidden();
+  await sender.getByRole("button", { name: `Remove ${dora}` }).click();
+  await expect(againHint).toBeVisible();
   // Choices the new send puts back: the relay, ticked here, goes to the server at once.
   await allowRelay(sender);
   await expect.poll(async () => (await hosts()).at(-1)?.turn).toBe(true);
@@ -343,8 +280,13 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
     };
     requestAnimationFrame(sample);
   }, first.name);
+  const cleared = sender.getByRole("status").filter({
+    hasText: "Ready for a new file or secret. The old links are gone from this page.",
+  });
+  await expect(cleared).toHaveCount(0);
   await again.click();
   await expect(sender.getByLabel("Add file")).toBeFocused();
+  await expect(cleared).toHaveCount(1);
   const frames = () =>
     sender.evaluate(() => (window as unknown as { newSendFrames: Frames }).newSendFrames);
   await expect.poll(async () => (await frames()).done).toBe(true);
@@ -352,7 +294,7 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   // Cleared, so a secret can be added again.
   await expect(addSecret).toBeVisible();
   await expect(sender.getByText(first.name)).toHaveCount(0);
-  await expect(links).toHaveCount(0);
+  await expect(sender.getByRole("region", { name: "Add recipients" })).toHaveCount(0);
   await expect(sender.locator("#from")).toHaveValue(from);
   await expect(sender.locator("#from")).toBeEnabled();
   await expect(recipientRow(sender, anna)).toHaveCount(0);
@@ -366,6 +308,7 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
+  await continueToLinks(sender);
   // Each choice is back to its default.
   await expect(who).toHaveValue("");
   await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
@@ -375,9 +318,6 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   }
   await expect(address).toHaveCount(0);
   await expect(sender.locator("#allow-relay")).not.toBeChecked();
-  // Taller than step 2's own content, which the request form made nearly as tall as the default
-  // window, so the gap below it that the wheel closes below is more than the test's 100 px.
-  await sender.setViewportSize({ width: 1280, height: 900 });
   const hostsBefore = (await hosts()).length;
   const bo = makeName(leaks, canary, "Bo");
   const secondLink = await addRecipient(leaks, sender, bo);
@@ -392,43 +332,116 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   expect(added.every((h) => !("turnLinks" in h))).toBe(true);
   await expect(sender.locator("#notify-answer")).toHaveCount(0);
   await expect(sender.getByRole("button", { name: "Notify me" })).toBeHidden();
-  // A new send's first link brings back the tall step 2, so step 3 waits below the fold again.
-  await expect(links).not.toBeInViewport();
-  await expect.poll(() => step2Fills(recipients, links)).toBe(true);
-  // Wheeling down to step 3's heading closes the gap, and the page scrolls back by as much, so the
-  // heading doesn't move.
-  const { step2: tall, view, margin, linksTop } = await measureSteps(recipients, links);
-  const recorder = await recordSteps(recipients, links);
-  await sender.mouse.move((sender.viewportSize()?.width ?? 0) / 2, view / 2);
-  await sender.mouse.wheel(0, linksTop - margin);
-  const samples = () => recorder.evaluate((r) => r.samples);
-  await expect.poll(async () => (await samples()).some((s) => s.h2 < tall - 1)).toBe(true);
-  await recorder.evaluate((r) => r.stop());
-  const recorded = await samples();
-  const shut = recorded.findIndex((s) => s.h2 < tall - 1);
-  const before = recorded[shut - 1];
-  const after = recorded[shut];
-  if (!before || !after) {
-    throw new Error("no sample from before the gap closed");
-  }
-  expect(before.h2 - after.h2).toBeGreaterThan(100);
-  // Within 2 px, as expectStepAtTop allows: WebKit scrolls by whole pixels.
-  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(2);
-  expect(Math.abs(before.y - after.y - (before.h2 - after.h2))).toBeLessThanOrEqual(2);
-  await expectStepAtTop(links);
-  await expect.poll(() => step2Fills(recipients, links)).toBe(false);
-  // Reached step 3 before any link started, so Continue still leads there until one does.
-  await expect(toLinks).toBeEnabled();
   expect(secondLink).not.toBe(firstLink);
   const { bytes } = await receive(demo, "recipient-2", secondLink, second, "2.0 KB", from);
   expect(sha256Hex(bytes)).toBe(sha256Hex(second.bytes));
   await expect(delivered(sender, bo)).toBeAttached();
-  // A link has moved, so Continue no longer leads to step 3.
-  await expect(toLinks).toBeDisabled();
   // The first link was dropped with the list.
   const late = await demo.open("recipient-3");
   await late.goto(firstLink);
   await expect(late.getByText("This link isn't active")).toBeVisible();
+  // Said again for the next new send, because the region was emptied in between.
+  await expect(cleared).toHaveCount(0);
+  await again.click();
+  await expect(cleared).toHaveCount(1);
+});
+
+/** Which of `texts` are in a heap snapshot of `page`, which only Chromium takes. */
+async function inHeap(page: Page, texts: string[]): Promise<string[]> {
+  const cdp = await page.context().newCDPSession(page);
+  let heap = "";
+  cdp.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => {
+    heap += chunk;
+  });
+  await cdp.send("HeapProfiler.collectGarbage");
+  await cdp.send("HeapProfiler.takeHeapSnapshot");
+  await cdp.detach();
+  return texts.filter((text) => heap.includes(text));
+}
+
+test("a finished transfer still in the tab says so on other pages, and Clear it empties its page", async ({
+  demo,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  const file = makeFile(leaks, canary, 1000);
+  const from = makeName(leaks, canary, "David");
+  const sender = await openSender(demo, file, from);
+  const anna = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, anna);
+  const clear = (page: Page) => pill(page).getByRole("button", { name: /^Clear/ });
+
+  // On its way, the send can only be gone back to.
+  await leave(sender);
+  await expect(pill(sender)).toContainText("still on its way");
+  await expect(clear(sender)).toHaveCount(0);
+  await pill(sender).getByRole("link", { name: "Go back to it" }).click();
+  await leave(sender);
+
+  // The next page's script is held back, so the send finishes and is cleared while it loads.
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await sender.route(/\/assets\/HowPage-[\w-]{8}\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const heading = sender.locator("main:visible h1");
+  const last = await heading.innerText();
+  const requested = sender.waitForRequest(/\/assets\/HowPage-[\w-]{8}\.js$/);
+  await sender.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await requested;
+  const { page: recipient } = await receive(demo, "recipient", link, file, "1.0 KB", from);
+  await expect(pill(sender)).toContainText("What you sent is still in this tab.");
+  await expect(heading).toHaveText(last);
+  await expect(sender.getByText(link)).toBeAttached();
+  await clear(sender).press("Enter");
+  await expect(pill(sender)).toHaveCount(0);
+  await expect(sender.getByText(link)).toHaveCount(0);
+  await expect(heading).toHaveText(last);
+  await expect(heading).toBeFocused();
+  await expect(sender.getByRole("status").filter({ hasText: "Transfer cleared." })).toHaveCount(1);
+  release();
+  await expect(heading).toHaveText("What Fidant is");
+  await expect(heading).toBeFocused();
+  await expect(sender.locator('link[rel="icon"][type="image/svg+xml"]')).not.toHaveAttribute(
+    "href",
+    /M9%2016\.5l5/,
+  );
+  await sender.goBack();
+  await expect(heading).toHaveText(last);
+  await sender.goBack();
+  await expect(sender).toHaveURL(/\/send$/);
+  await expect(sender.getByLabel("Add file")).toBeEnabled();
+  await expect(sender.locator("#from")).toHaveValue("");
+  await expect(sender.getByText(file.name)).toHaveCount(0);
+  await expect(sender.getByRole("region", { name: "Add recipients" })).toHaveCount(0);
+
+  // The received file may exist nowhere else, so its page asks first.
+  await leave(recipient);
+  await expect(pill(recipient)).toContainText("What you received is still in this tab.");
+  const backAt = async () =>
+    (await pill(recipient).getByRole("link", { name: "Go back to it" }).boundingBox())?.x;
+  const at = await backAt();
+  await clear(recipient).dblclick();
+  await expect(pill(recipient)).toContainText("What you haven't saved will be lost.");
+  await expect(clear(recipient)).toHaveText("Clear anyway");
+  expect(await backAt(), "the buttons stay under the pointer").toBe(at);
+  await expect(recipient.getByText(file.name)).toHaveCount(1);
+  // Not the sender's page: Playwright holds its file input, and with it the page's state (0171).
+  const kept = [file.name.split("-räk")[0] ?? "", from];
+  if (browserName === "chromium") {
+    expect(await inHeap(recipient, kept)).toEqual(kept);
+  }
+  await clear(recipient).click();
+  await expect(pill(recipient)).toHaveCount(0);
+  await expect(recipient.getByText(file.name)).toHaveCount(0);
+  if (browserName === "chromium") {
+    await expect.poll(() => inHeap(recipient, kept)).toEqual([]);
+  }
+
+  // The sender's page no longer hosts the link, so going back to it finds nothing.
+  await recipient.goBack();
+  await expect(recipient.getByText("This link isn't active")).toBeVisible();
 });
 
 test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, baseURL }) => {
@@ -485,47 +498,35 @@ test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, 
 // No one joins here, so the sender receives no signaling and the demo fixture's frame checks don't apply.
 harness("a held Enter on Remove removes only one recipient", async ({ actor, leaks, canary }) => {
   const demo: Demo = { open: async (name) => (await actor(name)).page };
-  // A tall window, where the page ends soon after the last step unless that step leaves room for
-  // the glides (continueToLinks checks step 2's, and step 3's is below).
+  // A tall window, where the page ends soon after step 2 unless it leaves room for the glide that
+  // continueToLinks checks.
   const sender = await openSender(demo, makeFile(leaks, canary, 10), "", (page) =>
     page.setViewportSize({ width: 1280, height: 1600 }),
   );
   const anna = makeName(leaks, canary, "Anna");
   const erik = makeName(leaks, canary, "Erik");
-  // Step 1's Continue comes first; step 2 has its own.
-  const proceed = sender.getByRole("button", { name: "Continue" }).first();
-  const recipients = sender.getByRole("region", { name: "Add recipients" });
-  const toLinks = recipients.getByRole("button", { name: "Continue" });
+  const proceed = sender.getByRole("button", { name: "Continue" });
   const who = sender.getByLabel("Who is it for?");
-  const links = sender.getByRole("heading", { name: "Share the links" });
-  await expect(toLinks).toBeDisabled();
   // Where the name field sits in the window once filling has scrolled it into view. Step 1 gets
   // shorter when the list locks the file, so scrollY changes, but scroll anchoring keeps the view.
   const at = async () => (await who.boundingBox())?.y;
   await who.fill(anna);
   const before = await at();
   await addRecipient(leaks, sender, anna);
-  // Step 2 is open and holds a link, so step 1's Continue has nothing left to do.
+  // Step 2 is open and holds a link, so Continue has nothing left to do.
   await expect(proceed).toBeDisabled();
-  // The first link opens step 3 and says so, but the page stays put and focus stays for the next name.
-  await expect(links).toBeAttached();
-  await expect(sender.getByRole("status").filter({ hasText: "Step 3 of 3" })).toHaveText(
-    "Step 3 of 3: Share the links",
-  );
+  // The page says the link came, but stays put, and focus stays for the next name.
+  await expect(
+    sender.locator("p.sr-only[role=status]", {
+      hasText: `Waiting for ${anna}'s link to be opened`,
+    }),
+  ).toBeAttached();
+  await expect(sender.getByRole("button", { name: `Copy link for ${anna}` })).toBeInViewport();
   // The bottom bar, which named step 2, now tells the sender to keep the tab open.
   await expect(barText(sender, "Keep the tab open")).toBeInViewport();
-  await expect(barText(sender, "Step 2 of 3: Add recipients")).toHaveCount(0);
+  await expect(barText(sender, "Step 2 of 2: Add recipients")).toHaveCount(0);
   await expect(who).toBeFocused();
   expect(await at()).toBe(before);
-  // Step 2 still fills the window, so step 3 waits below the fold.
-  await expect(links).not.toBeInViewport();
-  await expect.poll(() => step2Fills(recipients, links)).toBe(true);
-  // Step 2's Continue glides to step 3 and moves on to its first button, and the gap below step 2
-  // closes with step 3 still at the top.
-  await toLinks.click();
-  await expectStepAtTop(links);
-  await expect.poll(() => step2Fills(recipients, links)).toBe(false);
-  await expect(sender.getByRole("button", { name: `Copy link for ${anna}` })).toBeFocused();
   await addRecipient(leaks, sender, erik);
 
   await sender.getByRole("button", { name: `Remove ${anna}` }).focus();
@@ -543,12 +544,86 @@ harness("a held Enter on Remove removes only one recipient", async ({ actor, lea
   await sender.keyboard.up("Enter");
   await expect(sender.getByText("Enter a name.")).toHaveCount(0);
   await expect(proceed).toBeEnabled();
-  await expect(toLinks).toBeDisabled();
-  await expect(links).toHaveCount(0);
-  // With every link gone, the next first link brings back the tall step 2.
-  await addRecipient(leaks, sender, makeName(leaks, canary, "Cleo"));
-  await expect.poll(() => step2Fills(recipients, links)).toBe(true);
 });
+
+// How many lines each state's text takes, which would change the card's height, depends on the width.
+for (const width of [320, 360, 390]) {
+  test(`on a ${width} px phone, Enter in Your name continues, and a card shows its buttons at once and keeps its height until delivered`, async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const file = makeFile(leaks, canary, 1000);
+    const sender = await demo.open("sender");
+    await sender.setViewportSize({ width, height: 740 });
+    await sender.goto("/send");
+    await appReady(sender);
+    const from = sender.getByLabel("Your name");
+    const who = sender.getByLabel("Who is it for?");
+    await from.fill(makeName(leaks, canary, "David"));
+    // Nothing to send yet, so Continue is off and Enter does nothing.
+    await from.press("Enter");
+    await expect(from).toBeFocused();
+    await expect(who).toHaveCount(0);
+    await chooseFile(sender, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await from.press("Enter");
+    await expect(who).toBeFocused();
+
+    // The safety number's card has the most states.
+    await sender.getByRole("radio", { name: "Safety number" }).check();
+    const name = makeName(leaks, canary, "Anna");
+    await who.fill(name);
+    await who.press("Enter");
+    const card = recipientRow(sender, name);
+    const link = (await card.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+    leaks.watchKey(`link secret for ${name}`, new URL(link).hash.slice(1));
+    // Whole, above the bottom bar, with the field for the next name still on screen.
+    const copy = card.getByRole("button", { name: `Copy link for ${name}` });
+    const bar = sender.locator("[data-page-bar]").filter({ visible: true });
+    const gap = async () =>
+      ((await bar.boundingBox())?.y ?? 0) -
+      ((await copy.boundingBox())?.y ?? 0) -
+      ((await copy.boundingBox())?.height ?? 0);
+    await expect.poll(gap).toBeGreaterThan(0);
+    await expect(who).toBeInViewport({ ratio: 1 });
+    await expect(who).toBeFocused();
+
+    // A second card doesn't scroll the page. With less motion a scroll would be done in one frame.
+    await sender.emulateMedia({ reducedMotion: "reduce" });
+    const second = makeName(leaks, canary, "Bo");
+    await who.fill(second);
+    const y = () =>
+      sender.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(scrollY))));
+    const before = await y();
+    await who.press("Enter");
+    const other = recipientRow(sender, second).getByLabel(`Link for ${second}`, { exact: true });
+    leaks.watchKey(
+      `link secret for ${second}`,
+      new URL((await other.textContent()) ?? "").hash.slice(1),
+    );
+    expect(await y()).toBe(before);
+    await expect(who).toBeInViewport({ ratio: 1 });
+    await expect(who).toBeFocused();
+
+    const heights = await card.evaluateHandle((element) => {
+      const seen = new Set<number>();
+      new ResizeObserver(() => seen.add(element.getBoundingClientRect().height)).observe(element);
+      return seen;
+    });
+    const recipient = await demo.open("recipient");
+    await recipient.goto(link);
+    await recipientNumber(recipient);
+    await checkDialog(sender, name).getByRole("button", { name: "Not now" }).click();
+    await card.getByRole("button", { name: `Compare number for ${name}` }).click();
+    await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
+    await expect(card.getByText("Waiting for them to confirm too")).toBeVisible();
+    await expect(card.getByText("Direct connection", { exact: true })).toBeVisible();
+    await recipient.getByRole("button", { name: "They said it matches" }).click();
+    await download(recipient, file);
+    await expect(delivered(sender, name)).toBeVisible();
+    expect(await heights.evaluate((seen) => [...seen])).toHaveLength(1);
+  });
+}
 
 test("the sender's name must fit with the file name, and stray drops are ignored", async ({
   demo,
@@ -566,6 +641,7 @@ test("the sender's name must fit with the file name, and stray drops are ignored
   await appReady(page);
   await page.getByLabel("Your name").fill("x".repeat(100));
   await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+  await continueToLinks(page);
   // Focus moved on to step 2, so the status region says which file was taken.
   await expect(page.getByRole("status").filter({ hasText: "File chosen:" })).toHaveText(
     `File chosen: ${file.name}, 5 bytes`,
@@ -595,12 +671,12 @@ test("the sender's name must fit with the file name, and stray drops are ignored
   const name = makeName(leaks, canary, "Anna");
   await page.getByLabel("Who is it for?").fill(name);
   await page.getByRole("button", { name: "Add recipient", exact: true }).click();
-  await expect(page.getByText("Your name and the file name are too long together")).toBeVisible();
+  await expect(page.getByText("Your name and a file name are too long together")).toBeVisible();
   await expect(page.getByRole("list", { name: "Recipients" })).toHaveCount(0);
 
   const from = makeName(leaks, canary, "Al");
   await page.getByLabel("Your name").fill(from);
-  await expect(page.getByText("Your name and the file name are too long together")).toHaveCount(0);
+  await expect(page.getByText("Your name and a file name are too long together")).toHaveCount(0);
   const link = await addRecipient(leaks, page, name);
   await expect(page.getByLabel("Your name")).toBeDisabled();
 
@@ -622,14 +698,17 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   const sender = await openSender(demo, file);
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
+  const card = recipientRow(sender, name);
+  await card.getByRole("button", { name: `Copy link for ${name}` }).focus();
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
   const download = takeButton(recipient);
   await expect(download).toBeVisible();
-  const card = recipientRow(sender, name);
   const opened = card.getByText(`${name}'s link has been opened`);
   await expect(opened).toBeVisible();
+  // The share buttons are gone, so the status line has the focus one of them held.
+  await expect(card.locator("[data-status]")).toBeFocused();
 
   // A remounted receive page would rejoin from the same URL, so only node identity tells it apart.
   const kept = [await card.elementHandle(), await recipient.locator("#receive h1").elementHandle()];
@@ -703,8 +782,18 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     ),
   ).toBeVisible();
   await expect(listed).toHaveCount(0);
+  // So is a pick with a file that can't be sent, and the error says which when there are others.
+  const refused = { name: "x   y.txt", mimeType: "text/plain", buffer: Buffer.from("x") };
+  const fileError = sender.locator("#file-error");
+  await addFile.setInputFiles(refused);
+  await expect(fileError).toHaveText(/^This file name contains /);
+  await addFile.setInputFiles([upload(a), refused]);
+  await expect(fileError).toHaveText(/^x\?y\.txt: This file name contains /);
+  await expect(listed).toHaveCount(0);
   // Two at once, then one more, which goes again.
   await addFile.setInputFiles([upload(a), upload(b)]);
+  await addFile.setInputFiles(refused);
+  await expect(fileError).toHaveText(/^x\?y\.txt: /);
   await addFile.setInputFiles(upload(extra));
   await expect(listed).toHaveCount(3);
   await sender.getByRole("button", { name: `Remove ${extra.name}` }).click();
@@ -741,6 +830,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     timeout: 60_000,
   });
   await expect(memory.getByText(hash)).toBeVisible();
+  await expect(memory.getByText("It goes straight between the two devices.")).toBeVisible();
   const downloads = memory.getByRole("link", { name: "Download", exact: true });
   await expect(downloads).toHaveCount(2);
   for (const [i, file] of files.entries()) {
@@ -784,6 +874,33 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   await expect.poll(() => inFolder.evaluate((el) => el.textContent)).toBe(text);
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
+  }
+  await expect(
+    sender.getByText("Every link has delivered what you sent. You can close this tab.", {
+      exact: true,
+    }),
+  ).toBeAttached();
+  // The files and the secret each have a line, with where they are and for how long.
+  for (const [page, lines] of [
+    [
+      sender,
+      [
+        "Recipient, Disk, until deleted: The files this page sent, checked on arrival.",
+        "Recipient, Memory, until tab closes: The secret, checked on arrival.",
+      ],
+    ],
+    [
+      memory,
+      [
+        "Recipient, Disk, until deleted: What you save, where you save it.",
+        "Recipient, Memory, until tab closes: The secret, in this page's memory.",
+      ],
+    ],
+  ] as const) {
+    const log = await openTraces(page);
+    for (const line of lines) {
+      await expect(log).toContainText(line);
+    }
   }
   // Progress counts the files alone.
   expect(await totals()).toEqual([a.bytes.length + b.bytes.length]);

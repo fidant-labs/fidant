@@ -79,7 +79,6 @@ export function SendBarRow({
           {allDone && (
             // Only once every link has delivered, so it never cuts a transfer off.
             <Button
-              type="button"
               size="sm"
               // On a phone it wraps to two short rows rather than squeezing the bar's text,
               // narrow enough that the done text beside it keeps to three rows at 320 px.

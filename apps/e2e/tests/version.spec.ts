@@ -5,6 +5,7 @@ import {
   type Actor,
   canaryFile,
   chooseFile,
+  continueToLinks,
   expect,
   type Leaks,
   makeName,
@@ -170,10 +171,11 @@ const seenBare = (page: Page, name: string) =>
 
 const bareAttempt = () => randomBytes(16).toString("base64url");
 
-/** Loads the send page with `file` chosen. */
+/** Loads the send page with `file` chosen and step 2 open. */
 async function openSend(page: Page, file: CanaryFile): Promise<void> {
   await page.goto("/send");
   await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+  await continueToLinks(page);
 }
 
 /** Adds a recipient with a plain link and returns the link, with its secret watched. */
@@ -210,7 +212,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       recipient.getByText(
-        "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
       ),
     ).toBeVisible();
     await expect(
@@ -250,10 +252,10 @@ test.describe("pages of different versions", () => {
     await expect(recipient.getByRole("heading", { name: "This page is out of date" })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(recipient.getByText("Reload the page to receive the file.")).toBeVisible();
+    await expect(recipient.getByText("Reload the page to receive what was sent.")).toBeVisible();
     await expect(
       recipientRow(sender, name).getByText(
-        `${name}'s link was opened on an older version of Fidant. Nothing is wrong with the file. Ask them to reload that page.`,
+        `${name}'s link was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask them to reload that page.`,
       ),
     ).toBeVisible({ timeout: 15_000 });
     await expect(recipient.getByText(/couldn't read/)).toHaveCount(0);
@@ -359,7 +361,7 @@ test.describe("pages of different versions", () => {
 
     await expect(
       recipientRow(sender, name).getByText(
-        `${name}'s link was opened on an older version of Fidant. Nothing is wrong with the file. Ask them to reload that page.`,
+        `${name}'s link was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask them to reload that page.`,
       ),
     ).toBeVisible({ timeout: 15_000 });
     await expect(takeButton(recipient)).toHaveCount(0);

@@ -24,13 +24,12 @@ import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sende
 import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
-import { FileDrop } from "../../components/FileDrop.tsx";
+import { AddIcon, addBox, addFace, FileDrop } from "../../components/FileDrop.tsx";
 import { StepTitle } from "../../components/headings.tsx";
 import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
-import { Page, StepSection, useLinksStep } from "../../components/layout.tsx";
+import { Page, StepSection } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { BarShell, fileFacts } from "../../components/PageBar.tsx";
@@ -40,7 +39,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
-import { formatBytes, share } from "../../lib/format.ts";
+import { formatBytes, refusedName, share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
 import {
   blocksLoopback,
@@ -64,12 +63,17 @@ import { AddedFiles, HandedQuestion, SecretField } from "./what-to-send.tsx";
 type Cue =
   | { kind: "file"; name: string; size: number }
   | { kind: "files"; count: number; size: number }
-  | { kind: "links" }
+  | { kind: "added"; name: string }
+  | { kind: "cleared" }
   | null;
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 export type ErrorOf<K extends "fromError" | "fileError" | "nameError"> =
   keyof Messages["send"][K] | "";
+
+/** An error under Add file: its key, with the file's name when it is one of several. */
+type FileError =
+  ErrorOf<"fileError"> | { problem: keyof Messages["send"]["fileError"]; name: string };
 
 /** What the page last reported: its status, and the new send it had cleared up to. */
 export type SendReport = { status: TransferStatus; newSend: number };
@@ -92,7 +96,7 @@ export type SendPreview = {
   /** The link's verification. Defaults to a safety number when email is chosen or the page has `#chat`, else plain. */
   linkKind?: LinkKind;
   from?: string;
-  fileError?: ErrorOf<"fileError">;
+  fileError?: FileError;
   /** The file from the CLI that the page asks about. */
   handed?: HandedFile;
   nameError?: ErrorOf<"nameError">;
@@ -100,16 +104,22 @@ export type SendPreview = {
   emailError?: boolean;
   /** The sender clicked Continue, so step 2 shows. Defaults to whether the list has a link. */
   continued?: boolean;
-  /** The sender reached step 3. Defaults to whether the list has a link; false keeps step 2's Continue on. */
-  atLinks?: boolean;
 };
+
+/** Whether a key press, not a pointer, made the click. */
+const isKeyed = (click: MouseEvent) => click.detail === 0;
+
+/** Whether the middle of `el` shows: on screen, and under neither the header nor the bottom bar. */
+function onScreen(el: HTMLElement): boolean {
+  const box = el.getBoundingClientRect();
+  return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+}
 
 export function SendPage({
   secret,
   chat,
   post,
   onStatus,
-  onSeen,
   newSend,
   onNewSend,
   preview,
@@ -129,8 +139,6 @@ export function SendPage({
    * App reads a report from before a later new send as idle.
    */
   onStatus(report: SendReport): void;
-  /** Told whether step 3 is the open step, so the menu's live dot waits until the links are seen. */
-  onSeen(seen: boolean): void;
   /**
    * The sender's new sends (App). `count` changes each time the sender starts one: the page then
    * clears itself. `opens` is true while the latest new send's own place shows: the page then
@@ -149,6 +157,8 @@ export function SendPage({
   const filesRef = useRef<FileSource[]>([]);
   // The secret box's text, "" while it is closed.
   const secretTextRef = useRef("");
+  // The last send's items by kind. A lost file clears the page's items while a transfer can still deliver.
+  const countsRef = useRef({ files: 0, secrets: 0 });
   // The secret's wording only for a secret sent alone.
   const text = secretOpen && files.length === 0;
   const { file, going, sentFiles, fileSize, hash, preparedRef, prepare, showPrepared } =
@@ -168,7 +178,7 @@ export function SendPage({
     setFields((all) => ({ ...all, ...patch }));
   // Each open check's number, by link ID: on screen only, gone with its connection.
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
-  const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
+  const [fileError, setFileError] = useState<FileError>("");
   // "waiting" while the page waits for the file from the CLI, which may wait for the browser's
   // question about reaching this device (FID-671). Then that file, while the page asks whether to
   // take it (decision 0099).
@@ -197,14 +207,13 @@ export function SendPage({
           payload: () => preparedRef.current && { ...preparedRef.current, from: fromRef.current },
         }),
       onDelivered: ({ recipients }) => {
-        trace({ t: "delivered", secret: text });
+        trace({ t: "delivered", ...countsRef.current });
         const done = recipients.filter((r) => r.status === "delivered").length;
         const all = done === recipients.length;
-        const words = text ? t.secret : t.send;
         // Only fixed text and counts: the system keeps a notification outside the page.
         notify(
           all ? t.send.doneTitle : t.send.delivered,
-          all ? `${words.allDone}. ${t.send.closeTab}.` : words.summary(done, recipients.length),
+          all ? `${t.send.allDone}. ${t.send.closeTab}.` : t.send.summary(done, recipients.length),
         );
       },
       onEvent: (event) => {
@@ -239,14 +248,6 @@ export function SendPage({
     });
   };
 
-  const onAllow = (linkId: string) => {
-    controllerRef.current?.allow(linkId);
-    // The button is gone with the ask; its card's status line takes the focus it held.
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>(`[data-status="${linkId}"]`)?.focus(),
-    );
-  };
-
   const onLater = (linkId: string, later: boolean) =>
     setChecks((all) => {
       const view = all[linkId];
@@ -278,8 +279,6 @@ export function SendPage({
     setTextLength(preview.text?.length ?? 0);
     setSecretOpen(preview.text !== undefined);
     setContinued(preview.continued ?? state.recipients.length > 0);
-    setAtLinks(preview.atLinks ?? state.recipients.length > 0);
-    setSeenLinks(preview.atLinks ?? state.recipients.length > 0);
     // The box is not a controlled field, so its text is set here, or as it mounts (defaultValue).
     const box = document.getElementById("text");
     if (box instanceof HTMLTextAreaElement) {
@@ -306,6 +305,9 @@ export function SendPage({
     const typed = secretTextRef.current;
     const secretItem = textFile(typed);
     const items = typed.length > MAX_TEXT_LENGTH ? [] : secretItem ? [...next, secretItem] : next;
+    if (items.length > 0) {
+      countsRef.current = { files: next.length, secrets: secretItem ? 1 : 0 };
+    }
     if (items.length > 0 && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
       // The relay box keeps its tick, so the relay follows it.
@@ -317,18 +319,57 @@ export function SendPage({
   };
 
   /**
+   * Focus after the next render, which may take away or turn off what has it. After an add, `byKey`
+   * or not, it goes to Continue only if that is on screen, so the page stays still. Any other focus
+   * lost, and a keyboard user's, goes to the first of Add file, Continue and the secret's box that is
+   * on, and scrolls there unless a pointer added.
+   */
+  const keepFocus = (byKey?: boolean) => {
+    const focused = document.activeElement;
+    const top = scrollY;
+    const added = byKey !== undefined;
+    requestAnimationFrame(() => {
+      if (added) {
+        // Undoes scroll anchoring, which follows the shrinking boxes past the new rows.
+        scrollTo(0, top);
+        if (scrollY < top - 1) {
+          // The page is too short for that now.
+          document.querySelector("#files li:last-child")?.scrollIntoView({ block: "nearest" });
+        }
+      }
+      const on = (id: string) => document.querySelector<HTMLElement>(`#${id}:enabled`);
+      const next = on("continue");
+      const shown = added && next && onScreen(next);
+      if (shown || byKey || !focused?.isConnected || focused.matches(":disabled")) {
+        const target = shown ? next : (on("file") ?? next ?? on("text"));
+        target?.focus({ preventScroll: true });
+        if (!shown && byKey !== false) {
+          // Add file often has focus already, and focusing it again shows nothing.
+          target?.scrollIntoView({ block: "nearest" });
+        }
+      }
+    });
+  };
+
+  /**
    * Takes chosen files, from the picker or the CLI, after the send's files. A pick is taken whole
    * or refused whole, with an error, and a refused one changes nothing. False when refused.
    */
-  const choose = (chosen: readonly FileSource[]): boolean => {
+  const choose = (chosen: readonly FileSource[], byKey: boolean): boolean => {
     const next = [...filesRef.current, ...chosen];
-    const problem =
-      chosen.map(fileProblem).find(Boolean) ??
-      (next.length + (secretOpen ? 1 : 0) > MAX_ITEMS ? "tooMany" : "");
-    setFileError(problem);
+    const refused = chosen.find(fileProblem);
+    const problem = refused
+      ? fileProblem(refused)
+      : next.length + (secretOpen ? 1 : 0) > MAX_ITEMS
+        ? "tooMany"
+        : "";
     if (problem) {
+      setFileError(
+        refused && next.length > 1 ? { problem, name: refusedName(refused.name) } : problem,
+      );
       return false;
     }
+    setFileError("");
     if (chosen.length > 0) {
       setItems(next);
     }
@@ -341,8 +382,7 @@ export function SendPage({
           : { kind: "files", count: chosen.length, size: chosen.reduce((n, f) => n + f.size, 0) },
     );
     if (first) {
-      // The next control of this step.
-      requestAnimationFrame(() => document.getElementById("continue")?.focus());
+      keepFocus(byKey);
     }
     return true;
   };
@@ -362,17 +402,6 @@ export function SendPage({
       input.value = "";
     }
     setFileError("");
-  };
-
-  // Whatever had focus may go or be disabled with the next render, which would drop focus to the
-  // body: it goes to Add file then.
-  const keepFocus = () => {
-    const focused = document.activeElement;
-    requestAnimationFrame(() => {
-      if (focused && (!focused.isConnected || focused.matches(":disabled"))) {
-        document.getElementById("file")?.focus();
-      }
-    });
   };
 
   /**
@@ -445,7 +474,7 @@ export function SendPage({
   };
 
   // Take the file: it becomes the page's file, and only now does the page read from it.
-  const takeHanded = (handed: HandedFile) => {
+  const takeHanded = (handed: HandedFile, event: MouseEvent) => {
     // Lost or dropped since this render, or a dev preview.
     if (!handoffRef.current) {
       return;
@@ -454,17 +483,19 @@ export function SendPage({
     setFromCli(undefined);
     // Never refused: the page checked the file before it asked, and adding anything since ends the
     // question.
-    choose([handed]);
+    choose([handed], isKeyed(event));
     heldRef.current = handed;
   };
 
+  // Whether a key press opened the file dialog: `:focus-visible` can't tell while the dialog closes.
+  const pickedByKey = useRef(false);
   const onFileChange = (event: Event) => {
     dropHandoff();
     const input = event.currentTarget as HTMLInputElement;
     // Copied first: clearing the input empties its list.
     const picked = Array.from(input.files ?? []);
     // The page lists what it took, so its input stays empty for the next pick.
-    choose(picked);
+    choose(picked, pickedByKey.current);
     input.value = "";
   };
 
@@ -591,7 +622,6 @@ export function SendPage({
     if (listed.length === 0 && !lockFrom()) {
       return;
     }
-    const first = listed.length === 0;
     const linkId = controllerRef.current?.add(name, {
       check: fields.linkKind === "check",
       ...(email && { email: { to: email, from: fromRef.current, lang } }),
@@ -601,9 +631,16 @@ export function SendPage({
     }
     form.reset();
     input?.focus();
-    if (first) {
-      // Step 3 appears below the fold; the page stays where it is and focus stays for the next name.
-      setCue({ kind: "links" });
+    // Focus stays for the next name and a new card isn't announced, so the page's status says it came.
+    setCue({ kind: "added", name });
+    // Only the first card: a longer list would take the name field off the screen.
+    if (listed.length === 0) {
+      requestAnimationFrame(() =>
+        document.querySelector("#recipients li")?.scrollIntoView({
+          block: "nearest",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        }),
+      );
     }
   };
 
@@ -639,11 +676,11 @@ export function SendPage({
     setFromError("");
     notifyMe.clear();
     setContinued(false);
-    setCue(null);
+    setCue({ kind: "cleared" });
   };
   // The page a new send opened glides to its top and focuses its file picker.
   const takeFocus = () => {
-    // After the render that brings back the picker and drops steps 2 and 3, and after App has moved
+    // After the render that brings back the picker and drops step 2, and after App has moved
     // focus to the page's heading. Preact runs App's effects in a task it queues from the next frame,
     // from a frame callback asked for before this one, so a task queued from this one comes after.
     requestAnimationFrame(() =>
@@ -675,6 +712,7 @@ export function SendPage({
   const fileStatus =
     !text && (hash.status === "preparing" || hash.status === "failed") ? hash.status : undefined;
   const tooLong = textLength > MAX_TEXT_LENGTH;
+  const canContinue = !!file && !tooLong && !hasRecipients;
   // The send page's items fill MAX_ITEMS, an open secret box counting as one: Add file turns off.
   const itemsFull = files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
@@ -700,8 +738,6 @@ export function SendPage({
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;
   const allDone = hasRecipients && !unfinished;
   const someDelivered = delivered > 0;
-  // Some link has left "waiting": a recipient opened it, or it moved on from there.
-  const started = sender.recipients.some((r) => r.status !== "waiting");
   // Every link counts the same: a delivered one as 1, one on its way as the part that has gone.
   const progress =
     sender.recipients.reduce(
@@ -719,22 +755,33 @@ export function SendPage({
   // this render had cleared up to, taken from render state, never from a ref read inside the
   // effect, so even if the effect ran in the render where App bumps the count, it would report the
   // old one and App would read it as idle.
-  useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
+  useEffect(() => {
+    onStatus({ status, newSend: cleared });
+    return () => onStatus({ status: "idle", newSend: cleared });
+  }, [onStatus, status, cleared]);
+  // The added link, until it is opened, posted or removed: after that the card says more than the cue.
+  const added =
+    cue?.kind === "added" &&
+    sender.recipients.find((r) => r.name === cue.name && r.status === "waiting" && !r.ask);
+  useEffect(() => {
+    if (cue?.kind === "added" && !added) {
+      setCue(null);
+    }
+  }, [cue, added]);
   // Asked only once there is a link to wait for.
   const notifyMe = useNotifyMe("notify", hasRecipients);
   const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
-  const doneText = (text ? t.secret : t.send).allDone;
   const barText = unfinished
     ? `${sendingText}. ${t.send.keepOpen}.`
-    : `${doneText}. ${t.send.closeTab}.`;
+    : `${t.send.allDone}. ${t.send.closeTab}.`;
   // The trace drawer's facts: a lone file's own, or what goes.
   const about = (!secretOpen && files.length === 1 && files[0]) || file;
   // Before the first link the bar names the open step, as its label and heading do.
   const title = post ? t.send.chat.title(post.channel) : t.send.title;
   const peopleHeading = forChat ? t.send.chat.heading(forChat) : t.send.peopleHeading;
   const stepText = continued
-    ? `${t.send.step(2)}: ${peopleHeading}`
-    : `${t.send.step(1)}: ${title}`;
+    ? `${t.send.step(2, 2)}: ${peopleHeading}`
+    : `${t.send.step(1, 2)}: ${title}`;
   // Step 2's explanation says what the hint would say before anything goes wrong, so the hint only reports problems.
   const recipientHint = !file
     ? tooLong
@@ -767,51 +814,12 @@ export function SendPage({
     });
   };
 
-  // Step 3 waits below the fold, as step 2 does, until the sender continues or scrolls to it.
-  const { atLinks, setAtLinks, seenLinks, setSeenLinks } = useLinksStep(
-    () => document.getElementById("links"),
-    hasRecipients,
-    onSeen,
-  );
-
-  // Like step 1's Continue: on to the first control of the next step, the first card's button, or
-  // its status line once the card has no button left, as after delivery.
-  const focusFirstCard = (links: HTMLElement, options?: FocusOptions) =>
-    (
-      links.querySelector<HTMLElement>("button") ??
-      links.querySelector<HTMLElement>("[data-status]")
-    )?.focus(options);
-  const goToLinks = () => {
-    const target = document.getElementById("links");
-    if (target) {
-      glideTo(target);
-      focusFirstCard(target, { preventScroll: true });
-    }
-  };
-
-  // Step 2's Continue turns off once a link has started and the sender has reached step 3. If it
-  // has focus then, for example after Page Down brought step 3 up, focus goes where a click on it
-  // sends it, not to the page. This render reads the focus before the commit disables the button,
-  // because a browser may drop a disabled button's focus before an effect could see it.
-  const toLinksOff = started && atLinks;
-  const toLinksFocusRef = useRef(false);
-  if (toLinksOff && document.activeElement?.id === "to-links") {
-    toLinksFocusRef.current = true;
-  }
-  useLayoutEffect(() => {
-    if (toLinksOff && toLinksFocusRef.current) {
-      toLinksFocusRef.current = false;
-      // Step 3's top is in view when it turns off by scrolling, but not always when a link starts.
-      const links = document.getElementById("links");
-      if (links) {
-        focusFirstCard(links);
-      }
-    }
-  }, [toLinksOff]);
-
   // The file the page asks about, if any.
   const asked = fromCli === "waiting" ? undefined : fromCli;
 
+  // The add boxes are large only while the page is empty. A page with links isn't, even once a lost
+  // file has taken its items.
+  const compact = files.length > 0 || secretOpen || hasRecipients;
   // The added files are listed above it, so it never shows one. It stays, off, while the list locks
   // the items or they are full, so nothing moves.
   const off = hasRecipients || itemsFull;
@@ -819,8 +827,19 @@ export function SendPage({
     <FileDrop
       id="file"
       action={t.send.addFile}
-      input={{ multiple: true, disabled: off, onChange: onFileChange }}
+      input={{
+        multiple: true,
+        disabled: off,
+        onClick: (event) => {
+          pickedByKey.current = isKeyed(event);
+        },
+        onDrop: () => {
+          pickedByKey.current = false;
+        },
+        onChange: onFileChange,
+      }}
       errorId={fileError ? "file-error" : undefined}
+      compact={compact}
     >
       {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
           the browser's question about this device (FID-671). */}
@@ -836,14 +855,9 @@ export function SendPage({
   );
 
   return (
-    <Page
-      full
-      banner={
-        lostServer && <LostServer>{text ? t.secret.lostServer : t.send.lostServer}</LostServer>
-      }
-    >
+    <Page full banner={lostServer && <LostServer>{t.send.lostServer}</LostServer>}>
       <section id="choose" aria-labelledby="send-title">
-        <StepLabel>{t.send.step(1)}</StepLabel>
+        <StepLabel>{t.send.step(1, 2)}</StepLabel>
         <h1 id="send-title" class="mt-0">
           {title}
         </h1>
@@ -851,18 +865,27 @@ export function SendPage({
         <Lede>{t.send.lede}</Lede>
 
         {/* It locks with the item once a link exists, so it belongs to this step. */}
-        <NameField
-          id="from"
-          class="mt-8"
-          value={from}
-          error={fromError && t.send.fromError[fromError]}
-          hint={mail ? `${t.send.fromHint} ${t.send.fromHintEmail}` : t.send.fromHint}
-          locked={hasRecipients}
-          onInput={(value) => {
-            setFrom(value);
-            setFromError("");
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canContinue) {
+              goToRecipients();
+            }
           }}
-        />
+        >
+          <NameField
+            id="from"
+            class="mt-8"
+            value={from}
+            error={fromError && t.send.fromError[fromError]}
+            hint={mail ? `${t.send.fromHint} ${t.send.fromHintEmail}` : t.send.fromHint}
+            locked={hasRecipients}
+            onInput={(value) => {
+              setFrom(value);
+              setFromError("");
+            }}
+          />
+        </form>
         {files.length > 0 && (
           <AddedFiles files={files} locked={hasRecipients} onRemove={removeFile} />
         )}
@@ -900,38 +923,40 @@ export function SendPage({
             aria-controls={secretOpen ? "text" : undefined}
             disabled={hasRecipients || (itemsFull && !secretOpen)}
             onClick={openSecret}
-            class={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-4 py-10 text-center transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:py-14 lg:py-20`}
+            class={`${addFace(compact)} ${addBox(compact)} border-dashed not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 disabled:cursor-not-allowed disabled:opacity-50`}
           >
-            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-              <Icon name="key" class="size-7" />
-            </span>
+            <AddIcon name="key" compact={compact} />
             <strong class="text-foreground">{t.send.addSecret}</strong>
           </button>
         </div>
         {fileError && (
           <FieldError id="file-error" role="alert">
-            {t.send.fileError[fileError]}
+            {typeof fileError === "string" ? (
+              t.send.fileError[fileError]
+            ) : (
+              <>
+                <bdi class="wrap-anywhere">{fileError.name}</bdi>:{" "}
+                {t.send.fileError[fileError.problem]}
+              </>
+            )}
           </FieldError>
         )}
-        <Button
-          type="button"
-          id="continue"
-          className="mt-4"
-          disabled={!file || tooLong || hasRecipients}
-          onClick={goToRecipients}
-        >
+        <Button id="continue" className="mt-4" disabled={!canContinue} onClick={goToRecipients}>
           {t.send.continue}
         </Button>
-        {(file || text) && (
-          // One line that is always there: the file's status, then the lock's hint. Both share a
-          // grid cell and the hidden one keeps its space, so neither moves the page (see SwapLabel).
-          // Once a link has delivered, Send a new file or secret in the bottom bar is the way out instead.
-          // Its first line sits in the gap above step 2, so the gap is as tall as step 2's above step 3.
+        {(file || text || hasRecipients) && (
+          // Always there: the file's status, then the lock's hint. All share a grid cell and the
+          // hidden ones keep their space, so none moves the page (see SwapLabel). While only some links
+          // have delivered neither hint is true: those have no Remove, and the bar's button isn't there
+          // yet. Its first line sits in the gap above step 2.
           <Hint class="mt-2 -mb-[calc(0.5rem+1lh)] grid">
             <span
               class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
-              {(text ? t.secret : t.send).locked}
+              {t.send.locked}
+            </span>
+            <span class={`col-start-1 row-start-1 ${allDone ? "" : "invisible"}`}>
+              {t.send.lockedDone}
             </span>
             {fileStatus === "preparing" && (
               <span class="col-start-1 row-start-1" role="status">
@@ -948,17 +973,10 @@ export function SendPage({
       </section>
 
       {continued && (
-        <StepSection
-          id="recipients"
-          last={!(hasRecipients && atLinks)}
-          active={!(hasRecipients && seenLinks)}
-          aria-labelledby="recipients-heading"
-        >
-          <StepLabel>{t.send.step(2)}</StepLabel>
+        <StepSection id="recipients" last active aria-labelledby="recipients-heading">
+          <StepLabel>{t.send.step(2, 2)}</StepLabel>
           <StepTitle id="recipients-heading">{peopleHeading}</StepTitle>
-          <Lede>
-            {forChat ? t.send.chat.lede(text ? "secret" : "file", forChat) : t.send.peopleLede}
-          </Lede>
+          <Lede>{forChat ? t.send.chat.lede(forChat) : t.send.peopleLede}</Lede>
           {post && !forChat && <Lede>{t.send.chat.closed}</Lede>}
           <RecipientForm
             fields={fields}
@@ -966,9 +984,22 @@ export function SendPage({
             onSubmit={onAdd}
             forChat={forChat}
             mail={mail}
-            text={text}
             off={!file || full}
             problem={recipientHint}
+          />
+          <RecipientList
+            recipients={sender.recipients}
+            fileSize={fileSize}
+            onRemove={onRemove}
+            onAllow={(linkId) => controllerRef.current?.allow(linkId)}
+            checks={checks}
+            onCheck={onCheck}
+            onLater={onLater}
+            visible={shown}
+            chat={chat !== ""}
+            post={post}
+            channelLinks={channelLinks}
+            onPosting={() => setCue(null)}
           />
           <ConnectionOptions
             allowRelay={allowRelay}
@@ -979,46 +1010,17 @@ export function SendPage({
             }}
             text={text}
           />
-          {/* Leads to the links until the sender has reached them and the first one moves: from then on step 3 has their attention. */}
-          <Button
-            type="button"
-            id="to-links"
-            className="mt-6"
-            disabled={!hasRecipients || toLinksOff}
-            onClick={goToLinks}
-          >
-            {t.send.continue}
-          </Button>
-        </StepSection>
-      )}
-
-      {hasRecipients && (
-        <StepSection id="links" last active={seenLinks} aria-labelledby="links-heading">
-          <StepLabel>{t.send.step(3)}</StepLabel>
-          <StepTitle id="links-heading">{t.send.linksHeading}</StepTitle>
-          <Lede>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</Lede>
-          <RecipientList
-            recipients={sender.recipients}
-            fileSize={fileSize}
-            statusText={text ? { ...t.send.status, ...t.secret.status } : t.send.status}
-            onRemove={onRemove}
-            onAllow={onAllow}
-            checks={checks}
-            onCheck={onCheck}
-            onLater={onLater}
-            visible={shown}
-            chat={chat !== ""}
-            post={post}
-            channelLinks={channelLinks}
-            postLead={t.send.chat.lead(text ? "secret" : "file")}
-          />
         </StepSection>
       )}
 
       <p class="sr-only" role="status">
         {cue?.kind === "file" && t.send.fileChosen(cue.name, formatBytes(cue.size, lang))}
         {cue?.kind === "files" && t.send.filesChosen(cue.count, formatBytes(cue.size, lang))}
-        {cue?.kind === "links" && hasRecipients && `${t.send.step(3)}: ${t.send.linksHeading}`}
+        {added &&
+          (channelLinks.has(added.linkId)
+            ? `${added.name}: ${t.send.chat.unposted}`
+            : t.send.status.waiting(added.name))}
+        {cue?.kind === "cleared" && t.send.cleared}
       </p>
       <p class="sr-only" role="status">
         {(unfinished || allDone) && barText}

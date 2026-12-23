@@ -17,6 +17,7 @@ import {
   delivered,
   expect,
   fakeSavePicker,
+  focusSettled,
   test as harness,
   makeName,
   openTraces,
@@ -109,7 +110,7 @@ test("a declined offer shows as declined, and the link can be reopened", async (
   expect(await offerHeading.evaluate((h) => h.isConnected)).toBe(false);
   await expect(
     recipientRow(sender, name).getByText(
-      `${name}'s link was opened and the file was declined. The link still works.`,
+      `${name}'s link was opened, but the recipient declined. The link still works.`,
     ),
   ).toBeVisible();
   await expect(sender.getByRole("button", { name: `Copy link for ${name}` })).toBeVisible();
@@ -324,7 +325,7 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   const bo = await join("Bo", true);
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
-  await expect(bo.getByText("The file may not have been saved.")).toBeVisible();
+  await expect(bo.getByText("It may not have been saved.")).toBeVisible();
 });
 
 test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({
@@ -351,7 +352,7 @@ test("a picked file that is deleted leaves the send, or stops the links once the
     await sender.goto("/send");
     await appReady(sender);
     await sender.getByLabel("Add file").setInputFiles([pathA, pathB]);
-    await expect(sender.locator("#continue")).toBeFocused();
+    await focusSettled(sender);
     await continueToLinks(sender);
     const traces = await openTraces(sender);
     const listed = sender.locator("#files > li");
@@ -398,7 +399,7 @@ test("a picked file that is deleted leaves the send, or stops the links once the
     for (const name of [anna, bo]) {
       await expect(
         recipientRow(sender, name).getByText(
-          "The file can't be sent any more, so this link no longer works.",
+          "What you chose can't be sent any more, so this link no longer works.",
         ),
       ).toBeVisible();
     }
@@ -434,6 +435,8 @@ for (const step of [1, 2]) {
       const path = join(dir, a.name);
       await writeFile(path, a.bytes);
       const sender = await demo.open("sender");
+      // Tall enough that Continue is on screen, so it takes focus.
+      await sender.setViewportSize({ width: 1280, height: 1000 });
       // The checksum's first read waits for the test, so the file is gone before it runs.
       await sender.addInitScript(() => {
         const read = Blob.prototype.arrayBuffer;
@@ -819,7 +822,7 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
 
   // Out of space on the second write: the file is aborted and removed, never closed.
   await pick("fail");
-  await problem("The file couldn't be saved", "Check that there's enough space on your disk.");
+  await problem("Couldn't save to your disk", "Check that there's enough space on your disk.");
   expect(await saved()).toEqual(["pick", "write", "write", "abort", "remove"]);
   // The sender had started sending, so the drop shows as interrupted.
   await expect(interrupted).toBeVisible();

@@ -757,14 +757,14 @@ export const en = {
       },
       /** /how/send: the short version, for someone who just wants to send something. */
       send: {
-        title: "Send a file or secret",
-        lede: "Send a file or a secret in three steps. No account, and nothing is uploaded.",
+        title: "Send files and secrets",
+        lede: "Send files, a secret or both from your browser. No account, and nothing is uploaded.",
         sections: [
           {
             id: "choose",
-            heading: "Choose a file or write a secret",
+            heading: "Choose what to send",
             body: [
-              "Open the send page and add a file, or add a secret and type the text. It stays on your computer and is encrypted in your browser.",
+              "Open the send page and add files, a secret or both. They stay on your computer and are encrypted in your browser.",
             ],
           },
           {
@@ -779,14 +779,14 @@ export const en = {
             heading: "Share the link, and keep the tab open",
             body: [
               "Send each link yourself, for example by email or chat, and only to the person it is for: anyone with the link can open it.",
-              "When they open it, the file goes straight from your browser to theirs. There is no post office in between: the file isn't stored along the way, so keep your tab open until it has arrived.",
+              "When they open it, what you sent goes straight from your browser to theirs. There is no post office in between: it isn't stored along the way, so keep your tab open until it has arrived.",
             ],
           },
           {
             id: "receive",
             heading: "Receiving",
             body: [
-              "Open the link you were sent. The sender's tab must still be open. Your browser unlocks the file with the key in the link and checks that it arrived intact.",
+              "Open the link you were sent. The sender's tab must still be open. Your browser uses the key in the link to unlock what you were sent, and checks that it arrived intact.",
             ],
           },
         ],

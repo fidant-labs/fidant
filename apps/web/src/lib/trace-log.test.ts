@@ -202,7 +202,7 @@ test("links, paths, the relay and delivery end as the page sees them", () => {
     { t: "relay-added", link: LINK },
     { t: "path", path: "direct", link: LINK },
     { t: "path", path: "relay", link: LINK },
-    { t: "delivered", secret: false },
+    { t: "delivered", files: 1, secrets: 0 },
     { t: "peer-closed", link: LINK },
     { t: "link-removed", link: LINK },
   );
@@ -222,10 +222,24 @@ test("links, paths, the relay and delivery end as the page sees them", () => {
   assert.deepEqual(log.entries[3]?.until, { kind: "seen", at: T0 + 5 });
   assert.deepEqual(log.entries[5]?.until, { kind: "stays" });
   assert.equal(whoOf(log.entries[5]), "recipient");
-  assert.deepEqual(play("sender", { t: "delivered", secret: true }).entries[0]?.until, {
-    kind: "stated",
-    how: "tab",
-  });
+});
+
+test("files and a secret get a line each, with how long each lasts", () => {
+  for (const [role, t] of [
+    ["sender", "delivered"],
+    ["recipient", "received"],
+  ] as const) {
+    const lines = (files: number, secrets: number) =>
+      play(role, { t, files, secrets }).entries.map(({ what, until }) => ({ what, until }));
+    const files = { what: { kind: t, secret: false, count: 2 }, until: { kind: "stays" } };
+    const secret = {
+      what: { kind: t, secret: true, count: 1 },
+      until: { kind: "stated", how: "tab" },
+    };
+    assert.deepEqual(lines(2, 1), [files, secret]);
+    assert.deepEqual(lines(2, 0), [files]);
+    assert.deepEqual(lines(0, 1), [secret]);
+  }
 });
 
 test("a new transfer ends this browser's links and tokens and marks the log", () => {

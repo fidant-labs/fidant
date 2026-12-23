@@ -11,6 +11,8 @@ import {
   canaryFile,
   canaryKey,
   chooseFile,
+  clearFinished,
+  continueToLinks,
   expect,
   type Leaks,
   type Observed,
@@ -123,6 +125,7 @@ for (const transport of ["udp", "tcp"] as const) {
       mimeType: file.mime,
       buffer: file.bytes,
     });
+    await continueToLinks(sender);
     await allowRelay(sender);
     await sender.getByLabel("Who is it for?").fill("Anna");
     await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -152,9 +155,7 @@ for (const transport of ["udp", "tcp"] as const) {
       await expect(page.getByText("Through our relay", { exact: true })).toBeVisible();
       // The receive page also explains the relay, with nothing to open.
       if (page === recipient) {
-        await expect(
-          page.getByText("So the file goes through our relay in Stockholm."),
-        ).toBeVisible();
+        await expect(page.getByText("So it goes through our relay in Stockholm.")).toBeVisible();
       }
       await expect(page.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
         "href",
@@ -267,6 +268,7 @@ async function asked(
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   // The relay is off unless the sender allows it.
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -301,6 +303,12 @@ async function asked(
     sender.getByRole("list", { name: "Recipients" }).getByText("couldn't connect directly"),
   ).toBeVisible();
   await expect(allow).not.toBeFocused();
+  // A question, not a failure: only a failure's line is red.
+  await expect(sender.locator("[data-status]")).not.toHaveClass(/text-destructive/);
+  // What the page said when the link was added is gone, or it would contradict the ask.
+  await expect(
+    sender.locator("p.sr-only[role=status]", { hasText: "Waiting for Anna's link" }),
+  ).toHaveCount(0);
   const linkId = (await hosts()).at(-1)?.links;
   return { file, sender, recipient, allow, linkId, hosts };
 }
@@ -381,6 +389,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
 
   await allow.click();
   await expect(allow).toHaveCount(0);
+  await expect(sender.locator("[data-status]")).toBeFocused();
   // Allowing ends the alerts: the open notification closes.
   await expect.poll(async () => (await alertsOf(sender)).notes[2]?.closed).toBe(true);
   // The grant goes out on `host` before the refusal that ends the waiting attempt.
@@ -410,6 +419,13 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   const log = (await since(serverStdoutLog, stdoutStart)).toString();
   expect(log).toContain('{"event":"path","path":"failed"}');
   expect(log).not.toContain('"reason":"turn"');
+
+  // The tab remembers the grant for a reload, until the finished transfer is cleared.
+  expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([
+    `grant:${(linkId as string[])[0]}`,
+  ]);
+  await clearFinished(recipient, true);
+  expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
 });
 
 test("a sender who allows the relay hears no more alerts, even ten minutes on", async ({
@@ -535,12 +551,17 @@ for (const end of ["leaves", "is removed"] as const) {
     await expect.poll(async () => (await alertsOf(sender)).beeps).toEqual([1]);
 
     if (end === "leaves") {
+      await allow.focus();
       // Closing the tab closes its socket cleanly, so the server tells the sender `left` at once.
       await recipient.close();
     } else {
       await sender.getByRole("button", { name: "Remove Anna", exact: true }).click();
     }
     await expect(allow).toHaveCount(0);
+    if (end === "leaves") {
+      // The button went without a press, and the card's status line has the focus it held.
+      await expect(sender.locator("[data-status]")).toBeFocused();
+    }
     // The open notification closes, and the alerts a minute and five minutes on never go off.
     await expect.poll(async () => (await alertsOf(sender)).notes[0]?.closed).toBe(true);
     await sender.clock.fastForward(300_000);
@@ -570,6 +591,7 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
@@ -618,6 +640,7 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
 
 test("a recipient whose direct route connects while it waits for the relay leaves the wait", async ({
   actor,
+  observed,
   leaks,
   canary,
 }) => {
@@ -636,6 +659,7 @@ test("a recipient whose direct route connects while it waits for the relay leave
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
@@ -668,11 +692,25 @@ test("a recipient whose direct route connects while it waits for the relay leave
     await expect(waiting).toBeVisible({ timeout: 500 });
   }).toPass();
 
+  // A minute into the wait the page says to contact the sender, and sends nothing about it.
+  const contact = recipient.getByText("Contact the sender and ask them to check Fidant");
+  const sent = async () =>
+    (await observed("recipient").records()).filter((record) => record.type === "frame-sent").length;
+  // Preact starts the minute after the next frame, which is on the faked clock too.
+  await recipient.clock.runFor(100);
+  await recipient.clock.fastForward(50_000);
+  await expect(contact).toHaveCount(0);
+  const before = await sent();
+  await recipient.clock.fastForward(10_000);
+  await expect(contact).toBeVisible();
+  expect(await sent()).toBe(before);
+
   // The direct route connects late: the waiting text goes, and Download comes with no click.
   route.release();
   const download = takeButton(recipient);
   await expect(download).toBeVisible({ timeout: 30_000 });
   await expect(waiting).toHaveCount(0);
+  await expect(contact).toHaveCount(0);
 
   // The page dropped the wait for the connection it got, so losing it says so. (The "connecting"
   // view that onOpen sets can't be pinned: the next view replaces it at once.) With lost() keeping
@@ -743,6 +781,7 @@ test("a sender whose setup fails with the relay off shows a failed connection", 
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await continueToLinks(sender);
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
@@ -786,14 +825,17 @@ test("the submit page asks for the relay before the requester's form can arrive"
   await sender.goto(pathname + hash);
   const allow = sender.getByRole("button", { name: "Allow our relay", exact: true });
   await expect(allow).toBeVisible({ timeout: 15_000 });
-  await expect(
-    sender.getByText("Couldn't connect directly to the requester's page.", { exact: false }),
-  ).toBeVisible();
+  const ask = sender.locator("p[aria-live]", {
+    hasText: "Couldn't connect directly to the requester's page.",
+  });
+  await expect(ask).toBeVisible();
+  await expect(ask).not.toHaveClass(/text-destructive/);
   await expect(sender.getByRole("button", { name: "Submit", exact: true })).toHaveCount(0);
   await expect(sender.getByText("Step 2 of 2", { exact: true })).toHaveCount(0);
 
   // Allowed, the form arrives over the relay, and what is filled in goes the same way.
   await allow.click();
+  await expect(sender.getByRole("heading", { level: 1 })).toBeFocused();
   await sender.getByLabel(label).fill(text, { timeout: 30_000 });
   await expect(allow).toHaveCount(0);
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
@@ -802,4 +844,12 @@ test("the submit page asks for the relay before the requester's form can arrive"
     timeout: 30_000,
   });
   await expect(step2.getByText("Through our relay")).toBeVisible();
+
+  // The requester's page remembers the grant for its link until the finished request is cleared.
+  await expect(page.getByText(text)).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([
+    `grant:${pathname.slice("/s/".length)}`,
+  ]);
+  await clearFinished(page, true);
+  expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
 });

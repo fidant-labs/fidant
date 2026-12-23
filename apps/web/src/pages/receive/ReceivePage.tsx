@@ -224,7 +224,10 @@ export function ReceivePage({
       : view.s === "done"
         ? "done"
         : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  useEffect(() => {
+    onStatus(status);
+    return () => onStatus("idle");
+  }, [onStatus, status]);
   // A request page waits for its sender too, and its link stops working once the tab goes. Once
   // done, it still asks while a file it holds in memory was never downloaded (decision 0121 point 6).
   const downloading =
@@ -294,9 +297,7 @@ export function ReceivePage({
       case "received":
       case "declined":
         // A received end's view, with what arrived, is set by `received` before the attempt ends so.
-        return (
-          own(attempt).result ?? { s: "declined", ...(own(attempt).bundle && { bundle: true }) }
-        );
+        return own(attempt).result ?? { s: "declined" };
       case "stopped":
         return { s: "failed", problem: "stopped" };
       case "failed":
@@ -700,6 +701,11 @@ export function ReceivePage({
       removeEventListener("pagehide", onPageHide);
       // An ended attempt's timers check the controller's latest attempt, so they do nothing once it is closed.
       controllerRef.current?.close();
+      // A request's card drops its own (RequestLink), since a group's pages share one grant.
+      if (link && !request) {
+        writeSession(`grant:${link.linkId}`, undefined);
+        writeSession(`token:${link.linkId}`, undefined);
+      }
     };
   }, [preview === undefined]);
   // Answering the number pins its sender key, so only Wait for a new sender lets another in (0120).
@@ -741,7 +747,9 @@ export function ReceivePage({
     }
     const words = t.receive.notify;
     if (view.s === "done") {
-      trace({ t: "received", secret: view.offer.text });
+      const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
+      const files = kinds.filter((item) => item.kind === "file").length;
+      trace({ t: "received", files, secrets: kinds.length - files });
       notify((view.offer.text ? t.secret : t.receive).doneTitle, words.doneBody(view.offer.text));
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
@@ -917,7 +925,7 @@ export function ReceivePage({
       body = <DoneStep {...file} view={view} holdFile={holdFile} setView={setView} />;
       break;
     case "declined":
-      body = <DeclinedStep view={view} heading={Heading} onShowAgain={startAgain} />;
+      body = <DeclinedStep heading={Heading} onShowAgain={startAgain} />;
       break;
     case "failed":
       body = (
@@ -1002,7 +1010,7 @@ function ReceiveBar({
       case "done":
         return [words.doneTitle, bar.checked];
       case "declined":
-        return [view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle, undefined];
+        return [t.receive.sent.declinedTitle, undefined];
       case "refused":
       case "failed":
         return [bar.stopped, undefined];

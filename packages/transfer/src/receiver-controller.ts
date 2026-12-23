@@ -128,10 +128,12 @@
 //   ends the attempt with which page must reload, and no Try again.
 // - If the data channel hasn't opened 30 s after the
 //   attempt starts, the attempt fails with "connect" (a peer exists) or
-//   "server" (no `joined` yet), so "Connecting…" never stays up for good.
+//   "server" (no `joined` yet), so "Connecting…" never stays up for good,
+//   unless the page waits for our relay (below).
 // - The relay is off unless the sender allows it (decision 0036). When the
 //   server said a relay is up (`turn-up`) and the peer reports a stall with no
-//   open channel, the page stops that timeout, keeps its peer and socket and
+//   open channel, or that timeout finds an answered connection that isn't up
+//   (decision 0166), the page stops that timeout, keeps its peer and socket and
 //   says it waits for the sender to allow our relay, with no deadline (but on a
 //   group's link, see below) and no Try again. `refused` with `turn` means the
 //   sender allowed it: before the channel opens, a new attempt starts by
@@ -312,6 +314,9 @@ const DELAYS = {
   closeWait: 1000,
 };
 
+/** When a wait for our relay says to contact the sender: the same for every size of file. */
+export const CONTACT_AFTER_MS = 60_000;
+
 /** How many new attempts follow a socket that drops after opening, or a channel stuck on "connecting", before giving up. */
 const MAX_REJOINS = 4;
 
@@ -393,6 +398,8 @@ export type ReceiverEvent =
   | { type: "code"; result: CodeResult }
   /** The setup stalled with our relay up, which the sender hasn't allowed (decision 0036). */
   | { type: "relay-wait" }
+  /** That wait has lasted CONTACT_AFTER_MS. */
+  | { type: "relay-wait-long" }
   /** How the browsers reached each other, once the channel opened and after each recovery. */
   | { type: "path"; path: OpenPath }
   /** The peer added the relay's TURN servers. */
@@ -415,7 +422,7 @@ export type ReceiverAttempt = {
   readonly channelOpen: boolean;
   /** The sender refused our relay for this attempt, as the server's `joined` said. */
   readonly relayRefused: boolean;
-  /** Nothing had connected RELAY_FALLBACK_MS after the answer, and the peer had no relay to add. */
+  /** Nothing had connected RELAY_FALLBACK_MS after the answer, or not for long, and the peer had no relay to add. */
   readonly stalled?: boolean;
   /** Set once the attempt ended. Later events are ignored. */
   readonly ended: boolean;
@@ -1076,9 +1083,32 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     // Without it, a sender whose signals never arrive leaves "Connecting…" up for good.
     let connectTimer: ReturnType<typeof setTimeout> | undefined;
+    /** Waits, with no connect timeout, for the sender to allow our relay; false when nobody is asked. */
+    const waitForRelay = (): boolean => {
+      if (!current() || !waitsForRelay(attempt)) {
+        return false;
+      }
+      attempt.stalled = true;
+      if (!attempt.asking) {
+        attempt.timers.push(
+          setTimeout(
+            () => !attempt.channelOpen && emit({ type: "relay-wait-long" }),
+            CONTACT_AFTER_MS,
+          ),
+        );
+      }
+      attempt.asking = true;
+      clearTimeout(connectTimer);
+      emit({ type: "relay-wait" });
+      return true;
+    };
     const armConnectTimeout = () => {
       clearTimeout(connectTimer);
       connectTimer = setTimeout(() => {
+        // SETUP_TIMEOUT_MS is over: a sender that isn't asked has refused, or its channel is open.
+        if (attempt.peer?.answered && !attempt.peer.connected && waitForRelay()) {
+          return;
+        }
         if (!attempt.channelOpen) {
           // After a drop, a sender the server still lists may never come: another lost connection.
           finish(
@@ -1277,11 +1307,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (resumable) {
         attempt.resuming = true;
       }
-      // DECLINE or RECEIPT: the page's peer lingers for delays.linger, the CLI's until the sender
-      // closes the channel, at most that long.
-      const linger: boolean | Promise<void> = carries
-        ? new Promise((resolve) => channel.addEventListener("close", () => resolve()))
-        : true;
+      // DECLINE or RECEIPT: the peer lingers until the sender closes the channel, for delays.linger at most.
+      const linger = new Promise<void>((resolve) =>
+        channel.addEventListener("close", () => resolve()),
+      );
       // With "continue", what an attempt that is no longer current received still ends the run.
       const settle = (end: ReceiverEnd, lingers: boolean | Promise<void> = false) =>
         carries && latest !== attempt ? endRun(end) : finish(end, lingers);
@@ -1451,11 +1480,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         relayFromStart: withRelay,
         onSetupStalled: () => {
           attempt.stalled = true;
-          if (current() && waitsForRelay(attempt)) {
-            attempt.asking = true;
-            clearTimeout(connectTimer);
-            emit({ type: "relay-wait" });
-          }
+          waitForRelay();
         },
         onOpen: (channel, info) => {
           void info.path.then(showPath);
