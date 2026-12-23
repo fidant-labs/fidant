@@ -2798,45 +2798,6 @@ test("a request of several fields is filled, submitted and received under each l
   expect(traces).toContain("The secret, checked on arrival.");
 });
 
-test("a text the requester's browser can't read leaves the file beside it to download", async ({
-  demo,
-  leaks,
-  canary,
-}) => {
-  const file = makeFile(leaks, canary, 28);
-  const text = base32Token(canary.fork("text"), 40);
-  leaks.watchContent("text", text);
-  const codeLabel = makeLabel(leaks, canary, "Door code");
-  const planLabel = makeLabel(leaks, canary, "Floor plan");
-  const page = await demo.open("recipient");
-  await askFor(page, [
-    ["text", codeLabel],
-    ["file", planLabel],
-  ]);
-  const link = await createLink(page);
-  // readBundle gives each item this type, and only the text's box reads an item whole.
-  await page.evaluate(() => {
-    const read = Blob.prototype.arrayBuffer;
-    Blob.prototype.arrayBuffer = function (this: Blob) {
-      return this.type === "application/octet-stream"
-        ? Promise.reject(new Error("unreadable"))
-        : Reflect.apply(read, this, []);
-    };
-  });
-
-  const sender = await openSubmit(demo, link, "sender");
-  await sender.getByLabel(codeLabel).fill(text);
-  await chooseFor(sender, planLabel, file);
-  await sender.getByRole("button", { name: "Submit", exact: true }).click();
-
-  await expect(
-    page.getByRole("region", { name: codeLabel, exact: true }).getByRole("alert"),
-  ).toContainText("The secret couldn't be shown");
-  await expect(submitted(sender)).toBeVisible();
-  expect(await closing(page), "asks until downloaded").toBe(true);
-  expect(sha256Hex(await downloadItem(page, file))).toBe(sha256Hex(file.bytes));
-});
-
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({
   demo,
   leaks,

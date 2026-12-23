@@ -57,7 +57,10 @@ export function ShownText({
           <div role="alert" class="flex items-start gap-2">
             <Icon name="alert" class="mt-0.5 size-5 flex-none text-destructive" />
             <div>
-              <p class="m-0 font-medium">{t.secret.problems.save.title}</p>
+              <p class="m-0 font-medium">
+                {label && <span class="sr-only">{label}: </span>}
+                {t.secret.problems.save.title}
+              </p>
               <p class="m-0 text-muted-foreground">{t.secret.problems.save.body}</p>
             </div>
           </div>
