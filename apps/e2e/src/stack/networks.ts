@@ -162,7 +162,7 @@ const edgePcap = "/tmp/edge.pcap";
 
 /**
  * Starts capturing every packet on a router's outside interface, its site's edge. `stop` ends the
- * capture and waits for tcpdump to exit; call it from a `finally`, it is safe to call twice.
+ * capture and waits for tcpdump to exit; call it from a `withUndo` step, it is safe to call twice.
  * `read` prints the packets that match a tcpdump filter, one per line, once it has stopped.
  */
 export async function captureEdge(router: "router-a" | "router-b"): Promise<{
@@ -340,7 +340,7 @@ export type CliEnd = { code: number | null; stdout: string; stderr: string };
 /**
  * A run of the CLI in its container. `link` resolves with the link it prints on stdout; `stderr`
  * gives its stderr so far; `exited` resolves once it has ended and its output is complete. `stop`
- * kills it, waits for that and removes its directory: call it from a `finally`, since the CLI
+ * kills it, waits for that and removes its directory: call it from a `withUndo` step, since the CLI
  * outlives a killed `docker compose exec`, and the container is shared across the run. It is safe
  * to call twice.
  */
@@ -486,7 +486,7 @@ function runCli(
  * container, because where the CLI runs decides its routes; its stdin is the pipe of
  * `docker compose exec -T`, which it accepts. `kill` kills script inside the container, since the
  * CLI outlives a killed `docker compose exec`, and the container is shared across the run:
- * call it from a `finally`. The CLI's stderr goes to a file in the test's directory, outside
+ * call it from a `withUndo` step. The CLI's stderr goes to a file in the test's directory, outside
  * the terminal (`withStderr`), and `exited` gives it; the directory goes once it has been read.
  */
 export async function startMenu(
