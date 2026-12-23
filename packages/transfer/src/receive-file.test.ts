@@ -776,7 +776,7 @@ test("a BundleSink's invalid bundle fails as invalid, not as a save failure", as
 function heardPair(t: TestContext) {
   const kinds: (number | undefined)[] = [];
   const pair = channelPair({ afterToSender: (frame) => kinds.push(frame[1]) });
-  // A receive that never ends would otherwise keep the test run waiting.
+  // A failed assertion would otherwise leave the sender waiting and the run going.
   t.after(() => pair.close());
   const heard = async () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
