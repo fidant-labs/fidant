@@ -28,14 +28,14 @@ import {
 } from "@fidant/transfer/sender-state";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { SentLine, LinkSteps as Steps } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
-import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
+import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { formatPercent, share } from "../../lib/format.ts";

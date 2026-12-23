@@ -19,13 +19,13 @@ import {
 } from "@fidant/transfer/request-pin";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
-import { dropRepeat, RemoveButton } from "../../components/RemoveButton.tsx";
+import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";

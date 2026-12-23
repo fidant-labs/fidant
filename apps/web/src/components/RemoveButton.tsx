@@ -14,13 +14,6 @@ export function RemoveButton(props: Omit<ComponentProps<typeof Button>, "childre
   );
 }
 
-/** A held key's repeats do nothing: focus moves on after a press, and the repeats would press what took it. */
-export function dropRepeat(event: KeyboardEvent) {
-  if (event.repeat) {
-    event.preventDefault();
-  }
-}
-
 /**
  * The removed card held focus: after the re-render it goes to the Remove (`data-remove`) of the
  * card after it in `keys`, else the one before, else the element `fallback` names.

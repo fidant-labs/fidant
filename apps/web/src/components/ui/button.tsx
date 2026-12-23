@@ -48,4 +48,11 @@ function Button({
   );
 }
 
-export { Button, buttonVariants };
+/** A held key's repeats do nothing: focus moves on after a press, and the repeats would press what took it. */
+function dropRepeat(event: KeyboardEvent) {
+  if (event.repeat) {
+    event.preventDefault();
+  }
+}
+
+export { Button, buttonVariants, dropRepeat };

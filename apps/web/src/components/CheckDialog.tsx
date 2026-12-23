@@ -6,9 +6,8 @@
 // or put off, the element marked `data-status` with the check's ID.
 
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { CheckNumber } from "./CheckNumber.tsx";
-import { dropRepeat } from "./RemoveButton.tsx";
 
 // How long a dialog shows a check before its answer buttons work: a click or tap already on its way
 // to the previous check's button must not answer this one.

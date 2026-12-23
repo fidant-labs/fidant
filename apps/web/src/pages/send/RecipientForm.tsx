@@ -3,13 +3,12 @@
 
 import { MAX_ADDRESS } from "@fidant/protocol";
 import { Alert, AlertDescription } from "#components/ui/alert";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FormField, FormRows } from "../../components/form.tsx";
 import { TextLink } from "../../components/Link.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
-import { dropRepeat } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
