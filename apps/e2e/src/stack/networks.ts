@@ -63,7 +63,8 @@ export const remoteBrowsers = {
   b1: "ws://127.0.0.1:39021/",
 } as const;
 
-export type RouterMode = "cone" | "symmetric" | "udp-blocked" | "tcp-443" | "lossy";
+export type RouterMode =
+  "cone" | "symmetric" | "udp-blocked" | "tcp-443" | "slow-tcp-443" | "lossy";
 
 /** Switches a router to a mode of networks/router.sh. Existing NAT mappings are dropped. */
 export async function routerMode(router: "router-a" | "router-b", mode: RouterMode): Promise<void> {
@@ -84,6 +85,22 @@ export async function cutRoute(): Promise<void> {
 /** Undoes cutRoute. Does nothing when the route is not cut. */
 export async function restoreRoute(): Promise<void> {
   await run("docker", [...compose, "exec", "-T", "router-b", "/net/router.sh", "uncut", routerAIp]);
+}
+
+/**
+ * Resets site B's open TLS connections to coturn, as a firewall can. Only b1 hears it: coturn keeps
+ * its end. New connections get through. The next routerMode() removes the rules.
+ */
+export async function resetRelayTls(): Promise<void> {
+  await run("docker", [
+    ...compose,
+    "exec",
+    "-T",
+    "router-b",
+    "/net/router.sh",
+    "reset-tls",
+    turnIp,
+  ]);
 }
 
 /** router-b's address on the public network, which every other site sees site B's browser at. */
