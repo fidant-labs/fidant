@@ -98,7 +98,7 @@ test("a text goes from the send page to the recipient, who shows and copies it",
 
   const { page: sender } = await actor("sender");
   await sender.goto("/send");
-  await expect(sender).toHaveTitle("Send a file or secret – Fidant");
+  await expect(sender).toHaveTitle("Send something securely – Fidant");
   const addSecret = sender.getByRole("button", { name: "Add secret" });
   await expect(addSecret).toHaveAttribute("aria-expanded", "false");
   await addSecret.click();

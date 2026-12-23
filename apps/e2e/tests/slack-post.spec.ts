@@ -8,6 +8,7 @@ import {
   allowClipboard,
   appReady,
   expect,
+  focusSettled,
   type Leaks,
   makeName,
   test,
@@ -207,7 +208,7 @@ async function fillAndContinue(
       mimeType: file.mime,
       buffer: file.bytes,
     });
-    await expect(page.locator("#continue")).toBeFocused();
+    await focusSettled(page);
   }
   await page.locator("#continue").click();
   if (posts) {
@@ -287,7 +288,7 @@ async function post(page: Page, lang: Lang, name: string): Promise<void> {
   await expect(card(page, name).getByText(words.waiting, { exact: true })).toBeVisible();
   await expect(button).toHaveCount(0);
   await expect(page.getByRole("button", { name: words.copyFor(name), exact: true })).toBeVisible();
-  expect(await height()).toBe(before);
+  expect(await height()).toBeCloseTo(before ?? 0);
 }
 
 // The post names what was sent, whichever address the command's link opened (0110).

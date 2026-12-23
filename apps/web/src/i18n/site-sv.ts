@@ -20,7 +20,7 @@ export const sv: BaseMessages = {
   product: "Fidant",
   tabTitles: {
     landing: "Fidant: privat filöverföring",
-    send: "Skicka en fil eller hemlighet – Fidant",
+    send: "Skicka säkert – Fidant",
     receive: "Ta emot – Fidant",
     request: "Be om en fil – Fidant",
     submit: "Skicka in en fil – Fidant",

@@ -5,6 +5,7 @@ import {
   continueToLinks,
   delivered,
   expect,
+  focusSettled,
   type Leaks,
   makeName,
   started,
@@ -114,7 +115,7 @@ async function addItem(
       mimeType: file.mime,
       buffer: file.bytes,
     });
-    await expect(page.locator("#continue")).toBeFocused();
+    await focusSettled(page);
   }
 }
 

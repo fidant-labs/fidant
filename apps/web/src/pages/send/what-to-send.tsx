@@ -112,7 +112,7 @@ export function HandedQuestion({
 }: {
   /** The file the page asks about, if any. */
   asked: HandedFile | undefined;
-  onTake(handed: HandedFile): void;
+  onTake(handed: HandedFile, event: MouseEvent): void;
   onOther(): void;
 }) {
   const { t, lang } = useI18n();
@@ -140,7 +140,7 @@ export function HandedQuestion({
       </div>
       {asked && (
         <div class="mt-4 flex flex-wrap gap-3">
-          <Button type="button" onClick={() => onTake(asked)}>
+          <Button type="button" onClick={(event) => onTake(asked, event)}>
             {t.send.handed.take}
           </Button>
           <Button type="button" variant="outline" onClick={onOther}>
