@@ -18,6 +18,7 @@
 
 import {
   type ClientMessage,
+  type JoinedMessage,
   parseServerMessage,
   RETRY_MAX_MS,
   SERVICE_RESTART,
@@ -76,9 +77,28 @@ export type SignalingOptions = {
    * it. For in-page observers such as the trace log only: the messages carry link IDs and tokens.
    */
   onMessage?: (...args: SignalMessage) => void;
+  /**
+   * The only turn: and turns: URLs taken from `joined`, exactly as the pages name them (0167).
+   * Without a list, as on a local stack, every one is taken.
+   */
+  relayUrls: readonly string[] | undefined;
 };
 
-export function connectSignaling({ url, onMessage }: SignalingOptions): SignalingClient {
+const isStun = (url: string) => url.startsWith("stun:");
+
+/** `joined` without the relays the pages don't name, as if the server had never offered them. */
+function onlyNamed(joined: JoinedMessage, named: readonly string[]): JoinedMessage {
+  const iceServers = joined.iceServers
+    .map((server) => ({
+      ...server,
+      urls: server.urls.filter((url) => isStun(url) || named.includes(url)),
+    }))
+    .filter((server) => server.urls.length > 0);
+  const turn = joined.turn && iceServers.some(({ urls }) => !urls.every(isStun));
+  return { ...joined, iceServers, turn };
+}
+
+export function connectSignaling({ url, onMessage, relayUrls }: SignalingOptions): SignalingClient {
   const messageListeners = new Set<(message: ServerMessage) => void>();
   const openListeners = new Set<() => void>();
   const closeListeners = new Set<(info: SignalingClose) => void>();
@@ -149,7 +169,8 @@ export function connectSignaling({ url, onMessage }: SignalingOptions): Signalin
     });
 
     next.addEventListener("message", (event: MessageEvent) => {
-      const message = typeof event.data === "string" ? parseServerMessage(event.data) : undefined;
+      const parsed = typeof event.data === "string" ? parseServerMessage(event.data) : undefined;
+      const message = parsed?.t === "joined" && relayUrls ? onlyNamed(parsed, relayUrls) : parsed;
       if (!message) {
         console.warn("fidant: ignored an invalid signaling message");
         return;

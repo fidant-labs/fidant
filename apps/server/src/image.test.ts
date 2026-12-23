@@ -22,12 +22,17 @@ const printSlack = [
   "['SLACK_SIGNING_SECRET', 'SLACK_TARGET_KEY', 'SLACK_CLIENT_SECRET'].map((name) => process.env[name] ?? 'gone').join(' ')",
 ];
 
-test("the image is .node-version's node by digest, sets no ENV and runs as node", () => {
+test("the image is .node-version's node by digest, checks pnpm's sha512, sets no ENV and runs as node", () => {
+  assert.match(nodeVersion, /^\d+\.\d+\.\d+$/);
   const images = [...dockerfile.matchAll(/^FROM (\S+)/gm)].map((match) => match[1]);
   assert.ok(images.length > 0);
   for (const image of images) {
-    assert.match(image ?? "", new RegExp(`^node:${nodeVersion}\\.[\\w.-]+@sha256:[0-9a-f]{64}$`));
+    assert.match(image ?? "", new RegExp(`^node:${nodeVersion}-[\\w.-]+@sha256:[0-9a-f]{64}$`));
   }
+  assert.match(
+    dockerfile,
+    /"\$\{manager#\*\+sha512\.\} {2}(\S+)" \| sha512sum -c - \\\n {2}&& npm install --global \1 \\\n/,
+  );
   assert.doesNotMatch(dockerfile, /^ENV /m);
   const last = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
   assert.match(last, /^USER node$/m);

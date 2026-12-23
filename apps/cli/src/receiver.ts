@@ -88,10 +88,10 @@ import {
   type ReceiverHooks,
 } from "@fidant/transfer/receiver-controller";
 import { keyFingerprint, type Request } from "@fidant/transfer/request";
-import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { isTextOffer, TEXT_NAME } from "@fidant/transfer/text-secret";
 import { NodeRTC } from "./rtc.ts";
 import { createFileSink } from "./save-file.ts";
+import type { SignalingServer } from "./signaling.ts";
 /** Why the run ended: exit 1, though in a group most end only the submission (0128 points 5 and 6). */
 export type ReceiverProblem =
   /** A server from before 0074, which can't hold a request (0084 point 8). */
@@ -256,7 +256,7 @@ function fileCounter(bundle: number, entries: readonly BundleEntry[]) {
   };
 }
 
-export type ReceiverOptions = {
+export type ReceiverOptions = SignalingServer & {
   /** From createRequest: its link ID and key pair. */
   request: Pick<Request, "linkId" | "keys">;
   /** Where the answer goes: an existing folder the caller checked, or undefined to hold a secret in memory. */
@@ -265,8 +265,6 @@ export type ReceiverOptions = {
   fields?: readonly Field[];
   /** The requester's name, which every attempt's FORM carries (0145). It must fit beside `fields`. */
   from?: string;
-  /** Like wss://fidant.se/signal. */
-  signalingUrl: string;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
   group?: boolean;
   /** The most bytes the files may have together (0136). Never set with `group` or SECRET_FORM: main.ts refuses it. */
@@ -292,7 +290,7 @@ export type ReceiverOptions = {
     signal: AbortSignal,
   ): Promise<boolean>;
   /** For tests. */
-  connect?: (options: { url: string }) => SignalingClient;
+  connect?: NonNullable<ReceiverControllerOptions["connect"]>;
   createPeer?: ReceiverControllerOptions["createPeer"];
   rtc?: typeof RTCPeerConnection;
   mark?: Parameters<typeof createFileSink>[2];
@@ -475,6 +473,7 @@ function receive(
               },
         }),
     signalingUrl: options.signalingUrl,
+    relayUrls: options.relayUrls,
     capabilities: CLI_CAPABILITIES,
     afterLoss: "continue",
     accepted: () => accepted,

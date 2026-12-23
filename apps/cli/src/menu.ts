@@ -29,6 +29,7 @@ import {
   type SenderSeams,
 } from "./sender.ts";
 import { openShareMenu, type ShareStart, shareOffered } from "./share-menu.ts";
+import type { SignalingServer } from "./signaling.ts";
 
 /**
  * The files at `path` with their sizes, from the stat that main.ts made, in order, then a secret
@@ -43,6 +44,7 @@ export type MenuOptions = MenuInput & {
   origin: string;
   /** The signaling server to host the links on. */
   signalingUrl: string;
+  relayUrls: SignalingServer["relayUrls"];
   relay?: boolean;
   /** Recipients to start with, from --to. */
   names?: readonly string[];
@@ -236,6 +238,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       ...input,
       origin: options.origin,
       signalingUrl: options.signalingUrl,
+      relayUrls: options.relayUrls,
       relay,
       // The menu answers the ask to allow our relay for one link (r).
       asks: true,

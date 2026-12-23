@@ -27,6 +27,7 @@ import { eraseDrawn, fieldPrompt, promptSecret, type SecretPromptIo } from "./se
 import { type AddRecipient, type SendOutcome, send } from "./send.ts";
 import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
+import type { SignalingServer } from "./signaling.ts";
 
 /** Where the CLI writes: the link to `out`, everything else to `err`. */
 export type SendIO = {
@@ -75,6 +76,7 @@ export async function runSend(
   options: SenderInput & {
     origin: string;
     signalingUrl: string;
+    relayUrls: SignalingServer["relayUrls"];
     /** How long to wait for each recipient to start the download (see send.ts), validated by waitMilliseconds. */
     waitMs: number;
     relay?: boolean;
@@ -306,6 +308,7 @@ export async function runSend(
       ...input,
       origin: options.origin,
       signalingUrl: options.signalingUrl,
+      relayUrls: options.relayUrls,
       relay: options.relay ?? false,
       ...(options.from && { from: options.from }),
       waitMs: options.waitMs,

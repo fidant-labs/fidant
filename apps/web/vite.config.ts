@@ -28,19 +28,23 @@ import {
 
 const signalsFile = process.env.SIGNALS_FILE;
 
-function readSignals(file: string): string {
+function readList(file: string | URL, name: string): string {
   try {
     return readFileSync(file, "utf8");
   } catch {
-    throw new Error("The signaling list could not be read.");
+    throw new Error(`The ${name} list could not be read.`);
   }
 }
 
-const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
+const signals = buildSignals(signalsFile ? readList(signalsFile, "signaling") : undefined, () =>
+  readList(process.env.RELAYS_FILE || new URL("../server/relays.json", import.meta.url), "relay"),
+);
 
 // The CLI reads /cli.json to learn the oldest version these pages still work with.
 const cliJson = cliFile(
   JSON.parse(readFileSync(new URL("../cli/package.json", import.meta.url), "utf8")).version,
+  undefined,
+  signals.relays,
 );
 
 const latinGeist = /^assets\/geist-latin-[\w-]+\.woff2$/;
@@ -51,6 +55,7 @@ let root = "";
 export default defineConfig({
   define: {
     __SIGNALING_URL__: JSON.stringify(signals.url),
+    __RELAY_URLS__: JSON.stringify(signals.relays ?? null),
     __SLACK_TARGET_KEYS__: JSON.stringify(trustedKeys(process.env)),
   },
   plugins: [

@@ -17,11 +17,11 @@ import {
 } from "./frames.ts";
 import { deriveFileKey } from "./keys.ts";
 import type { createSenderPeer, Peer, PeerOptions } from "./peer.ts";
-import type { SignalingClient, SignalingClose } from "./signaling-client.ts";
+import type { connectSignaling, SignalingClient, SignalingClose } from "./signaling-client.ts";
 
 /** The seams the fakes replace: the signaling client, the peer and its connection class. */
 export type FakeSeams = {
-  connect: (options: { url: string }) => SignalingClient;
+  connect: typeof connectSignaling;
   createPeer: typeof createSenderPeer;
   rtc: typeof RTCPeerConnection;
 };

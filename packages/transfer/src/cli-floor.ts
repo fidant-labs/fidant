@@ -10,6 +10,8 @@ export const MINIMUM_CLI = "0.14.0";
 export interface CliFile {
   minimum: string;
   current: string;
+  /** The relays' turn: and turns: URLs, from a build that knows them: the only ones the CLI takes from a server (0167). */
+  relays?: string[];
 }
 
 /** `X.Y.Z` with digits only, no leading zeros, each part at most nine digits. */
@@ -36,14 +38,14 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /** The text of `/cli.json` for a build whose CLI is `current`. Throws on a bad version or a floor above it. */
-export function cliFile(current: string, minimum: string = MINIMUM_CLI): string {
+export function cliFile(current: string, minimum: string = MINIMUM_CLI, relays?: string[]): string {
   if (!isVersion(current) || !isVersion(minimum)) {
     throw new Error("cli.json needs X.Y.Z versions");
   }
   if (compareVersions(minimum, current) > 0) {
     throw new Error("cli.json's minimum is above its current version");
   }
-  const file: CliFile = { minimum, current };
+  const file: CliFile = { minimum, current, ...(relays && { relays }) };
   return `${JSON.stringify(file)}\n`;
 }
 
@@ -73,5 +75,9 @@ export function parseCliFile(text: string): CliFile | undefined {
   if (!isVersion(minimum) || !isVersion(current)) {
     return undefined;
   }
-  return { minimum, current };
+  const relays: unknown = Object.hasOwn(value, "relays") ? Reflect.get(value, "relays") : undefined;
+  if (!Array.isArray(relays) || !relays.every((url) => typeof url === "string")) {
+    return { minimum, current };
+  }
+  return { minimum, current, relays };
 }

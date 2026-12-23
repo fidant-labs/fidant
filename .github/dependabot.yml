@@ -21,8 +21,9 @@ updates:
       actions:
         patterns: ["*"]
   # The signaling image's base and the e2e network suite's base images, pinned by tag and digest.
-  # networks.test.ts and image.test.ts hold node's major to .node-version and networks.test.ts holds ubuntu's
-  # release to the Lightsail blueprint, so those move only by hand; Dependabot still refreshes their digests.
+  # networks.test.ts and image.test.ts hold node to .node-version's exact release, so a pull request that moves
+  # node stays red until a maintainer moves .node-version in it too. networks.test.ts holds ubuntu's release to
+  # the Lightsail blueprint, so that moves only by hand; Dependabot still refreshes its digest.
   # The relay runs privileged, and the signaling image runs in production, so a new version waits a week.
   - package-ecosystem: docker
     directories:

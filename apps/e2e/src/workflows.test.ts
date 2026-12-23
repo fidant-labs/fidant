@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 import { relayOutput, relays } from "../../infra/src/config.ts";
 import { groups } from "./groups.ts";
@@ -283,6 +286,7 @@ test("deploy-infra.yml skips a push that changes only Markdown under apps/infra,
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
         ".node-version",
+        ".github/scripts/install-pnpm.sh",
         ".github/workflows/deploy-infra.yml",
       ],
     },
@@ -297,6 +301,85 @@ test("deploy-infra.yml skips a push that changes only Markdown under apps/infra,
   assert.ok(files.includes("src/app.ts"), "the walk found no infra code");
   for (const path of files) {
     assert.doesNotMatch(readFileSync(new URL(path, infra), "utf8"), /\.md["'`]/i, path);
+  }
+});
+
+test("every job that runs pnpm installs it with install-pnpm.sh first, and every setup-node takes .node-version's exact release", () => {
+  const version = readFileSync(new URL("../../../.node-version", import.meta.url), "utf8");
+  assert.match(version, /^\d+\.\d+\.\d+\n$/);
+  type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
+  let installs = 0;
+  for (const name of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n))) {
+    const text = readFileSync(new URL(name, dir), "utf8");
+    assert.doesNotMatch(text, /uses: pnpm\/|corepack|npm (install|i) .*pnpm/, name);
+    const jobs = parse(name).jobs as Record<string, { steps?: Step[] }>;
+    for (const [id, { steps = [] }] of Object.entries(jobs)) {
+      const install = steps.findIndex((step) =>
+        /^(set -euo pipefail\n)?\.github\/scripts\/install-pnpm\.sh\n?$/.test(step.run ?? ""),
+      );
+      const first = steps.findIndex(
+        (step) => step.with?.cache === "pnpm" || /^\s*pnpm /m.test(step.run ?? ""),
+      );
+      installs += Number(install >= 0);
+      assert.ok(first < 0 || (install >= 0 && install < first), `${name}: ${id}`);
+      for (const step of steps.filter((step) => step.uses?.startsWith("actions/setup-node@"))) {
+        assert.equal(step.with?.["node-version-file"], ".node-version", `${name}: ${id}`);
+        assert.equal(step.with?.["node-version"], undefined, `${name}: ${id}`);
+      }
+    }
+  }
+  assert.ok(installs > 0);
+});
+
+test("install-pnpm.sh puts pnpm on PATH only when the tarball has packageManager's sha512", () => {
+  const script = fileURLToPath(
+    new URL("../../../.github/scripts/install-pnpm.sh", import.meta.url),
+  );
+  const install = (packageManager: (sum: string) => string) =>
+    withDir((cwd) => {
+      mkdirSync(join(cwd, "package", "bin"), { recursive: true });
+      writeFileSync(join(cwd, "package", "bin", "pnpm.mjs"), "#!/bin/sh\necho pnpm runs\n", {
+        mode: 0o755,
+      });
+      execFileSync("tar", ["-czf", "served.tgz", "package"], { cwd });
+      const sum = createHash("sha512").update(readFileSync(join(cwd, "served.tgz")));
+      const manifest = { packageManager: packageManager(sum.digest("hex")) };
+      writeFileSync(join(cwd, "package.json"), JSON.stringify(manifest));
+      mkdirSync(join(cwd, "stubs"));
+      writeFileSync(
+        join(cwd, "stubs", "curl"),
+        '#!/bin/sh\necho "$@" >>curl.log\ncp served.tgz "$RUNNER_TEMP/pnpm/pnpm.tgz"\n',
+        { mode: 0o755 },
+      );
+      const path = join(cwd, "github-path");
+      writeFileSync(path, "");
+      const { status, stdout } = bash(script, cwd, {
+        PATH: `${join(cwd, "stubs")}:${process.env.PATH}`,
+        RUNNER_TEMP: cwd,
+        GITHUB_PATH: path,
+      });
+      const added = readFileSync(path, "utf8").trim();
+      const log = join(cwd, "curl.log");
+      return {
+        status,
+        stdout,
+        fetched: existsSync(log) ? readFileSync(log, "utf8") : "",
+        runs: added && execFileSync(join(added, "pnpm"), { encoding: "utf8" }),
+      };
+    });
+  const good = install((sum) => `pnpm@1.2.3+sha512.${sum}`);
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.fetched, / https:\/\/registry\.npmjs\.org\/pnpm\/-\/pnpm-1\.2\.3\.tgz$/m);
+  assert.equal(good.runs, "pnpm runs\n");
+  const wrong = install(() => `pnpm@1.2.3+sha512.${"0".repeat(128)}`);
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stdout, /::error::pnpm 1\.2\.3 is not the one/);
+  assert.equal(wrong.runs, "");
+  for (const manager of ["pnpm@1.2.3", "pnpm@1.2.3+sha512.abc", "pnpm@^1.2.3"]) {
+    const unpinned = install(() => manager);
+    assert.equal(unpinned.status, 1, manager);
+    assert.match(unpinned.stdout, /::error::packageManager is not/, manager);
+    assert.equal(unpinned.fetched + unpinned.runs, "", manager);
   }
 });
 
