@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type Cli, expectRecorded, framesOf, hasCliAfter, startCli } from "../src/cli.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
+import { leakFailed } from "../src/leaks/report.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
 import { allocations, peerList, relayOnly, relayUp, since, sizeOf } from "../src/relay.ts";
 import { download, sha256Hex, takeButton, test } from "../src/transfer.ts";
@@ -87,7 +88,7 @@ test("a recipient that can use only the relay gets the file from the CLI", async
     const ended = await cli.exited;
     // Compared as booleans, so a failure message never prints the key, and first, so the checks
     // below that print stderr only run once stderr is known to hold no key.
-    expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
+    expect(ended.stderr.includes(secret), leakFailed("the secret on stderr")).toBe(false);
     expect(ended.stdout.trim() === printed, "stdout is the printed link alone").toBe(true);
     expect(ended.code, ended.stderr).toBe(0);
     expect(ended.stderr).toContain("Delivered");

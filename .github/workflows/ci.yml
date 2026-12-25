@@ -247,7 +247,6 @@ jobs:
           set -euo pipefail
           list="$RUNNER_TEMP/compat/installed.tsv"
           [ -s "$list" ] || { echo "::error::cli-compat: no release was installed"; exit 1; }
-          report="$RUNNER_TEMP/compat/report.json"
           # The list comes in on fd 3, so nothing the loop runs can read it from stdin.
           while IFS=$'\t' read -r v path <&3; do
             if ! [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
@@ -258,6 +257,7 @@ jobs:
               echo "::error::cli-compat: fidant $v is not installed where the install step puts it"
               exit 1
             fi
+            report="$RUNNER_TEMP/compat/report-$v.json"
             echo "::group::fidant $v"
             if ! PLAYWRIGHT_JSON_OUTPUT_FILE="$report" FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts --retries=1 --reporter=list,json; then
               echo "::endgroup::"

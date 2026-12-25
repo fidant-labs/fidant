@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { load } from "js-yaml";
 import { cliCompatSpecs } from "./groups.ts";
+import { formatBlocked, formatLeakReport } from "./leaks/report.ts";
 import { bash, withDir } from "./release-harness.ts";
 
 // ci.yml's cli-compat job (docs/decisions/0076-run-released-commands-against-pull-requests.md):
@@ -177,8 +178,8 @@ test("one build serves every release, before any runs, and it trusts no Slack te
   assert.ok(all.indexOf(build) < all.indexOf(named("Run the releases")));
 });
 
-/** Runs the loop over `reports`, one release each, with a pnpm that leaves that report and observations and exits 1 on "unexpected". */
-function runReleases(...reports: { status: string; error?: string }[]) {
+/** Runs the loop over `reports`, one release each, with a pnpm that leaves that report, unless its status is "unreported", and observations, and exits 1 on "unexpected". */
+function runReleases(...reports: { status: string; error?: string | undefined }[]) {
   return withDir((dir) => {
     const file = (path: string, content: string, mode = 0o644) => {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -190,6 +191,9 @@ function runReleases(...reports: { status: string; error?: string }[]) {
     reports.forEach(({ status, error }, i) => {
       const v = versions[i] as string;
       file(cli(v), "");
+      if (status === "unreported") {
+        return;
+      }
       const results = error ? [{ error: { message: error } }, {}] : [{}];
       const spec = {
         title: "sends",
@@ -202,10 +206,11 @@ function runReleases(...reports: { status: string; error?: string }[]) {
     file(
       "bin/pnpm",
       `#!/bin/sh
-cp "$RUNNER_TEMP/$FIDANT_E2E_CLI_RELEASE.json" "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+from="$RUNNER_TEMP/$FIDANT_E2E_CLI_RELEASE.json"
+[ ! -f "$from" ] || cp "$from" "$PLAYWRIGHT_JSON_OUTPUT_FILE"
 mkdir -p apps/e2e/observations
 echo "$FIDANT_E2E_CLI_RELEASE" > apps/e2e/observations/run
-! grep -q '"unexpected"' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+! grep -qs '"unexpected"' "$from"
 `,
       0o755,
     );
@@ -217,9 +222,9 @@ echo "$FIDANT_E2E_CLI_RELEASE" > apps/e2e/observations/run
       GITHUB_OUTPUT: join(dir, "output"),
       GITHUB_STEP_SUMMARY: join(dir, "summary"),
     });
-    assert.equal(stderr, "");
     return {
       status,
+      stderr,
       stdout,
       summary: readFileSync(join(dir, "summary"), "utf8"),
       output: readFileSync(join(dir, "output"), "utf8"),
@@ -242,6 +247,7 @@ test("a test that passes only when retried passes with a warning and a summary l
 
   const clean = runReleases({ status: "expected" }, { status: "skipped" });
   assert.equal(clean.status, 0);
+  assert.equal(flaky.stderr + clean.stderr, "");
   assert.doesNotMatch(clean.stdout, /::(warning|error)::/);
   assert.deepEqual([clean.summary, clean.output, clean.kept], ["", "", []]);
 });
@@ -254,7 +260,16 @@ test("a test that fails twice, or a leak check that fails once, fails the job", 
     /^::error::cli-compat: fidant 0\.1\.0 fails against this pull request/m,
   );
 
-  const leaked = runReleases({ status: "flaky", error: "Error: Leak check failed: 1 finding(s)" });
-  assert.equal(leaked.status, 1);
-  assert.match(leaked.stdout, /^::error::cli-compat: a leak check failed with fidant 0\.1\.0/m);
+  for (const message of [
+    formatLeakReport([], ["run/out.log:2: key"]),
+    formatBlocked(["  recipient (request): https://example.com/"]),
+  ]) {
+    const leaked = runReleases({ status: "flaky", error: `Error: ${message}` });
+    assert.equal(leaked.status, 1, message);
+    assert.match(leaked.stdout, /^::error::cli-compat: a leak check failed with fidant 0\.1\.0/m);
+  }
+});
+
+test("a release whose run left no report fails the job", () => {
+  assert.notEqual(runReleases({ status: "expected" }, { status: "unreported" }).status, 0);
 });

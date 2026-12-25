@@ -5,6 +5,7 @@ import { HANDOFF_FRAGMENT } from "@fidant/protocol";
 import { compareVersions, isVersion } from "@fidant/transfer/cli-floor";
 import { expect, test } from "@playwright/test";
 import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
+import { leakFailed } from "./leaks/report.ts";
 import type { ObservationRecord } from "./observations.ts";
 import { startTerminal, type Terminal } from "./terminal.ts";
 
@@ -326,7 +327,7 @@ export function expectRecorded(records: readonly ObservationRecord[], origin: st
     records.filter(
       (record) => record.type === "request" && record.url.startsWith(floor) && record.url !== floor,
     ),
-    "the floor check carries no query",
+    leakFailed("the floor check carries no query"),
   ).toEqual([]);
   expect(requested("GET", `${origin}/signals.json`), "the /signals.json request was recorded").toBe(
     true,

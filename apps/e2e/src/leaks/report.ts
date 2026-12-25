@@ -18,6 +18,19 @@ export function logViolations(
   );
 }
 
+/**
+ * The message of a failed leak assertion. Those in `cliCompatSpecs` all take it, because ci.yml's
+ * cli-compat job looks for its first words in the report, so that a retry never clears a leak.
+ */
+export const leakFailed = (what: string) => `Leak check failed: ${what}`;
+
+/** The failure message for `blocked`, a line for each request the recorders aborted. */
+export const formatBlocked = (blocked: readonly string[]) =>
+  leakFailed(
+    `the browser tried to reach ${blocked.length} URL(s) outside the local stack. ` +
+      `They were aborted:\n${blocked.join("\n")}`,
+  );
+
 /** At most this many findings or violations are listed; the rest are counted. */
 const maxListed = 50;
 
@@ -36,9 +49,10 @@ export function formatLeakReport(
     return undefined;
   }
   const parts = [
-    `Leak check failed: ${findings.length} finding(s), ` +
-      `${violations.length} server stdout violation(s)` +
-      (shape.length > 0 ? `, ${shape.length} signaling shape violation(s).` : "."),
+    leakFailed(
+      `${findings.length} finding(s), ${violations.length} server stdout violation(s)` +
+        (shape.length > 0 ? `, ${shape.length} signaling shape violation(s).` : "."),
+    ),
   ];
   if (seed) {
     parts.push(`Replay the canaries with FIDANT_E2E_SEED=${seed}.`);

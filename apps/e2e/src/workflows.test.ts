@@ -514,6 +514,9 @@ test("every upload of the e2e observations leaves out saved mail, whose links ca
         assert.match(String(step.uses), /^actions\/upload-artifact@/, `${name} ${id}`);
         const lines = path.trim().split("\n");
         const included = lines.filter((line) => !line.startsWith("!"));
+        for (const folder of included) {
+          assert.match(folder, /^apps\/e2e\/observations(-retried)?$/, `${name} ${id}`);
+        }
         assert.deepEqual(
           lines,
           [...included, ...included.map((folder) => `!${folder}/**/mail/**`)],
