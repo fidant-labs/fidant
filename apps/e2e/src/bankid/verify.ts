@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHash, X509Certificate } from "node:crypto";
+import { createHash, verify, X509Certificate } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,32 @@ export interface Certificates {
   user: X509Certificate;
   /** The user's issuer first, no root. */
   intermediates: X509Certificate[];
+}
+
+/**
+ * BankID's seven steps ("Verifying signatures" in its documentation), on a completed order and the
+ * root the caller trusts. Returns the signed XML, or throws naming the step that failed.
+ */
+export function verifyCompletion(
+  completion: { signature: string; ocspResponse: string },
+  rootPem: string,
+): string {
+  const xml = Buffer.from(completion.signature, "base64").toString();
+  const certificates = readCertificates(xml);
+  checkOcsp(completion.ocspResponse, completion.signature, certificates, rootPem);
+  checkXml(xml, certificates.user);
+  return xml;
+}
+
+export function readCertificates(xml: string): Certificates {
+  const found = [...only(xml, "KeyInfo").matchAll(/<X509Certificate>([^<]+)</g)].map(
+    ([, base64]) => new X509Certificate(Buffer.from(base64 as string, "base64")),
+  );
+  const [user, ...intermediates] = found;
+  if (!user || intermediates.length === 0) {
+    throw new Error("The signature holds no certificate chain.");
+  }
+  return { user, intermediates };
 }
 
 /** Steps 1 to 6: everything about certificates, with the openssl command as the judge. */
@@ -69,4 +95,39 @@ export function checkOcsp(
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Step 7: the XML signature, over the raw bytes of each element, which BankID writes canonically. */
+export function checkXml(xml: string, user: X509Certificate): void {
+  const signedInfo = only(xml, "SignedInfo");
+  const value = only(xml, "SignatureValue").replace(/<[^>]*>/g, "");
+  if (!verify("sha256", Buffer.from(signedInfo), user.publicKey, Buffer.from(value, "base64"))) {
+    throw new Error("Step 7, the signature does not match SignedInfo.");
+  }
+  const references = signedInfo
+    .split("<Reference ")
+    .slice(1)
+    .map((text) => [/URI="#(\w+)"/.exec(text)?.[1], /<DigestValue>([^<]+)</.exec(text)?.[1]]);
+  const expected = { bidSignedData: "bankIdSignedData", bidKeyInfo: "KeyInfo" };
+  if (references.map(([id]) => id).join() !== Object.keys(expected).join()) {
+    throw new Error("Step 7, SignedInfo does not name the two elements it must.");
+  }
+  for (const [id, digest] of references) {
+    const element = only(xml, expected[id as keyof typeof expected]);
+    if (!element.slice(0, element.indexOf(">")).includes(` Id="${id}"`)) {
+      throw new Error(`Step 7, no element is ${id}.`);
+    }
+    if (createHash("sha256").update(element).digest("base64") !== digest) {
+      throw new Error(`Step 7, the digest of ${id} does not match.`);
+    }
+  }
+}
+
+/** The one element with this name, tags included. */
+export function only(xml: string, name: string): string {
+  const [match, ...more] = xml.match(new RegExp(`<${name}[ >].*?</${name}>`, "gs")) ?? [];
+  if (!match || more.length > 0) {
+    throw new Error(`The signature must hold one ${name}.`);
+  }
+  return match;
 }
