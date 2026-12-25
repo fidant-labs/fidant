@@ -208,26 +208,26 @@ test("a path with // stays the not-found page, and its links still open their pa
   await expect(page.locator("main h1")).toHaveText("This link doesn't work");
 });
 
-test("every page but the landing and Slack app pages starts its content as far below the header (FID-606)", async ({
-  page,
-  request,
-}) => {
-  const sitemap = await (await request.get("/sitemap.xml")).text();
-  const heroes = ["/", "/sv", "/apps/slack", "/sv/appar/slack"];
-  const paths = [
-    ...[...sitemap.matchAll(/<loc>https:\/\/fidant\.se([^<]+)<\/loc>/g)].map((m) => m[1] ?? ""),
-    "/no-such-page",
-    "/apps/slack/installed",
-    "/apps/slack/not-installed",
-    "/sv/appar/slack/installerad",
-    "/sv/appar/slack/inte-installerad",
-    "/r/AAAAAAAAAAAAAAAAAAAAAA",
-    "/s/AAAAAAAAAAAAAAAAAAAAAA",
-  ].filter((path) => !heroes.includes(path));
-  for (const [width, height] of [
-    [1280, 800],
-    [390, 844],
-  ] as const) {
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+] as const) {
+  test(`every page but the landing and Slack app pages starts its content as far below the header, ${width} px wide (FID-606)`, async ({
+    page,
+    request,
+  }) => {
+    const sitemap = await (await request.get("/sitemap.xml")).text();
+    const heroes = ["/", "/sv", "/apps/slack", "/sv/appar/slack"];
+    const paths = [
+      ...[...sitemap.matchAll(/<loc>https:\/\/fidant\.se([^<]+)<\/loc>/g)].map((m) => m[1] ?? ""),
+      "/no-such-page",
+      "/apps/slack/installed",
+      "/apps/slack/not-installed",
+      "/sv/appar/slack/installerad",
+      "/sv/appar/slack/inte-installerad",
+      "/r/AAAAAAAAAAAAAAAAAAAAAA",
+      "/s/AAAAAAAAAAAAAAAAAAAAAA",
+    ].filter((path) => !heroes.includes(path));
     await page.setViewportSize({ width, height });
     const below: Record<string, number> = {};
     for (const path of paths) {
@@ -241,9 +241,9 @@ test("every page but the landing and Slack app pages starts its content as far b
       });
     }
     const about = below["/about"];
-    expect(below, `${width} px`).toEqual(Object.fromEntries(paths.map((path) => [path, about])));
-  }
-});
+    expect(below).toEqual(Object.fromEntries(paths.map((path) => [path, about])));
+  });
+}
 
 const small = (count: number, from = 0) =>
   Array.from({ length: count }, (_, i) => ({
