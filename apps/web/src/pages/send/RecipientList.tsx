@@ -119,36 +119,39 @@ export function RecipientList({
   return (
     <>
       <ul class="mt-3 mb-4 grid gap-3" aria-label={t.send.recipients}>
-        {ordered.map((recipient) => (
-          <RecipientRow
-            // Names are unique (onAdd refuses a taken one) and survive a link swap, so the card keeps its live regions and focus.
-            key={recipient.name}
-            recipient={recipient}
-            logButton={
-              activity &&
-              logs.has(recipient.name) && (
-                <activity.ActivityButton
-                  name={recipient.name}
-                  log={logs.get(recipient.name) ?? []}
-                  onOpen={() => setLogOf(recipient.name)}
-                />
-              )
-            }
-            fileSize={fileSize}
-            onRemove={onRemove}
-            onAllow={onAllow}
-            check={checks[recipient.linkId]}
-            onCompare={
-              unanswered(recipient) && checks[recipient.linkId]?.later
-                ? () => onLater(recipient.linkId, false)
-                : undefined
-            }
-            chat={chat}
-            post={post}
-            channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
-            onPosting={onPosting}
-          />
-        ))}
+        {ordered.map((recipient) => {
+          const log = logs.get(recipient.name);
+          return (
+            <RecipientRow
+              // Names are unique (onAdd refuses a taken one) and survive a link swap, so the card keeps its live regions and focus.
+              key={recipient.name}
+              recipient={recipient}
+              logButton={
+                activity &&
+                log && (
+                  <activity.ActivityButton
+                    name={recipient.name}
+                    log={log}
+                    onOpen={() => setLogOf(recipient.name)}
+                  />
+                )
+              }
+              fileSize={fileSize}
+              onRemove={onRemove}
+              onAllow={onAllow}
+              check={checks[recipient.linkId]}
+              onCompare={
+                unanswered(recipient) && checks[recipient.linkId]?.later
+                  ? () => onLater(recipient.linkId, false)
+                  : undefined
+              }
+              chat={chat}
+              post={post}
+              channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
+              onPosting={onPosting}
+            />
+          );
+        })}
       </ul>
       {/* Outside the cards: a delivered card moves in the list, which would close its own. */}
       {activity && (
