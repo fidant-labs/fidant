@@ -64,7 +64,7 @@ async function answer(orders: Orders, req: IncomingMessage, res: ServerResponse)
     [`${apiPath}/collect`, orders.collect],
     [`${apiPath}/cancel`, orders.cancel],
   ]).get(path);
-  if (call) {
+  if (typeof call === "function") {
     requirePost(req);
     if (req.headers["content-type"]?.toLowerCase() !== "application/json") {
       const details = "Content-Type must be application/json, without a charset.";
@@ -84,7 +84,7 @@ async function answer(orders: Orders, req: IncomingMessage, res: ServerResponse)
     ["/approve", (form) => orders.app.approve(form.get("orderRef"), form.get("personalNumber"))],
     ["/cancel", (form) => orders.app.cancel(form.get("orderRef"))],
   ]).get(path);
-  if (!act) {
+  if (typeof act !== "function") {
     throw new ApiError(404, "notFound", "No such path.");
   }
   requirePost(req);
