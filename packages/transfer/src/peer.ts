@@ -224,8 +224,9 @@ export type PeerOptions = {
   /**
    * Nothing has connected relayFallbackMs after the answer, or SLOW_DIRECT_MS after it when
    * the other side's STUN checks were arriving by then, or ICE dropped later than relayFallbackMs
-   * and before the channel opened, and this peer got no TURN URL to add. Called at most once. The peer stays as it is, unless its connection
-   * reports "failed" or "closed", then or later: it closes with "connection-failed" after this call.
+   * and before the channel opened, and this peer got no TURN URL to add. Called at most once.
+   * The peer stays as it is, unless its connection reports "failed" or "closed", then or later:
+   * it closes with "connection-failed" after this call.
    */
   onSetupStalled?(): void;
   /**
