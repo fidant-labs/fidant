@@ -17,7 +17,7 @@ import {
   type NumberCheck,
   numberMatched,
 } from "@fidant/transfer/request-pin";
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
@@ -28,8 +28,10 @@ import { ItemCard } from "../../components/ItemCard.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
+import type { ActivityLog, useActivityView } from "../../lib/activity.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
+import { nextRequestLog, type RequestReport } from "../../lib/request-activity.ts";
 import { writeSession } from "../../lib/session.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
@@ -50,6 +52,7 @@ export const checkId = (key: number) => `request-${key}`;
 export function RequestLink({
   linkKey,
   name,
+  activity,
   group,
   max,
   check,
@@ -71,6 +74,7 @@ export function RequestLink({
   linkKey: number;
   /** The link's name, only ever on this page. */
   name: string;
+  activity: ReturnType<typeof useActivityView>;
   group: boolean;
   /** A group link stops collecting at this many submissions (decision 0138). */
   max: number;
@@ -128,6 +132,21 @@ export function RequestLink({
   // Keyed to the sender key it was computed from, so a fingerprint never outlives its key.
   const [computed, setComputed] = useState<{ key: string; fingerprint: string } | undefined>();
   const [typed, setTyped] = useState("");
+  const [log, setLog] = useState<ActivityLog>([]);
+  const [logOpen, setLogOpen] = useState(false);
+  const report = (what: RequestReport, sender?: number) => {
+    const at = Date.now();
+    setLog((lines) => nextRequestLog(lines, what, at, sender));
+  };
+  // A group's senders' public keys, in the order they first paired, and each receive page's sender from 1.
+  const senderKeys = useRef<string[]>([]);
+  const senderOf = useRef(new Map<number, number>());
+  const reportFor = (key: number, what: RequestReport) => {
+    const sender = senderOf.current.get(key);
+    if (sender !== undefined) {
+      report(what, sender);
+    }
+  };
   const { note, copy } = useCopyNote();
   const nameRef = useRef<HTMLParagraphElement>(null);
 
@@ -138,7 +157,12 @@ export function RequestLink({
     }
     let current = true;
     createRequest(location.origin).then(
-      (request) => current && setMade(request),
+      (request) => {
+        if (current) {
+          setMade(request);
+          report("created");
+        }
+      },
       () => current && onBlocked(),
     );
     return () => {
@@ -199,11 +223,18 @@ export function RequestLink({
         // No pin across submissions: each sender's key holds only for its own pairing. One that
         // lands after Stop still counts; once the card is gone, it has nowhere to land.
         onSubmission: (submission) => setSubmissions((list) => [...list, submission]),
-        onPaired() {
+        onPaired(senderKey) {
+          const keys = senderKeys.current;
+          if (!keys.includes(senderKey)) {
+            keys.push(senderKey);
+          }
+          senderOf.current.set(key, keys.indexOf(senderKey) + 1);
+          reportFor(key, "connecting");
           setPaired((list) => [...list, key]);
           setParkedKey(key + 1);
         },
         onEnded() {
+          reportFor(key, "over");
           setPaired((list) => list.filter((each) => each !== key));
           groupRequests.current.delete(key);
         },
@@ -248,6 +279,13 @@ export function RequestLink({
   // Put off, or said to differ, while a connection is there to compare.
   const comparable =
     mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
+
+  // Before the receive page's own effects, in which it takes what the answer lets through.
+  useLayoutEffect(() => {
+    if (numbers?.said !== undefined) {
+      report(numbers.said ? "confirmed" : "differed");
+    }
+  }, [numbers?.key, numbers?.said]);
 
   // Answering the number pins its sender key (the receive page's `pin`).
   const answered = check && numbers?.said !== undefined ? numbers.key : undefined;
@@ -361,6 +399,13 @@ export function RequestLink({
             )}
           </>
         }
+        aside={
+          activity &&
+          log.length > 0 && (
+            <activity.ActivityButton name={name} log={log} onOpen={() => setLogOpen(true)} />
+          )
+        }
+        asideOver={!done && note !== "failed"}
         actions={
           <RemoveButton
             aria-label={t.send.removeFor(name)}
@@ -390,6 +435,7 @@ export function RequestLink({
               matched={numbers?.said === true}
               preview={receivePreview}
               onStatus={setStatus}
+              onReport={(what) => (group ? reportFor(key, what) : report(what))}
               shown={shown}
             />
           ))}
@@ -492,6 +538,13 @@ export function RequestLink({
           />
         )}
       </ItemCard>
+      {activity && (
+        <activity.ActivityDialog
+          name={name}
+          log={logOpen && shown ? log : undefined}
+          onClose={() => setLogOpen(false)}
+        />
+      )}
     </li>
   );
 }

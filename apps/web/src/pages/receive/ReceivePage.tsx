@@ -47,6 +47,7 @@ import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
 import { notify } from "../../lib/notify.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
+import type { RequestReport } from "../../lib/request-activity.ts";
 import { readSession, writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
 import {
@@ -132,8 +133,8 @@ type GroupRequest = {
    * its sender heard "delivered".
    */
   onSubmission(submission: Submission): void;
-  /** Called once the sender's key holds: the card parks another page for the next sender. */
-  onPaired(): void;
+  /** Called with the sender's key once it holds: the card parks another page for the next sender. */
+  onPaired(senderKey: string): void;
   /** Called when the page's pairing ended, its submission taken or not: the card drops the page. */
   onEnded(): void;
   /**
@@ -174,6 +175,7 @@ export function ReceivePage({
   holdFile = false,
   pin,
   matched = false,
+  onReport,
 }: {
   /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
   onStatus(status: TransferStatus): void;
@@ -192,6 +194,8 @@ export function ReceivePage({
   pin?: string | undefined;
   /** The requester's answer was that the number matches. */
   matched?: boolean;
+  /** Told what happens on a request, for its card's activity log. The first render's is kept. */
+  onReport?: (report: RequestReport) => void;
 }) {
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
@@ -381,6 +385,7 @@ export function ReceivePage({
       },
       capabilities: ALL_CAPABILITIES,
       onEvent(event) {
+        onReport?.(event.type === "path" ? event.path : event.type);
         switch (event.type) {
           case "waiting":
           case "connecting":
@@ -425,6 +430,17 @@ export function ReceivePage({
       },
       receive,
       onEnd(end, attempt) {
+        onReport?.(
+          end.type === "declined"
+            ? "refused"
+            : end.type !== "failed"
+              ? "over"
+              : end.reason === "checksum"
+                ? "damaged"
+                : end.reason === "outdated" || end.reason === "peer-outdated"
+                  ? "outdated"
+                  : "over",
+        );
         const next = viewOf(end, attempt);
         const state = own(attempt);
         setView(
@@ -563,6 +579,7 @@ export function ReceivePage({
       });
     const startReceiving = (offer: Offer, bytes: number) => {
       timeLeft = etaTracker(offer.size);
+      onReport?.("receiving");
       setView({ s: "receiving", offer, bytes });
     };
     return {
@@ -643,6 +660,7 @@ export function ReceivePage({
         setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
       },
       received(result) {
+        onReport?.("received");
         if (offered && submitted && request?.onSubmission) {
           // RECEIPT went out, so its sender heard "delivered": it counts even if the page
           // stopped or the peer dropped meanwhile.

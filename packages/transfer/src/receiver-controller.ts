@@ -490,8 +490,8 @@ export type ReceiverRequest = {
   | {
       /** A group's link (decision 0108): one pairing, no pin. */
       group: {
-        /** Once the sender's key holds. */
-        onPaired(): void;
+        /** Once the sender's key holds: a sender that pairs again, as a submit page does, has the same one. */
+        onPaired(senderKey: string): void;
         /** When the paired page's pairing ended. */
         onEnded(): void;
         /** Instead of `onEnded`, when the end is one every later pairing would meet (`endsGroup`). */
@@ -1570,7 +1570,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (own.group) {
         if (!paired) {
           paired = true;
-          own.group.onPaired();
+          own.group.onPaired(key);
         }
         armOfferLimit();
       }

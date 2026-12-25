@@ -636,7 +636,7 @@ test("a group's page holds its socket after a delivery, and one that never paire
       fields: [{ kind: "text", label: "Note" }],
       from: "",
       group: {
-        onPaired: () => calls.push("paired"),
+        onPaired: (key) => calls.push(key === sender.jobKey ? "paired" : "another key"),
         onEnded: () => calls.push("ended"),
         onFailed: () => calls.push("failed"),
       },
