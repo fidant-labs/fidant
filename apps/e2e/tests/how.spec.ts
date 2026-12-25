@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { allowClipboard, expect, started, test } from "../src/fixtures.ts";
+import { allowClipboard, expect, started, tabTo, test } from "../src/fixtures.ts";
 
 // The drawings animate, which the config's reduced motion would turn off.
 test.use({ reducedMotion: "no-preference" });
@@ -135,6 +135,31 @@ test("the docs menu groups the pages, lists the open page's headings and marks t
   await expect(risks).toHaveAttribute("href", "#linkWho");
   await risks.click();
   await expect(risks).toHaveAttribute("aria-current", "location");
+});
+
+test("on a short window the docs menu scrolls to its last entry, and Tab can skip the menu", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto("/how/link");
+  await started(page);
+  const menu = page.getByRole("navigation", { name: "Documentation" });
+  const last = menu.getByRole("list", { name: "Details" }).getByRole("link").last();
+  await page.evaluate(() => scrollTo(0, 900));
+  await expect(menu.getByRole("link", { name: "Link", exact: true })).toBeInViewport();
+  await expect(last).not.toBeInViewport();
+  const { x = 0 } = (await menu.boundingBox()) ?? {};
+  await page.mouse.move(x + 50, 300);
+  await page.mouse.wheel(0, 700);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => scrollY)).toBe(900);
+
+  await page.goto("/how/overview");
+  await started(page);
+  const skip = page.getByRole("link", { name: "Skip the menu" });
+  await tabTo(page, skip);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main h1")).toBeFocused();
 });
 
 test("each step has a Read more page with the docs menu and the previous and next page", async ({
@@ -315,6 +340,9 @@ test("opening /how/overview#relay, or its old address, shows the relay step belo
 }) => {
   await page.goto("/how/overview#relay");
   await expectBelowHeader(page, "#relay h2");
+  await page.goto("/how#relay");
+  await expect(page).toHaveURL(/\/how\/overview#relay$/);
+  await expectBelowHeader(page, "#relay h2");
 });
 
 test("an in-app link to /how/overview#relay shows and focuses the relay step", async ({ page }) => {
@@ -340,9 +368,6 @@ test("with reduced motion nothing animates", async ({ page }) => {
     await expect(drawing).toHaveAttribute("data-seen", "");
   }
   await expectFinalFrames(page);
-  await page.goto("/how#relay");
-  await expect(page).toHaveURL(/\/how\/overview#relay$/);
-  await expectBelowHeader(page, "#relay h2");
 });
 
 test("printing shows every drawing at its final frame", async ({ page }) => {
