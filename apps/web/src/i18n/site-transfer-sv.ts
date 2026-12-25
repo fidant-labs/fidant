@@ -592,7 +592,7 @@ export const transfer: TransferText = {
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
-        body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+        body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Om avsändaren är ett jobb som har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
       senderLeft: {
         title: "Avsändaren är inte längre ansluten",
@@ -651,7 +651,7 @@ export const transfer: TransferText = {
       differed:
         "Kontrollnumren skiljer sig, så det de skickar hålls kvar. Någon kan vara emellan. Avböj det, eller vänta på en ny avsändare.",
     },
-    used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
+    used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",
     /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
     reply: {
