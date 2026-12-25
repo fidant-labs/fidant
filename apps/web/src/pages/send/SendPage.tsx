@@ -215,9 +215,9 @@ export function SendPage({
           capabilities: ALL_CAPABILITIES,
           payload: () => preparedRef.current && { ...preparedRef.current, from: fromRef.current },
         }),
-      onState: (state, previous) => {
+      onState: (state, action, previous) => {
         const at = Date.now();
-        setLogs((all) => nextSendLogs(all, previous, state, at));
+        setLogs((all) => nextSendLogs(all, previous, state, action, at));
       },
       onDelivered: ({ recipients }) => {
         trace({ t: "delivered", ...countsRef.current });

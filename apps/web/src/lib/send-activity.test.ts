@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Link } from "@fidant/transfer/link";
 import {
+  CHECK_ATTEMPTS,
   initialSenderState,
   type SenderAction,
   type SenderState,
@@ -32,8 +33,8 @@ const path = (attempt: string, way: "direct" | "stun" | "relay"): SenderAction =
 const on = (type: "channel-open" | "checked" | "check-differs" | "accepted" | "left" | "timeout") =>
   ({ type, linkId: "a" }) as const;
 
-/** Runs `actions` through the real reducer, one a second. */
-function run(actions: SenderAction[], check = false) {
+/** Runs `actions` through the real reducer, one a second. A number waits that many seconds more. */
+function run(actions: (SenderAction | number)[], check = false) {
   let state: SenderState = initialSenderState;
   let logs: ActivityLogs = new Map();
   let at = 0;
@@ -41,14 +42,18 @@ function run(actions: SenderAction[], check = false) {
     { type: "add", link: link("a"), name: "Anna", check } satisfies SenderAction,
     ...actions,
   ]) {
+    if (typeof action === "number") {
+      at += action * 1000;
+      continue;
+    }
     const next = update(state, action).state;
-    logs = nextSendLogs(logs, state, next, at);
+    logs = nextSendLogs(logs, state, next, action, at);
     state = next;
     at += 1000;
   }
   return logs;
 }
-const events = (actions: SenderAction[], check?: boolean) =>
+const events = (actions: (SenderAction | number)[], check?: boolean) =>
   run(actions, check)
     .get("Anna")
     ?.map((line) => line.event);
@@ -70,25 +75,98 @@ test("a failed try stays in the log after the one that delivered, each line with
     { at: 1000, event: "opened" },
     { at: 2000, event: "failed" },
     { at: 3000, event: "opened" },
-    { at: 5000, event: "direct" },
+    { at: 4000, event: "direct" },
     { at: 6000, event: "sending" },
     { at: 9000, event: "delivered" },
   ]);
 });
 
+const asking: SenderAction[] = [
+  joined("1", false),
+  { type: "turn-up", linkId: "a", attempt: "1" },
+  { type: "stalled", linkId: "a" },
+];
+const allow: SenderAction = { type: "allow", linkId: "a" };
+
 test("the relay's ask, its answer and the join that follows by itself", () => {
   assert.deepEqual(
-    events([
-      joined("1", false),
-      { type: "turn-up", linkId: "a", attempt: "1" },
-      { type: "stalled", linkId: "a" },
-      { type: "allow", linkId: "a" },
-      joined("2"),
-      on("channel-open"),
-      path("2", "relay"),
-    ]),
+    events([...asking, allow, joined("2"), on("channel-open"), path("2", "relay")]),
     ["created", "opened", "asked", "allowed", "relay"],
   );
+  assert.deepEqual(
+    events([...asking.slice(0, 2), { type: "stalled", linkId: "a", allowRelay: true }]),
+    ["created", "opened", "asked", "allowed"],
+  );
+});
+
+test("a join long after the relay was allowed is a new opening", () => {
+  assert.deepEqual(events([...asking, allow, 60, joined("2")]), [
+    "created",
+    "opened",
+    "asked",
+    "allowed",
+    "opened",
+  ]);
+});
+
+test("a recipient that leaves while the sender is asked couldn't connect", () => {
+  assert.deepEqual(events([...asking, on("left"), joined("2")]), [
+    "created",
+    "opened",
+    "asked",
+    "failed",
+    "opened",
+  ]);
+});
+
+test("a route read after the sending started is where the connection opened", () => {
+  const open = [joined("1"), on("channel-open"), on("accepted")];
+  assert.deepEqual(events(open), ["created", "opened", "connected", "sending"]);
+  assert.deepEqual(events([...open, path("1", "stun")]), [
+    "created",
+    "opened",
+    "direct",
+    "sending",
+  ]);
+});
+
+test("an attempt whose end locks the link says how it ended, then that the link is dead", () => {
+  const tries = (how: "check-differs" | "timeout") =>
+    Array.from({ length: CHECK_ATTEMPTS }, (_, i) => [
+      joined(`${i}`),
+      on("channel-open"),
+      on(how),
+    ]).flat();
+  assert.deepEqual(events(tries("check-differs"), true)?.slice(-3), [
+    "connected",
+    "differed",
+    "closed",
+  ]);
+  assert.deepEqual(events(tries("timeout"), true)?.slice(-3), ["connected", "expired", "closed"]);
+  const sending = [joined("1"), on("channel-open"), on("accepted")];
+  assert.deepEqual(
+    events([...sending, { type: "file-lost" }, { type: "dropped", linkId: "a" }])?.slice(-3),
+    ["sending", "interrupted", "closed"],
+  );
+  assert.deepEqual(events([joined("1"), { type: "file-lost" }]), [
+    "created",
+    "opened",
+    "failed",
+    "closed",
+  ]);
+});
+
+test("an emailed link the server let go of no longer works", () => {
+  const state = update(initialSenderState, {
+    type: "add",
+    link: link("a"),
+    name: "Anna",
+    email: "anna@example.test",
+  }).state;
+  const lost: SenderAction = { type: "server-lost" };
+  assert.deepEqual(nextSendLogs(new Map(), state, update(state, lost).state, lost, 7).get("Anna"), [
+    { at: 7, event: "closed" },
+  ]);
 });
 
 test("the safety number's answers", () => {
@@ -107,7 +185,18 @@ test("the safety number's answers", () => {
       ],
       true,
     ),
-    ["created", "opened", "differed", "opened", "expired", "opened", "confirmed"],
+    [
+      "created",
+      "opened",
+      "connected",
+      "differed",
+      "opened",
+      "connected",
+      "expired",
+      "opened",
+      "connected",
+      "confirmed",
+    ],
   );
 });
 
@@ -146,14 +235,15 @@ test("a link that replaces one whose email was refused is a new link in the same
     name: "Anna",
     email: "anna@example.test",
   }).state;
-  const next = update(state, {
+  const refused: SenderAction = {
     type: "email",
     linkId: "a",
     status: "failed",
     fresh: link("b"),
-  }).state;
+  };
+  const next = update(state, refused).state;
   const logs = new Map([["Anna", [{ at: 0, event: "created" as const }]]]);
-  assert.deepEqual(nextSendLogs(logs, state, next, 7).get("Anna"), [
+  assert.deepEqual(nextSendLogs(logs, state, next, refused, 7).get("Anna"), [
     { at: 0, event: "created" },
     { at: 7, event: "created" },
   ]);

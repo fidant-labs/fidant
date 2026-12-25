@@ -133,10 +133,10 @@ type GroupRequest = {
    * its sender heard "delivered".
    */
   onSubmission(submission: Submission): void;
-  /** Called with the sender's key once it holds: the card parks another page for the next sender. */
-  onPaired(senderKey: string): void;
-  /** Called when the page's pairing ended, its submission taken or not: the card drops the page. */
-  onEnded(): void;
+  /** Called once the sender's key holds: the card parks another page for the next sender. */
+  onPaired(): void;
+  /** Called when the page's pairing ended, its submission taken or not, and how: the card drops the page. */
+  onEnded(end: ReceiverEnd): void;
   /**
    * Called instead of `onEnded` when the page ended with a problem that endsGroup says every later
    * pairing would meet: the card parks no more pages and keeps this one, showing its problem.
@@ -194,7 +194,7 @@ export function ReceivePage({
   pin?: string | undefined;
   /** The requester's answer was that the number matches. */
   matched?: boolean;
-  /** Told what happens on a request, for its card's activity log. The first render's is kept. */
+  /** Told what happens on a request, until it unmounts, for its card's activity log. The first render's is kept. */
   onReport?: (report: RequestReport) => void;
 }) {
   const { t } = useI18n();
@@ -385,7 +385,7 @@ export function ReceivePage({
       },
       capabilities: ALL_CAPABILITIES,
       onEvent(event) {
-        onReport?.(event.type === "path" ? event.path : event.type);
+        onReport?.(event);
         switch (event.type) {
           case "waiting":
           case "connecting":
@@ -430,17 +430,7 @@ export function ReceivePage({
       },
       receive,
       onEnd(end, attempt) {
-        onReport?.(
-          end.type === "declined"
-            ? "refused"
-            : end.type !== "failed"
-              ? "over"
-              : end.reason === "checksum"
-                ? "damaged"
-                : end.reason === "outdated" || end.reason === "peer-outdated"
-                  ? "outdated"
-                  : "over",
-        );
+        onReport?.({ type: "over", end });
         const next = viewOf(end, attempt);
         const state = own(attempt);
         setView(
@@ -457,7 +447,12 @@ export function ReceivePage({
   };
 
   // The data channel opened: the controller runs receiveFile, and these show and store what it hands over.
-  const receive = (attempt: ReceiverAttempt): ReceiverHooks => {
+  const receive = (
+    attempt: ReceiverAttempt,
+    _senderKey: string | undefined,
+    path: Promise<OpenPath>,
+  ): ReceiverHooks => {
+    onReport?.({ type: "connected", path });
     const current = () => attempt.current();
     const state = own(attempt);
     state.stop = () => attempt.end({ type: "stopped" });
@@ -579,7 +574,7 @@ export function ReceivePage({
       });
     const startReceiving = (offer: Offer, bytes: number) => {
       timeLeft = etaTracker(offer.size);
-      onReport?.("receiving");
+      onReport?.({ type: "receiving" });
       setView({ s: "receiving", offer, bytes });
     };
     return {
@@ -660,7 +655,7 @@ export function ReceivePage({
         setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
       },
       received(result) {
-        onReport?.("received");
+        onReport?.({ type: "received" });
         if (offered && submitted && request?.onSubmission) {
           // RECEIPT went out, so its sender heard "delivered": it counts even if the page
           // stopped or the peer dropped meanwhile.
@@ -719,6 +714,7 @@ export function ReceivePage({
       removeEventListener("pagehide", onPageHide);
       // An ended attempt's timers check the controller's latest attempt, so they do nothing once it is closed.
       controllerRef.current?.close();
+      onReport?.({ type: "over" });
       // A request's card drops its own (RequestLink), since a group's pages share one grant.
       if (link && !request) {
         writeSession(`grant:${link.linkId}`, undefined);

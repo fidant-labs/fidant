@@ -27,11 +27,12 @@ import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
+import type { ActivityEvent } from "../../i18n/activity.ts";
 import { useI18n } from "../../i18n/I18n.tsx";
-import type { ActivityLog, useActivityView } from "../../lib/activity.ts";
+import { type ActivityLog, append, type useActivityView } from "../../lib/activity.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
-import { nextRequestLog, type RequestReport } from "../../lib/request-activity.ts";
+import { type RequestReport, requestReporter } from "../../lib/request-activity.ts";
 import { writeSession } from "../../lib/session.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
@@ -124,7 +125,9 @@ export function RequestLink({
   const [parkedKey, setParkedKey] = useState(0);
   // The page that ended with a problem every later pairing would meet: it stays, and none parks again.
   const [failedKey, setFailedKey] = useState<number | undefined>(undefined);
-  const groupRequests = useRef(new Map<number, ReceiveRequest>());
+  const groupRequests = useRef(
+    new Map<number, { request: ReceiveRequest; onReport(report: RequestReport): void }>(),
+  );
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");
@@ -134,18 +137,17 @@ export function RequestLink({
   const [typed, setTyped] = useState("");
   const [log, setLog] = useState<ActivityLog>([]);
   const [logOpen, setLogOpen] = useState(false);
-  const report = (what: RequestReport, sender?: number) => {
+  const add = (event: ActivityEvent) => {
     const at = Date.now();
-    setLog((lines) => nextRequestLog(lines, what, at, sender));
+    setLog((lines) => append(lines, { at, event }));
   };
-  // A group's senders' public keys, in the order they first paired, and each receive page's sender from 1.
-  const senderKeys = useRef<string[]>([]);
-  const senderOf = useRef(new Map<number, number>());
-  const reportFor = (key: number, what: RequestReport) => {
-    const sender = senderOf.current.get(key);
-    if (sender !== undefined) {
-      report(what, sender);
-    }
+  const [onReport] = useState(() => requestReporter(setLog));
+  // A group's senders by public key, numbered in the order they first sent it, only for its log.
+  const senders = useRef(new Map<string, number>());
+  const numberOf = (key: string) => {
+    const number = senders.current.get(key) ?? senders.current.size + 1;
+    senders.current.set(key, number);
+    return number;
   };
   const { note, copy } = useCopyNote();
   const nameRef = useRef<HTMLParagraphElement>(null);
@@ -160,7 +162,7 @@ export function RequestLink({
       (request) => {
         if (current) {
           setMade(request);
-          report("created");
+          add("created");
         }
       },
       () => current && onBlocked(),
@@ -209,13 +211,14 @@ export function RequestLink({
       onSenderKey: setSenderKey,
     };
   }, [made, group, check, fields, from, onNumber, linkKey]);
-  const groupRequest = (key: number): ReceiveRequest | undefined => {
+  const groupRequest = (key: number) => {
     if (!made) {
       return undefined;
     }
     let own = groupRequests.current.get(key);
     if (!own) {
-      own = {
+      const onReport = requestReporter(setLog, numberOf);
+      const request: ReceiveRequest = {
         linkId: made.linkId,
         keys: made.keys,
         fields,
@@ -223,18 +226,12 @@ export function RequestLink({
         // No pin across submissions: each sender's key holds only for its own pairing. One that
         // lands after Stop still counts; once the card is gone, it has nowhere to land.
         onSubmission: (submission) => setSubmissions((list) => [...list, submission]),
-        onPaired(senderKey) {
-          const keys = senderKeys.current;
-          if (!keys.includes(senderKey)) {
-            keys.push(senderKey);
-          }
-          senderOf.current.set(key, keys.indexOf(senderKey) + 1);
-          reportFor(key, "connecting");
+        onPaired() {
           setPaired((list) => [...list, key]);
           setParkedKey(key + 1);
         },
-        onEnded() {
-          reportFor(key, "over");
+        onEnded(end) {
+          onReport({ type: "over", end });
           setPaired((list) => list.filter((each) => each !== key));
           groupRequests.current.delete(key);
         },
@@ -243,6 +240,7 @@ export function RequestLink({
           setFailedKey((first) => first ?? key);
         },
       };
+      own = { request, onReport };
       groupRequests.current.set(key, own);
     }
     return own;
@@ -283,7 +281,7 @@ export function RequestLink({
   // Before the receive page's own effects, in which it takes what the answer lets through.
   useLayoutEffect(() => {
     if (numbers?.said !== undefined) {
-      report(numbers.said ? "confirmed" : "differed");
+      add(numbers.said ? "confirmed" : "differed");
     }
   }, [numbers?.key, numbers?.said]);
 
@@ -349,6 +347,13 @@ export function RequestLink({
     () => onStatus(linkKey, done ? "done" : preview ? "idle" : "active"),
     [onStatus, linkKey, done, preview],
   );
+
+  // Stopping took the receive pages away, and each said how its connection ended as it went.
+  useEffect(() => {
+    if (ended && !preview) {
+      add("closed");
+    }
+  }, [ended]);
 
   // Stopping, or the last submission, removed the Stop collecting controls, which may have had
   // focus; the card's name, described by the ended text, then takes it. Focus elsewhere stays.
@@ -429,13 +434,12 @@ export function RequestLink({
           pages.map((key) => (
             <ReceivePage
               key={key}
-              request={group ? groupRequest(key) : request}
+              {...(group ? groupRequest(key) : { request, onReport })}
               holdFile={holdFile}
               pin={answered}
               matched={numbers?.said === true}
               preview={receivePreview}
               onStatus={setStatus}
-              onReport={(what) => (group ? reportFor(key, what) : report(what))}
               shown={shown}
             />
           ))}

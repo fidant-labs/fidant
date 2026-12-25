@@ -1,109 +1,202 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { OpenPath } from "@fidant/transfer/peer";
+import type { ReceiverEnd } from "@fidant/transfer/receiver-controller";
 import type { ActivityLog } from "./activity.ts";
-import { nextRequestLog, type RequestReport } from "./request-activity.ts";
+import { type RequestReport, requestReporter } from "./request-activity.ts";
 
-const run = (reports: (RequestReport | [RequestReport, number])[]) =>
-  reports.reduce<ActivityLog>(
-    (log, each, at) =>
-      Array.isArray(each)
-        ? nextRequestLog(log, each[0], at, each[1])
-        : nextRequestLog(log, each, at),
+/** A card's log: `page()` is a receive page's reporter, `lines()` what the log says. */
+function card(group = false) {
+  let log: ActivityLog = [];
+  const numbers = new Map<string, number>();
+  const numberOf = (key: string) => {
+    numbers.set(key, numbers.get(key) ?? numbers.size + 1);
+    return numbers.get(key) as number;
+  };
+  return {
+    page: () =>
+      requestReporter(
+        (change) => {
+          log = change(log);
+        },
+        group ? numberOf : undefined,
+      ),
+    lines: () =>
+      log.map(({ event, sender }) => (sender === undefined ? event : `${sender} ${event}`)),
+  };
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const sender = (key = "A"): RequestReport => ({ type: "sender", key });
+const connected = (path: OpenPath = "direct"): RequestReport => ({
+  type: "connected",
+  path: Promise.resolve(path),
+});
+/** A connection whose route isn't known yet. */
+const unread: RequestReport = { type: "connected", path: new Promise(() => {}) };
+const over = (end?: ReceiverEnd): RequestReport => ({ type: "over", ...(end && { end }) });
+const failed = (reason: "checksum" | "outdated") => over({ type: "failed", reason });
+const lost = over({ type: "error", problem: "lost" });
+const waiting: RequestReport = { type: "waiting" };
+const connecting: RequestReport = { type: "connecting" };
+const asked: RequestReport = { type: "relay-wait" };
+const allowed: RequestReport = { type: "relay-allowed" };
+const receiving: RequestReport = { type: "receiving" };
+const received: RequestReport = { type: "received" };
+
+async function linesOf(...reports: RequestReport[]) {
+  const { page, lines } = card();
+  const report = page();
+  for (const each of reports) {
+    report(each);
+    await settle();
+  }
+  return lines();
+}
+
+test("a sender that couldn't connect, then one that delivered", async () => {
+  assert.deepEqual(
+    await linesOf(
+      waiting,
+      connecting,
+      sender(),
+      waiting,
+      connecting,
+      sender(),
+      connected("stun"),
+      receiving,
+      receiving,
+      received,
+      over({ type: "received" }),
+      over(),
+    ),
+    ["opened", "failed", "opened", "direct", "receiving", "received"],
+  );
+});
+
+test("waiting, a sender that turns the join away and socket events add no line", async () => {
+  assert.deepEqual(
+    await linesOf(
+      waiting,
+      { type: "socket-open" },
+      connecting,
+      waiting,
+      connecting,
+      { type: "socket-closed", code: 1006 },
+      lost,
+    ),
     [],
   );
-const events = (...reports: RequestReport[]) => run(reports).map((line) => line.event);
+});
 
-test("a sender that couldn't connect, then one that delivered", () => {
+test("a connection that opened but ended before its route was read did connect", async () => {
+  for (const end of [waiting, lost, over()]) {
+    assert.deepEqual(await linesOf(sender(), unread, end), ["opened", "connected", "ended"]);
+  }
+});
+
+test("the route is where the connection opened, also when it comes last, from a page that is gone", async () => {
+  const { page, lines } = card();
+  let read = (_path: OpenPath) => {};
+  const path = new Promise<OpenPath>((resolve) => {
+    read = resolve;
+  });
+  [sender(), { type: "connected", path } as const, receiving, received, over()].forEach(page());
+  assert.deepEqual(lines(), ["opened", "connected", "receiving", "received"]);
+  read("relay");
+  await settle();
+  assert.deepEqual(lines(), ["opened", "relay", "receiving", "received"]);
+});
+
+test("a route that changes gets a line only when it moves on or off the relay", async () => {
   assert.deepEqual(
-    run([
-      "created",
-      "waiting",
-      "connecting",
-      "waiting",
-      "connecting",
-      "stun",
-      "receiving",
-      "received",
-    ]),
-    [
-      { at: 0, event: "created", sender: undefined },
-      { at: 2, event: "opened", sender: undefined },
-      { at: 3, event: "failed", sender: undefined },
-      { at: 4, event: "opened", sender: undefined },
-      { at: 5, event: "direct", sender: undefined },
-      { at: 6, event: "receiving", sender: undefined },
-      { at: 7, event: "received", sender: undefined },
-    ],
+    await linesOf(
+      sender(),
+      connected("direct"),
+      { type: "path", path: "stun" },
+      { type: "path", path: "relay" },
+      { type: "path", path: "direct" },
+    ),
+    ["opened", "direct", "relay", "direct"],
   );
 });
 
-test("waiting for a sender, retrying and socket events add no line", () => {
+test("the join that follows our relay's grant goes on with the same connection", async () => {
   assert.deepEqual(
-    events("created", "waiting", "socket-open", "over", "waiting", "socket-closed", "peer-closed"),
-    ["created"],
+    await linesOf(
+      sender(),
+      asked,
+      asked,
+      allowed,
+      waiting,
+      connecting,
+      sender(),
+      connected("relay"),
+      waiting,
+    ),
+    ["opened", "asked", "relay", "ended"],
   );
 });
 
-test("the wait for our relay and the join that follows it are one connection", () => {
-  assert.deepEqual(
-    events("created", "waiting", "connecting", "relay-wait", "waiting", "connecting", "relay"),
-    ["created", "opened", "asked", "relay"],
-  );
-  assert.deepEqual(events("created", "connecting", "relay-wait", "over"), [
-    "created",
-    "opened",
-    "asked",
-    "failed",
-  ]);
+test("a sender that leaves during the ask has an end, and the next opening its own line", async () => {
+  const lines = ["opened", "asked", "failed", "opened"];
+  assert.deepEqual(await linesOf(sender(), asked, waiting, connecting, sender()), lines);
+  assert.deepEqual(await linesOf(sender("A"), asked, allowed, waiting, sender("B")), lines);
 });
 
-test("a connection's end depends on how far it came", () => {
-  const start: RequestReport[] = ["created", "connecting", "direct"];
-  const lines = ["created", "opened", "direct"];
-  assert.deepEqual(events(...start, "over", "waiting"), [...lines, "ended"]);
-  assert.deepEqual(events(...start, "waiting"), [...lines, "ended"]);
-  assert.deepEqual(events(...start, "refused"), [...lines, "refused"]);
-  assert.deepEqual(events(...start, "receiving", "receiving", "over"), [
-    ...lines,
+test("a connection's end depends on how far it came and on how it ended", async () => {
+  const start = [sender(), connected()];
+  const shown = ["opened", "direct"];
+  assert.deepEqual(await linesOf(...start, over({ type: "declined" })), [...shown, "refused"]);
+  assert.deepEqual(await linesOf(...start, receiving, lost), [...shown, "receiving", "broken"]);
+  assert.deepEqual(await linesOf(...start, receiving, failed("checksum")), [
+    ...shown,
     "receiving",
-    "broken",
+    "damaged",
   ]);
-  assert.deepEqual(events(...start, "receiving", "damaged"), [...lines, "receiving", "damaged"]);
-  assert.deepEqual(events("created", "connecting", "outdated"), ["created", "opened", "outdated"]);
+  assert.deepEqual(await linesOf(sender(), failed("outdated")), ["opened", "outdated"]);
 });
 
-test("a path read late keeps an interrupted transfer interrupted", () => {
-  assert.deepEqual(events("created", "connecting", "receiving", "direct", "over"), [
-    "created",
-    "opened",
-    "receiving",
-    "direct",
-    "broken",
-  ]);
+test("a group's connection says how it ended, and a sender cut for stalling isn't declined", () => {
+  for (const [end, line] of [
+    [failed("checksum"), "damaged"],
+    [over({ type: "declined" }), "broken"],
+  ] as const) {
+    const { page, lines } = card(true);
+    [sender(), unread, receiving, end].forEach(page());
+    assert.equal(lines().at(-1), `1 ${line}`);
+  }
 });
 
-test("a group's senders, active at once, each keep their own thread", () => {
-  assert.deepEqual(
-    run([
-      "created",
-      ["connecting", 1],
-      ["connecting", 2],
-      ["direct", 1],
-      ["relay", 2],
-      ["receiving", 1],
-      ["received", 1],
-      ["over", 1],
-      ["over", 2],
-    ]).map(({ event, sender }) => (sender === undefined ? event : `${sender} ${event}`)),
-    [
-      "created",
-      "1 opened",
-      "2 opened",
-      "1 direct",
-      "2 relay",
-      "1 receiving",
-      "1 received",
-      "2 ended",
-    ],
-  );
+test("Stop while receiving ends the connection, and what still arrived counts as received", async () => {
+  const start = [sender(), connected(), receiving, over()];
+  const lines = ["opened", "direct", "receiving"];
+  assert.deepEqual(await linesOf(...start), [...lines, "broken"]);
+  assert.deepEqual(await linesOf(...start, received), [...lines, "received"]);
+});
+
+test("two connections of one sender at once each keep their own thread", async () => {
+  const { page, lines } = card(true);
+  const [first, second, other] = [page(), page(), page()];
+  first(sender("A"));
+  second(sender("A"));
+  other(sender("B"));
+  second(connected("relay"));
+  first(lost);
+  second(receiving);
+  other(connected());
+  second(received);
+  other(over());
+  await settle();
+  assert.deepEqual(lines(), [
+    "1 opened",
+    "1 opened",
+    "2 opened",
+    "1 relay",
+    "1 failed",
+    "1 receiving",
+    "2 direct",
+    "1 received",
+    "2 ended",
+  ]);
 });
