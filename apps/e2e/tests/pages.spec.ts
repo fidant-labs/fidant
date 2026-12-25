@@ -9,6 +9,7 @@ import {
   expect,
   focusSettled,
   makeName,
+  openSendPage,
   ownScripts,
   started,
   tabTo,
@@ -276,8 +277,7 @@ for (const [width, height] of [
   }) => {
     const { page } = await actor("sender");
     await page.setViewportSize({ width, height });
-    await page.goto("/send");
-    await appReady(page);
+    await openSendPage(page);
     const add = page.locator("#file");
     const addSecret = page.locator("#add-secret");
     const next = page.locator("#continue");
@@ -367,8 +367,7 @@ for (const [width, height] of [
   }) => {
     const { page } = await actor("sender");
     await page.setViewportSize({ width, height });
-    await page.goto("/send");
-    await appReady(page);
+    await openSendPage(page);
     const add = page.locator("#file");
     const next = page.locator("#continue");
     // Scrolls Add file's top to `top`, then picks with a click at `y`, which never scrolls by itself.
