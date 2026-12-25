@@ -250,10 +250,11 @@ export function DocsLayout({
           {menu}
         </nav>
       </details>
+      {/* Its scroll padding adds an entry's height, because Firefox leaves a focused entry half hidden. */}
       <nav
         ref={nav}
         aria-label={h.menu.label}
-        class="hidden text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:-mx-1.5 lg:block lg:max-h-[calc(100dvh-4.5rem+var(--open-top,0px))] lg:self-start lg:overflow-y-auto lg:px-1.5 lg:pb-6"
+        class="hidden text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:-mx-1.5 lg:block lg:max-h-[calc(100dvh-4.5rem+var(--open-top,0px))] lg:scroll-pt-[calc(4rem+var(--open-top,0px))] lg:self-start lg:overflow-y-auto lg:px-1.5 lg:pb-6"
       >
         {menu}
       </nav>

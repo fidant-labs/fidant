@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { allowClipboard, expect, started, tabTo, test } from "../src/fixtures.ts";
+import { allowClipboard, expect, started, tabKey, tabTo, test } from "../src/fixtures.ts";
 
 // The drawings animate, which the config's reduced motion would turn off.
 test.use({ reducedMotion: "no-preference" });
@@ -160,6 +160,37 @@ test("on a short window the docs menu scrolls to its last entry, and Tab can ski
   await tabTo(page, skip);
   await page.keyboard.press("Enter");
   await expect(page.locator("main h1")).toBeFocused();
+});
+
+test("going back up the scrolled docs menu with Shift+Tab keeps the focused entry in view", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto("/how/link");
+  await started(page);
+  await page.evaluate(() => scrollTo(0, 900));
+  const menu = page.getByRole("navigation", { name: "Documentation" });
+  const links = menu.getByRole("link");
+  const open = await links.evaluateAll((all) =>
+    all.findIndex((link) => link.getAttribute("aria-current") === "page"),
+  );
+  await links.last().focus();
+  for (let i = (await links.count()) - 1; i >= open; i--) {
+    const link = links.nth(i);
+    await expect(link).toBeFocused();
+    await expect
+      .poll(
+        () =>
+          link.evaluate((el) => {
+            const { top, bottom } = el.getBoundingClientRect();
+            const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+            return top >= header && bottom <= innerHeight;
+          }),
+        `${await link.textContent()} is below the header and inside the window`,
+      )
+      .toBe(true);
+    await page.keyboard.press(`Shift+${tabKey(page)}`);
+  }
 });
 
 test("each step has a Read more page with the docs menu and the previous and next page", async ({
