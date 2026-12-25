@@ -248,7 +248,7 @@ export const traces = {
         lines: [
           [
             "",
-            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, another page is connected to it, your page doesn't have that link, or your page ended the attempt. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
+            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, another page is connected to it or it had too many tries in a short time, your page doesn't have that link, your page ended the attempt, or our server had just started. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
           ],
           [
             "",
@@ -291,7 +291,7 @@ export const traces = {
       },
       relay: {
         name: "Our relay",
-        kept: "Nothing once the traffic has passed. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
+        kept: "Nothing once the traffic has passed, except your IP address in memory if your browser reserved a relay address and didn't release it: about 10 minutes, up to an hour with Firefox. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
         never: "The key, the file or the secret. It can't decrypt what it carries.",
         lines: [
           [
@@ -315,7 +315,10 @@ export const traces = {
             "If the route drops after the browsers added the relay, and our relay is still available, they get new credentials and may reserve relay addresses again. Browsers that never added the relay don't add it then either.",
           ],
           ["relay file", "The file's size, only roughly."],
-          ["relay secret", "Not the secret's length: every secret is the same size on the wire."],
+          [
+            "relay secret",
+            "Not the length of a secret sent alone: those are all the same size on the wire. One sent with files, or in a form with more fields, shows only within the rounded total.",
+          ],
           [
             "",
             "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes.",
@@ -431,7 +434,10 @@ export const traces = {
         lines: [
           ["", "Both IP addresses and the timing."],
           ["file", "The file's size, only roughly."],
-          ["secret", "Not the secret's length: every secret is the same size on the wire."],
+          [
+            "secret",
+            "Not the length of a secret sent alone: those are all the same size on the wire. One sent with files, or in a form with more fields, shows only within the rounded total.",
+          ],
           [
             "",
             "If the recipient requested the file on the Request a file page: one encrypted message of a fixed size from their page each time a sender connects, which shows that it is a request and nothing of its labels or options or whether they gave a name.",
