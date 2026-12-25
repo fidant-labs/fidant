@@ -37,6 +37,7 @@ import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
+import { useActivityView } from "../../lib/activity.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes, refusedName, share } from "../../lib/format.ts";
@@ -51,6 +52,7 @@ import {
 } from "../../lib/local-file.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
+import { type ActivityLogs, nextSendLogs } from "../../lib/send-activity.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
@@ -194,6 +196,8 @@ export function SendPage({
   const [textLength, setTextLength] = useState(0);
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
   const [continued, setContinued] = useState(false);
+  const [logs, setLogs] = useState<ActivityLogs>(new Map());
+  const activity = useActivityView(continued);
   // Screen readers hear it; focus moves on, so nothing else would say what happened.
   const [cue, setCue] = useState<Cue>(null);
 
@@ -211,6 +215,10 @@ export function SendPage({
           capabilities: ALL_CAPABILITIES,
           payload: () => preparedRef.current && { ...preparedRef.current, from: fromRef.current },
         }),
+      onState: (state, previous) => {
+        const at = Date.now();
+        setLogs((all) => nextSendLogs(all, previous, state, at));
+      },
       onDelivered: ({ recipients }) => {
         trace({ t: "delivered", ...countsRef.current });
         const done = recipients.filter((r) => r.status === "delivered").length;
@@ -1001,6 +1009,8 @@ export function SendPage({
           />
           <RecipientList
             recipients={sender.recipients}
+            activity={activity}
+            logs={logs}
             fileSize={fileSize}
             onRemove={onRemove}
             onAllow={(linkId) => controllerRef.current?.allow(linkId)}

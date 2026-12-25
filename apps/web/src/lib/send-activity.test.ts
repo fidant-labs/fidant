@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Link } from "@fidant/transfer/link";
+import {
+  initialSenderState,
+  type SenderAction,
+  type SenderState,
+  update,
+} from "@fidant/transfer/sender-state";
+import { MAX_LINES } from "./activity.ts";
+import { type ActivityLogs, nextSendLogs } from "./send-activity.ts";
+
+const link = (linkId: string): Link => ({
+  linkId,
+  secret: "s",
+  url: `https://fidant.test/${linkId}#s`,
+});
+const joined = (attempt: string, turn = true): SenderAction => ({
+  type: "joined",
+  linkId: "a",
+  attempt,
+  iceServers: [],
+  turn,
+  allowRelay: turn,
+});
+const path = (attempt: string, way: "direct" | "stun" | "relay"): SenderAction => ({
+  type: "path",
+  linkId: "a",
+  attempt,
+  path: way,
+});
+const on = (type: "channel-open" | "checked" | "check-differs" | "accepted" | "left" | "timeout") =>
+  ({ type, linkId: "a" }) as const;
+
+/** Runs `actions` through the real reducer, one a second. */
+function run(actions: SenderAction[], check = false) {
+  let state: SenderState = initialSenderState;
+  let logs: ActivityLogs = new Map();
+  let at = 0;
+  for (const action of [
+    { type: "add", link: link("a"), name: "Anna", check } satisfies SenderAction,
+    ...actions,
+  ]) {
+    const next = update(state, action).state;
+    logs = nextSendLogs(logs, state, next, at);
+    state = next;
+    at += 1000;
+  }
+  return logs;
+}
+const events = (actions: SenderAction[], check?: boolean) =>
+  run(actions, check)
+    .get("Anna")
+    ?.map((line) => line.event);
+
+test("a failed try stays in the log after the one that delivered, each line with its time", () => {
+  const log = run([
+    joined("1"),
+    on("left"),
+    joined("2"),
+    on("channel-open"),
+    path("2", "stun"),
+    on("accepted"),
+    { type: "progress", linkId: "a", bytesSent: 5 },
+    { type: "progress", linkId: "a", bytesSent: 9 },
+    { type: "receipt", linkId: "a", match: true },
+  ]).get("Anna");
+  assert.deepEqual(log, [
+    { at: 0, event: "created" },
+    { at: 1000, event: "opened" },
+    { at: 2000, event: "failed" },
+    { at: 3000, event: "opened" },
+    { at: 5000, event: "direct" },
+    { at: 6000, event: "sending" },
+    { at: 9000, event: "delivered" },
+  ]);
+});
+
+test("the relay's ask, its answer and the join that follows by itself", () => {
+  assert.deepEqual(
+    events([
+      joined("1", false),
+      { type: "turn-up", linkId: "a", attempt: "1" },
+      { type: "stalled", linkId: "a" },
+      { type: "allow", linkId: "a" },
+      joined("2"),
+      on("channel-open"),
+      path("2", "relay"),
+    ]),
+    ["created", "opened", "asked", "allowed", "relay"],
+  );
+});
+
+test("the safety number's answers", () => {
+  assert.deepEqual(
+    events(
+      [
+        joined("1"),
+        on("channel-open"),
+        on("check-differs"),
+        joined("2"),
+        on("channel-open"),
+        on("timeout"),
+        joined("3"),
+        on("channel-open"),
+        on("checked"),
+      ],
+      true,
+    ),
+    ["created", "opened", "differed", "opened", "expired", "opened", "confirmed"],
+  );
+});
+
+test("the ways an open connection ends", () => {
+  const open = [joined("1"), on("channel-open"), path("1", "direct")];
+  const start = ["created", "opened", "direct"];
+  const drop: SenderAction = { type: "dropped", linkId: "a" };
+  assert.deepEqual(events([...open, drop]), [...start, "ended"]);
+  assert.deepEqual(events([...open, { type: "declined", linkId: "a" }]), [...start, "declined"]);
+  assert.deepEqual(events([...open, on("accepted"), drop]), [...start, "sending", "interrupted"]);
+  assert.deepEqual(
+    events([...open, on("accepted"), { type: "receipt", linkId: "a", match: false }]),
+    [...start, "sending", "damaged"],
+  );
+  assert.deepEqual(events([{ type: "file-lost" }]), ["created", "closed"]);
+});
+
+test("a route that changes gets a line only when it moves on or off the relay", () => {
+  assert.deepEqual(
+    events([
+      joined("1"),
+      on("channel-open"),
+      path("1", "direct"),
+      path("1", "stun"),
+      path("1", "relay"),
+      path("1", "direct"),
+    ]),
+    ["created", "opened", "direct", "relay", "direct"],
+  );
+});
+
+test("a link that replaces one whose email was refused is a new link in the same log", () => {
+  const state = update(initialSenderState, {
+    type: "add",
+    link: link("a"),
+    name: "Anna",
+    email: "anna@example.test",
+  }).state;
+  const next = update(state, {
+    type: "email",
+    linkId: "a",
+    status: "failed",
+    fresh: link("b"),
+  }).state;
+  const logs = new Map([["Anna", [{ at: 0, event: "created" as const }]]]);
+  assert.deepEqual(nextSendLogs(logs, state, next, 7).get("Anna"), [
+    { at: 0, event: "created" },
+    { at: 7, event: "created" },
+  ]);
+});
+
+test("a removed link's log goes with it, and so do all on a new send", () => {
+  assert.deepEqual([...run([{ type: "remove", linkId: "a" }])], []);
+  assert.deepEqual([...run([{ type: "reset" }])], []);
+  assert.deepEqual(
+    events([
+      { type: "remove", linkId: "a" },
+      { type: "add", link: link("c"), name: "Anna" },
+    ]),
+    ["created"],
+  );
+});
+
+test("a link opened over and over keeps only the newest lines", () => {
+  const log = run(
+    Array.from({ length: MAX_LINES }, (_, i) => [joined(`${i}`), on("left")]).flat(),
+  ).get("Anna");
+  assert.equal(log?.length, MAX_LINES);
+  assert.equal(log?.at(-1)?.event, "failed");
+});
