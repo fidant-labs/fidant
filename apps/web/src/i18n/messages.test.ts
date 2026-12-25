@@ -52,6 +52,24 @@ test("every text problem overrides a file problem", () => {
   }
 });
 
+test("text shown while a file, a secret or a text moves doesn't call it a file", () => {
+  for (const [{ connection, openTransfer }, { request }] of [
+    [en, enTransfer],
+    [sv, svTransfer],
+  ] as const) {
+    for (const text of [
+      connection.direct.explain,
+      connection.relay.explain,
+      openTransfer.receive,
+      openTransfer.request,
+      openTransfer.submit,
+      request.used,
+    ]) {
+      assert.doesNotMatch(text, /\b(files?|fil(en|er|erna)?)\b/i);
+    }
+  }
+});
+
 test("pickLanguage prefers the stored choice, then a Swedish browser", () => {
   assert.equal(pickLanguage("en", "sv-SE"), "en");
   assert.equal(pickLanguage("sv", "en-US"), "sv");

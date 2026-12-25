@@ -51,7 +51,7 @@ export const sv: BaseMessages = {
   openTransfer: {
     send: "En fil eller hemlighet du skickar är fortfarande på väg från den här fliken.",
     receive: "En överföring till dig är fortfarande öppen i den här fliken.",
-    request: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
+    request: "Din förfrågan är fortfarande öppen i den här fliken.",
     submit: "Det du skickar in är fortfarande på väg från den här fliken.",
     back: "Gå tillbaka",
     done: {
