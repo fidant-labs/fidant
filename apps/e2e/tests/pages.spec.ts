@@ -398,7 +398,7 @@ test("the send page holds files and a secret together, with Add file and Add sec
   // Taller than step 1, so the footer would show on the first screen without the page's height.
   await page.setViewportSize({ width: 1280, height: 1600 });
   // #secret, as a Slack reply's link has, opens the page with the secret box focused (0110).
-  await page.goto("/send#secret");
+  await openSendPage(page, "/send#secret");
   await expect(page.getByLabel("Your secret")).toBeFocused();
   await expect(page.locator("footer")).not.toBeInViewport();
   // The bottom bar shows from the first step, before there is a link.

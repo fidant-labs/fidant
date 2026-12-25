@@ -637,13 +637,13 @@ export const focusSettled = (page: Page) =>
   );
 
 /** Opens the send page and waits until the server's hello has rendered: with mail on it adds a line, which moves all below it. */
-export async function openSendPage(page: Page): Promise<void> {
+export async function openSendPage(page: Page, address = "/send"): Promise<void> {
   const hello = page
     .waitForEvent("websocket")
     .then((socket) =>
       socket.waitForEvent("framereceived", (frame) => String(frame.payload).includes('"hello"')),
     );
-  await page.goto("/send");
+  await page.goto(address);
   await hello;
   await appReady(page);
   await focusSettled(page);
