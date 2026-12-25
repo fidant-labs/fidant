@@ -310,7 +310,9 @@ test.describe("in Swedish", () => {
   });
 });
 
-test("opening /how/overview#relay shows the relay step below the header", async ({ page }) => {
+test("opening /how/overview#relay, or its old address, shows the relay step below the header", async ({
+  page,
+}) => {
   await page.goto("/how/overview#relay");
   await expectBelowHeader(page, "#relay h2");
 });
@@ -338,6 +340,9 @@ test("with reduced motion nothing animates", async ({ page }) => {
     await expect(drawing).toHaveAttribute("data-seen", "");
   }
   await expectFinalFrames(page);
+  await page.goto("/how#relay");
+  await expect(page).toHaveURL(/\/how\/overview#relay$/);
+  await expectBelowHeader(page, "#relay h2");
 });
 
 test("printing shows every drawing at its final frame", async ({ page }) => {
