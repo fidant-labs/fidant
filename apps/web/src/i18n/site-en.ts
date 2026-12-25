@@ -55,8 +55,8 @@ export const en = {
   openTransfer: {
     send: "A file or secret you send is still on its way from this tab.",
     receive: "A transfer to you is still open in this tab.",
-    request: "A request for a file is still open in this tab.",
-    submit: "A file you submit is still on its way from this tab.",
+    request: "Your request is still open in this tab.",
+    submit: "What you submit is still on its way from this tab.",
     back: "Go back to it",
     /** Finished, and still in the tab. */
     done: {
