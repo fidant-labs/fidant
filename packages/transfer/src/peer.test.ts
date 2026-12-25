@@ -1230,6 +1230,68 @@ test("a slow route that fails or drops while it is given time stalls at once, an
   }
 });
 
+test("an ICE that failed by the 3 s gets no extra time, though checks had arrived", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    const h = await answeredSides[side](stunServers);
+    FakePeerConnection.stats = checkedPair(1);
+    h.pc.iceConnectionState = "failed";
+    setState(h.pc, "failed");
+    await pass(t, RELAY_FALLBACK_MS);
+    const closed = [{ reason: "connection-failed", detail: undefined }];
+    assert.deepEqual([h.stalls, h.closes], [[1], closed], side);
+  }
+});
+
+test("a peer that closes, connects or fails while its stats are read for the stall ends as that says", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [how, stalls] of [
+    ["close", []],
+    ["connect", []],
+    ["fail", [1]],
+  ] as const) {
+    const h = await answeredSender(stunServers);
+    FakePeerConnection.stats = checkedPair(1);
+    let read = () => {};
+    FakePeerConnection.statsGate = new Promise((resolve) => {
+      read = resolve;
+    });
+    await pass(t, RELAY_FALLBACK_MS);
+    assert.deepEqual(h.stalls, [], how);
+    if (how === "close") {
+      h.peer.close();
+    } else if (how === "connect") {
+      pathUp(h.pc, "connected");
+    } else {
+      h.pc.iceConnectionState = "failed";
+      setState(h.pc, "failed");
+    }
+    read();
+    await pass(t, 0);
+    await pass(t, SLOW_DIRECT_MS);
+    assert.deepEqual(h.stalls, stalls, how);
+  }
+});
+
+test("a peer holds its stall from the 3 s until it says so, also once ICE connected", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const slow = await answeredSender(stunServers);
+  FakePeerConnection.stats = checkedPair(1);
+  assert.equal(slow.peer.stallHeld, false);
+  await pass(t, RELAY_FALLBACK_MS);
+  assert.equal(slow.peer.stallHeld, true);
+  const down = pathUp(slow.pc, "connected");
+  assert.equal(slow.peer.stallHeld, true, "its channel can still take too long");
+  down();
+  await pass(t, SLOW_DIRECT_MS - RELAY_FALLBACK_MS);
+  assert.deepEqual([slow.stalls, slow.peer.stallHeld], [[1], false]);
+
+  const quick = await answeredSender(stunServers);
+  pathUp(quick.pc, "connected");
+  await pass(t, RELAY_FALLBACK_MS);
+  assert.equal(quick.peer.stallHeld, false, "connected by the 3 s");
+});
+
 test("the relay is added 3 s after the answer also on a slow route", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const sender = await answeredSender();

@@ -389,7 +389,22 @@ export function createSenderController(options: SenderControllerOptions): Sender
     const joinedAt = performance.now();
     const connection: Connection = { abort: new AbortController(), early: [] };
     connections.set(linkId, connection);
+    // With the relay allowed this grants it and refuses the attempt with "turn", so the
+    // recipient's page joins again. Refused, the menu is asked (`allow` answers it); without
+    // the menu nobody can answer, so there is no ask: the attempt runs into its setup timeout
+    // below (`noAsk`).
+    const stall = () =>
+      dispatch({
+        type: "stalled",
+        linkId,
+        allowRelay: relay !== "refused",
+        ...(!asks && { noAsk: true }),
+      });
     connection.deadline = setTimeout(() => {
+      // A slow direct route can use up the attempt before its stall (0176).
+      if (connections.get(linkId) === connection && connection.peer?.stallHeld) {
+        stall();
+      }
       if (connections.get(linkId) === connection) {
         sendPath(linkId, connection, "failed");
         emit({ type: "timeout", linkId });
@@ -449,19 +464,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
         }
       },
       onSetupStalled() {
-        if (connections.get(linkId) !== connection) {
-          return;
+        if (connections.get(linkId) === connection) {
+          stall();
         }
-        // With the relay allowed this grants it and refuses the attempt with "turn", so the
-        // recipient's page joins again. Refused, the menu is asked (`allow` answers it); without
-        // the menu nobody can answer, so there is no ask: the attempt runs into its setup timeout
-        // above (`noAsk`).
-        dispatch({
-          type: "stalled",
-          linkId,
-          allowRelay: relay !== "refused",
-          ...(!asks && { noAsk: true }),
-        });
       },
       onOpen(channel, info) {
         clearTimeout(connection.deadline);

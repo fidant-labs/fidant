@@ -130,7 +130,7 @@ const PATH_RECHECK_MS = 1000;
 /** How long ICE gets without the relay: from the sender applying the answer, or the recipient sending it. */
 export const RELAY_FALLBACK_MS = 3000;
 
-/** The same without TURN, on a slow route that shows progress (0176). Leaves DTLS and the channel half of the sender's 20 s. */
+/** The same without TURN, on a slow route that shows progress (0176). DTLS and the channel get what is left of the sender's 20 s, which run from the join. */
 export const SLOW_DIRECT_MS = 10_000;
 
 /** How long a dropped connection gets to come back, from the first rejoined of the drop, or from a recipient's straight "failed" (0039). */
@@ -222,9 +222,10 @@ export type PeerOptions = {
    */
   onClose(reason: PeerCloseReason, detail?: string, name?: string): void;
   /**
-   * Nothing has connected relayFallbackMs after the answer, or SLOW_DIRECT_MS after it when
-   * the other side's STUN checks were arriving by then, or ICE dropped later than relayFallbackMs
-   * and before the channel opened, and this peer got no TURN URL to add. Called at most once.
+   * The attempt stalled: nothing has connected relayFallbackMs after the answer, or SLOW_DIRECT_MS
+   * after it when the other side's STUN checks were arriving by then (0176), or ICE dropped later
+   * than relayFallbackMs and before the channel opened (0166), and this peer got no TURN URL to add.
+   * Called at most once.
    * The peer stays as it is, unless its connection reports "failed" or "closed", then or later:
    * it closes with "connection-failed" after this call.
    */
@@ -274,6 +275,8 @@ export type Peer = {
   readonly answered: boolean;
   /** Whether the connection is up, DTLS included, whatever its channel says. */
   readonly connected: boolean;
+  /** Without TURN: nothing had connected relayFallbackMs after the answer, and onSetupStalled hasn't been called. */
+  readonly stallHeld: boolean;
   /** Whether the safety number is on, before the channel opens too. A recipient knows it once it has answered. */
   readonly check: boolean;
   /**
@@ -351,6 +354,13 @@ export function connectionPath(
     return "stun";
   }
   return "direct";
+}
+
+/** Whether STUN checks from the other side arrived, which a blocked route never shows (0176). */
+function checksArrived(stats: ReadonlyMap<string, StatsEntry>): boolean {
+  return [...stats.values()].some(
+    (s) => s.type === "candidate-pair" && (s.requestsReceived ?? 0) > 0,
+  );
 }
 
 /** A caught error's name, such as "OperationError", if it is a plain identifier. */
@@ -470,6 +480,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   let relayTimer: ReturnType<typeof setTimeout> | undefined;
   /** Without TURN: relayFallbackMs passed since the answer, so a path that drops now has stalled. */
   let stallDue = false;
+  let stallHeld = false;
   let stallReported = false;
   /** Whether this connection got the TURN servers; a recovery uses TURN only then. */
   let relayAdded = false;
@@ -853,7 +864,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /** The stall is due: stalls now, or at SLOW_DIRECT_MS when the other side's checks arrive but ICE is still connecting. */
   async function stallUnlessSlow(): Promise<void> {
     stallDue = true;
-    const slow = connection().iceConnectionState === "checking" && (await checksArrived());
+    stallHeld = !pathUp();
+    const slow = await connection()
+      .getStats()
+      .then(checksArrived, () => false);
     if (closed) {
       return;
     }
@@ -862,15 +876,6 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     } else {
       stalled();
     }
-  }
-
-  async function checksArrived(): Promise<boolean> {
-    const stats = await connection()
-      .getStats()
-      .catch(() => undefined);
-    return [...((stats as ReadonlyMap<string, StatsEntry> | undefined)?.values() ?? [])].some(
-      (s) => s.type === "candidate-pair" && (s.requestsReceived ?? 0) > 0,
-    );
   }
 
   /** Never runs on a closed peer: its callers check, or teardown cleared them. */
@@ -1157,6 +1162,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     },
     get connected() {
       return pc?.connectionState === "connected";
+    },
+    get stallHeld() {
+      return stallHeld && !stallReported;
     },
     get check() {
       return check;
