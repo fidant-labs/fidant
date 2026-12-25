@@ -242,7 +242,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, en annan sida är ansluten till den eller den hade för många försök på kort tid, din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
+            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, den var upptagen (en annan sida är ansluten till den eller väntar på den, eller så har den fått för många försök på kort tid, eller så väntar redan för många länkar från samma adress), din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
           ],
           [
             "",
@@ -285,7 +285,7 @@ export const traces: TracesText = {
       },
       relay: {
         name: "Vårt relä",
-        kept: "Inget när trafiken har passerat, utom din IP-adress i minnet om din webbläsare reserverade en reläadress och inte släppte den: ungefär 10 minuter, upp till en timme med Firefox. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
+        kept: "Inget när trafiken har passerat, utom båda IP-adresserna i minnet om en webbläsare reserverade en reläadress och inte släppte den, till exempel för att den kraschade eller tappade nätverket: upp till en timme. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
         never:
           "Nyckeln, filen eller hemligheten. Reläet kan inte låsa upp något av det som passerar.",
         lines: [
@@ -312,7 +312,7 @@ export const traces: TracesText = {
           ["relay file", "Filens storlek, bara ungefär."],
           [
             "relay secret",
-            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. En som skickas med filer, eller i ett formulär med fler fält, syns bara i den avrundade summan.",
+            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med filer, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
           ],
           [
             "",
@@ -434,7 +434,7 @@ export const traces: TracesText = {
           ["file", "Filens storlek, bara ungefär."],
           [
             "secret",
-            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. En som skickas med filer, eller i ett formulär med fler fält, syns bara i den avrundade summan.",
+            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med filer, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
           ],
           [
             "",
