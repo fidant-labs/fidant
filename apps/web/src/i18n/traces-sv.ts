@@ -100,7 +100,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggen och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, en lista över adresser som fliken har använt, med delen efter # och, efter ett chattkommando, Slacks svarsadress. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
+            "På sidan Skicka, en logg för varje länk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller levererades. Aldrig ett namn, en länk, ett filnamn, en nyckel eller en IP-adress. Bara i den här flikens minne och skickas aldrig, tills du tar bort länken, börjar skicka något nytt, stänger fliken eller laddar om den.",
+          ],
+          [
+            "",
+            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggarna och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, en lista över adresser som fliken har använt, med delen efter # och, efter ett chattkommando, Slacks svarsadress. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
           ],
         ],
       },
@@ -414,6 +418,10 @@ export const traces: TracesText = {
           [
             "",
             "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sina etiketter och alternativ, deras namn om de har angett det, avsändarens publika nyckel och dess fingeravtryck, på en länk med kontrollnummer den aktuella anslutningens nummer och deras svar för den avsändaren och, när sidan tog emot svaret utan deras klick, allt som avsändaren skickade, eller av ett större svar texterna och, i en webbläsare som inte kan spara direkt till disk, filerna, eller, vid en gruppförfrågan, varje svars texter och filer med avsändarens namn, bara i flikens minne, tills fliken stängs eller laddas om, de tar bort länken eller de gör en ny förfrågan. Deras namn finns kvar tills fliken stängs eller laddas om. En fil som sidan tog emot utan deras klick, eller en grupps fil, hamnar på deras disk först när de trycker på Ladda ner, och då där webbläsaren sparar nedladdningar. Filerna i ett större svar sparas där de valde, eller i mappen de valde, eller, i en webbläsare som inte kan spara direkt till disk, där webbläsaren sparar nedladdningar. En förfrågningslänk eller mallänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel. Om de öppnade sidan från en mallänk finns också mallens etiketter och alternativ och, om den är för en grupp, det valet, efter #t= i adressfältet och webbläsarens historik. Var de än sparar eller delar en mallänk, till exempel i ett bokmärke, en anteckning eller en chatt, kan alla som läser den läsa allt det, men den innehåller varken deras namn eller någon nyckel och kan inte öppna en förfrågan.",
+          ],
+          [
+            "",
+            "Om de bad om filen på sidan Be om en fil: en logg för varje förfrågningslänk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller tog emot något och, vid en gruppförfrågan, vilken avsändare det var, som ett nummer, med den publika nyckeln för varje avsändare som har anslutit, så att numret förblir detsamma. Aldrig ett namn, en länk, ett filnamn eller en IP-adress. Bara i flikens minne och skickas aldrig, tills de tar bort länken, gör en ny förfrågan, stänger fliken eller laddar om den.",
           ],
           [
             "",
