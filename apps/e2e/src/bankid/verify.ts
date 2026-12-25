@@ -99,6 +99,12 @@ export function checkOcsp(
 
 /** Step 7: the XML signature, over the raw bytes of each element, which BankID writes canonically. */
 export function checkXml(xml: string, user: X509Certificate): void {
+  // Canonical XML repeats the namespace an element inherits, so raw bytes without it are not canonical.
+  for (const name of ["SignedInfo", "KeyInfo", "bankIdSignedData"]) {
+    if (!only(xml, name).startsWith(`<${name} xmlns="`)) {
+      throw new Error(`Step 7, ${name} is not in canonical form.`);
+    }
+  }
   const signedInfo = only(xml, "SignedInfo");
   const value = only(xml, "SignatureValue").replace(/<[^>]*>/g, "");
   if (!verify("sha256", Buffer.from(signedInfo), user.publicKey, Buffer.from(value, "base64"))) {

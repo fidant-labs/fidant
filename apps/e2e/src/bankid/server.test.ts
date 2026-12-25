@@ -131,7 +131,7 @@ test("requests that never reach an order", async () => {
   for (const type of ["application/json; charset=utf-8", "text/plain"]) {
     assert.deepEqual(await send("/auth", post(valid, type)), [415, "unsupportedMediaType"]);
   }
-  for (const body of ["{", "[]", "null", " ".repeat(300_001)]) {
+  for (const body of ["{", "[]", "null", valid + " ".repeat(300_000)]) {
     assert.deepEqual(await send("/auth", post(body)), [400, "invalidParameters"]);
   }
 });
