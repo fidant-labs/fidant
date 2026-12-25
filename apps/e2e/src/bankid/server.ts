@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { ApiError, createOrders, type Fields, type Orders } from "./orders.ts";
+import { ApiError, createOrders, type Orders } from "./orders.ts";
 import { createPki } from "./pki.ts";
 
 const apiPath = "/rp/v6.0";
@@ -30,7 +30,12 @@ export async function startSimulator(
       if (req.url?.startsWith(apiPath)) {
         json(res, status, { errorCode, details });
       } else {
-        html(res, status, `<p role="alert">${escapeHtml(details)}</p><p><a href="/">Back</a></p>`);
+        html(
+          res,
+          status,
+          "Request refused",
+          `<p role="alert">${escapeHtml(details)}</p><p><a href="/">Back</a></p>`,
+        );
       }
     });
   });
@@ -54,8 +59,8 @@ export async function startSimulator(
 async function answer(orders: Orders, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const path = req.url ?? "/";
   const call = {
-    [`${apiPath}/auth`]: (body: Fields) => orders.start("auth", body),
-    [`${apiPath}/sign`]: (body: Fields) => orders.start("sign", body),
+    [`${apiPath}/auth`]: (body: unknown) => orders.start("auth", body),
+    [`${apiPath}/sign`]: (body: unknown) => orders.start("sign", body),
     [`${apiPath}/collect`]: orders.collect,
     [`${apiPath}/cancel`]: orders.cancel,
   }[path];
@@ -70,9 +75,7 @@ async function answer(orders: Orders, req: IncomingMessage, res: ServerResponse)
   }
 
   if (path === "/" && req.method === "GET") {
-    const pending = orders.app.list();
-    // Reloads itself only while empty, so a reload never takes a choice someone is making.
-    html(res, 200, listPage(pending), pending.length === 0 ? { refresh: "2" } : {});
+    html(res, 200, "Pending orders", listPage(orders.app.list()));
     return;
   }
   const act = {
@@ -112,36 +115,33 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString();
 }
 
-function parseJson(body: string): Fields {
-  let value: unknown;
+/** Nothing when it isn't JSON, which an order's field check refuses like any other non-object. */
+function parseJson(body: string): unknown {
   try {
-    value = JSON.parse(body);
-  } catch {}
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ApiError(400, "invalidParameters", "The body must be a JSON object.");
+    return JSON.parse(body);
+  } catch {
+    return undefined;
   }
-  return value as Fields;
 }
 
 function json(res: ServerResponse, status: number, body: object): void {
   res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 }
 
-function html(res: ServerResponse, status: number, main: string, headers = {}): void {
+function html(res: ServerResponse, status: number, heading: string, main: string): void {
   res
     .writeHead(status, {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy":
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
       "cache-control": "no-store",
-      ...headers,
     })
     .end(`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>BankID simulator, not BankID</title>
+<title>${heading}: BankID simulator, not BankID</title>
 <style>
 body { font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 1rem; }
 header { background: #ffd84d; color: #000; padding: 0.5rem 1rem; }
@@ -154,7 +154,7 @@ button, select { font: inherit; min-height: 2.5rem; }
 <body>
 <header><strong>This is Fidant's simulator, not BankID.</strong> The people are invented, and nothing approved here proves who anyone is.</header>
 <main>
-<h1>Pending orders</h1>
+<h1>${heading}</h1>
 ${main}
 </main>
 </body>
@@ -162,31 +162,29 @@ ${main}
 }
 
 function listPage(pending: ReturnType<Orders["app"]["list"]>): string {
-  if (pending.length === 0) {
-    return "<p>None. This page looks again every 2 seconds.</p>";
-  }
-  return pending
-    .map(({ orderRef, kind, text, opened, holders }, i) => {
-      const button = (action: string, label: string, fields = "") =>
-        `<form method="post" action="/${action}"><input type="hidden" name="orderRef" value="${orderRef}">` +
-        `${fields}<button aria-describedby="order-${i}">${label}</button></form>`;
-      const people = holders.map(
-        ({ personalNumber, givenName, surname }) =>
-          `<option value="${personalNumber}">${givenName} ${surname}, ${personalNumber}</option>`,
-      );
-      const choice = `<label>As <select name="personalNumber">${people.join("")}</select></label> `;
-      return (
-        `<section><h2 id="order-${i}">${i + 1}. ${kind === "auth" ? "Identify" : "Sign"}</h2>` +
-        (text === undefined ? "<p>No text.</p>" : `<pre>\n${escapeHtml(text)}</pre>`) +
-        (opened ? "<p>Opened.</p>" : button("open", "Open")) +
-        (people.length > 0
-          ? button("approve", "Approve", choice)
-          : "<p>It asks for a person who has no BankID here.</p>") +
-        `${button("cancel", "Cancel")}</section>`
-      );
-    })
-    .concat('<p><a href="/">Look for new orders</a></p>')
-    .join("\n");
+  const sections = pending.map(({ orderRef, kind, text, opened, holders }, i) => {
+    const button = (action: string, label: string, fields = "") =>
+      `<form method="post" action="/${action}"><input type="hidden" name="orderRef" value="${orderRef}">` +
+      `${fields}<button aria-describedby="order-${i}">${label}</button></form>`;
+    const people = holders.map(
+      ({ personalNumber, givenName, surname }) =>
+        `<option value="${personalNumber}">${givenName} ${surname}, ${personalNumber}</option>`,
+    );
+    const choice = `<label>As <select name="personalNumber">${people.join("")}</select></label> `;
+    return (
+      `<section><h2 id="order-${i}">${i + 1}. ${kind === "auth" ? "Identify" : "Sign"}</h2>` +
+      (text === undefined ? "<p>No text.</p>" : `<pre>\n${escapeHtml(text)}</pre>`) +
+      (opened ? "<p>Opened.</p>" : button("open", "Open")) +
+      (people.length > 0
+        ? button("approve", "Approve", choice)
+        : "<p>It asks for a person who has no BankID here.</p>") +
+      `${button("cancel", "Cancel")}</section>`
+    );
+  });
+  return [
+    ...(sections.length > 0 ? sections : ["<p>None.</p>"]),
+    '<p><a href="/">Look for new orders</a></p>',
+  ].join("\n");
 }
 
 const escapeHtml = (text: string) =>

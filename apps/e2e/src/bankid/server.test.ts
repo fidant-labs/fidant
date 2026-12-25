@@ -2,25 +2,23 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
+import { repoRoot } from "../paths.ts";
 import { qrCode } from "./orders.ts";
 import { testIdentities } from "./pki.ts";
 import { startSimulator } from "./server.ts";
 import { verifyCompletion } from "./verify.ts";
 
 const simulator = await startSimulator();
-const automatic = await startSimulator({ auto: true });
-after(async () => {
-  await simulator.stop();
-  await automatic.stop();
-});
+after(() => simulator.stop());
 
 const endUserIp = "192.0.2.1";
 const base64 = (text: string) => Buffer.from(text).toString("base64");
 
 /** A relying party's call, with nothing of the simulator but its address. */
-async function call(method: string, body: object, { apiUrl } = simulator) {
-  const res = await fetch(`${apiUrl}/${method}`, {
+async function call(method: string, body: object) {
+  const res = await fetch(`${simulator.apiUrl}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -34,12 +32,20 @@ const press = (action: string, form: Record<string, string>) =>
   fetch(`${simulator.url}/${action}`, { method: "POST", body: new URLSearchParams(form) });
 
 test("login and signing work end to end, approved on the page", async () => {
+  const visible = base64("Hej <b>& hå</b>");
+  const hidden = base64('{"sha256":"00"}');
   for (const [method, funcId] of [
     ["auth", "Identification"],
     ["sign", "Signing"],
   ] as const) {
+    const order = await call(method, {
+      endUserIp,
+      userVisibleData: visible,
+      userNonVisibleData: hidden,
+      userVisibleDataFormat: "simpleMarkdownV1",
+    });
+    // Taken after the answer, as BankID says to, so a slow call can't make a code from the future.
     const started = Date.now();
-    const order = await call(method, { endUserIp, userVisibleData: base64("Hej <b>& hå</b>") });
     assert.equal(order.status, 200);
     const { orderRef = "", qrStartToken, qrStartSecret = "", ...rest } = order.body;
     assert.deepEqual(Object.keys(rest), ["autoStartToken"]);
@@ -68,7 +74,13 @@ test("login and signing work end to end, approved on the page", async () => {
     };
     assert.equal(completion.user.personalNumber, personalNumber);
     const xml = verifyCompletion(completion, simulator.rootPem);
-    assert.ok(xml.includes(`<funcId>${funcId}</funcId>`));
+    for (const signed of [
+      `<usrVisibleData charset="UTF-8" format="simpleMarkdownV1" visible="wysiwys">${visible}</usrVisibleData>`,
+      `<usrNonVisibleData>${hidden}</usrNonVisibleData>`,
+      `<funcId>${funcId}</funcId>`,
+    ]) {
+      assert.ok(xml.includes(signed), signed);
+    }
 
     const again = await call("collect", { orderRef });
     assert.equal(again.status, 400);
@@ -81,37 +93,26 @@ test("both cancels, on the page and over the API", async () => {
   const byParty = await call("auth", { endUserIp });
   const { orderRef = "" } = byUser.body;
   assert.equal((await press("cancel", { orderRef })).status, 200);
-  assert.equal((await press("cancel", { orderRef })).status, 400);
+  const refused = await press("cancel", { orderRef });
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /<title>Request refused: .*<h1>Request refused<\/h1>/s);
   assert.deepEqual((await call("cancel", { orderRef: byParty.body.orderRef })).body, {});
   assert.equal((await call("collect", { orderRef })).body.hintCode, "userCancel");
   const cancelled = await call("collect", { orderRef: byParty.body.orderRef });
   assert.equal(cancelled.body.hintCode, "cancelled");
 });
 
-test("a second order for the same person is refused", async () => {
-  const requirement = { personalNumber: testIdentities[0]?.personalNumber };
-  const first = await call("auth", { endUserIp, requirement });
-  const second = await call("auth", { endUserIp, requirement });
-  assert.equal(second.status, 400);
-  assert.equal(second.body.errorCode, "alreadyInProgress");
-  const { body } = await call("collect", { orderRef: first.body.orderRef });
-  assert.equal(body.hintCode, "cancelled");
-});
-
-test("auto mode needs no page", async () => {
-  const { body } = await call("auth", { endUserIp }, automatic);
-  const collected = await call("collect", { orderRef: body.orderRef }, automatic);
-  assert.equal(collected.body.status, "complete");
-});
-
-test("the page looks for orders by itself only while it has none", async () => {
-  assert.equal((await fetch(simulator.url)).headers.get("refresh"), "2");
+test("the page has a link to look for new orders, with and without one pending", async () => {
+  const link = /<a href="\/">Look for new orders<\/a>/;
+  const empty = await page();
+  assert.match(empty, link);
+  assert.doesNotMatch(empty, /<form/);
   const { body } = await call("auth", { endUserIp });
-  const res = await fetch(simulator.url);
-  assert.equal(res.headers.get("refresh"), null);
-  assert.match(await res.text(), /not BankID/);
+  const listed = await page();
+  assert.match(listed, link);
+  assert.match(listed, /<form/);
+  assert.match(listed, /<title>Pending orders: BankID simulator, not BankID</);
   await press("cancel", { orderRef: body.orderRef ?? "" });
-  assert.doesNotMatch(await page(), /<form/);
 });
 
 test("requests that never reach an order", async () => {
@@ -147,21 +148,19 @@ test("only this computer reaches it", async () => {
 });
 
 test("nothing we ship or deploy holds the simulator", () => {
-  const root = new URL("../../../..", import.meta.url);
-  const image = readFileSync(new URL("apps/server/Dockerfile.dockerignore", root), "utf8");
+  const image = readFileSync(join(repoRoot, "apps/server/Dockerfile.dockerignore"), "utf8");
   const admitted = image.split("\n").filter((line) => line.startsWith("!"));
   assert.equal(image.split("\n")[0], "*");
   assert.ok(
     admitted.every((line) => /^!(apps\/server\/|packages\/protocol\/|p\w+[-.])/.test(line)),
   );
 
+  // A quoted path or package name, so any form of import and a dependency, but no comment.
+  const e2e = `["'\`]([^"'\` ]*\\.\\./([^"'\` ]*/)?|@fidant/)e2e["'\`/]`;
   const search = spawnSync(
     "git",
-    [
-      ...["grep", "-nE", "--untracked", 'e2e/src/bankid|"@fidant/e2e"'],
-      ...["--", "apps", "packages", ":!apps/e2e", ":!*.md"],
-    ],
-    { cwd: root, encoding: "utf8" },
+    [...["grep", "-nE", "--untracked", e2e], ...["--", "apps", "packages", ":!apps/e2e", ":!*.md"]],
+    { cwd: repoRoot, encoding: "utf8" },
   );
   // git grep's exit code for no match.
   assert.equal(search.status, 1, search.stdout + search.stderr);

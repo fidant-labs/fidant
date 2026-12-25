@@ -57,12 +57,15 @@ test("an order is scanned, approved and collected once", () => {
   assert.throws(() => app.scan(code(5, "x")), refuses("invalidParameters", /no pending order/));
   assert.throws(() => app.scan(code(5).replace(".5.", ".4.")), /no pending order/);
   assert.equal(status(order.orderRef), "pending outstandingTransaction");
-  app.scan(code(4));
+  app.scan(code(3));
   assert.equal(status(order.orderRef), "pending userSign");
 
   app.approve(order.orderRef, second);
   const { completionData } = collect({ orderRef: order.orderRef }) as {
-    completionData: { signature: string; ocspResponse: string; user: object };
+    completionData: Record<"signature" | "ocspResponse" | "bankIdIssueDate", string> & {
+      user: object;
+      device: object;
+    };
   };
   verifyCompletion(completionData, pki.root.toString());
   assert.deepEqual(completionData.user, {
@@ -75,7 +78,16 @@ test("an order is scanned, approved and collected once", () => {
     device: { ipAddress: "192.0.2.1" },
     risk: "low",
   });
+  assert.deepEqual(Object.keys(completionData.device), ["ipAddress", "uhi"]);
+  assert.match(completionData.bankIdIssueDate, /^\d{4}-\d\d-\d\dZ$/);
   assert.throws(() => status(order.orderRef), gone);
+
+  const { orderRef } = start("auth", from);
+  app.approve(orderRef, first);
+  const plain = collect({ orderRef }) as { completionData: object };
+  const keys = ["user", "device", "bankIdIssueDate", "signature", "ocspResponse"];
+  assert.deepEqual(Object.keys(plain.completionData), keys);
+  assert.deepEqual(Object.keys(completionData), [...keys, "risk"]);
 });
 
 test("a cancel by the user and one by the relying party differ", () => {
@@ -91,28 +103,33 @@ test("a cancel by the user and one by the relying party differ", () => {
 
 test("an order nobody opens fails after 30 s and is gone after 3 min 10 s", () => {
   const { start, app, status, wait } = setup();
-  const [collected, late] = [start("auth", from), start("auth", from)];
+  const [collected, last, late] = [start("auth", from), start("auth", from), start("auth", from)];
   wait(29);
-  assert.equal(app.list().length, 2);
+  assert.equal(app.list().length, 3);
   wait(1);
   assert.equal(app.list().length, 0);
   assert.throws(() => app.approve(collected.orderRef, first), gone);
   assert.equal(status(collected.orderRef), "failed startFailed");
-  wait(161);
+  wait(160);
+  assert.equal(status(last.orderRef), "failed startFailed");
+  wait(1);
   assert.throws(() => status(late.orderRef), gone);
 });
 
 test("an order opened but not finished expires", () => {
   const { start, app, status, wait } = setup();
-  const [collected, late] = [start("auth", from), start("auth", from)];
+  const [collected, last, late] = [start("auth", from), start("auth", from), start("auth", from)];
   wait(20);
-  app.open(collected.orderRef);
-  app.open(late.orderRef);
+  for (const { orderRef } of [collected, last, late]) {
+    app.open(orderRef);
+  }
   wait(179);
   assert.equal(status(collected.orderRef), "pending userSign");
   wait(1);
   assert.equal(status(collected.orderRef), "failed expiredTransaction");
-  wait(301);
+  wait(300);
+  assert.equal(status(last.orderRef), "failed expiredTransaction");
+  wait(1);
   assert.throws(() => status(late.orderRef), gone);
 });
 
@@ -171,6 +188,7 @@ test("requests BankID or the simulator refuses", () => {
   const { start, collect, app } = setup();
   const long = (length: number) => "AAAA".repeat(length / 4);
   const cases: [Kind, object, RegExp][] = [
+    ["auth", [], /The body must be a JSON object/],
     ["auth", {}, /endUserIp/],
     ["auth", { endUserIp: "localhost" }, /endUserIp/],
     ["sign", from, /userVisibleData is required/],
@@ -193,6 +211,9 @@ test("requests BankID or the simulator refuses", () => {
     ["auth", { ...from, web: { userAgent: "x" }, app: { deviceOS: "x" } }, /not both/],
     ["auth", { ...from, web: { referringDomain: "https://localhost" } }, /referringDomain/],
     ["auth", { ...from, requirement: { personalNumber: "2000" } }, /12 digits/],
+    ["auth", { ...from, app: { appIdentifier: "x" } }, /appIdentifier must be a string of 2/],
+    ["auth", { ...from, web: null }, /web must be/],
+    ["auth", { ...from, requirement: null }, /requirement must be/],
     ["auth", { ...from, requirement: [] }, /requirement must be/],
     ["auth", { ...from, callInitiator: "user" }, /simulator.* callInitiator/],
     ...["stepUp", "mrtd", "cardReader", "certificatePolicies", "pinCode", "risk"].map(

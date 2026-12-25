@@ -27,7 +27,7 @@ export class ApiError extends Error {
 const invalid = (details: string) => new ApiError(400, "invalidParameters", details);
 
 export type Kind = "auth" | "sign";
-export type Fields = Record<string, unknown>;
+type Fields = Record<string, unknown>;
 
 interface Request {
   kind: Kind;
@@ -126,7 +126,7 @@ export function createOrders(pki: Pki, { auto = false, now = Date.now } = {}) {
   };
 
   return {
-    start(kind: Kind, body: Fields) {
+    start(kind: Kind, body: unknown) {
       const request = parseRequest(kind, body);
       const { personalNumber } = request;
       const running = pending().find(
@@ -151,7 +151,7 @@ export function createOrders(pki: Pki, { auto = false, now = Date.now } = {}) {
       return tokens;
     },
 
-    collect(body: Fields) {
+    collect(body: unknown) {
       const order = find(only(body, ["orderRef"]).orderRef);
       const { orderRef } = order;
       const holder = holdersFor(order)[0];
@@ -170,7 +170,7 @@ export function createOrders(pki: Pki, { auto = false, now = Date.now } = {}) {
     },
 
     /** The relying party's cancel. */
-    cancel(body: Fields) {
+    cancel(body: unknown) {
       fail(findPending(only(body, ["orderRef"]).orderRef), "cancelled");
       return {};
     },
@@ -232,17 +232,20 @@ const maxLength = {
   auth: { visible: 1500, hidden: 1500 },
   sign: { visible: 40_000, hidden: 200_000 },
 };
-const domain = /^[0-9a-z.-]{3,}$/;
-const webFields = { deviceIdentifier: 64, referringDomain: 253, userAgent: 512 };
-const appFields = {
-  appIdentifier: 256,
-  deviceIdentifier: 64,
-  deviceModelName: 128,
-  deviceOS: 128,
+const domain = /^[0-9a-z.-]+$/;
+/** The shortest and longest value of each. */
+const deviceFields: Record<"web" | "app", Record<string, [number, number]>> = {
+  web: { deviceIdentifier: [1, 64], referringDomain: [3, 253], userAgent: [1, 512] },
+  app: {
+    appIdentifier: [2, 256],
+    deviceIdentifier: [1, 64],
+    deviceModelName: [1, 128],
+    deviceOS: [1, 128],
+  },
 };
 
-function parseRequest(kind: Kind, body: Fields): Request {
-  only(body, [
+function parseRequest(kind: Kind, value: unknown): Request {
+  const body = only(value, [
     ...["endUserIp", "requirement", "returnRisk", "returnUrl", "userNonVisibleData"],
     ...["userVisibleData", "userVisibleDataFormat", "web", "app"],
   ]);
@@ -260,10 +263,12 @@ function parseRequest(kind: Kind, body: Fields): Request {
   if (body.web !== undefined && body.app !== undefined) {
     throw invalid("Send web or app, not both.");
   }
-  for (const [name, fields] of Object.entries({ web: webFields, app: appFields })) {
+  for (const [name, fields] of Object.entries(deviceFields)) {
     if (body[name] !== undefined) {
       const device = only(body[name], Object.keys(fields), `${name}.`);
-      const given = Object.entries(fields).filter(([key, max]) => text(device, key, max));
+      const given = Object.entries(fields).filter(([key, [min, max]]) =>
+        text(device, key, max, min),
+      );
       if (given.length === 0) {
         throw invalid(`${name} must have a member.`);
       }
@@ -272,7 +277,11 @@ function parseRequest(kind: Kind, body: Fields): Request {
       }
     }
   }
-  const requirement = only(body.requirement ?? {}, ["personalNumber"], "requirement.");
+  const requirement = only(
+    body.requirement === undefined ? {} : body.requirement,
+    ["personalNumber"],
+    "requirement.",
+  );
   const personalNumber = text(requirement, "personalNumber", 12);
   if (personalNumber !== undefined && !/^\d{12}$/.test(personalNumber)) {
     throw invalid("requirement.personalNumber must be 12 digits.");
@@ -295,13 +304,13 @@ function parseRequest(kind: Kind, body: Fields): Request {
   };
 }
 
-function text(from: Fields, name: string, max: number): string | undefined {
+function text(from: Fields, name: string, max: number, min = 1): string | undefined {
   const value = from[name];
   if (value === undefined) {
     return;
   }
-  if (typeof value !== "string" || value.length < 1 || value.length > max) {
-    throw invalid(`${name} must be a string of 1 to ${max} characters.`);
+  if (typeof value !== "string" || value.length < min || value.length > max) {
+    throw invalid(`${name} must be a string of ${min} to ${max} characters.`);
   }
   return value;
 }
