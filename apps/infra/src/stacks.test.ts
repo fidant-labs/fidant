@@ -2340,7 +2340,7 @@ test("relay traffic past 80 %, the cap, and a failing cap email the alert addres
     [["email", "budget-alert@fidant.se"]],
   );
   const alarms = alarmsNamed(box, "Fidant relay ");
-  assert.equal(alarms.length, 7);
+  assert.equal(alarms.length, 8);
   const byName = (name: string) => alarms.find((alarm) => alarm.AlarmName === name);
   const notify = [alertTopic(box)];
   const now = new Date();
@@ -2420,9 +2420,51 @@ test("a relay with more than one box for an hour, or with no box count for an ho
   assert.deepEqual(alarm.OKActions, [alertTopic(box)]);
 });
 
+function metricFilter(signal: Template, metricName: string) {
+  const [filter, ...rest] = Object.values(
+    signal.findResources("AWS::Logs::MetricFilter", {
+      Properties: { MetricTransformations: [{ MetricName: metricName }] },
+    }),
+  );
+  assert.ok(filter, metricName);
+  assert.deepEqual(rest, []);
+  return filter.Properties;
+}
+
+test("a relay whose certificate has under 14 days left emails the alert address, and missing data changes nothing", () => {
+  const { signal } = signalApp();
+  const { MetricTransformations, ...filter } = metricFilter(signal, "RelayCertDaysLeft");
+  assert.deepEqual(filter, {
+    FilterPattern: '{ $.event = "relay-cert" }',
+    LogGroupName: { Ref: onlyOf(signal, "AWS::Logs::LogGroup").id },
+  });
+  assert.deepEqual(MetricTransformations, [
+    {
+      MetricNamespace: "Fidant",
+      MetricName: "RelayCertDaysLeft",
+      MetricValue: "$.daysLeft",
+      Dimensions: [{ Key: "Relay", Value: "$.relay" }],
+    },
+  ]);
+  const box = appBox();
+  const [alarm] = alarmsNamed(box, "Fidant relay sto TLS certificate has under 14 days left");
+  assert.ok(alarm);
+  assert.equal(alarm.Namespace, "Fidant");
+  assert.equal(alarm.MetricName, "RelayCertDaysLeft");
+  assert.deepEqual(alarm.Dimensions, [{ Name: "Relay", Value: "sto" }]);
+  assert.equal(alarm.Statistic, "Maximum");
+  assert.equal(alarm.Period, 300);
+  assert.equal(alarm.Threshold, 14);
+  assert.equal(alarm.ComparisonOperator, "LessThanThreshold");
+  assert.equal(alarm.EvaluationPeriods, 1);
+  assert.equal(alarm.TreatMissingData, "ignore");
+  assert.deepEqual(alarm.AlarmActions, [alertTopic(box)]);
+  assert.deepEqual(alarm.OKActions, [alertTopic(box)]);
+});
+
 test("a relay whose certificate key went back to an earlier one emails the alert address", () => {
   const { signal } = signalApp();
-  const { MetricTransformations, ...filter } = onlyOf(signal, "AWS::Logs::MetricFilter").properties;
+  const { MetricTransformations, ...filter } = metricFilter(signal, "RelayKeyReturns");
   assert.deepEqual(filter, {
     FilterPattern: '{ ($.event = "relay-key") && ($.returned IS TRUE) }',
     LogGroupName: { Ref: onlyOf(signal, "AWS::Logs::LogGroup").id },
