@@ -105,7 +105,7 @@ The page stands in for the BankID app. It lists the pending orders with the text
 
 Everything it signs says it is not BankID's and verifies only against the root it made when it started. `src/bankid/verify.ts` checks a signature in BankID's seven steps, with `openssl` for the certificates and the OCSP response.
 
-What it assumes and does not know from BankID's documentation is in decision 0178, "Consequences". It has no `stepUp`, `mrtd`, `cardReader`, `certificatePolicies` or `pinCode` and refuses them, never opens a `returnUrl`, shows formatted text as it was sent, and asks for no client certificate.
+What it assumes and does not know from BankID's documentation is in decision 0178, "Consequences". It has no `stepUp`, `mrtd`, `cardReader`, `certificatePolicies` or `pinCode` and refuses them, checks `returnUrl`, `web` and `app` and otherwise ignores them, shows formatted text as it was sent, and asks for no client certificate.
 
 ## Writing a test
 
