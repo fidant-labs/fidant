@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 // For tests only. It imports nothing from pki.ts or signature.ts, so a mistake there can't hide here.
 
-export interface Certificates {
+interface Certificates {
   user: X509Certificate;
   /** The user's issuer first, no root. */
   intermediates: X509Certificate[];
@@ -27,7 +27,7 @@ export function verifyCompletion(
   return xml;
 }
 
-export function readCertificates(xml: string): Certificates {
+function readCertificates(xml: string): Certificates {
   const found = [...only(xml, "KeyInfo").matchAll(/<X509Certificate>([^<]+)</g)].map(
     ([, base64]) => new X509Certificate(Buffer.from(base64 as string, "base64")),
   );
@@ -97,33 +97,45 @@ export function checkOcsp(
   }
 }
 
+const dsig = "http://www.w3.org/2000/09/xmldsig#";
+const signedDataType = "http://www.bankid.com/signature/v1.0.0/types";
+const c14n = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
+const reference = (attributes: string) =>
+  `<Reference ${attributes}><Transforms><Transform Algorithm="${c14n}"></Transform></Transforms>` +
+  '<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></DigestMethod>' +
+  "<DigestValue></DigestValue></Reference>";
+/** BankID's signature profile for SignedInfo, without the digests. It also allows RSA-SHA1, refused here. */
+const signedInfoForm =
+  `<SignedInfo xmlns="${dsig}"><CanonicalizationMethod Algorithm="${c14n}"></CanonicalizationMethod>` +
+  '<SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"></SignatureMethod>' +
+  reference(`Type="${signedDataType}" URI="#bidSignedData"`) +
+  `${reference('URI="#bidKeyInfo"')}</SignedInfo>`;
+
 /** Step 7: the XML signature, over the raw bytes of each element, which BankID writes canonically. */
-export function checkXml(xml: string, user: X509Certificate): void {
-  // Canonical XML repeats the namespace an element inherits, so raw bytes without it are not canonical.
-  for (const name of ["SignedInfo", "KeyInfo", "bankIdSignedData"]) {
-    if (!only(xml, name).startsWith(`<${name} xmlns="`)) {
-      throw new Error(`Step 7, ${name} is not in canonical form.`);
-    }
-  }
+function checkXml(xml: string, user: X509Certificate): void {
   const signedInfo = only(xml, "SignedInfo");
+  const digests: string[] = [];
+  const form = signedInfo.replace(/(?<=<DigestValue>)[^<]*/g, (digest) => {
+    digests.push(digest);
+    return "";
+  });
+  if (form !== signedInfoForm) {
+    throw new Error("Step 7, SignedInfo does not follow BankID's signature profile.");
+  }
   const value = only(xml, "SignatureValue").replace(/<[^>]*>/g, "");
   if (!verify("sha256", Buffer.from(signedInfo), user.publicKey, Buffer.from(value, "base64"))) {
     throw new Error("Step 7, the signature does not match SignedInfo.");
   }
-  const references = signedInfo
-    .split("<Reference ")
-    .slice(1)
-    .map((text) => [/URI="#(\w+)"/.exec(text)?.[1], /<DigestValue>([^<]+)</.exec(text)?.[1]]);
-  const expected = { bidSignedData: "bankIdSignedData", bidKeyInfo: "KeyInfo" };
-  if (references.map(([id]) => id).join() !== Object.keys(expected).join()) {
-    throw new Error("Step 7, SignedInfo does not name the two elements it must.");
-  }
-  for (const [id, digest] of references) {
-    const element = only(xml, expected[id as keyof typeof expected]);
-    if (!element.slice(0, element.indexOf(">")).includes(` Id="${id}"`)) {
-      throw new Error(`Step 7, no element is ${id}.`);
+  for (const [i, [name, id, namespace]] of [
+    ["bankIdSignedData", "bidSignedData", signedDataType] as const,
+    ["KeyInfo", "bidKeyInfo", dsig] as const,
+  ].entries()) {
+    const element = only(xml, name);
+    // Canonical XML repeats the namespace an element inherits, so raw bytes without it are not canonical.
+    if (!element.startsWith(`<${name} xmlns="${namespace}" Id="${id}">`)) {
+      throw new Error(`Step 7, ${name} is not ${id} in canonical form.`);
     }
-    if (createHash("sha256").update(element).digest("base64") !== digest) {
+    if (createHash("sha256").update(element).digest("base64") !== digests[i]) {
       throw new Error(`Step 7, the digest of ${id} does not match.`);
     }
   }

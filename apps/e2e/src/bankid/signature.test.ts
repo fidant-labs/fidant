@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { sign } from "node:crypto";
 import { test } from "node:test";
 import { createPki, type Holder, mark } from "./pki.ts";
 import { type Signed, signOrder } from "./signature.ts";
@@ -59,16 +60,36 @@ test("a change to anything signed fails the check", async () => {
     /Steps? \d/,
   );
   assert.throws(() => verifyCompletion(swap(bank as string, top as string), root), /Steps? \d/);
-  // Same person and issuer, another certificate: only the signature itself can tell.
   const another = second.cert.raw.toString("base64");
   const swapped = swap(holder.cert.raw.toString("base64"), another);
   swapped.ocspResponse = pki.ocspResponse(second, swapped.signature).toString("base64");
   assert.throws(() => verifyCompletion(swapped, root), /Step 7, the signature/);
 
+  const topped = swap(
+    "</X509Data>",
+    `<X509Certificate>${pki.root.raw.toString("base64")}</X509Certificate></X509Data>`,
+  );
+  assert.throws(() => verifyCompletion(topped, root), /Step 7, the digest of bidKeyInfo/);
+
   const { ocspResponse } = complete({ kind: "sign", visible, hidden });
   assert.throws(() => verifyCompletion({ ...signed, ocspResponse }, root), /Step 6/);
   const otherRoot = (await createPki([])).root.toString();
   assert.throws(() => verifyCompletion(signed, otherRoot), /Steps 1 and 2/);
+});
+
+test("an honest signature over another algorithm or type fails the check", () => {
+  const signedInfo = only(decode(signed.signature), "SignedInfo");
+  const named = [...signedInfo.matchAll(/(?:Algorithm|Type)="[^"]*(?=")/g)];
+  assert.equal(named.length, 7);
+  for (const { 0: attribute, index } of named) {
+    const end = index + attribute.length;
+    const changed = `${signedInfo.slice(0, end)}-other${signedInfo.slice(end)}`;
+    const value = sign("sha256", Buffer.from(changed), holder.key).toString("base64");
+    const forged = forge(signed, (xml) =>
+      xml.replace(signedInfo, changed).replace(/(?<=<SignatureValue>)[^<]*/, value),
+    );
+    assert.throws(() => verifyCompletion(forged, root), /signature profile/, attribute);
+  }
 });
 
 test("the signed data says it is not BankID's", () => {
