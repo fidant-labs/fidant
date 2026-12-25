@@ -122,7 +122,7 @@ function checkXml(xml: string, user: X509Certificate): void {
   if (form !== signedInfoForm) {
     throw new Error("Step 7, SignedInfo does not follow BankID's signature profile.");
   }
-  const value = only(xml, "SignatureValue").replace(/<[^>]*>/g, "");
+  const value = textOf(xml, "SignatureValue");
   if (!verify("sha256", Buffer.from(signedInfo), user.publicKey, Buffer.from(value, "base64"))) {
     throw new Error("Step 7, the signature does not match SignedInfo.");
   }
@@ -148,4 +148,10 @@ export function only(xml: string, name: string): string {
     throw new Error(`The signature must hold one ${name}.`);
   }
   return match;
+}
+
+/** The text of the one element `name`, which holds no other element. */
+export function textOf(xml: string, name: string): string {
+  const element = only(xml, name);
+  return element.slice(element.indexOf(">") + 1, element.lastIndexOf("</"));
 }

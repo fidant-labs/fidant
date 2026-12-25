@@ -4,7 +4,7 @@ import { sign } from "node:crypto";
 import { test } from "node:test";
 import { createPki, type Holder, mark } from "./pki.ts";
 import { type Signed, signOrder } from "./signature.ts";
-import { only, verifyCompletion } from "./verify.ts";
+import { only, textOf, verifyCompletion } from "./verify.ts";
 
 const pki = await createPki();
 const [holder, second] = pki.holders as [Holder, Holder];
@@ -95,7 +95,7 @@ test("an honest signature over another algorithm or type fails the check", () =>
 test("the signed data says it is not BankID's", () => {
   const xml = decode(signed.signature);
   for (const name of ["displayName", "version", "deviceInfo", "name"]) {
-    assert.ok(decode(only(xml, name).replace(/<[^>]*>/g, "")).includes(mark), name);
+    assert.ok(decode(textOf(xml, name)).includes(mark), name);
   }
 });
 

@@ -58,12 +58,12 @@ export async function startSimulator(
 
 async function answer(orders: Orders, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const path = req.url ?? "/";
-  const call = {
-    [`${apiPath}/auth`]: (body: unknown) => orders.start("auth", body),
-    [`${apiPath}/sign`]: (body: unknown) => orders.start("sign", body),
-    [`${apiPath}/collect`]: orders.collect,
-    [`${apiPath}/cancel`]: orders.cancel,
-  }[path];
+  const call = new Map<string, (body: unknown) => object>([
+    [`${apiPath}/auth`, (body) => orders.start("auth", body)],
+    [`${apiPath}/sign`, (body) => orders.start("sign", body)],
+    [`${apiPath}/collect`, orders.collect],
+    [`${apiPath}/cancel`, orders.cancel],
+  ]).get(path);
   if (call) {
     requirePost(req);
     if (req.headers["content-type"]?.toLowerCase() !== "application/json") {
@@ -78,13 +78,12 @@ async function answer(orders: Orders, req: IncomingMessage, res: ServerResponse)
     html(res, 200, "Pending orders", listPage(orders.app.list()));
     return;
   }
-  const act = {
-    "/scan": (form: URLSearchParams) => orders.app.scan(form.get("qr") ?? ""),
-    "/open": (form: URLSearchParams) => orders.app.open(form.get("orderRef")),
-    "/approve": (form: URLSearchParams) =>
-      orders.app.approve(form.get("orderRef"), form.get("personalNumber")),
-    "/cancel": (form: URLSearchParams) => orders.app.cancel(form.get("orderRef")),
-  }[path];
+  const act = new Map<string, (form: URLSearchParams) => void>([
+    ["/scan", (form) => orders.app.scan(form.get("qr") ?? "")],
+    ["/open", (form) => orders.app.open(form.get("orderRef"))],
+    ["/approve", (form) => orders.app.approve(form.get("orderRef"), form.get("personalNumber"))],
+    ["/cancel", (form) => orders.app.cancel(form.get("orderRef"))],
+  ]).get(path);
   if (!act) {
     throw new ApiError(404, "notFound", "No such path.");
   }
