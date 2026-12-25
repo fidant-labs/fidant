@@ -676,16 +676,19 @@ export async function clearFinished(page: Page, asks = false): Promise<void> {
   await expect(pill(page)).toHaveCount(0);
 }
 
+/** The key that moves focus to the next link or button. As in Safari, Tab skips them in WebKit on macOS, and Option+Tab reaches them. */
+export function tabKey(page: Page): string {
+  const webkit = page.context().browser()?.browserType().name() === "webkit";
+  return webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+}
+
 /** Presses Tab until `target` has focus, as a keyboard user would reach it. */
 export async function tabTo(page: Page, target: Locator): Promise<void> {
-  // As in Safari, Tab skips buttons in WebKit on macOS, and Option+Tab reaches them.
-  const webkit = page.context().browser()?.browserType().name() === "webkit";
-  const key = webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
   for (let i = 0; i < 60; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) {
       break;
     }
-    await page.keyboard.press(key);
+    await page.keyboard.press(tabKey(page));
   }
   await expect(target, "reached with Tab").toBeFocused();
 }
