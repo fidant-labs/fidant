@@ -125,7 +125,8 @@ export function RecipientList({
             key={recipient.name}
             recipient={recipient}
             logButton={
-              activity && (
+              activity &&
+              logs.has(recipient.name) && (
                 <activity.ActivityButton
                   name={recipient.name}
                   log={logs.get(recipient.name) ?? []}
