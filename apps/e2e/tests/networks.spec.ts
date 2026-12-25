@@ -104,6 +104,11 @@ interface Scenario {
   secret?: true;
   /** Leave the relay unticked: the pages ask, the sender allows, and the recipient joins again alone. */
   ask?: true;
+  /**
+   * Both pages run on Chrome's "Slow 4G", with the relay unticked: ICE takes over 3 s, and the file
+   * must arrive without the ask (decision 0176).
+   */
+  slow?: true;
   /** Both browsers are in site A: check that only signaling and STUN crossed its edge. */
   staysInSite?: true;
   /** Tag the row `@recovery`, which CI runs in its own job. */
@@ -125,6 +130,14 @@ const scenarios: Scenario[] = [
     recipient: "b1",
     routerB: "cone",
     path: /^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/,
+  },
+  {
+    title: "home routers (cone) on Slow 4G, relay off",
+    sender: "a1",
+    recipient: "b1",
+    routerB: "cone",
+    path: /^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/,
+    slow: true,
   },
   {
     title: "symmetric NAT",
@@ -181,6 +194,18 @@ const scenarios: Scenario[] = [
     recovery: true,
   },
 ];
+
+/** Chrome's "Slow 4G", which slows WebRTC too: each packet waits 562.5 ms on its way out and in. */
+async function slow4g(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 562.5,
+    downloadThroughput: 180_000,
+    uploadThroughput: 84_375,
+  });
+}
 
 const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
@@ -443,7 +468,7 @@ for (const row of scenarios) {
         throw new Error(`${row.title}: a secret has no progress`);
       }
       // ponytail: 512 KiB: SCTP over this link moves about 50 KB/s, and it still shows 10 steps.
-      const size = row.progress ? 512 * 1024 + 1 : 300_001;
+      const size = row.progress ? 512 * 1024 + 1 : row.slow ? 4_001 : 300_001;
       const name = makeName(leaks, canary, "Anna");
       const edge = row.staysInSite ? await captureEdge("router-a") : undefined;
 
@@ -468,7 +493,9 @@ for (const row of scenarios) {
           });
         }
         await continueToLinks(sender.page);
-        if (!row.ask) {
+        if (row.slow) {
+          await slow4g(sender.page);
+        } else if (!row.ask) {
           await allowRelay(sender.page);
         }
         await sender.page.getByLabel("Who is it for?").fill(name);
@@ -479,6 +506,9 @@ for (const row of scenarios) {
 
         const recipient = await actor("recipient");
         await recordPeerConnections(recipient.context);
+        if (row.slow) {
+          await slow4g(recipient.page);
+        }
         await recipient.page.goto(link);
         if (row.ask) {
           // Real timers: both pages give up on a direct path 3 s after the answer.
