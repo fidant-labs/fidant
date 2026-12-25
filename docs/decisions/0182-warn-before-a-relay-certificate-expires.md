@@ -26,7 +26,7 @@ A.
 
 - After each read that passes, the server compares the certificate's whole days left with the last number it logged for that relay. When they differ, the first read after a start included, it writes one `relay-cert` line with the relay's ID and `daysLeft`. That is about one line a day for each relay, and one at once after a renewal. A failed read writes nothing.
 - `FidantSignal`'s metric filter turns the lines into the metric `RelayCertDaysLeft`, with the relay's ID as its dimension (`relayCertDays` in `apps/infra/src/config.ts`).
-- `FidantApp`'s alarm "Fidant relay sto TLS certificate has under 14 days left", one for each relay in `relays`, goes to ALARM at a value under 14 and back to OK at 14 or more. The number only falls until a renewal, so it doesn't flap.
+- `FidantApp`'s alarm "Fidant relay sto TLS certificate has under 14 days left", one for each relay in `relays`, reads the lowest value of each minute, and goes to ALARM at a value under 14 and back to OK at 14 or more. The number only falls until a renewal, so it doesn't flap. The lowest value of one minute, because a server that starts just before the number falls to 13 logs a 14 and then a 13: the highest value of a longer period would hide the 13, and the next line comes a day later.
 - Missing data keeps the alarm's state. Without a line, as when the relay is down, it neither fires beside "Fidant relay sto unavailable" nor mails OK when the certificate lapses.
 
 ### Replacements

@@ -2452,8 +2452,8 @@ test("a relay whose certificate has under 14 days left emails the alert address,
   assert.equal(alarm.Namespace, "Fidant");
   assert.equal(alarm.MetricName, "RelayCertDaysLeft");
   assert.deepEqual(alarm.Dimensions, [{ Name: "Relay", Value: "sto" }]);
-  assert.equal(alarm.Statistic, "Maximum");
-  assert.equal(alarm.Period, 300);
+  assert.equal(alarm.Statistic, "Minimum");
+  assert.equal(alarm.Period, 60);
   assert.equal(alarm.Threshold, 14);
   assert.equal(alarm.ComparisonOperator, "LessThanThreshold");
   assert.equal(alarm.EvaluationPeriods, 1);
