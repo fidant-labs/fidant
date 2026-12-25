@@ -30,7 +30,7 @@ test("a link to a section /how had before the introduction finds where it is now
       id,
     );
   }
-  for (const slug of ["transfer", "verification", "masking", "tech"]) {
+  for (const slug of ["transfer", "verification", "masking"]) {
     assert.equal(movedSection("/how/", `#${slug}`), `/how/${slug}`);
     assert.ok(
       DETAILS.some((page) => page.slug === slug),
@@ -40,6 +40,7 @@ test("a link to a section /how had before the introduction finds where it is now
   for (const [path, hash] of [
     ["/how", ""],
     ["/how", "#link"],
+    ["/how", "#tech"],
     ["/how/overview", "#relay"],
     ["/r/id", "#relay"],
   ] as const) {
