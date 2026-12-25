@@ -543,7 +543,10 @@ const relays = startRelays(
   relayMaster,
   () => undefined,
   {
-    read: async ({ id }) => readKeys[id],
+    read: async ({ id }) => {
+      const key = readKeys[id];
+      return key && { key, validTo: new Date(Date.now() + 86_400_000) };
+    },
     check: async ({ id }) => id === "loc" || id === "big",
   },
 );

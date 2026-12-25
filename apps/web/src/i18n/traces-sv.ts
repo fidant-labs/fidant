@@ -275,7 +275,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När vår server startar eller vårt reläs certifikat får en annan nyckel: en rad med reläets ID, en kontrollsumma av den publika nyckeln och, om vår server hade sett nyckeln där tidigare sedan den startade, en markering om att den kom tillbaka. Den innehåller inga spår av din överföring.",
+            "När vår server startar eller vårt reläs certifikat får en annan nyckel: en rad med reläets ID, en kontrollsumma av den publika nyckeln och, om vår server hade sett nyckeln där tidigare sedan den startade, en markering om att den kom tillbaka. Ungefär en gång om dagen: en rad med reläets ID och hur många dagar dess certifikat har kvar. De innehåller inga spår av din överföring.",
           ],
           [
             "",

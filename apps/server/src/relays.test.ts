@@ -30,7 +30,9 @@ import {
   relayConfig,
   startRelays,
 } from "./relays.ts";
+import type { Logger } from "./signaling.ts";
 import { turnCredentials } from "./turn.ts";
+import type { RelayCert } from "./turn-check.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "fidant-relays-"));
 const spki = (key: KeyObject) => key.export({ type: "spki", format: "pem" }).toString();
@@ -336,8 +338,13 @@ const at = (id: string): Relay => ({
   tlsPort: 443,
 });
 const certKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey;
+/** What a certificate read finds: `key`, with `daysLeft` days before it expires. */
+const cert = (key: KeyObject, daysLeft = 60) => ({
+  key,
+  validTo: new Date(Date.now() + daysLeft * 86_400_000),
+});
 /** A certificate read that always finds the relay's key. */
-const read = async () => certKey;
+const read = async () => cert(certKey);
 const noLog = () => undefined;
 /** Lets settled checks update the relays' states. */
 const settle = () => new Promise((done) => setImmediate(done));
@@ -410,7 +417,7 @@ test("checks every interval, and a relay goes down after two failed checks in a 
 
 test("a failed certificate read fails the check without an allocation", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const reads: (() => Promise<typeof certKey | undefined>)[] = [
+  const reads: (() => Promise<RelayCert | undefined>)[] = [
     read,
     async () => undefined,
     () => Promise.reject(new Error("rejected")),
@@ -447,7 +454,10 @@ test("a failed read drops the kept key and a failed allocation keeps it", async 
   const reads: (KeyObject | undefined)[] = [publicKey, publicKey, undefined];
   const checks = [true, false, true];
   const relays = startRelays([at("aa")], master, noLog, {
-    read: async () => reads.shift(),
+    read: async () => {
+      const key = reads.shift();
+      return key && cert(key);
+    },
     check: async () => checks.shift() ?? true,
     intervalMs: 1_000,
   });
@@ -474,8 +484,16 @@ test("logs each change of a relay's kept key, and marks a key it kept before as 
   const reads = [ours, ours, undefined, ours, theirs, undefined, ours, ours, renewed, ours, theirs];
   const lines: unknown[] = [];
   let round = 0;
-  const relays = startRelays([at("aa"), at("bb")], master, (...line) => lines.push([round, line]), {
-    read: async ({ id }) => (id === "aa" ? reads[round] : other),
+  const log: Logger = (event, fields) => {
+    if (event === "relay-key") {
+      lines.push([round, [event, fields]]);
+    }
+  };
+  const relays = startRelays([at("aa"), at("bb")], master, log, {
+    read: async ({ id }) => {
+      const key = id === "aa" ? reads[round] : other;
+      return key && cert(key);
+    },
     check: async () => false,
     intervalMs: 1_000,
   });
@@ -498,6 +516,38 @@ test("logs each change of a relay's kept key, and marks a key it kept before as 
     [8, ["relay-key", line("aa", renewed)]],
     [9, ["relay-key", { ...line("aa", ours), returned: true }]],
     [10, ["relay-key", { ...line("aa", theirs), returned: true }]],
+  ]);
+});
+
+test("logs a relay certificate's whole days left at the start and when they change, and nothing for a failed read", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const reads = [15.5, 15.2, undefined, 15.1, 14.5, 13.5, undefined, 13.4, 89.5];
+  const lines: unknown[] = [];
+  let round = 0;
+  const log: Logger = (event, fields) => {
+    if (event === "relay-cert") {
+      lines.push([round, fields]);
+    }
+  };
+  const relays = startRelays([at("aa")], master, log, {
+    read: async () => {
+      const daysLeft = reads[round];
+      return daysLeft === undefined ? undefined : cert(certKey, daysLeft);
+    },
+    check: async () => false,
+    intervalMs: 1_000,
+  });
+  t.after(relays.stop);
+  await settle();
+  for (round = 1; round < reads.length; round += 1) {
+    t.mock.timers.tick(1_000);
+    await settle();
+  }
+  assert.deepEqual(lines, [
+    [0, { relay: "aa", daysLeft: 15 }],
+    [4, { relay: "aa", daysLeft: 14 }],
+    [5, { relay: "aa", daysLeft: 13 }],
+    [8, { relay: "aa", daysLeft: 89 }],
   ]);
 });
 
