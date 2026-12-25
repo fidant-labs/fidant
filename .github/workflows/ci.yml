@@ -72,12 +72,13 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      # Without --with-deps: the runner image's Chrome brings every library Chromium needs, and the rest is
+      # about 20 MB of fonts from Ubuntu's mirror, which has taken 14 minutes (FID-624).
       - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter @fidant/e2e exec playwright install --with-deps chromium
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @fidant/e2e exec playwright install-deps chromium
+        run: pnpm --filter @fidant/e2e exec playwright install chromium
       # The stack runs its own coturn on a free port, so the system service the package starts does not get in the way.
-      - run: sudo apt-get update && sudo apt-get install -y coturn
+      # The image has package lists. They are fetched again, up to 35 MB, only when they are too old to install from.
+      - run: sudo apt-get install -y coturn || { sudo apt-get update && sudo apt-get install -y coturn; }
       # Mailpit catches the server's mail. It is not in apt: a pinned release, checked against its hash.
       - run: |
           curl -fsSLo "$RUNNER_TEMP/mailpit.tar.gz" https://github.com/axllent/mailpit/releases/download/v1.33.1/mailpit-linux-amd64.tar.gz
@@ -203,16 +204,12 @@ jobs:
       - if: steps.plan.outputs.run == 'true' && steps.pw-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          pnpm --filter @fidant/e2e exec playwright install --with-deps chromium
-      - if: steps.plan.outputs.run == 'true' && steps.pw-cache.outputs.cache-hit == 'true'
-        run: |
-          set -euo pipefail
-          pnpm --filter @fidant/e2e exec playwright install-deps chromium
-      # Same coturn and Mailpit as the e2e-group job.
+          pnpm --filter @fidant/e2e exec playwright install chromium
+      # Same Chromium, coturn and Mailpit as the e2e-group job.
       - if: steps.plan.outputs.run == 'true'
         run: |
           set -euo pipefail
-          sudo apt-get update && sudo apt-get install -y coturn
+          sudo apt-get install -y coturn || { sudo apt-get update && sudo apt-get install -y coturn; }
       - if: steps.plan.outputs.run == 'true'
         run: |
           set -euo pipefail
