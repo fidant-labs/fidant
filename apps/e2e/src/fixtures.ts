@@ -658,6 +658,14 @@ export async function leave(page: Page): Promise<void> {
   await expect(page.locator("main:visible h1")).toBeFocused();
 }
 
+/** Follows the pill's link back to `link`'s page. The link shows the path alone, because the fragment holds the key. */
+export async function goBackTo(page: Page, link: string): Promise<void> {
+  const back = pill(page).getByRole("link", { name: "Go back to it" });
+  await expect(back).toHaveAttribute("href", new URL(link).pathname);
+  await back.click();
+  await expect(page).toHaveURL(link);
+}
+
 /** Goes to the front page and clears the finished transfer its pill names. With `asks`, the page received something, so it asks first. */
 export async function clearFinished(page: Page, asks = false): Promise<void> {
   await leave(page);

@@ -13,6 +13,7 @@ import {
   delivered,
   expect,
   fakeFolderPicker,
+  goBackTo,
   test as harness,
   leave,
   makeName,
@@ -416,6 +417,8 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
   await expect(sender.getByText(file.name)).toHaveCount(0);
   await expect(sender.getByRole("region", { name: "Add recipients" })).toHaveCount(0);
 
+  await leave(recipient);
+  await goBackTo(recipient, link);
   // The received file may exist nowhere else, so its page asks first.
   await leave(recipient);
   await expect(pill(recipient)).toContainText("What you received is still in this tab.");
