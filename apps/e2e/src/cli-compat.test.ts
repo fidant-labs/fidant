@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { load } from "js-yaml";
 import { cliCompatSpecs } from "./groups.ts";
+import { bash, withDir } from "./release-harness.ts";
 
 // ci.yml's cli-compat job (docs/decisions/0076-run-released-commands-against-pull-requests.md):
 // these tests fail when the job loses a property that record gives it.
@@ -72,7 +74,7 @@ test("cli-compat's checkout keeps no credentials", () => {
   assert.equal(checkouts[0]?.with?.["persist-credentials"], false);
 });
 
-test("the plan runs right after installing dependencies, and every later step but the failure upload only when it says so", () => {
+test("the plan runs right after installing dependencies, and every later step but the upload only when it says so", () => {
   const all = steps();
   const plan = planIndex();
   assert.match(all[plan - 1]?.run ?? "", /\npnpm install --frozen-lockfile\n$/);
@@ -80,8 +82,9 @@ test("the plan runs right after installing dependencies, and every later step bu
   const later = all.slice(plan + 1);
   assert.ok(later.length > 0);
   const upload = later.at(-1);
-  assert.ok(upload && isUpload(upload), "the last step is the failure upload");
-  assert.equal(upload.if, "failure()");
+  assert.ok(upload && isUpload(upload), "the last step is the upload");
+  assert.equal(named("Run the releases").id, "releases");
+  assert.equal(upload.if, "failure() || steps.releases.outputs.retried == 'true'");
   for (const s of later.slice(0, -1)) {
     const condition = s.if ?? "";
     assert.ok(
@@ -91,13 +94,15 @@ test("the plan runs right after installing dependencies, and every later step bu
   }
 });
 
-test("the failure upload leaves out saved mail under its own artifact name", () => {
+test("the upload leaves out saved mail under its own artifact name", () => {
   const uploads = steps().filter(isUpload);
   assert.equal(uploads.length, 1);
   assert.equal(uploads[0]?.with?.name, "e2e-observations-cli-compat");
   assert.deepEqual(String(uploads[0]?.with?.path).trim().split("\n"), [
     "apps/e2e/observations",
+    "apps/e2e/observations-retried",
     "!apps/e2e/observations/**/mail/**",
+    "!apps/e2e/observations-retried/**/mail/**",
   ]);
 });
 
@@ -148,7 +153,7 @@ test("each installed release runs exactly cliCompatSpecs, named by the loop's ve
   const lines = run.split("\n").filter((line) => /\bpnpm --filter @fidant\/e2e e2e\b/.test(line));
   assert.equal(lines.length, 1);
   const match =
-    /^\s*if ! FIDANT_E2E_CLI="\$path" FIDANT_E2E_CLI_RELEASE="\$v" pnpm --filter @fidant\/e2e e2e (.+); then$/.exec(
+    /^\s*if ! PLAYWRIGHT_JSON_OUTPUT_FILE="\$report" FIDANT_E2E_CLI="\$path" FIDANT_E2E_CLI_RELEASE="\$v" pnpm --filter @fidant\/e2e e2e (.+) --retries=1 --reporter=list,json; then$/.exec(
       lines[0] ?? "",
     );
   assert.ok(match, lines[0]);
@@ -170,4 +175,86 @@ test("one build serves every release, before any runs, and it trusts no Slack te
   assert.doesNotMatch(named("Run the releases").run ?? "", /pnpm (run )?build|pnpm e2e\b/);
   const all = steps();
   assert.ok(all.indexOf(build) < all.indexOf(named("Run the releases")));
+});
+
+/** Runs the loop over `reports`, one release each, with a pnpm that leaves that report and observations and exits 1 on "unexpected". */
+function runReleases(...reports: { status: string; error?: string }[]) {
+  return withDir((dir) => {
+    const file = (path: string, content: string, mode = 0o644) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), content, { mode });
+    };
+    const versions = reports.map((_, i) => `0.${i + 1}.0`);
+    const cli = (v: string) => `compat/${v}/install/dist/fidant.mjs`;
+    file("compat/installed.tsv", versions.map((v) => `${v}\t${join(dir, cli(v))}\n`).join(""));
+    reports.forEach(({ status, error }, i) => {
+      const v = versions[i] as string;
+      file(cli(v), "");
+      const results = error ? [{ error: { message: error } }, {}] : [{}];
+      const spec = {
+        title: "sends",
+        file: "cli-send.spec.ts",
+        line: 7,
+        tests: [{ status, results }],
+      };
+      file(`${v}.json`, JSON.stringify({ suites: [{ specs: [], suites: [{ specs: [spec] }] }] }));
+    });
+    file(
+      "bin/pnpm",
+      `#!/bin/sh
+cp "$RUNNER_TEMP/$FIDANT_E2E_CLI_RELEASE.json" "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+mkdir -p apps/e2e/observations
+echo "$FIDANT_E2E_CLI_RELEASE" > apps/e2e/observations/run
+! grep -q '"unexpected"' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+`,
+      0o755,
+    );
+    file("output", "");
+    file("summary", "");
+    const { status, stdout, stderr } = bash(named("Run the releases").run ?? "", dir, {
+      PATH: `${dir}/bin:${process.env.PATH}`,
+      RUNNER_TEMP: dir,
+      GITHUB_OUTPUT: join(dir, "output"),
+      GITHUB_STEP_SUMMARY: join(dir, "summary"),
+    });
+    assert.equal(stderr, "");
+    return {
+      status,
+      stdout,
+      summary: readFileSync(join(dir, "summary"), "utf8"),
+      output: readFileSync(join(dir, "output"), "utf8"),
+      kept: versions.filter((v) =>
+        existsSync(join(dir, "apps/e2e/observations-retried", v, "run")),
+      ),
+    };
+  });
+}
+
+test("a test that passes only when retried passes with a warning and a summary line, and its recordings are kept", () => {
+  const line = "fidant 0.1.0 passed only when retried: cli-send.spec.ts:7 sends";
+  const flaky = runReleases({ status: "flaky", error: "Lost connection" }, { status: "expected" });
+  assert.equal(flaky.status, 0);
+  assert.match(flaky.stdout, new RegExp(`^::warning::cli-compat: ${line}$`, "m"));
+  assert.equal(flaky.stdout.match(/::warning::/g)?.length, 1);
+  assert.equal(flaky.summary, `- ${line}\n`);
+  assert.equal(flaky.output, "retried=true\n");
+  assert.deepEqual(flaky.kept, ["0.1.0"]);
+
+  const clean = runReleases({ status: "expected" }, { status: "skipped" });
+  assert.equal(clean.status, 0);
+  assert.doesNotMatch(clean.stdout, /::(warning|error)::/);
+  assert.deepEqual([clean.summary, clean.output, clean.kept], ["", "", []]);
+});
+
+test("a test that fails twice, or a leak check that fails once, fails the job", () => {
+  const failed = runReleases({ status: "unexpected", error: "Lost connection" });
+  assert.equal(failed.status, 1);
+  assert.match(
+    failed.stdout,
+    /^::error::cli-compat: fidant 0\.1\.0 fails against this pull request/m,
+  );
+
+  const leaked = runReleases({ status: "flaky", error: "Error: Leak check failed: 1 finding(s)" });
+  assert.equal(leaked.status, 1);
+  assert.match(leaked.stdout, /^::error::cli-compat: a leak check failed with fidant 0\.1\.0/m);
 });
