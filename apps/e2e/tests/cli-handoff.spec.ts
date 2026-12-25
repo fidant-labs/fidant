@@ -23,6 +23,7 @@ import {
   expect,
   makeName,
   type Observed,
+  openSendPage,
 } from "../src/fixtures.ts";
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
@@ -506,7 +507,7 @@ test("once the CLI stops, the page stops hosting the handed file's links", async
     loopback(`http://127.0.0.1:${port}`);
     const sender = await demo.open("sender");
     await sender.setViewportSize({ width: 390, height: 500 });
-    await sender.goto(cli.address);
+    await openSendPage(sender, cli.address);
     const take = question(sender).getByRole("button", { name: "Take the file" });
     // Just above the bottom bar, which then covers Continue: focus goes from the button to Add file.
     await take.evaluate((el) =>

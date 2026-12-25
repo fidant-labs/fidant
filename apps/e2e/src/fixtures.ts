@@ -636,6 +636,19 @@ export const focusSettled = (page: Page) =>
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 
+/** Opens the send page and waits until the server's hello has rendered: with mail on it adds a line, which moves all below it. */
+export async function openSendPage(page: Page, address = "/send"): Promise<void> {
+  const hello = page
+    .waitForEvent("websocket")
+    .then((socket) =>
+      socket.waitForEvent("framereceived", (frame) => String(frame.payload).includes('"hello"')),
+    );
+  await page.goto(address);
+  await hello;
+  await appReady(page);
+  await focusSettled(page);
+}
+
 /** The pill about a transfer on a page other than the one shown. */
 export const pill = (page: Page) => page.locator("[data-pill]");
 

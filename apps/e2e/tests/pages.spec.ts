@@ -9,6 +9,7 @@ import {
   expect,
   focusSettled,
   makeName,
+  openSendPage,
   ownScripts,
   started,
   tabTo,
@@ -276,8 +277,7 @@ for (const [width, height] of [
   }) => {
     const { page } = await actor("sender");
     await page.setViewportSize({ width, height });
-    await page.goto("/send");
-    await appReady(page);
+    await openSendPage(page);
     const add = page.locator("#file");
     const addSecret = page.locator("#add-secret");
     const next = page.locator("#continue");
@@ -367,8 +367,7 @@ for (const [width, height] of [
   }) => {
     const { page } = await actor("sender");
     await page.setViewportSize({ width, height });
-    await page.goto("/send");
-    await appReady(page);
+    await openSendPage(page);
     const add = page.locator("#file");
     const next = page.locator("#continue");
     // Scrolls Add file's top to `top`, then picks with a click at `y`, which never scrolls by itself.
@@ -399,7 +398,7 @@ test("the send page holds files and a secret together, with Add file and Add sec
   // Taller than step 1, so the footer would show on the first screen without the page's height.
   await page.setViewportSize({ width: 1280, height: 1600 });
   // #secret, as a Slack reply's link has, opens the page with the secret box focused (0110).
-  await page.goto("/send#secret");
+  await openSendPage(page, "/send#secret");
   await expect(page.getByLabel("Your secret")).toBeFocused();
   await expect(page.locator("footer")).not.toBeInViewport();
   // The bottom bar shows from the first step, before there is a link.
