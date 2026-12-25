@@ -242,7 +242,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, den var upptagen (en annan sida är ansluten till den eller väntar på den, eller så har den fått för många försök på kort tid, eller så väntar redan för många länkar från samma adress), din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
+            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, den var upptagen (den har kvar en annan sidas anslutning eller en som nyss bröts, en annan sida väntar på den, den har fått för många försök på kort tid eller så väntar redan för många länkar från samma adress), din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
           ],
           [
             "",
@@ -263,7 +263,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om vägen mellan webbläsarna bryts under överföringen och mottagarens sida frågar vår server igen: ytterligare en rad varje gång den frågar, en eller två gånger per avbrott, om att en mottagare anslöt, eller om att den nekades som upptagen om länken hade haft 10 anslutningsförsök under den halvminuten, eller, om avsändaren just hade gett upp, en om att den anslöt och en om att avsändaren nekade den, och rader för de nya uppkopplingsmeddelandena. Tillsammans visar de att den här länkens anslutning bröts, och när. De visar inte varför, på vems sida eller om den kom tillbaka.",
+            "Om vägen mellan webbläsarna bryts under överföringen och mottagarens sida frågar vår server igen: ytterligare en rad varje gång den frågar, en eller två gånger per avbrott, om att en mottagare anslöt, eller om att den nekades som upptagen om länken hade haft 10 anslutningsförsök under den halvminuten eller vår server fortfarande höll kvar avsändarens brutna anslutning, eller, om avsändaren just hade gett upp, en om att den anslöt och en om att avsändaren nekade den, och rader för de nya uppkopplingsmeddelandena. Tillsammans visar de att den här länkens anslutning bröts, och när. De visar inte varför, på vems sida eller om den kom tillbaka.",
           ],
           [
             "",

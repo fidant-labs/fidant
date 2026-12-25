@@ -144,7 +144,7 @@ const traces: TraceTexts = {
   stays: "fram till radering",
   refused: {
     used: "länken var redan använd",
-    busy: "länken användes redan eller hade fått för många försök på kort tid, eller så väntade redan för många länkar från samma adress",
+    busy: "länken var upptagen eller hade fått för många försök på kort tid, eller så väntade redan för många länkar från samma adress",
     unknown: "länken är inte öppen",
     drop: "avsändaren gav upp det försöket",
     starting: "vår server hade precis startat",

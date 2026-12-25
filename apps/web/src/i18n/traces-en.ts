@@ -248,7 +248,7 @@ export const traces = {
         lines: [
           [
             "",
-            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, it was busy (another page is connected to it or waiting on it, it had too many tries in a short time, or too many links already wait from the same address), your page doesn't have that link, your page ended the attempt, or our server had just started. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
+            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, it was busy (it still has another page's connection or one that just dropped, another page is waiting on it, it had too many tries in a short time, or too many links already wait from the same address), your page doesn't have that link, your page ended the attempt, or our server had just started. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
           ],
           [
             "",
@@ -269,7 +269,7 @@ export const traces = {
           ],
           [
             "",
-            "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line each time it asks, once or twice per drop, that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
+            "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line each time it asks, once or twice per drop, that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute or our server still held the sender's dropped connection, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
           ],
           [
             "",
