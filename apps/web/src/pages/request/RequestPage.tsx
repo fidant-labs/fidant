@@ -122,7 +122,7 @@ export function RequestPage({
   const [items, setItems] = useState<Item[]>([]);
   const draft = draftOf(items);
   const [continued, setContinued] = useState(false);
-  const activity = useActivityView(continued);
+  const activity = useActivityView();
   const [linkFields, setLinkFields] = useState(START_LINK);
   const changeLink = (patch: Partial<LinkFields>) => setLinkFields((all) => ({ ...all, ...patch }));
   const madeCount = useRef({ person: 0, group: 0 });

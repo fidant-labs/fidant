@@ -197,7 +197,7 @@ export function SendPage({
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
   const [continued, setContinued] = useState(false);
   const [logs, setLogs] = useState<ActivityLogs>(new Map());
-  const activity = useActivityView(continued);
+  const activity = useActivityView();
   // Screen readers hear it; focus moves on, so nothing else would say what happened.
   const [cue, setCue] = useState<Cue>(null);
 
