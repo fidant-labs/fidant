@@ -281,12 +281,12 @@ export function startRelays(
         .then(() => read(entry.relay))
         .catch(() => undefined)
         .then((cert) => {
-          entry.certKey = cert?.key;
+          entry.certKey = cert?.publicKey;
           if (cert === undefined) {
             return false;
           }
-          logChange(entry, cert.key);
-          logDaysLeft(entry, cert.validTo);
+          logChange(entry, cert.publicKey);
+          logDaysLeft(entry, cert.validToDate);
           return check(entry.relay);
         })
         .catch(() => false)

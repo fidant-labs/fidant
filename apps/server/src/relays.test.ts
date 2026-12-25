@@ -338,10 +338,10 @@ const at = (id: string): Relay => ({
   tlsPort: 443,
 });
 const certKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey;
-/** What a certificate read finds: `key`, with `daysLeft` days before it expires. */
-const cert = (key: KeyObject, daysLeft = 60) => ({
-  key,
-  validTo: new Date(Date.now() + daysLeft * 86_400_000),
+/** What a certificate read finds: `publicKey`, with `daysLeft` days before it expires. */
+const cert = (publicKey: KeyObject, daysLeft = 60) => ({
+  publicKey,
+  validToDate: new Date(Date.now() + daysLeft * 86_400_000),
 });
 /** A certificate read that always finds the relay's key. */
 const read = async () => cert(certKey);

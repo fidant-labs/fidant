@@ -544,8 +544,8 @@ const relays = startRelays(
   () => undefined,
   {
     read: async ({ id }) => {
-      const key = readKeys[id];
-      return key && { key, validTo: new Date(Date.now() + 86_400_000) };
+      const publicKey = readKeys[id];
+      return publicKey && { publicKey, validToDate: new Date(Date.now() + 86_400_000) };
     },
     check: async ({ id }) => id === "loc" || id === "big",
   },

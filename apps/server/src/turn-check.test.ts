@@ -184,7 +184,7 @@ test("fails when the relay's name does not resolve", async () => {
 
 const certDir = mkdtempSync(join(tmpdir(), "fidant-turn-check-"));
 type Pair = { key: Buffer; cert: Buffer };
-/** A self-signed certificate for `name`, valid 1 day, made by the openssl CLI with a new `newkey` key. */
+/** A self-signed certificate for `name`, made by the openssl CLI with a new `newkey` key, valid 1 day unless `newkey` ends with other `-days`. */
 // Each subject is its own, or OpenSSL may take another pair's certificate as the issuer.
 function certificate(file: string, name: string, ...newkey: string[]): Pair {
   const [key, cert] = [join(certDir, `${file}.key`), join(certDir, `${file}.crt`)];
@@ -267,9 +267,9 @@ for (const [name, curve] of [
   test(`reads the key and the expiry of a trusted ${curve} certificate for the relay's name`, async (t) => {
     const read = await readCertKey("localhost", await serving(t, trusted[name]));
     const { publicKey, validToDate } = new X509Certificate(trusted[name].cert);
-    assert.equal(read?.key.asymmetricKeyDetails?.namedCurve, curve);
-    assert.equal(read?.key.equals(publicKey), true);
-    assert.deepEqual(read?.validTo, validToDate);
+    assert.equal(read?.publicKey.asymmetricKeyDetails?.namedCurve, curve);
+    assert.equal(read?.publicKey.equals(publicKey), true);
+    assert.deepEqual(read?.validToDate, validToDate);
   });
 }
 
