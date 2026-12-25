@@ -265,7 +265,9 @@ jobs:
               exit 1
             fi
             echo "::endgroup::"
-            if grep -q "Leak check failed" "$report"; then
+            # Only the tests' own errors: the report also holds this pull request's diff, as metadata.
+            leaks=$(jq '[.suites[] | recurse | objects | .results[]?.errors[]?.message | select(contains("Leak check failed"))] | length' "$report")
+            if [ "$leaks" != 0 ]; then
               echo "::error::cli-compat: a leak check failed with fidant $v, and passed when retried"
               exit 1
             fi

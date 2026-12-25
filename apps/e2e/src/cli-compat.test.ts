@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { load } from "js-yaml";
 import { cliCompatSpecs } from "./groups.ts";
-import { formatBlocked, formatLeakReport } from "./leaks/report.ts";
+import { formatBlocked, formatLeakReport, leakFailed } from "./leaks/report.ts";
 import { bash, withDir } from "./release-harness.ts";
 
 // ci.yml's cli-compat job (docs/decisions/0076-run-released-commands-against-pull-requests.md):
@@ -179,13 +179,15 @@ test("one build serves every release, before any runs, and it trusts no Slack te
 });
 
 /** Runs the loop over `reports`, one release each, with a pnpm that leaves that report, unless its status is "unreported", and observations, and exits 1 on "unexpected". */
-function runReleases(...reports: { status: string; error?: string | undefined }[]) {
+function runReleases(...reports: { status: string; error?: string }[]) {
   return withDir((dir) => {
     const file = (path: string, content: string, mode = 0o644) => {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), content, { mode });
     };
     const versions = reports.map((_, i) => `0.${i + 1}.0`);
+    // In CI, Playwright puts the pull request's diff in the report, and a diff can hold any text.
+    const config = { metadata: { gitDiff: `+${leakFailed("")}` } };
     const cli = (v: string) => `compat/${v}/install/dist/fidant.mjs`;
     file("compat/installed.tsv", versions.map((v) => `${v}\t${join(dir, cli(v))}\n`).join(""));
     reports.forEach(({ status, error }, i) => {
@@ -194,14 +196,17 @@ function runReleases(...reports: { status: string; error?: string | undefined }[
       if (status === "unreported") {
         return;
       }
-      const results = error ? [{ error: { message: error } }, {}] : [{}];
+      const results = error ? [{ errors: [{ message: error }] }, { errors: [] }] : [{ errors: [] }];
       const spec = {
         title: "sends",
         file: "cli-send.spec.ts",
         line: 7,
         tests: [{ status, results }],
       };
-      file(`${v}.json`, JSON.stringify({ suites: [{ specs: [], suites: [{ specs: [spec] }] }] }));
+      file(
+        `${v}.json`,
+        JSON.stringify({ config, suites: [{ specs: [], suites: [{ specs: [spec] }] }] }),
+      );
     });
     file(
       "bin/pnpm",
