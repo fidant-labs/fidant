@@ -327,7 +327,7 @@ export function expectRecorded(records: readonly ObservationRecord[], origin: st
     records.filter(
       (record) => record.type === "request" && record.url.startsWith(floor) && record.url !== floor,
     ),
-    leakFailed("the floor check carries no query"),
+    leakFailed("a query on the floor check"),
   ).toEqual([]);
   expect(requested("GET", `${origin}/signals.json`), "the /signals.json request was recorded").toBe(
     true,

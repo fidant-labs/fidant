@@ -103,7 +103,7 @@ async function checkTokenScope(
     if (record.method !== "OPTIONS") {
       expect(
         auth === `Bearer ${token}`,
-        leakFailed(`the address's token in ${record.method} ${pathname}`),
+        leakFailed(`the address's token is not in the trade alone: ${record.method} ${pathname}`),
       ).toBe(pathname === HANDOFF_SESSION);
     }
     expect(record.headers.referer, leakFailed("a referer to the CLI")).toBeFalsy();
