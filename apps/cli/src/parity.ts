@@ -48,7 +48,7 @@ export const RECIPIENT_GAPS: Readonly<Record<string, Gap>> = {
  */
 export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
-    issue: "FID-718",
+    issue: "FID-984",
     why: "The CLI asks for the relay 3 s after the answer also on a slow direct route that would connect; the pages wait up to 10 s, except in Firefox (0176). node-datachannel doesn't say that the other side's checks arrive.",
   },
   {
