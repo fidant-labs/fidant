@@ -181,26 +181,23 @@ export function DocsLayout({
       </li>
     );
   };
-  const group = (id: string, title: string, paths: readonly string[]) => (
+  const group = (title: string, paths: readonly string[]) => (
     <div class="mb-6 last:mb-0">
-      <p
-        id={id}
-        class="m-0 mb-2 text-[0.8rem] font-semibold tracking-wide text-muted-foreground uppercase"
-      >
+      <p class="m-0 mb-2 text-[0.8rem] font-semibold tracking-wide text-muted-foreground uppercase">
         {title}
       </p>
-      <ol aria-labelledby={id} class="m-0 list-none border-l border-border p-0">
+      <ol aria-label={title} class="m-0 list-none border-l border-border p-0">
         {paths.map(item)}
       </ol>
     </div>
   );
 
-  const menu = (of: "bar" | "side") => (
+  const menu = (
     <>
-      {group(`${of}-start`, h.menu.start, DOCS.start)}
-      {group(`${of}-apps`, h.menu.apps, DOCS.apps)}
-      {group(`${of}-depth`, h.menu.depth, DOCS.depth)}
-      {group(`${of}-details`, h.menu.details, DOCS.details)}
+      {group(h.menu.start, DOCS.start)}
+      {group(h.menu.apps, DOCS.apps)}
+      {group(h.menu.depth, DOCS.depth)}
+      {group(h.menu.details, DOCS.details)}
     </>
   );
   const nav = useOpenEntryOffset(href);
@@ -250,7 +247,7 @@ export function DocsLayout({
           aria-label={h.menu.label}
           class="max-h-[calc(100dvh-8rem)] overflow-y-auto pt-2 pb-6 text-[0.95rem]"
         >
-          {menu("bar")}
+          {menu}
         </nav>
       </details>
       <nav
@@ -258,7 +255,7 @@ export function DocsLayout({
         aria-label={h.menu.label}
         class="hidden text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:-mx-1.5 lg:block lg:max-h-[calc(100dvh-4.5rem+var(--open-top,0px))] lg:self-start lg:overflow-y-auto lg:px-1.5 lg:pb-6"
       >
-        {menu("side")}
+        {menu}
       </nav>
       <div ref={contentRef ?? null} id="content" class="min-w-0 scroll-mt-8">
         <div ref={start} aria-hidden="true" />
