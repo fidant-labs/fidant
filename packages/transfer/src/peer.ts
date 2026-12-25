@@ -130,6 +130,9 @@ const PATH_RECHECK_MS = 1000;
 /** How long ICE gets without the relay: from the sender applying the answer, or the recipient sending it. */
 export const RELAY_FALLBACK_MS = 3000;
 
+/** The same without TURN, on a slow route that shows progress (0176). Leaves DTLS and the channel half of the sender's 20 s. */
+export const SLOW_DIRECT_MS = 10_000;
+
 /** How long a dropped connection gets to come back, from the first rejoined of the drop, or from a recipient's straight "failed" (0039). */
 export const RECOVERY_TIMEOUT_MS = 30_000;
 
@@ -219,9 +222,9 @@ export type PeerOptions = {
    */
   onClose(reason: PeerCloseReason, detail?: string, name?: string): void;
   /**
-   * Nothing has connected relayFallbackMs after the answer, or ICE dropped later
-   * than that and before the channel opened, and this peer got no TURN URL to
-   * add. Called at most once. The peer stays as it is, unless its connection
+   * Nothing has connected relayFallbackMs after the answer, or SLOW_DIRECT_MS after it when
+   * the other side's STUN checks were arriving by then, or ICE dropped later than relayFallbackMs
+   * and before the channel opened, and this peer got no TURN URL to add. Called at most once. The peer stays as it is, unless its connection
    * reports "failed" or "closed", then or later: it closes with "connection-failed" after this call.
    */
   onSetupStalled?(): void;
@@ -294,6 +297,8 @@ type StatsEntry = {
   type?: string;
   selectedCandidatePairId?: string;
   nominated?: boolean;
+  /** STUN checks from the other side. Missing in Firefox; node-datachannel lists no pair before ICE connects. */
+  requestsReceived?: number;
   state?: string;
   localCandidateId?: string;
   remoteCandidateId?: string;
@@ -462,7 +467,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /** Set when a restart signal arrived with the path already up; later ones are ignored too. */
   let ignoredRestart = false;
   let relayTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Without TURN: relayFallbackMs passed since the answer, so a path that is down now has stalled. */
+  /** Without TURN: relayFallbackMs passed since the answer, so a path that drops now has stalled. */
   let stallDue = false;
   let stallReported = false;
   /** Whether this connection got the TURN servers; a recovery uses TURN only then. */
@@ -731,7 +736,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         sendSignal({ kind: "answer", sdp: answer.sdp }, true);
         answered = true;
         if (!withTurn && !closed) {
-          relayTimer = setTimeout(stalled, relayFallbackMs);
+          relayTimer = setTimeout(stallUnlessSlow, relayFallbackMs);
         }
         theirFingerprint = theirs;
         resolveNumber(await checkNumber(theirs, answer.fingerprint));
@@ -749,7 +754,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         answerAccepted = true;
         theirFingerprint = theirs;
         if (!closed) {
-          relayTimer = setTimeout(withTurn ? fallBackToRelay : stalled, relayFallbackMs);
+          relayTimer = setTimeout(withTurn ? fallBackToRelay : stallUnlessSlow, relayFallbackMs);
         }
         resolveNumber(await checkNumber(offerFingerprint, theirs));
         return;
@@ -844,9 +849,31 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     return isConnected(connection().iceConnectionState) || channel?.readyState === "open";
   }
 
-  /** Never runs on a closed peer: teardown clears the timer and the state handler that call it. */
-  function stalled(): void {
+  /** The stall is due: stalls now, or at SLOW_DIRECT_MS when the other side's checks arrive but ICE is still connecting. */
+  async function stallUnlessSlow(): Promise<void> {
     stallDue = true;
+    const slow = connection().iceConnectionState === "checking" && (await checksArrived());
+    if (closed) {
+      return;
+    }
+    if (slow && connection().iceConnectionState === "checking") {
+      relayTimer = setTimeout(stalled, SLOW_DIRECT_MS - relayFallbackMs);
+    } else {
+      stalled();
+    }
+  }
+
+  async function checksArrived(): Promise<boolean> {
+    const stats = await connection()
+      .getStats()
+      .catch(() => undefined);
+    return [...((stats as ReadonlyMap<string, StatsEntry> | undefined)?.values() ?? [])].some(
+      (s) => s.type === "candidate-pair" && (s.requestsReceived ?? 0) > 0,
+    );
+  }
+
+  /** Never runs on a closed peer: its callers check, or teardown cleared them. */
+  function stalled(): void {
     if (pathUp()) {
       return;
     }
