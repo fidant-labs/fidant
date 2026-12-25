@@ -322,6 +322,12 @@ test.describe("in Swedish", () => {
     await expect(page.locator("#relay h2")).toHaveText("Ibland går den via vårt relä");
   });
 
+  test("an old address of a step opens it in Swedish", async ({ page }) => {
+    await page.goto("/how#relay");
+    await expect(page).toHaveURL(/\/sv\/hur\/oversikt#relay$/);
+    await expectBelowHeader(page, "#relay h2");
+  });
+
   test("the Swedish page fits a phone screen", async ({ page }) => {
     await expectNoOverflow(page);
   });
