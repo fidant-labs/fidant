@@ -40,6 +40,7 @@ import {
   delivered,
   expect,
   fakeSavePicker,
+  goBackTo,
   test as harness,
   type Leaks,
   leave,
@@ -1902,6 +1903,8 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(submitted(sender)).toBeVisible();
   await expect(page.getByText(text)).toBeVisible();
+  await leave(sender);
+  await goBackTo(sender, link);
 
   // Two finished ones in a tab: the pill names each in turn, and each clear is announced anew.
   await sendFrom(sender, "Bo");
