@@ -121,15 +121,13 @@ async function release(port: number, servers: RTCIceServer[]): Promise<void> {
       await ask(socket, signed, Number(at), host, deadline);
     }
   };
-  try {
-    await Promise.all(
-      servers.flatMap(({ urls, username = "", credential = "" }) =>
-        [urls].flat().map((url) => one(url, username, credential)),
-      ),
-    );
-  } finally {
-    socket.close();
-  }
+  // Not all(): one that throws must not close the socket under the others, whose resend would then crash.
+  await Promise.allSettled(
+    servers.flatMap(({ urls, username = "", credential = "" }) =>
+      [urls].flat().map((url) => one(url, username, credential)),
+    ),
+  );
+  socket.close();
 }
 
 const releasing = new Set<Promise<void>>();
