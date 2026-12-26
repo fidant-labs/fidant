@@ -174,6 +174,34 @@ test("gives the receiver the link and the folder, and says what comes on stderr 
   assert.equal(stdin.mock.callCount(), 0);
 });
 
+test("a server that can't be reached for 10 s is said, and so is its return", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lost = "Lost the server. Reconnecting…\n";
+  const back = "Reconnected to the server.\n";
+  for (const gone of ["server-connecting", "server-lost"] as const) {
+    const h = harness();
+    h.emit({ type: gone });
+    t.mock.timers.tick(9999);
+    h.emit({ type: "server-back" });
+    h.emit({ type: gone });
+    t.mock.timers.tick(5000);
+    // Each new try leaves the 10 s running.
+    h.emit({ type: "server-connecting" });
+    t.mock.timers.tick(4999);
+    assert.equal(h.err(), CONNECTING);
+    t.mock.timers.tick(1);
+    assert.equal(h.err(), `${CONNECTING}${lost}`);
+    h.emit({ type: "server-back" });
+    assert.equal(h.err(), `${CONNECTING}${lost}${back}`);
+    h.emit({ type: gone });
+    h.emit({ type: "server-done" });
+    t.mock.timers.tick(10_000);
+    assert.equal(h.err(), `${CONNECTING}${lost}${back}`, "the run needs no server");
+    h.finish({ type: "stopped" });
+    await h.code;
+  }
+});
+
 test("a shown secret goes to stdout alone, after the files that came with it", async () => {
   const bytes = new TextEncoder().encode("hunter2");
   for (const paths of [[], ["/tmp/in/a.txt"]]) {
