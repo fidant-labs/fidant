@@ -9,6 +9,8 @@ const SIGNER = `https://github.com/${REPO}/.github/workflows/release-jobs.yml@re
 const BRANCH = "refs/heads/production";
 const STORE = `https://api.github.com/repos/${REPO}/attestations`;
 const PAGES_READ = 10;
+/** GitHub's limit for one attestation. */
+const MOST_FILES = 1024;
 /** The names that release-jobs.yml's attest job signs, without a `.` or `..` part, which no file there has. */
 const FILE = /^(?!(?:.*\/)?\.\.?(?:\/|$))[\w.-]+(?:\/[\w.-]+)*$/;
 
@@ -27,7 +29,11 @@ export type Lookup = { claims: Claim[]; why: string; silent: boolean };
 
 function filesOf(statement: Statement): Files {
   const files: Files = new Map();
-  for (const { name, digest } of statement.subject ?? []) {
+  const subjects = statement.subject ?? [];
+  if (subjects.length > MOST_FILES) {
+    throw new Error("the list is too long");
+  }
+  for (const { name, digest } of subjects) {
     const sha256 = digest?.sha256;
     if (
       typeof name !== "string" ||

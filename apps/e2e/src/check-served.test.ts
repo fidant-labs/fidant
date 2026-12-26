@@ -775,6 +775,10 @@ test("a list with other paths doesn't pass: a page the site has no address for, 
     assert.equal(result, "result=unlisted\n");
     assert.doesNotMatch(log, /::error/);
   }
+  const long: List = Array.from({ length: 1024 }, (_, i) => [`${i}.js`, sha256("")]);
+  const flood = await attest(t, (list) => only(bundleOf([...list, ...long])));
+  assert.equal(flood.result, "result=unlisted\n");
+  assert.doesNotMatch(flood.log, /1023\.js/);
 });
 
 test("a release without a list, or with one in only one place, is reported without saying that fidant.se differs", async (t) => {
