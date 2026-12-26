@@ -4,7 +4,9 @@
 // starts and closes each attempt's peer (peer.ts), sends the payload over its channel
 // (send-file.ts), and sends `host`, `refuse`, `path` and `resume` on the signaling socket. It
 // turns the server's messages and the socket's opening and closing into reducer actions, takes
-// a dropped socket's armed attempts back (0033), and hosts again after `already-hosted`.
+// a dropped socket's armed attempts back (0033), and hosts again after `already-hosted`. Every
+// `host` carries `owner`, its own random secret, with which the server gives a new socket the links
+// that the old one still holds (0215).
 //
 // The caller owns everything else: it reads the payload (the file, its hash and the sender's
 // name) and hands it over through `payload()`, which is read once a channel opens; it connects
@@ -36,7 +38,7 @@
 //
 // Nothing here logs or emits the payload, a file name, the secret text or a key. Events carry
 // link IDs, paths, reasons, server error codes and a check's safety number only, which the
-// caller shows and never sends or logs; resume tokens stay in memory. An emailed link's secret
+// caller shows and never sends or logs; resume tokens and `owner` stay in memory. An emailed link's secret
 // and address go only in its `email` message (decision 0012).
 
 import type {
@@ -49,7 +51,7 @@ import type {
 } from "@fidant/protocol";
 import { type Field, UnknownFieldKindError } from "./form.ts";
 import { deriveSignalKey } from "./keys.ts";
-import { createLink } from "./link.ts";
+import { createLink, createLinkId } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
 import { type RequestTarget, sendJobKey } from "./request.ts";
 import { type FileSource, type SendPayload, sendFile } from "./send-file.ts";
@@ -304,6 +306,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
   let connected = false;
   // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
   let grantsSent = false;
+  // Undefined once a server refused it, as one from before 0215 does. Never logged or printed.
+  let owner: string | undefined = createLinkId();
   // The one pending re-host after `already-hosted`. Any `host` replaces it: its answer decides again.
   let rehost: ReturnType<typeof setTimeout> | undefined;
   let closing: Promise<void> | undefined;
@@ -348,6 +352,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       links,
       turn: relay === "allowed",
       ...(grants.length > 0 && { turnLinks: grants }),
+      ...(owner && { owner }),
     });
     grantsSent ||= sent && grants.length > 0;
     const held = heldRefusals;
@@ -792,16 +797,21 @@ export function createSenderController(options: SenderControllerOptions): Sender
         break;
       case "error":
         emit({ type: "server-error", code: message.code });
-        // After a reconnect the server may not have noticed the old socket close yet, and holds
-        // its links for up to about a minute: host again, as the page does, until it lets go.
+        // Another sender holds the link, or our old socket still does, for up to about a minute
+        // (REHOST_AFTER_MS says when): host again, as the page does, until it lets go.
         if (message.code === "already-hosted") {
           clearTimeout(rehost);
           rehost = setTimeout(host, rehostAfterMs);
         }
-        // A server from before 0036 refuses `turnLinks` and closes the socket. Drop the
-        // grants, so the reconnect hosts the links without them (FID-449).
-        if (message.code === "bad-message" && grantsSent) {
-          dispatch({ type: "grants-refused" });
+        // A server from before 0215 refuses `owner`, and one from before 0036 `turnLinks` too, and
+        // closes the socket. Drop the newer first, so the reconnect hosts the links without it,
+        // and the grants only if that is refused as well (FID-449).
+        if (message.code === "bad-message") {
+          if (owner) {
+            owner = undefined;
+          } else if (grantsSent) {
+            dispatch({ type: "grants-refused" });
+          }
         }
         break;
       case "resume": {

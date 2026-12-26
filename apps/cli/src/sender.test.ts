@@ -440,8 +440,11 @@ test("a bad-message after a host with turnLinks drops the grants", async () => {
   const first = await h.join(linkId, "a1");
   h.receive({ t: "turn-up", link: linkId, attempt: "a1" });
   first.onSetupStalled?.();
-  h.receive({ t: "error", code: "bad-message" } as ServerMessage);
-  h.open();
+  // The first refusal is put down to `owner`, which an older server doesn't know either (0215).
+  for (let refusals = 0; refusals < 2; refusals++) {
+    h.receive({ t: "error", code: "bad-message" } as ServerMessage);
+    h.open();
+  }
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
 });
 
@@ -1330,8 +1333,10 @@ test("a bad-message after a grant the sender allowed drops it", async () => {
   assert.ok(linkId);
   await stall(h, linkId, "a1");
   h.sender.allow(linkId);
-  h.receive({ t: "error", code: "bad-message" } as ServerMessage);
-  h.open();
+  for (let refusals = 0; refusals < 2; refusals++) {
+    h.receive({ t: "error", code: "bad-message" } as ServerMessage);
+    h.open();
+  }
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
 });
 

@@ -1,6 +1,7 @@
 import { constants, createHash, generateKeyPairSync, privateDecrypt, sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { LINK_ID_PATTERN } from "@fidant/protocol";
 import type { Page } from "@playwright/test";
 // ponytail: relative imports, not a workspace dependency on the server, for two small functions.
 import { relaySecret } from "../../server/src/relay-secret.ts";
@@ -539,7 +540,8 @@ test("a sender whose grant a rolled-back server refuses hosts its links again wi
   canary,
 }) => {
   // A server from before 0036, as after a rollback, answers a `host` with `turnLinks` with
-  // `bad-message` and closes the socket. This route plays that part and passes the rest on.
+  // `bad-message` and closes the socket. This route plays that part and passes the rest on. The
+  // page puts the first refusal down to `owner`, which is newer (0215), and drops the grant next.
   const sockets: Record<string, unknown>[][] = [];
   let refusals = 0;
   const { sender, allow, linkId } = await asked(actor, observed, leaks, canary, (page) =>
@@ -579,16 +581,18 @@ test("a sender whose grant a rolled-back server refuses hosts its links again wi
   await allow.click();
   await expect.poll(() => refusals).toBe(1);
   // The page reconnects after its retry delay, on its faked clock, and hosts the same link
-  // without the grant.
+  // without `owner`, and then without the grant.
   await expect(async () => {
     await sender.clock.fastForward(1000);
-    expect(sockets[1]?.length ?? 0).toBeGreaterThan(0);
+    expect(sockets[2]?.length ?? 0).toBeGreaterThan(0);
   }).toPass();
-  expect(sockets[1]?.[0]).toEqual({ t: "host", links: linkId, turn: false });
+  const host = { t: "host", links: linkId, turn: false };
+  expect(sockets[1]?.[0]).toEqual({ ...host, turnLinks: linkId });
+  expect(sockets[2]?.[0]).toEqual(host);
   // No loop: later sockets are never refused again.
   await sender.clock.fastForward(60_000);
-  expect(refusals).toBe(1);
-  expect(sockets.length, "sockets after the grant").toBe(2);
+  expect(refusals).toBe(2);
+  expect(sockets.length, "sockets after the grant").toBe(3);
   await expect(sender.getByText("Lost the connection to the server", { exact: false })).toHaveCount(
     0,
   );
@@ -1029,12 +1033,13 @@ test("a yes to the relay on a group's submit page ends with Remove submission", 
   await page.close();
 
   const lastHost = async () => (await signals(observed("sender"), "frame-sent", "host")).at(-1);
-  await expect.poll(lastHost).toEqual({ t: "host", links: [], turn: false });
+  const owner = expect.stringMatching(LINK_ID_PATTERN);
+  await expect.poll(lastHost).toEqual({ t: "host", links: [], turn: false, owner });
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await submit.click();
-  const granted = { t: "host", links: [linkId], turn: false, turnLinks: [linkId] };
+  const granted = { t: "host", links: [linkId], turn: false, turnLinks: [linkId], owner };
   await expect.poll(lastHost).toEqual(granted);
   await sender.getByRole("button", { name: "Remove submission", exact: true }).click();
   await submit.click();
-  await expect.poll(lastHost).toEqual({ t: "host", links: [linkId], turn: false });
+  await expect.poll(lastHost).toEqual({ t: "host", links: [linkId], turn: false, owner });
 });
