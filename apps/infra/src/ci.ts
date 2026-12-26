@@ -87,18 +87,8 @@ export class CiStack extends Stack {
           actions: ["ecs:UpdateService"],
           resources: [service],
           conditions: {
-            Null: {
-              "ecs:capacity-provider": "true",
-              "ecs:subnet": "true",
-              "ecs:task-definition": "true",
-            },
-            StringNotEquals: {
-              "ecs:enable-ebs-volumes": "true",
-              "ecs:enable-ecs-managed-tags": "true",
-              "ecs:enable-service-connect": "true",
-              "ecs:enable-vpc-lattice": "true",
-              "ecs:propagate-tags": ["SERVICE", "TASK_DEFINITION"],
-            },
+            Null: { "ecs:subnet": "true", "ecs:task-definition": "true" },
+            StringNotEquals: { "ecs:enable-service-connect": "true" },
           },
         }),
         new iam.PolicyStatement({

@@ -1458,7 +1458,7 @@ test("only a job of release-jobs.yml on main, in the app environment, can assume
   });
 });
 
-test("the release role may only push the one image, move its tags, restart the one service without the changes IAM can refuse, write the Stockholm pages bucket, invalidate the fidant.se distribution and read the signaling and pages stacks' status", () => {
+test("the release role may only push the one image, move its tags, restart the one service without a new task definition, network, Service Connect or exec, write the Stockholm pages bucket, invalidate the fidant.se distribution and read the signaling and pages stacks' status", () => {
   const ci = ciTemplate(pocAccount);
   const [roleId] = roleNamed(ci, "fidant-release");
   assert.deepEqual(roleStatements(ci, roleId), [
@@ -1485,18 +1485,8 @@ test("the release role may only push the one image, move its tags, restart the o
       Effect: "Allow",
       Resource: `arn:aws:ecs:eu-north-1:${pocAccount}:service/fidant/fidant-signal`,
       Condition: {
-        Null: {
-          "ecs:capacity-provider": "true",
-          "ecs:subnet": "true",
-          "ecs:task-definition": "true",
-        },
-        StringNotEquals: {
-          "ecs:enable-ebs-volumes": "true",
-          "ecs:enable-ecs-managed-tags": "true",
-          "ecs:enable-service-connect": "true",
-          "ecs:enable-vpc-lattice": "true",
-          "ecs:propagate-tags": ["SERVICE", "TASK_DEFINITION"],
-        },
+        Null: { "ecs:subnet": "true", "ecs:task-definition": "true" },
+        StringNotEquals: { "ecs:enable-service-connect": "true" },
       },
     },
     {
