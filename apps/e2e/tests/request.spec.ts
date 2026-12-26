@@ -2154,6 +2154,76 @@ test("the bars leave the send, request and submit pages room at 400 % zoom, with
   }
 });
 
+test("one bar sums up two request links, names the one that needs the requester and goes to it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Signed form");
+  const [first, second] = ["first", "second"].map((name) =>
+    makeFile(leaks, canary.fork(name), 1000),
+  ) as [CanaryFile, CanaryFile];
+  const long = "The accounting office in Stockholm, third floor";
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "file", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Add link" }).click();
+  await page.getByRole("radio", { name: "Safety number" }).check();
+  const name = page.getByRole("textbox", { name: /^Name/ });
+  await name.fill(long);
+  await name.press("Enter");
+  const submit = async (link: string, who: string, file: CanaryFile) => {
+    const shown = page.getByRole("status", { name: `Request link for ${link}` });
+    await expect(shown).toHaveText(/#/);
+    const sender = await openSubmit(demo, (await shown.textContent()) ?? "", who);
+    await chooseFor(sender, label, file);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  };
+  const bar = page.locator("[data-page-bar]");
+  const card = (name: string) => page.getByRole("listitem", { name, exact: true });
+
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toContainText("0 of 2 links done");
+  await expect(name, "adding a link leaves focus").toBeFocused();
+  const traces = await openTraces(page);
+  await expect(traces.getByRole("heading", { level: 3 })).toHaveText(["Person 1", long]);
+  await traces.getByRole("button", { name: "Close" }).click();
+
+  await submit(long, "sender", second);
+  await requesterNumber(page, long);
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(bar).toContainText("Compare the safety number");
+  for (const [width, height, size, sticks] of WINDOWS) {
+    await page.setViewportSize({ width, height });
+    const found = await look(page, size);
+    const at = `at ${width}x${height}, ${size}`;
+    expect.soft(found.hidden, `hidden, ${at}`).toEqual([]);
+    expect.soft(found.sticks, `the bar sticks, ${at}`).toBe(sticks);
+    expect.soft(found.free, `free height, ${at}`).toBeGreaterThan(0.5);
+    expect.soft(found.sideways, `scrolls sideways, ${at}`).toBeLessThanOrEqual(0);
+    expect.soft(found.status, `the bar's text above the cards, ${at}`).toBe(!sticks);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await look(page, "100%");
+  await bar.getByRole("button", { name: `Show ${long}` }).click();
+  await expect(card(long).getByText(long, { exact: true })).toBeFocused();
+  const compare = page.getByRole("button", { name: `Compare number for ${long}` });
+  await expect(compare).toBeInViewport();
+  await compare.click();
+  await page.getByRole("button", { name: `It matches for ${long}` }).click();
+
+  await expect(bar).toContainText("Save file");
+  await expect(bar).toContainText("1 of 2 links done");
+  await card(long).getByRole("link", { name: "Download" }).click();
+  await expect(bar.getByRole("button", { name: /^Show/ })).toHaveCount(0);
+  await submit("Person 1", "sender-b", first);
+  await bar.getByRole("button", { name: "Show Person 1" }).click();
+  await expect(bar).not.toContainText("All links done");
+  await card("Person 1").getByRole("link", { name: "Download" }).click();
+  await expect(bar).toContainText("All links done");
+});
+
 test("a one-person answer over the cap waits for Receive or Decline", async ({
   demo,
   leaks,
