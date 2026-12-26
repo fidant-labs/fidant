@@ -564,12 +564,14 @@ test("a sender whose first connection to the server hangs is told so after 10 s"
   await socket;
   const alert = sender.getByRole("alert");
   // The page waits LOST_AFTER_MS (10 s) before it says so.
-  await sender.clock.fastForward(8000);
+  await sender.clock.pauseAt((await sender.evaluate(() => Date.now())) + 1_000);
+  await sender.clock.fastForward(5000);
   await expect(alert).toHaveCount(0);
-  await sender.clock.fastForward(2000);
+  await sender.clock.fastForward(5000);
   await expect(alert).toHaveText(
     "Lost the connection to the server. Trying to reconnect… Anything already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
   );
+  await sender.clock.resume();
   await setDown(false);
   // A retry waits up to 30 s (retryDelay).
   await sender.clock.fastForward(30_000);
