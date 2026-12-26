@@ -670,7 +670,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
           armed.refused = effect.reason;
         }
         // One held for the attempt goes out after `host`, with the reason the attempt ended with.
-        if (heldRefusals.some((held) => held.attempt === effect.attempt)) {
+        const { linkId, attempt } = effect;
+        if (heldRefusals.some((held) => held.linkId === linkId && held.attempt === attempt)) {
           break;
         }
         if (effect.reason === "turn" && resuming.size > 0) {

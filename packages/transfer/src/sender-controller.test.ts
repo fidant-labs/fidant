@@ -773,8 +773,9 @@ test("a recipient that asked again on an ended attempt hears only the refusal th
   h.receive({ t: "resume", link: linkId, attempt: A1, token: "one" });
   const other = h.controller.add("Bo");
   assert.ok(other);
-  await h.join(other, A2);
-  h.receive({ t: "resume", link: other, attempt: A2, token: "two" });
+  // Recipients make their attempt IDs, so two links can have the same one.
+  const otherPeer = await h.join(other, A1);
+  h.receive({ t: "resume", link: other, attempt: A1, token: "two" });
   h.drop();
   peer.onClose?.("connection-failed", undefined, undefined);
   h.open();
@@ -782,7 +783,12 @@ test("a recipient that asked again on an ended attempt hears only the refusal th
   h.receive({ t: "resume", link: linkId, attempt: A1, token: "three" });
   h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: [], turn: false });
   assert.deepEqual(h.sent.slice(before), [], "nothing before the last answer");
-  h.receive({ t: "resume", link: other, attempt: A2, token: "four" });
+  otherPeer.onClose?.("connection-failed", undefined, undefined);
+  assert.deepEqual(h.sent.splice(before), [
+    { t: "path", link: other, path: "failed" },
+    { t: "refuse", link: other, attempt: A1, reason: "drop" },
+  ]);
+  h.receive({ t: "resume", link: other, attempt: A1, token: "four" });
   assert.deepEqual(h.sent.slice(before), [
     { t: "host", links: [linkId, other], turn: false },
     { t: "refuse", link: linkId, attempt: A1, reason: "turn" },
