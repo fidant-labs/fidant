@@ -1,7 +1,7 @@
 // Draws the menu as lines of text, with no terminal: menu.ts writes them out. For a secret
 // text it shows neither the text nor its length: no size in the header, and no speed, also
 // when the secret goes with files. Several items are a "transfer": the header lists each file,
-// then Secret. A link that
+// then each secret, numbered when there are several. A link that
 // asks to allow our relay reads "no direct route" and, on its row only, says that r allows it.
 // A link with its safety number open shows the number on its row only, with y and n until the
 // sender answers; the summary after the menu (recipientStatus) never shows it.
@@ -22,7 +22,12 @@ import {
 } from "@fidant/transfer/sender-state";
 import { FROM_ROW, MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
 import { printable } from "./printable.ts";
-import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
+import {
+  formatBytes,
+  RECIPIENT_OUTDATED_WORDS,
+  secretNames,
+  senderOutdatedWords,
+} from "./send-words.ts";
 
 export type Style = {
   bold(text: string): string;
@@ -156,13 +161,13 @@ export function recipientStatus(
 export type ViewInput = {
   menu: MenuState;
   /**
-   * What is sent, `size` its total. With `secret`, a secret text: its name and size are never
-   * shown. `files` lists each file of a send of several items.
+   * What is sent, `size` its total, with `secrets` secret texts in it, whose names and sizes are
+   * never shown. `files` lists each file of a send of several items.
    */
   file: {
     name: string;
     size: number;
-    secret?: boolean;
+    secrets?: number;
     files?: readonly { name: string; size: number }[];
   };
   /** The sender's recipients, once sending started. */
@@ -191,13 +196,14 @@ function cursorLine(selected: boolean, text: string, style: Style): string {
 
 export function render(input: ViewInput): string[] {
   const { menu, file, style } = input;
-  const what: What = file.files ? "transfer" : file.secret ? "secret" : "file";
+  const secrets = file.secrets ?? 0;
+  const what: What = file.files ? "transfer" : secrets > 0 ? "secret" : "file";
   const shownFile = (f: { name: string; size: number }) =>
     `  ${style.bold(printable(f.name))}  ${style.dim(formatBytes(f.size))}`;
   const lines = [
     `  ${style.bold("fidant")}`,
-    ...(file.files ?? (file.secret ? [] : [file])).map(shownFile),
-    ...(file.secret ? [`  ${style.bold("Secret")}`] : []),
+    ...(file.files ?? (secrets > 0 ? [] : [file])).map(shownFile),
+    ...secretNames(secrets).map((name) => `  ${style.bold(name)}`),
     "",
   ];
   const editLine = () =>
@@ -257,12 +263,12 @@ export function render(input: ViewInput): string[] {
         : recipientStatus(
             recipient,
             file.size,
-            file.secret ? undefined : input.speeds?.get(recipient.linkId),
+            secrets > 0 ? undefined : input.speeds?.get(recipient.linkId),
             style,
             menu.relay,
             what,
             input.upgrade,
-            !!file.secret,
+            secrets > 0,
           );
       const ask = recipient.ask !== undefined ? style.dim(" · r allows our relay") : "";
       lines.push(

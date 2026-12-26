@@ -140,7 +140,7 @@ export const info: InfoText = {
     points: [
       [
         "Skicka där du jobbar",
-        "fidant send <fil>... skickar filer, fidant send --secret en hemlighet, eller båda på en gång. I en meny lägger du till mottagare och kopierar var och ens länk.",
+        "fidant send <fil>... skickar filer, fidant send --secret en hemlighet, eller flera av varje på en gång. I en meny lägger du till mottagare och kopierar var och ens länk.",
       ],
       [
         "Samma länkar som webbappen",
@@ -148,7 +148,7 @@ export const info: InfoText = {
       ],
       [
         "Ta emot utan webbläsare",
-        "fidant receive frågar efter länken du har fått och sparar filerna i en mapp du väljer. Det visar en hemlighet bara i en terminal när du inte anger någon mapp. Annars sparar det den som secret.txt. Länken innehåller nyckeln, så klistra in den när CLI:t frågar eller skicka in den via en pipe: pbpaste | fidant receive.",
+        "fidant receive frågar efter länken du har fått och sparar filerna i en mapp du väljer. Det visar hemligheter bara i en terminal när du inte anger någon mapp. Annars sparar det dem: en ensam hemlighet som secret.txt, flera som secret-1.txt, secret-2.txt och så vidare. Länken innehåller nyckeln, så klistra in den när CLI:t frågar eller skicka in den via en pipe: pbpaste | fidant receive.",
       ],
       [
         "Gjort för skript också",
@@ -187,7 +187,8 @@ export const info: InfoText = {
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
           "Fidant har ännu inte granskats av någon oberoende part.",
-          "Du kan köra ett kommando på din egen dator som bygger koden i grenen production på GitHub, som fidant.se byggs från, och ber fidant.se om samma filer. Det visar att fidant.se, på de adresser kommandot frågade efter och just då, svarade med samma filinnehåll. Det visar inte vad andra besökare eller webbläsare får, andra adresser, HTTP-huvudena som skickas med filerna eller vår server, och inte att koden är säker. Kommandot kör koden på din dator och litar på GitHubs svar om vilken version fidant.se kör.",
+          "Du kan köra ett kommando på din egen dator som bygger koden i grenen production på GitHub, som fidant.se byggs från, och ber fidant.se om samma filer. Det visar att fidant.se, på de adresser kommandot frågade efter och just då, svarade med samma filinnehåll och säkerhetshuvuden. Det visar inte vad andra besökare eller webbläsare får, andra adresser, andra HTTP-huvuden eller vår server, och inte att koden är säker. Kommandot kör koden på din dator och litar på GitHubs svar om vilken version fidant.se kör.",
+          "Våra versioner kommer normalt med en signerad lista över sina filer, och en offentlig logg som vi inte kan ändra innehåller varje listas fingeravtryck. Du kan jämföra det som fidant.se levererar med listan utan att bygga vår kod. Vissa versioner kan sakna en lista.",
         ],
         link: [
           "Så kontrollerar du vad fidant.se levererar",

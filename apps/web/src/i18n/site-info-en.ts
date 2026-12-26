@@ -141,7 +141,7 @@ export const info = {
     points: [
       [
         "Send from where you work",
-        "fidant send <file>... sends files, fidant send --secret a secret, or both at once. A menu lets you add recipients and copy each one's link.",
+        "fidant send <file>... sends files, fidant send --secret a secret, or several of each at once. A menu lets you add recipients and copy each one's link.",
       ],
       [
         "The same links as the web app",
@@ -149,7 +149,7 @@ export const info = {
       ],
       [
         "Receive without a browser",
-        "fidant receive asks for the link you got and saves the files in a folder you choose. It shows a secret only in a terminal when you name no folder. Otherwise it saves it as secret.txt. The link holds the key, so paste it at the prompt or pipe it in: pbpaste | fidant receive.",
+        "fidant receive asks for the link you got and saves the files in a folder you choose. It shows secrets only in a terminal when you name no folder. Otherwise it saves them: a single one as secret.txt, several as secret-1.txt, secret-2.txt and so on. The link holds the key, so paste it at the prompt or pipe it in: pbpaste | fidant receive.",
       ],
       [
         "Made for scripts too",
@@ -188,7 +188,8 @@ export const info = {
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
           "Fidant has not been independently audited yet.",
-          "You can run a command on your own computer that builds the code in the production branch on GitHub, which fidant.se is released from, and asks fidant.se for the same files. It shows that, at the addresses it asked for and at that moment, fidant.se answered with the same file contents. It doesn't show what other visitors or browsers get, other addresses, the headers sent with the files, or our server, and it doesn't show that the code is safe. The command runs that code on your computer and relies on GitHub's answer for which version fidant.se runs.",
+          "You can run a command on your own computer that builds the code in the production branch on GitHub, which fidant.se is released from, and asks fidant.se for the same files. It shows that, at the addresses it asked for and at that moment, fidant.se answered with the same file contents and security headers. It doesn't show what other visitors or browsers get, other addresses, other headers, or our server, and it doesn't show that the code is safe. The command runs that code on your computer and relies on GitHub's answer for which version fidant.se runs.",
+          "Our releases normally come with a signed list of their files, and a public log that we can't change holds each list's fingerprint. You can compare what fidant.se serves with the list without building our code. Some releases may lack a list.",
         ],
         link: [
           "How to check what fidant.se serves",

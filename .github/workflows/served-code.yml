@@ -1,0 +1,152 @@
+name: Served code
+
+# Compares fidant.se with a build of the public code, and with the signed list of the newest release's files, after each push to production and on a schedule, which GitHub can start hours late (0183). No alarm tells when it has stopped.
+on:
+  push:
+    branches: [production]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/served-code.yml
+      - .github/scripts/check-served.ts
+      - .github/scripts/signed-list.ts
+
+permissions:
+  contents: read
+
+# A waiting run gives way to a newer one for the same branch, which builds production's newest commit and so checks no less.
+concurrency:
+  group: served-code-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: production
+          persist-credentials: false
+      # Its own step, before any package runs, so no package can change the commit that compare gets.
+      - id: commit
+        run: echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+      - run: .github/scripts/install-pnpm.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - env:
+          SIGNALS_FILE: signals.json
+        run: pnpm --filter @fidant/web build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: apps/web/dist
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: true
+
+  # Installs no package, and takes the script from main, so nothing the build ran can change the verdict but the build itself.
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      result: ${{ steps.compare.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: ${{ runner.temp }}/web
+      - id: compare
+        env:
+          COMMIT: ${{ needs.build.outputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/check-served.ts "$RUNNER_TEMP/web" "$COMMIT"
+
+  # Builds and installs nothing: it compares with the list that the release signed. Not on a pull request, whose result would depend on the last release and not on its diff.
+  attested:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    outputs:
+      result: ${{ steps.compare.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - id: compare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/check-served.ts --attested
+
+  # Quiet about a comparison during which production moved on, because the push that moved it starts a run of its own.
+  report:
+    needs: [build, compare, attested]
+    if: >-
+      always() && github.event_name != 'pull_request' &&
+      (((needs.build.result == 'failure' || needs.build.result == 'cancelled' || needs.compare.result == 'failure' || needs.compare.result == 'cancelled') && needs.compare.outputs.result != 'superseded') ||
+      ((needs.attested.result == 'failure' || needs.attested.result == 'cancelled') && needs.attested.outputs.result != 'superseded'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Comment on the open "Served code check failed" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMPARED: ${{ needs.compare.result }}
+          RESULT: ${{ needs.compare.outputs.result }}
+          ATTESTED: ${{ needs.attested.result }}
+          LISTED: ${{ needs.attested.outputs.result }}
+        run: |
+          case "$COMPARED $RESULT" in
+          "success "*) said="fidant.se answered with a build of the newest commit on production." ;;
+          *" different") said="fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs." ;;
+          *" superseded") said="Production moved on during the comparison with a build, so that one says nothing." ;;
+          *) said="The comparison with a build did not finish or did not compare everything, so it can't tell what fidant.se serves. A swapped site can look like this too. The run's log says why." ;;
+          esac
+          case "$ATTESTED $LISTED" in
+          "success "*) said+=$'\n\n'"fidant.se answered with the files on the signed list of the newest release." ;;
+          *" different") said+=$'\n\n'"fidant.se answered with something else than the files on the signed list of the newest release. A failed release can cause this. The log of the attested job lists what differs." ;;
+          *" one-list") said+=$'\n\n'"fidant.se answered with the files on the signed list of the newest release, but only one of the list's two places has it. The log of the attested job says which one lacks it." ;;
+          *" no-list") said+=$'\n\n'"No signed list of the newest release's files could be verified, so this comparison can't tell what fidant.se serves. The release may have made none, but a swapped site can look like this too. The log of the attested job says why." ;;
+          *" superseded") said+=$'\n\n'"Production moved on during the comparison with the signed list, so that one says nothing." ;;
+          *) said+=$'\n\n'"The comparison with the signed list of the newest release did not finish or did not compare everything, so it can't tell what fidant.se serves. A swapped site can look like this too. The log of the attested job says why." ;;
+          esac
+          body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"$'\n\n'"$said"$'\n\n'"What to do next: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/served-code.md"
+          # Anyone can open an issue with this title, so only one the Actions bot opened counts.
+          issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Served code check failed" and .user.login == "github-actions[bot]") | .number' | sed -n 1p)
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Served code check failed" --body "$body"
+          fi

@@ -165,7 +165,12 @@ case "$*" in
 esac
 `;
 
-const runReport = (workflow: string, issues: object[], jobs: object[] = []) => {
+const runReport = (
+  workflow: string,
+  issues: object[],
+  jobs: object[] = [],
+  env: Record<string, string> = {},
+) => {
   const steps =
     (parse(workflow).jobs as Record<string, { steps?: { run?: string }[] }>).report?.steps ?? [];
   assert.equal(steps.length, 1);
@@ -183,6 +188,7 @@ const runReport = (workflow: string, issues: object[], jobs: object[] = []) => {
       GITHUB_RUN_ID: "1",
       GITHUB_REF_NAME: "main",
       GITHUB_SHA: "a".repeat(40),
+      ...env,
     });
     assert.equal(stderr, "");
     const call = join(dir, "issue");
@@ -267,6 +273,136 @@ for (const [workflow, job, title, unless] of [
   });
 }
 
+test("served-code.yml runs on each push to production and on a schedule, and no such run cancels one in progress", () => {
+  const { on, concurrency } = parse("served-code.yml") as Record<string, Record<string, unknown>>;
+  assert.deepEqual(on?.push, { branches: ["production"] });
+  assert.deepEqual(on?.schedule, [{ cron: "17 * * * *" }]);
+  assert.match(String(concurrency?.group), /^served-code-\$\{\{ github\.ref \}\}$/);
+  assert.match(
+    String(concurrency?.["cancel-in-progress"]),
+    /^\$\{\{ github\.event_name == 'pull_request' \}\}$/,
+  );
+});
+
+test("served-code.yml's build and comparisons hold no secret and no write, and the comparisons install nothing", () => {
+  type Scoped = {
+    needs?: unknown;
+    if?: string;
+    environment?: unknown;
+    permissions?: unknown;
+    steps?: { id?: string; uses?: string; run?: string; with?: Record<string, unknown> }[];
+  };
+  const workflow = parse("served-code.yml");
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  const jobs = workflow.jobs as Record<string, Scoped>;
+  assert.deepEqual(Object.keys(jobs), ["build", "compare", "attested", "report"]);
+  const { build, compare, attested, report } = jobs;
+  assert.equal(build?.permissions, undefined);
+  assert.deepEqual(compare?.permissions, { contents: "read", actions: "read" });
+  assert.deepEqual(attested?.permissions, {
+    contents: "read",
+    actions: "read",
+    attestations: "read",
+  });
+  assert.equal(attested?.needs, undefined);
+  assert.equal(attested?.if, "github.event_name != 'pull_request'");
+  assert.equal(attested?.steps?.[0]?.with?.ref, "main");
+  assert.deepEqual(
+    attested?.steps?.flatMap((step) => step.run ?? []),
+    ["node .github/scripts/check-served.ts --attested"],
+  );
+  for (const job of [build, compare, attested]) {
+    assert.equal(job?.environment, undefined);
+    assert.doesNotMatch(JSON.stringify(job), /\bsecrets\b|\bcache\b/);
+  }
+  assert.equal(build?.steps?.[0]?.with?.ref, "production");
+  assert.equal(build?.steps?.[1]?.id, "commit", "the commit is read before any package runs");
+  assert.deepEqual(
+    compare?.steps?.flatMap((step) => step.run ?? []),
+    ['node .github/scripts/check-served.ts "$RUNNER_TEMP/web" "$COMMIT"'],
+  );
+  assert.match(
+    String(compare?.steps?.[0]?.with?.ref),
+    /^\$\{\{ github\.event_name == 'pull_request' && github\.sha \|\| 'main' \}\}$/,
+  );
+  assert.deepEqual(report?.needs, ["build", "compare", "attested"]);
+  const ended = (job: string) =>
+    `needs.${job}.result == 'failure' || needs.${job}.result == 'cancelled'`;
+  assert.equal(
+    report?.if,
+    `always() && github.event_name != 'pull_request' && (((${ended("build")} || ${ended("compare")}) && needs.compare.outputs.result != 'superseded') || ((${ended("attested")}) && needs.attested.outputs.result != 'superseded'))`,
+  );
+});
+
+test("served-code.yml reports each comparison by itself, a list missing in one place apart from none at all, on the Actions bot's open issue or a new one", () => {
+  const title = "Served code check failed";
+  const others = [
+    { number: 4, title, user: { login: "someone" } },
+    { number: 6, title: "Nightly failed", user: { login: "github-actions[bot]" } },
+  ];
+  const report = (env: Record<string, string>, issues: object[] = others) =>
+    runReport("served-code.yml", issues, [], {
+      COMPARED: "success",
+      RESULT: "",
+      ATTESTED: "success",
+      LISTED: "",
+      ...env,
+    }).issue;
+  const body = (...said: string[]) =>
+    [
+      "https://github.com/fidant-labs/fidant/actions/runs/1",
+      ...said,
+      "What to do next: https://github.com/fidant-labs/fidant/blob/main/docs/runbooks/served-code.md",
+    ].join("\n\n");
+  const built = "fidant.se answered with a build of the newest commit on production.";
+  const listed = "fidant.se answered with the files on the signed list of the newest release.";
+  assert.deepEqual(report({ COMPARED: "failure", RESULT: "different" }), [
+    "issue",
+    "create",
+    "--title",
+    title,
+    "--body",
+    body(
+      "fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs.",
+      listed,
+    ),
+  ]);
+  const open = { number: 7, title, user: { login: "github-actions[bot]" } };
+  assert.deepEqual(report({ ATTESTED: "failure", LISTED: "one-list" }, [...others, open]), [
+    "issue",
+    "comment",
+    "7",
+    "--body",
+    body(
+      built,
+      "fidant.se answered with the files on the signed list of the newest release, but only one of the list's two places has it. The log of the attested job says which one lacks it.",
+    ),
+  ]);
+  const said = (env: Record<string, string>) => report(env).at(-1)?.split("\n\n").slice(1, -1);
+  const [unbuilt, unlisted] = said({ COMPARED: "skipped", ATTESTED: "cancelled" }) ?? [];
+  assert.match(unbuilt ?? "", /with a build did not finish or did not compare everything/);
+  assert.match(unlisted ?? "", /with the signed list of the newest release did not finish/);
+  for (const untold of [unbuilt, unlisted]) {
+    assert.match(
+      untold ?? "",
+      /can't tell what fidant\.se serves\. A swapped site can look like this/,
+    );
+  }
+  assert.equal(
+    said({ ATTESTED: "failure", LISTED: "no-list" })?.[1],
+    "No signed list of the newest release's files could be verified, so this comparison can't tell what fidant.se serves. The release may have made none, but a swapped site can look like this too. The log of the attested job says why.",
+  );
+  assert.match(
+    said({ ATTESTED: "failure", LISTED: "different" })?.[1] ?? "",
+    /^fidant\.se answered with something else than the files on the signed list/,
+  );
+  assert.match(
+    said({ COMPARED: "failure", RESULT: "superseded", ATTESTED: "failure" })?.[0] ?? "",
+    /^Production moved on/,
+  );
+  assert.ok(existsSync(new URL("../../../docs/runbooks/served-code.md", import.meta.url)));
+});
+
 test("only the report jobs may write issues, and they hold no secret, environment, other write or action", () => {
   const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
   type Scoped = { permissions?: unknown; environment?: unknown; uses?: unknown; steps?: object[] };
@@ -296,6 +432,7 @@ test("only the report jobs may write issues, and they hold no secret, environmen
     "nightly.yml report": { actions: "read", issues: "write" },
     "promote.yml report": { issues: "write" },
     "release.yml report": { issues: "write" },
+    "served-code.yml report": { issues: "write" },
   });
 });
 
@@ -660,21 +797,23 @@ test("nightly.yml runs the whole suite in each leg, never one group", () => {
   assert.doesNotMatch(readFileSync(new URL("nightly.yml", dir), "utf8"), /FIDANT_E2E_GROUP/);
 });
 
-test("only cli-release.yml names the tap, its environment or its App, or may write attestations", () => {
+test("only cli-release.yml names the tap, its environment or its App, and only it and the release's attest job may write attestations", () => {
   const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
   assert.ok(names.includes("cli-release.yml"));
   type Job = { environment?: unknown; permissions?: unknown };
   const writesAttestations = (p: unknown) =>
     p === "write-all" ||
     (!!p && typeof p === "object" && (p as Record<string, unknown>).attestations === "write");
+  const writers: string[] = [];
   for (const name of names.filter((n) => n !== "cli-release.yml")) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.doesNotMatch(text, /homebrew-tap|TAP_APP_|create-github-app-token/i, name);
-    assert.doesNotMatch(text, /attestations\s*:\s*['"]?write/i, name);
     const workflow = parse(name);
     assert.ok(!writesAttestations(workflow.permissions), `${name}: permissions`);
     for (const [id, job] of Object.entries((workflow.jobs ?? {}) as Record<string, Job>)) {
-      assert.ok(!writesAttestations(job.permissions), `${name} ${id}: permissions`);
+      if (writesAttestations(job.permissions)) {
+        writers.push(`${name} ${id}`);
+      }
       const env = job.environment;
       const named = env && typeof env === "object" ? (env as { name?: unknown }).name : env;
       const environment = String(named ?? "")
@@ -683,4 +822,5 @@ test("only cli-release.yml names the tap, its environment or its App, or may wri
       assert.notEqual(environment, "tap", `${name} ${id}`);
     }
   }
+  assert.deepEqual(writers, ["release-jobs.yml attest", "release.yml release"]);
 });

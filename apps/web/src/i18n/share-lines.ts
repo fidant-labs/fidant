@@ -6,14 +6,14 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
   en: {
     "/": "Encrypted in your browser, never stored along the way, and only someone with the link can open it.",
     "/send":
-      "Add files, a secret or both, and who gets them. They go encrypted and are never uploaded.",
+      "Add files, secrets or both, and who gets them. They go encrypted and are never uploaded.",
     "/request":
       "Make a link that asks someone to send you a file, such as a CI job, straight to this tab.",
     "/how":
       "Send a file or a secret straight to the person you choose, encrypted the whole way. Nothing is uploaded.",
     "/how/overview": "What happens to your file, step by step, from your browser to theirs.",
     "/how/send":
-      "Add files, a secret or both, add who gets them, share the link. No account, nothing uploaded.",
+      "Add files, secrets or both, add who gets them, share the link. No account, nothing uploaded.",
     "/how/request":
       "Make a link that asks someone to send you a file, and wait for it with the page open.",
     "/how/file":
@@ -72,14 +72,14 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
   sv: {
     "/": "Krypteras i din webbläsare, sparas aldrig på vägen och kan bara öppnas av den som har länken.",
     "/send":
-      "Lägg till filer, en hemlighet eller båda delarna, och välj vem som får dem. De går krypterade och laddas aldrig upp.",
+      "Lägg till filer, hemligheter eller båda delarna, och välj vem som får dem. De går krypterade och laddas aldrig upp.",
     "/request":
       "Gör en länk som ber någon, till exempel ett CI-jobb, skicka en fil direkt till den här fliken.",
     "/how":
       "Skicka en fil eller en hemlighet direkt till den du väljer, krypterad hela vägen. Inget laddas upp.",
     "/how/overview": "Vad som händer med din fil, steg för steg, från din webbläsare till deras.",
     "/how/send":
-      "Lägg till filer, en hemlighet eller båda delarna, lägg till mottagare, dela länken. Inget konto, inget laddas upp.",
+      "Lägg till filer, hemligheter eller båda delarna, lägg till mottagare, dela länken. Inget konto, inget laddas upp.",
     "/how/request":
       "Gör en länk som ber någon skicka en fil till dig, och vänta på den med sidan öppen.",
     "/how/file":

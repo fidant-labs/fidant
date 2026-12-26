@@ -13,6 +13,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `dnssec-ds-records.md`   | Signing the zones and setting the DS records at the registrar                                                                                         |
 | `production-branch.md`   | Creating the `production` branch                                                                                                                      |
 | `relay-box.md`           | The Stockholm relay box, its secrets, replacing it and three of its alarms                                                                            |
+| `relay-box-copies.md`    | Searching for copies of the relay box in every Region that is on, and removing what is found                                                          |
 | `signaling.md`           | `FidantSignal`, the relay master and checking the running image                                                                                       |
 | `pages.md`               | `FidantPages`, `FidantPagesBucket` and the edge function                                                                                              |
 | `mail-sending.md`        | SES sending: turning mail on, pausing, checking and resuming                                                                                          |
@@ -20,6 +21,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `promote-by-hand.md`     | Promoting a commit to `production` by hand                                                                                                            |
 | `release-failures.md`    | The issue a failed run opens, a skipped server image, moving `live` back, and the stops that work without a promotion                                 |
 | `malicious-release.md`   | Taking a bad release off fidant.se with `malicious-release.sh`: stop, clean the bucket, lift                                                          |
+| `served-code.md`         | The check of what fidant.se serves and the signed list of each release: what to do when it opens an issue, and trying both                            |
 | `malicious-commit.md`    | Ending the AWS sessions a bad commit could take, removing its ways back in, and replacing the server's four secrets                                   |
 | `maintainer-computer.md` | Ending a maintainer's AWS access when their computer ran bad code, with `maintainer-computer.sh`, and reading what their sign-in and GitHub token did |
 | `agent-app.md`           | The `fidant-agent` App's keys: how a session acts as the App, setting up a laptop, what to do if a key leaks, and taking the App back                 |

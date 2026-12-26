@@ -329,7 +329,7 @@ export const traces = {
           ["relay file", "The file's size, only roughly."],
           [
             "relay secret",
-            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with files, or in a form with more fields, only adds to the rounded total size.",
+            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with anything else, or in a form with more fields, only adds to the rounded total size.",
           ],
           [
             "",
@@ -426,7 +426,7 @@ export const traces = {
           ],
           [
             "",
-            "If they allow notifications: a notification when something is ready to receive, when they have to choose where to save it, when the safety number is ready, when it arrived and when it wasn't received, shown and kept by their device's notification list. It says only which of these moments it is and, once it arrived, whether it was a secret sent alone, never a file name, a person's name, a link or a key.",
+            "If they allow notifications: a notification when something is ready to receive, when they have to choose where to save it, when the safety number is ready, when it arrived and when it wasn't received, shown and kept by their device's notification list. It says only which of these moments it is and, once it arrived, whether there was a file in it and, if not, whether it was one secret, several, or the answers to a request, never a file name, a person's name, a link or a key.",
           ],
           [
             "",
@@ -452,7 +452,7 @@ export const traces = {
           ["file", "The file's size, only roughly."],
           [
             "secret",
-            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with files, or in a form with more fields, only adds to the rounded total size.",
+            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with anything else, or in a form with more fields, only adds to the rounded total size.",
           ],
           [
             "",

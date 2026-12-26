@@ -324,7 +324,7 @@ export const traces: TracesText = {
           ["relay file", "Filens storlek, bara ungefär."],
           [
             "relay secret",
-            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med filer, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
+            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med något annat, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
           ],
           [
             "",
@@ -424,7 +424,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de tillåter notiser: en notis när något är redo att tas emot, när de ska välja var det ska sparas, när kontrollnumret är klart, när det har kommit fram och när det inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och, när det har kommit fram, om det var en hemlighet som skickades ensam, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
+            "Om de tillåter notiser: en notis när något är redo att tas emot, när de ska välja var det ska sparas, när kontrollnumret är klart, när det har kommit fram och när det inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och, när det har kommit fram, om det fanns en fil med och, om inte, om det var en hemlighet, flera eller svaren på en förfrågan, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
           ],
           [
             "",
@@ -450,7 +450,7 @@ export const traces: TracesText = {
           ["file", "Filens storlek, bara ungefär."],
           [
             "secret",
-            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med filer, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
+            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med något annat, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
           ],
           [
             "",

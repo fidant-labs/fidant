@@ -12,7 +12,7 @@
 // that no gap here names, and when a gap listed here is closed.
 
 export type Gap = {
-  /** The Linear issue that closes the gap, or null when the CLI never needs it. */
+  /** The Linear issue that closes the gap, or null when none will: `why` says why we leave it. */
   issue: `FID-${number}` | null;
   why: string;
 };
@@ -43,13 +43,13 @@ export const RECIPIENT_GAPS: Readonly<Record<string, Gap>> = {
 };
 
 /**
- * Gaps the reading of the code can't see. Listed for people; each names its issue. With them, what
- * the Request a file page does as a recipient that fidant request doesn't yet (0106).
+ * Gaps the reading of the code can't see. Listed for people. With them, what the Request a file
+ * page does as a recipient that fidant request doesn't yet (0106).
  */
-export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
+export const OTHER_GAPS: readonly Gap[] = [
   {
-    issue: "FID-984",
-    why: "The CLI counts a direct route as stalled 3 s after the answer, also a slow one that would connect: as the sender it then asks for the relay, and fidant receive and fidant request say they wait for the sender to allow it. The pages give such a route up to 10 s, except in Firefox (0176). node-datachannel doesn't say that the other side's checks arrive.",
+    issue: null,
+    why: "We live with this one (FID-984, closed as won't do). The CLI counts a direct route as stalled 3 s after the answer, also a slow one that would connect: as the sender it then asks for the relay, and fidant receive and fidant request say they wait for the sender to allow it. The pages give such a route up to 10 s, except in Firefox (0176). node-datachannel doesn't say that the other side's checks arrive.",
   },
   {
     issue: "FID-673",

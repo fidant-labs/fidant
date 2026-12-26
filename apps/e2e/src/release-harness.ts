@@ -208,7 +208,10 @@ export const rolling = service(
 );
 export const started = { service: rolling.services[0] };
 
-export const releaseJob = workflow.slice(workflow.indexOf("\n  release:\n"));
+export const releaseJob = workflow.slice(
+  workflow.indexOf("\n  release:\n"),
+  workflow.indexOf("\n  attest:\n"),
+);
 export const releaseSteps = releaseJob
   .split(/\n {6}- /)
   .filter((step) => /\n {8}run: \|\n/.test(step))

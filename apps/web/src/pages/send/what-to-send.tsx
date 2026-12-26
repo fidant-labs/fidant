@@ -53,51 +53,69 @@ export function AddedFiles({
   );
 }
 
-/** The box for a secret, with Remove until the first link. */
-export function SecretField({
-  defaultValue,
-  length,
-  tooLong,
+/** A secret's box. `key` stays with it when one before it goes, so its height and focus do too. */
+export type Box = { key: number; text: string };
+
+/** The box of the secret at `index`. */
+export const secretId = (index: number) => (index === 0 ? "text" : `text-${index + 1}`);
+
+/** A box for each secret, numbered when there are several, with Remove until the first link. */
+export function SecretFields({
+  secrets,
   locked,
   onInput,
   onRemove,
 }: {
-  /** The text as the box mounts: it is not a controlled field. */
-  defaultValue: string | undefined;
-  /** How long the typed text is. */
-  length: number;
-  tooLong: boolean;
+  secrets: readonly Box[];
   locked: boolean;
-  onInput(value: string): void;
-  onRemove(): void;
+  onInput(index: number, value: string): void;
+  onRemove(index: number): void;
 }) {
   const { t } = useI18n();
   return (
-    <ItemCard
-      class="my-8"
-      icon={<Icon name="key" class="size-5 flex-none text-muted-foreground" />}
-      title={<label for="text">{t.secret.label}</label>}
-      actions={!locked && <RemoveButton aria-label={t.send.removeSecret} onClick={onRemove} />}
-    >
-      <FormField class="mt-3">
-        <SecretBox
-          id="text"
-          defaultValue={defaultValue}
-          disabled={locked}
-          onInput={(event) => onInput(event.currentTarget.value)}
-          aria-invalid={tooLong ? "true" : "false"}
-          aria-describedby={tooLong ? "text-error text-hint" : "text-hint"}
-        />
-        <Hint id="text-hint" class="m-0">
-          {t.secret.hint(MAX_TEXT_LENGTH)}
-        </Hint>
-        {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-        <FieldError id="text-error" when={tooLong} otherwise="-mt-2 mb-0">
-          {tooLong && `${t.secret.count(length, MAX_TEXT_LENGTH)} `}
-          <span role="status">{tooLong && t.secret.tooLong}</span>
-        </FieldError>
-      </FormField>
-    </ItemCard>
+    <ul id="secrets" class="my-8 flex list-none flex-col gap-3 p-0">
+      {secrets.map(({ key, text }, index) => {
+        const id = secretId(index);
+        const tooLong = text.length > MAX_TEXT_LENGTH;
+        const name = secrets.length > 1 ? t.secret.numbered(index + 1) : undefined;
+        return (
+          <li key={key}>
+            <ItemCard
+              icon={<Icon name="key" class="size-5 flex-none text-muted-foreground" />}
+              title={<label for={id}>{name ?? t.secret.label}</label>}
+              actions={
+                !locked && (
+                  <RemoveButton
+                    aria-label={name ? t.send.removeFor(name) : t.send.removeSecret}
+                    onKeyDown={dropRepeat}
+                    onClick={() => onRemove(index)}
+                  />
+                )
+              }
+            >
+              <FormField class="mt-3">
+                <SecretBox
+                  id={id}
+                  value={text}
+                  disabled={locked}
+                  onInput={(event) => onInput(index, event.currentTarget.value)}
+                  aria-invalid={tooLong ? "true" : "false"}
+                  aria-describedby={tooLong ? `${id}-error ${id}-hint` : `${id}-hint`}
+                />
+                <Hint id={`${id}-hint`} class="m-0">
+                  {t.secret.hint(MAX_TEXT_LENGTH)}
+                </Hint>
+                {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
+                <FieldError id={`${id}-error`} when={tooLong} otherwise="-mt-2 mb-0">
+                  {tooLong && `${t.secret.count(text.length, MAX_TEXT_LENGTH)} `}
+                  <span role="status">{tooLong && t.secret.tooLong}</span>
+                </FieldError>
+              </FormField>
+            </ItemCard>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

@@ -57,7 +57,7 @@
 // secret sent with files has no such rule, as on the page (FID-774).
 //
 // Every send goes as one bundle (bundle.ts, 0111, 0114), as the page does: the files, in order,
-// then the secret, or in an answer to a request (fidant submit) the form's order. The bundle is
+// then the secrets, or in an answer to a request (fidant submit) the form's order. The bundle is
 // hashed once, when it is first sent.
 //
 // A file that changes or goes away while the CLI runs can't be read any
@@ -109,15 +109,15 @@ import { NodeRTC } from "./rtc.ts";
 import type { SignalingServer } from "./signaling.ts";
 
 /**
- * What to send: the files at `paths`, in order, then a secret `text` (at most MAX_TEXT_LENGTH
- * UTF-16 units, not empty), at least one item, unless a request's texts or picks are given or
+ * What to send: the files at `paths`, in order, then the secret `texts` in theirs (each at most
+ * MAX_TEXT_LENGTH UTF-16 units, not empty), at least one item, unless a request's texts or picks are given or
  * asked for (`picks`, `askText`, `askPick`), and at most MAX_ITEMS (main.ts checks).
  * `picks`, only for a request: the --pick values as given, one per choice field in the form's
  * order, unchecked until the form has come. None, or an empty list, means none were given.
  */
 export type SenderInput = {
   paths?: readonly string[];
-  text?: string;
+  texts?: readonly string[];
   picks?: readonly string[];
 };
 
@@ -166,7 +166,7 @@ export type SenderOptions = SenderInput & {
    * Asks a person for the text of one field of a request's form, under its label (class M, as
    * `onLabel`'s), one field at a time and once each, and resolves with a text that secretProblem
    * takes. `signal` aborts when the sender closes. A rejection sends nothing: the caller ends the
-   * run. Without it, a text field takes `text`.
+   * run. Without it, the text fields take `texts`.
    */
   askText?(label: string, signal: AbortSignal): Promise<string>;
   /**
@@ -375,8 +375,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     await Promise.all(opened.map((source) => source.close()));
     throw error;
   }
-  const secret = options.text === undefined ? undefined : secretFile(options.text);
-  const items: FileSource[] = [...opened, ...(secret ? [secret] : [])];
+  const secrets = (options.texts ?? []).map(secretFile);
+  const items: FileSource[] = [...opened, ...secrets];
   const given = options.picks ?? [];
   let closing: Promise<void> | undefined;
   let fileGone = false;
@@ -449,6 +449,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
    */
   const fill = async (fields: readonly Field[]): Promise<SendPayload> => {
     const files = [...opened];
+    const texts = [...secrets];
     const picks = [...given];
     const answers: FileSource[] = [];
     for (const field of fields) {
@@ -461,7 +462,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         const picked = givenAnswer(field, picks.shift() as string) as { text: string };
         answers.push(secretFile(picked.text));
       } else {
-        answers.push((field.kind === "file" ? files.shift() : secret) as FileSource);
+        answers.push((field.kind === "file" ? files : texts).shift() as FileSource);
       }
     }
     return sending(answers)();
@@ -494,7 +495,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         : formProblem(
             fields,
             opened.length,
-            options.askText ? Number.POSITIVE_INFINITY : secret ? 1 : 0,
+            options.askText ? Number.POSITIVE_INFINITY : secrets.length,
             group,
             opened.reduce((n, f) => n + f.size, 0),
             given.length === 0 && options.askPick ? "asked" : given,

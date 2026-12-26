@@ -1,7 +1,7 @@
 // The interactive menu (FID-522): runs in the terminal's alternate screen, so
 // nothing it shows, a link included, stays in the scrollback after it quits.
 // Keys go through menu-state.ts, drawing through menu-view.ts, and the sending
-// through sender.ts. It sends files, a secret text or both, and never shows the text or its length.
+// through sender.ts. It sends files, secret texts or both, and never shows a text or its length.
 // With the relay refused, a link that can't connect directly asks the sender to allow our relay
 // for it (decision 0036): the menu rings the terminal's bell once and says so, and r answers.
 // On macOS, s opens the system's share menu with the selected recipient's link (FID-538,
@@ -32,12 +32,12 @@ import { openShareMenu, type ShareStart, shareOffered } from "./share-menu.ts";
 import type { SignalingServer } from "./signaling.ts";
 
 /**
- * The files at `path` with their sizes, from the stat that main.ts made, in order, then a secret
- * `text` (checked by secretProblem).
+ * The files at `path` with their sizes, from the stat that main.ts made, in order, then the
+ * secret `texts` (checked by secretProblem).
  */
 export type MenuInput = {
   files?: readonly { path: string; size: number }[];
-  text?: string;
+  texts?: readonly string[];
 };
 
 export type MenuOptions = MenuInput & {
@@ -133,22 +133,23 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   const share = io.share ?? shareOffered();
   const openShare = io.openShare ?? ((url: string) => openShareMenu(url));
   const files = (options.files ?? []).map((f) => ({ name: basename(f.path), size: f.size }));
+  const texts = options.texts ?? [];
   const input: SenderInput = {
     paths: (options.files ?? []).map((f) => f.path),
-    ...(options.text !== undefined && { text: options.text }),
+    texts,
   };
   // Each item's META, which the sender's name is checked beside, as sender.ts sends it; a
   // secret's name and size are never shown.
   const metas = files.map((f) => ({ ...f, type: fileType(f.name) }));
-  if (options.text !== undefined) {
-    metas.push({ name: TEXT_NAME, size: Buffer.byteLength(options.text, "utf8"), type: TEXT_TYPE });
+  for (const text of texts) {
+    metas.push({ name: TEXT_NAME, size: Buffer.byteLength(text, "utf8"), type: TEXT_TYPE });
   }
-  const what: What = metas.length > 1 ? "transfer" : options.text !== undefined ? "secret" : "file";
+  const what: What = metas.length > 1 ? "transfer" : texts.length > 0 ? "secret" : "file";
   // The bar's total: the items' sizes, without the bundle's header, which it caps at.
   const file = {
     name: metas.length === 1 ? (metas[0]?.name ?? "") : "",
     size: metas.reduce((total, meta) => total + meta.size, 0),
-    ...(options.text !== undefined && { secret: true }),
+    secrets: texts.length,
     ...(metas.length > 1 && { files }),
   };
   const style = stdout.hasColors?.() ? ansi : plain;
@@ -588,7 +589,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       // A summary that stays in the scrollback: names and outcomes, never links.
       for (const recipient of senderState?.recipients ?? []) {
         stdout.write(
-          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, !!file.secret)}\n`,
+          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n`,
         );
       }
       await closing;

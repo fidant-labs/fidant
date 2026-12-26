@@ -20,7 +20,7 @@ export function isBundle(offer: { name: string; type: string }): boolean {
 }
 
 export const MAX_MANIFEST_BYTES = 16 * 1024;
-/** The most items one send may hold, at most one of them a secret. */
+/** The most items one send may hold, files and secrets together. */
 export const MAX_ITEMS = 10;
 
 export type BundleItem = {

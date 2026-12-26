@@ -141,7 +141,7 @@ test("the release workflow pins its actions and keeps credentials away from repo
   assert.ok(buildAt > 0 && webAt > buildAt && releaseAt > webAt);
   const build = workflow.slice(buildAt, webAt);
   const web = workflow.slice(webAt, releaseAt);
-  const release = workflow.slice(releaseAt);
+  const release = releaseJob;
   assert.match(workflow.slice(0, buildAt), /\npermissions: \{\}\n/);
   for (const job of [build, web]) {
     assert.match(job, /\n {4}permissions:\n {6}contents: read\n {4}\S/);
@@ -183,7 +183,7 @@ test("release.yml only calls release-jobs.yml on the branch main by its full pat
   const jobs = doc.jobs as Record<string, unknown>;
   assert.deepEqual(Object.keys(jobs), ["release", "report"]);
   assert.deepEqual(jobs.release, {
-    permissions: { contents: "read", "id-token": "write" },
+    permissions: { contents: "read", "id-token": "write", attestations: "write" },
     uses: "fidant-labs/fidant/.github/workflows/release-jobs.yml@main",
     secrets: { FIDANT_POC_ACCOUNT: `\${{ secrets.FIDANT_POC_ACCOUNT }}` },
   });
@@ -219,7 +219,7 @@ test("the release workflow names what the infra names", () => {
 });
 
 test("the release job refuses a run that is not production's tip before it gets credentials, and keeps its session longer than its waits", () => {
-  const release = workflow.slice(workflow.indexOf("\n  release:\n"));
+  const release = releaseJob;
   const check = release.indexOf("- name: Check the commit is production's tip\n");
   const credentials = release.indexOf("uses: aws-actions/configure-aws-credentials@");
   assert.ok(check > 0 && check < credentials);
@@ -241,7 +241,7 @@ test("the release job refuses a run that is not production's tip before it gets 
 });
 
 test("the release job stops before it signs in when the account secret is missing, and never prints it", () => {
-  const release = workflow.slice(workflow.indexOf("\n  release:\n"));
+  const release = releaseJob;
   const check = release.indexOf("- name: Check the account secret arrived\n");
   const credentials = release.indexOf("uses: aws-actions/configure-aws-credentials@");
   assert.ok(check > 0 && check < credentials);

@@ -32,7 +32,7 @@ import {
   SECRET_FORM,
 } from "./receiver.ts";
 import type { SendIO } from "./send-command.ts";
-import { formatBytes } from "./send-words.ts";
+import { formatBytes, secretNames } from "./send-words.ts";
 import type { SignalingServer } from "./signaling.ts";
 import { terminalRun } from "./terminal-run.ts";
 
@@ -323,7 +323,8 @@ export async function runRequest(options: {
 /**
  * Delivers one checked answer. Each path and label is this machine's own, so stdout gets it as
  * given, for a script to read. All in one go, so that no other submission's line comes between
- * them. A secret to show goes to stdout alone, since stderr may be a log. `again`: how to get a
+ * them. A secret to show goes to stdout alone, since stderr may be a log, and several each under
+ * their number. `again`: how to get a
  * secret saved that can't be shown exactly.
  */
 export function deliver(
@@ -347,13 +348,17 @@ export function deliver(
       out(labels ? `${labels[i]}\t${path}` : path);
     }
   }
-  if (!("secret" in end)) {
+  if (!("secrets" in end)) {
     return;
   }
-  const { text, exact } = showable(end.secret);
-  out(text);
-  if (!exact) {
-    say(`Some characters of the secret can't be shown. To save it exactly, ${again}.`);
+  const names = secretNames(end.secrets.length);
+  for (const [i, secret] of end.secrets.entries()) {
+    const { text, exact } = showable(secret);
+    out(names.length > 1 ? `${names[i]}:\n${text}` : text);
+    if (!exact) {
+      const name = names.length > 1 ? names[i] : "the secret";
+      say(`Some characters of ${name} can't be shown. To save it exactly, ${again}.`);
+    }
   }
 }
 

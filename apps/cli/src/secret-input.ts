@@ -9,6 +9,7 @@ import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { ERASE_LINE } from "./name-line.ts";
 import { printable } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
+import { secretNames } from "./send-words.ts";
 
 /**
  * The most bytes read from a pipe. A secret of MAX_TEXT_LENGTH UTF-16 units is at most
@@ -126,6 +127,10 @@ export type SecretPromptIo = {
    * Ctrl-C and an abort still end it.
    */
   discardEarly: boolean;
+  /** Input was dropped before this prompt already, so it says so when it is drawn. */
+  droppedBefore: boolean;
+  /** Called when input that came after the end is dropped, the rest of a line break aside. */
+  onDropped(): void;
   /** Why what was typed is refused, or undefined when it is taken. secretProblem by default. */
   check(text: string): string | undefined;
   /**
@@ -161,6 +166,7 @@ const SIGNAL_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
  * line break would otherwise wait in the tty for the menu, or the shell, to read them.
  */
 export const QUIET_MS = 100;
+export const DROPPED = "What was typed or pasted before this prompt was dropped.";
 
 const PASTE_ON = "\x1b[?2004h";
 const PASTE_OFF = "\x1b[?2004l";
@@ -195,6 +201,8 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     prompt = PROMPT,
     signal: abort,
     discardEarly = false,
+    droppedBefore = false,
+    onDropped,
     check = secretProblem,
     echo,
   } = io;
@@ -239,6 +247,12 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     return true;
   };
 
+  const afterEnd = (input: string) => {
+    if (input !== "" && input !== "\n") {
+      onDropped?.();
+    }
+  };
+
   /** Handles one chunk of input. Returns once the input has ended. */
   const take = (input: string): PromptResult | undefined => {
     let rest = input;
@@ -281,6 +295,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
         // The input ends here; whatever follows in this chunk is dropped.
         const value = text;
         if (submit()) {
+          afterEnd(rest.replace(/^\r\n?|^\n/, ""));
           return { text: value };
         }
         rest = "";
@@ -349,9 +364,10 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
   };
   let result: PromptResult | undefined;
   let drawn = false;
+  let dropped = droppedBefore;
   const draw = () => {
     drawn = true;
-    stderr.write(`${PASTE_ON}${prompt}`);
+    stderr.write(`${dropped ? `${DROPPED}\r\n` : ""}${PASTE_ON}${prompt}`);
   };
   /** Draws the prompt once QUIET_MS has passed without input. */
   const drawWhenQuiet = () => {
@@ -366,6 +382,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
   const onText = (input: string) => {
     if (!drawn && !ended) {
       // Before the prompt: dropped, never looked at, but for Ctrl-C.
+      dropped = true;
       if (input.includes("\x03")) {
         ended = true;
         result = { cancelled: "ctrl-c" };
@@ -380,6 +397,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
       // none has come for QUIET_MS; an empty read, such as one that ends mid-character, counts
       // too. It never reaches the tty's echo or a later reader.
       wait(result as PromptResult);
+      afterEnd(input);
       return;
     }
     const taken = take(input);
@@ -463,4 +481,32 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     unlisten();
     terminal.release();
   }
+}
+
+/** Asks for `count` secrets in order, each at a prompt of its own; a cancelled one ends them all. */
+export async function promptSecrets(
+  count: number,
+  io: Partial<SecretPromptIo> = {},
+): Promise<{ texts: string[] } | Exclude<PromptResult, { text: string }>> {
+  const texts: string[] = [];
+  let dropped = false;
+  for (const name of secretNames(count)) {
+    const droppedBefore = dropped;
+    dropped = false;
+    const result = await promptSecret({
+      ...io,
+      prompt: count > 1 ? fieldPrompt(`${name} of ${count}`) : PROMPT,
+      // A late part of the paste before it is not this secret.
+      discardEarly: texts.length > 0,
+      droppedBefore,
+      onDropped: () => {
+        dropped = true;
+      },
+    });
+    if ("cancelled" in result) {
+      return result;
+    }
+    texts.push(result.text);
+  }
+  return { texts };
 }

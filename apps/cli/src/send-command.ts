@@ -68,7 +68,7 @@ export const TAKEN =
   "The server still held this request for another connection, most likely another sender, so nothing was sent.";
 
 /**
- * Sends the files at `paths`, then the secret `text` (checked by secretProblem), on one link, or
+ * Sends the files at `paths`, then the secret `texts` (checked by secretProblem), on one link, or
  * one per name (checked by namesProblem), or with `target` also the `picks` (sender.ts checks them
  * against the form), and returns the exit code.
  */
@@ -98,7 +98,7 @@ export async function runSend(
      */
     keys?: AddKeysIo["stdin"];
     /**
-     * The terminal to type the texts of a request's form on, with `target` only and no `text`,
+     * The terminal to type the texts of a request's form on, with `target` only and no `texts`,
      * and only when stderr is a terminal too: it shows the prompts.
      */
     typed?: SecretPromptIo["stdin"];
@@ -116,7 +116,8 @@ export async function runSend(
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
   const { typed, pickOn } = options;
-  const secret = options.text !== undefined || typed !== undefined;
+  const texts = options.texts ?? [];
+  const secret = texts.length > 0 || typed !== undefined;
   const paths = options.paths ?? [];
   const picks = options.picks ?? [];
   // Whether the answer holds a pick. One that could be asked for doesn't count until it is.
@@ -124,14 +125,10 @@ export async function runSend(
   // A send of several items is a transfer, as the menu says it, and so are picks, and typed texts,
   // whose number only the form tells. So is a run that was given nothing.
   const what = () =>
-    typed || picked || paths.length + (secret ? 1 : 0) !== 1
-      ? "transfer"
-      : secret
-        ? "secret"
-        : "file";
+    typed || picked || paths.length + texts.length !== 1 ? "transfer" : secret ? "secret" : "file";
   const input: SenderInput = {
     paths,
-    ...(options.text !== undefined && { text: options.text }),
+    texts,
     picks,
   };
   const names = options.names ?? [];
