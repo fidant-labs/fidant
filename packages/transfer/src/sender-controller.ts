@@ -217,7 +217,8 @@ export type SenderController = {
    * `check` asks for the safety number, and needs the "check" capability. `email` asks the
    * server to email the link to `to`, and needs the "email" capability. With `request`, the
    * sender submits to a request link (request.ts): it hosts the request's link and sends the
-   * job's key first on each new attempt.
+   * job's key first on each new attempt. `relay` keeps the yes the sender gave to our relay for
+   * this link before the page let go of it (0108 point 5).
    */
   add(
     name: string,
@@ -225,6 +226,7 @@ export type SenderController = {
       check?: boolean;
       email?: { to: string; from: string; lang: EmailMessage["lang"] };
       request?: Pick<RequestTarget, "link" | "jobKey">;
+      relay?: boolean;
     },
   ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
@@ -872,7 +874,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
 
   return {
     state: () => state,
-    add(name, { check = false, email, request } = {}) {
+    add(name, { check = false, email, request, relay: allowed } = {}) {
       if (check && !options.capabilities.includes("check")) {
         throw new Error("a check link needs the check capability");
       }
@@ -889,6 +891,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
         ...(email && { email: email.to }),
         ...(request && { jobKey: request.jobKey }),
         ...(request && isUsedUp(link.linkId) && { usedUp: true }),
+        ...(allowed && { relay: true }),
       });
       if (!findRecipient(state, link.linkId)) {
         return undefined;

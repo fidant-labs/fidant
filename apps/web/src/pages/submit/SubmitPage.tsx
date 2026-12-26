@@ -108,6 +108,8 @@ export function SubmitPage({
   // Submit until delivery.
   const [group, setGroup] = useState(false);
   const groupRef = useRef(false);
+  // A yes to our relay lasts until delivery or Remove (0036), also while a group's page has let go of the link.
+  const relayRef = useRef(false);
   const [submitted, setSubmitted] = useState(false);
   const submittedRef = useRef(false);
   // Every attempt gets the same answer, built and hashed once, so a drop resumes.
@@ -166,6 +168,7 @@ export function SubmitPage({
             if (isGroup && !submittedRef.current) {
               // A group's page lets go of the link while its user fills in the form, so others can
               // submit meanwhile; Submit hosts it again with the same key pair (0108 point 5).
+              relayRef.current = senderRef.current.recipients[0]?.relay === true;
               controllerRef.current?.remove(linkId);
               // A used-up link comes back locked, so the page shows it (nothing is hosted).
               if (controllerRef.current?.usedUp(linkId)) {
@@ -230,7 +233,7 @@ export function SubmitPage({
       setBroken(true);
       return;
     }
-    if (controllerRef.current?.add(LINK_NAME, { request: target })) {
+    if (controllerRef.current?.add(LINK_NAME, { request: target, relay: relayRef.current })) {
       setFingerprint(target.fingerprint);
     }
   };
@@ -334,6 +337,7 @@ export function SubmitPage({
     }
     submittedRef.current = false;
     setSubmitted(false);
+    relayRef.current = false;
     answerRef.current = answer();
     if (!groupRef.current || (link && controllerRef.current?.usedUp(link.linkId))) {
       void hostHere();
