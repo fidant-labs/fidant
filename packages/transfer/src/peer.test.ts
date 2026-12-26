@@ -183,6 +183,7 @@ function resetFake(...fingerprints: string[]) {
   FakePeerConnection.stats = statsWith("host", "host");
   FakePeerConnection.statsGate = undefined;
   FakePeerConnection.generated = 0;
+  FakePeerConnection.gathers = undefined;
 }
 
 function fakeSdp(...lines: string[]): string {
@@ -208,6 +209,8 @@ class FakePeerConnection {
   static statsGate: Promise<void> | undefined;
   /** How many certificates generateCertificate made. */
   static generated = 0;
+  /** The candidates one gathering ends with; unset, the fake never gathers. */
+  static gathers: ((config: FakeConfiguration) => string[]) | undefined;
   static async generateCertificate(): Promise<FakeCert> {
     FakePeerConnection.generated++;
     const value = FakePeerConnection.fingerprints.shift() ?? SENDER_FP;
@@ -221,14 +224,17 @@ class FakePeerConnection {
   restarts = 0;
   added: unknown[] = [];
   iceConnectionState = "checking";
+  iceGatheringState: string | undefined;
   localDescription: { sdp: string } | null = null;
   remoteDescription: { type: string; sdp: string } | null = null;
   connectionState = "new";
   signalingState = "stable";
   readonly ice = new EventTarget();
+  readonly events = new EventTarget();
+  addEventListener = this.events.addEventListener.bind(this.events);
   sctp = { transport: { iceTransport: this.ice } };
-  channel: { onopen: (() => void) | null } | undefined;
-  onicecandidate = null;
+  channel: { onopen: (() => void) | null; onclose?: (() => void) | null } | undefined;
+  onicecandidate: ((event: { candidate: typeof candidate | null }) => void) | null = null;
   onconnectionstatechange = null;
   ondatachannel = null;
   constructor(config: FakeConfiguration & { certificates: FakeCert[] }) {
@@ -264,6 +270,19 @@ class FakePeerConnection {
     this.localDescription = {
       sdp: fakeSdp(`a=fingerprint:sha-256 ${FakePeerConnection.localFingerprint ?? fp?.value}`),
     };
+    const { gathers } = FakePeerConnection;
+    if (gathers) {
+      this.iceGatheringState = "new";
+      setImmediate(() => {
+        for (const line of gathers(this.config)) {
+          this.onicecandidate?.({ candidate: { ...candidate, candidate: line } });
+          this.events.dispatchEvent(new Event("icecandidate"));
+        }
+        this.iceGatheringState = "complete";
+        this.events.dispatchEvent(new Event("icegatheringstatechange"));
+        this.onicecandidate?.({ candidate: null });
+      });
+    }
   }
   async setRemoteDescription(description: { type: string; sdp: string }) {
     this.signalingState = description.type === "offer" ? "have-remote-offer" : "stable";
@@ -852,6 +871,52 @@ test("both sides start with the STUN URLs only", async () => {
     await h.relay(ice(null));
     assert.deepEqual(lastPc().config.iceServers, [{ urls: [stun] }], side);
   }
+});
+
+test("a sender whose browser has no address of its own offers the relay at once, if allowed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const relayOnly = (config: FakeConfiguration) =>
+    config.iceServers === relayServers ? [RELAY_LINE] : [""];
+  const withHost = () => [candidate.candidate, ""];
+  for (const [label, servers, gathers, relayed] of [
+    ["relay only, allowed", relayServers, relayOnly, true],
+    ["relay only, not allowed", stunServers, relayOnly, false],
+    ["an address of its own", relayServers, withHost, false],
+  ] as const) {
+    resetFake(SENDER_FP);
+    FakePeerConnection.gathers = gathers;
+    let adds = 0;
+    const h = await harness("s", undefined, servers, true, true, { onRelayAdded: () => adds++ });
+    const first = lastPc();
+    await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+    const pc = lastPc();
+    const sent = (await h.signals(1)) as Array<{ kind: string; candidate?: typeof candidate }>;
+    assert.deepEqual(pc.config.iceServers, relayed ? relayServers : stunServers, label);
+    assert.equal(adds, relayed ? 1 : 0, label);
+    assert.deepEqual(
+      [first.connectionState, first === pc],
+      relayed ? ["closed", false] : ["new", true],
+    );
+    assert.equal(pc.certificate, first.certificate, label);
+    if (relayed) {
+      // Nothing of the first connection's empty gathering.
+      const lines = sent.flatMap((s) => (s.kind === "ice" ? [s.candidate?.candidate] : []));
+      assert.deepEqual(lines, [RELAY_LINE, undefined]);
+    }
+    assert.equal(sent.filter((s) => s.kind === "offer").length, 1, label);
+    await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    await h.relay(ice("r1"));
+    assert.equal(adds, servers === relayServers ? 1 : 0, `${label}, after 3 s`);
+    assert.deepEqual(h.closes, [], label);
+  }
+});
+
+test("a channel that closes with its failed ICE ends the peer at once when the relay is allowed", async () => {
+  const sender = await answeredSender();
+  setState(sender.pc, "failed");
+  sender.pc.channel?.onclose?.();
+  assert.deepEqual(sender.closes, [{ reason: "channel-closed", detail: undefined }]);
 });
 
 test("a recipient after a grant starts with the relay, and only there", async () => {
