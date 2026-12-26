@@ -10,7 +10,7 @@ This record amends 0076 (`0076-run-released-commands-against-pull-requests.md`),
 ## Context
 
 - `ci.yml`'s `cli-compat` job runs every supported release through `cli-send.spec.ts`, `cli-handoff.spec.ts` and `cli-relay.spec.ts`. None of them starts `fidant submit` or `fidant request`, so a pull request that broke request links for installed CLIs stayed green. With `REQUEST_INFO` in `packages/transfer/src/request.ts` changed, all three specs pass on 0.14.0.
-- `request.spec.ts` holds 24 tests that start the CLI, in one describe, and 39 that use only pages.
+- `request.spec.ts` holds 24 tests that start the CLI, in one describe, and 44 that use only pages, as Playwright lists them.
 - 13 releases are supported on 2026-12-26, 0.14.0 to 0.27.0. 0076 says that with more than about four, a new record weighs a matrix again.
 - In the last 14 green runs of `ci.yml` up to 2026-12-25, `cli-compat` took 406 to 492 seconds, 459 on average: about 70 to install the releases, 344 to run them and 45 for the rest. It is nearly always the slowest job, so what it gains, every pull request waits for.
 - The 24 tests take 11 seconds on 0.14.0, which skips 18 of them, and 34 to 49 on the releases from 0.22.0, which skip few or none: 347 seconds over the 13 releases, one run each on a laptop. On the checkout's CLI, the same 24 take 29 seconds in CI's `e2e-transfer` job, and 31 on that laptop with 0.27.0.
