@@ -545,6 +545,10 @@ test("a socket that drops while parked parks again on a new attempt", async () =
   h.open();
   await until(() => joins(h).length === 2, "a new join");
   assert.notEqual(joins(h)[1]?.attempt, joins(h)[0]?.attempt);
+  assert.deepEqual(
+    h.events.map((event) => event.type),
+    ["waiting", "server-lost", "server-back", "waiting"],
+  );
 });
 
 test("an old server's bad-message to the waiting join ends the run", async () => {

@@ -194,6 +194,10 @@ export type ReceiverEvent =
     }
   /** The files' bytes so far, all together, the bundle's header and any secret left out. Never said without a file. */
   | { type: "progress"; bytes: number }
+  /** The run can't reach the server, which it needs, and tries again. Once per outage. */
+  | { type: "server-lost" }
+  /** It reached the server again after `server-lost`. */
+  | { type: "server-back" }
   /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0133). */
   | { type: "dropped" }
   /** New bytes of the same file, or its end, came after `dropped`. Another file gets an `offer` instead. */
@@ -454,6 +458,8 @@ function receive(
   const fingerprints = new Map<string, Promise<string>>();
   /** Hands a one-person request's safety number to the attempt that asks about it. */
   let numberFor: ((number: string) => void) | undefined;
+  /** From a `server-lost` until a socket opens. */
+  let serverLost = false;
 
   const controller = createReceiverController({
     ...(link
@@ -502,6 +508,18 @@ function receive(
         case "relay-wait-long":
         case "dropped":
           onEvent({ type: event.type });
+          break;
+        case "socket-open":
+          if (serverLost) {
+            serverLost = false;
+            onEvent({ type: "server-back" });
+          }
+          break;
+        case "socket-closed":
+          if (event.retries && !serverLost) {
+            serverLost = true;
+            onEvent({ type: "server-lost" });
+          }
           break;
         default:
           break;
