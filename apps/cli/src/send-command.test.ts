@@ -414,6 +414,22 @@ for (const isTTY of [false, true]) {
   });
 }
 
+test("the end line of one unnamed recipient says that it went straight only when it did", async () => {
+  for (const [now, line] of [
+    [
+      "direct",
+      /^Delivered straight to their device: the recipient's checksum matches\. It didn't go through our relay\.$/m,
+    ],
+    [undefined, /^Delivered: the recipient's checksum matches\.$/m],
+  ] as const) {
+    const run = await joined({ paths: [join(dir, "file.txt")] }, false);
+    run.peer.now = now;
+    run.peer.onOpen?.(receivingChannel(run.secret, ATTEMPT), openInfo("direct"));
+    assert.equal(await run.code, EXIT.delivered);
+    assert.match(run.err.text, line);
+  }
+});
+
 test("a named recipient's end line says that it went straight", async () => {
   const run = await named({ paths: [join(dir, "file.txt")] }, ["Anna"], false);
   const anna = await run.join(0, ATTEMPT);
