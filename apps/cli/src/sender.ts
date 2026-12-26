@@ -250,9 +250,9 @@ export function allDelivered(state: SenderState): boolean {
 }
 
 /**
- * The peer connection class for one connection. peer.ts makes every
- * connection with STUN only and adds TURN after a stall by restarting ICE,
- * which node-datachannel can't do. The reducer gives a start effect TURN
+ * The peer connection class for one connection. Given `rtc`, peer.ts makes a
+ * sender's connection with STUN only and adds TURN after a stall by restarting
+ * ICE, which node-datachannel can't do. The reducer gives a start effect TURN
  * servers only for a link with a grant, whose attempt exists because the
  * direct route failed, so that connection gets them from the start.
  */
