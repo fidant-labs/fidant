@@ -5,7 +5,7 @@
 - Linear: FID-35
 - Features: hosting, pages
 
-A job on GitHub will compare fidant.se with the public code about every hour and raise an alarm when they differ. Each release will also get a signed list of its files, so that anyone can compare without building our code. On `/security` we say what this shows, and that the CLI runs no code from fidant.se. This finds a swap that hits everyone if it is still there at the next run, usually within about an hour. It stops none, and it can miss code that is served only briefly, only to some visitors, or by a server that recognises the check. Hashes in the pages, a browser extension and the coming browser standard WAICT wait.
+A job on GitHub will compare fidant.se with the public code about every hour and raise an alarm when they differ. Each release will also get a signed list of its files, so that anyone can compare without building our code. `/security` says that the CLI runs no code from fidant.se, and will say what the check shows. This finds a swap that hits everyone if it is still there at the next run, usually within about an hour. It stops none, and it can miss code that is served only briefly, only to some visitors, or by a server that recognises the check. Hashes in the pages, a browser extension and the coming browser standard WAICT wait.
 
 ## Context
 
@@ -53,7 +53,7 @@ What each would do, by where the bad code comes in:
 
 ## Decision
 
-Do options 2 and 3, tell people about the CLI (6), and wait with 4, 5 and 7. The maintainers accepted this on 2026-12-26, with the recommended answer to each question below. The status stays Proposed until step 5 merges.
+Do options 2 and 3, tell people about the CLI (6), and wait with 4, 5 and 7. David accepted this on 2026-12-26.
 
 ### Steps
 
@@ -95,7 +95,7 @@ Each was answered as recommended.
 
 ## Consequences
 
-- The record turns Accepted when step 5 merges.
+- The record stays Proposed until step 5 merges, and then turns Accepted.
 - A visitor can get bad code for an hour or more before the alarm, because the check waits for releases and GitHub can delay or drop a scheduled run. A browser can keep a bad `/assets/` file for up to a year.
 - A server that recognises the check can give it the right files.
 - Files that older releases left in the bucket, and the signaling server's image, are still not checked.
