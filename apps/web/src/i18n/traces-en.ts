@@ -184,6 +184,10 @@ export const traces = {
             "",
             "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many links wait from its address. On a group request, that the link is a group's, and each sender connected to it at once. The sender's public key, which passes through unencrypted before the setup messages.",
           ],
+          [
+            "",
+            "If the sender's connection to our server ends before the recipient has pressed Receive: the recipient's request to wait for the sender, with the link ID and a new attempt ID, for up to 15 seconds, and how many links wait from the recipient's address.",
+          ],
         ],
       },
       cdn: {
@@ -290,6 +294,10 @@ export const traces = {
           [
             "",
             "If the recipient requested the file on the Request a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so. On a group request, which collects from anyone with the link, the same lines come again for each submission, under the same 6 characters: when a sender's page opens and connects, when the requester's page waits for the next sender, when the sender's page lets go of the link while its person fills in the form or after the requester's page stopped its submission, and when the sender presses Submit. Up to 4 senders connect at once, so their lines mix. So our server can count the submit pages opened and the submissions, and see when each came and how many overlap. Link IDs and times aren't secret.",
+          ],
+          [
+            "",
+            "If the sender's connection to our server ends before the recipient has pressed Receive: a line that the recipient waits for the sender, with the link's first 6 characters, or that it was refused as busy if someone else already waits on the link. If the recipient has to connect again meanwhile, the lines come again. If the sender comes back in time, the lines of a new connection follow.",
           ],
         ],
       },

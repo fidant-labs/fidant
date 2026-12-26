@@ -5,13 +5,9 @@
 // answer the new one. When nothing is left to ask, focus goes to the status line of the card answered
 // or put off, the element marked `data-status` with the check's ID.
 
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef } from "preact/hooks";
 import { Button, dropRepeat } from "#components/ui/button";
-import { CheckNumber } from "./CheckNumber.tsx";
-
-// How long a dialog shows a check before its answer buttons work: a click or tap already on its way
-// to the previous check's button must not answer this one.
-const ARM_MS = 500;
+import { CheckNumber, useArmed } from "./CheckNumber.tsx";
 
 /** How this dialog and the activity log's look, apart from their padding. */
 export const DIALOG =
@@ -62,9 +58,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
   const shown = useRef<string | undefined>(undefined);
   // How many close events the page's own close() calls still have coming, so they aren't taken for the browser's.
   const pageClosed = useRef(0);
-  // The check the answer buttons were armed for. Naming it keeps another check's buttons dead in the render that swaps them in.
-  const [armedFor, setArmedFor] = useState<string | undefined>(undefined);
-  const armed = showing !== undefined && armedFor === showing;
+  const armed = useArmed(showing);
   useEffect(() => {
     const el = dialog.current;
     if (!el) {
@@ -74,11 +68,9 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
       pageClosed.current += 1;
       el.close();
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
     if (asking && showing) {
       el.showModal();
       shown.current = asking.id;
-      timer = setTimeout(() => setArmedFor(showing), ARM_MS);
     } else {
       // Nothing more to ask: focus goes to the card of the check just answered, or last shown and put off.
       const target = answered.current ?? shown.current;
@@ -86,10 +78,8 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
         document.querySelector<HTMLElement>(`[data-status="${target}"]`)?.focus();
       }
       shown.current = undefined;
-      setArmedFor(undefined);
     }
     answered.current = undefined;
-    return () => clearTimeout(timer);
   }, [showing]);
   const answer = (event: MouseEvent, id: string, same: boolean, number: string) => {
     // The second click of a double-click would answer the next check.

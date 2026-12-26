@@ -189,13 +189,13 @@ test("errorProblem reads bad-message to a parked join as a server from before 00
   assert.equal(errorProblem({ channelOpen: true }, "bad-message"), undefined);
 });
 
-test("hostGoneAction parks a request again until the file arrives, and ends any other page", () => {
+test("hostGoneAction parks an attempt that waits again until the file arrives, and ends any other", () => {
   const before = { receiving: false, aborted: false };
-  assert.equal(hostGoneAction({ ...before, request: true }), "repark");
-  assert.equal(hostGoneAction({ ...before, request: false }), "end");
-  for (const request of [true, false]) {
-    assert.equal(hostGoneAction({ receiving: true, aborted: false, request }), "remember");
-    assert.equal(hostGoneAction({ receiving: true, aborted: true, request }), "end");
+  assert.equal(hostGoneAction({ ...before, waits: true }), "repark");
+  assert.equal(hostGoneAction({ ...before, waits: false }), "end");
+  for (const waits of [true, false]) {
+    assert.equal(hostGoneAction({ receiving: true, aborted: false, waits }), "remember");
+    assert.equal(hostGoneAction({ receiving: true, aborted: true, waits }), "end");
   }
 });
 
@@ -326,6 +326,7 @@ test("keepsPart keeps a part only on an end whose Try again continues it", () =>
     { type: "failed", reason: "peer-outdated" },
     { type: "error", problem: "browser" },
     { type: "error", problem: "differs" },
+    { type: "error", problem: "no-number" },
     { type: "error", problem: "used" },
     { type: "error", problem: "check" },
     { type: "error", problem: "unbound" },

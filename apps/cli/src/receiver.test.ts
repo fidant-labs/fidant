@@ -51,6 +51,7 @@ const DELAYS = {
   busy: 1,
   starting: 1,
   hostGoneGrace: 1,
+  senderBack: 50,
   linger: 1,
   closeWait: 1,
   repark: () => 1,
@@ -850,6 +851,23 @@ test("a no ends the run as declined even when the sender leaves before DECLINE i
   await until(() => end !== undefined, "the end");
   assert.deepEqual(end, { type: "declined" });
   channels.sender.close();
+});
+
+test("a question the terminal ends with a no as the sender leaves declines nothing", async () => {
+  const signals: AbortSignal[] = [];
+  const h = await start(undefined, {
+    ask: (_offer, signal) =>
+      new Promise((answer) => {
+        signals.push(signal);
+        signal.addEventListener("abort", () => answer(false));
+      }),
+  });
+  const first = await offer(await pair(h), "first.txt", "");
+  await until(() => signals.length === 1, "the question about the file");
+  await leave(h);
+  first.channels.sender.close();
+  await offer(await pair(h), "second.txt", "");
+  await until(() => signals.length === 2, "the question about the next file");
 });
 
 for (const late of [true, false]) {
@@ -2822,12 +2840,19 @@ for (const [what, leaves] of [
     },
   ],
 ] as const) {
-  test(`a send link's sender that left before the accept ends the run as left, ${what}`, async () => {
+  test(`a send link's sender that left before the accept ends the run as left unless it comes back, ${what}`, async () => {
     const h = await startLink();
     await pairLink(h);
-    leaves(h);
+    await leave(h, leaves);
+    joinsAre(h, [false, true]);
     assert.deepEqual(await h.receiver.done, { type: "error", problem: "left" });
-    await joinsNoMore(h, 1);
+    await joinsNoMore(h, 2);
+
+    const back = await startLink({ delays: { senderBack: 60_000 } });
+    await pairLink(back);
+    await leave(back, leaves);
+    send(await pairLink(back), [report()]);
+    assert.deepEqual(await back.receiver.done, savedReport());
   });
 }
 
@@ -3144,6 +3169,20 @@ for (const [what, lose] of [
     await joinsNoMore(h, 1);
   });
 }
+
+test("a send link whose number was on takes nothing from a later connection without one", async () => {
+  // Without `ask`, as fidant receive -y, an offer is taken unasked.
+  const { h, questions } = await startChecked();
+  const { paired } = await pairChecked(h);
+  send(paired, [report()]).sending.catch(() => {});
+  await until(() => questions.length === 1, "the question");
+  questions[0]?.answer(true);
+  await leave(h);
+  send(await pairLink(h), [report()]).sending.catch(() => {});
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "no-number" });
+  await joinsNoMore(h, 2);
+  assert.deepEqual(await readdir(dir), []);
+});
 
 test("a send link with the safety number off asks about none", async () => {
   const { h, questions } = await startChecked();

@@ -1016,4 +1016,22 @@ test("a receive link's relays are all sealed, the first one after joined include
   );
   assert.deepEqual(kinds(log), ["connected", "paired", "logJoined", "relayed", "logRelay"]);
   assert.deepEqual(log.entries[3]?.what, { kind: "relayed", link: "abc123", count: 2, bytes: 89 });
+  // Also once its sender left and its `join` waited for it (decision 0186).
+  const back = play(
+    "recipient",
+    { t: "socket-open" },
+    ["sent", { t: "join", link: LINK, attempt: OTHER }],
+    pairedOn(OTHER),
+    ["received", { t: "host-gone" }],
+    { t: "socket-closed", code: 1000 },
+    { t: "socket-open" },
+    waitJoin(),
+    { t: "socket-closed", code: 1000 },
+    { t: "socket-open" },
+    waitJoin(),
+    pairedOn(LINK),
+    received(JOB_KEY),
+  );
+  assert.ok(kinds(back).includes("parked"));
+  assert.ok(!kinds(back).includes("requestKey"));
 });

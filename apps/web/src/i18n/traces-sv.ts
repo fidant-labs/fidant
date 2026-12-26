@@ -178,6 +178,10 @@ export const traces: TracesText = {
             "",
             "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Vid en gruppförfrågan att länken är till en grupp, och varje avsändare som är ansluten till den samtidigt. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
           ],
+          [
+            "",
+            "Om avsändarens anslutning till vår server tar slut innan mottagaren har tryckt på Ta emot: mottagarens förfrågan om att vänta på avsändaren, med länkens ID och ett nytt försöks-ID, i upp till 15 sekunder, och hur många länkar som väntar från mottagarens adress.",
+          ],
         ],
       },
       cdn: {
@@ -284,6 +288,10 @@ export const traces: TracesText = {
           [
             "",
             "Om mottagaren bad om filen på sidan Be om en fil: en rad varje gång sidan börjar vänta på en avsändare, med länkens 6 första tecken. Stängs sidan innan en avsändare ansluter säger ingen rad det. Vid en gruppförfrågan, som samlar in från alla som har länken, kommer samma rader igen för varje svar, under samma 6 tecken: när en avsändares sida öppnas och ansluter, när mottagarens sida väntar på nästa avsändare, när avsändarens sida släpper länken medan personen fyller i formuläret eller när mottagarens sida har stoppat svaret och när avsändaren trycker på Skicka in. Upp till 4 avsändare ansluter samtidigt, så deras rader blandas. Så kan vår server räkna de sidor för att skicka in som öppnats och svaren, och se när vart och ett kom och hur många som skickar samtidigt. Länk-ID:n och tidpunkter är inte hemliga.",
+          ],
+          [
+            "",
+            "Om avsändarens anslutning till vår server tar slut innan mottagaren har tryckt på Ta emot: en rad om att mottagaren väntar på avsändaren, med länkens 6 första tecken, eller att den nekades som upptagen om någon annan redan väntar på länken. Måste mottagaren ansluta igen under tiden kommer raderna igen. Kommer avsändaren tillbaka i tid följer raderna för en ny anslutning.",
           ],
         ],
       },

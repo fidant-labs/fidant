@@ -264,6 +264,7 @@ test("the CLI drops an offer nobody takes within --wait", async ({
     leaks.watchKey("link secret from the CLI", secret);
 
     const recipient = await demo.open("recipient");
+    await recipient.clock.install();
     await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
     await expect(takeButton(recipient)).toBeVisible();
 
@@ -272,6 +273,10 @@ test("the CLI drops an offer nobody takes within --wait", async ({
     expect(ended.code, ended.stderr).toBe(124);
     expect(ended.stderr).toContain("Nobody took the file in time.");
     expect(ended.stderr, leakFailed("a link's secret on stderr")).not.toContain(secret);
+    await expect(
+      recipient.getByRole("heading", { name: "Connecting to the sender…" }),
+    ).toBeVisible();
+    await recipient.clock.fastForward(15_000);
     await expect(
       recipient.getByRole("heading", { name: "The sender is no longer connected" }),
     ).toBeVisible();

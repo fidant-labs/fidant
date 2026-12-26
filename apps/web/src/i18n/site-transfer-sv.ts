@@ -168,6 +168,8 @@ const goBack =
   "Be avsändaren gå tillbaka till Fidant och försök sedan igen. En telefon kan pausa Fidant medan en annan app används. Om det inte hjälper kan du be om en ny länk.";
 const goBackFirst =
   "Om avsändaren använder en telefon, be avsändaren gå tillbaka till Fidant innan du försöker igen.";
+const senderGone = "Avsändaren är inte längre ansluten";
+const senderLost = "Anslutningen till avsändaren bröts";
 const requestEnds =
   "Om du stänger eller laddar om fliken upphör förfrågan. I bakgrunden kan webbläsaren pausa fliken tills du kommer tillbaka, och ibland laddas den om.";
 
@@ -443,7 +445,7 @@ export const transfer: TransferText = {
       showAgain: "Visa det igen",
       problems: {
         lost: {
-          title: "Anslutningen till avsändaren bröts",
+          title: senderLost,
           body: `Ingenting togs emot. ${goBackFirst}`,
         },
         invalid: {
@@ -535,23 +537,27 @@ export const transfer: TransferText = {
         body: "Varje länk kan bara vara öppen på ett ställe i taget och tillåter bara några få anslutningsförsök på kort tid. Stäng andra flikar med länken, vänta en halv minut och ladda om den här sidan.",
       },
       offline: {
-        title: "Avsändaren är inte längre ansluten",
+        title: senderGone,
         body: goBack,
       },
       offlineReceiving: {
-        title: "Avsändaren är inte längre ansluten",
+        title: senderGone,
         body: `Nedladdningen kan vara ofullständig och fortsätter där den avbröts om det går. ${goBack}`,
       },
       lost: {
-        title: "Anslutningen till avsändaren bröts",
+        title: senderLost,
         body: `Ingenting sparades. ${goBackFirst}`,
       },
       differed: {
         title: "Numren stämde inte",
         body: "Så ingenting togs emot. Någon kan ha varit emellan. Försök igen för att få ett nytt nummer.",
       },
+      noNumber: {
+        title: "Kontrollnumret saknas",
+        body: "Länken hade ett tidigare, så ingenting togs emot. Någon kan vara emellan. Försök igen, eller be avsändaren om en ny länk.",
+      },
       lostReceiving: {
-        title: "Anslutningen till avsändaren bröts",
+        title: senderLost,
         body: `Försök igen. Nedladdningen fortsätter där den avbröts om det går. ${goBackFirst}`,
       },
       senderBusy: {
@@ -606,7 +612,7 @@ export const transfer: TransferText = {
         body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Om avsändaren är ett jobb som har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
       senderLeft: {
-        title: "Avsändaren är inte längre ansluten",
+        title: senderGone,
         body: "Det som skickades kanske inte sparades. Tryck på Vänta på en ny avsändare och be sedan avsändaren gå tillbaka till Fidant, eller skicka det igen med samma förfrågningslänk.",
       },
       requestSenderOutdated: {
@@ -843,15 +849,15 @@ export const transfer: TransferText = {
     tooLong: "Korta hemligheten för att kunna dela den.",
     problems: {
       offlineReceiving: {
-        title: "Avsändaren är inte längre ansluten",
+        title: senderGone,
         body: `Hemligheten visades inte. ${goBack}`,
       },
       lost: {
-        title: "Anslutningen till avsändaren bröts",
+        title: senderLost,
         body: `Hemligheten visades inte. ${goBackFirst}`,
       },
       lostReceiving: {
-        title: "Anslutningen till avsändaren bröts",
+        title: senderLost,
         body: `Hemligheten visades inte. Försök igen för att vara säker på att du får den. ${goBackFirst}`,
       },
       checksum: {

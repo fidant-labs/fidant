@@ -118,14 +118,15 @@ export function joinedAction(attempt: {
  * What the page does when its signaling socket closes: take the attempt back on the next socket
  * while it holds an unsent token, otherwise as before 0033. Once the channel is open, signaling
  * is closed for good, or the attempt ends if its peer already dropped; before it opens, a peer
- * that answered the sender's offer ends the attempt, and otherwise a new attempt starts.
+ * that answered the sender's offer ends the attempt where a new one would be a guess (0186), and
+ * otherwise a new attempt starts.
  */
 export function onSocketClose(attempt: {
   channelOpen: boolean;
   aborted: boolean;
   answered: boolean;
   hasToken: boolean;
-  /** A request page's join still waits for its sender (decision 0074). */
+  /** The join still waits for its sender: a request page's (0074), or a send link's (0146 and 0186). */
   parked?: boolean;
 }): "resume" | "close" | "lost" | "restart" | "repark" {
   if (attempt.channelOpen && attempt.aborted) {
@@ -233,18 +234,18 @@ export function errorProblem(
 
 /**
  * What `host-gone` does: remembered while the file arrives (the transfer may finish without the
- * server), and it ends the attempt once the peer dropped; before the file arrives, a request page
- * waits for its sender again, and any other page ends.
+ * server), and it ends the attempt once the peer dropped; before the file arrives, an attempt that
+ * `waits` parks again for its sender (decisions 0074 and 0186), and any other ends.
  */
 export function hostGoneAction(attempt: {
   receiving: boolean;
   aborted: boolean;
-  request: boolean;
+  waits: boolean;
 }): "remember" | "repark" | "end" {
   if (attempt.receiving) {
     return attempt.aborted ? "end" : "remember";
   }
-  return attempt.request ? "repark" : "end";
+  return attempt.waits ? "repark" : "end";
 }
 
 /**

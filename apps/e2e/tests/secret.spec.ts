@@ -376,7 +376,10 @@ test("a recipient who loses the sender during a secret's offer isn't told it was
   const greta = await addLink(leaks, sender, makeName(leaks, canary, "Greta"));
   const { page: closed } = await openRecipient(actor, greta, "greta");
   await expect(showButton(closed)).toBeVisible();
+  await closed.clock.install();
   await sender.close();
+  await expect(closed.getByRole("heading", { name: "Connecting to the sender…" })).toBeVisible();
+  await closed.clock.fastForward(15_000);
   await expect(
     closed.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();

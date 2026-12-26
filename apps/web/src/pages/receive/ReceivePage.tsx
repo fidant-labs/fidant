@@ -326,6 +326,8 @@ export function ReceivePage({
             return { s: "failed", problem: "connect" };
           case "differs":
             return { s: "failed", problem: "differed" };
+          case "no-number":
+            return { s: "failed", problem: "noNumber" };
           case "left":
             // A one-to-one request's link is this page's own, so there is no new one to ask the sender for.
             return oneToOne

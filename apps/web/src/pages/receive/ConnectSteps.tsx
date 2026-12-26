@@ -7,7 +7,7 @@ import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
-import { CheckNumber } from "../../components/CheckNumber.tsx";
+import { CheckNumber, useArmed } from "../../components/CheckNumber.tsx";
 import { FormField, FormRows } from "../../components/form.tsx";
 import { StepActions } from "../../components/step.tsx";
 import { Hint, Lede, StepLabel } from "../../components/text.tsx";
@@ -164,6 +164,8 @@ export function CheckStep({
 }) {
   const { t } = useI18n();
   const { check } = t.receive;
+  // A number can be swapped for another without a click, when the sender's connection dropped.
+  const armed = useArmed(view.number);
   return (
     <>
       <Heading level={heading}>{check.heading}</Heading>
@@ -174,8 +176,10 @@ export function CheckStep({
             <div>
               <p class="m-0">{check.read}</p>
               <StepActions stack>
-                <Button onClick={() => onCheck(true)}>{check.matches}</Button>
-                <Button variant="outline" onClick={() => onCheck(false)}>
+                <Button disabled={!armed} onClick={() => onCheck(true)}>
+                  {check.matches}
+                </Button>
+                <Button variant="outline" disabled={!armed} onClick={() => onCheck(false)}>
                   {check.differs}
                 </Button>
               </StepActions>
