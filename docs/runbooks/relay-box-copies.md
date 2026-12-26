@@ -6,7 +6,7 @@ A maintainer runs every step in their own terminal, from a checkout of `main`, a
 
 ## 1. Search
 
-`bash docs/runbooks/relay-box-copies.sh` only reads. It asks for every place below in every Region, 12 calls at a time, which should take one to two minutes (not measured yet). It needs AWS CLI 2.34.35 or later: with an older one, a `failed` line starts with `usage: aws`. It must end with exactly these lines, a line with the number of searches and seconds, and `Result: clean`:
+`bash docs/runbooks/relay-box-copies.sh` only reads. It asks for every place below in every Region, 12 calls at a time, which took 47 seconds on 2026-12-26. It needs AWS CLI 2.34.35 or later: with an older one, a `failed` line starts with `usage: aws`. It must end with exactly these lines, a line with the number of searches and seconds, and `Result: clean`:
 
 ```
 boundary: denied
