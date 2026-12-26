@@ -207,6 +207,9 @@ const keepOpen = (phone: boolean): string =>
 /** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
 const goBack =
   "What you receive comes straight from the sender, so Fidant has to be running on their side. A phone can pause it while they use another app. Ask them to go back to Fidant, then try again. If that doesn't help, ask for a new link.";
+/** What ends a request, or only pauses it. */
+const requestEnds =
+  "Closing or reloading the tab ends the request. In the background, the browser can pause it until you come back, and sometimes reloads it.";
 
 export const transfer = {
   send: {
@@ -701,8 +704,7 @@ export const transfer = {
       failed: "Couldn't copy. Select the link above and copy it yourself.",
     },
     making: "Making the link…",
-    keepOpen:
-      "Keep this tab open until it has arrived. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background.",
+    keepOpen: `Keep this tab open until it has arrived. ${requestEnds}`,
     fingerprint: {
       label: "Key fingerprint (optional)",
       help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one. Paste it before the sender replies: without it, the page takes a reply with up to 32 MiB of files at once.",
@@ -734,8 +736,7 @@ export const transfer = {
     },
     /** A group request's collecting (decision 0108). */
     group: {
-      keepOpen:
-        "Keep this tab open while you collect. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background. The submissions are kept only in this tab.",
+      keepOpen: `Keep this tab open while you collect. ${requestEnds} The submissions are kept only in this tab.`,
       heading: "Submissions",
       count: (n: number, max: number) =>
         `${n} of up to ${plural(max, "submission", "submissions")}`,

@@ -426,7 +426,7 @@ export const sv: { technical: Technical } = {
           "En sändning kan gå till upp till 256 personer. Var och en har en egen länk, nyckel, anslutning och överföring.",
           "En länk räknas som använd först när mottagarens RECEIPT stämmer. Därefter nekas den. En länk som redan är ansluten i en flik nekas i en annan, och så gör en länk som har haft 10 anslutningsförsök under den pågående perioden på 30 sekunder. En mottagares sida som frågar igen efter en bruten väg räknas som ett försök, men behåller sin anslutning om den nekas.",
           "Fram till dess kan länken öppnas igen: efter att mottagaren tackat nej, efter en bruten anslutning eller efter en misslyckad kontroll. Efter en bruten anslutning fortsätter Försök igen i samma flik en fils nedladdning där den avbröts, om det går. Varje nytt försök har ett nytt överförings-ID och ett nytt försöks-ID, och därmed en ny filnyckel. En länk med kontrollnummer slutar fungera efter 5 försök som tog slut innan båda hade bekräftat numret. Ett försök som avsändarens sida stoppade för att de två sidorna kör olika versioner räknas inte.",
-          "Filen eller den delade hemligheten sparas inte på vägen, så en länk fungerar bara medan avsändarens sida är öppen. När den stängs glömmer vår server dess länkar inom en minut. Om en fil som avsändaren valde ändras, flyttas eller raderas kan det hända att webbläsaren inte längre kan läsa den. När en läsning misslyckas säger skicka-sidan det, och länkarna som inte har fått filen slutar fungera: den som öppnar en av dem får veta att länken inte är aktiv. En överföring som redan pågår blir klar om den inte behöver mer av den förlorade filen och kontrollsumman var klar, och misslyckas annars.",
+          "Filen eller den delade hemligheten sparas inte på vägen, så en länk fungerar bara medan avsändarens sida är öppen. När den stängs glömmer vår server dess länkar inom en minut. En telefon kan pausa sidan medan avsändaren använder en annan app. Då slutar länkarna att fungera inom ungefär en minut, och samma länkar fungerar igen när avsändaren är tillbaka på sidan. Om en fil som avsändaren valde ändras, flyttas eller raderas kan det hända att webbläsaren inte längre kan läsa den. När en läsning misslyckas säger skicka-sidan det, och länkarna som inte har fått filen slutar fungera: den som öppnar en av dem får veta att länken inte är aktiv. En överföring som redan pågår blir klar om den inte behöver mer av den förlorade filen och kontrollsumman var klar, och misslyckas annars.",
         ],
         subheads: [
           "Upp till 256 personer",
@@ -715,7 +715,7 @@ export const sv: { technical: Technical } = {
             id: "open",
             heading: "Håll fliken öppen",
             body: [
-              "Förfrågan finns bara i fliken. Om du stänger eller laddar om den upphör förfrågan, och likaså om webbläsaren söver fliken i bakgrunden.",
+              "Förfrågan finns bara i fliken. Om du stänger eller laddar om den upphör förfrågan. En telefon, och en del webbläsare på en dator, kan pausa fliken i bakgrunden. Då väntar förfrågningslänken också, och den fungerar igen när du kommer tillbaka till sidan. En webbläsare med ont om minne kan släppa fliken och ladda om den när du kommer tillbaka, och då upphör förfrågan.",
               "När svaret från den du bad har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre. Så länge sidan har en fil som du inte har laddat ner frågar den innan du stänger fliken.",
             ],
           },

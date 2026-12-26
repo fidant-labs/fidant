@@ -168,6 +168,8 @@ const keepOpen = (phone: boolean): string =>
   phone ? "Ha kvar sidan på skärmen" : "Håll fliken öppen";
 const goBack =
   "Det du tar emot kommer direkt från avsändaren, som måste ha Fidant igång. En telefon kan pausa Fidant medan en annan app används. Be avsändaren gå tillbaka till Fidant och försök sedan igen. Om det inte hjälper kan du be om en ny länk.";
+const requestEnds =
+  "Om du stänger eller laddar om fliken upphör förfrågan. I bakgrunden kan webbläsaren pausa fliken tills du kommer tillbaka, och ibland laddas den om.";
 
 export const transfer: TransferText = {
   send: {
@@ -635,8 +637,7 @@ export const transfer: TransferText = {
       failed: "Det gick inte att kopiera. Markera länken ovanför och kopiera den själv.",
     },
     making: "Gör länken…",
-    keepOpen:
-      "Håll fliken öppen tills det har kommit fram. Om du stänger eller laddar om fliken upphör förfrågan, och det kan också hända om webbläsaren söver den i bakgrunden.",
+    keepOpen: `Håll fliken öppen tills det har kommit fram. ${requestEnds}`,
     fingerprint: {
       label: "Nyckelns fingeravtryck (valfritt)",
       help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den. Klistra in det innan avsändaren svarar: utan det tar sidan emot ett svar med upp till 32 MiB filer direkt.",
@@ -668,8 +669,7 @@ export const transfer: TransferText = {
     },
     /** A group request's collecting (decision 0108). */
     group: {
-      keepOpen:
-        "Håll fliken öppen medan du samlar in. Om du stänger eller laddar om fliken upphör förfrågan, och det kan också hända om webbläsaren söver den i bakgrunden. Svaren finns bara i den här fliken.",
+      keepOpen: `Håll fliken öppen medan du samlar in. ${requestEnds} Svaren finns bara i den här fliken.`,
       heading: "Svar",
       count: (n: number, max: number) => `${n} av högst ${max} svar`,
       latest: (name: string) => `Nytt svar från ${name}.`,

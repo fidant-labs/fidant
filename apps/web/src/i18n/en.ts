@@ -428,7 +428,7 @@ export const en = {
           "One send can go to up to 256 people. Each has their own link, key, connection and transfer.",
           "A link counts as used only once the recipient's RECEIPT matches. After that it is refused. A link that is already connected in one tab is refused in another, and so is a link that has had 10 connection attempts in the current 30-second window. A recipient's page that asks again after a dropped route counts as an attempt, but keeps its connection if it is refused.",
           "Until then the link can be opened again: after a decline, a dropped connection or a failed check. After a dropped connection, Try again in the same tab continues a file's download where it stopped if it can. Every new attempt has a new transfer ID and attempt ID, and so a new file key. A link with the safety number on stops working after 5 attempts that ended before both people confirmed the number. An attempt the sender's page stopped because the two pages run different versions doesn't count.",
-          "The file or shared secret isn't stored along the way, so a link works only while the sender's page is open. When it closes, our server forgets its links within a minute. If a file the sender chose is changed, moved or deleted, their browser may not be able to read it any more. When a read fails, the send page says so and stops hosting the links that haven't got the file, so whoever opens one is told the link isn't active. A transfer already under way finishes if it needs no more of the lost file and the checksum was ready, and otherwise fails.",
+          "The file or shared secret isn't stored along the way, so a link works only while the sender's page is open. When it closes, our server forgets its links within a minute. A phone can pause the page while the sender uses another app. Its links then stop working within about a minute, and the same links work again once the sender is back on the page. If a file the sender chose is changed, moved or deleted, their browser may not be able to read it any more. When a read fails, the send page says so and stops hosting the links that haven't got the file, so whoever opens one is told the link isn't active. A transfer already under way finishes if it needs no more of the lost file and the checksum was ready, and otherwise fails.",
         ],
         subheads: [
           "Up to 256 people",
@@ -723,7 +723,7 @@ export const en = {
             id: "open",
             heading: "Keep the tab open",
             body: [
-              "The request lives only in the tab. Closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
+              "The request lives only in the tab. Closing or reloading it ends the request. A phone, and some browsers on a computer, can pause the tab in the background. The request link then waits too, and works again once you come back to the page. A browser short of memory may drop the tab and reload it when you return, which ends the request.",
               "On a request for one person, once what you asked for has arrived, the page stops waiting, and the request link no longer works. While it holds a file you haven't downloaded, the page asks before you close the tab.",
             ],
           },
