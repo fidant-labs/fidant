@@ -66,7 +66,7 @@ function ask(socket: Socket, request: Buffer, port: number, host: string, deadli
       socket.off("message", onMessage);
       resolve(answer);
     };
-    const late = setTimeout(end, deadline - Date.now());
+    const late = setTimeout(end, deadline - performance.now());
     const onMessage = (message: Buffer) => {
       if (message.subarray(8, 20).equals(request.subarray(8, 20))) {
         end(message);
@@ -78,7 +78,7 @@ function ask(socket: Socket, request: Buffer, port: number, host: string, deadli
 
 /** The connection's port, once the library's thread has closed its own socket on it. */
 async function bound(port: number, deadline: number): Promise<Socket | undefined> {
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     const socket = createSocket("udp4");
     try {
       socket.bind(port);
@@ -94,7 +94,7 @@ async function bound(port: number, deadline: number): Promise<Socket | undefined
 }
 
 async function release(port: number, servers: RTCIceServer[]): Promise<void> {
-  const deadline = Date.now() + RELEASE_MS;
+  const deadline = performance.now() + RELEASE_MS;
   const socket = await bound(port, deadline);
   if (!socket) {
     return;
