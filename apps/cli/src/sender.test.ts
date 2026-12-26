@@ -570,6 +570,34 @@ test("already-hosted hosts again after the delay, while the server keeps answeri
   assert.equal(hosts(), before + 2);
 });
 
+const STILL_HELD =
+  "The server still holds a link, most likely for the connection this CLI just lost. The CLI takes it back by itself within about a minute: keep it running.";
+const HELD_BY_OTHER =
+  "The server holds a link for another connection, so recipients can't reach this CLI on it. If that doesn't pass, stop the CLI, run fidant send again and share the new link.";
+
+test("already-hosted after a drop is said once in plain words, as the CLI's own for about a minute", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const h = await start(false);
+  h.open();
+  h.sender.add("Anna");
+  const refused = () => h.receive({ t: "error", code: "already-hosted" });
+  h.drop();
+  h.open();
+  h.logs.length = 0;
+  refused();
+  t.mock.timers.tick(60_000);
+  refused();
+  assert.deepEqual(h.logs, [STILL_HELD]);
+  // The new socket hosted nothing, so losing it too explains no later refusal.
+  h.drop();
+  h.open();
+  h.logs.length = 0;
+  t.mock.timers.tick(6000);
+  refused();
+  refused();
+  assert.deepEqual(h.logs, [HELD_BY_OTHER]);
+});
+
 test("close clears a pending re-host", async () => {
   const h = await start(false, undefined, 20);
   h.open();

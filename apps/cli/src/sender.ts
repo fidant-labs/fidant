@@ -99,7 +99,7 @@ import {
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
-import { connectSignaling } from "@fidant/transfer/signaling-client";
+import { connectSignaling, REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { hashSource } from "./hash.ts";
 import { openPathSource, type PathSource } from "./path-source.ts";
@@ -179,8 +179,8 @@ export type SenderOptions = SenderInput & {
   /** Called after every change to the recipients. */
   onChange?(state: SenderState): void;
   /**
-   * Called on each `already-hosted`, the server's refusal to host a link another socket holds,
-   * which the sender then logs no line for. Without it, each refusal is logged.
+   * Submitting to a request: called on each `already-hosted`, the server's refusal to host a link
+   * another socket holds, unless that is most likely the CLI's own lost one.
    */
   onRefused?(): void;
   /** For tests: the signaling client, the peer and the peer connection class. */
@@ -194,6 +194,9 @@ export type SenderOptions = SenderInput & {
   /** For tests: how long close waits for the signaling socket to close. CLOSE_WAIT_MS without it. */
   closeWaitMs?: number;
 };
+
+/** A socket the server lost holds its links for up to a minute (0033), and the CLI asks again every REHOST_AFTER_MS. */
+const OLD_SOCKET_MS = 60_000 + REHOST_AFTER_MS;
 
 /** The seams a test replaces: the signaling client, the peer, its connection class and the timeouts. */
 export type SenderSeams = Pick<
@@ -536,6 +539,27 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     findRecipient(controller.state(), linkId)?.name || "The recipient";
 
   const server = serverLines(log);
+  let open = false;
+  let lostAt = Number.NEGATIVE_INFINITY;
+  let refusedAt = Number.NEGATIVE_INFINITY;
+  let refusalSaid = "";
+  /** Says who most likely holds a refused link, once per answer. The server can't tell (0074). */
+  const refused = () => {
+    refusedAt = Date.now();
+    const own = refusedAt - lostAt <= OLD_SOCKET_MS;
+    const line = own
+      ? `The server still holds ${options.onRefused ? "this request" : "a link"}, most likely for the connection this CLI just lost. The CLI takes it back by itself within about a minute: keep it running.`
+      : options.onRefused
+        ? "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…"
+        : "The server holds a link for another connection, so recipients can't reach this CLI on it. If that doesn't pass, stop the CLI, run fidant send again and share the new link.";
+    if (line !== refusalSaid) {
+      refusalSaid = line;
+      log(line);
+    }
+    if (!own) {
+      options.onRefused?.();
+    }
+  };
   const onEvent = (event: SenderEvent) => {
     switch (event.type) {
       case "timeout":
@@ -547,8 +571,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         );
         break;
       case "server-error":
-        if (event.code === "already-hosted" && options.onRefused) {
-          options.onRefused();
+        if (event.code === "already-hosted") {
+          refused();
           break;
         }
         log(`The server reported an error: ${event.code}.`);
@@ -558,11 +582,22 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         options.onCheckNumber?.(event.linkId, event.number);
         break;
       case "socket-open":
+        open = true;
         server.back();
         break;
       case "socket-closed":
         if (!event.byClient) {
           server.lost();
+          // A socket that was refused the link, or that hosted none, leaves nothing behind.
+          if (
+            open &&
+            Date.now() - refusedAt > 2 * REHOST_AFTER_MS &&
+            controller.state().recipients.length > 0
+          ) {
+            lostAt = Date.now();
+            refusalSaid = "";
+          }
+          open = false;
         }
         break;
       default:
