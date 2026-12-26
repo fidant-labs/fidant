@@ -459,7 +459,7 @@ for (const row of scenarios) {
         ).toBeGreaterThan(0);
         // Exact: the problem's title alone, not a longer text that contains it.
         await expect(
-          recipient.page.getByText("Couldn't connect to the sender's computer", { exact: true }),
+          recipient.page.getByText("Couldn't connect to the sender's device", { exact: true }),
         ).toBeVisible({ timeout: 45_000 });
         await expect(takeButton(recipient.page)).toHaveCount(0);
         expect(downloads).toBe(0);
@@ -469,7 +469,7 @@ for (const row of scenarios) {
         await expect(
           sender.page
             .getByRole("list", { name: "Recipients" })
-            .getByText(`${name}'s link was opened but couldn't connect to your computer.`),
+            .getByText(`${name}'s link was opened but couldn't connect to your device.`),
         ).toBeVisible({ timeout: 30_000 });
         await expect(sender.page.getByLabel(`Link for ${name}`, { exact: true })).toBeVisible();
 

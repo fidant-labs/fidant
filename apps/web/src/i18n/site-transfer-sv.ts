@@ -164,6 +164,13 @@ const traces: TraceTexts = {
   },
 };
 
+const goBack =
+  "Be avsändaren gå tillbaka till Fidant och försök sedan igen. En telefon kan pausa Fidant medan en annan app används. Om det inte hjälper kan du be om en ny länk.";
+const goBackFirst =
+  "Om avsändaren använder en telefon, be avsändaren gå tillbaka till Fidant innan du försöker igen.";
+const requestEnds =
+  "Om du stänger eller laddar om fliken upphör förfrågan. I bakgrunden kan webbläsaren pausa fliken tills du kommer tillbaka, och ibland laddas den om.";
+
 export const transfer: TransferText = {
   send: {
     continue: "Fortsätt",
@@ -190,6 +197,7 @@ export const transfer: TransferText = {
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
     keepOpen: "Håll fliken öppen",
+    keepOnScreen: "Ha sidan framme",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
     allDone: "Alla länkar har levererat det du skickade",
     closeTab: "Du kan stänga fliken",
@@ -329,7 +337,7 @@ export const transfer: TransferText = {
         `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
     },
     noConnect: (name: string) =>
-      `Länken till ${name} öppnades men kunde inte ansluta till din dator. Länken fungerar fortfarande om de försöker igen.`,
+      `Länken till ${name} öppnades men kunde inte ansluta till din enhet. Länken fungerar fortfarande om de försöker igen.`,
     noRelay: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt, och vårt relä är inte tillgängligt just nu. Länken fungerar fortfarande om de försöker igen.`,
     mail: {
@@ -347,6 +355,8 @@ export const transfer: TransferText = {
     progressFor: (name: string) => `Förlopp för ${name}`,
     copy: "Kopiera länk",
     copyFor: (name: string) => `Kopiera länken till ${name}`,
+    comeBack:
+      "Kom tillbaka hit när du har delat länken. Den kan pausas medan du använder en annan app.",
     copyNote: {
       copied: "Kopierad",
       failed: "Det gick inte att kopiera. Markera länken nedan och kopiera den själv.",
@@ -434,7 +444,7 @@ export const transfer: TransferText = {
       problems: {
         lost: {
           title: "Anslutningen till avsändaren bröts",
-          body: "Ingenting togs emot.",
+          body: `Ingenting togs emot. ${goBackFirst}`,
         },
         invalid: {
           title: "Något gick fel med överföringen",
@@ -446,10 +456,11 @@ export const transfer: TransferText = {
     },
     decline: "Tacka nej",
     offerCaption: (from: string) =>
-      `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterat, och sparas aldrig på vägen.`,
+      `Skickas från ${from ? `enheten hos ${from}` : "avsändarens enhet"} till din. Krypterat, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
-    receivingCaption: "Tar emot från avsändaren. Ha fliken öppen tills det är klart.",
+    receivingCaption: (keepOpen: string) =>
+      `Tar emot från avsändaren. ${keepOpen} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
@@ -457,7 +468,7 @@ export const transfer: TransferText = {
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
     saveFile: "Spara filen",
-    doneCaption: "Skickat från avsändarens dator till din. Krypterat hela vägen.",
+    doneCaption: "Skickat från avsändarens enhet till din. Krypterat hela vägen.",
     declinedBody:
       "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändaren är ansluten.",
     tryAgain: "Försök igen",
@@ -509,7 +520,7 @@ export const transfer: TransferText = {
       },
       unknown: {
         title: "Länken är inte aktiv",
-        body: "Det du tar emot kommer direkt från avsändaren, så länken fungerar bara medan avsändaren är ansluten. Be om en ny länk.",
+        body: goBack,
       },
       unbound: {
         title: "Länken fungerar inte längre",
@@ -525,15 +536,15 @@ export const transfer: TransferText = {
       },
       offline: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Be om en ny länk.",
+        body: goBack,
       },
       offlineReceiving: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Be om en ny länk.",
+        body: `Nedladdningen kan vara ofullständig och fortsätter där den avbröts om det går. ${goBack}`,
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
-        body: "Ingenting sparades.",
+        body: `Ingenting sparades. ${goBackFirst}`,
       },
       differed: {
         title: "Numren stämde inte",
@@ -541,7 +552,7 @@ export const transfer: TransferText = {
       },
       lostReceiving: {
         title: "Anslutningen till avsändaren bröts",
-        body: "Försök igen. Nedladdningen fortsätter där den avbröts om det går.",
+        body: `Försök igen. Nedladdningen fortsätter där den avbröts om det går. ${goBackFirst}`,
       },
       senderBusy: {
         title: "Länken är upptagen",
@@ -567,8 +578,8 @@ export const transfer: TransferText = {
         body: "Inget sparades, och avsändaren ser att det inte kom fram.",
       },
       connect: {
-        title: "Det gick inte att ansluta till avsändarens dator",
-        body: "Era två datorer kunde inte nå varandra.",
+        title: "Det gick inte att ansluta till avsändarens enhet",
+        body: `Era två enheter kunde inte nå varandra. ${goBackFirst}`,
       },
       browser: {
         title: "Den här webbläsaren kan inte ansluta till avsändaren",
@@ -596,7 +607,7 @@ export const transfer: TransferText = {
       },
       senderLeft: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Tryck på Vänta på en ny avsändare och be sedan avsändaren skicka det igen med samma förfrågningslänk.",
+        body: "Det som skickades kanske inte sparades. Tryck på Vänta på en ny avsändare och be sedan avsändaren gå tillbaka till Fidant, eller skicka det igen med samma förfrågningslänk.",
       },
       requestSenderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
@@ -619,7 +630,7 @@ export const transfer: TransferText = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   request: {
     title: "Be om en fil",
-    lede: "Gör en länk som ber någon om filer eller texter. Det de skickar går direkt från deras dator till den här fliken, krypterat hela vägen och utan att sparas på vägen. Ett skript kan skicka in med fidant submit.",
+    lede: "Gör en länk som ber någon om filer eller texter. Det de skickar går direkt från deras enhet till den här fliken, krypterat hela vägen och utan att sparas på vägen. Ett skript kan skicka in med fidant submit.",
     linksHeading: "Dina förfrågningslänkar",
     linkFor: (name: string) => `Förfrågningslänk för ${name}`,
     copy: "Kopiera länk",
@@ -628,8 +639,7 @@ export const transfer: TransferText = {
       failed: "Det gick inte att kopiera. Markera länken ovanför och kopiera den själv.",
     },
     making: "Gör länken…",
-    keepOpen:
-      "Håll fliken öppen tills det har kommit fram. Om du stänger eller laddar om fliken upphör förfrågan, och det kan också hända om webbläsaren söver den i bakgrunden.",
+    keepOpen: `Håll fliken öppen tills det har kommit fram. ${requestEnds}`,
     fingerprint: {
       label: "Nyckelns fingeravtryck (valfritt)",
       help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den. Klistra in det innan avsändaren svarar: utan det tar sidan emot ett svar med upp till 32 MiB filer direkt.",
@@ -661,8 +671,7 @@ export const transfer: TransferText = {
     },
     /** A group request's collecting (decision 0108). */
     group: {
-      keepOpen:
-        "Håll fliken öppen medan du samlar in. Om du stänger eller laddar om fliken upphör förfrågan, och det kan också hända om webbläsaren söver den i bakgrunden. Svaren finns bara i den här fliken.",
+      keepOpen: `Håll fliken öppen medan du samlar in. ${requestEnds} Svaren finns bara i den här fliken.`,
       heading: "Svar",
       count: (n: number, max: number) => `${n} av högst ${max} svar`,
       latest: (name: string) => `Nytt svar från ${name}.`,
@@ -778,8 +787,7 @@ export const transfer: TransferText = {
       "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
-    statusLede:
-      "Det går iväg så fort deras sida är ansluten. Håll fliken öppen tills det har kommit fram.",
+    statusLede: "Det går iväg så fort deras sida är ansluten.",
     locked: "Ta bort det nedan för att ändra vad du skickar in.",
     remove: "Ta bort det du skickar in",
     lostServer:
@@ -834,21 +842,17 @@ export const transfer: TransferText = {
       `${length.toLocaleString("sv")} av ${max.toLocaleString("sv")} tecken.`,
     tooLong: "Korta hemligheten för att kunna dela den.",
     problems: {
-      offline: {
-        title: "Avsändarens sida är stängd",
-        body: "Hemligheten kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Be om en ny länk.",
-      },
       offlineReceiving: {
-        title: "Avsändarens sida är stängd",
-        body: "Hemligheten kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Hemligheten visades inte. Be om en ny länk.",
+        title: "Avsändaren är inte längre ansluten",
+        body: `Hemligheten visades inte. ${goBack}`,
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
-        body: "Hemligheten visades inte.",
+        body: `Hemligheten visades inte. ${goBackFirst}`,
       },
       lostReceiving: {
         title: "Anslutningen till avsändaren bröts",
-        body: "Hemligheten visades inte. Försök igen för att vara säker på att du får den.",
+        body: `Hemligheten visades inte. Försök igen för att vara säker på att du får den. ${goBackFirst}`,
       },
       checksum: {
         title: "Hemligheten kom inte fram oskadd",

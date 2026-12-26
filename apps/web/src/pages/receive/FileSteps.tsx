@@ -14,6 +14,7 @@ import { StepActions } from "../../components/step.tsx";
 import { Hint, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
+import { keepOpen } from "../../lib/keep-open.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile, filesGoTo } from "../../lib/sink.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
@@ -82,7 +83,7 @@ function FileStep({
             {view.s === "offer" || view.s === "save"
               ? t.receive.offerCaption(offer.from)
               : view.s === "receiving"
-                ? t.receive.receivingCaption
+                ? t.receive.receivingCaption(keepOpen(t))
                 : t.receive.doneCaption}
           </Hint>
           <Encryption

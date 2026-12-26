@@ -41,6 +41,7 @@ import { nextChannelCard } from "../../lib/chat.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes, refusedName, share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
+import { keepOpen } from "../../lib/keep-open.ts";
 import {
   blocksLoopback,
   type HandedFile,
@@ -785,7 +786,7 @@ export function SendPage({
   const notifyMe = useNotifyMe("notify", hasRecipients);
   const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
   const barText = unfinished
-    ? `${sendingText}. ${t.send.keepOpen}.`
+    ? `${sendingText}. ${keepOpen(t)}.`
     : `${t.send.allDone}. ${t.send.closeTab}.`;
   // The trace drawer's facts: a lone file's own, or what goes.
   const about = (!secretOpen && files.length === 1 && files[0]) || file;

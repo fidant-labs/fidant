@@ -45,6 +45,7 @@ import { Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
+import { keepOpen } from "../../lib/keep-open.ts";
 import { notify } from "../../lib/notify.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
 import type { RequestReport } from "../../lib/request-activity.ts";
@@ -326,10 +327,12 @@ export function ReceivePage({
             return { s: "failed", problem: "differed" };
           case "left":
             // A one-to-one request's link is this page's own, so there is no new one to ask the sender for.
-            return {
-              s: "refused",
-              problem: oneToOne ? "senderLeft" : attempt.receiving ? "offlineReceiving" : "offline",
-            };
+            return oneToOne
+              ? { s: "refused", problem: "senderLeft" }
+              : {
+                  s: "failed",
+                  problem: attempt.receiving || attempt.resuming ? "offlineReceiving" : "offline",
+                };
           case "unbound":
             return { s: "refused", problem: "unbound" };
           case "old-server":
@@ -999,6 +1002,7 @@ function ReceiveBar({
   const { bar } = t.receive;
   const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
   const words = secret ? t.secret : t.receive;
+  const stayOpen = keepOpen(t);
   const done = view.s === "done";
   // While the recipient waits for the sender or for the file, Notify me is worth offering.
   const waiting =
@@ -1006,17 +1010,17 @@ function ReceiveBar({
   const [main, sub] = ((): [string, string | undefined] => {
     switch (view.s) {
       case "connecting":
-        return [view.waiting ? bar.waiting : bar.connecting, t.send.keepOpen];
+        return [view.waiting ? bar.waiting : bar.connecting, stayOpen];
       case "verify":
-        return [bar.verify, t.send.keepOpen];
+        return [bar.verify, stayOpen];
       case "check":
-        return [view.said ? bar.checkWaiting : bar.check, t.send.keepOpen];
+        return [view.said ? bar.checkWaiting : bar.check, stayOpen];
       case "offer":
         return [bar.offer, undefined];
       case "save":
-        return [bar.save, t.send.keepOpen];
+        return [bar.save, stayOpen];
       case "receiving":
-        return [words.receivingTitle, t.send.keepOpen];
+        return [words.receivingTitle, stayOpen];
       case "done":
         return [words.doneTitle, bar.checked];
       case "declined":

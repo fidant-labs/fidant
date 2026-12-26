@@ -75,7 +75,7 @@ test("a sender whose connection setup fails logs why and lets the recipient try 
     });
   await expect.poll(refusals).toEqual(["drop"]);
   await expect(
-    recipient.getByRole("heading", { name: "Couldn't connect to the sender's computer" }),
+    recipient.getByRole("heading", { name: "Couldn't connect to the sender's device" }),
   ).toBeVisible();
   await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(recipient.getByText("This link is busy")).toHaveCount(0);
@@ -143,7 +143,7 @@ harness("a recipient gives up connecting after 30 seconds", async ({ actor, leak
   await recipient.clock.fastForward(29_000);
   await expect(recipient.getByRole("heading", { name: "Connecting to the sender…" })).toBeVisible();
   await recipient.clock.fastForward(1_000);
-  await expect(recipient.getByText("Couldn't connect to the sender's computer")).toBeVisible();
+  await expect(recipient.getByText("Couldn't connect to the sender's device")).toBeVisible();
   await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
@@ -282,6 +282,63 @@ test("a waiting recipient sees when the sender goes offline", async ({ demo, lea
   );
 });
 
+test("a link opened while the sender's page is paused works on Try again once they are back", async ({
+  demo,
+  observed,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file, "", async (page) => {
+    await page.clock.install();
+    await page.addInitScript(() => {
+      const media = matchMedia.bind(globalThis);
+      globalThis.matchMedia = (query) => media(query === "(pointer: coarse)" ? "all" : query);
+      const Socket = WebSocket;
+      globalThis.WebSocket = class extends Socket {
+        constructor(...args: ConstructorParameters<typeof WebSocket>) {
+          super(...args);
+          (globalThis as { socket?: WebSocket }).socket = this;
+        }
+      };
+    });
+  });
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+  const comeBack = sender.getByText("Come back here after sharing a link.");
+  await expect(comeBack).toBeVisible();
+  await expect(sender.getByText("Keep this page on screen", { exact: true })).toBeVisible();
+  const hosts = async () => (await messages(observed, "sender", "host")).length;
+  await expect.poll(hosts).toBeGreaterThan(0);
+
+  // A paused page: its socket closes, and the timer that opens the next one doesn't run.
+  await sender.clock.pauseAt((await sender.evaluate(() => Date.now())) + 1_000);
+  await sender.evaluate(() => (globalThis as { socket?: WebSocket }).socket?.close(4000));
+  const recipient = await demo.open("recipient");
+  await recipient.goto(link);
+  const inactive = recipient.getByRole("heading", { name: "This link isn't active" });
+  const tryAgain = recipient.getByRole("button", { name: "Try again" });
+  await expect(inactive).toBeVisible();
+  await expect(
+    recipient.getByText("Ask the sender to go back to Fidant, then try again."),
+  ).toBeVisible();
+  const refusals = async () =>
+    (await messages(observed, "recipient", "refused", "frame-received")).length;
+  await tryAgain.click();
+  await expect.poll(refusals).toBe(2);
+  await expect(inactive).toBeVisible();
+
+  const before = await hosts();
+  // The longest wait before the signaling client's first new socket (retryDelay).
+  await sender.clock.runFor(2_000);
+  await sender.clock.resume();
+  await expect.poll(hosts).toBeGreaterThan(before);
+  await tryAgain.click();
+  expect(sha256Hex(await download(recipient, file))).toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, name)).toBeAttached();
+  await expect(comeBack).toHaveCount(0);
+});
+
 test("a lost sender says whether the download can continue", async ({ demo, leaks, canary }) => {
   const file = makeFile(leaks, canary, 100_001);
   const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
@@ -326,7 +383,7 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   const bo = await join("Bo", true);
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
-  await expect(bo.getByText("It may not have been saved.")).toBeVisible();
+  await expect(bo.getByText("continues where it stopped if it can. Ask the sender")).toBeVisible();
 });
 
 test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({

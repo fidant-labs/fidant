@@ -3300,8 +3300,10 @@ test("a sender that leaves mid-download leaves the requester a way to wait for a
   await expect(
     page.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();
-  await expect(page.getByText("send it again with the same request link")).toBeVisible();
-  await expect(page.getByText("Ask them for a new link")).toHaveCount(0);
+  await expect(
+    page.getByText("go back to Fidant, or to send it again with the same request link"),
+  ).toBeVisible();
+  await expect(page.getByText(/ask .*for a new link/i)).toHaveCount(0);
 
   // The same link takes the sender's new page, which has another key than the pinned one.
   await page.getByRole("button", { name: "Wait for a new sender" }).click();

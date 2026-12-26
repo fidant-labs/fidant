@@ -26,13 +26,18 @@ export function peerLostProblem(attempt: {
   return attempt.receiving || attempt.resuming ? "lostReceiving" : "lost";
 }
 
-/** A busy refusal while a part is kept means the sender's page still holds the last connection, so Try again can continue it. */
+/**
+ * A busy refusal while a part is kept means the sender's page still holds the last connection, so
+ * Try again can continue it. An unknown link may be a paused sender's, whose page hosts it again
+ * once they are back.
+ */
 export function refusedProblem(
   reason: Exclude<RefuseReason, "drop" | "turn">,
   keeping: boolean,
-):
-  | { s: "failed"; problem: "senderBusy" }
-  | { s: "refused"; problem: Exclude<RefuseReason, "drop" | "turn"> } {
+): { s: "failed"; problem: "senderBusy" | "unknown" } | { s: "refused"; problem: "used" | "busy" } {
+  if (reason === "unknown") {
+    return { s: "failed", problem: reason };
+  }
   return reason === "busy" && keeping
     ? { s: "failed", problem: "senderBusy" }
     : { s: "refused", problem: reason };

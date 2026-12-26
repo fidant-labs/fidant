@@ -40,6 +40,7 @@ import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatPercent, share } from "../../lib/format.ts";
+import { onPhone } from "../../lib/keep-open.ts";
 import type { ActivityLogs } from "../../lib/send-activity.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 
@@ -116,6 +117,9 @@ export function RecipientList({
   const ordered = [...recipients.filter((r) => r.status !== "delivered"), ...done];
   return (
     <>
+      {done.length < recipients.length && onPhone() && (
+        <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground">{t.send.comeBack}</p>
+      )}
       <ul class="mt-3 mb-4 grid gap-3" aria-label={t.send.recipients}>
         {ordered.map((recipient) => {
           const log = logs.get(recipient.name);
