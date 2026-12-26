@@ -44,7 +44,7 @@ export const HEARTBEAT_MS = 30_000;
 /** How long the server holds a side of an armed attempt after its socket closed (decision 0033). */
 export const TAKEOVER_MS = 30_000;
 
-/** Caps on open sockets, incoming messages, bytes queued to a socket and to all of them, and notices and codes emailed. Tests lower them through the `limits` option. */
+/** Caps on open sockets (`socketsPerAddress` also on waiting HTTP bodies, decision 0210), incoming messages, bytes queued to a socket and to all of them, and notices and codes emailed. Tests lower them through the `limits` option. */
 export const LIMITS = {
   sockets: 1000,
   socketsPerAddress: 32,
@@ -282,7 +282,7 @@ function trustsForwarding(remote: string | undefined, proxies: BlockList | undef
 }
 
 /**
- * The address a socket counts against for the per-address cap. X-Forwarded-For is trusted only
+ * The address a client counts against for the per-address caps. X-Forwarded-For is trusted only
  * from a peer `trustsForwarding` accepts, and only its rightmost entry, which that proxy wrote.
  * IPv6 clients are keyed by their /64, since one host usually owns a whole /64. The result is used
  * only as a map key and is never logged.
@@ -301,6 +301,21 @@ export function clientAddress(
     }
   }
   return isIP(ip) === 6 ? prefix64(ip) : ip;
+}
+
+/** `clientAddress` of a request, or undefined when a trusted proxy passed on more than one X-Forwarded-For line. */
+export function requestAddress(
+  req: IncomingMessage,
+  proxies: BlockList | undefined,
+): string | undefined {
+  // Counted from rawHeaders, because req.headers joins repeated lines into one.
+  const forwardedLines = req.rawHeaders.filter(
+    (name, i) => i % 2 === 0 && name.toLowerCase() === "x-forwarded-for",
+  ).length;
+  if (forwardedLines > 1 && trustsForwarding(req.socket.remoteAddress, proxies)) {
+    return undefined;
+  }
+  return clientAddress(req.socket.remoteAddress, req.headers["x-forwarded-for"], proxies);
 }
 
 /** True with no Origin header, an Origin whose host matches Host, or one equal to `siteOrigin`. */
@@ -485,20 +500,12 @@ export function attachSignaling(
       rejectUpgrade(socket, 503);
       return;
     }
-    // Counted from rawHeaders, because req.headers joins repeated lines into one.
-    const forwardedLines = req.rawHeaders.filter(
-      (name, i) => i % 2 === 0 && name.toLowerCase() === "x-forwarded-for",
-    ).length;
-    if (forwardedLines > 1 && trustsForwarding(req.socket.remoteAddress, options.proxies)) {
+    const address = requestAddress(req, options.proxies);
+    if (address === undefined) {
       log("upgrade-rejected", { reason: "forwarded" });
       rejectUpgrade(socket, 400);
       return;
     }
-    const address = clientAddress(
-      req.socket.remoteAddress,
-      req.headers["x-forwarded-for"],
-      options.proxies,
-    );
     if ((perAddress.get(address) ?? 0) >= limits.socketsPerAddress) {
       log("upgrade-rejected", { reason: "address" });
       rejectUpgrade(socket, 429);
