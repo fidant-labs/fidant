@@ -681,7 +681,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     // Firefox without a selected pair for a moment, so an unknown path gets the same.
     await new Promise((resolve) => setTimeout(resolve, PATH_RECHECK_MS));
     const second = await read();
-    return closed ? first : (second ?? first);
+    return closed || !(second || mayRelay) ? first : second;
   }
 
   async function addCandidate(candidate: SignalCandidate | null): Promise<void> {

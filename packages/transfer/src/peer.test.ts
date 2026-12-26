@@ -2134,6 +2134,18 @@ test("an unsignaled peer-reflexive remote is direct only when the sealed offer r
   }
 });
 
+test("a signaled route that turns unsignaled within a second is unknown, unless the relay is refused", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const allowed of [true, false]) {
+    const h = await openPeer("s", relayServers, undefined, allowed, statsWith("srflx", "host"));
+    await pass(t, 0);
+    FakePeerConnection.stats = prflxAt({ address: "" });
+    await pass(t, 1000);
+    assert.equal(await h.opens[0]?.path, allowed ? undefined : "stun");
+    h.peer.close();
+  }
+});
+
 test("several pair changes within one second report the newest path once", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await openPeer("s");
