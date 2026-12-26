@@ -284,7 +284,7 @@ test("served-code.yml runs on each push to production and on a schedule, and no 
   );
 });
 
-test("served-code.yml's build and compare hold no secret and no write, and compare installs nothing", () => {
+test("served-code.yml's build and comparisons hold no secret and no write, and the comparisons install nothing", () => {
   type Scoped = {
     needs?: unknown;
     if?: string;
@@ -295,11 +295,23 @@ test("served-code.yml's build and compare hold no secret and no write, and compa
   const workflow = parse("served-code.yml");
   assert.deepEqual(workflow.permissions, { contents: "read" });
   const jobs = workflow.jobs as Record<string, Scoped>;
-  assert.deepEqual(Object.keys(jobs), ["build", "compare", "report"]);
-  const { build, compare, report } = jobs;
+  assert.deepEqual(Object.keys(jobs), ["build", "compare", "attested", "report"]);
+  const { build, compare, attested, report } = jobs;
   assert.equal(build?.permissions, undefined);
   assert.deepEqual(compare?.permissions, { contents: "read", actions: "read" });
-  for (const job of [build, compare]) {
+  assert.deepEqual(attested?.permissions, {
+    contents: "read",
+    actions: "read",
+    attestations: "read",
+  });
+  assert.equal(attested?.needs, undefined);
+  assert.equal(attested?.if, "github.event_name != 'pull_request'");
+  assert.equal(attested?.steps?.[0]?.with?.ref, "main");
+  assert.deepEqual(
+    attested?.steps?.flatMap((step) => step.run ?? []),
+    ["node .github/scripts/check-served.ts --attested"],
+  );
+  for (const job of [build, compare, attested]) {
     assert.equal(job?.environment, undefined);
     assert.doesNotMatch(JSON.stringify(job), /\bsecrets\b|\bcache\b/);
   }
@@ -313,24 +325,38 @@ test("served-code.yml's build and compare hold no secret and no write, and compa
     String(compare?.steps?.[0]?.with?.ref),
     /^\$\{\{ github\.event_name == 'pull_request' && github\.sha \|\| 'main' \}\}$/,
   );
-  assert.deepEqual(report?.needs, ["build", "compare"]);
+  assert.deepEqual(report?.needs, ["build", "compare", "attested"]);
   const ended = (job: string) =>
     `needs.${job}.result == 'failure' || needs.${job}.result == 'cancelled'`;
   assert.equal(
     report?.if,
-    `always() && github.event_name != 'pull_request' && (${ended("build")} || ${ended("compare")}) && needs.compare.outputs.result != 'superseded'`,
+    `always() && github.event_name != 'pull_request' && (((${ended("build")} || ${ended("compare")}) && needs.compare.outputs.result != 'superseded') || ((${ended("attested")}) && needs.attested.outputs.result != 'superseded'))`,
   );
 });
 
-test("served-code.yml reports a difference apart from a check that didn't compare everything, on the Actions bot's open issue or a new one", () => {
+test("served-code.yml reports each comparison by itself, a missing list apart from a difference, on the Actions bot's open issue or a new one", () => {
   const title = "Served code check failed";
-  const body = (said: string) =>
-    `https://github.com/fidant-labs/fidant/actions/runs/1\n\n${said}\n\nWhat to do next: https://github.com/fidant-labs/fidant/blob/main/docs/runbooks/served-code.md`;
   const others = [
     { number: 4, title, user: { login: "someone" } },
     { number: 6, title: "Nightly failed", user: { login: "github-actions[bot]" } },
   ];
-  assert.deepEqual(runReport("served-code.yml", others, [], { RESULT: "different" }).issue, [
+  const report = (env: Record<string, string>, issues: object[] = others) =>
+    runReport("served-code.yml", issues, [], {
+      COMPARED: "success",
+      RESULT: "",
+      ATTESTED: "success",
+      LISTED: "",
+      ...env,
+    }).issue;
+  const body = (...said: string[]) =>
+    [
+      "https://github.com/fidant-labs/fidant/actions/runs/1",
+      ...said,
+      "What to do next: https://github.com/fidant-labs/fidant/blob/main/docs/runbooks/served-code.md",
+    ].join("\n\n");
+  const built = "fidant.se answered with a build of the newest commit on production.";
+  const listed = "fidant.se answered with the files on the signed list of the newest release.";
+  assert.deepEqual(report({ COMPARED: "failure", RESULT: "different" }), [
     "issue",
     "create",
     "--title",
@@ -338,18 +364,32 @@ test("served-code.yml reports a difference apart from a check that didn't compar
     "--body",
     body(
       "fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs.",
+      listed,
     ),
   ]);
   const open = { number: 7, title, user: { login: "github-actions[bot]" } };
-  assert.deepEqual(runReport("served-code.yml", [...others, open], [], { RESULT: "" }).issue, [
+  assert.deepEqual(report({ ATTESTED: "failure", LISTED: "unlisted" }, [...others, open]), [
     "issue",
     "comment",
     "7",
     "--body",
     body(
-      "The check did not finish or did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why.",
+      built,
+      "The signed list of the newest release's files is missing from one of its two places or both, or could not be verified. This is no sign that fidant.se serves something else. The log of the attested job says what is missing.",
     ),
   ]);
+  const said = (env: Record<string, string>) => report(env).at(-1)?.split("\n\n").slice(1, -1);
+  const [unbuilt, unlisted] = said({ COMPARED: "skipped", ATTESTED: "cancelled" }) ?? [];
+  assert.match(unbuilt ?? "", /with a build did not finish or did not compare everything/);
+  assert.match(unlisted ?? "", /with the signed list of the newest release did not finish/);
+  assert.match(
+    said({ ATTESTED: "failure", LISTED: "different" })?.[1] ?? "",
+    /^fidant\.se answered with something else than the files on the signed list/,
+  );
+  assert.match(
+    said({ COMPARED: "failure", RESULT: "superseded", ATTESTED: "failure" })?.[0] ?? "",
+    /^Production moved on/,
+  );
   assert.ok(existsSync(new URL("../../../docs/runbooks/served-code.md", import.meta.url)));
 });
 
