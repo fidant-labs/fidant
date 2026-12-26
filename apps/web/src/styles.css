@@ -109,6 +109,10 @@
        stops above it. */
     --bottom-room: 0px;
     --pill-bottom: 1rem;
+    /* Each transfer after the pill's first adds a row, at most 5.8125rem tall, and the pill
+       scrolls from 45dvh. */
+    --more-rows: 0;
+    --pill-room: min(7rem + var(--more-rows) * 5.8125rem, 45dvh + 2.375rem);
     scroll-padding-bottom: var(--bottom-room);
   }
   /* Below lg the docs pages' menu bar (DocsLayout, h-12 and a 1px border) sticks under the header. */
@@ -118,7 +122,11 @@
     }
   }
   html:has([data-pill]) {
-    --bottom-room: 7rem;
+    --bottom-room: var(--pill-room);
+  }
+  [data-pill] {
+    max-height: 45dvh;
+    overflow-y: auto;
   }
   /* Scrolling in a modal dialog, or over its backdrop, never scrolls the page behind it, and the
      page keeps its place. modern-web-guidance prefers overscroll-behavior on the dialog and its
@@ -130,12 +138,21 @@
   html:has(dialog:modal) {
     overflow: hidden;
   }
+  html:has([data-pill] > :nth-child(2)) {
+    --more-rows: 1;
+  }
+  html:has([data-pill] > :nth-child(3)) {
+    --more-rows: 2;
+  }
+  html:has([data-pill] > :nth-child(4)) {
+    --more-rows: 3;
+  }
   /* With a visible bottom bar, App's pill sits above it. */
   html:has([data-page-bar]:not([hidden] *)) {
     --bottom-room: 6rem;
   }
   html:has([data-page-bar]:not([hidden] *)):has([data-pill]) {
-    --bottom-room: 11rem;
+    --bottom-room: calc(var(--pill-room) + 4rem);
     --pill-bottom: 5rem;
   }
   /* The traces drawer below lg (TraceDrawer) covers the page but isn't modal, so this locks the page's scrolling (0059). */

@@ -1893,8 +1893,19 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   const page = await demo.open("requester");
   const link = await ask(page, "text", label);
   await sendFrom(page, "Anna");
+  // Another page has a way back to each, and only the finished one can be cleared.
+  await leave(page);
+  const sent = pill(page).getByRole("group", { name: "What you sent is still in this tab." });
+  const asked = pill(page).getByRole("group", { name: "Your request is still open in this tab." });
+  await expect(pill(page).getByRole("group")).toHaveCount(2);
+  await expect(sent.getByRole("button", { name: "Clear it" })).toBeVisible();
+  await expect(asked.getByRole("button")).toHaveCount(0);
+  await sent.getByRole("link", { name: "Go back to it" }).click();
+  await expect(delivered(page, "Anna")).toBeVisible();
+  await leave(page);
   // The request still waits for its sender while the finished send is cleared.
-  await goTo(page, "Request");
+  await asked.getByRole("link", { name: "Go back to it" }).click();
+  await expect(page).toHaveURL(/\/request$/);
   await expect(page.locator("main:visible h2:focus")).toHaveCount(1);
   await pill(page).getByRole("button", { name: "Clear it" }).press("Enter");
   await expect(pill(page)).toHaveCount(0);
@@ -1903,16 +1914,18 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(submitted(sender)).toBeVisible();
   await expect(page.getByText(text)).toBeVisible();
-  await leave(sender);
-  await goBackTo(sender, link);
 
-  // Two finished ones in a tab: the pill names each in turn, and each clear is announced anew.
+  // Two finished ones in a tab: each clears alone, and each clear is announced anew.
   await sendFrom(sender, "Bo");
   await leave(sender);
+  await goBackTo(sender, link);
+  await leave(sender);
   const cleared = sender.getByRole("status").getByText("Transfer cleared.", { exact: true });
-  await expect(pill(sender)).toContainText("What you sent is still in this tab.");
-  await pill(sender).getByRole("button", { name: "Clear it" }).press("Enter");
-  await expect(pill(sender)).toContainText("What you submitted is still in this tab.");
+  await pill(sender)
+    .getByRole("group", { name: "What you sent is still in this tab." })
+    .getByRole("button", { name: "Clear it" })
+    .press("Enter");
+  await expect(pill(sender)).toHaveText(/^What you submitted is still in this tab\./);
   const first = await cleared.elementHandle();
   await pill(sender).getByRole("button", { name: "Clear it" }).press("Enter");
   await expect(pill(sender)).toHaveCount(0);
