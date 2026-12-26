@@ -1,10 +1,10 @@
 // The sender wiring that the send page and the submit page share. The page makes the controller
 // (@fidant/transfer/sender-controller) and this hook runs it: it connects the socket, keeps the
 // controller's state for render, feeds the trace log, says when the server has been gone for
-// 10 s (server-watch.ts), runs the ask alerts (ask-alerts.ts) and keeps the screen on while files
-// move (wake-lock.ts). On pagehide it closes every connection, and, unless the page may come back
-// from the back-forward cache, the socket. The page asks before the tab closes on something
-// unfinished (use-leave-warning.ts).
+// 10 s (@fidant/transfer/server-watch), runs the ask alerts (ask-alerts.ts) and keeps the screen
+// on while files move (wake-lock.ts). On pagehide it closes every connection, and, unless the page
+// may come back from the back-forward cache, the socket. The page asks before the tab closes on
+// something unfinished (use-leave-warning.ts).
 //
 // It sends no message and runs no sender action itself (apps/cli/src/parity.test.ts checks).
 
