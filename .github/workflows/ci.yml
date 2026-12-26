@@ -266,7 +266,7 @@ jobs:
             fi
             report="$RUNNER_TEMP/compat/report-$v.json"
             echo "::group::fidant $v"
-            if ! PLAYWRIGHT_JSON_OUTPUT_FILE="$report" FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts request.spec.ts --grep '\bCLI\b' --retries=1 --reporter=list,json; then
+            if ! PLAYWRIGHT_JSON_OUTPUT_FILE="$report" FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts cli-receive.spec.ts request.spec.ts --grep '\bCLI\b' --retries=1 --reporter=list,json; then
               echo "::endgroup::"
               echo "::error::cli-compat: fidant $v fails against this pull request. Raise the floor to a version this change releases (0055), or mark a test of something new with needsCliAfter (0076)."
               exit 1

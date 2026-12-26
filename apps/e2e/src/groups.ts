@@ -53,6 +53,7 @@ export const cliCompatSpecs = [
   "cli-send.spec.ts",
   "cli-handoff.spec.ts",
   "cli-relay.spec.ts",
+  "cli-receive.spec.ts",
   "request.spec.ts",
 ] as const;
 
