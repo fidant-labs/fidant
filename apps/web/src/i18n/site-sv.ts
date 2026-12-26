@@ -45,7 +45,7 @@ export const sv: BaseMessages = {
   noscript:
     "Krypteringen sker i din webbläsare, så Fidant behöver JavaScript. Slå på det för att skicka eller ta emot en fil.",
   loadFailed: {
-    text: "Sidan kunde inte laddas. Kontrollera anslutningen och försök igen.",
+    text: "Sidan kunde inte laddas. Det kan bero på vår webbplats eller din anslutning, så vänta en stund och försök igen.",
     retry: "Försök igen",
   },
   openTransfer: {

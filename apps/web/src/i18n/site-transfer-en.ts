@@ -668,7 +668,7 @@ export const transfer = {
       },
       server: {
         title: "Couldn't reach the server",
-        body: "The server connects you to the sender. Check your internet connection.",
+        body: "The problem may be our server or your internet connection. Wait a moment and try again.",
       },
       outdated: {
         title: "This page is out of date",
