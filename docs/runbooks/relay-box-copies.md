@@ -67,7 +67,7 @@ region-switches: none
 
 ## 2. Find out who made it
 
-The `copy-calls` lines say who made each copy of the last 90 days, by the role's ARN, which holds its path, with `ACCOUNT` for each account number. A caller without a role shows as an AWS service's name or as its kind, such as `IAMUser` or `Root`. A maintainer is `arn:aws:iam::ACCOUNT:role/aws-reserved/sso.amazonaws.com/...AWSReservedSSO_...`, so ask both. A role with such a name under another path isn't one. Match every other find with one, by Region and time. A `copy-calls` line that matches nothing else is a copy that was deleted or used up, and needs an explanation just the same.
+The `copy-calls` lines say who made each copy of the last 90 days, by the role's ARN, which holds its path, with `ACCOUNT` for each account number. A caller without a role shows as the user or root account that issued its session, as an AWS service's name or as its kind, such as `IAMUser` or `Root`. A maintainer is `arn:aws:iam::ACCOUNT:role/aws-reserved/sso.amazonaws.com/...AWSReservedSSO_...`, so ask both. A role with such a name under another path isn't one. Match every other find with one, by Region and time. A `copy-calls` line that matches nothing else is a copy that was deleted or used up, and needs an explanation just the same.
 
 Releases make boxes with `CreateInstances`, so the search leaves that call out. For a find under `instances` or `disks` without a match, set `R` to its Region and read it by hand:
 
