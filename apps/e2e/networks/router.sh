@@ -1,6 +1,6 @@
 #!/bin/sh
 # NAT router between a site network (10.89.x.0/24) and the public network (198.51.100.0/24).
-# Usage: router.sh init | cone | symmetric | udp-blocked | tcp-443 | slow-tcp-443 | lossy | cut <address> | uncut <address> | reset-tls <address> | renumber <address> | capture <file>
+# Usage: router.sh init | cone | symmetric | udp-blocked | tcp-443 | slow-tcp-443 | lossy | stop-loss | cut <address> | uncut <address> | reset-tls <address> | renumber <address> | capture <file>
 set -eu
 
 # Docker does not keep eth0/eth1 in a stable order, so find each side by its subnet.
@@ -75,6 +75,11 @@ case "${1:-}" in
     tc qdisc add dev "$wan" root netem delay 80ms 20ms loss 2% rate 4mbit
     tc qdisc add dev "$lan" root netem delay 80ms 20ms loss 2% rate 4mbit
     ;;
+  stop-loss)
+    # `lossy` without its random loss, on top of the current mode. No reset, as in `cut`.
+    tc qdisc change dev "$wan" root netem delay 80ms 20ms rate 4mbit
+    tc qdisc change dev "$lan" root netem delay 80ms 20ms rate 4mbit
+    ;;
   cut)
     # Drops UDP between this site and one public address, both ways, on top of the current mode.
     # No reset: the mode, its NAT mappings and all TCP stay, so only that route is gone.
@@ -119,7 +124,7 @@ case "${1:-}" in
     exec tcpdump -i "$wan" --immediate-mode -U -w "$2"
     ;;
   *)
-    echo "usage: router.sh init|cone|symmetric|udp-blocked|tcp-443|slow-tcp-443|lossy|cut <address>|uncut <address>|reset-tls <address>|renumber <address>|capture <file>" >&2
+    echo "usage: router.sh init|cone|symmetric|udp-blocked|tcp-443|slow-tcp-443|lossy|stop-loss|cut <address>|uncut <address>|reset-tls <address>|renumber <address>|capture <file>" >&2
     exit 2
     ;;
 esac
