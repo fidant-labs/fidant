@@ -13,6 +13,23 @@ import { CheckNumber } from "./CheckNumber.tsx";
 // to the previous check's button must not answer this one.
 const ARM_MS = 500;
 
+/**
+ * Whether the answer buttons work for `showing`, what they answer: ARM_MS after it was shown. Another
+ * value starts the delay again. Naming it keeps the buttons dead in the render that swaps it in.
+ */
+export function useArmed(showing: string | undefined): boolean {
+  const [armedFor, setArmedFor] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (showing === undefined) {
+      setArmedFor(undefined);
+      return;
+    }
+    const timer = setTimeout(() => setArmedFor(showing), ARM_MS);
+    return () => clearTimeout(timer);
+  }, [showing]);
+  return showing !== undefined && armedFor === showing;
+}
+
 /** How this dialog and the activity log's look, apart from their padding. */
 export const DIALOG =
   "m-auto w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl backdrop:bg-black/50";
@@ -62,9 +79,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
   const shown = useRef<string | undefined>(undefined);
   // How many close events the page's own close() calls still have coming, so they aren't taken for the browser's.
   const pageClosed = useRef(0);
-  // The check the answer buttons were armed for. Naming it keeps another check's buttons dead in the render that swaps them in.
-  const [armedFor, setArmedFor] = useState<string | undefined>(undefined);
-  const armed = showing !== undefined && armedFor === showing;
+  const armed = useArmed(showing);
   useEffect(() => {
     const el = dialog.current;
     if (!el) {
@@ -74,11 +89,9 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
       pageClosed.current += 1;
       el.close();
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
     if (asking && showing) {
       el.showModal();
       shown.current = asking.id;
-      timer = setTimeout(() => setArmedFor(showing), ARM_MS);
     } else {
       // Nothing more to ask: focus goes to the card of the check just answered, or last shown and put off.
       const target = answered.current ?? shown.current;
@@ -86,10 +99,8 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
         document.querySelector<HTMLElement>(`[data-status="${target}"]`)?.focus();
       }
       shown.current = undefined;
-      setArmedFor(undefined);
     }
     answered.current = undefined;
-    return () => clearTimeout(timer);
   }, [showing]);
   const answer = (event: MouseEvent, id: string, same: boolean, number: string) => {
     // The second click of a double-click would answer the next check.
