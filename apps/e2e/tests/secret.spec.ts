@@ -589,6 +589,22 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
   await sender.getByLabel("Your secret").fill("x");
   await continueToLinks(sender);
   await expectOneBar();
+
+  // Kept hidden under a docs page, the bar changes nothing there: the docs menu bar still sets the scroll padding.
+  await sender.setViewportSize({ width: 1000, height: 600 });
+  await sender.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await expect(sender.locator("details[data-docs-bar]")).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await expect(sender.locator('[data-banner="lost-server"]')).toHaveCount(1);
+  for (const height of [600, 800]) {
+    await sender.setViewportSize({ width: 1000, height });
+    const [padding, anchor] = await sender.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      return [style.scrollPaddingTop, style.overflowAnchor];
+    });
+    expect(padding, `at ${height}px`).toBe("114px");
+    expect(anchor, `at ${height}px`).not.toBe("none");
+  }
 });
 
 for (const [title, withFile] of [

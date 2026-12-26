@@ -121,19 +121,6 @@
       scroll-padding-top: calc(7rem + 2px);
     }
   }
-  /* The LostServer bar sticks only in a window of 40 by 20 rem or more. Not a media query, whose rem ignores the page's own text size. */
-  html:has([data-banner="lost-server"]) {
-    --lost-fits: calc(min(100dvh - 39.9rem, 100vw - 19.9rem) * 999);
-    /* At least the bar's height at every width, in both languages. */
-    --lost-room: clamp(0rem, var(--lost-fits), max(3.25rem, 9rem - 12vw));
-    scroll-padding-top: calc(4rem + 1px + var(--lost-room));
-  }
-  /* Where the bar sticks, it pushes a scrolled page down as it comes, not over what has focus. */
-  @media (min-height: 39.9rem) and (min-width: 19.9rem) {
-    html:has([data-banner="lost-server"]) {
-      overflow-anchor: none;
-    }
-  }
   html:has([data-pill]) {
     --bottom-room: var(--pill-room);
   }
@@ -158,6 +145,19 @@
   @media (min-width: 40rem) {
     html:has([data-pill] > :nth-child(2)) {
       --pill-room: min(11.5rem, 48dvh);
+    }
+  }
+  /* The LostServer bar sticks only in a window of 40 by 20 rem or more. Not a media query, whose rem ignores the page's own text size. */
+  html:has([data-banner="lost-server"]:not([hidden] *)) {
+    --lost-fits: calc(min(100dvh - 39.9rem, 100vw - 19.9rem) * 999);
+    /* At least the bar's height at every width, in both languages. */
+    --lost-room: clamp(0rem, var(--lost-fits), max(3.25rem, 9rem - 12vw));
+    scroll-padding-top: calc(4rem + 1px + var(--lost-room));
+  }
+  /* Where the bar sticks, it pushes a scrolled page down as it comes, not over what has focus. */
+  @media (min-height: 39.9rem) and (min-width: 19.9rem) {
+    html:has([data-banner="lost-server"]:not([hidden] *)) {
+      overflow-anchor: none;
     }
   }
   /* With a visible bottom bar, App's pill sits above it. */
