@@ -135,21 +135,6 @@ test("a connection whose route isn't known claims none, and its next route is it
   );
 });
 
-test("a submission our relay carried a part of gets no direct line", async () => {
-  const relay: RequestReport = { type: "path", path: "relay" };
-  const direct: RequestReport = { type: "path", path: "direct" };
-  assert.deepEqual(
-    await linesOf(sender(), connected("relay"), receiving, direct, relay, received),
-    ["opened", "relay", "receiving", "received"],
-  );
-  assert.deepEqual(await linesOf(sender(), connected("direct"), receiving, relay, direct), [
-    "opened",
-    "direct",
-    "receiving",
-    "relay",
-  ]);
-});
-
 test("the join that follows our relay's grant goes on with the same connection", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   assert.deepEqual(

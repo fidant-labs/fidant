@@ -176,8 +176,8 @@
 //   to the attempt it names, so a path read late for an earlier attempt is
 //   ignored. Anything that resets the recipient clears it; delivery keeps it.
 //   An unknown path clears it too, so no route is claimed. Once our relay carried
-//   a part of what the recipient took, it stays "relay" until an attempt starts
-//   over instead of continuing (`relayed`, decision 0181).
+//   a part of what a recipient took on this link, it stays "relay", except on an
+//   attempt that turns out to start over instead of continuing (decision 0181).
 // - Each attempt keeps the sender's own choice on our relay when the server
 //   paired it (`relayAllowed`: `allowRelay` or the link's grant), which its
 //   offer tells the recipient (0167), and whether its peer may use the relay
@@ -324,12 +324,15 @@ export type Recipient = {
   /** The attempt ID of the last attempt that ended: a join carrying it is refused with "drop". */
   readonly ended?: string;
   /**
-   * The route to show: how the current attempt's connection runs, once its data channel opened and
-   * if that is known, or "relay" once `relayed`.
+   * The route to show: `own`, or "relay" once `relayed`, unless the attempt is `fresh`.
    */
   readonly path?: OpenPath;
-  /** Our relay carried a part of what the recipient took last. An attempt that continues it keeps this, one that starts over clears it. */
+  /** How the current attempt's connection runs, once its data channel opened and if that is known. */
+  readonly own?: OpenPath;
+  /** Our relay carried a part of what a recipient took on this link, on any attempt: the sender can't tell which one a later attempt continues. */
   readonly relayed?: boolean;
+  /** The current attempt started from the beginning, and our relay carried nothing of it yet. */
+  readonly fresh?: boolean;
   /** The sender's own choice on our relay for the current attempt, when it joined. */
   readonly relayAllowed?: boolean;
   /** Whether the current attempt's peer may use our relay: `relayAllowed`, and the server's `turn`. */
@@ -766,14 +769,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       return {
         state: replace(
           state,
-          routed(
-            {
-              ...current,
-              status: "receiving",
-              ...(current.relayed && !action.resumed && { relayed: false }),
-            },
-            current.path,
-          ),
+          routed({ ...current, status: "receiving", fresh: !action.resumed }, current.own),
         ),
         effects: [],
       };
@@ -1070,26 +1066,29 @@ function waiting(recipient: Recipient, blocked: boolean): Recipient {
     : { ...next, noConnect: true };
 }
 
-/** The recipient on `path`, unless our relay carried a part of what it took: that stays "relay". */
-function routed(recipient: Recipient, path: OpenPath | undefined): Recipient {
-  const { path: _path, ...rest } = recipient;
+/** The recipient on a connection that runs over `own`, with the route to show. */
+function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
+  const { path: _path, own: _own, ...rest } = recipient;
+  const next = own ? { ...rest, own } : rest;
   const taken = recipient.status === "receiving" || recipient.status === "delivered";
-  if (taken && (recipient.relayed || path === "relay")) {
-    return { ...rest, relayed: true, path: "relay" };
+  if ((recipient.relayed && !recipient.fresh) || (taken && own === "relay")) {
+    return { ...next, path: "relay", relayed: true, fresh: false };
   }
-  return path ? { ...rest, path } : rest;
+  return own ? { ...next, path: own } : next;
 }
 
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
- * `stalled`, ask, noRelay or noConnect. Its attempt, if any, becomes `ended`. The grant (`relay`)
- * and `relayed` stay.
+ * `stalled`, ask, noRelay, noConnect or `fresh`. Its attempt, if any, becomes `ended`. The grant
+ * (`relay`) and `relayed` stay.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {
     error: _error,
     attempt,
     path: _path,
+    own: _own,
+    fresh: _fresh,
     relayAllowed: _relayAllowed,
     turn: _turn,
     turnUp: _turnUp,

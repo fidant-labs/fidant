@@ -999,7 +999,7 @@ test("an unknown path clears the route, in any status", () => {
   }
 });
 
-test("once the relay carried a part of the file, the route stays relay until it starts over", () => {
+test("once the relay carried a part of a link's files, only an attempt that starts over can say direct", () => {
   const { state: s0, linkId } = withRecipient();
   const path = (attempt: string, way: OpenPath | undefined): SenderAction => ({
     type: "path",
@@ -1030,7 +1030,7 @@ test("once the relay carried a part of the file, the route stays relay until it 
     // Dropped, then continued directly, twice: still the same transfer.
     for (const attempt of [B, A]) {
       state = run(state, { type: "dropped", linkId }, ...open(attempt, "direct")).state;
-      assert.equal(shown(state), "direct", "nobody took it on this attempt yet");
+      assert.equal(shown(state), "relay", "it may continue the relayed part");
       state = run(state, { type: "accepted", linkId, resumed: true }).state;
       assert.equal(shown(state), "relay");
     }
@@ -1041,6 +1041,11 @@ test("once the relay carried a part of the file, the route stays relay until it 
     }).state;
     assert.equal(shown(over), "direct");
     assert.equal(shown(run(over, path(B, "stun")).state), "stun");
+    assert.equal(shown(run(over, path(B, "relay"), path(B, "stun")).state), "relay");
+    // Another tab may still hold the relayed part, and continue it next.
+    const other = run(over, { type: "dropped", linkId }, ...open(A, "direct")).state;
+    assert.equal(shown(other), "relay");
+    assert.equal(shown(run(other, { type: "accepted", linkId, resumed: true }).state), "relay");
   }
 });
 

@@ -276,22 +276,33 @@ test("a connection whose route isn't known stays connected, and claims none when
   );
 });
 
-test("a transfer our relay carried a part of gets no direct line, but its next connection says how it opened", () => {
-  const relayed = [joined("1"), on("channel-open"), path("1", "relay"), on("accepted")];
-  const lines = ["created", "opened", "relay", "sending"];
-  assert.deepEqual(events([...relayed, path("1", "direct"), path("1", "relay")]), lines);
+test("each connection's lines name its own route, also when it continues a relayed transfer", () => {
   assert.deepEqual(
     events([
-      ...relayed,
+      joined("1"),
+      on("channel-open"),
+      path("1", "relay"),
+      on("accepted"),
+      path("1", "direct"),
       { type: "dropped", linkId: "a" },
       joined("2"),
+      path("2", "direct"),
       on("channel-open"),
-      path("2", "direct"),
       { type: "accepted", linkId: "a", resumed: true },
-      path("2", "direct"),
       path("2", "relay"),
     ]),
-    [...lines, "interrupted", "opened", "direct", "sending", "relay"],
+    [
+      "created",
+      "opened",
+      "relay",
+      "sending",
+      "direct",
+      "interrupted",
+      "opened",
+      "direct",
+      "sending",
+      "relay",
+    ],
   );
 });
 

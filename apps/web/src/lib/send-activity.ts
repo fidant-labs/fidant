@@ -60,7 +60,7 @@ function sendEvents(a: Recipient, b: Recipient, action: SenderAction): ActivityE
     if (b.status === "connecting") {
       events.push("opened");
     } else if (a.status === "connecting") {
-      events.push(b.path ? route(b.path) : "connected");
+      events.push(b.own ? route(b.own) : "connected");
     } else if (a.status === "checking") {
       events.push("confirmed");
     } else if (b.status === "receiving") {
@@ -96,10 +96,7 @@ function nextLog(
     if (line?.event === "connected") {
       return relabel(log, line, next);
     }
-    // Once our relay carried files on this connection, leaving it gets no line (0181).
-    return isActive(b) && (b.status !== "receiving" || next === "relay")
-      ? append(log, lineOf(next, at))
-      : log;
+    return isActive(b) ? append(log, lineOf(next, at)) : log;
   }
   const last = log.at(-1);
   const rejoins = last?.event === "allowed" && at - last.at < REJOIN_MS;
