@@ -24,12 +24,13 @@ after(() => cleanup());
 const warnings: string[] = [];
 initLogger("Warning", (_level, message) => warnings.push(message));
 
+const newCertificate = () =>
+  NodeRTC.generateCertificate({ name: "ECDSA", namedCurve: "P-256" } as EcKeyGenParams);
+
 test("setLocalDescription() with no argument makes an offer with one sha-256 fingerprint", async () => {
   const pc = new NodeRTC({
     iceServers: [],
-    certificates: [
-      await NodeRTC.generateCertificate({ name: "ECDSA", namedCurve: "P-256" } as EcKeyGenParams),
-    ],
+    certificates: [await newCertificate()],
   });
   try {
     pc.createDataChannel("fidant", { ordered: true });
@@ -78,13 +79,72 @@ test("an offer names no candidate, and they come out in the browser's form once 
   }
 });
 
+test("no connection shares its port with another program's IPv4 socket", async () => {
+  // Stands in for those programs: by itself, macOS gives 6 in 100 connections one of these ports.
+  const others = await Promise.all(
+    Array.from({ length: 1000 }, async () => {
+      const socket = createSocket("udp4").bind();
+      await once(socket, "listening");
+      return socket;
+    }),
+  );
+  const taken = new Set(others.map((socket) => socket.address().port));
+  const connection = async () =>
+    new NodeRTC({ iceServers: [], certificates: [await newCertificate()] });
+  const portOf = async (pc: RTCPeerConnection) => {
+    const port = () => / UDP \d+ \S+ (\d+) typ host/.exec(pc.localDescription?.sdp ?? "")?.[1];
+    await until(() => port() !== undefined);
+    return Number(port());
+  };
+  const ports: number[] = [];
+  try {
+    for (let i = 0; i < 60; i++) {
+      const [sender, recipient] = [await connection(), await connection()];
+      try {
+        sender.createDataChannel("fidant");
+        await sender.setLocalDescription();
+        await recipient.setRemoteDescription(sender.localDescription as RTCSessionDescription);
+        await recipient.setLocalDescription();
+        await sender.setRemoteDescription(recipient.localDescription as RTCSessionDescription);
+        ports.push(await portOf(sender), await portOf(recipient));
+      } finally {
+        sender.close();
+        recipient.close();
+      }
+    }
+  } finally {
+    for (const socket of others) {
+      socket.close();
+    }
+  }
+  assert.ok(ports.every((port) => port > 0));
+  assert.deepEqual(
+    ports.filter((port) => taken.has(port)),
+    [],
+  );
+});
+
+test("a second connection with the same certificate works while the first is open", async () => {
+  const certificates = [await newCertificate()];
+  const pcs = [new NodeRTC({ iceServers: [], certificates })];
+  try {
+    pcs[0]?.createDataChannel("fidant");
+    const second = new NodeRTC({ iceServers: [], certificates });
+    pcs.push(second);
+    second.createDataChannel("fidant");
+    await second.setLocalDescription();
+    assert.ok(second.localDescription?.sdp.includes("m=application"));
+  } finally {
+    for (const pc of pcs) {
+      pc.close();
+    }
+  }
+});
+
 test("each connection gets its own certificate", async () => {
   const fingerprints = [];
   for (let i = 0; i < 2; i++) {
-    const certificate = await NodeRTC.generateCertificate({
-      name: "ECDSA",
-      namedCurve: "P-256",
-    } as EcKeyGenParams);
+    const certificate = await newCertificate();
     const pc = new NodeRTC({ iceServers: [], certificates: [certificate] });
     pc.createDataChannel("fidant");
     await pc.setLocalDescription();
@@ -268,7 +328,11 @@ test("ICE credentials reach the relay as they are, and none names another host",
     [`u:p@${other.at}?x=`, "p"],
   ] as const) {
     const relay = await fakeRelay(credential);
-    const pc = new NodeRTC({ iceServers: turn(relay.at, username, credential) });
+    // With a certificate, as every peer has: on macOS it brings a port no other program has.
+    const pc = new NodeRTC({
+      iceServers: turn(relay.at, username, credential),
+      certificates: [await newCertificate()],
+    });
     try {
       pc.createDataChannel("fidant");
       await pc.setLocalDescription();
