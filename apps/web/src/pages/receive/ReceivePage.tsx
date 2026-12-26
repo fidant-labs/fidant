@@ -61,6 +61,7 @@ import {
 } from "../../lib/sink.ts";
 import { type TraceLog as Log, useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
+import { useWakeLock } from "../../lib/wake-lock.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
@@ -242,6 +243,8 @@ export function ReceivePage({
               true))));
   useLeaveWarning(downloading);
   const [picking, setPicking] = useState(false);
+  // A sent bundle's save dialog opens in the receiving view, before its files move.
+  useWakeLock(view.s === "receiving" && !picking);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const { traces, trace, onMessage } = useTraceLog("recipient");
   const notifyMe = useNotifyMe(useId(), true);
