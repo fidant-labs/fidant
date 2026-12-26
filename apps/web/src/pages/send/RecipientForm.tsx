@@ -9,6 +9,7 @@ import { Label } from "#components/ui/label";
 import { FormField, FormRows } from "../../components/form.tsx";
 import { TextLink } from "../../components/Link.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
@@ -90,7 +91,7 @@ export function RecipientForm({
         {mail && !forChat && (
           <FormField class="basis-full">
             {/* Off by default: the safe way is to pass the link on yourself. */}
-            <Label className="items-start leading-snug font-normal">
+            <Label wrap>
               <input
                 type="checkbox"
                 class="mt-0.5 size-4 flex-none accent-primary"
@@ -106,7 +107,7 @@ export function RecipientForm({
                   });
                 }}
               />
-              {t.send.emailChoice}
+              <span class="font-normal">{t.send.emailChoice}</span>
             </Label>
             {fields.useEmail && (
               <>
@@ -133,10 +134,12 @@ export function RecipientForm({
             )}
           </FormField>
         )}
-        <div class="flex basis-full flex-wrap gap-2">
+        {/* The form's row gap is the rest of the space above it. */}
+        <StepActions class="mt-2 basis-full">
           <Button
             type="submit"
             id="add"
+            wrap
             disabled={off}
             aria-describedby={forChat && problem ? "recipient-hint" : undefined}
           >
@@ -150,7 +153,7 @@ export function RecipientForm({
                   ? t.send.addCheck
                   : t.send.add}
           </Button>
-        </div>
+        </StepActions>
       </FormRows>
       {!off && fields.linkKind === "check" && (
         <Hint id="check-hint" class="mb-0">
@@ -187,7 +190,7 @@ export function ConnectionOptions({
           onChange={(event) => onChange(event.currentTarget.checked)}
         />
         <div class="flex flex-col gap-1">
-          <Label htmlFor="allow-relay" className="leading-snug">
+          <Label htmlFor="allow-relay" wrap>
             {t.send.allowRelay}
           </Label>
           <Hint id="allow-relay-description" class="m-0 leading-snug">

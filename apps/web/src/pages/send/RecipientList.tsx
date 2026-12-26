@@ -450,7 +450,8 @@ function RecipientRow({
                 <div class="grid max-w-full items-center">
                   <Button
                     variant={asked ? "outline" : "default"}
-                    className={`h-auto min-h-8 max-w-full py-1 whitespace-normal wrap-anywhere [grid-area:1/1] ${postable ? "" : "invisible"}`}
+                    wrap
+                    className={`[grid-area:1/1] ${postable ? "" : "invisible"}`}
                     aria-label={t.send.post.toFor(post.where, name)}
                     aria-disabled={postState === "sending"}
                     onClick={onPost}

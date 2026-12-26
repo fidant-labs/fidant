@@ -2,11 +2,6 @@
 
 import { join, type Props } from "./props.ts";
 
-/** The heading of a `StepSection`. */
-export function StepTitle({ class: extra, ...props }: Props<"h2">) {
-  return <h2 {...props} class={join("m-0 text-[1.75rem] font-bold", extra)} />;
-}
-
 /** A step's heading where it sits under a page's own h1: a size below the h1. */
 export function SubHeading({
   level: Tag,

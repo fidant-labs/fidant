@@ -503,7 +503,7 @@ export function RequestLink({
               autoCapitalize="off"
               autoCorrect="off"
               spellcheck={false}
-              className="font-mono"
+              mono
               value={typed}
               onInput={(event) => setTyped(event.currentTarget.value)}
               aria-invalid={result === "no-match" ? "true" : "false"}

@@ -31,14 +31,14 @@ import {
 } from "@fidant/transfer/sender-state";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
-import { StepTitle } from "../../components/headings.tsx";
 import { TextLink } from "../../components/Link.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
-import { Page, StepSection } from "../../components/layout.tsx";
+import { Page } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { fileFacts, PageBar } from "../../components/PageBar.tsx";
-import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
+import { Step, StepActions } from "../../components/step.tsx";
+import { FieldError, Hint, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { share } from "../../lib/format.ts";
@@ -370,14 +370,15 @@ export function SubmitPage({
 
   return (
     <Page full banner={lostServer && <LostServer>{t.submit.lostServer}</LostServer>}>
-      <section aria-labelledby={id("title")}>
-        <StepLabel>{t.send.step(1, 2)}</StepLabel>
-        {/* Takes focus after Remove. */}
-        <h1 id={id("title")} class="mt-0" tabIndex={-1}>
-          {t.submit.title}
-        </h1>
-        <Lede>{t.submit.lede}</Lede>
-
+      <Step
+        n={1}
+        of={2}
+        heading={t.submit.title}
+        headingId={id("title")}
+        // Takes focus after Remove.
+        headingProps={{ tabIndex: -1 }}
+        lede={t.submit.lede}
+      >
         {outdated && (
           <FieldError class="my-8" role="alert">
             {t.submit.outdated}
@@ -405,7 +406,7 @@ export function SubmitPage({
         {!form && !blocked && !troubled && (
           // Where the form will be, shaped like the drop box. Nothing to read.
           <div
-            class="mt-6 h-64 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
+            class="mt-6 h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
             aria-hidden="true"
           />
         )}
@@ -452,13 +453,14 @@ export function SubmitPage({
                 setFromError("");
               }}
             />
-            <Button
-              className="mt-4"
-              disabled={!file || submitted || outdated || formChanged || recipient?.locked}
-              onClick={onSubmit}
-            >
-              {t.submit.submit}
-            </Button>
+            <StepActions>
+              <Button
+                disabled={!file || submitted || outdated || formChanged || recipient?.locked}
+                onClick={onSubmit}
+              >
+                {t.submit.submit}
+              </Button>
+            </StepActions>
             {/* One line that is always there, so its text doesn't move the page. */}
             <Hint class="mt-2 mb-0 min-h-[1lh]">
               {fileStatus === "failed" ? (
@@ -499,16 +501,21 @@ export function SubmitPage({
             )}
           </>
         )}
-      </section>
+      </Step>
 
       {submitted && (
-        <StepSection id={id("status-step")} last aria-labelledby={id("status-heading")}>
-          <StepLabel>{t.send.step(2, 2)}</StepLabel>
-          <StepTitle id={id("status-heading")} class="outline-none" tabIndex={-1}>
-            {t.submit.statusHeading}
-          </StepTitle>
-          {/* Not once it stopped: nothing goes by itself then. */}
-          {recipient?.locked ? <div class="h-4" /> : <Lede>{t.submit.statusLede}</Lede>}
+        <Step
+          id={id("status-step")}
+          n={2}
+          of={2}
+          heading={t.submit.statusHeading}
+          headingId={id("status-heading")}
+          headingProps={{ tabIndex: -1 }}
+          // Not once it stopped: nothing goes by itself then.
+          lede={recipient?.locked ? undefined : t.submit.statusLede}
+          last
+        >
+          {recipient?.locked && <div class="h-4" />}
           <SubmissionCard
             recipient={recipient}
             usedUp={usedUp}
@@ -518,7 +525,7 @@ export function SubmitPage({
             onAllow={onAllow}
             onRemove={onRemove}
           />
-        </StepSection>
+        </Step>
       )}
 
       <PageBar

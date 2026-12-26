@@ -15,7 +15,7 @@ const ARM_MS = 500;
 
 /** How this dialog and the activity log's look, apart from their padding. */
 export const DIALOG =
-  "m-auto w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl backdrop:bg-black/50";
+  "m-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover text-popover-foreground shadow-xl backdrop:bg-black/50";
 
 /** An unanswered check, in the order of the cards: its ID, the link's name, its number, and whether the dialog was put off with "Not now". */
 export type CheckItem = { id: string; name: string; number: string; later: boolean | undefined };

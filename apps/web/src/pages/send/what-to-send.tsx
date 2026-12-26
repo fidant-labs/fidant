@@ -5,9 +5,11 @@ import type { FileSource } from "@fidant/transfer/send-file";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
+import { Card, CardContent } from "#components/ui/card";
 import { FormField, SecretBox } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
@@ -117,35 +119,41 @@ export function HandedQuestion({
 }) {
   const { t, lang } = useI18n();
   return (
-    <section
-      aria-labelledby={asked && "handed-title"}
-      class={asked && "my-8 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"}
-    >
-      <div role="status">
-        {asked && (
-          <>
-            <h2 id="handed-title" tabIndex={-1} class="m-0 text-[1.25rem] font-bold outline-none">
-              {t.send.handed.title}
-            </h2>
-            <p class="mt-2 mb-0">{t.send.handed.body}</p>
-            <div class="mt-4 flex items-center gap-3">
-              <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-              <div class="min-w-0 flex-1">
-                <div class="overflow-hidden font-semibold wrap-anywhere">{asked.name}</div>
-                <div class="text-muted-foreground">{formatBytes(asked.size, lang)}</div>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-      {asked && (
-        <div class="mt-4 flex flex-wrap gap-3">
-          <Button onClick={(event) => onTake(asked, event)}>{t.send.handed.take}</Button>
-          <Button variant="outline" onClick={onOther}>
-            {t.send.handed.other}
-          </Button>
-        </div>
-      )}
+    <section aria-labelledby={asked && "handed-title"}>
+      {/* Without a question no card shows, but the status region stays in the page. */}
+      <Card size="lg" className={asked ? "my-8" : "contents"}>
+        <CardContent>
+          <div role="status">
+            {asked && (
+              <>
+                <h2
+                  id="handed-title"
+                  tabIndex={-1}
+                  class="m-0 text-[1.25rem] font-bold outline-none"
+                >
+                  {t.send.handed.title}
+                </h2>
+                <p class="mt-2 mb-0">{t.send.handed.body}</p>
+                <div class="mt-4 flex items-center gap-3">
+                  <Icon name="file" class="size-8 flex-none text-muted-foreground" />
+                  <div class="min-w-0 flex-1">
+                    <div class="overflow-hidden font-semibold wrap-anywhere">{asked.name}</div>
+                    <div class="text-muted-foreground">{formatBytes(asked.size, lang)}</div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          {asked && (
+            <StepActions stack>
+              <Button onClick={(event) => onTake(asked, event)}>{t.send.handed.take}</Button>
+              <Button variant="outline" onClick={onOther}>
+                {t.send.handed.other}
+              </Button>
+            </StepActions>
+          )}
+        </CardContent>
+      </Card>
     </section>
   );
 }

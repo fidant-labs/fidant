@@ -3,6 +3,7 @@
 // keeps the submissions and moves the focus between Stop collecting and Keep collecting.
 
 import { Button } from "#components/ui/button";
+import { Card, CardContent } from "#components/ui/card";
 import { SubHeading } from "../../components/headings.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
@@ -71,37 +72,43 @@ export function Submissions({
         aria-labelledby={`${id}-submissions`}
       >
         {submissions.map((submission, i) => (
-          <li key={i} class="rounded-2xl border-2 border-border bg-card p-4">
-            <p class="m-0 mb-2 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere">
-              {t.receive.from(submission.from || t.common.sender)}
-              <span aria-hidden="true"> · </span>
-              {t.receive.notVerified}
-            </p>
-            <dl class="m-0 flex flex-col gap-2">
-              {submission.items.map((item, j) => (
-                <div key={j}>
-                  <dt class="font-semibold wrap-anywhere">{item.label}</dt>
-                  {"blob" in item ? (
-                    // The sender's file name, as plain text; saved only on a click (decision 0116 point 3).
-                    <dd class="m-0 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <span class="flex min-w-0 flex-wrap gap-x-1.5">
-                        <span class="wrap-anywhere">{item.name}</span>
-                        <span aria-hidden="true">·</span>
-                        <span class="text-muted-foreground">{formatBytes(item.size, lang)}</span>
-                      </span>
-                      <SaveLink
-                        blob={item.blob}
-                        name={item.name}
-                        label={t.receive.download}
-                        auto={false}
-                      />
-                    </dd>
-                  ) : (
-                    <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{item.text}</dd>
-                  )}
-                </div>
-              ))}
-            </dl>
+          <li key={i}>
+            <Card>
+              <CardContent>
+                <p class="m-0 mb-2 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere">
+                  {t.receive.from(submission.from || t.common.sender)}
+                  <span aria-hidden="true"> · </span>
+                  {t.receive.notVerified}
+                </p>
+                <dl class="m-0 flex flex-col gap-2">
+                  {submission.items.map((item, j) => (
+                    <div key={j}>
+                      <dt class="font-semibold wrap-anywhere">{item.label}</dt>
+                      {"blob" in item ? (
+                        // The sender's file name, as plain text; saved only on a click (decision 0116 point 3).
+                        <dd class="m-0 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                          <span class="flex min-w-0 flex-wrap gap-x-1.5">
+                            <span class="wrap-anywhere">{item.name}</span>
+                            <span aria-hidden="true">·</span>
+                            <span class="text-muted-foreground">
+                              {formatBytes(item.size, lang)}
+                            </span>
+                          </span>
+                          <SaveLink
+                            blob={item.blob}
+                            name={item.name}
+                            label={t.receive.download}
+                            auto={false}
+                          />
+                        </dd>
+                      ) : (
+                        <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{item.text}</dd>
+                      )}
+                    </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </Card>
           </li>
         ))}
       </ol>

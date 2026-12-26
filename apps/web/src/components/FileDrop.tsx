@@ -1,25 +1,65 @@
-// The box on the send and submit pages that takes a file, by a click or a drop.
+// The dashed boxes that add something: FileDrop takes a file, by a click or a drop, on the send and
+// submit pages, and AddButton is a button, on the send and request pages.
 
 import { cn } from "cn";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, ComponentProps } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
 import { Icon } from "./icons.tsx";
 
-/** The icon and words of a box that adds something: a large one, or `compact`, a button's height with the icon beside the words. */
-export const addFace = (compact: boolean | undefined) =>
-  `flex items-center justify-center px-4 text-center ${compact ? "gap-2 py-2.5" : "flex-col gap-3 py-10 sm:py-14 lg:py-20"}`;
+/** The icon and words of a box: a large one, or `compact`, with the icon beside the words. */
+const addFace = (compact: boolean | undefined) =>
+  `flex items-center justify-center text-center ${compact ? "gap-2 p-2" : "flex-col gap-3 px-4 py-10 sm:py-14 lg:py-20"}`;
 
-/** The edge, fill and focus ring of such a box, which shows the ring with `outline-3`. */
-export const addBox = (compact: boolean | undefined) =>
-  `border-2 border-border bg-card outline-offset-2 outline-primary transition-colors ${compact ? "rounded-lg" : "rounded-2xl"}`;
+/** The edge, fill and focus ring of a box, which shows the ring with `outline-3`. */
+const addBox =
+  "min-h-14 rounded-xl border-2 border-border bg-card outline-offset-2 outline-primary transition-colors";
 
-export function AddIcon({ name, compact }: { name: "file" | "key"; compact: boolean | undefined }) {
+/** The edge while the box waits for something. In dark mode the page's own border colour is too faint on it. */
+const dashed = "border-dashed dark:border-input";
+
+function AddIcon({
+  name,
+  compact,
+}: {
+  name: "file" | "key" | "plus";
+  compact: boolean | undefined;
+}) {
   return (
     <span
       class={`grid place-items-center text-foreground ${compact ? "" : "size-14 rounded-xl bg-muted"}`}
     >
       <Icon name={name} class={compact ? "size-5" : "size-7"} />
     </span>
+  );
+}
+
+export function AddButton({
+  icon,
+  compact,
+  class: extra,
+  children,
+  ...props
+}: Omit<ComponentProps<"button">, "class" | "className" | "icon" | "type"> & {
+  icon: "key" | "plus";
+  /** A row's height instead of the large box. */
+  compact?: boolean;
+  class?: string;
+}) {
+  return (
+    <button
+      {...props}
+      type="button"
+      class={cn(
+        addFace(compact),
+        addBox,
+        dashed,
+        "not-disabled:hover:border-foreground/40 dark:not-disabled:hover:border-foreground/70 not-disabled:hover:bg-muted/40 focus-visible:outline-3 disabled:cursor-not-allowed disabled:opacity-50",
+        extra,
+      )}
+    >
+      <AddIcon name={icon} compact={compact} />
+      <strong class="text-foreground">{children}</strong>
+    </button>
   );
 }
 
@@ -52,7 +92,7 @@ export function FileDrop({
   errorId: string | undefined;
   /** The chosen file, in place of the words. */
   chosen?: ComponentChildren;
-  /** A button's height instead of the large box. */
+  /** A row's height instead of the large box. */
   compact?: boolean;
   class?: string;
   /** Under the words, in the box. */
@@ -63,12 +103,12 @@ export function FileDrop({
     <div
       class={cn(
         "relative flex flex-col justify-center",
-        addBox(compact),
-        chosen ? "border-solid" : "border-dashed",
+        addBox,
+        chosen ? "border-solid" : dashed,
         input &&
           (input.disabled
             ? "opacity-50"
-            : "focus-within:outline-3 hover:border-foreground/40 hover:bg-muted/40"),
+            : "focus-within:outline-3 hover:border-foreground/40 dark:hover:border-foreground/70 hover:bg-muted/40"),
         className,
       )}
     >

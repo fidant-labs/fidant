@@ -8,7 +8,7 @@ import { Icon, SlackLogo } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { SectionTitle } from "../../components/headings.tsx";
 import { SectionLink, TextLink } from "../../components/Link.tsx";
-import { Page } from "../../components/layout.tsx";
+import { Band, Page } from "../../components/layout.tsx";
 import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { Facts } from "../privacy/PrivacyPage.tsx";
@@ -99,7 +99,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         <SectionTitle id="how-heading">{s.stepsHeading}</SectionTitle>
         <ol class="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
           {s.steps.map(([title, body], i) => (
-            <li key={title} class="rounded-2xl border border-border p-6">
+            <li key={title} class="rounded-xl border border-border p-6">
               <span class="font-mono text-muted-foreground tabular-nums">0{i + 1}</span>
               <h3 class="mt-3 mb-0 text-[1.1rem] font-semibold">{title}</h3>
               <p class="mb-0 text-muted-foreground">{body}</p>
@@ -122,7 +122,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         <SectionTitle id="admin-heading">{s.adminHeading}</SectionTitle>
         <ul class="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
           {s.admin.map(([title, body], i) => (
-            <li key={title} class="rounded-2xl border border-border p-6">
+            <li key={title} class="rounded-xl border border-border p-6">
               <Icon name={ADMIN_ICONS[i] ?? "check"} class="size-6" />
               <h3 class="mt-4 mb-0 text-[1.1rem] font-semibold">{title}</h3>
               <p class="mb-0 text-muted-foreground">{body}</p>
@@ -138,10 +138,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         <SectionLink link={s.privacyLink} />
       </section>
 
-      <section
-        class="mt-20 rounded-3xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14"
-        aria-labelledby="add-heading"
-      >
+      <Band aria-labelledby="add-heading">
         <h2
           id="add-heading"
           class="font-display-title m-0 text-[2rem] leading-tight sm:text-[2.6rem]"
@@ -150,10 +147,10 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         </h2>
         <p class="mt-3 max-w-xl text-[1.1rem] opacity-80">{s.addBody}</p>
         <div class="mt-8">
-          <AddToSlack inverted />
+          <AddToSlack />
         </div>
         <p class="mt-6 mb-0 text-[0.9rem] opacity-70">{s.approval}</p>
-      </section>
+      </Band>
     </main>
   );
 }
@@ -172,7 +169,7 @@ function Side({
   class: string;
 }) {
   return (
-    <div class={cn("rounded-2xl p-6 sm:p-8", cls)}>
+    <div class={cn("rounded-xl p-6 sm:p-8", cls)}>
       <h3 class="m-0 text-[1.25rem] font-semibold">{heading}</h3>
       <ul class="m-0 mt-5 list-none space-y-4 p-0">
         {items.map((item) => (
@@ -187,17 +184,10 @@ function Side({
 }
 
 /** The "Add to Slack" button, on /apps/slack and /how/slack. */
-export function AddToSlack({ inverted }: { inverted?: boolean }) {
+export function AddToSlack() {
   const s = useI18n().t.slack;
   return (
-    <a
-      href={SLACK_INSTALL_URL}
-      class={cn(
-        buttonVariants({ size: "lg" }),
-        "h-12 gap-3 px-6 text-base",
-        inverted && "bg-background text-foreground hover:bg-background/90",
-      )}
-    >
+    <a href={SLACK_INSTALL_URL} class={cn(buttonVariants({ size: "lg" }))}>
       <SlackLogo />
       {s.add}
     </a>
