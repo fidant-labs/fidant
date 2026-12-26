@@ -6,6 +6,7 @@
 import type { Locator, Page } from "@playwright/test";
 import {
   appReady,
+  breakableSender,
   choose,
   chooseFile,
   continueToLinks,
@@ -175,7 +176,7 @@ test("the send page asks for the log's script as it opens, and for none on Conti
   expect(scripts).toEqual(before);
 });
 
-test("a group request's log has a sender's two connections in order, and that it stopped", async ({
+test("a group request's log has a sender's two connections in order, and what Stop cut", async ({
   demo,
   leaks,
   canary,
@@ -221,12 +222,14 @@ test("a group request's log has a sender's two connections in order, and that it
   await expect(lines(log)).toHaveText(read);
   await sender.getByLabel(label).fill(text);
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(async () => {
-    for (const each of [page, sender]) {
-      await each.clock.fastForward(5_000);
-    }
-    await expect(submitted(sender)).toBeVisible({ timeout: 2_000 });
-  }).toPass();
+  const retried = (from: Page, shown: Locator) =>
+    expect(async () => {
+      for (const each of [page, from]) {
+        await each.clock.fastForward(5_000);
+      }
+      await expect(shown).toBeVisible({ timeout: 2_000 });
+    }).toPass();
+  await retried(sender, submitted(sender));
   const sent = [
     ...read,
     "Sender 1: Link opened",
@@ -235,6 +238,16 @@ test("a group request's log has a sender's two connections in order, and that it
     "Sender 1: Received",
   ];
   await expect(lines(log)).toHaveText(sent);
+
+  // The next sender stalls after its first chunk, and Stop cuts it.
+  const stalls = await demo.open("sender-b");
+  await stalls.addInitScript(breakableSender);
+  await stalls.clock.install();
+  await stalls.goto(pathname + hash);
+  await stalls.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+  await stalls.getByLabel(label).fill(text);
+  await stalls.getByRole("button", { name: "Submit", exact: true }).click();
+  await retried(stalls, log.getByText("Sender 2: Receiving started"));
   await log.getByRole("button", { name: "Close" }).click();
 
   await page.getByRole("button", { name: "Stop collecting" }).click();
@@ -243,5 +256,15 @@ test("a group request's log has a sender's two connections in order, and that it
     .getByRole("button", { name: "Stop collecting" })
     .click();
   await page.getByRole("button", { name: /^Activity/ }).click();
-  await expect(lines(log)).toHaveText([...sent, "Link no longer works"]);
+  await expect(lines(log)).toHaveText([
+    ...sent,
+    "Sender 2: Link opened",
+    "Sender 2: Connected directly",
+    "Sender 2: Connection ended",
+    "Sender 2: Link opened",
+    "Sender 2: Connected directly",
+    "Sender 2: Receiving started",
+    "Sender 2: Receiving interrupted",
+    "Link no longer works",
+  ]);
 });
