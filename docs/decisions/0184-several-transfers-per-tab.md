@@ -5,6 +5,8 @@
 - Linear: FID-950
 - Features: send, request, pages
 
+This record amends 0171 (`0171-clear-a-finished-transfer.md`): read the part that "Replacements" below lists with its replacement. Nothing changes in how a file is sent, in any message or log field, or in what counts as a leak.
+
 ## Context
 
 - Someone may want to send a file and ask for one back at the same time, for example a contract to be returned signed.
@@ -30,3 +32,26 @@ How the pill shows several:
 | A. A row for each, with the text and buttons of today    | No new text or control. Which one and its state are in each row | Two rows take 83 px on a wide screen and up to 187 px at 320 px wide, in Swedish |
 | B. A count, "2 transfers in this tab", that opens a list | One row at any number                                           | One more press, a menu to build, and the states are hidden until it is pressed   |
 | C. One short button for each, "Send" and "Request"       | One row on most screens                                         | New words for each kind and state, and no room for "Clear it"                    |
+
+## Decision
+
+1. **A tab holds several transfers,** one on each of the four pages (option 1). A second tab stays possible, and nothing in the app asks for one.
+2. **The pill has a row for each transfer on a page that isn't shown** (option A), active or finished, with the text and buttons that 0171 gives it. With one transfer it looks as before.
+3. **The rows keep one order:** send, receive, submit, request. A row that changes state stays where it is, so a press lands on the row it was meant for.
+4. **A screen reader hears only the row that changed,** not the other rows again. Each row is a group named by its text, which tells the "Go back to it" links apart.
+5. **The page keeps room for every row** under its footer. From 45 % of the window's height the pill scrolls, as with two rows at 400 % zoom, so it never fills the window.
+6. **No link in the pill shows a key.** Each shows its page's path alone, and only a press goes to the whole address, as before.
+7. **A link that sends and asks for a reply** (option 3) waits until users ask for it.
+
+### Replacements
+
+| Record | Where it says                                                                   | Read                                                                                         |
+| ------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 0171   | Point 1: "An active one keeps its own pill, without 'Clear it', and goes first" | Each transfer has a row in the one pill, in a fixed order; an active one's has no "Clear it" |
+
+## Consequences
+
+- Closing the tab still ends every transfer in it. The browser asks first while one is open.
+- A finished transfer now shows, with "Clear it", also while another one is active. Before, it waited for the active one to end.
+- At 320 px wide in Swedish, two rows take up to 187 px and three scroll in a 568 px tall window.
+- `request.spec.ts` checks two rows, the way back from each and that each clears alone. Not tried with a screen reader.
