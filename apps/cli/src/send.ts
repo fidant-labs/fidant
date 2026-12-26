@@ -122,7 +122,7 @@ export type SendOptions = SenderInput & {
 export type AddRecipient = (name: string) => "added" | "full" | "ended";
 
 /** How one recipient ended: `name` is "" for the unnamed link. `straight`: delivered, and all of it is known to have gone directly. */
-export type SendResult = { name: string; outcome: SendOutcome; straight?: true };
+export type SendResult = { name: string; outcome: SendOutcome; straight: boolean };
 
 /** How a recipient's transfer ended, or undefined while it can still change. */
 export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
@@ -161,7 +161,7 @@ type Tracked = {
   sent: number;
   timer?: IdleTimer;
   outcome?: SendOutcome;
-  straight?: true;
+  straight: boolean;
 };
 
 /**
@@ -227,9 +227,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       return;
     }
     t.outcome = outcome;
-    if (straight) {
-      t.straight = true;
-    }
+    t.straight = straight;
     t.timer?.stop();
     options.onEnd?.(t.name, outcome, straight);
     if (tracked.every((other) => other.outcome)) {
@@ -381,7 +379,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       if (done) {
         return "ended";
       }
-      const t: Tracked = { name, status: "", sent: -1 };
+      const t: Tracked = { name, status: "", sent: -1, straight: false };
       // Tracked before its link goes out, so an abort from within onLink ends it too.
       tracked.push(t);
       if (!host(t)) {
@@ -397,7 +395,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     return tracked.map((t) => ({
       name: t.name,
       outcome: t.outcome ?? "failed",
-      ...(t.straight && { straight: t.straight }),
+      straight: t.straight,
     }));
   } finally {
     for (const t of tracked) {

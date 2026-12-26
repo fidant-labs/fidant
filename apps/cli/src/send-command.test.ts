@@ -18,7 +18,13 @@ import { deriveFileKey } from "@fidant/transfer/keys";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
 import { PROGRESS_INTERVAL_MS } from "@fidant/transfer/send-file";
-import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
+import {
+  acceptingChannel,
+  fakes,
+  openInfo,
+  receivingChannel,
+  silentChannel,
+} from "@fidant/transfer/sender-fakes";
 import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
 import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
@@ -407,6 +413,17 @@ for (const isTTY of [false, true]) {
     assertNoLinks(run.err.text, run.links);
   });
 }
+
+test("a named recipient's end line says that it went straight", async () => {
+  const run = await named({ paths: [join(dir, "file.txt")] }, ["Anna"], false);
+  const anna = await run.join(0, ATTEMPT);
+  anna.peer.onOpen?.(receivingChannel(anna.secret, ATTEMPT), openInfo("direct"));
+  assert.equal(await run.code, EXIT.delivered);
+  assert.match(
+    run.err.text,
+    /^Anna: delivered straight to their device, the checksum matches\. It didn't go through our relay\.$/m,
+  );
+});
 
 test("a frame version mismatch ends a named recipient with the menu's words after its name", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
