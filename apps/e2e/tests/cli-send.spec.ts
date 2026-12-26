@@ -127,7 +127,7 @@ for (const { what, size, cut = false } of cases) {
 
       const ended = await cli.exited;
       expect(ended.code, ended.stderr).toBe(0);
-      expect(ended.stderr).toContain("Delivered");
+      expect(ended.stderr).toContain("Delivered straight to their device: ");
       // The link goes to stdout once, and nowhere else the CLI writes.
       expect(ended.stdout.trim()).toBe(printed);
       expect(ended.stderr, leakFailed("a link's secret on stderr")).not.toContain(secret);

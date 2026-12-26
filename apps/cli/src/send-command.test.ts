@@ -26,7 +26,15 @@ import { drawLine, ERASE_LINE } from "./name-line.ts";
 import { type ChoiceField, pickList, pickPrompt } from "./pick.ts";
 import { DROPPED, eraseDrawn, fieldPrompt, QUIET_MS } from "./secret-input.ts";
 import type { SendOutcome } from "./send.ts";
-import { combinedExitCode, exitCodeFor, runSend, TAKEN, UNSENDABLE } from "./send-command.ts";
+import {
+  combinedExitCode,
+  exitCodeFor,
+  messageFor,
+  namedMessageFor,
+  runSend,
+  TAKEN,
+  UNSENDABLE,
+} from "./send-command.ts";
 import { FORM_CHANGED, type SenderInput } from "./sender.ts";
 
 const WAIT_MS = 60_000;
@@ -297,6 +305,14 @@ test("several recipients exit 0 only when all were delivered, else failed > decl
   ];
   for (const [outcomes, code] of cases) {
     assert.equal(combinedExitCode(outcomes), code, outcomes.join(", "));
+  }
+});
+
+test("a delivery's end line says that it went straight only when it did", () => {
+  for (const say of [messageFor, namedMessageFor]) {
+    const line = /^delivered straight to their device\b.* It didn't go through our relay\.$/i;
+    assert.match(say("delivered", "file", "", true), line);
+    assert.doesNotMatch(say("delivered", "file", ""), /straight|relay/);
   }
 });
 
