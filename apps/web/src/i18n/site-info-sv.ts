@@ -191,7 +191,7 @@ export const info: InfoText = {
         ],
         link: [
           "Så kontrollerar du vad fidant.se levererar",
-          "https://github.com/fidant-labs/fidant/blob/main/docs/how-fidant-works.md#checking-what-fidantse-serves",
+          "https://github.com/fidant-labs/fidant/blob/main/docs/how-fidant-works/the-web-app-and-the-server.md#checking-what-fidantse-serves",
         ],
       },
       {
