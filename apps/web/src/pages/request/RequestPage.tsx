@@ -11,6 +11,7 @@ import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
+import { serverWatch } from "@fidant/transfer/server-watch";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
@@ -26,7 +27,6 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { glideTo } from "../../lib/navigate.ts";
-import { serverWatch } from "../../lib/server-watch.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";

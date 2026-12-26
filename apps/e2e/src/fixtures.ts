@@ -748,13 +748,18 @@ export async function expectStepAtTop(heading: Locator): Promise<void> {
  * Lets a test take the server away from `page` and give it back, from the start with `down`. While
  * it is down, each socket closes before it opens, and the open ones drop: call the result with true,
  * which waits for a socket to have opened, unless the server is down already, and then for a close,
- * or false.
+ * or false. With "hangs" each socket stays connecting until the call with false closes it.
  */
 export async function serverSwitch(
   page: Page,
-  down = false,
+  down: boolean | "hangs" = false,
 ): Promise<(down: boolean) => Promise<void>> {
-  type Switch = { down: boolean; opens: number; closes: number; set(down: boolean): void };
+  type Switch = {
+    down: boolean | "hangs";
+    opens: number;
+    closes: number;
+    set(down: boolean): void;
+  };
   await page.addInitScript((initial) => {
     const sockets = new Set<WebSocket>();
     const server: Switch = {
@@ -766,8 +771,9 @@ export async function serverSwitch(
           server.opens = 0;
           server.closes = 0;
         }
+        const close = next || server.down === "hangs";
         server.down = next;
-        for (const socket of next ? sockets : []) {
+        for (const socket of close ? sockets : []) {
           socket.close();
         }
       },
@@ -777,6 +783,11 @@ export async function serverSwitch(
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols);
         sockets.add(this);
+        if (server.down === "hangs") {
+          Object.defineProperty(this, "readyState", { value: WebSocket.CONNECTING });
+          this.addEventListener("open", (event) => event.stopImmediatePropagation());
+          return;
+        }
         this.addEventListener("open", () => {
           server.opens++;
         });

@@ -539,6 +539,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     findRecipient(controller.state(), linkId)?.name || "The recipient";
 
   const server = serverLines(log);
+  // The first socket can hang without closing.
+  server.waiting();
   let open = false;
   let lostAt = Number.NEGATIVE_INFINITY;
   let refusedAt = Number.NEGATIVE_INFINITY;
@@ -643,6 +645,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         return closing;
       }
       hashing.abort();
+      server.done();
       const socketClosed = controller.close();
       for (const source of opened) {
         void source.close();
