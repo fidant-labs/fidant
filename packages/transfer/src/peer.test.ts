@@ -936,6 +936,12 @@ test("a sender whose browser has no address of its own offers the relay at once,
   }
 });
 
+async function untilGathering(pc: FakePeerConnection): Promise<void> {
+  while (!pc.localDescription) {
+    await new Promise((resolve) => realSetTimeout(resolve, 5));
+  }
+}
+
 test("a sender whose gathering doesn't end offers as before: at its first address, or after 500 ms", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const names of [true, false]) {
@@ -948,6 +954,7 @@ test("a sender whose gathering doesn't end offers as before: at its first addres
     });
     const pc = lastPc();
     const committed = h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+    await untilGathering(pc);
     assert.deepEqual(await h.signals(), []);
     if (names) {
       pc.name(candidate.candidate);
@@ -982,6 +989,7 @@ test("a sender closed while it looks for an address makes no offer and no second
   const h = await harness("s", undefined, relayServers, true, true, { onRelayAdded: () => adds++ });
   const pc = lastPc();
   const committed = h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await untilGathering(pc);
   assert.deepEqual(await h.signals(), []);
   h.peer.close();
   pc.gather("complete");
