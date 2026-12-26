@@ -565,8 +565,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
               dispatch({ type: "checked", linkId });
             },
           }),
-          onAccepted: (offset) =>
-            dispatch({ type: "accepted", linkId, ...(offset > 0 && { resumed: true }) }),
+          onAccepted: (offset) => dispatch({ type: "accepted", linkId, resumed: offset > 0 }),
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
         }).then(
           async (result) => {

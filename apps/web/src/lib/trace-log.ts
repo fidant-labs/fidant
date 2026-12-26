@@ -626,16 +626,14 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
     case "path": {
       const key = `path:${prefix(event.link ?? "")}`;
       const { path } = event;
-      const same = ({ open, what }: TraceEntry) =>
-        open === key && what.kind === "path" && what.path === path;
-      if (entries.some(same)) {
+      const what = entries.find((entry) => entry.open === key)?.what;
+      if (what?.kind === "path" && what.path === path) {
         break;
       }
       closeKey(key);
-      if (path === undefined) {
-        break;
+      if (path) {
+        add({ kind: "path", path }, stated("peerConnection"), key);
       }
-      add({ kind: "path", path }, stated("peerConnection"), key);
       if (path === "relay") {
         add({ kind: "relayCarries" }, stated("notKept"));
       }

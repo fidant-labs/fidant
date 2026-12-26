@@ -329,7 +329,7 @@ export type Recipient = {
    */
   readonly path?: OpenPath;
   /** Our relay carried a part of what the recipient took last. An attempt that continues it keeps this, one that starts over clears it. */
-  readonly relayed?: true;
+  readonly relayed?: boolean;
   /** The sender's own choice on our relay for the current attempt, when it joined. */
   readonly relayAllowed?: boolean;
   /** Whether the current attempt's peer may use our relay: `relayAllowed`, and the server's `turn`. */
@@ -407,7 +407,7 @@ export type SenderAction =
   | { type: "checked"; linkId: string }
   | { type: "check-differs"; linkId: string }
   /** `resumed`: it continues what an earlier attempt sent. */
-  | { type: "accepted"; linkId: string; resumed?: true }
+  | { type: "accepted"; linkId: string; resumed?: boolean }
   | { type: "progress"; linkId: string; bytesSent: number }
   | { type: "receipt"; linkId: string; match: boolean }
   /**
@@ -759,18 +759,24 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         current,
         failedCheck(current, { ...waiting(current, false), error: CHECK_DIFFERS }),
       );
-    case "accepted": {
+    case "accepted":
       if (current.status !== "offered") {
         return unchanged;
       }
-      const { relayed, ...rest } = current;
-      const taken: Recipient = {
-        ...rest,
-        status: "receiving",
-        ...(relayed && action.resumed && { relayed }),
+      return {
+        state: replace(
+          state,
+          routed(
+            {
+              ...current,
+              status: "receiving",
+              ...(current.relayed && !action.resumed && { relayed: false }),
+            },
+            current.path,
+          ),
+        ),
+        effects: [],
       };
-      return { state: replace(state, routed(taken, current.path)), effects: [] };
-    }
     case "progress":
       if (current.status !== "receiving") {
         return unchanged;
@@ -1071,7 +1077,7 @@ function routed(recipient: Recipient, path: OpenPath | undefined): Recipient {
   if (taken && (recipient.relayed || path === "relay")) {
     return { ...rest, relayed: true, path: "relay" };
   }
-  return path === undefined ? rest : { ...rest, path };
+  return path ? { ...rest, path } : rest;
 }
 
 /**

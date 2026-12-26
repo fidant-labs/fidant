@@ -513,10 +513,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   let deadlineEarly = false;
   /** The connection left "connected" ("disconnected" or "failed") and has not come back. */
   let dropped = false;
-  /** Counts path reads, so that one a newer read overtook reports nothing stale. */
-  let pathReads = 0;
-  let newestPath: Promise<OpenPath | undefined> | undefined;
-  let pairTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The newest path read, so that one it overtook reports nothing stale. */
+  let newestPath: Promise<OpenPath | undefined>;
   /** Signaled remote relay addresses, "address port", for connectionPath. Memory only. */
   const remoteRelays = new Set<string>();
   const pendingCandidates: Array<SignalCandidate | null> = [];
@@ -527,7 +525,6 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     closed = true;
     clearTimeout(relayTimer);
     clearTimeout(recoveryTimer);
-    clearTimeout(pairTimer);
     if (channel) {
       channel.onopen = null;
       channel.onclose = null;
@@ -624,9 +621,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
 
   /** The newest read wins: an older one that ends later resolves to the newest one's path. */
   function readPath(): Promise<OpenPath | undefined> {
-    const read = ++pathReads;
-    const path = readPathOnce().then((value) =>
-      read === pathReads || !newestPath ? value : newestPath,
+    const path: Promise<OpenPath | undefined> = readPathOnce().then((value) =>
+      path === newestPath ? value : newestPath,
     );
     newestPath = path;
     return path;
@@ -634,9 +630,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
 
   function reportPath(): void {
     const path = readPath();
-    const read = pathReads;
     void path.then((value) => {
-      if (!closed && read === pathReads) {
+      if (!closed && path === newestPath) {
         options.onPath?.(value);
       }
     });
@@ -644,10 +639,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
 
   // ponytail: a pair used for less than PAIR_SETTLE_MS is missed; read getSelectedCandidatePair() here if that matters.
   function pairChanged(): void {
-    pairTimer ??= setTimeout(() => {
-      pairTimer = undefined;
-      // Otherwise "connected" reads it.
-      if (!closed && connection().connectionState === "connected") {
+    setTimeout(() => {
+      // Otherwise the peer closed, or "connected" reads it.
+      if (connection().connectionState === "connected") {
         reportPath();
       }
     }, PAIR_SETTLE_MS);
@@ -662,7 +656,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           () => undefined,
         );
     const first = await read();
-    if (first === "direct" || first === "relay" || closed) {
+    if ((first && first !== "stun") || closed) {
       return first;
     }
     // A remote candidate shows as peer-reflexive while its trickled signal is
