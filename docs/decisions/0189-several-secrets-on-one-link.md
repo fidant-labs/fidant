@@ -81,4 +81,4 @@ B or C can be added later if someone asks for it.
 - A send page opened before 0167's release allows the recipient no relay of its own until it is reloaded.
 - Anyone who can see the encrypted traffic learns the rough total size of several secrets. With one per link, each length stays hidden. /how says so.
 - A script that has several secrets to send makes one link for each, or puts them in one text.
-- The send page's script grows by about 0.3 kB, which leaves about 4.7 kB under the new limit.
+- The send page's script grows by about 0.7 kB, which leaves about 4.3 kB under the new limit.
