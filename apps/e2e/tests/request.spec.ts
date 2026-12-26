@@ -51,6 +51,7 @@ import {
   recordTotals,
   submission,
   submitted,
+  tabKey,
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
@@ -1933,7 +1934,11 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   expect(await first?.evaluate((el) => el.isConnected), "a new announcement").toBe(false);
 });
 
-test("two finished transfers each ask before Clear it", async ({ demo, leaks, canary }) => {
+test("two finished transfers each ask before Clear it and hide no control in a small window", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
   const label = makeLabel(leaks, canary, "Access code");
   const text = base32Token(canary.fork("text"), 40);
   leaks.watchContent("text", text);
@@ -1952,8 +1957,42 @@ test("two finished transfers each ask before Clear it", async ({ demo, leaks, ca
   await expect(submitted(sender)).toBeVisible();
 
   const rows = pill(page).getByRole("group");
+  const last = rows.last().getByRole("link", { name: "Go back to it" });
+  const covered: string[] = [];
+  // The send page has the bottom bar too, which leaves the least room.
   await goTo("Send");
   await expect(rows).toHaveCount(2);
+  // 400 % zoom, where the rows end the page, and a phone on its side, where they stay in view.
+  for (const [width, height, floats] of [
+    [320, 256, false],
+    [660, 300, true],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.locator("main:visible h1").focus();
+    await page.evaluate(() => scrollTo(0, 0));
+    await (floats ? expect(last).toBeInViewport({ ratio: 1 }) : expect(last).not.toBeInViewport());
+    for (let i = 0; i < 60 && !(await last.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press(tabKey(page));
+      const under = await page.evaluate(() => {
+        const el = document.activeElement;
+        const box = el?.getBoundingClientRect();
+        if (!el || !box) {
+          return;
+        }
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const over = top?.closest("header, [data-page-bar], [data-pill]");
+        return !top || (over && !over.contains(el))
+          ? `${innerWidth}: ${el.outerHTML.slice(0, 200)}`
+          : undefined;
+      });
+      if (under) {
+        covered.push(under);
+      }
+    }
+    await expect(last, "reached with Tab").toBeFocused();
+  }
+  expect(covered, "controls that focus leaves covered").toEqual([]);
+
   const received = rows.first();
   const requested = rows.last();
   await received.getByRole("button", { name: "Clear it" }).press("Enter");

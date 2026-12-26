@@ -109,10 +109,9 @@
        stops above it. */
     --bottom-room: 0px;
     --pill-bottom: 1rem;
-    /* Each transfer after the pill's first adds a row, at most 5.8125rem tall, and the pill
-       scrolls from 45dvh. */
-    --more-rows: 0;
-    --pill-room: min(7rem + var(--more-rows) * 5.8125rem, 45dvh + 2.375rem);
+    /* Two rows are at most 11.75rem tall; more may scroll. */
+    --pill-max: min(14rem, 45dvh);
+    --pill-room: 7rem;
     scroll-padding-bottom: var(--bottom-room);
   }
   /* Below lg the docs pages' menu bar (DocsLayout, h-12 and a 1px border) sticks under the header. */
@@ -125,7 +124,7 @@
     --bottom-room: var(--pill-room);
   }
   [data-pill] {
-    max-height: 45dvh;
+    max-height: var(--pill-max);
     overflow-y: auto;
   }
   /* Scrolling in a modal dialog, or over its backdrop, never scrolls the page behind it, and the
@@ -139,13 +138,13 @@
     overflow: hidden;
   }
   html:has([data-pill] > :nth-child(2)) {
-    --more-rows: 1;
+    --pill-room: calc(var(--pill-max) + 2.375rem);
   }
-  html:has([data-pill] > :nth-child(3)) {
-    --more-rows: 2;
-  }
-  html:has([data-pill] > :nth-child(4)) {
-    --more-rows: 3;
+  /* A row is one line here, so less room does, which a phone on its side needs. */
+  @media (min-width: 40rem) {
+    html:has([data-pill] > :nth-child(2)) {
+      --pill-room: min(11.5rem, 48dvh);
+    }
   }
   /* With a visible bottom bar, App's pill sits above it. */
   html:has([data-page-bar]:not([hidden] *)) {
@@ -184,6 +183,17 @@
   }
   html:has(#traces-slot > *) [data-bar-row] {
     translate: calc((clamp(0rem, 100cqw - 58rem, 24rem) - 24rem) / 2) 0;
+  }
+}
+
+/* At 400 % zoom App's pill would hide the page, so it ends the page. Unlayered, to win over the utilities. */
+@media (max-height: 24rem) and (max-width: 39.99rem), (max-height: 18rem) {
+  html {
+    --pill-max: none;
+    --pill-room: 2rem;
+  }
+  :has(> [data-pill]) {
+    position: static;
   }
 }
 
