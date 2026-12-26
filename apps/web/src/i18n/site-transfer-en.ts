@@ -237,7 +237,7 @@ export const transfer = {
     },
     share: "Share",
     shareFor: (name: string) => `Share link for ${name}`,
-    // No-break spaces keep the two numbers on one line.
+    // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
     keepOpen: "Keep the tab open",
@@ -748,6 +748,7 @@ export const transfer = {
     bar: {
       count: (done: number, total: number) => `${done}\u00a0of\u00a0${total} links done`,
       done: "All links done",
+      held: "The reply is held",
       show: "Show",
       showFor: (name: string) => `Show ${name}`,
     },

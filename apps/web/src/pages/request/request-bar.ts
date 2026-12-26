@@ -1,12 +1,10 @@
 // What the request page's one bottom bar says of all its links, and the traces it shows.
 
+import type { NamedLogs } from "../../components/TraceDrawer.tsx";
 import type { TransferText } from "../../i18n/site-transfer-en.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
-import type { TraceLog } from "../../lib/trace-log.ts";
-import { barOf, holdsUnsaved, type View } from "../receive/view.ts";
-
-/** What each receive page on the request page tells the bar. */
-export type LinkPage = { view: View; traces: TraceLog };
+import { createTraceLog } from "../../lib/trace-log.ts";
+import { barOf, holdsUnsaved, type LinkPage } from "../receive/view.ts";
 
 export type BarLink = {
   key: number;
@@ -22,19 +20,30 @@ export type BarLink = {
   pages: readonly LinkPage[];
 };
 
-/** What the person has to do on a link now, if anything. */
-function needOf(t: TransferText, { compare, unsaved, pages }: BarLink): string | undefined {
-  if (compare) {
-    return t.receive.bar.check;
-  }
-  if (unsaved || pages.some(({ view }) => holdsUnsaved(view))) {
-    return t.receive.saveFile;
-  }
-  const asking = pages.find(({ view }) => ["offer", "save", "refused", "failed"].includes(view.s));
-  return asking && barOf(t, asking.view).main;
-}
+const holdsBack = ({ view, held }: LinkPage) => held && (view.s === "offer" || view.s === "done");
 
-/** The bar's text and state, or undefined without a bar. `link`: the first in the list that needs the person. */
+/** What a link may need the person for, the most pressing first: each gives the bar's words, or undefined. */
+const NEEDS: readonly ((t: TransferText, link: BarLink) => string | undefined)[] = [
+  (t, { compare }) => (compare ? t.receive.bar.check : undefined),
+  (t, { pages }) => {
+    const asking = pages.find(
+      (page) => page.view.s === "save" || (page.view.s === "offer" && !page.held),
+    );
+    return asking && barOf(t, asking.view).main;
+  },
+  (t, { unsaved, pages }) =>
+    unsaved || pages.some((page) => holdsUnsaved(page.view) && !page.held)
+      ? t.receive.saveFile
+      : undefined,
+  (t, { pages }) =>
+    pages.some(holdsBack)
+      ? t.request.bar.held
+      : pages.some(({ view }) => view.s === "refused" || view.s === "failed")
+        ? t.receive.bar.stopped
+        : undefined,
+];
+
+/** The bar's text and state, or undefined without a bar. `link`: the one that needs the person most, the first in the list of those. */
 export function requestBar(t: TransferText, links: readonly BarLink[]) {
   const [only] = links;
   if (!only) {
@@ -44,35 +53,42 @@ export function requestBar(t: TransferText, links: readonly BarLink[]) {
     const page = only.pages.find(({ view }) => view.s === "receiving") ?? only.pages[0];
     return page && { ...barOf(t, page.view), link: undefined };
   }
-  const own = links.map((link) => ({
-    ...link,
-    need: needOf(t, link),
-    bars: link.pages.map(({ view }) => barOf(t, view)),
-  }));
-  const link = own.find(({ need }) => need !== undefined);
-  const count = links.filter(({ done }) => done).length;
-  const done = count === links.length && !link;
+  const needs = NEEDS.flatMap((need) =>
+    links.flatMap((link) => {
+      const main = need(t, link);
+      return main === undefined ? [] : [{ main, link }];
+    }),
+  );
+  const [first] = needs;
+  const count = links.filter(
+    (link) => link.done && !needs.some((need) => need.link === link),
+  ).length;
+  const done = count === links.length;
   const counted = t.request.bar.count(count, links.length);
-  const gone = own.map(({ done, bars }) =>
-    done ? 1 : Math.max(0, ...bars.map(({ progress }) => progress)),
+  const bars = links.map(({ pages }) => pages.map(({ view }) => barOf(t, view)));
+  const gone = links.map((link, i) =>
+    link.done ? 1 : Math.max(0, ...(bars[i] ?? []).map(({ progress }) => progress)),
   );
   // A group may have stopped with nothing received, so it says nothing was checked.
   const checked = links.some(({ group }) => group) ? undefined : t.receive.bar.checked;
   return {
-    main: link?.need ?? (done ? t.request.bar.done : counted),
-    sub: link ? counted : done ? checked : keepOpen(t),
+    main: first?.main ?? (done ? t.request.bar.done : counted),
+    sub: first ? counted : done ? checked : keepOpen(t),
     done,
-    waiting: !link && own.some(({ bars }) => bars.some(({ waiting }) => waiting)),
+    waiting: !first && bars.flat().some(({ waiting }) => waiting),
     progress: gone.reduce((sum, each) => sum + each, 0) / links.length,
-    link,
+    link: first?.link,
   };
 }
 
 /** Each link's traces, under its name once there are several; those of a group's pages in one list by time. */
-export function linkTraces(links: readonly BarLink[]): { name?: string; log: TraceLog }[] {
-  return links.flatMap(({ name, pages }) => {
+export function linkTraces(links: readonly BarLink[]): NamedLogs {
+  const logs = links.flatMap(({ key, name, pages }) => {
     const [first] = pages;
     const entries = pages.flatMap(({ traces }) => traces.entries).sort((a, b) => a.at - b.at);
-    return first ? [{ ...(links.length > 1 && { name }), log: { ...first.traces, entries } }] : [];
+    return first
+      ? [{ key, ...(links.length > 1 && { name }), log: { ...first.traces, entries } }]
+      : [];
   });
+  return logs.length > 0 ? logs : [{ log: createTraceLog("recipient") }];
 }

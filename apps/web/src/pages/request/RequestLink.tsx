@@ -37,9 +37,9 @@ import { type RequestReport, requestReporter } from "../../lib/request-activity.
 import { watched } from "../../lib/server-watch.ts";
 import { writeSession } from "../../lib/session.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
+import type { LinkPage } from "../receive/view.ts";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
-import type { LinkPage } from "./request-bar.ts";
 import { Submissions } from "./Submissions.tsx";
 
 /** The dev panel's request: a fixed example link, with no keys, that never joins. */

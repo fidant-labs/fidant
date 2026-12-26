@@ -2214,8 +2214,9 @@ test("one bar sums up two request links, names the one that needs the requester 
   await page.getByRole("button", { name: `It matches for ${long}` }).click();
 
   await expect(bar).toContainText("Save file");
-  await expect(bar).toContainText("1 of 2 links done");
+  await expect(bar).toContainText("0 of 2 links done");
   await card(long).getByRole("link", { name: "Download" }).click();
+  await expect(bar).toContainText("1 of 2 links done");
   await expect(bar.getByRole("button", { name: /^Show/ })).toHaveCount(0);
   await submit("Person 1", "sender-b", first);
   await bar.getByRole("button", { name: "Show Person 1" }).click();

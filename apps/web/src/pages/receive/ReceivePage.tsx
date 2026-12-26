@@ -62,7 +62,6 @@ import {
 import { useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { keepScreenOn } from "../../lib/wake-lock.ts";
-import type { LinkPage } from "../request/request-bar.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
@@ -72,6 +71,7 @@ import {
   doneTitle,
   type HeadingTag,
   holdsUnsaved,
+  type LinkPage,
   type Offer,
   secretsAlone,
   type View,
@@ -257,7 +257,7 @@ export function ReceivePage({
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const { traces, trace, onMessage } = useTraceLog("recipient");
-  useEffect(() => onBar?.({ view, traces }), [view, traces]);
+  useEffect(() => onBar?.({ view, traces, held: holdFile }), [view, traces, holdFile]);
   useEffect(() => () => onBar?.(undefined), []);
   const [path, setPath] = useState<OpenPath | undefined>(undefined);
   const controllerRef = useRef<ReceiverController | undefined>(undefined);
@@ -1005,7 +1005,7 @@ export function ReceivePage({
  * The page's bottom bar, like the send page's: what is happening now, Notify me while the
  * recipient waits, and the Traces button. Green once the file or secret has arrived.
  */
-function ReceiveBar({ view, traces, visible }: LinkPage & { visible: boolean }) {
+function ReceiveBar({ view, traces, visible }: Omit<LinkPage, "held"> & { visible: boolean }) {
   const { t } = useI18n();
   const notifyMe = useNotifyMe(useId(), true);
   return (

@@ -7,6 +7,7 @@ import type { Messages } from "../../i18n/site-en.ts";
 import type { TransferText } from "../../i18n/site-transfer-en.ts";
 import { share } from "../../lib/format.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
+import type { TraceLog } from "../../lib/trace-log.ts";
 
 /** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
 export type ProblemKey = keyof Messages["receive"]["problems"];
@@ -106,6 +107,9 @@ export function barOf(t: TransferText, view: View) {
     view.s === "done" ? 1 : view.s === "receiving" ? share(view.bytes, view.offer.size) : 0;
   return { main, sub, done, waiting, progress };
 }
+
+/** What a receive page on the request page tells its bottom bar. `held`: a reply it has or gets is held back (`holdFile`). */
+export type LinkPage = { view: View; traces: TraceLog; held: boolean };
 
 /** The level of a step's heading: h1, or h2 on a request, under the Request a file page's h1. */
 export type HeadingTag = "h1" | "h2";

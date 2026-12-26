@@ -32,12 +32,13 @@ import { glideTo } from "../../lib/navigate.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
+import type { LinkPage } from "../receive/view.ts";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
-import { type LinkPage, linkTraces, requestBar } from "./request-bar.ts";
+import { linkTraces, requestBar } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -65,7 +66,7 @@ export type RequestPreview = ReceivePreview & {
   links?: number;
   lostServer?: boolean;
   /** Each link in a state of its own, with the safety number it asks to compare, in place of `links`. */
-  each?: (ReceivePreview & { number?: string })[];
+  each?: (RequestPreview & { number?: string })[];
 };
 
 /**

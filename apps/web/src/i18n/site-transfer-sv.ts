@@ -195,7 +195,7 @@ export const transfer: TransferText = {
     },
     share: "Dela",
     shareFor: (name: string) => `Dela länken till ${name}`,
-    // No-break spaces keep the two numbers on one line.
+    // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
     keepOpen: "Håll fliken öppen",
@@ -676,6 +676,7 @@ export const transfer: TransferText = {
     bar: {
       count: (done: number, total: number) => `${done}\u00a0av\u00a0${total} länkar klara`,
       done: "Alla länkar klara",
+      held: "Svaret hålls kvar",
       show: "Visa",
       showFor: (name: string) => `Visa ${name}`,
     },

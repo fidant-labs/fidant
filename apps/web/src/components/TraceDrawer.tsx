@@ -10,7 +10,7 @@ import { describeTrace } from "../lib/format.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "../lib/trace-log.ts";
 import { Icon } from "./icons.tsx";
 
-export type NamedLogs = ReadonlyArray<{ name?: string; log: Log }>;
+export type NamedLogs = ReadonlyArray<{ key?: number; name?: string; log: Log }>;
 
 function Facts({ rows }: { rows: ReadonlyArray<readonly [string, ComponentChildren]> }) {
   return (
@@ -52,7 +52,7 @@ function TraceLog({ log }: { log: Log }) {
           {log.entries.map((entry, index) => {
             const line = describeTrace(entry, log.role, lang);
             return (
-              // Keyed by index: lines only change or drop off the front, and hold no state of their own.
+              // Keyed by index: lines hold no state of their own.
               <li key={index} class="wrap-anywhere">
                 {/* The first line: when, who, where and for how long, at the right edge even when it wraps; the text goes under it. */}
                 <span class="flex flex-wrap items-baseline gap-x-2">
@@ -365,8 +365,8 @@ export function TraceDrawer({
               </div>
               {facts.length > 0 && <Facts rows={facts} />}
               <p class="mt-3 mb-0 text-muted-foreground">{t.traces.note}</p>
-              {traces.map(({ name, log }, index) => (
-                <Fragment key={index}>
+              {traces.map(({ key, name, log }) => (
+                <Fragment key={key}>
                   {name && (
                     <h3
                       class="mt-6 mb-0 border-t pt-4 text-base font-semibold wrap-anywhere"

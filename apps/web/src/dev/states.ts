@@ -291,6 +291,11 @@ const ONE = {
   unsaved: { view: arrivedFile() },
   done: { view: arrivedFile(true) },
   failed: { view: { s: "refused", problem: "senderLeft" } },
+  held: {
+    view: { s: "offer", offer: SENT_OFFER },
+    typed: `X${FINGERPRINT.slice(1)}`,
+    sender: FINGERPRINT,
+  },
 } satisfies Record<string, NonNullable<RequestPreview["each"]>[number]>;
 const LUNCH: Field[] = [
   { kind: "text", label: "Main course" },
@@ -670,6 +675,7 @@ export const STATES: readonly DevState[] = [
   ask(3, "Two links, a safety number to compare", { each: [ONE.waiting, ONE.number] }),
   ask(3, "Two links, a file to save", { each: [ONE.waiting, ONE.unsaved] }),
   ask(3, "Two links, one failed", { each: [ONE.waiting, ONE.failed] }),
+  ask(3, "Two links, a reply held back", { each: [ONE.waiting, ONE.held] }),
   ask(3, "Two links, both done", { each: [ONE.done, ONE.done] }),
   ask(3, "Link cap reached", { view: WAITING, links: MAX_REQUEST_LINKS }),
   ask(3, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),

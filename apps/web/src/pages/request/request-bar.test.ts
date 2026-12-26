@@ -35,9 +35,11 @@ const link = (key: number, views: View[], more: Partial<BarLink> = {}): BarLink 
   done: false,
   compare: false,
   unsaved: false,
-  pages: views.map((view) => ({ view, traces: createTraceLog("recipient") })),
+  pages: views.map((view) => ({ view, traces: createTraceLog("recipient"), held: false })),
   ...more,
 });
+const held = (key: number, view: View, more?: Partial<BarLink>) =>
+  link(key, [], { pages: [{ view, traces: createTraceLog("recipient"), held: true }], ...more });
 const done = (key: number, saved?: true) => link(key, [arrived(saved)], { done: true });
 const plain = (text: string | undefined) => text?.replaceAll("\u00a0", " ");
 const says = (links: BarLink[], t: TransferText = en) => {
@@ -63,6 +65,7 @@ test("one link's bar says what its receive page does, a file not saved yet inclu
 });
 
 test("several links' bar counts the links that are done", () => {
+  assert.equal(requestBar(en, [link(1, [waiting]), link(2, [waiting])])?.waiting, true);
   assert.deepEqual(says([link(1, [waiting]), link(2, [])]), [
     "0 of 2 links done",
     undefined,
@@ -83,7 +86,7 @@ test("several links' bar counts the links that are done", () => {
   assert.deepEqual(says([done(1, true), stopped], sv), ["Alla länkar klara", undefined, undefined]);
 });
 
-test("the first link in the list that needs the person is named, with what it needs", () => {
+test("the first link in the list with the same need is named, with what it needs", () => {
   const cases: [BarLink, string, string][] = [
     [link(2, [waiting], { compare: true }), "Compare the safety number", "Jämför kontrollnumret"],
     [link(2, [{ s: "offer", offer }]), "Ready when you are", "Redo när du är"],
@@ -101,11 +104,40 @@ test("the first link in the list that needs the person is named, with what it ne
   assert.equal(says([link(1, [waiting]), link(2, [{ s: "declined" }])])?.[1], undefined);
 });
 
+test("a safety number goes first, then an offer, a file to save and a failure, in any order", () => {
+  const links = [
+    link(0, [waiting]),
+    link(1, [failed]),
+    done(2),
+    link(3, [{ s: "offer", offer }]),
+    link(4, [waiting], { compare: true }),
+  ];
+  for (const name of ["Person 4", "Person 3", "Person 2", "Person 1"]) {
+    assert.equal(says(links)?.[1], name);
+    links.pop();
+  }
+});
+
+test("a reply the page holds back is named as held, and waits behind what the person can take", () => {
+  const offered: View = { s: "offer", offer };
+  const links = [link(1, [waiting]), held(2, offered), link(3, [failed])];
+  assert.deepEqual(says(links), ["The reply is held", "Person 2", "0 of 3 links done"]);
+  assert.deepEqual(says(links, sv), ["Svaret hålls kvar", "Person 2", "0 av 3 länkar klara"]);
+  assert.equal(says([...links, link(4, [offered])])?.[1], "Person 4");
+  // Held after it arrived: nothing can be saved, and it isn't done.
+  assert.deepEqual(says([done(1, true), held(2, arrived(true), { done: true })]), [
+    "The reply is held",
+    "Person 2",
+    "1 of 2 links done",
+  ]);
+  assert.equal(says([held(2, offered)])?.[0], "Ready when you are");
+});
+
 test("the bar is green once every link is done and no file is left to save", () => {
   const green = (...links: BarLink[]) => requestBar(en, links)?.done;
   assert.equal(green(done(1, true), link(2, [waiting])), false);
   assert.equal(green(done(1, true), done(2)), false);
-  assert.deepEqual(says([done(1, true), done(2)]), ["Save file", "Person 2", "2 of 2 links done"]);
+  assert.deepEqual(says([done(1, true), done(2)]), ["Save file", "Person 2", "1 of 2 links done"]);
   assert.equal(
     green(done(1, true), link(2, [], { group: true, done: true, unsaved: true })),
     false,
@@ -118,6 +150,8 @@ test("the bar's progress is the mean of its links'", () => {
   assert.equal(progress(link(1, [waiting]), link(2, [receiving])), 0.25);
   assert.equal(progress(done(1, true), link(2, [receiving])), 0.75);
   assert.equal(progress(link(1, [receiving])), 0.5);
+  assert.equal(progress(link(1, [waiting]), link(2, [], { group: true, done: true })), 0.5);
+  assert.equal(progress(link(1, [waiting]), link(2, [receiving, waiting], { group: true })), 0.25);
 });
 
 test("the traces are each link's under its name, a group's in one list by time", () => {
@@ -125,18 +159,23 @@ test("the traces are each link's under its name, a group's in one list by time",
   const group = link(2, [], {
     group: true,
     pages: [
-      { view: waiting, traces: at(3) },
-      { view: receiving, traces: at(1) },
+      { view: waiting, traces: at(3), held: false },
+      { view: receiving, traces: at(1), held: false },
     ],
   });
   const stopped = link(3, [], { group: true, done: true });
   const listed = linkTraces([link(1, [waiting]), group, stopped]);
   assert.deepEqual(
-    listed.map(({ name, log }) => [name, log.entries.map((entry) => entry.at)]),
+    listed.map(({ key, name, log }) => [key, name, log.entries.map((entry) => entry.at)]),
     [
-      ["Person 1", []],
-      ["Person 2", [1, 3]],
+      [1, "Person 1", []],
+      [2, "Person 2", [1, 3]],
     ],
+  );
+  // With no page left, one empty log, which the panel says is empty.
+  assert.deepEqual(
+    linkTraces([stopped, stopped]).map(({ name, log }) => [name, log.entries]),
+    [[undefined, []]],
   );
   assert.deepEqual(
     linkTraces([link(1, [waiting])]).map(({ name }) => name),
