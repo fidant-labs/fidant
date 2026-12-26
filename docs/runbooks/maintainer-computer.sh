@@ -5,12 +5,20 @@ set -euo pipefail
 PROFILES="fidant-mgmt fidant-poc fidant-dns"
 POLICY=FidantRevokeOlderSessions
 DENY_ALL=arn:aws:iam::aws:policy/AWSDenyAll
+GITHUB=token.actions.githubusercontent.com
+REPO=repo:fidant-labs@360211033/fidant@1468787132
+WORKFLOW=fidant-labs/fidant/.github/workflows/release-jobs.yml@refs/heads/main
+SERVICES='["lambda.amazonaws.com", "ecs-tasks.amazonaws.com", "cloudtrail.amazonaws.com"]'
+CLEAR="no way in found among the IAM users, the roles and account access manager; nothing else was looked at"
 me=
 mine=
+id=
+name=
+literal=
 cutting=
 
 usage() {
-  echo "usage: bash $0 who | end <username> [gone|everyone] | check <username> | read <since> | lift"
+  echo "usage: bash $0 who | end <username> [gone|everyone] | cut <profile> <role> | check <username> | read <since> | lift"
   exit 1
 }
 
@@ -82,11 +90,20 @@ signin() {
 
 user_id() { rows 'input[] | select(.name == $n) | .id' --arg n "$1" <<<"$users"; }
 
+# A name that a policy would read as a pattern, or not take, is denied by the user ID alone.
 target() {
-  [[ $1 =~ ^[A-Za-z0-9_+=,.@-]+$ ]] || fail "the username $1 has a character that the policy can't take literally"
   [ "$1" != "$me" ] || fail "$1 is your own user, so nothing was changed"
   id=$(user_id "$1") || fail "Identity Center: could not look up $1"
   name=$1
+  [[ ! $1 =~ ^[A-Za-z0-9_+=,.@-]+$ ]] || literal=$1
+}
+
+number() {
+  case $1 in
+  fidant-mgmt) echo "$mgmt" ;;
+  fidant-dns) echo "$dns" ;;
+  fidant-poc) echo "$poc" ;;
+  esac
 }
 
 role_of() {
@@ -110,19 +127,21 @@ inline() {
     jq -cSn 'input | .InlinePolicy // "" | if . == "" then {Version: "2012-10-17", Statement: []} else fromjson | .Statement |= ([.] | flatten) end'
 }
 
+# The names of the statements end with the cut-off of the end that put them, so a deny is never lifted by the age of an earlier one.
 HELD='
-  def found($sid; $op; $key): [.Statement[] | select(.Sid == $sid) | .Condition? | .[$op]? | .[$key]?] | flatten | map(strings);
+  def found($sid; $op; $key): [.Statement[] | select(.Sid // "" | test("^\($sid)[0-9]*$")) | .Condition? | .[$op]? | .[$key]?] | flatten | map(strings);
   def deny($sid; $op; $key; $list): if $list == [] then [] else [{Sid: $sid, Effect: "Deny", Action: "*", Resource: "*", Condition: {($op): {($key): ($list | unique)}}}] end;
   def held: {
     ids: (found("FidantDenyExposedId"; "StringEquals"; "identitystore:userId") | map(select(test("^[A-Za-z0-9-]+$") and . != $own))),
     names: (found("FidantDenyExposedName"; "StringLike"; "aws:userid") | map(ltrimstr("*:") | select(test("^[A-Za-z0-9_+=,.@-]+$") and . != $me))),
-    times: (found("FidantDenyExposedOlder"; "DateLessThan"; "aws:TokenIssueTime") | map(select(test("^20[0-9-]+T[0-9:]+Z$") and . <= $cut)))
+    times: (found("FidantDenyExposedOlder"; "DateLessThan"; "aws:TokenIssueTime") | map(select(test("^20[0-9-]+T[0-9:]+Z$") and . <= $cut))),
+    at: ([.Statement[].Sid // "" | capture("^FidantDenyExposed(?:Id|Name|Older)(?<at>[0-9]{10})$").at | tonumber | select(todate <= $cut)] | max // 0)
   };
   def with($h): .Statement = [.Statement[] | select(.Sid // "" | startswith("FidantDenyExposed") | not)]
-    + deny("FidantDenyExposedId"; "StringEquals"; "identitystore:userId"; $h.ids)
-    + deny("FidantDenyExposedName"; "StringLike"; "aws:userid"; $h.names | map("*:" + .))
-    + deny("FidantDenyExposedOlder"; "DateLessThan"; "aws:TokenIssueTime"; $h.times);'
-NOBODY='{"ids": [], "names": [], "times": []}'
+    + deny("FidantDenyExposedId\($h.at)"; "StringEquals"; "identitystore:userId"; $h.ids)
+    + deny("FidantDenyExposedName\($h.at)"; "StringLike"; "aws:userid"; $h.names | map("*:" + .))
+    + deny("FidantDenyExposedOlder\($h.at)"; "DateLessThan"; "aws:TokenIssueTime"; $h.times);'
+NOBODY='{"ids": [], "names": [], "times": [], "at": 0}'
 
 policy() { jq -cSn --arg me "$me" --arg own "$own" --arg cut "$cut" --argjson h "$held" "$HELD input | $1"; }
 
@@ -133,7 +152,7 @@ load_sets() {
   list=$(admin list-permission-sets --output json | rows 'input.PermissionSets[]') && [ -n "$list" ] || return 1
   for arn in $list; do
     label=$(admin describe-permission-set --permission-set-arn "$arn" --query PermissionSet.Name --output text) && [ -n "$label" ] &&
-      before=$(inline "$arn") && next=$(policy 'held as $n | {ids: ($h.ids + $n.ids | unique), names: ($h.names + $n.names | unique), times: ($h.times + $n.times | unique)}' <<<"$before") && [ -n "$next" ] ||
+      before=$(inline "$arn") && next=$(policy 'held as $n | {ids: ($h.ids + $n.ids | unique), names: ($h.names + $n.names | unique), times: ($h.times + $n.times | unique), at: ([$h.at, $n.at] | max)}' <<<"$before") && [ -n "$next" ] ||
       { unread="$unread $arn"; continue; }
     held=$next
     sets="$sets$arn $label"$'\n'
@@ -142,7 +161,7 @@ load_sets() {
 
 deny_too() {
   local next
-  next=$(jq -cn --arg id "$id" --arg name "$name" 'input | .ids |= (. + ([$id] - [""]) | unique) | .names |= (. + [$name] | unique)' <<<"$held") && [ -n "$next" ] && held=$next
+  next=$(jq -cn --arg id "$id" --arg name "$literal" --argjson at "$cutoff" 'input | .at = $at | .ids |= (. + ([$id] - [""]) | unique) | .names |= (. + ([$name] - [""]) | unique)' <<<"$held") && [ -n "$next" ] && held=$next
 }
 
 settled() {
@@ -182,31 +201,33 @@ decision() {
 
 sso_roles() { aws iam list-roles --path-prefix /aws-reserved/sso.amazonaws.com/ --output json --profile "$1" | rows 'input.Roles[].Arn'; }
 
+# The simulator must refuse the user being denied first, or its yes to the runner would prove nothing.
 keeps_me() {
   local list arn role out
   role=$(role_of "$1")
   list=$(sso_roles "$1") || return 1
   for arn in $list; do
     [ "${arn##*/}" = "$role" ] || continue
-    out=$(decision "$1" "$arn" "$own" "$me" "$soon") || return 1
-    [ "$out" = allowed ]
+    if [ -n "$name" ]; then
+      out=$(decision "$1" "$arn" "${id:-none}" "${literal:-none}" "$soon") && [ "$out" = explicitDeny ] || { echo "the simulator doesn't refuse $name in $1"; return 1; }
+    fi
+    out=$(decision "$1" "$arn" "$own" "$me" "$soon") && [ "$out" = allowed ] || { echo "it would shut you out too"; return 1; }
     return
   done
+  echo "your role is unread in $1"
   return 1
 }
 
 # A permission set of the runner's own reaches a member account first, so one that would shut the runner out never reaches the management account.
 provision() {
-  local p account
+  local p why
   count=$(admin list-accounts-for-provisioned-permission-set --permission-set-arn "$1" --output json | jq -n 'input.AccountIds | length') && [[ $count =~ ^[0-9]+$ ]] || return 1
   [ "$count" != 0 ] || return 0
   if [ -z "$cutting" ]; then
     for p in fidant-dns fidant-poc; do
       [[ $(role_of "$p") == "AWSReservedSSO_$2_"* ]] || continue
-      account=$dns
-      [ "$p" = fidant-dns ] || account=$poc
-      push "$1" --target-type AWS_ACCOUNT --target-id "$account" || return 1
-      again keeps_me "$p" >/dev/null || { echo "the permission set $2 would shut you out too, so it went no further than $p"; return 1; }
+      push "$1" --target-type AWS_ACCOUNT --target-id "$(number "$p")" || return 1
+      why=$(again keeps_me "$p" 2>&1) || { echo "the permission set $2 went no further than $p, or it could shut you out: $why"; return 1; }
       break
     done
   fi
@@ -239,29 +260,51 @@ unassign() {
   settled admin describe-account-assignment-deletion-status --account-assignment-deletion-request-id "$request"
 }
 
-OUTSIDE='(.Path | startswith("/aws-reserved/") or startswith("/aws-service-role/") | not)'
-LAST='sort_by(. == "OrganizationAccountAccessRole") | .[]'
+CUTOFF='
+  def older($t): {Version: "2012-10-17", Statement: [{Effect: "Deny", Action: ["*"], Resource: ["*"], Condition: {DateLessThan: {"aws:TokenIssueTime": $t}}}]};
+  def cutoff: (try .Statement[0].Condition.DateLessThan["aws:TokenIssueTime"] catch null) as $t
+    | if ($t | type == "string" and test("^20[0-9-]+T[0-9:]+Z$")) and . == older($t) then $t else "changed" end;'
 
-all_roles() { aws iam list-roles --output json --profile "$1" | rows "[input.Roles[] | select($OUTSIDE) | .RoleName] | $LAST"; }
+# Each role outside AWS's own paths: what it is, whether end cuts it off, its cut-off, name and ARN, and whom it trusts. A role that isn't one of the shapes we use is "found".
+ROLES='
+  def allowed: [.AssumeRolePolicyDocument.Statement] | flatten | map(select(.Effect == "Allow"));
+  def principals: [allowed[] | if has("NotPrincipal") then "NotPrincipal" elif .Principal | type == "string" then .Principal else .Principal[] end] | flatten;
+  def only($list): principals | length > 0 and all(IN($list[]));
+  def root($n): [$n, "arn:aws:iam::\($n):root"];
+  def named($kinds): . as $r | any("hnb659fds-(\($kinds))-role-\($account)-(eu-north-1|us-east-1)", "fidantci-(\($kinds))-role-\($account)-eu-north-1"; . as $n | $r.RoleName | test("^cdk-\($n)$"));
+  def github: {"fidant-dns fidant-ci-deploy": "production", "fidant-poc fidant-ci-deploy": "production", "fidant-poc fidant-release": "app"}["\($p) \(.RoleName)"] as $env
+    | $env != null and allowed == [{Effect: "Allow", Action: "sts:AssumeRoleWithWebIdentity", Principal: {Federated: "arn:aws:iam::\($account):oidc-provider/\($github)"},
+      Condition: {StringEquals: ({"\($github):aud": "sts.amazonaws.com", "\($github):sub": "\($repo):environment:\($env)"} + if $env == "app" then {"\($github):job_workflow_ref": $workflow} else {} end)}}];
+  def kind:
+    if $account != $mgmt and (github
+      or (named("cfn-exec") and only(["cloudformation.amazonaws.com"]))
+      or (named("deploy|file-publishing|image-publishing|lookup") and only(root($account)))
+      or (.RoleName == "OrganizationAccountAccessRole" and only(root($mgmt)))) then "ours"
+    elif any(.AttachedManagedPolicies[]; .PolicyArn == $deny) then "barred"
+    elif only($services) then "service"
+    else "found" end;
+  def chained: allowed | any(has("NotPrincipal") or .Principal == "*" or (.Principal | type == "object" and has("AWS")));
+  input.RoleDetailList[] | select(.Path | startswith("/aws-reserved/") or startswith("/aws-service-role/") | not)
+    | kind as $kind | ([.RolePolicyList[] | select(.PolicyName == $policy) | .PolicyDocument | cutoff] | .[0] // "none") as $cutoff
+    | [$kind, (chained or $kind == "found" or $cutoff != "none"), $cutoff, .RoleName, .Arn, (principals | join(",") | if . == "" then "nobody" else . end)] | join(" ")'
 
-# Every role that a signed-in principal could assume, so a session chained from the exposed sign-in is one of theirs.
-chained_roles() {
-  aws iam list-roles --output json --profile "$1" | rows "[input.Roles[] | select($OUTSIDE)"'
-    | select([.AssumeRolePolicyDocument.Statement] | flatten | any(.Effect == "Allow" and (has("NotPrincipal") or .Principal == "*" or (.Principal | type == "object" and has("AWS")))))
-    | .RoleName] | '"$LAST"
+roles() {
+  aws iam get-account-authorization-details --filter Role --output json --profile "$1" |
+    rows "$CUTOFF $ROLES" --arg p "$1" --arg account "$(number "$1")" --arg mgmt "$mgmt" --arg policy "$POLICY" --arg deny "$DENY_ALL" \
+      --arg github "$GITHUB" --arg repo "$REPO" --arg workflow "$WORKFLOW" --argjson services "$SERVICES"
 }
 
-older_than() { jq -cn --arg t "$1" '{Version: "2012-10-17", Statement: [{Effect: "Deny", Action: ["*"], Resource: ["*"], Condition: {DateLessThan: {"aws:TokenIssueTime": $t}}}]}'; }
+# The roles that end cuts off, with their cut-offs. One that has a cut-off keeps being cut off, whatever its trust says by then.
+taken() {
+  local list
+  list=$(roles "$1") || return 1
+  awk '$2 == "true" { print $4, $3 }' <<<"$list"
+}
+
+older_than() { jq -cn --arg t "$1" "$CUTOFF older(\$t)"; }
 
 cutoff_on() {
-  aws iam get-role-policy --role-name "$2" --policy-name "$POLICY" --output json --profile "$1" |
-    jq -ern 'input.PolicyDocument | (try .Statement[0].Condition.DateLessThan["aws:TokenIssueTime"] catch null) as $t
-      | if . == {Version: "2012-10-17", Statement: [{Effect: "Deny", Action: ["*"], Resource: ["*"], Condition: {DateLessThan: {"aws:TokenIssueTime": $t}}}]} then $t else "changed" end'
-}
-
-revoked() {
-  local out
-  out=$(aws iam list-role-policies --role-name "$2" --output json --profile "$1" | jq -n --arg n "$POLICY" 'input.PolicyNames | any(. == $n)') && [[ $out =~ ^(true|false)$ ]] && echo "$out"
+  aws iam get-role-policy --role-name "$2" --policy-name "$POLICY" --output json --profile "$1" | jq -ern "$CUTOFF input.PolicyDocument | cutoff"
 }
 
 revoke() {
@@ -270,21 +313,24 @@ revoke() {
   out=$(again cutoff_on "$1" "$2") && [ "$out" = "$cut" ]
 }
 
-read_cutoff() {
-  local has
-  has=$(revoked fidant-dns OrganizationAccountAccessRole) || fail "cut-off unread: run it again"
-  [ "$has" = true ] || fail "no cut-off: end has not finished, or lift has"
-  cut=$(cutoff_on fidant-dns OrganizationAccountAccessRole) && cutoff=$(jq -nr --arg t "$cut" '$t | fromdateiso8601') && [[ $cutoff =~ ^[0-9]+$ ]] ||
-    fail "cut-off unread or changed: run it again, and if it stays, run end again"
+new_cutoff() {
+  clock
+  cutoff=$((now + 600))
+  cut=$(utc "$cutoff") && soon=$(utc $((cutoff + 60))) && document=$(older_than "$cut") && [ -n "$document" ] || fail "could not work out the cut-off, so nothing was changed: run it again"
+}
+
+cut_off() {
+  new_cutoff
+  revoke "$1" "$2" || fail "FAILED to revoke $1 $2: run it again"
+  echo "revoked $1 $2, cut-off $cut"
 }
 
 end_access() {
   local bad='' arn label list a b p r n turn
-  clock
-  cutoff=$((now + 600))
-  cut=$(utc "$cutoff") && soon=$(utc $((cutoff + 60))) && document=$(older_than "$cut") && [ -n "$document" ] || fail "could not work out the cut-off, so nothing was changed: run end again"
+  new_cutoff
   load_sets || fail "could not list the permission sets, so nothing was changed: run end again"
   deny_too || fail "could not work out the denies, so nothing was changed: run end again"
+  [ -n "$literal" ] || echo "the policy can't hold the name $name, so only the user ID denies it"
   for arn in $unread; do
     echo "FAILED to read the permission set $arn"
     bad=1
@@ -309,10 +355,11 @@ end_access() {
   fi
   for p in $PROFILES; do
     n=0
-    list=$(chained_roles "$p") || { echo "FAILED to list the roles in $p"; bad=1; list=; }
-    for r in $list; do
+    list=$(taken "$p") || { echo "FAILED to list the roles in $p"; bad=1; list=; }
+    while read -r r _; do
+      [ -n "$r" ] || continue
       if revoke "$p" "$r"; then n=$((n + 1)); else echo "FAILED to revoke $p $r"; bad=1; fi
-    done
+    done <<<"$list"
     echo "revoked $n roles in $p"
   done
   clock
@@ -338,31 +385,45 @@ barred() {
   out=$(jq -n --arg d "$DENY_ALL" 'input.AttachedPolicies | any(.PolicyArn == $d)') && [[ $out =~ ^(true|false)$ ]] && echo "$out"
 }
 
-# Ways in that end doesn't close: IAM users, roles that someone outside the three accounts can take, and account access manager.
+has_password() {
+  local out
+  if out=$(aws iam get-login-profile --user-name "$2" --query LoginProfile.UserName --output text --profile "$1" 2>&1); then
+    echo true
+  else
+    [[ $out == *"(NoSuchEntity)"* ]] && echo false
+  fi
+}
+
+# Rights that make a way in, asked of the simulator without a resource, so one that names a single role or group isn't seen.
+can_grant() {
+  local out
+  out=$(aws iam simulate-principal-policy --policy-source-arn "$2" --action-names iam:CreateUser iam:CreateAccessKey iam:PutRolePolicy iam:AttachRolePolicy iam:UpdateAssumeRolePolicy sts:AssumeRole sso:CreateAccountAssignment identitystore:CreateGroupMembership --query 'EvaluationResults[].EvalDecision' --output json --profile "$1" |
+    jq -n 'input | if length == 8 then any(. == "allowed") else "unread" end') && [[ $out =~ ^(true|false)$ ]] && echo "$out"
+}
+
+# Ways in that end doesn't close: IAM users, roles that aren't one of the shapes we use, a service's role that can give access, and account access manager.
 strangers() {
-  local p list a b out
+  local p list a b out kind arn trust
   for p in $PROFILES; do
     list=$(aws iam list-users --output json --profile "$p" | rows 'input.Users[].UserName') || return 1
     for a in $list; do
       out=$(aws iam list-attached-user-policies --user-name "$a" --output json --profile "$p" | barred) || return 1
       [ "$out" = false ] || continue
       if [ "$p $a" = "fidant-poc fidant-mail" ]; then
-        out=$(aws iam list-access-keys --user-name "$a" --output json --profile "$p" | rows 'input.AccessKeyMetadata[] | select(.Status != "Inactive") | .Status') || return 1
-        [ -n "$out" ] || continue
+        out=$(aws iam list-access-keys --user-name "$a" --output json --profile "$p" | rows 'input.AccessKeyMetadata[] | select(.Status != "Inactive") | .Status') && b=$(has_password "$p" "$a") || return 1
+        [ "$out$b" != false ] || continue
       fi
       echo "found $p user $a"
     done
-    list=$(aws iam list-roles --output json --profile "$p" | rows "input.Roles[] | select($OUTSIDE)"'
-      | .RoleName as $r
-      | [[.AssumeRolePolicyDocument.Statement] | flatten | .[] | select(.Effect == "Allow")
-        | if has("NotPrincipal") then "NotPrincipal" elif .Principal | type == "string" then .Principal else (.Principal.AWS, .Principal.Federated | values) end] | flatten
-      | map(select((test("^(arn:aws:(iam|sts)::)?(\($a)|\($b)|\($c))(:(?!oidc-provider/|saml-provider/)|$)")
-          or (test("^arn:aws:iam::(\($a)|\($b)|\($c)):oidc-provider/token.actions.githubusercontent.com$") and ($r | IN("fidant-ci-deploy", "fidant-release")))) | not))
-      | select(length > 0) | "\($r) \(join(","))"' --arg a "$mgmt" --arg b "$dns" --arg c "$poc") || return 1
-    while read -r a b; do
-      [ -n "$a" ] || continue
-      out=$(aws iam list-attached-role-policies --role-name "$a" --output json --profile "$p" | barred) || return 1
-      [ "$out" = true ] || echo "found $p role $a, which trusts $b"
+    list=$(roles "$p") || return 1
+    while read -r kind b out a arn trust; do
+      case $kind in
+      found) echo "found $p role $a, which trusts $trust" ;;
+      service)
+        out=$(can_grant "$p" "$arn") || return 1
+        [ "$out" = false ] || echo "found $p role $a, which can give access and which $trust uses"
+        ;;
+      esac
     done <<<"$list"
   done
   out=$(central organizations list-aws-service-access-for-organization --output json | rows 'input.EnabledServicePrincipals[].ServicePrincipal | select(. == "account-access.amazonaws.com")') || return 1
@@ -375,7 +436,7 @@ who() {
   echo "$list"
   list=$(strangers) || fail "the other ways in are unread: run who again"
   [ -z "$list" ] || fail "$list"
-  echo "no other way in found"
+  echo "$CLEAR"
 }
 
 log_group() {
@@ -398,10 +459,10 @@ trail() {
   local p r list
   events "$1" "$PEOPLE" || return 1
   for p in $PROFILES; do
-    list=$(chained_roles "$p") || return 1
-    for r in $list; do
-      [[ $r == cdk-* || $r == OrganizationAccountAccessRole ]] || events "$1" "{ $ISSUER = \"$r\" }" || return 1
-    done
+    list=$(taken "$p") || return 1
+    while read -r r _; do
+      [[ -z $r || $r == cdk-* || $r == OrganizationAccountAccessRole ]] || events "$1" "{ $ISSUER = \"$r\" }" || return 1
+    done <<<"$list"
   done
   [ -z "$2" ] || events "$1" "$CENTRAL"
 }
@@ -432,16 +493,18 @@ READ='
     def who: person // ([(issuer | select(. != "")), .userIdentity.userName, .userIdentity.invokedBy, .userIdentity.type] | map(values) | .[0]) // "-";
     def named: .eventName | IN("AssumeRole", "AssumeRoleWithSAML", "AssumeRoleWithWebIdentity", "AssumeRoot", "ConsoleLogin", "GetRoleCredentials", "GetSecretValue", "BatchGetSecretValue", "GetInstanceAccessDetails", "DownloadDefaultKeyPair");
     def on: .requestParameters | if type == "object" then [.roleArn, .roleName, .userName, .secretId, .stackName, .functionName, .bucketName, .principalId, .name] | map(strings) | .[0] // "-" else "-" end;
-    def cut: person == $me and .eventName == "PutRolePolicy" and .requestParameters.policyName == $policy;
-    seen, ([.[] | select(issuer | test("^cdk-.*-cfn-exec-role-") | not)]
-      | (.[] | select((.readOnly != true or named) and (cut | not)) | [.eventTime, (.recipientAccountId | account), .awsRegion, .eventSource, .eventName, who, on, (.errorCode // "ok")] | @tsv),
+    def cut: person == $me and .eventName == "PutRolePolicy" and .requestParameters.policyName == $policy and (.requestParameters.policyDocument // "" | (fromjson? // null) | cutoff != "changed");
+    def stack: (issuer | test("^cdk-.*-cfn-exec-role-")) and .userIdentity.invokedBy == "cloudformation.amazonaws.com";
+    def change: .readOnly != true or named;
+    seen, ((.[] | select(change and (cut or stack | not)) | [.eventTime, (.recipientAccountId | account), .awsRegion, .eventSource, .eventName, who, on, (.errorCode // "ok")] | @tsv),
         ([.[] | select(cut)] | group_by(.recipientAccountId)[] | ["your cut-offs", (.[0].recipientAccountId | account), length] | @tsv),
-        ([.[] | select(.readOnly == true and (named | not) and person != $me and (person != null or issuer != ""))]
+        ([.[] | select(change and stack)] | group_by([.recipientAccountId, issuer])[] | ["by stacks", (.[0].recipientAccountId | account), (.[0] | issuer), length] | @tsv),
+        ([.[] | select((change | not) and person != $me and (person != null or issuer != ""))]
           | group_by([.recipientAccountId, .eventSource, .eventName])[] | ["reads", (.[0].recipientAccountId | account), .[0].eventSource, .[0].eventName, length] | @tsv))'
 
 report() {
   jq -rn --arg me "$me" --argjson users "$users" --argjson h "$held" --argjson cutoff "$cutoff" --argjson fresh "$fresh" \
-    --arg mgmt "$mgmt" --arg dns "$dns" --arg poc "$poc" --arg policy "$POLICY" "$TRAIL$1"
+    --arg mgmt "$mgmt" --arg dns "$dns" --arg poc "$poc" --arg policy "$POLICY" "$CUTOFF $TRAIL$1"
 }
 
 LATE="trail late: it doesn't show your own calls of the last 30 minutes in all three accounts; run it again in 5 minutes"
@@ -477,13 +540,21 @@ closed() {
   [ -z "$bad" ]
 }
 
+load_held() {
+  clock
+  soon=$(utc "$now") && cut=$(utc $((now + 600))) || fail "could not work out the times: run $1 again"
+  load_sets || fail "permission sets unread: run $1 again"
+  cutoff=$(jq -n 'input.at' <<<"$held") && [[ $cutoff =~ ^[0-9]+$ ]] || fail "cut-off unread: run $1 again"
+}
+
+NO_CUTOFF="no cut-off: end has put no deny, lift has taken them away, or someone else has"
+
 check() {
   local bad='' arn label p r list out n=0 ids names times old
-  read_cutoff
-  clock
+  load_held check
+  [ "$cutoff" != 0 ] || fail "$NO_CUTOFF"
   [ "$now" -ge $((cutoff + 900)) ] || fail "too early: run it again in $((cutoff + 900 - now)) seconds"
-  soon=$(utc "$now") && old=$(utc $((cutoff - 60))) || fail "could not work out the times: run check again"
-  load_sets || fail "permission sets unread: run check again"
+  cut=$(utc "$cutoff") && old=$(jq -nr 'input.times | max // empty | fromdateiso8601 - 60 | todate' <<<"$held") || fail "could not work out the times: run check again"
   for arn in $unread; do
     echo "permission set unread $arn"
     bad=1
@@ -510,17 +581,19 @@ check() {
       out=$(decision "$p" "$arn" "$own" "$me" "$soon") || out=unread
       [[ $out =~ ^(allowed|implicitDeny)$ ]] || { echo "$p ${arn##*/}: you $out"; bad=1; }
     done
-    list=$(chained_roles "$p") || { echo "roles unread in $p"; bad=1; list=; }
-    for r in $list; do
-      out=$(revoked "$p" "$r") && { [ "$out" = false ] || out=$(cutoff_on "$p" "$r"); } || out=
-      case $out in
-      "$cut") n=$((n + 1)) ;;
-      '') echo "role unread $p $r"; bad=1 ;;
-      *) echo "not revoked $p $r"; bad=1 ;;
-      esac
-    done
+    list=$(taken "$p") || { echo "roles unread in $p"; bad=1; list=; }
+    while read -r r out; do
+      [ -n "$r" ] || continue
+      if [ "$out" = "$cut" ]; then n=$((n + 1)); else echo "not revoked $p $r"; bad=1; fi
+    done <<<"$list"
   done
   closed || bad=1
+  if list=$(rows 'input[] | select((.id | IN($h.ids[])) or (.name | IN($h.names[], $me)) | not) | "other user: \(.name), \(.status)"' --argjson h "$held" --arg me "$me" <<<"$users"); then
+    [ -z "$list" ] || echo "$list"
+  else
+    echo "users unread"
+    bad=1
+  fi
   if ! list=$(strangers); then
     echo "the other ways in are unread"
     bad=1
@@ -555,13 +628,27 @@ read_trail() {
   echo "end of the trail since $1"
 }
 
+no_cutoffs() {
+  local list
+  list=$(roles "$1") && list=$(awk 'NF && $3 != "none"' <<<"$list") && [ -z "$list" ]
+}
+
 lift() {
-  local arn label p r list out
-  read_cutoff
-  clock
+  local arn label p r t list all=''
+  load_held lift
+  [ -z "$unread" ] || fail "could not read the permission sets: run lift again"
+  for p in $PROFILES; do
+    list=$(roles "$p") || fail "could not list the roles in $p: run lift again"
+    while read -r _ _ t r _; do
+      [[ -n $t && $t != none ]] || continue
+      [ "$t" != changed ] || fail "someone changed the cut-off on $p $r, so nothing was lifted: run end again"
+      t=$(jq -nr --arg t "$t" '$t | fromdateiso8601') && [[ $t =~ ^[0-9]+$ ]] || fail "could not read the cut-off on $p $r: run lift again"
+      [ "$t" -le "$cutoff" ] || cutoff=$t
+      all="$all$p $r"$'\n'
+    done <<<"$list"
+  done
+  [ "$cutoff" != 0 ] || fail "$NO_CUTOFF"
   [ "$now" -ge $((cutoff + 87300)) ] || fail "too early: run it again in $((cutoff + 87300 - now)) seconds"
-  soon=$(utc "$now") || fail "could not work out the time: run lift again"
-  load_sets && [ -z "$unread" ] || fail "could not read the permission sets: run lift again"
   closed || fail "not lifted"
   held=$NOBODY
   while read -r arn label; do
@@ -569,13 +656,12 @@ lift() {
     edit_set "$arn" "$label" || fail "could not lift in the permission set $label: run lift again"
     echo "lifted the permission set $label, in $count accounts"
   done <<<"$sets"
+  while read -r p r; do
+    [ -n "$p" ] || continue
+    again aws iam delete-role-policy --role-name "$r" --policy-name "$POLICY" --profile "$p" >/dev/null || fail "could not lift $p $r: run lift again"
+  done <<<"$all"
   for p in $PROFILES; do
-    list=$(all_roles "$p") || fail "could not list the roles in $p: run lift again"
-    for r in $list; do
-      out=$(revoked "$p" "$r") || fail "could not read $p $r: run lift again"
-      [ "$out" = true ] || continue
-      again aws iam delete-role-policy --role-name "$r" --policy-name "$POLICY" --profile "$p" >/dev/null && out=$(again revoked "$p" "$r") && [ "$out" = false ] || fail "could not lift $p $r: run lift again"
-    done
+    again no_cutoffs "$p" >/dev/null || fail "could not see the roles in $p without a cut-off: run lift again"
     echo "lifted the roles in $p"
   done
   echo "lifted"
@@ -585,6 +671,7 @@ main() {
   case "${1:-} $#" in
   "who 1" | "end 2" | "check 2" | "read 2" | "lift 1") ;;
   "end 3") [ "$3" = everyone ] || [ "$3" = gone ] || usage ;;
+  "cut 3") [[ " $PROFILES " == *" $2 "* ]] || usage ;;
   *) usage ;;
   esac
   signin
@@ -594,11 +681,13 @@ main() {
     target "$2"
     if [ "${3:-}" = gone ]; then
       [ -z "$id" ] || fail "$name is still a user, so nothing was changed: leave out gone"
+      [ -n "$literal" ] || fail "the policy can't hold the name $name, and there is no user ID, so nothing was changed"
     else
       [ -n "$id" ] || fail "Identity Center: found no user $name, so nothing was changed; who lists them"
     fi
     end_access "${3:-}"
     ;;
+  cut) cut_off "$2" "$3" ;;
   check)
     target "$2"
     check

@@ -5,6 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+  deploySubject,
+  githubIssuer,
+  releaseSubject,
+  releaseWorkflow,
+} from "../../infra/src/config.ts";
 
 const script = fileURLToPath(
   new URL("../../../docs/runbooks/maintainer-computer.sh", import.meta.url),
@@ -44,7 +50,8 @@ const set = s.sets.find((p) => p.arn === at("--permission-set-arn"));
 const roles = s.roles[profile] ?? [];
 const role = roles.find((r) => r.RoleName === at("--role-name"));
 const iamUser = (s.iamUsers[profile] ?? []).find((u) => u.UserName === at("--user-name"));
-const attached = (x) => out({ AttachedPolicies: x.shut ? [{ PolicyArn: "arn:aws:iam::aws:policy/AWSDenyAll" }] : [] });
+const attached = (x) => x.shut ? [{ PolicyArn: "arn:aws:iam::aws:policy/AWSDenyAll" }] : [];
+const arnOf = (r) => "arn:aws:iam::" + s.accounts[profile] + ":role" + r.Path + r.RoleName;
 const commands = {
   "sts get-caller-identity": () => s.me[profile] ? out(s.accounts[profile] + "\\tarn:aws:sts::" + s.accounts[profile] + ":assumed-role/" + roleName(s.sets[0]) + "/" + s.me[profile]) : die("Expired"),
   "organizations describe-organization": () => out(s.accounts["fidant-mgmt"]),
@@ -65,16 +72,16 @@ const commands = {
   "sso-admin list-account-assignments-for-principal": () => out({ AccountAssignments: [...user.assignments.map((a) => ({ AccountId: s.accounts[a], PermissionSetArn: s.sets[0].arn, PrincipalId: user.id, PrincipalType: "USER" })), ...user.groups.map((g) => ({ AccountId: "1", PermissionSetArn: "x", PrincipalId: g, PrincipalType: "GROUP" }))] }),
   "sso-admin delete-account-assignment": () => { user.assignments = user.assignments.filter((a) => s.accounts[a] !== at("--target-id")); out("r-2"); },
   "sso-admin describe-account-assignment-deletion-status": () => out({ AccountAssignmentDeletionStatus: { Status: "SUCCEEDED" } }),
-  "iam list-roles": () => out({ Roles: argv.includes("--path-prefix") ? s.sets.map((p) => ({ Arn: "arn:aws:iam::" + s.accounts[profile] + ":role/aws-reserved/sso.amazonaws.com/" + roleName(p) })) : roles }),
-  "iam put-role-policy": () => { role.policy = JSON.parse(at("--policy-document")); },
+  "iam list-roles": () => out({ Roles: s.sets.map((p) => ({ Arn: "arn:aws:iam::" + s.accounts[profile] + ":role/aws-reserved/sso.amazonaws.com/" + roleName(p) })) }),
+  "iam get-account-authorization-details": () => out({ RoleDetailList: roles.map((r) => ({ RoleName: r.RoleName, Path: r.Path, Arn: arnOf(r), AssumeRolePolicyDocument: r.AssumeRolePolicyDocument, AttachedManagedPolicies: attached(r), RolePolicyList: [{ PolicyName: "default", PolicyDocument: {} }, ...(r.policy ? [{ PolicyName: "FidantRevokeOlderSessions", PolicyDocument: r.policy }] : [])] })) }),
+  "iam put-role-policy": () => { if (!role) die("NoSuchEntity"); role.policy = JSON.parse(at("--policy-document")); },
   "iam get-role-policy": () => role.policy ? out({ PolicyDocument: role.policy }) : die("NoSuchEntity"),
-  "iam list-role-policies": () => out({ PolicyNames: role.policy ? ["FidantRevokeOlderSessions"] : ["default"] }),
   "iam delete-role-policy": () => { delete role.policy; },
-  "iam list-attached-role-policies": () => attached(role),
   "iam list-users": () => out({ Users: s.iamUsers[profile] ?? [] }),
-  "iam list-attached-user-policies": () => attached(iamUser),
+  "iam list-attached-user-policies": () => out({ AttachedPolicies: attached(iamUser) }),
+  "iam get-login-profile": () => iamUser.password ? out(iamUser.UserName) : die("NoSuchEntity"),
   "iam list-access-keys": () => out({ AccessKeyMetadata: iamUser.keys.map((Status) => ({ Status })) }),
-  "iam simulate-principal-policy": () => { const p = s.sets.find((x) => at("--policy-source-arn").endsWith(roleName(x))); out(denied(p.live[profile], Object.fromEntries(JSON.parse(at("--context-entries")).map((e) => [e.ContextKeyName, e.ContextKeyValues[0]]))) ? "explicitDeny" : "allowed"); },
+  "iam simulate-principal-policy": () => { const r = roles.find((x) => x.Path === "/" && arnOf(x) === at("--policy-source-arn")); if (r) return out(argv.slice(argv.indexOf("--action-names") + 1, argv.indexOf("--query")).map((a) => (r.can ?? []).includes(a) ? "allowed" : "implicitDeny")); if (s.simulator) return out(s.simulator); const p = s.sets.find((x) => at("--policy-source-arn").endsWith(roleName(x))); out(denied(p.live[profile], Object.fromEntries(JSON.parse(at("--context-entries")).map((e) => [e.ContextKeyName, e.ContextKeyValues[0]]))) ? "explicitDeny" : "allowed"); },
   "cloudformation describe-stacks": () => out("trail-group"),
   "cloudtrail get-trail-status": () => out(s.logging),
   "logs filter-log-events": () => {
@@ -99,34 +106,52 @@ const own = { Sid: "Own", Effect: "Deny", Action: "s3:DeleteBucket", Resource: "
 const trusts = (principal: unknown) => ({
   Statement: [{ Effect: "Allow", Principal: principal, Action: "sts:AssumeRole" }],
 });
+const cutOffAt = (time: string) => ({
+  Version: "2012-10-17",
+  Statement: [
+    {
+      Effect: "Deny",
+      Action: ["*"],
+      Resource: ["*"],
+      Condition: { DateLessThan: { "aws:TokenIssueTime": time } },
+    },
+  ],
+});
+const github = (account: string, sub: string, more = {}) => ({
+  Statement: [
+    {
+      Effect: "Allow",
+      Principal: { Federated: `arn:aws:iam::${account}:oidc-provider/${githubIssuer}` },
+      Action: "sts:AssumeRoleWithWebIdentity",
+      Condition: {
+        StringEquals: {
+          [`${githubIssuer}:aud`]: "sts.amazonaws.com",
+          [`${githubIssuer}:sub`]: sub,
+          ...more,
+        },
+      },
+    },
+  ],
+});
+const role = (RoleName: string, AssumeRolePolicyDocument: unknown, more = {}) => ({
+  RoleName,
+  Path: "/",
+  AssumeRolePolicyDocument,
+  ...more,
+});
+const deployRole = (account: string) => `cdk-hnb659fds-deploy-role-${account}-eu-north-1`;
 const roles = (account: string) => [
-  {
-    RoleName: "OrganizationAccountAccessRole",
-    Path: "/",
-    AssumeRolePolicyDocument: trusts({ AWS: "arn:aws:iam::111111111111:root" }),
-  },
-  {
-    RoleName: `cdk-x-deploy-role-${account}`,
-    Path: "/",
-    AssumeRolePolicyDocument: trusts({ AWS: `arn:aws:iam::${account}:root` }),
-  },
-  {
-    RoleName: `cdk-x-cfn-exec-role-${account}`,
-    Path: "/",
-    AssumeRolePolicyDocument: trusts({ Service: "cloudformation.amazonaws.com" }),
-  },
-  {
-    RoleName: "fidant-ci-deploy",
-    Path: "/",
-    AssumeRolePolicyDocument: trusts({
-      Federated: `arn:aws:iam::${account}:oidc-provider/token.actions.githubusercontent.com`,
-    }),
-  },
-  {
-    RoleName: "AWSReservedSSO_Admin_0123456789abcdef",
+  role("OrganizationAccountAccessRole", trusts({ AWS: "arn:aws:iam::111111111111:root" })),
+  role(deployRole(account), trusts({ AWS: `arn:aws:iam::${account}:root` })),
+  role(
+    `cdk-hnb659fds-cfn-exec-role-${account}-eu-north-1`,
+    trusts({ Service: "cloudformation.amazonaws.com" }),
+    { can: ["iam:CreateUser"] },
+  ),
+  role("fidant-ci-deploy", github(account, deploySubject)),
+  role("AWSReservedSSO_Admin_0123456789abcdef", trusts({ AWS: "x" }), {
     Path: "/aws-reserved/sso.amazonaws.com/",
-    AssumeRolePolicyDocument: trusts({ AWS: "x" }),
-  },
+  }),
 ];
 // biome-ignore lint/suspicious/noExplicitAny: the stub's state is read and changed freely by the tests.
 type State = any;
@@ -160,7 +185,16 @@ const fresh = (): State => ({
   roles: {
     "fidant-mgmt": [],
     "fidant-dns": roles("222222222222"),
-    "fidant-poc": roles("333333333333"),
+    "fidant-poc": [
+      ...roles("333333333333"),
+      role(
+        "fidant-release",
+        github("333333333333", releaseSubject, {
+          [`${githubIssuer}:job_workflow_ref`]: `${releaseWorkflow}@refs/heads/main`,
+        }),
+      ),
+      role("task", trusts({ Service: "ecs-tasks.amazonaws.com" })),
+    ],
   },
   iamUsers: { "fidant-poc": [{ UserName: "fidant-mail", keys: [] }] },
   services: ["sso.amazonaws.com"],
@@ -209,6 +243,9 @@ const world = () => {
   };
 };
 const lines = (result: { stdout: string }) => result.stdout.trimEnd().split("\n").slice(1);
+const clear =
+  "no way in found among the IAM users, the roles and account access manager; nothing else was looked at";
+const second = "other user: second, ENABLED";
 const event = (seconds: number, fields: object) => ({
   eventID: `${seconds}-${JSON.stringify(fields).length}`,
   eventTime: iso(seconds),
@@ -269,7 +306,7 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
       "runner\tENABLED\tyou",
       `${exposed}\tENABLED`,
       "second\tENABLED",
-      "no other way in found",
+      clear,
     ]);
     change((s) => {
       s.iamUsers = {
@@ -277,42 +314,54 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
         "fidant-mgmt": [{ UserName: "planted", keys: [] }],
       };
       s.services.push("account-access.amazonaws.com");
+      s.roles["fidant-mgmt"] = [
+        role("fidant-release", github("111111111111", releaseSubject)),
+        role("inside", trusts({ AWS: "111111111111" })),
+      ];
       s.roles["fidant-dns"].push(
-        {
-          RoleName: "outside",
-          Path: "/",
-          AssumeRolePolicyDocument: trusts({ AWS: "arn:aws:iam::999999999999:root" }),
-        },
-        { RoleName: "open", Path: "/", AssumeRolePolicyDocument: trusts("*") },
-        {
-          RoleName: "other-provider",
-          Path: "/",
-          AssumeRolePolicyDocument: trusts({
-            Federated: "arn:aws:iam::222222222222:oidc-provider/idp.example",
-          }),
-        },
+        role("outside", trusts({ AWS: "arn:aws:iam::999999999999:root" })),
+        role("open", trusts("*")),
+        role(
+          "other-provider",
+          trusts({ Federated: "arn:aws:iam::222222222222:oidc-provider/idp.example" }),
+        ),
+        role("anywhere", trusts({ Service: "rolesanywhere.amazonaws.com" })),
+        role("function", trusts({ Service: "lambda.amazonaws.com" }), { can: ["sts:AssumeRole"] }),
+      );
+      s.roles["fidant-poc"][3].AssumeRolePolicyDocument = github(
+        "333333333333",
+        "repo:someone/else:environment:production",
       );
     });
     const result = await run(start, "who");
     assert.deepEqual(lines(result).slice(3), [
       "found fidant-mgmt user planted",
+      "found fidant-mgmt role fidant-release, which trusts arn:aws:iam::ACCOUNT:oidc-provider/token.actions.githubusercontent.com",
+      "found fidant-mgmt role inside, which trusts ACCOUNT",
       "found fidant-poc user fidant-mail",
+      "found fidant-poc role fidant-ci-deploy, which trusts arn:aws:iam::ACCOUNT:oidc-provider/token.actions.githubusercontent.com",
       "found fidant-dns role outside, which trusts arn:aws:iam::ACCOUNT:root",
       "found fidant-dns role open, which trusts *",
       "found fidant-dns role other-provider, which trusts arn:aws:iam::ACCOUNT:oidc-provider/idp.example",
+      "found fidant-dns role anywhere, which trusts rolesanywhere.amazonaws.com",
+      "found fidant-dns role function, which can give access and which lambda.amazonaws.com uses",
       "found fidant-mgmt account access manager, which is on",
     ]);
     assert.equal(result.status, 1);
     change((s) => {
       s.services.pop();
-      for (const u of [...s.iamUsers["fidant-poc"], ...s.iamUsers["fidant-mgmt"]]) {
-        u.shut = true;
-      }
-      for (const r of s.roles["fidant-dns"].slice(-3)) {
+      s.iamUsers["fidant-poc"][0] = { UserName: "fidant-mail", keys: ["Inactive"], password: true };
+      s.iamUsers["fidant-mgmt"][0].shut = true;
+      for (const r of [...s.roles["fidant-mgmt"], ...s.roles["fidant-dns"].slice(-5)]) {
         r.shut = true;
       }
+      s.roles["fidant-poc"][3].AssumeRolePolicyDocument = github("333333333333", deploySubject);
     });
-    assert.equal(lines(await run(start, "who")).at(-1), "no other way in found");
+    assert.equal(lines(await run(start, "who")).at(-1), "found fidant-poc user fidant-mail");
+    change((s) => {
+      s.iamUsers["fidant-poc"][0].password = false;
+    });
+    assert.equal(lines(await run(start, "who")).at(-1), clear);
   });
 
   test("end denies the user beside the permission set's own policy, removes their access and revokes the roles a sign-in can take", async () => {
@@ -335,14 +384,14 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     assert.deepEqual(statements(), [
       own,
       {
-        Sid: "FidantDenyExposedId",
+        Sid: `FidantDenyExposedId${cutoff}`,
         Effect: "Deny",
         Action: "*",
         Resource: "*",
         Condition: { StringEquals: { "identitystore:userId": ["id-exposed"] } },
       },
       {
-        Sid: "FidantDenyExposedName",
+        Sid: `FidantDenyExposedName${cutoff}`,
         Effect: "Deny",
         Action: "*",
         Resource: "*",
@@ -354,7 +403,7 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     assert.deepEqual(s.users[0].groups, ["admins"]);
     assert.deepEqual(
       s.roles["fidant-poc"].filter((r: State) => r.policy).map((r: State) => r.RoleName),
-      ["OrganizationAccountAccessRole", "cdk-x-deploy-role-333333333333"],
+      ["OrganizationAccountAccessRole", deployRole("333333333333")],
     );
     assert.deepEqual(lines(await run(start + 60, "end", exposed)), [
       `denied ${exposed} in the permission set Admin, in 3 accounts`,
@@ -392,10 +441,111 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     const result = await run(start, "end", exposed);
     assert.match(
       result.stdout,
-      /Admin would shut you out too, so it went no further than fidant-dns\nFAILED to deny in the permission set Admin\n/,
+      /Admin went no further than fidant-dns, or it could shut you out: An error occurred \(AccessDenied\)[\s\S]*\nFAILED to deny in the permission set Admin\n/,
     );
     assert.match(result.stdout, /not done: run end again\n$/);
     assert.doesNotMatch(JSON.stringify(statements()), /Planted/);
+  });
+
+  test("end takes the simulator's yes to the runner only once it refuses the user being denied", async () => {
+    const { run, change, load } = world();
+    change((s) => {
+      s.simulator = "allowed";
+    });
+    const result = await run(start, "end", exposed);
+    assert.match(
+      result.stdout,
+      /Admin went no further than fidant-dns, or it could shut you out: the simulator doesn't refuse a\.exposed@fidant\.example in fidant-dns\nFAILED to deny in the permission set Admin\n/,
+    );
+    assert.equal(load().sets[0].live["fidant-mgmt"], undefined);
+  });
+
+  test("a user whose name a policy would read as a pattern is denied by the user ID alone, and loses every group", async () => {
+    const { run, change, disable, load, statements } = world();
+    const planted = "evil!*";
+    change((s) => {
+      s.users[2] = {
+        id: "id-evil",
+        name: planted,
+        status: "ENABLED",
+        groups: ["admins"],
+        assignments: ["fidant-dns"],
+      };
+    });
+    const result = await run(start, "end", planted);
+    assert.deepEqual(lines(result).slice(0, 4), [
+      `the policy can't hold the name ${planted}, so only the user ID denies it`,
+      `denied ${planted} in the permission set Admin, in 3 accounts`,
+      `removed ${planted} from the group admins`,
+      `removed an assignment of ${planted}`,
+    ]);
+    assert.equal(result.status, 0);
+    assert.deepEqual([load().users[2].groups, load().users[2].assignments], [[], []]);
+    assert.deepEqual(
+      statements().map((x: State) => x.Condition),
+      [undefined, { StringEquals: { "identitystore:userId": ["id-evil"] } }],
+    );
+    disable(planted);
+    assert.deepEqual(lines(await run(cutoff + 900, "check", planted)), [
+      `other user: ${exposed}, ENABLED`,
+      "ended, 4 roles revoked, 15 minutes after the cut-off",
+    ]);
+    change((s) => {
+      s.users.pop();
+    });
+    assert.match(
+      (await run(cutoff + 900, "end", planted, "gone")).stdout,
+      /there is no user ID, so nothing was changed\n$/,
+    );
+  });
+
+  test("a role that is cut off by name stays cut off and checked after its trust is put back", async () => {
+    const { run, change, disable, load } = world();
+    const task = (s: State) => s.roles["fidant-poc"].at(-1);
+    await run(start, "end", exposed);
+    disable(exposed);
+    assert.match((await run(start, "cut", "fidant-prod", "task")).stdout, /^usage: /);
+    assert.match(
+      (await run(start, "cut", "fidant-poc", "typo")).stdout,
+      /FAILED to revoke fidant-poc typo: run it again\n$/,
+    );
+    assert.deepEqual(lines(await run(start + 60, "cut", "fidant-poc", "task")), [
+      `revoked fidant-poc task, cut-off ${iso(cutoff + 60)}`,
+    ]);
+    assert.deepEqual(lines(await run(cutoff + 900, "check", exposed)), [
+      "not revoked fidant-poc task",
+      second,
+      "not ended",
+    ]);
+    assert.match(
+      (await run(cutoff + 87300, "lift")).stdout,
+      /too early: run it again in 60 seconds\n$/,
+    );
+    assert.ok(
+      lines(await run(start + 120, "end", exposed)).includes("revoked 3 roles in fidant-poc"),
+    );
+    assert.equal(
+      task(load()).policy.Statement[0].Condition.DateLessThan["aws:TokenIssueTime"],
+      iso(cutoff + 120),
+    );
+    assert.deepEqual(lines(await run(cutoff + 1020, "check", exposed)), [
+      second,
+      "ended, 5 roles revoked, 15 minutes after the cut-off",
+    ]);
+    change((s) => {
+      s.events = [
+        event(cutoff + 200, { eventName: "CreateUser", userIdentity: session("task", "x", start) }),
+      ];
+    });
+    assert.deepEqual(lines(await run(cutoff + 1020, "check", exposed)), [
+      second,
+      `live\t${iso(cutoff + 200)}\teu-north-1\tiam.amazonaws.com\tCreateUser\ttask`,
+      "not ended",
+    ]);
+    assert.equal(
+      lines(await run(cutoff + 1020, "read", iso(start)))[0],
+      `${iso(cutoff + 200)}\tPOC\teu-north-1\tiam.amazonaws.com\tCreateUser\ttask\t-\tok`,
+    );
   });
 
   test("end goes on past a failed step, says why it failed, and doesn't print done", async () => {
@@ -435,6 +585,12 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
       s.issued = iso(cutoff + 60);
     });
     assert.deepEqual(lines(await run(cutoff + 900, "check", exposed)), [
+      second,
+      "ended, 4 roles revoked, 15 minutes after the cut-off",
+    ]);
+    assert.equal((await run(cutoff + 1000, "end", exposed)).status, 0);
+    assert.deepEqual(lines(await run(cutoff + 2500, "check", exposed)), [
+      second,
       "ended, 4 roles revoked, 15 minutes after the cut-off",
     ]);
   });
@@ -448,6 +604,7 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     );
     assert.deepEqual(lines(await run(cutoff + 900, "check", exposed)), [
       `${exposed} is ENABLED, not DISABLED`,
+      second,
       "not ended",
     ]);
     disable(exposed);
@@ -467,12 +624,15 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
         }),
         event(cutoff + 8, {
           eventName: "NewSession",
-          userIdentity: session("cdk-x-deploy-role-1", "ci", cutoff + 1),
+          userIdentity: session(deployRole("333333333333"), "ci", cutoff + 1),
         }),
       ];
     });
     const ended = await run(cutoff + 900, "check", exposed);
-    assert.deepEqual(lines(ended), ["ended, 4 roles revoked, 15 minutes after the cut-off"]);
+    assert.deepEqual(lines(ended), [
+      second,
+      "ended, 4 roles revoked, 15 minutes after the cut-off",
+    ]);
     assert.equal(ended.status, 0);
   });
 
@@ -485,7 +645,7 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     });
     const late =
       "trail late: it doesn't show your own calls of the last 30 minutes in all three accounts; run it again in 5 minutes";
-    assert.deepEqual(lines(await run(cutoff + 900, "check", exposed)), [late, "not ended"]);
+    assert.deepEqual(lines(await run(cutoff + 900, "check", exposed)), [second, late, "not ended"]);
     assert.deepEqual(lines(await run(cutoff + 900, "read", iso(start))), [late]);
     change((s) => {
       s.logging = "False";
@@ -496,6 +656,7 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     ]) {
       const result = await run(cutoff + 900, ...args);
       assert.deepEqual(lines(result), [
+        ...(args[0] === "check" ? [second] : []),
         "the trail fidant-watch is off, which is a finding: turn it on",
       ]);
       assert.equal(result.status, 1);
@@ -540,11 +701,7 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
       ];
       s.sets.push({ arn: "arn:new", name: "Planted", inline: "", live: {} });
       s.iamUsers["fidant-dns"] = [{ UserName: "planted", keys: ["Active"] }];
-      s.roles["fidant-dns"].push({
-        RoleName: "planted",
-        Path: "/",
-        AssumeRolePolicyDocument: trusts({ AWS: "222222222222" }),
-      });
+      s.roles["fidant-dns"].push(role("planted", trusts({ AWS: "222222222222" })));
     });
     const result = await run(cutoff + 900, "check", exposed);
     const planted = "AWSReservedSSO_Planted_0123456789abcdef";
@@ -555,7 +712,9 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
         `fidant-${p} ${planted}: ${exposed} allowed`,
       ]),
       "not revoked fidant-dns planted",
+      second,
       "found fidant-dns user planted",
+      "found fidant-dns role planted, which trusts ACCOUNT",
       `live\t${iso(cutoff + 1)}\teu-north-1\tiam.amazonaws.com\tCreateUser\t${exposed}`,
       `live\t${iso(cutoff + 2)}\teu-north-1\tsso.amazonaws.com\tGetRoleCredentials\t${exposed}`,
       `live\t${iso(cutoff + 3)}\teu-north-1\tiam.amazonaws.com\tCreateRole\tOrganizationAccountAccessRole`,
@@ -623,7 +782,14 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
           userIdentity: session("AWSReservedSSO_Admin_1", "runner", start),
         }),
         event(start + 6, {
-          eventName: "UpdateStack",
+          eventName: "CreateBucket",
+          userIdentity: {
+            ...session("cdk-x-cfn-exec-role-1", "AWSCloudFormation", start),
+            invokedBy: "cloudformation.amazonaws.com",
+          },
+        }),
+        event(start + 6, {
+          eventName: "CreateAccessKey",
           userIdentity: session("cdk-x-cfn-exec-role-1", "AWSCloudFormation", start),
         }),
         event(start + 7, {
@@ -635,7 +801,20 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
         }),
         event(start + 8, {
           eventName: "PutRolePolicy",
-          requestParameters: { policyName: "FidantRevokeOlderSessions", roleName: "x" },
+          requestParameters: {
+            policyName: "FidantRevokeOlderSessions",
+            roleName: "x",
+            policyDocument: JSON.stringify(cutOffAt(iso(start))),
+          },
+          userIdentity: session("AWSReservedSSO_Admin_1", "runner", start),
+        }),
+        event(start + 9, {
+          eventName: "PutRolePolicy",
+          requestParameters: {
+            policyName: "FidantRevokeOlderSessions",
+            roleName: "y",
+            policyDocument: '{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}',
+          },
           userIdentity: session("AWSReservedSSO_Admin_1", "runner", start),
         }),
       ];
@@ -644,8 +823,11 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
       `${iso(start + 1)}\tPOC\teu-north-1\tiam.amazonaws.com\tCreateUser\t${exposed}\tplanted\tok`,
       `${iso(start + 2)}\tPOC\teu-north-1\tsecretsmanager.amazonaws.com\tGetSecretValue\t${exposed}\tarn:ACCOUNT:RelayMaster\tok`,
       `${iso(start + 5)}\tMGMT\teu-north-1\tidentitystore.amazonaws.com\tCreateGroupMembership\trunner\t-\tok`,
+      `${iso(start + 6)}\tPOC\teu-north-1\tiam.amazonaws.com\tCreateAccessKey\tcdk-x-cfn-exec-role-1\t-\tok`,
       `${iso(start + 7)}\tPOC\teu-north-1\tsts.amazonaws.com\tAssumeRoleWithWebIdentity\trepo:x\tarn:aws:iam::ACCOUNT:role/fidant-ci-deploy\tok`,
+      `${iso(start + 9)}\tPOC\teu-north-1\tiam.amazonaws.com\tPutRolePolicy\trunner\ty\tok`,
       "your cut-offs\tPOC\t1",
+      "by stacks\tPOC\tcdk-x-cfn-exec-role-1\t1",
       "reads\tPOC\tiam.amazonaws.com\tListRoles\t2",
       `end of the trail since ${iso(start)}`,
     ]);
@@ -690,9 +872,36 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     );
   });
 
+  test("lift counts from the newest deny, also when its end failed, and touches no cut-off that someone changed", async () => {
+    const { run, change, disable, load } = world();
+    await run(start, "end", exposed);
+    disable(exposed, "second");
+    change((s) => {
+      s.dead = "iam put-role-policy";
+    });
+    assert.equal((await run(cutoff + 87200, "end", "second")).status, 1);
+    change((s) => {
+      s.dead = "";
+    });
+    assert.match(
+      (await run(cutoff + 87300, "lift")).stdout,
+      /too early: run it again in 87800 seconds\n$/,
+    );
+    change((s) => {
+      s.roles["fidant-dns"][0].policy.Statement[0].Condition = {};
+    });
+    const before = JSON.stringify([load().sets, load().roles]);
+    assert.match(
+      (await run(cutoff + 87200 + 87900, "lift")).stdout,
+      /someone changed the cut-off on fidant-dns OrganizationAccountAccessRole, so nothing was lifted: run end again\n$/,
+    );
+    assert.equal(JSON.stringify([load().sets, load().roles]), before);
+    assert.match((await world().run(start, "lift")).stdout, /\nno cut-off: end has put no deny/);
+  });
+
   test("a call to AWS that keeps failing never lets a mode look finished", async () => {
     const { run, change, disable } = world();
-    const finished = /^(done|ended|lifted$|end of the trail|no other way in)/m;
+    const finished = /^(done|ended|lifted$|end of the trail|no way in)/m;
     const dead = async (called: string, now: number, ...args: string[]) => {
       change((s) => {
         s.dead = called;
@@ -704,15 +913,18 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
         s.dead = "";
       });
     };
-    await dead("iam list-roles", start, "who");
+    await dead("iam get-account-authorization-details", start, "who");
+    await dead("iam get-login-profile", start, "who");
+    await dead("iam simulate-principal-policy", start, "who");
     await dead("identitystore list-group-memberships-for-member", start, "end", exposed);
     await dead("iam get-role-policy", start, "end", exposed);
     await run(start, "end", exposed);
     disable(exposed);
     await dead("sso-admin list-account-assignments-for-principal", cutoff + 900, "check", exposed);
-    await dead("iam get-role-policy", cutoff + 900, "check", exposed);
+    await dead("iam get-account-authorization-details", cutoff + 900, "check", exposed);
     await dead("logs filter-log-events", cutoff + 900, "check", exposed);
     await dead("logs filter-log-events", cutoff + 900, "read", iso(start));
-    await dead("iam list-role-policies", cutoff + 87300, "lift");
+    await dead("iam get-account-authorization-details", cutoff + 87300, "lift");
+    await dead("iam delete-role-policy", cutoff + 87300, "lift");
   });
 });
