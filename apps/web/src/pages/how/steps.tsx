@@ -1,5 +1,5 @@
 // The technical detail of each /how step in step-list.ts: the reader's version of
-// docs/how-fidant-works.md, split over the pages at /how/<slug>.
+// docs/how-fidant-works/, split over the pages at /how/<slug>.
 // Keep every sentence true of what the code does today.
 
 import { Fragment } from "preact";

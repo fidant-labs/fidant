@@ -1,7 +1,7 @@
 // /how/cli: how the CLI works, one of the docs pages (DocsLayout). Its title and lede
 // are in the technical text (en.ts and sv.ts, how.docs.cli), its sections in cli-en.ts and
 // cli-sv.ts. /apps/cli is the CLI's short page.
-// A reader's version of the CLI's parts of docs/how-fidant-works.md: change both together.
+// A reader's version of the CLI's parts of docs/how-fidant-works/: change both together.
 
 import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";

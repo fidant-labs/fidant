@@ -144,7 +144,7 @@ It must print one `read <region>` line for each Region that the search names on 
 
 1. `s=$(date +%s); echo "$s"` prints a number. Then open the relay box's browser SSH from the Lightsail console and close it once the prompt shows. "Fidant AWS box access opened" may email.
 2. About 15 minutes later, in the same shell: `aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=lightsail.amazonaws.com --start-time "$s" --query 'Events[].CloudTrailEvent' --output json --profile fidant-poc --region eu-north-1 | jq -r '[.[] | fromjson | select((.userIdentity.sessionContext.sessionIssuer.userName // "") | startswith("AWSReservedSSO_")) | .eventName] | if length == 0 then "too early" elif index("GetInstanceAccessDetails") then "asks for them" else "does not: " + (unique | join(" ")) end'` must print one line.
-   - `asks for them`: browser SSH needs the call, so the boundary keeps a deploy job's console session out too. A pull request then removes the "may still reach browser SSH" caveats from `docs/how-fidant-works.md` and `relay-box.md`, with a record that amends 0164 and 0090.
+   - `asks for them`: browser SSH needs the call, so the boundary keeps a deploy job's console session out too. A pull request then removes the "may still reach browser SSH" caveats from the files in `docs/how-fidant-works/` and `relay-box.md`, with a record that amends 0164 and 0090.
    - `does not:` and the names of the calls: the caveats stay. Run it once more 15 minutes later first, since CloudTrail can deliver late.
    - `too early`: run it again a few minutes later.
 

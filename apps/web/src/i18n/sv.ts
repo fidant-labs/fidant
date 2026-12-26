@@ -6,7 +6,7 @@ import type { Technical } from "./en.ts";
 import type { Section } from "./site-en.ts";
 
 export const sv: { technical: Technical } = {
-  // En läsarversion av docs/how-fidant-works.md, som är källan. Ändra båda tillsammans.
+  // En läsarversion av docs/how-fidant-works/, som är källan. Ändra båda tillsammans.
   technical: {
     sections: {
       request: {
