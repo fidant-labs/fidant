@@ -51,6 +51,7 @@ import {
   openTraces,
   pill,
   recordTotals,
+  serverSwitch,
   submission,
   submitted,
   tabKey,
@@ -2291,41 +2292,7 @@ test("the request page says when it can't reach the server, before the link is c
   leaks.watchContent("text", text);
   const label = makeLabel(leaks, canary, "API key");
   const page = await demo.open("recipient");
-  // While the server is "down", each socket closes before it opens, and the open ones drop.
-  await page.addInitScript(() => {
-    const g = globalThis as { down?: boolean; closes?: number; setDown?: (down: boolean) => void };
-    const sockets = new Set<WebSocket>();
-    g.down = true;
-    g.closes = 0;
-    globalThis.WebSocket = class extends globalThis.WebSocket {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        super(url, protocols);
-        sockets.add(this);
-        this.addEventListener("close", () => {
-          g.closes = (g.closes ?? 0) + 1;
-        });
-        if (g.down) {
-          this.close();
-        }
-      }
-    };
-    g.setDown = (down) => {
-      g.down = down;
-      g.closes = 0;
-      if (down) {
-        for (const socket of sockets) {
-          socket.close();
-        }
-      }
-    };
-  });
-  const setDown = (down: boolean) =>
-    page.evaluate(
-      (value) => (globalThis as { setDown?: (down: boolean) => void }).setDown?.(value),
-      down,
-    );
-  const socketClosed = () =>
-    page.waitForFunction(() => ((globalThis as { closes?: number }).closes ?? 0) > 0);
+  const setDown = await serverSwitch(page, true);
   const alert = page.getByRole("alert");
   const expectLost = async () => {
     await expect(alert).toHaveAttribute("data-banner", "lost-server");
@@ -2340,19 +2307,46 @@ test("the request page says when it can't reach the server, before the link is c
   };
   await page.clock.install();
 
-  const link = await ask(page, "text", label);
-  await socketClosed();
+  await ask(page, "text", label, "group");
+  await setDown(true);
   // The page waits LOST_AFTER_MS (10 s) before it says so.
   await page.clock.fastForward(10_000);
   await expectLost();
-  await expect(page.getByRole("button", { name: "Copy link for Person 1" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Copy link for Group 1" })).toBeEnabled();
   await setDown(false);
   await expectBack();
 
   await setDown(true);
-  await socketClosed();
+  await page.getByRole("radio", { name: "One person" }).check();
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: "Request link for Person 1" });
+  await expect(shown).toHaveText(/\/s\//);
+  const link = (await shown.textContent()) ?? "";
   await page.clock.fastForward(10_000);
   await expectLost();
+  // The bar sticks where it fits and covers nothing that has focus; at 400 % zoom it scrolls away.
+  for (const [width, height, sticks] of [
+    [360, 800, true],
+    [320, 256, false],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const covered = await page.evaluate(() => {
+      const bar = document.querySelector('[data-banner="lost-server"]');
+      const stops = document.querySelectorAll<HTMLElement>(
+        "main :is(a, button, input):not(:disabled)",
+      );
+      return [...stops].reverse().flatMap((stop) => {
+        stop.focus();
+        const box = stop.getBoundingClientRect();
+        const over = bar?.getBoundingClientRect();
+        const hidden = !over || (box.top >= over.top - 1 && box.bottom <= over.bottom + 1);
+        return hidden && document.activeElement === stop ? [stop.outerHTML.slice(0, 200)] : [];
+      });
+    });
+    expect(covered, `under the bar at ${width}x${height}`).toEqual([]);
+    await page.getByRole("button", { name: "Copy link for Person 1" }).focus();
+    await (sticks ? expect(alert).toBeInViewport() : expect(alert).not.toBeInViewport());
+  }
   await setDown(false);
   await expectBack();
 

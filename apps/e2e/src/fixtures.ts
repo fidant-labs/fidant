@@ -742,6 +742,58 @@ export async function expectStepAtTop(heading: Locator): Promise<void> {
     .toBe("at the top");
 }
 
+/**
+ * Lets a test take the server away from `page` and give it back, from the start with `down`. While
+ * it is down, each socket closes before it opens, and the open ones drop: call the result with true,
+ * which waits for a close, or false.
+ */
+export async function serverSwitch(
+  page: Page,
+  down = false,
+): Promise<(down: boolean) => Promise<void>> {
+  type Switch = { down: boolean; closes: number; set(down: boolean): void };
+  await page.addInitScript((initial) => {
+    const sockets = new Set<WebSocket>();
+    const server: Switch = {
+      down: initial,
+      closes: 0,
+      set(next) {
+        if (next !== server.down) {
+          server.closes = 0;
+        }
+        server.down = next;
+        for (const socket of next ? sockets : []) {
+          socket.close();
+        }
+      },
+    };
+    (globalThis as unknown as { server: Switch }).server = server;
+    globalThis.WebSocket = class extends globalThis.WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        sockets.add(this);
+        this.addEventListener("close", () => {
+          server.closes++;
+        });
+        if (server.down) {
+          this.close();
+        }
+      }
+    };
+  }, down);
+  return async (next) => {
+    await page.evaluate(
+      (value) => (globalThis as unknown as { server: Switch }).server.set(value),
+      next,
+    );
+    if (next) {
+      await page.waitForFunction(
+        () => (globalThis as unknown as { server: Switch }).server.closes > 0,
+      );
+    }
+  };
+}
+
 /** Ticks "Use our relay if needed" on step 2 of the send page, so after `continueToLinks`; a no-op when it is already ticked. A test that needs a relayed path calls it. */
 export async function allowRelay(page: Page): Promise<void> {
   const box = page.getByLabel("Use our relay if needed");

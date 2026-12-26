@@ -13,6 +13,7 @@ import {
   openTraces,
   recipientRow,
   recordTotals,
+  serverSwitch,
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
@@ -554,44 +555,10 @@ for (const check of [false, true]) {
 
 test("a sender who loses the server sees the text wording", async ({ actor }) => {
   const { page: sender } = await actor("sender");
-  await sender.addInitScript(() => {
-    const g = globalThis as {
-      serverOpen?: boolean;
-      serverClosed?: boolean;
-      dropServer?: () => void;
-    };
-    const sockets: WebSocket[] = [];
-    let dropped = false;
-    globalThis.WebSocket = class extends globalThis.WebSocket {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        super(url, protocols);
-        sockets.push(this);
-        // Closed here, not on open: an open would let the page clear its lost-server timer.
-        if (dropped) {
-          this.close();
-        }
-        this.addEventListener("open", () => {
-          g.serverOpen = true;
-        });
-        this.addEventListener("close", () => {
-          g.serverClosed = true;
-        });
-      }
-    };
-    g.dropServer = () => {
-      dropped = true;
-      for (const socket of sockets) {
-        socket.close();
-      }
-    };
-  });
+  const setDown = await serverSwitch(sender);
   await sender.clock.install();
   await sender.goto("/send#secret");
-  await sender.waitForFunction(() => (globalThis as { serverOpen?: boolean }).serverOpen === true);
-  await sender.evaluate(() => (globalThis as { dropServer?: () => void }).dropServer?.());
-  await sender.waitForFunction(
-    () => (globalThis as { serverClosed?: boolean }).serverClosed === true,
-  );
+  await setDown(true);
   // The page waits LOST_AFTER_MS (10 s) before it says so.
   await sender.clock.fastForward(10_000);
   const alert = sender.getByRole("alert");
