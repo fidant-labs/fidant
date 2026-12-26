@@ -37,16 +37,26 @@ export function useCopyNote() {
   const [note, setNote] = useState<CopyNote | "">("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const hide = useRef(() => setNote("")).current;
+
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      if (hideLast === hide) {
+        hideLast = () => {};
+      }
+    },
+    [hide],
+  );
 
   const showNote = (next: CopyNote) => {
     clearTimeout(timer.current);
     if (next === "copied") {
       hideLast();
-      hideLast = () => setNote("");
+      hideLast = hide;
     }
     setNote(next);
-    timer.current = setTimeout(() => setNote(""), 4000);
+    timer.current = setTimeout(hide, 4000);
   };
 
   const copy = async (text: string) => {
