@@ -24,7 +24,7 @@ import { upgradeHow } from "./install.ts";
 import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
 import { drawLine, ERASE_LINE } from "./name-line.ts";
 import { type ChoiceField, pickList, pickPrompt } from "./pick.ts";
-import { eraseDrawn, fieldPrompt, QUIET_MS } from "./secret-input.ts";
+import { DROPPED, eraseDrawn, fieldPrompt, QUIET_MS } from "./secret-input.ts";
 import type { SendOutcome } from "./send.ts";
 import { combinedExitCode, exitCodeFor, runSend, TAKEN, UNSENDABLE } from "./send-command.ts";
 import { FORM_CHANGED, type SenderInput } from "./sender.ts";
@@ -1719,7 +1719,9 @@ test("a status line before a question's prompt parts it from nothing, and keys t
   assert.ok(run.err.text.endsWith(`Lunch (choice)\n${CLOSED}\n`));
   t.mock.timers.tick(QUIET_MS);
   await until(() =>
-    run.err.text.endsWith(`${CLOSED}\n${pickList(LUNCH)}${PASTE_ON}${pickPrompt(LUNCH)}`),
+    run.err.text.endsWith(
+      `${CLOSED}\n${pickList(LUNCH)}${DROPPED}\r\n${PASTE_ON}${pickPrompt(LUNCH)}`,
+    ),
   );
   await run.type("\x03");
   assert.equal(await run.code, 130);

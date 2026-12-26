@@ -6,6 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { ERASE_LINE } from "./name-line.ts";
 import {
+  DROPPED,
   eraseDrawn,
   fieldPrompt,
   MAX_ECHOED,
@@ -181,6 +182,7 @@ const ALLOWED = new RegExp(
     "\\x1b\\[\\?2004[hl]",
     PROMPT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
     "\\r\\n",
+    DROPPED.replace(".", "\\."),
     "Nothing to send: the secret is empty\\.",
     "[\\d,]+ of 10,000 characters\\. Shorten the secret to share it\\.",
     "\\nSomething went wrong while reading the secret\\.\\n",
@@ -593,12 +595,22 @@ test("with discardEarly, input before a quiet period is dropped and the prompt i
   assert.equal(fake.timers.length, 1);
   assert.deepEqual(fake.writes, []);
   fake.quiet();
-  assert.deepEqual(fake.writes, [`\x1b[?2004h${PROMPT}`]);
+  assert.deepEqual(fake.writes, [`${DROPPED}\r\n\x1b[?2004h${PROMPT}`]);
   fake.type("hunter2\r");
   fake.quiet();
   assert.deepEqual(await result, { text: "hunter2" });
   assert.ok(fake.restored());
   assertNothingShown(fake.writes);
+});
+
+test("with discardEarly, a prompt that nothing came before is drawn alone", async () => {
+  const fake = fakeIo();
+  const result = promptSecret({ ...fake.io, discardEarly: true });
+  fake.quiet();
+  assert.deepEqual(fake.writes, [`\x1b[?2004h${PROMPT}`]);
+  fake.type("hunter2\r");
+  fake.quiet();
+  assert.deepEqual(await result, { text: "hunter2" });
 });
 
 test("with discardEarly, Ctrl-C while input is discarded still cancels, with no prompt drawn", async () => {

@@ -162,6 +162,7 @@ const SIGNAL_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
  * line break would otherwise wait in the tty for the menu, or the shell, to read them.
  */
 export const QUIET_MS = 100;
+export const DROPPED = "What was typed or pasted before this prompt was dropped.";
 
 const PASTE_ON = "\x1b[?2004h";
 const PASTE_OFF = "\x1b[?2004l";
@@ -350,9 +351,10 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
   };
   let result: PromptResult | undefined;
   let drawn = false;
+  let dropped = false;
   const draw = () => {
     drawn = true;
-    stderr.write(`${PASTE_ON}${prompt}`);
+    stderr.write(`${dropped ? `${DROPPED}\r\n` : ""}${PASTE_ON}${prompt}`);
   };
   /** Draws the prompt once QUIET_MS has passed without input. */
   const drawWhenQuiet = () => {
@@ -367,6 +369,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
   const onText = (input: string) => {
     if (!drawn && !ended) {
       // Before the prompt: dropped, never looked at, but for Ctrl-C.
+      dropped = true;
       if (input.includes("\x03")) {
         ended = true;
         result = { cancelled: "ctrl-c" };
