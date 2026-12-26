@@ -331,6 +331,9 @@ export function candidateAt(candidate: string): [at: string, type: string | unde
   return [`${f[4]?.toLowerCase().replace(/.*\.local$/, "local")} ${f[5]}`, f[7]];
 }
 
+/** No address, or a loopback, link-local or private one. */
+const NOT_PUBLIC = /^($|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1$|f[c-e])/;
+
 /**
  * How a connection runs, from an RTCStatsReport (or any Map of stats): "relay"
  * if either side of the selected candidate pair is a TURN relay candidate, or
@@ -341,8 +344,9 @@ export function candidateAt(candidate: string): [at: string, type: string | unde
  * selected, a side of it has no type, or `mayRelay` and the remote side is at an
  * address that was never signaled: it can be the relay, whose candidate the
  * signaling server withheld. A signaled mDNS name counts by its port, as a browser that
- * can't resolve it never says what it stands for (0181). Addresses are only compared,
- * never kept, sent or logged.
+ * can't resolve it never says what it stands for (0181), unless the remote address is
+ * public or the port is 9, which every TCP-active candidate names. Addresses are only
+ * compared, never kept, sent or logged.
  */
 export function connectionPath(
   stats: ReadonlyMap<string, StatsEntry>,
@@ -360,9 +364,12 @@ export function connectionPath(
     id ? stats.get(id) : undefined,
   );
   const types = [local?.candidateType, remote?.candidateType];
+  const address = (remote?.address ?? remote?.ip ?? "").toLowerCase();
   const known =
-    signaled.get(`${(remote?.address ?? remote?.ip)?.toLowerCase()} ${remote?.port}`) ??
-    signaled.get(`local ${remote?.port}`);
+    signaled.get(`${address} ${remote?.port}`) ??
+    (NOT_PUBLIC.test(address) && remote?.port !== 9
+      ? signaled.get(`local ${remote?.port}`)
+      : undefined);
   if (types.includes("relay") || known === "relay") {
     return "relay";
   }
@@ -673,7 +680,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     // once the candidate is added, so read again a moment later. A restart leaves
     // Firefox without a selected pair for a moment, so an unknown path gets the same.
     await new Promise((resolve) => setTimeout(resolve, PATH_RECHECK_MS));
-    return closed ? first : ((await read()) ?? first);
+    const second = await read();
+    return closed ? first : (second ?? first);
   }
 
   async function addCandidate(candidate: SignalCandidate | null): Promise<void> {

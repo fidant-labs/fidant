@@ -117,6 +117,34 @@ test("connectionPath names no path for a peer-reflexive remote that wasn't signa
   }
 });
 
+test("connectionPath takes an mDNS name's port only for a remote at no public address, and never port 9", () => {
+  const pathAt = (address: string | null, port = 49152) =>
+    connectionPath(
+      prflxAt({ address, port }),
+      new Map([candidateAt(`candidate:1 1 tcp 1 ab-1.local ${port} typ host`)]),
+      true,
+    );
+  for (const address of [
+    "",
+    null,
+    "10.0.0.2",
+    "127.0.0.1",
+    "169.254.1.2",
+    "172.16.0.2",
+    "172.31.0.2",
+    "192.168.1.2",
+    "::1",
+    "FD00::2",
+    "fe80::2",
+  ]) {
+    assert.equal(pathAt(address), "stun", String(address));
+    assert.equal(pathAt(address, 9), undefined, `${address}, port 9`);
+  }
+  for (const address of ["203.0.113.8", "172.32.0.2", "100.10.0.2", "2001:db8::2"]) {
+    assert.equal(pathAt(address), undefined, address);
+  }
+});
+
 test("connectionPath names no path when no pair is selected or a side of it is missing", () => {
   assert.equal(connectionPath(new Map()), undefined);
   // Firefox during a restart: a transport that names no pair.
