@@ -903,6 +903,26 @@ test("a sender whose setup fails with the relay off shows a failed connection", 
   await expect(sender.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
 });
 
+/** A request for one text, on a page that can use only the relay, and its link. */
+async function textRequest(
+  actor: (name: string) => Promise<Actor>,
+  label: string,
+  who: "Person" | "Group" = "Person",
+) {
+  const page = await relayOnly(actor, "recipient", "udp");
+  await page.goto("/request");
+  await page.getByRole("button", { name: "Add a text field" }).click();
+  await page.getByLabel("Label", { exact: true }).fill(label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  if (who === "Group") {
+    await page.getByRole("radio", { name: "A group" }).check();
+  }
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: `Request link for ${who} 1` });
+  await expect(shown).toHaveText(/\/s\//);
+  return { page, link: (await shown.textContent()) ?? "" };
+}
+
 test("the submit page asks for the relay before the requester's form can arrive", async ({
   actor,
   leaks,
@@ -915,19 +935,12 @@ test("the submit page asks for the relay before the requester's form can arrive"
   const text = base32Token(canary.fork("text"), 40);
   leaks.watchContent("text", text);
 
-  const page = await relayOnly(actor, "recipient", "udp");
-  await page.goto("/request");
-  await page.getByRole("button", { name: "Add a text field" }).click();
-  await page.getByLabel("Label", { exact: true }).fill(label);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Add link" }).click();
-  const shown = page.getByRole("status", { name: "Request link for Person 1" });
-  await expect(shown).toHaveText(/\/s\//);
-  const { pathname, hash } = new URL((await shown.textContent()) ?? "");
+  const { page, link } = await textRequest(actor, label);
+  const { pathname } = new URL(link);
 
   // Step 1 asks by itself: no form, no step 2 and nothing to submit yet (decision 0137).
   const { page: sender } = await actor("sender");
-  await sender.goto(pathname + hash);
+  await sender.goto(link);
   const allow = sender.getByRole("button", { name: "Allow our relay", exact: true });
   await expect(allow).toBeVisible({ timeout: 15_000 });
   const ask = sender.locator("p[aria-live]", {
@@ -957,4 +970,67 @@ test("the submit page asks for the relay before the requester's form can arrive"
   ]);
   await clearFinished(page, true);
   expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
+});
+
+test("a group's submit page asks for the relay once, for the form and the answer", async ({
+  actor,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  const label = `Lunch order ${base32Token(canary.fork("label"), 8)}`;
+  leaks.watchText("label", label);
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const { page, link } = await textRequest(actor, label, "Group");
+
+  const { page: sender } = await actor("sender");
+  await sender.goto(link);
+  const allow = sender.getByRole("button", { name: "Allow our relay", exact: true });
+  await allow.click({ timeout: 15_000 });
+  await sender.getByLabel(label).fill(text, { timeout: 30_000 });
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+
+  const step2 = sender.getByRole("region", { name: "Your submission" });
+  const delivered = step2.getByText("Delivered to the requester's page");
+  await expect(delivered.or(allow)).toBeVisible({ timeout: 30_000 });
+  await expect(allow).toHaveCount(0);
+  await expect(step2.getByText("Through our relay")).toBeVisible();
+  await expect(page.getByText(text)).toBeVisible();
+});
+
+test("a yes to the relay on a group's submit page ends with Remove submission", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  const label = `Lunch order ${base32Token(canary.fork("label"), 8)}`;
+  leaks.watchText("label", label);
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const { page, link } = await textRequest(actor, label, "Group");
+  const linkId = new URL(link).pathname.slice("/s/".length);
+
+  const { page: sender } = await actor("sender");
+  await sender.goto(link);
+  await sender
+    .getByRole("button", { name: "Allow our relay", exact: true })
+    .click({ timeout: 15_000 });
+  await sender.getByLabel(label).fill(text, { timeout: 30_000 });
+  // The requester is gone, so what is submitted waits.
+  await page.close();
+
+  const lastHost = async () => (await signals(observed("sender"), "frame-sent", "host")).at(-1);
+  await expect.poll(lastHost).toEqual({ t: "host", links: [], turn: false });
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await submit.click();
+  const granted = { t: "host", links: [linkId], turn: false, turnLinks: [linkId] };
+  await expect.poll(lastHost).toEqual(granted);
+  await sender.getByRole("button", { name: "Remove submission", exact: true }).click();
+  await submit.click();
+  await expect.poll(lastHost).toEqual({ t: "host", links: [linkId], turn: false });
 });
