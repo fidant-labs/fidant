@@ -18,7 +18,7 @@ literal=
 cutting=
 
 usage() {
-  echo "usage: bash $0 who | end <username> [gone|everyone] | cut <profile> <role> | check <username> | read <since> | lift"
+  echo "usage: bash $0 who | end <username> [gone] [everyone] | cut <profile> <role> | check <username> | read <since> | lift"
   exit 1
 }
 
@@ -304,13 +304,15 @@ taken() {
 older_than() { jq -cn --arg t "$1" "$CUTOFF older(\$t)"; }
 
 cutoff_on() {
-  aws iam get-role-policy --role-name "$2" --policy-name "$POLICY" --output json --profile "$1" | jq -ern "$CUTOFF input.PolicyDocument | cutoff"
+  local out
+  out=$(aws iam get-role-policy --role-name "$2" --policy-name "$POLICY" --output json --profile "$1" | jq -ern "$CUTOFF input.PolicyDocument | cutoff") || return 1
+  echo "its cut-off is still $out"
+  [ "$out" = "$cut" ]
 }
 
 revoke() {
-  local out
   again aws iam put-role-policy --role-name "$2" --policy-name "$POLICY" --policy-document "$document" --profile "$1" >/dev/null || return 1
-  out=$(again cutoff_on "$1" "$2") && [ "$out" = "$cut" ]
+  again cutoff_on "$1" "$2" >/dev/null
 }
 
 new_cutoff() {
@@ -397,8 +399,8 @@ has_password() {
 # Rights that make a way in, asked of the simulator without a resource, so one that names a single role or group isn't seen.
 can_grant() {
   local out
-  out=$(aws iam simulate-principal-policy --policy-source-arn "$2" --action-names iam:CreateUser iam:CreateAccessKey iam:PutRolePolicy iam:AttachRolePolicy iam:UpdateAssumeRolePolicy sts:AssumeRole sso:CreateAccountAssignment identitystore:CreateGroupMembership --query 'EvaluationResults[].EvalDecision' --output json --profile "$1" |
-    jq -n 'input | if length == 8 then any(. == "allowed") else "unread" end') && [[ $out =~ ^(true|false)$ ]] && echo "$out"
+  out=$(aws iam simulate-principal-policy --policy-source-arn "$2" --action-names iam:CreateUser iam:CreateAccessKey iam:CreateLoginProfile iam:UpdateLoginProfile iam:PutUserPolicy iam:AttachUserPolicy iam:PutRolePolicy iam:AttachRolePolicy iam:CreatePolicyVersion iam:UpdateAssumeRolePolicy sts:AssumeRole sso:CreateAccountAssignment sso:PutInlinePolicyToPermissionSet identitystore:CreateUser identitystore:CreateGroupMembership --query 'EvaluationResults[].EvalDecision' --output json --profile "$1" |
+    jq -n 'input | if length == 15 then any(. == "allowed") else "unread" end') && [[ $out =~ ^(true|false)$ ]] && echo "$out"
 }
 
 # Ways in that end doesn't close: IAM users, roles that aren't one of the shapes we use, a service's role that can give access, and account access manager.
@@ -671,6 +673,7 @@ main() {
   case "${1:-} $#" in
   "who 1" | "end 2" | "check 2" | "read 2" | "lift 1") ;;
   "end 3") [ "$3" = everyone ] || [ "$3" = gone ] || usage ;;
+  "end 4") [ "$3 $4" = "gone everyone" ] || usage ;;
   "cut 3") [[ " $PROFILES " == *" $2 "* ]] || usage ;;
   *) usage ;;
   esac
@@ -685,7 +688,7 @@ main() {
     else
       [ -n "$id" ] || fail "Identity Center: found no user $name, so nothing was changed; who lists them"
     fi
-    end_access "${3:-}"
+    end_access "${4:-${3:-}}"
     ;;
   cut) cut_off "$2" "$3" ;;
   check)

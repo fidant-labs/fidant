@@ -21,7 +21,7 @@ const stub = (name: string, body: string) => {
   writeFileSync(join(bin, name), body);
   chmodSync(join(bin, name), 0o755);
 };
-stub("date", '#!/bin/sh\necho "$NOW"\n');
+stub("date", '#!/bin/sh\necho $((NOW + $(cat "$STATE.slow" 2>/dev/null || echo 0)))\n');
 stub("sleep", "#!/bin/sh\n");
 // Answers each call as the CLI would after its --query, keeps what the script changes, and refuses a caller whom a provisioned permission set denies.
 stub(
@@ -38,7 +38,7 @@ const out = (value) => console.log(typeof value === "string" ? value : JSON.stri
 const die = (why) => { save(); console.error("An error occurred (" + why + ") for " + s.accounts[profile]); process.exit(254); };
 s.calls.push(called);
 if (!s.accounts[profile]) die("NoProfile");
-if (s.kill === s.calls.length || s.dead === called) { save(); process.exit(137); }
+if (s.dead === called || s.dead === called + " " + at("--permission-set-arn")) { save(); process.exit(137); }
 const glob = (text, pattern) => new RegExp("^" + pattern.split("*").map((p) => p.replace(/[.+?^\${}()|[\\]\\\\]/g, "\\\\$&")).join(".*") + "$").test(text ?? "");
 const list = (x) => [x].flat();
 const denied = (policy, ctx) => (policy ? list(JSON.parse(policy).Statement) : []).some((x) => x.Effect === "Deny" && x.Action === "*" && Object.entries(x.Condition ?? {}).every(([op, keys]) => Object.entries(keys).every(([key, values]) => list(values).some((v) => op === "StringEquals" ? ctx[key] === v : op === "StringLike" ? glob(ctx[key], v) : ctx[key] < v))));
@@ -74,9 +74,9 @@ const commands = {
   "sso-admin describe-account-assignment-deletion-status": () => out({ AccountAssignmentDeletionStatus: { Status: "SUCCEEDED" } }),
   "iam list-roles": () => out({ Roles: s.sets.map((p) => ({ Arn: "arn:aws:iam::" + s.accounts[profile] + ":role/aws-reserved/sso.amazonaws.com/" + roleName(p) })) }),
   "iam get-account-authorization-details": () => out({ RoleDetailList: roles.map((r) => ({ RoleName: r.RoleName, Path: r.Path, Arn: arnOf(r), AssumeRolePolicyDocument: r.AssumeRolePolicyDocument, AttachedManagedPolicies: attached(r), RolePolicyList: [{ PolicyName: "default", PolicyDocument: {} }, ...(r.policy ? [{ PolicyName: "FidantRevokeOlderSessions", PolicyDocument: r.policy }] : [])] })) }),
-  "iam put-role-policy": () => { if (!role) die("NoSuchEntity"); role.policy = JSON.parse(at("--policy-document")); },
-  "iam get-role-policy": () => role.policy ? out({ PolicyDocument: role.policy }) : die("NoSuchEntity"),
-  "iam delete-role-policy": () => { delete role.policy; },
+  "iam put-role-policy": () => { if (!role) die("NoSuchEntity"); role.policy = JSON.parse(at("--policy-document")); if (s.slow) writeFileSync(process.env.STATE + ".slow", String(s.slow)); },
+  "iam get-role-policy": () => role.policy ? out({ PolicyDocument: s.stale-- > 0 ? {} : role.policy }) : die("NoSuchEntity"),
+  "iam delete-role-policy": () => { if (!s.sticky) delete role.policy; },
   "iam list-users": () => out({ Users: s.iamUsers[profile] ?? [] }),
   "iam list-attached-user-policies": () => out({ AttachedPolicies: attached(iamUser) }),
   "iam get-login-profile": () => iamUser.password ? out(iamUser.UserName) : die("NoSuchEntity"),
@@ -202,6 +202,7 @@ const fresh = (): State => ({
   provisioning: { Status: "SUCCEEDED" },
   logging: "True",
   conflicts: 0,
+  stale: 0,
   calls: [],
 });
 let worlds = 0;
@@ -364,10 +365,88 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     assert.equal(lines(await run(start, "who")).at(-1), clear);
   });
 
+  test("a role with one of our names but another trust, account or longer name is found, and end cuts it off like any role that isn't ours", async () => {
+    const { run, change, load } = world();
+    const name = deployRole("222222222222");
+    const itself = trusts({ AWS: "arn:aws:iam::222222222222:root" });
+    change((s) => {
+      for (const r of s.roles["fidant-dns"].slice(0, 3)) {
+        r.AssumeRolePolicyDocument.Statement.push(
+          ...trusts({ AWS: "arn:aws:iam::999999999999:root" }).Statement,
+        );
+      }
+      s.roles["fidant-dns"].push(
+        role(`x${name}`, itself),
+        role(`${name}x`, itself),
+        role("anywhere", trusts({ Service: "rolesanywhere.amazonaws.com" })),
+      );
+      s.roles["fidant-mgmt"] = [
+        role("OrganizationAccountAccessRole", trusts({ AWS: "arn:aws:iam::111111111111:root" })),
+      ];
+    });
+    const found = lines(await run(start, "who"))
+      .slice(3)
+      .map((line) => line.split(", which trusts ")[0]);
+    assert.deepEqual(
+      found,
+      [
+        "mgmt role OrganizationAccountAccessRole",
+        "dns role OrganizationAccountAccessRole",
+        `dns role ${name}`,
+        `dns role cdk-hnb659fds-cfn-exec-role-222222222222-eu-north-1`,
+        `dns role x${name}`,
+        `dns role ${name}x`,
+        "dns role anywhere",
+      ].map((x) => `found fidant-${x.replace("222222222222", "ACCOUNT")}`),
+    );
+    assert.deepEqual(lines(await run(start, "end", exposed)).slice(3, 6), [
+      "revoked 1 roles in fidant-mgmt",
+      "revoked 2 roles in fidant-poc",
+      "revoked 6 roles in fidant-dns",
+    ]);
+    assert.deepEqual(load().roles["fidant-dns"].at(-1).policy, cutOffAt(iso(cutoff)));
+  });
+
+  test("who finds a service's role by each single right that can make a way in", async () => {
+    const { run, change } = world();
+    const rights = [
+      "iam:CreateUser",
+      "iam:CreateAccessKey",
+      "iam:CreateLoginProfile",
+      "iam:UpdateLoginProfile",
+      "iam:PutUserPolicy",
+      "iam:AttachUserPolicy",
+      "iam:PutRolePolicy",
+      "iam:AttachRolePolicy",
+      "iam:CreatePolicyVersion",
+      "iam:UpdateAssumeRolePolicy",
+      "sts:AssumeRole",
+      "sso:CreateAccountAssignment",
+      "sso:PutInlinePolicyToPermissionSet",
+      "identitystore:CreateUser",
+      "identitystore:CreateGroupMembership",
+    ];
+    change((s) => {
+      s.roles["fidant-mgmt"] = rights.map((right) =>
+        role(right.replace(":", "-"), trusts({ Service: "lambda.amazonaws.com" }), {
+          can: [right],
+        }),
+      );
+    });
+    assert.deepEqual(
+      lines(await run(start, "who")).slice(3),
+      rights.map(
+        (right) =>
+          `found fidant-mgmt role ${right.replace(":", "-")}, which can give access and which lambda.amazonaws.com uses`,
+      ),
+    );
+  });
+
   test("end denies the user beside the permission set's own policy, removes their access and revokes the roles a sign-in can take", async () => {
     const { run, change, load, statements } = world();
     change((s) => {
       s.conflicts = 2;
+      s.stale = 2;
     });
     const result = await run(start, "end", exposed);
     assert.deepEqual(lines(result), [
@@ -548,6 +627,78 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     );
   });
 
+  test("a disabled user whose groups AWS doesn't list is ended once deleted, with gone and everyone together too", async () => {
+    const { run, change, disable } = world();
+    await run(start, "end", exposed);
+    disable(exposed);
+    change((s) => {
+      s.dead = "identitystore list-group-memberships-for-member";
+    });
+    assert.match(
+      (await run(start, "end", exposed, "everyone")).stdout,
+      /\nFAILED to list the groups\n[\s\S]*\nnot done: run end again\n$/,
+    );
+    change((s) => {
+      s.users.splice(1, 1);
+    });
+    assert.match((await run(start, "end", exposed, "everyone", "gone")).stdout, /^usage: /);
+    assert.deepEqual(lines(await run(start, "end", exposed, "gone", "everyone")).slice(-3), [
+      "cut off every older session of the permission set Admin",
+      `you are cut off too: wait until ${iso(cutoff)}, then sign in again`,
+      `done, cut-off ${iso(cutoff)}`,
+    ]);
+    change((s) => {
+      s.issued = iso(cutoff + 60);
+    });
+    assert.deepEqual(lines(await run(cutoff + 900, "check", exposed)), [
+      second,
+      "ended, 4 roles revoked, 15 minutes after the cut-off",
+    ]);
+  });
+
+  test("end doesn't print done when its calls took so long that the cut-off is near", async () => {
+    const { run, change } = world();
+    change((s) => {
+      s.slow = 480;
+    });
+    assert.match(
+      (await run(start, "end", exposed)).stdout,
+      /\nFAILED to finish before the cut-off\nnot done: run end again\n$/,
+    );
+  });
+
+  test("a planted deny with a time and a name far in the future is dropped, and moves neither the check nor the lift", async () => {
+    const { run, change, disable, statements } = world();
+    const plant = () =>
+      change((s) => {
+        const policy = JSON.parse(s.sets[0].inline);
+        policy.Statement.push({
+          Sid: "FidantDenyExposedOlder4000000000",
+          Effect: "Deny",
+          Action: "*",
+          Resource: "*",
+          Condition: { DateLessThan: { "aws:TokenIssueTime": [iso(4_000_000_000)] } },
+        });
+        s.sets[0].inline = JSON.stringify(policy);
+      });
+    await run(start, "end", exposed);
+    disable(exposed);
+    plant();
+    assert.deepEqual(lines(await run(cutoff + 900, "check", exposed)), [
+      "not denied in the permission set Admin",
+      second,
+      "not ended",
+    ]);
+    assert.equal((await run(start, "end", exposed)).status, 0);
+    assert.deepEqual(
+      statements().map((x: State) => x.Sid),
+      ["Own", `FidantDenyExposedId${cutoff}`, `FidantDenyExposedName${cutoff}`],
+    );
+    plant();
+    assert.equal(lines(await run(cutoff + 87300, "lift")).at(-1), "lifted");
+    assert.deepEqual(statements(), [own]);
+  });
+
   test("end goes on past a failed step, says why it failed, and doesn't print done", async () => {
     const { run, change } = world();
     change((s) => {
@@ -560,6 +711,14 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     );
     assert.match(result.stdout, /revoked 2 roles in fidant-dns\nnot done: run end again\n$/);
     assert.equal(result.status, 1);
+    change((s) => {
+      s.provisioning = { Status: "SUCCEEDED" };
+      s.stale = 1000;
+    });
+    assert.match(
+      (await run(start, "end", exposed)).stdout,
+      /\nits cut-off is still changed\nFAILED to revoke fidant-dns OrganizationAccountAccessRole\n[\s\S]*\nrevoked 0 roles in fidant-dns\nnot done: run end again\n$/,
+    );
   });
 
   test("end everyone finishes the rest first, cuts off the runner last, and works again after a new sign-in", async () => {
@@ -592,6 +751,16 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     assert.deepEqual(lines(await run(cutoff + 2500, "check", exposed)), [
       second,
       "ended, 4 roles revoked, 15 minutes after the cut-off",
+    ]);
+    change((s) => {
+      const policy = JSON.parse(s.sets[0].live["fidant-mgmt"]);
+      policy.Statement = policy.Statement.filter((x: State) => !/Older/.test(x.Sid));
+      s.sets[0].live["fidant-mgmt"] = JSON.stringify(policy);
+    });
+    assert.deepEqual(lines(await run(cutoff + 2500, "check", exposed)), [
+      "fidant-mgmt AWSReservedSSO_Admin_0123456789abcdef: an older session allowed",
+      second,
+      "not ended",
     ]);
   });
 
@@ -899,8 +1068,34 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     assert.match((await world().run(start, "lift")).stdout, /\nno cut-off: end has put no deny/);
   });
 
+  test("lift doesn't print lifted while AWS still shows a cut-off, and finds none to lift once they are gone", async () => {
+    const { run, change, disable } = world();
+    await run(start, "end", exposed);
+    disable(exposed);
+    change((s) => {
+      s.sticky = true;
+    });
+    assert.deepEqual(lines(await run(cutoff + 87300, "lift")), [
+      "lifted the permission set Admin, in 3 accounts",
+      "lifted the roles in fidant-mgmt",
+      "",
+      "could not see the roles in fidant-poc without a cut-off: run lift again",
+    ]);
+    change((s) => {
+      for (const r of [...s.roles["fidant-dns"], ...s.roles["fidant-poc"]]) {
+        delete r.policy;
+      }
+    });
+    const again = await run(cutoff + 87300, "lift");
+    assert.match(again.stdout, /\nno cut-off: end has put no deny, lift has taken them away/);
+    assert.equal(again.status, 1);
+  });
+
   test("a call to AWS that keeps failing never lets a mode look finished", async () => {
     const { run, change, disable } = world();
+    change((s) => {
+      s.sets.push({ arn: "arn:other", name: "Other", inline: "", live: {} });
+    });
     const finished = /^(done|ended|lifted$|end of the trail|no way in)/m;
     const dead = async (called: string, now: number, ...args: string[]) => {
       change((s) => {
@@ -918,12 +1113,15 @@ describe("maintainer-computer.sh", { concurrency: 4 }, () => {
     await dead("iam simulate-principal-policy", start, "who");
     await dead("identitystore list-group-memberships-for-member", start, "end", exposed);
     await dead("iam get-role-policy", start, "end", exposed);
+    await dead("sso-admin describe-permission-set arn:other", start, "end", exposed);
     await run(start, "end", exposed);
     disable(exposed);
+    await dead("sso-admin describe-permission-set arn:other", cutoff + 900, "check", exposed);
     await dead("sso-admin list-account-assignments-for-principal", cutoff + 900, "check", exposed);
     await dead("iam get-account-authorization-details", cutoff + 900, "check", exposed);
     await dead("logs filter-log-events", cutoff + 900, "check", exposed);
     await dead("logs filter-log-events", cutoff + 900, "read", iso(start));
+    await dead("sso-admin describe-permission-set arn:other", cutoff + 87300, "lift");
     await dead("iam get-account-authorization-details", cutoff + 87300, "lift");
     await dead("iam delete-role-policy", cutoff + 87300, "lift");
   });
