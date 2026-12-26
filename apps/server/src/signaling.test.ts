@@ -3109,6 +3109,63 @@ test("restarts nothing at a sender's takeover once the sender answered the recip
   await silent(guest);
 });
 
+test("a sender whose recipient quit while both sockets were down frees its link at once with its token (0214)", async (t) => {
+  const holds = holdTimers(t);
+  const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  for (const stillOpen of [false, true]) {
+    const { link, attempt, host, guest, hostToken } = await pairAndReport(t, url);
+    assert.ok(hostToken);
+    if (!stillOpen) {
+      host.socket.terminate();
+      guest.socket.terminate();
+      await until(() => holds().running === 2, "both holds");
+    }
+    const stranger = await wsClient(t, url);
+    stranger.send({ t: "host", links: [link], turn: false });
+    assert.deepEqual(await stranger.next(), { t: "error", code: "already-hosted" });
+
+    const back = await wsClient(t, url);
+    back.send({ t: "resume", link, attempt, token: hostToken });
+    const answer = await back.next();
+    assert.ok(answer.t === "resume" && answer.token, "the server gave the link back");
+    back.send({ t: "host", links: [link], turn: false });
+    back.send({ t: "refuse", link, attempt, reason: "drop" });
+    if (!stillOpen) {
+      assert.deepEqual(await back.next(), { t: "left", link });
+    }
+    await silent(back);
+
+    const next = await wsClient(t, url);
+    const joined = { t: "joined", link, attempt: linkId(), iceServers: [], turn: false };
+    next.send({ t: "join", link, attempt: joined.attempt });
+    assert.deepEqual(await next.next(), joined);
+    assert.deepEqual(await back.next(), joined);
+  }
+});
+
+test("a recipient's quit that reaches the server first spends the sender's token, so its old socket keeps the link (0214)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const { link, attempt, host, guest, hostToken } = await pairAndReport(t, url);
+  guest.socket.close(1000);
+  assert.deepEqual(await host.next(), { t: "left", link });
+
+  const back = await wsClient(t, url);
+  await refusedWith(back, link, attempt, hostToken);
+  const hosts = { t: "host", links: [link], turn: false } as const;
+  back.send(hosts);
+  assert.deepEqual(await back.next(), { t: "error", code: "already-hosted" });
+  const next = await wsClient(t, url);
+  next.send({ t: "join", link, attempt: linkId() });
+  assert.equal((await next.next()).t, "joined", "with the old socket");
+  await silent(back);
+
+  host.socket.terminate();
+  assert.deepEqual(await next.next(), { t: "host-gone" });
+  await until(() => lines.some((line) => JSON.parse(line).event === "host-closed"), "its close");
+  back.send(hosts);
+  await silent(back);
+});
+
 test("refuses a resume that may not take a side and changes nothing (0033)", async (t) => {
   const { url, lines } = await holdServer(t);
   const pair = await pairAndReport(t, url);
