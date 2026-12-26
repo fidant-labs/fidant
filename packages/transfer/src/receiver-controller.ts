@@ -81,7 +81,8 @@
 //   channel is open (decision 0031). Until the file starts arriving, `host-gone` starts a new
 //   attempt whose `join` carries `wait`, since the sender may only have lost its signaling
 //   connection: a sender that hosts the link again within `delays.senderBack` is paired at once, and
-//   otherwise the page ends as "left" (decision 0186). An emailed link ends at once: the server
+//   otherwise the page ends as "left" (decision 0186). From the second `host-gone` in a row with no
+//   open channel between them, the new attempt first waits `delays.repark`. An emailed link ends at once: the server
 //   dropped its binding with the sender's socket. A transfer under way needs the server only to recover a dropped
 //   route, not to go on (the sender may only have
 //   lost its signaling connection), so then `host-gone` is only remembered: if
@@ -648,7 +649,7 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   rejoining?: boolean;
   /** receiveFile rejected with a lost connection and the attempt waits for `host-gone`. */
   receiveFailed?: boolean;
-  /** A request's join waits for its sender: from the `join` with `wait` until `joined` (decision 0074). */
+  /** The join waits for its sender, from the `join` with `wait` until `joined`: a request's (0074), or a link's after the accept (0146) or for a sender that left (0186). */
   parked?: boolean;
   /** Set once the sender's offer arrived. */
   offered?: boolean;
@@ -712,6 +713,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   // An offer on this link had the safety number on. The sender sets that when it makes the link, so a
   // later offer without it is someone else's: kept through `start()` (decision 0186).
   let numbered = false;
+  // `host-gone`s in a row that found no channel open since, for the pause before the next attempt.
+  let gone = 0;
   // The request's sender key the last pairing had.
   let lastKey: string | undefined;
   // What ends the wait for that sender: it is gone, or its link is busy (decision 0186).
@@ -1375,6 +1378,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         return;
       }
       attempt.channelOpen = true;
+      gone = 0;
       armSteady();
       attempt.check = info.check;
       if (options.link && numbered && !info.check) {
@@ -2034,7 +2038,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
                   seek("left", delays.senderBack);
                 }
                 if (request || !attempt.channelOpen || attempt.receiveFailed) {
-                  again("same");
+                  // A server or a sender that keeps leaving would otherwise get a loop without a pause.
+                  const delay = gone > 0 ? delays.repark(gone - 1) : 0;
+                  gone += attempt.channelOpen ? 0 : 1;
+                  if (delay > 0) {
+                    emit({ type: request ? "waiting" : "connecting" });
+                  }
+                  again("same", delay);
                 } else if (!attempt.rejoining) {
                   // Its rejection keeps the part.
                   rejoinAs = "same";
@@ -2083,6 +2093,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       giveUp = undefined;
       stopSeeking();
       answers = 0;
+      gone = 0;
       begin(0, 0, 0, true);
     },
     get attempt() {

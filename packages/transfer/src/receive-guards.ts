@@ -126,7 +126,7 @@ export function onSocketClose(attempt: {
   aborted: boolean;
   answered: boolean;
   hasToken: boolean;
-  /** A request page's join still waits for its sender (decision 0074). */
+  /** The join still waits for its sender: a request page's (0074), or a send link's (0146 and 0186). */
   parked?: boolean;
 }): "resume" | "close" | "lost" | "restart" | "repark" {
   if (attempt.channelOpen && attempt.aborted) {

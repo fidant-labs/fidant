@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
 import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
 import { BundleSink } from "./bundle-sink.ts";
@@ -258,6 +258,9 @@ function sendBundle(
   return result;
 }
 
+/** No pause after a second `host-gone` in a row. */
+const AT_ONCE = { repark: () => 0 };
+
 /** A receive hook that records each offer and leaves it unanswered. */
 function offers(list: { size: number }[]): ReceiverControllerOptions["receive"] {
   return () => ({
@@ -268,6 +271,14 @@ function offers(list: { size: number }[]): ReceiverControllerOptions["receive"] 
     onResume: () => {},
     onProgress: () => {},
   });
+}
+
+/** Pairs the latest join of a link and waits for its peer. */
+async function pairLink(h: Harness, turn = false) {
+  const before = h.peers.length;
+  pair(h, turn);
+  await until(() => h.peers.length > before, "a peer");
+  return h.peers.at(-1) as Harness["peers"][0];
 }
 
 async function sendLink(t: Parameters<typeof harness>[0], overrides = {}) {
@@ -722,7 +733,7 @@ test("the offer and a safety number are asked again on the new connection", asyn
 });
 
 test("someone who leaves after each answer gets 5 connections with a link's safety number, then needs start()", async (t) => {
-  const { h } = await sendLink(t);
+  const { h } = await sendLink(t, { delays: AT_ONCE });
   const leave = async (check: boolean, message: ServerMessage = { t: "host-gone" }) => {
     pair(h);
     Object.assign(h.peers.at(-1)?.peer ?? {}, { answered: true, check });
@@ -745,34 +756,179 @@ test("someone who leaves after each answer gets 5 connections with a link's safe
   assert.equal(h.sockets.length, 11, "no sixth connection by itself");
 });
 
-test("an offer declined just before the sender's socket drops stays declined", async (t) => {
+// The page declines with undefined, and `fidant receive` with an end.
+for (const answer of [undefined, { type: "declined" }] as const) {
+  test(`an offer declined with ${answer?.type} just before the sender's socket drops stays declined`, async (t) => {
+    const link = createLink("https://fidant.test");
+    let decline: (() => void) | undefined;
+    const h = harness(
+      t,
+      { link: { linkId: link.linkId, secret: link.secret } },
+      {
+        receive: () => ({
+          offer: () =>
+            new Promise((resolve) => {
+              decline = () => resolve(answer);
+            }),
+          onResume: () => {},
+          onProgress: () => {},
+        }),
+      },
+    );
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    let heard: string | undefined;
+    sendBundle(h, { secret: link.secret, size: 100, request: false }).then(
+      (result) => {
+        heard = result.type;
+      },
+      () => {},
+    );
+    await until(() => decline !== undefined, "the offer");
+    decline?.();
+    await Promise.resolve();
+    h.receive({ t: "host-gone" });
+    await until(() => h.ends.length > 0, "the end");
+    assert.deepEqual(h.ends, [{ type: "declined" }]);
+    assert.equal(h.sockets.length, 1);
+    await until(() => heard !== undefined, "the sender's answer");
+    assert.equal(heard, "declined");
+  });
+}
+
+test("a number said to differ just before the sender's socket drops ends as differs", async (t) => {
   const link = createLink("https://fidant.test");
-  let decline: (() => void) | undefined;
+  let said = false;
   const h = harness(
     t,
     { link: { linkId: link.linkId, secret: link.secret } },
     {
-      receive: () => ({
-        offer: () =>
-          new Promise((resolve) => {
-            decline = () => resolve({ type: "declined" });
-          }),
-        onResume: () => {},
-        onProgress: () => {},
+      receive: (...args) => ({
+        ...offers([])(...args),
+        confirm: async () => {
+          said = true;
+          return false;
+        },
       }),
     },
   );
   h.controller.start();
   await openSocket(h);
   pair(h);
-  sendBundle(h, { secret: link.secret, size: 100, request: false }).catch(() => {});
-  await until(() => decline !== undefined, "the offer");
-  decline?.();
+  sendBundle(h, { secret: link.secret, size: 100, request: false, check: "123 456" }).catch(
+    () => {},
+  );
+  await until(() => said, "the answer");
   await Promise.resolve();
   h.receive({ t: "host-gone" });
-  await until(() => h.ends.length > 0, "the end");
-  assert.deepEqual(h.ends, [{ type: "declined" }]);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "differs" }]);
   assert.equal(h.sockets.length, 1);
+});
+
+for (const [who, begin] of [
+  ["the page", sendLink],
+  [
+    "fidant receive",
+    (t: TestContext, overrides: Partial<ReceiverControllerOptions>) =>
+      carryLink(t, { accepted: false }, overrides),
+  ],
+] as const) {
+  test(`a link whose offer had the safety number takes no later one without it (${who})`, async (t) => {
+    for (const reached of ["answered", "opened"] as const) {
+      let shown = 0;
+      const { h } = await begin(t, {
+        receive: (...args) => {
+          shown++;
+          return { ...offers([])(...args), confirm: () => new Promise(() => {}) };
+        },
+      });
+      const connect = async (check: boolean, opens = true) => {
+        const { options, peer } = await pairLink(h);
+        Object.assign(peer, { answered: true, check });
+        if (opens) {
+          options.onOpen(silentChannel(), openInfo("direct", 65536, check ? "123 456" : undefined));
+        }
+      };
+      await connect(true, reached === "opened");
+      const before = shown;
+      h.receive({ t: "host-gone" });
+      await until(() => h.sockets.length > 1, "the new attempt");
+      await openSocket(h);
+      await connect(false);
+      const missing = { type: "error", problem: "no-number" };
+      assert.deepEqual(h.ends, [missing]);
+      // Try again keeps it in mind, and takes the sender that has the number.
+      h.controller.start();
+      await openSocket(h);
+      await connect(false);
+      assert.deepEqual(h.ends, [missing, missing]);
+      assert.equal(shown, before, "nothing about the file showed");
+      h.controller.start();
+      await openSocket(h);
+      await connect(true);
+      assert.equal(shown, before + 1);
+    }
+  });
+}
+
+test("a link that never had the safety number is taken without one, also after Try again", async (t) => {
+  const { h } = await sendLink(t);
+  for (const sockets of [1, 2]) {
+    pair(h);
+    h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo());
+    await settle();
+    assert.equal(h.opened.length, sockets);
+    h.controller.start();
+    await openSocket(h);
+  }
+  assert.deepEqual(h.ends, []);
+});
+
+test("a second `host-gone` in a row with no open channel between makes the next attempt wait", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const asked: number[] = [];
+  const { h } = await sendLink(t, {
+    delays: {
+      repark: (failures: number) => {
+        asked.push(failures);
+        return 100;
+      },
+    },
+  });
+  const leave = async (waits: boolean) => {
+    pair(h);
+    const sockets = h.sockets.length;
+    h.receive({ t: "host-gone" });
+    assert.equal(h.sockets.length, waits ? sockets : sockets + 1);
+    if (waits) {
+      assert.equal(h.events.findLast((e) => e.type !== "peer-closed")?.type, "connecting");
+      t.mock.timers.tick(99);
+      assert.equal(h.sockets.length, sockets);
+      t.mock.timers.tick(1);
+      assert.equal(h.sockets.length, sockets + 1);
+    }
+    await openSocket(h);
+  };
+  await leave(false);
+  await leave(true);
+  await leave(true);
+  assert.deepEqual(asked, [0, 1]);
+  // An open channel starts the count over.
+  pair(h);
+  h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo());
+  const sockets = h.sockets.length;
+  h.receive({ t: "host-gone" });
+  await until(() => h.sockets.length > sockets, "the new attempt");
+  await openSocket(h);
+  await leave(false);
+  await leave(true);
+  // And so does Try again.
+  h.controller.start();
+  await openSocket(h);
+  await leave(false);
+  assert.deepEqual(asked, [0, 1, 0]);
+  assert.deepEqual(h.ends, []);
 });
 
 test("a page that missed the sender's grant starts with the relay once `joined` has it", async (t) => {
@@ -792,20 +948,197 @@ test("a page that missed the sender's grant starts with the relay once `joined` 
   assert.equal(h.grants, 1, "and a reload keeps it");
 });
 
-test("a page starts with the relay after a connection that had it on offer never opened", async (t) => {
-  const { h, linkId } = await sendLink(t);
-  pair(h, true);
-  Object.assign(h.peers[0]?.peer ?? {}, { answered: true });
-  h.receive({ t: "relay", link: linkId, data: "signal" });
-  h.receive({ t: "refused", reason: "drop" });
-  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+const lose = (h: Harness, reason: "connection-failed" | "signal-failed") =>
+  h.peers[0]?.options.onClose(reason);
+/** How a page's first connection ends after its answer, and whether that means that it failed to connect. */
+const NEVER_OPENED: Record<
+  string,
+  [boolean, (t: TestContext, h: Harness, linkId: string) => void]
+> = {
+  "the sender gave up": [
+    true,
+    (_t, h, linkId) => {
+      h.receive({ t: "relay", link: linkId, data: "signal" });
+      h.receive({ t: "refused", reason: "drop" });
+    },
+  ],
+  "the connect timeout": [true, (t) => t.mock.timers.tick(30_000)],
+  "a failed peer": [
+    true,
+    (t, h) => {
+      lose(h, "connection-failed");
+      t.mock.timers.tick(1000);
+    },
+  ],
+  // Which starts a new attempt without an end of this one.
+  "a failed peer, then `host-gone`": [
+    true,
+    (_t, h) => {
+      lose(h, "connection-failed");
+      h.receive({ t: "host-gone" });
+    },
+  ],
+  "its own dropped socket": [false, (_t, h) => h.socket().drop()],
+  "a signal that couldn't go out": [
+    false,
+    (t, h) => {
+      lose(h, "signal-failed");
+      t.mock.timers.tick(1000);
+    },
+  ],
+};
+
+for (const [how, [failed, end]] of Object.entries(NEVER_OPENED)) {
+  test(`after a connection with the relay on offer that ended by ${how}, the next starts ${failed ? "with" : "without"} it`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    // Without it on offer, a failed connection says nothing about a later grant.
+    for (const turn of [true, false]) {
+      const { h, linkId } = await sendLink(t);
+      pair(h, turn);
+      // With the safety number, a dropped socket ends the attempt.
+      Object.assign(h.peers[0]?.peer ?? {}, { answered: true, check: true });
+      end(t, h, linkId);
+      h.controller.start();
+      await openSocket(h);
+      pair(h, true);
+      assert.deepEqual(
+        h.peers.map((p) => p.options.relayFromStart),
+        [false, failed && turn],
+      );
+    }
+  });
+}
+
+test("a grant the page missed counts only for the sender that made it", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const { jobKey } = await joinRequest(parsed);
+  for (const same of [true, false]) {
+    const h = harness(t, { request: oneToOne(request) });
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    const { link, attempt } = lastJoin(h);
+    h.receive({ t: "turn-up", link, attempt });
+    h.receive({ t: "relay", link, data: jobKey });
+    await until(() => h.peers.length === 1, "the peer");
+    h.socket().drop();
+    await openSocket(h);
+    pair(h, true);
+    const next = same ? jobKey : (await joinRequest(parsed)).jobKey;
+    h.receive({ t: "relay", link, data: next });
+    await until(() => h.peers.length === 2, "the next peer");
+    assert.equal(h.peers[1]?.options.relayFromStart, same);
+  }
+});
+
+test("a one-person request whose socket dropped after its answer waits again", async (t) => {
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
   h.controller.start();
+  await pairRequest(h, request.linkId, sender.jobKey);
+  h.socket().drop();
   await openSocket(h);
-  pair(h, true);
-  assert.deepEqual(
-    h.peers.map((p) => p.options.relayFromStart),
-    [false, true],
-  );
+  assert.equal(lastJoin(h).wait, true);
+  assert.deepEqual(h.ends, []);
+});
+
+test("nothing waits for a link's sender once it is back, the run ended or started over", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const over: Record<string, (h: Harness, linkId: string) => number> = {
+    "Try again": (h) => {
+      h.controller.start();
+      return 0;
+    },
+    close: (h) => {
+      void h.controller.close();
+      return 0;
+    },
+    "an end": (h) => {
+      h.receive({ t: "error", code: "bad-message" });
+      return 1;
+    },
+  };
+  for (const [how, end] of Object.entries(over)) {
+    let waits = 0;
+    const { h, linkId } = await sendLink(t, {
+      limit: (ms: number, run: () => void) => {
+        const timer = setTimeout(run, ms);
+        waits++;
+        return () => {
+          clearTimeout(timer);
+          waits--;
+        };
+      },
+    });
+    pair(h);
+    h.receive({ t: "host-gone" });
+    await openSocket(h);
+    assert.equal(waits, 1);
+    const ends = end(h, linkId);
+    assert.equal(waits, 0, `${how} stops the wait, so a process can exit`);
+    t.mock.timers.tick(15_000);
+    assert.equal(h.ends.length, ends, how);
+  }
+  // A `busy` wait goes on at `joined`, which a sender that still holds the lost connection gets too.
+  const { h, linkId } = await sendLink(t);
+  pair(h);
+  h.receive({ t: "relay", link: linkId, data: "signal" });
+  h.socket().drop();
+  await openSocket(h);
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(5000);
+  await openSocket(h);
+  pair(h);
+  h.receive({ t: "relay", link: linkId, data: "signal" });
+  h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo());
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(h.ends, []);
+});
+
+test("a sender that leaves an open offer again and again counts as no grant of the relay", async (t) => {
+  const { h } = await sendLink(t);
+  for (let i = 1; i <= 6; i++) {
+    pair(h, true);
+    h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo());
+    h.receive({ t: "host-gone" });
+    await until(() => h.sockets.length > i, "the new attempt");
+    await openSocket(h);
+  }
+  assert.deepEqual(h.ends, []);
+  assert.ok(h.peers.every((p) => p.options.relayFromStart === false));
+});
+
+test("an emailed link's sender that left, or is unknown, isn't waited for", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const link = createLink("https://fidant.test");
+  const mark = "MMMMMMMMMMMMMMMMMMMMMA";
+  const session = {
+    granted: () => false,
+    keepGrant: () => {},
+    token: () => "TTTTTTTTTTTTTTTTTTTTTA",
+    keepToken: () => {},
+  };
+  const start = async () => {
+    const h = harness(t, { link: { linkId: link.linkId, secret: link.secret, mark } }, { session });
+    h.controller.start();
+    await openSocket(h);
+    h.receive({ t: "gate", link: link.linkId, to: "a***@example.com" });
+    pair(h);
+    return h;
+  };
+  const gone = await start();
+  gone.receive({ t: "host-gone" });
+  assert.deepEqual(gone.ends, [{ type: "error", problem: "left" }]);
+
+  const unknown = await start();
+  unknown.receive({ t: "relay", link: link.linkId, data: "signal" });
+  unknown.socket().drop();
+  await openSocket(unknown);
+  unknown.receive({ t: "gate", link: link.linkId, to: "a***@example.com" });
+  unknown.receive({ t: "refused", reason: "unknown" });
+  assert.deepEqual(unknown.ends, [{ type: "error", problem: "unknown" }]);
 });
 
 test("a page whose sender allowed the relay up front starts without it, also after its socket dropped", async (t) => {
@@ -1159,7 +1492,7 @@ for (const afterLoss of ["ask", "continue"] as const) {
   test(`someone who leaves after each answer gets 5 connections from a one-to-one request, then needs start() (${afterLoss})`, async (t) => {
     const { request, sender } = await requestAndSender();
     const run = afterLoss === "continue" ? { afterLoss, accepted: () => false } : {};
-    const h = harness(t, { request: oneToOne(request) }, run);
+    const h = harness(t, { request: oneToOne(request) }, { ...run, delays: AT_ONCE });
     const attack = async (message: ServerMessage, answered = true) => {
       await pairRequest(h, request.linkId, sender.jobKey, answered);
       h.receive(message);
@@ -1187,7 +1520,7 @@ for (const afterLoss of ["ask", "continue"] as const) {
 
 test("a one-to-one request's connections count until the requester says the number matches", async (t) => {
   const { request, sender } = await requestAndSender();
-  const h = harness(t, { request: oneToOne(request) });
+  const h = harness(t, { request: oneToOne(request) }, { delays: AT_ONCE });
   h.controller.start();
   const leave = async () => {
     await pairRequest(h, request.linkId, sender.jobKey);
@@ -1227,6 +1560,7 @@ test("a one-to-one request's connections count no more once an offer is taken", 
       }),
       afterLoss: "continue",
       accepted: () => false,
+      delays: AT_ONCE,
     },
   );
   h.controller.start();
@@ -1243,7 +1577,7 @@ test("a one-to-one request's connections count no more once an offer is taken", 
 test("a one-to-one request's fifth answered connection lost before the offer ends once", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { request, sender } = await requestAndSender();
-  const h = harness(t, { request: oneToOne(request) });
+  const h = harness(t, { request: oneToOne(request) }, { delays: AT_ONCE });
   h.controller.start();
   for (let i = 0; i < 4; i++) {
     await pairRequest(h, request.linkId, sender.jobKey);
@@ -1455,6 +1789,17 @@ test("a part a lost connection kept resumes on the next attempt", async (t) => {
   await until(() => resumed.length > 0, "the resume");
   assert.deepEqual(resumed, [0]);
   assert.equal(sink.aborts, 0);
+});
+
+test("a page that keeps a part says at once that its link is busy", async (t) => {
+  const { h } = await loseTakenOffer(t, countingSink());
+  await until(() => h.controller.keeping, "the kept part");
+  h.receive({ t: "relay", link: lastJoin(h).link, data: "signal" });
+  h.controller.start();
+  await openSocket(h);
+  h.receive({ t: "refused", reason: "busy" });
+  assert.deepEqual(h.ends.at(-1), { type: "error", problem: "busy" });
+  assert.ok(h.controller.keeping, "for Try again");
 });
 
 test("the route shown stays the relay once it carried a part of the file, until the file starts over", async (t) => {
@@ -1911,10 +2256,7 @@ async function carryLink(
 
 /** Pairs the latest join and waits for its peer, which the link's key derivation makes. */
 async function peerUp(h: Harness, turn = false) {
-  const before = h.peers.length;
-  pair(h, turn);
-  await until(() => h.peers.length > before, "a peer");
-  return h.peers.at(-1)?.options as FakePeer;
+  return (await pairLink(h, turn)).options;
 }
 
 /** Pairs the latest join and opens its channel. */
