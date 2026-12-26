@@ -360,8 +360,9 @@ export function RequestPage({
   }, [onStatus, links, statuses]);
   // Closing or reloading the tab ends every request, so ask first while any link is not done. The
   // receive page asks too while it waits or receives, or, once done, while it holds a file never
-  // downloaded; this also covers its problem views, from which the same request can still wait again.
-  const holds = open.length > 0 && !preview;
+  // downloaded; this also covers its problem views, from which the same request can still wait again,
+  // and a stopped group's files, which no receive page holds (decision 0216).
+  const holds = (open.length > 0 || Object.keys(unsaved).length > 0) && !preview;
   useLeaveWarning(holds);
 
   const onRemove = (key: number) => {

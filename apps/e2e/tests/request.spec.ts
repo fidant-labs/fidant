@@ -940,6 +940,11 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.code, ended.stderr).toBe(0);
     await expect(submissions).toHaveCount(2);
 
+    // Stopped, the card holds the only copy of the files, so the page asks until each is saved (0216).
+    await page.getByRole("button", { name: "Stop collecting" }).click();
+    await page.getByRole("button", { name: "Stop collecting" }).click();
+    await expect(page.getByRole("status", { name: "Request link for Group 1" })).toHaveCount(0);
+
     // Each card lists the file by name and size; Download saves the bytes that were sent.
     for (const [i, file] of files.entries()) {
       const listed = submissions.nth(i);
@@ -952,6 +957,7 @@ test.describe("submitting to a request with the CLI", () => {
       const saved = await downloading;
       expect(saved.suggestedFilename().normalize()).toBe(file.name);
       expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
+      await expect.poll(() => closing(page), `asks after ${i + 1} of 2 downloads`).toBe(i === 0);
     }
   });
 
