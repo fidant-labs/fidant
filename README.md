@@ -30,7 +30,7 @@ Send a file or secret:
 4. Add each recipient by name. Each one gets their own link. Names stay in the sender's browser, unless the sender types them after one of the Slack commands or puts them in a mail to `limit@relay.fidant.se`.
 5. Copy each link and send it to that person yourself, for example in a chat.
 6. The recipient opens the link, sees "You've been sent something" with the total size, and clicks Receive. A secret is shown on the page. For a single file, browsers with a save picker (desktop Chrome and Edge) ask where to save it, and others download it by themselves when the transfer is done, with a "Save file" button as a fallback. For several files, the same browsers ask for a folder, and others give each file a "Download" button.
-7. The sender's card for that recipient changes to "Delivered straight to their device" when the recipient's checksum matches, or to "Delivered through <name>'s link" if our relay carried any of it or the page can't tell.
+7. The sender's card for that recipient changes to "Delivered straight to their device" when the recipient's checksum matches, or to "Delivered through <name>'s link" if our relay carried any of it, on an earlier try too, or the page can't tell.
 
 Keep the sender's tab open until every recipient has what you sent. It goes directly from the sender's browser to each recipient's browser, so it is only available while that tab is open.
 
