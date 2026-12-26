@@ -350,7 +350,7 @@ export const transfer: TransferText = {
       limit: (to: string) =>
         `Mejlet till ${to} skickades inte: för många mejl just nu. Kopiera länken nedan och dela den själv. Det är en ny länk, eftersom vår server hade sett den första länkens hemlighet.`,
       verifying: (to: string) => `Kod mejlad till ${to}`,
-      verified: (to: string) => `Kod använd: ${to}`,
+      verified: (to: string) => `Kod angiven: ${to}`,
       lost: (to: string) =>
         `Länken som mejlades till ${to} slutade fungera när anslutningen till vår server bröts. Ta bort mottagaren och lägg till den igen för att skicka den på nytt.`,
     },

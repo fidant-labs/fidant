@@ -16,7 +16,7 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { testTargetKey } from "../src/stack/slack.ts";
-import { makeFile, showButton } from "../src/transfer.ts";
+import { makeFile, showButton, takeButton } from "../src/transfer.ts";
 
 const RESPONSE_URL = "https://hooks.slack.com/commands/T0001/1/x";
 const WHERE = "#general (example.slack.com)";
@@ -361,11 +361,24 @@ test("sv: a secret and then a file share the command's five posts, and the cards
   // Slack takes no more posts, so step 2 asks for a name again.
   await expect(page.getByRole("button", { name: words.create })).toHaveCount(0);
   const last = makeName(leaks, canary, "Fia");
-  links.push(await add(page, "sv", leaks, last, false));
-  await expect(card(page, last).getByText(words.over, { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: "Länk", exact: true }).check();
+  const link = await add(page, "sv", leaks, last, false);
+  links.push(link);
+  const over = card(page, last).getByText(words.over, { exact: true });
+  await expect(over).toBeVisible();
   await expect(page.getByRole("button", { name: words.postFor(last) })).toHaveCount(0);
   await expect(page.getByRole("button", { name: words.copyFor(last) })).toBeVisible();
   expect(posts.map((p) => p.body)).toEqual(links.slice(0, 5).map((link) => postBody("sv", link)));
+
+  // On a phone the note is taller than the post button, and its space stays once the link is opened.
+  await page.setViewportSize({ width: 320, height: 800 });
+  const height = async () => (await card(page, last).boundingBox())?.height;
+  const before = await height();
+  const { page: recipient } = await actor("recipient");
+  await recipient.goto(link);
+  await expect(takeButton(recipient)).toBeVisible();
+  await expect(over).toBeHidden();
+  expect(await height()).toBeCloseTo(before ?? 0);
 });
 
 test("en: a post Slack refuses says so on the card, and copying the link stays the way on", async ({

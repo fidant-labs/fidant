@@ -5,7 +5,6 @@
 import { maskAddress } from "@fidant/protocol";
 import type { Page } from "@playwright/test";
 import {
-  choose,
   clearFinished,
   delivered,
   expect,
@@ -19,6 +18,7 @@ import {
   addEmailed,
   addRecipient,
   addressFor,
+  cardHeights,
   checkDialog,
   download,
   enterCode,
@@ -56,25 +56,6 @@ async function differ(sender: Page, name: string, recipient: Page): Promise<void
   await expect(takeButton(recipient)).toHaveCount(0);
 }
 
-/** The one card's height at each width, in English and Swedish. Leaves the page in English, 1280 px wide. */
-async function cardHeights(sender: Page): Promise<Record<string, number>> {
-  const card = sender.locator("#recipients li").filter({ has: sender.locator("[data-status]") });
-  const heights: Record<string, number> = {};
-  for (const [menu, language] of [
-    ["Language", "Svenska"],
-    ["Språk", "English"],
-  ] as const) {
-    await choose(sender, menu, language);
-    for (const width of [320, 360, 768, 1280]) {
-      await sender.setViewportSize({ width, height: 800 });
-      const height = await card.evaluate((el) => el.getBoundingClientRect().height);
-      // Rounded: Firefox's last decimals depend on where the card is on the page.
-      heights[`${language}, ${width} px`] = Number(height.toFixed(2));
-    }
-  }
-  return heights;
-}
-
 test.describe("safety number", () => {
   test("an emailed recipient and the sender see the same safety number, the file waits for both, and the card keeps its height", async ({
     demo,
@@ -85,27 +66,44 @@ test.describe("safety number", () => {
     const file = makeFile(leaks, canary, 100_001);
     const sender = await openSender(demo, file);
     const name = makeName(leaks, canary, "Anna");
-    const to = addressFor(canary, "Anna");
-    // The email goes out too fast to stop at, so each change of the page measures the card.
+    // At 320 px "Code entered:" wraps before this address in English, and "Email sent to" doesn't.
+    const to = addressFor(canary, "Anna").replace("example.com", "team.example.com");
+    // The email goes out too fast to stop at, so each change of the page reads the card.
     await sender.setViewportSize({ width: 320, height: 800 });
     const sending = await sender.evaluateHandle(() => {
-      const seen = new Map<string, number>();
+      const seen = new Set<string>();
       new MutationObserver(() => {
         const card = document.querySelector("#recipients li:has([data-status])");
         const mail = card?.querySelector("[data-status] + p")?.textContent?.split(" ")[0];
+        const share = [...(card?.querySelectorAll("button[aria-label*='link for']") ?? [])];
         if (card && mail) {
-          seen.set(mail, Number(card.getBoundingClientRect().height.toFixed(2)));
+          seen.add(
+            JSON.stringify({
+              mail,
+              height: Number(card.getBoundingClientRect().height.toFixed(2)),
+              link: card.innerHTML.includes("/r/"),
+              shown: share.some((b) =>
+                b.parentElement?.checkVisibility({ visibilityProperty: true }),
+              ),
+              enabled: share.some((b) => b.matches(":enabled")),
+            }),
+          );
         }
-      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+      }).observe(document.body, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
       return seen;
     });
     const emailed = await addEmailed(leaks, sender, name, to, "", true);
-    const seen = await sending.evaluate((seen) => [...seen]);
+    const seen = await sending.evaluate((seen) => [...seen].map((read) => JSON.parse(read)));
     const heights = await cardHeights(sender);
-    const sent = heights["English, 320 px"];
+    const height = heights["English, 320 px"];
     expect(seen).toEqual([
-      ["Emailing", sent],
-      ["Email", sent],
+      { mail: "Emailing", height, link: false, shown: false, enabled: false },
+      { mail: "Email", height, link: true, shown: true, enabled: true },
     ]);
     const recipient = await demo.open("recipient");
     await recipient.goto(emailed.link);
@@ -133,9 +131,9 @@ test.describe("safety number", () => {
     await expect(takeButton(recipient)).toHaveCount(0);
     await expect(recipient.getByRole("heading", { name: "Safety number" })).toBeVisible();
     await expect(
-      recipientRow(sender, name).getByText(`Code used: ${maskAddress(to)}`),
+      recipientRow(sender, name).getByText(`Code entered: ${maskAddress(to)}`),
     ).toBeVisible();
-    expect(await cardHeights(sender), "code used, during the check").toEqual(heights);
+    expect(await cardHeights(sender), "code entered, during the check").toEqual(heights);
 
     await recipient.getByRole("button", { name: "They said it matches" }).click();
     await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible({

@@ -388,7 +388,7 @@ export const transfer = {
       `${LinkOf(name, channel)} was opened but couldn't connect to your device. The link still works if they try again.`,
     noRelay: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
-    /** `to` is the masked address, like a***@example.se. The card holds the space of `sent`, so `sending`, `verifying` and `verified` are no longer than it. */
+    /** `to` is the masked address, like a***@example.se. The card holds the space of `sent` and `verified`, so `sending` and `verifying` are no wider than `sent`. */
     mail: {
       sending: (to: string) => `Emailing ${to}`,
       sent: (to: string) => `Email sent to ${to}`,
@@ -397,7 +397,7 @@ export const transfer = {
       limit: (to: string) =>
         `Email not sent to ${to}: too many emails right now. Copy the link below and share it yourself. It's a new link, because our server had seen the first link's secret.`,
       verifying: (to: string) => `Code sent to ${to}`,
-      verified: (to: string) => `Code used: ${to}`,
+      verified: (to: string) => `Code entered: ${to}`,
       lost: (to: string) =>
         `The link emailed to ${to} stopped working when the connection to our server dropped. To send it again, remove this recipient and add them again.`,
     },
