@@ -470,6 +470,68 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         event("mq.amazonaws.com", "CreateUser"),
       ],
     },
+    // Sources and names per https://docs.aws.amazon.com/singlesignon/latest/userguide/sso-info-in-cloudtrail.html, https://docs.aws.amazon.com/singlesignon/latest/userguide/scim-logging-using-cloudtrail.html, https://docs.aws.amazon.com/singlesignon/latest/userguide/understanding-sign-in-events.html and https://aws.amazon.com/blogs/security/modifications-to-aws-cloudtrail-event-data-of-iam-identity-center/; the console's names are IAM actions of sso and sso-directory; the sources of identity-sync and account-access are inferred (0193).
+    "Fidant AWS Identity Center changed": {
+      match: [
+        ...calls("identitystore.amazonaws.com", [
+          "CreateUser",
+          "CreateGroupMembership",
+          "UpdateUser",
+          "DeleteGroupMembership",
+        ]),
+        ...calls("sso-directory.amazonaws.com", [
+          "CreateUser",
+          "AddMemberToGroup",
+          "EnableUser",
+          "UpdatePassword",
+          "DeleteMfaDeviceForUser",
+          "CompleteWebAuthnDeviceRegistration",
+          "EnableExternalIdPConfigurationForDirectory",
+          "DisableExternalIdPConfigurationForDirectory",
+          "ImportExternalIdPCertificate",
+          "CreateBearerToken",
+          "RemoveMemberFromGroup",
+        ]),
+        ...calls("identitystore-scim.amazonaws.com", ["CreateUser", "PatchGroup"]),
+        ...calls("sso.amazonaws.com", [
+          "CreateAccountAssignment",
+          "CreatePermissionSet",
+          "UpdatePermissionSet",
+          "PutInlinePolicyToPermissionSet",
+          "PutPermissionsPolicy",
+          "AttachManagedPolicyToPermissionSet",
+          "DetachManagedPolicyFromPermissionSet",
+          "DeletePermissionsBoundaryFromPermissionSet",
+          "ProvisionPermissionSet",
+          "AssociateProfile",
+          "AssociateDirectory",
+          "DisassociateDirectory",
+          "PutMfaDeviceManagementForDirectory",
+          "StartSSO",
+        ]),
+        ...calls("account-access.amazonaws.com", ["CreateApplication", "CreateEntitlement"]),
+        event("identity-sync.amazonaws.com", "CreateSyncFilter"),
+      ],
+      miss: [
+        ...calls("sso.amazonaws.com", [
+          "Authenticate",
+          "Federate",
+          "Logout",
+          "CreateToken",
+          "RegisterClient",
+          "StartDeviceAuthorization",
+        ]),
+        ...["GetRoleCredentials", "ListAccounts"].map((name) =>
+          event("sso.amazonaws.com", name, { readOnly: true }),
+        ),
+        event("sso-oauth.amazonaws.com", "CreateTokenWithIAM"),
+        ...calls("signin.amazonaws.com", ["CredentialVerification", "UserAuthentication"]),
+        ...["DescribeUsers", "SearchGroups"].map((name) =>
+          event("sso-directory.amazonaws.com", name, { readOnly: true }),
+        ),
+        iam("CreateUser"),
+      ],
+    },
     // API operation names of CloudTrail and Organizations.
     "Fidant AWS trail changed": {
       match: [
