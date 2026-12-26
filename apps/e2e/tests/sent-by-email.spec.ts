@@ -269,12 +269,14 @@ test.describe("emailed links", () => {
     const links = (await hosted()).at(-1);
     expect(links).toContain(plain);
     expect(links).not.toContain(emailed.linkId);
+    const row = recipientRow(sender, name);
     await expect(
-      recipientRow(sender, name).getByText(
-        `The link emailed to ${maskAddress(to)} stopped working`,
-      ),
+      row.getByText(`The link emailed to ${maskAddress(to)} stopped working`),
     ).toBeVisible();
-    await expect(sender.getByRole("button", { name: `Copy link for ${name}` })).toHaveCount(0);
+    // Nothing is held for it either: no link's row, empty or not, and no hidden button.
+    await expect(row.locator("output")).toHaveCount(0);
+    await expect(row.locator("p").filter({ hasNotText: /\S/ })).toHaveCount(0);
+    await expect(row.locator("button[aria-label*='link for']")).toHaveCount(0);
     await expect(sender.getByRole("button", { name: `Copy link for ${plainName}` })).toBeVisible();
   });
 
