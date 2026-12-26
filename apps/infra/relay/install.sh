@@ -96,6 +96,7 @@ cert=/etc/fidant-relay/tls/turn.crt
 pkey=/etc/fidant-relay/tls/turn.key
 relay-ip=$private_ip
 total-quota=200
+max-allocate-lifetime=600
 no-dtls
 no-cli
 no-multicast-peers

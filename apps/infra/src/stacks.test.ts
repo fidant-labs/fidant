@@ -1640,6 +1640,7 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
     "max-port=65535",
     "use-auth-secret",
     "total-quota=200",
+    "max-allocate-lifetime=600",
     "no-dtls",
     "no-cli",
     "no-multicast-peers",
@@ -1703,7 +1704,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-f989a747");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-7f7b8033");
 });
 
 test("the relay box waits for its key pair, which FidantApp's key pair function makes under fidant-relay-sto-key", () => {
