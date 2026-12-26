@@ -32,7 +32,7 @@ Each release puts its list in two places, GitHub's attestation store and `https:
 1. The log of the run's `attested` job has a line `no list from <place>: <why>` for each place without one, and a line `refused a list from <place>: <why>` for a list that didn't pass. A refusal by `gh attestation verify` that doesn't say what didn't match can also mean that `gh` couldn't reach Sigstore: re-run the failed jobs.
 2. With `sha` set to the commit in those lines, `gh run list --repo fidant-labs/fidant --workflow release.yml --branch production --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId'` prints the release's run ID. With it, `gh run view <run id> --repo fidant-labs/fidant --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion] | @tsv'` prints each job's ID, name and conclusion.
 3. If `release / attest` or `release / copy` did not end in `success`, its log says why. Re-run it: `gh run rerun --repo fidant-labs/fidant --job <job id>`. After `attest`, `copy` runs again too. GitHub keeps the files they need for 30 days. If it fails again, the next release makes a list of its own.
-4. If both ended in `success`, a list that was there is gone or was replaced. After a clean of the bucket (`malicious-release.md`) that is expected for the copy on fidant.se: re-run `release / copy` as in step 3. Otherwise find out who did it. At GitHub, someone with the right to can delete it under Attestations in the Actions tab. In the bucket, the release's role can't delete, but a maintainer signed in to AWS and an infra deploy job can, and the bucket keeps the versions of a deleted file. A list in the other place is still good: step 4 of "Check after the first merge: the first signed list" checks one by hand. Re-running `attest` as in step 3 makes a new list.
+4. If both ended in `success`, a list that was there is gone, was replaced or is buried. Many `refused a list from GitHub's attestation store` lines in the run's log mean that someone put attestations of their own in front of it: look for the real one under Attestations in the Actions tab, and find out who ran the workflow that made the others. After a clean of the bucket (`malicious-release.md`) that is expected for the copy on fidant.se: re-run `release / copy` as in step 3. Otherwise find out who did it. At GitHub, someone with the right to can delete it under Attestations in the Actions tab. In the bucket, the release's role can't delete, but a maintainer signed in to AWS and an infra deploy job can, and the bucket keeps the versions of a deleted file. A list in the other place is still good: step 4 of "Check after the first merge: the first signed list" checks one by hand. Re-running `attest` as in step 3 makes a new list.
 5. When the run has ended, start the check with `gh workflow run served-code.yml`, and close the issue once it has passed.
 
 ## When the issue says that a comparison did not finish or did not compare everything
@@ -86,7 +86,7 @@ The check counts as working only after this.
    ```
 
    The first `check` must print the number of page files, 212 on 2026-12-26. The second must fail with `expected SourceRepositoryRef to be refs/heads/main, got refs/heads/production`.
-5. See a missing list reported. On a branch, make the workflow hide the copy on fidant.se from the check, which itself stays `main`'s:
+5. Back in the clone, see a missing list reported. On a branch, make the workflow hide the copy on fidant.se from the check, which itself stays `main`'s:
 
    ```
    git switch -c test-missing-list
