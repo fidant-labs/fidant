@@ -658,6 +658,8 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   offered?: boolean;
   /** The offer was declined so: over a group's cap, or by the caller's `offer`. */
   declinedAs?: ReceiverEnd;
+  /** Until receiveFile rejects: whether this attempt may have taken a part over our relay, or over a route that is unknown or not read. */
+  mayDetour?: () => boolean;
   /** How the attempt ended, once onEnd heard it. */
   ending?: ReceiverEnd;
   signaling: SignalingClient;
@@ -875,6 +877,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     if (previous && !previous.ended) {
       release(previous);
     }
+    // Its last write can still be pending, or never end.
+    detoured ||= previous?.mayDetour?.() === true;
 
     // A fresh ID per attempt, so the sender's refusal can name the attempt it refuses.
     const id = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
@@ -1164,6 +1168,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     let detour = false;
     /** The bytes this attempt continues from. */
     let from = 0;
+    attempt.mayDetour = () => attempt.receiving && (detour || !read);
     const showRoute = () => {
       relayed ||= attempt.receiving && path === "relay";
       detour ||= attempt.receiving && read && (!path || path === "relay");
@@ -1541,8 +1546,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         (error: unknown) => {
           const part = error instanceof ReceiveError ? error.resumable : undefined;
           // Only a part that didn't grow shows that this attempt carried nothing.
-          detoured ||=
-            attempt.receiving && (detour || !read) && part?.verifier.bytesReceived !== from;
+          detoured ||= attempt.mayDetour?.() === true && part?.verifier.bytesReceived !== from;
+          delete attempt.mayDetour;
           // With "continue", any part of a file the caller accepted, while the attempt is current.
           // Otherwise not current(): a refusal or the grace timer can end the attempt as failed
           // before this lands. A group's submission is never resumed (decision 0108 point 3), nor a

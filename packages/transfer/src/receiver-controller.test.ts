@@ -211,6 +211,7 @@ function sendBundle(
     check,
     path = "direct",
     readable = 0,
+    damaged = false,
     signal = new AbortController().signal,
   }: {
     secret: string;
@@ -220,6 +221,8 @@ function sendBundle(
     path?: string | Promise<OpenPath | undefined>;
     /** How many of its first bytes can be read, as zeros. The read after them never ends. */
     readable?: number;
+    /** The sender's checksum isn't the file's. */
+    damaged?: boolean;
     signal?: AbortSignal;
   },
   { sender, recipient } = channelPair(),
@@ -242,7 +245,7 @@ function sendBundle(
     // The real one only for a file that can be read whole.
     sha256: Promise.resolve(
       createHash("sha256")
-        .update(new Uint8Array(readable < size ? 0 : size))
+        .update(new Uint8Array(readable < size || damaged ? 0 : size))
         .digest(),
     ),
   };
@@ -2015,6 +2018,10 @@ type Taken = {
   moves?: (OpenPath | undefined)[];
   /** How far its sender can read the file; without it, nothing arrives. */
   to?: number;
+  /** The write after its first one ends once a later attempt runs, or never. */
+  stuck?: "late" | "never";
+  /** It arrives whole, with another checksum than its sender's. */
+  damaged?: boolean;
   /** Another file than the one before, so it starts over. */
   over?: true;
   /** The recipient hasn't answered the offer when it ends. */
@@ -2045,6 +2052,23 @@ for (const [name, expected, attempts] of [
   ],
   ["unread for the part it continues", false, [{ path: "unread", to: 70_000 }]],
   ["unread before it started over", false, [{ path: "unread", to: 70_000 }, { over: true }]],
+  [
+    "the relay for a whole copy that arrived damaged",
+    false,
+    [{ path: "relay", to: 200_000, damaged: true }, { over: true }],
+  ],
+  ...(["relay", "unknown", "unread"] as const).flatMap((path) =>
+    (["late", "never"] as const).map((stuck) => [
+      `${path} for an attempt whose last write ends ${stuck}`,
+      false,
+      [{ path, to: 150_000, stuck }, { over: true }],
+    ]),
+  ),
+  [
+    "direct for an attempt whose last write never ends",
+    true,
+    [{ path: "direct", to: 150_000, stuck: "never" }, { over: true }],
+  ],
   ["the relay for an attempt that carried nothing", true, [{ path: "relay" }]],
   ["unread for an attempt that carried nothing", true, [{ path: "unread" }, { over: true }]],
   [
@@ -2076,6 +2100,8 @@ for (const [name, expected, attempts] of [
     let got = 0;
     let taken = 0;
     let asks = false;
+    let sink = countingSink();
+    let release = () => {};
     const over = new AbortController();
     t.after(() => over.abort());
     const h = harness(
@@ -2085,7 +2111,7 @@ for (const [name, expected, attempts] of [
         receive: () => ({
           offer: () => {
             taken++;
-            return asks ? NEVER : Promise.resolve(countingSink());
+            return asks ? NEVER : Promise.resolve(sink);
           },
           onResume: () => taken++,
           onProgress: (bytes) => {
@@ -2095,9 +2121,20 @@ for (const [name, expected, attempts] of [
       },
     );
     let size = 200_000;
-    const run = async ({ path, to = 0, asked = false, silent = false }: Taken) => {
-      const before = { got, taken };
+    const run = async (attempt: Taken) => {
+      const { path, to = 0, asked = false, silent = false, stuck, damaged = false } = attempt;
+      const before = { got, taken, ends: h.ends.length };
       asks = asked;
+      sink = countingSink();
+      let writes = 0;
+      if (stuck) {
+        sink.write = () =>
+          ++writes === 1
+            ? Promise.resolve()
+            : new Promise((resolve) => {
+                release = stuck === "late" ? resolve : release;
+              });
+      }
       h.events.length = 0;
       h.controller.start();
       await openSocket(h);
@@ -2118,11 +2155,18 @@ for (const [name, expected, attempts] of [
         request: false,
         path: way,
         readable: to,
+        damaged,
         signal: over.signal,
       }).catch(() => {});
       await until(() => taken > before.taken, "the offer");
       if (to > 0) {
         await until(() => got > before.got, "bytes of the file");
+      }
+      if (stuck) {
+        await until(() => writes > 1, "the write that doesn't end");
+      }
+      if (damaged) {
+        await until(() => h.ends.length > before.ends, "the damaged copy's end");
       }
       await settle();
     };
@@ -2140,10 +2184,12 @@ for (const [name, expected, attempts] of [
       await settle();
     }
     await run({ path: "direct", to: 140_000 });
+    release();
+    await settle();
     const routes = h.events.flatMap((e) => (e.type === "route" ? [e] : []));
     assert.equal(routes.at(-1)?.straight, expected);
     assert.ok(routes.every((r) => !r.straight || r.path === "direct"));
-    for (const path of ["relay", undefined] as const) {
+    for (const path of [undefined, "relay"] as const) {
       h.peers.at(-1)?.options.onPath?.(path);
       h.peers.at(-1)?.options.onPath?.("direct");
       const now = h.events.flatMap((e) => (e.type === "route" ? [e.straight] : []));
