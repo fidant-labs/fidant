@@ -236,7 +236,7 @@ survey() {
   jq -s --slurpfile build "$dir/build.json" --arg w "\"$md5\"" '(add // []) as $listed
     | ($build[0] | map({key: ., value: true}) | from_entries) as $want
     | ($listed | map({key: .[0], value: true}) | from_entries) as $have
-    | [$listed[] | select($want[.[0]] | not) | select(.[0] | test("\\Aattestations/[0-9a-f]{40}[.]json\\z") | not)] as $lacked
+    | [$listed[] | select($want[.[0]] | not)] as $lacked
     | {extras: [$lacked[] | select(.[1] != $w) | .[0]],
        workers: ([$lacked[] | select(.[1] == $w)] | length),
        missing: ([$build[0][] | select($have[.] | not)] | length)}' "$dir/listing.json" >"$dir/state.json" ||
