@@ -71,19 +71,22 @@ export function Step({
 export function StepActions({
   stack,
   class: extra,
-  ...props
-}: Props<"div"> & {
+  children,
+}: {
   /** On a phone the buttons lie under each other, as wide as the row. */
   stack?: boolean;
+  class?: string;
+  children: ComponentChildren;
 }) {
   return (
     <div
-      {...props}
       class={cn(
         "mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 first:mt-0 *:[button]:min-h-9",
         stack && "max-sm:flex-col max-sm:items-stretch",
         extra,
       )}
-    />
+    >
+      {children}
+    </div>
   );
 }
