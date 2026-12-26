@@ -387,6 +387,8 @@ export type SenderAction =
       jobKey?: string;
       /** A request link that already had CHECK_ATTEMPTS offers: added locked. */
       usedUp?: boolean;
+      /** The sender already allowed our relay for this link: added with its grant. */
+      relay?: boolean;
     }
   | { type: "remove"; linkId: string }
   /** Empties the list, as `remove` on every recipient, so the sender can start on a new file or secret. */
@@ -635,6 +637,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       ...(email === undefined ? {} : { email, mail: "sending" as const }),
       ...(action.check ? { check: true as const } : {}),
       ...(jobKey === undefined ? {} : { jobKey }),
+      ...(action.relay ? { relay: true as const } : {}),
     };
     const recipient = action.usedUp ? usedUp(added) : added;
     return { state: { recipients: [...state.recipients, recipient] }, effects: [] };
