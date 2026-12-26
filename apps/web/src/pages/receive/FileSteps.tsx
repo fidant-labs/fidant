@@ -5,7 +5,7 @@ import { type Field, singleField } from "@fidant/transfer/form";
 import type { OpenPath } from "@fidant/transfer/peer";
 import { takesOffer } from "@fidant/transfer/receive-guards";
 import type { ComponentChildren } from "preact";
-import { type Dispatch, type StateUpdater, useEffect, useId, useState } from "preact/hooks";
+import { type Dispatch, type StateUpdater, useId } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Direct, type DirectState } from "../../components/Direct.tsx";
@@ -16,6 +16,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile, filesGoTo } from "../../lib/sink.ts";
+import { useStill } from "../../lib/use-still.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import { type DoneItem, doneTitle, type HeadingTag, type Offer, type View } from "./view.ts";
@@ -296,27 +297,13 @@ export function SaveStep({
   );
 }
 
-/** How long the download stands still before the page says so instead of how long is left. */
-const STILL_MS = 5000;
-
-/** Whether `bytes` has been the same for STILL_MS. */
-function useStill(bytes: number): boolean {
-  const [stillAt, setStillAt] = useState<number>();
-  useEffect(() => {
-    const timer = setTimeout(() => setStillAt(bytes), STILL_MS);
-    return () => clearTimeout(timer);
-  }, [bytes]);
-  return stillAt === bytes;
-}
-
 export function ReceivingStep({
   view,
   ...file
 }: FileStepProps & { view: Extract<View, { s: "receiving" }> }) {
   const { t, lang } = useI18n();
   const { offer } = view;
-  // The padding after the last byte of the file moves no progress.
-  const still = useStill(view.bytes) && view.bytes < offer.size;
+  const { still, again } = useStill(view.bytes, offer.size);
   return (
     <FileStep {...file} view={view}>
       <OfferBox view={view} fields={file.fields} group={file.group}>
@@ -333,10 +320,11 @@ export function ReceivingStep({
             <div class="flex flex-wrap justify-between gap-x-4 text-[0.85rem] text-muted-foreground tabular-nums">
               <span>{formatProgress(view.bytes, offer.size, lang)}</span>
               {!still && view.left !== undefined && <span>{formatTimeLeft(view.left, lang)}</span>}
+              {/* On a slow link every piece ends a standstill, so only the first is announced. */}
+              <span class="empty:sr-only" role="status" aria-live={again ? "off" : "polite"}>
+                {still && t.receive.stillTrying}
+              </span>
             </div>
-            <Hint class="m-0 empty:sr-only" role="status">
-              {still && t.receive.stillTrying}
-            </Hint>
           </div>
         )}
       </OfferBox>

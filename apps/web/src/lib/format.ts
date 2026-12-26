@@ -70,12 +70,18 @@ export function formatProgress(bytes: number, total: number, lang: Lang): string
   );
 }
 
-/** How long a transfer of `total` bytes has left, from the rate over the last `windowMs`; undefined while the connection warms up. */
+/** How long a download stands still before the page says so instead of how long is left. */
+export const STILL_MS = 5000;
+
+/** How long a transfer of `total` bytes has left, from the rate over the last `windowMs`; undefined while the connection warms up, at the start and after a standstill. */
 export function etaTracker(total: number, windowMs = 2000, warmupMs = 5000) {
-  const samples: Array<readonly [number, number]> = [];
+  let samples: Array<readonly [number, number]> = [];
   let start: number | undefined;
   return (now: number, bytes: number): number | undefined => {
-    start ??= now;
+    if (start === undefined || now - (samples.at(-1)?.[0] ?? now) >= STILL_MS) {
+      start = now;
+      samples = [];
+    }
     samples.push([now, bytes]);
     while (samples.length > 2 && now - (samples[1]?.[0] ?? now) >= windowMs) {
       samples.shift();
