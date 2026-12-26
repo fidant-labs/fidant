@@ -28,7 +28,7 @@ copy-calls: none
 region-switches: none
 ```
 
-`none` means that every Region answered and that no answer held an item. `FOUND <n>` counts the items, each on a `found` line above with its place, Region, name, source and time. `UNKNOWN` means that at least one call failed, each on a `failed` line with its error, or that nothing was asked: it is never the same as `none`. The last line and the exit status say how it ended. Output without a `Result:` line means that the script was stopped, and nothing is known.
+`none` means that every Region answered and that no answer held an item. `FOUND <n>` counts the items, each on a `found` line above with its place, Region, name, source and time. `UNKNOWN` means that at least one call failed, each on a `failed` line with its error, or that nothing was asked: it is never the same as `none`. The last line and the exit status say how it ended. Output without a `Result:` line means that the script was stopped, and nothing is known. The raw answers, which hold account numbers and addresses, are then still in a folder that `ls -d "${TMPDIR:-/tmp}"/relay-box-copies.*` names: delete it.
 
 | Last line                | Exit | Meaning                                                                                                                        |
 | ------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -60,6 +60,7 @@ region-switches: none
 - The search doesn't see:
   - a copy in another AWS account. EC2 can share an AMI or a snapshot with one, but only after an export, which leaves an `export-records` line in the Region it was made in;
   - a copy that left EC2 inside `fidant-poc`: an S3 object that `CreateStoreImageTask` or `ExportImage` wrote, or a backup in an AWS Backup logically air-gapped vault, which AWS keeps in an account of its own (0191, Context). Each needs an export first too, so step 5 looks for them before an export record is accepted;
+  - a snapshot that an AWS service manages, such as those of EC2 Fast Launch: `describe-snapshots` can't ask for them;
   - a copy in a Region that was turned off more than 90 days ago, unless the line `Regions that are off, not searched` makes you turn it on. That line also lists every Region that was never on;
   - a copy that was made, read and deleted more than 90 days ago, unless it was exported.
 - `RegionSetupInProgressException` on a `failed` line means that Lightsail is setting the Region up. Search again a few minutes later. Search again after any other failure too, and stop here until the search ends without one.
