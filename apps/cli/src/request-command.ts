@@ -148,7 +148,6 @@ export async function runRequest(options: {
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   };
 
-  // Every receiver of a group reaches the same server, so one tells for all of them.
   const server = serverLines(log);
   const onServer = (event: ReceiverEvent, receiver?: object) => {
     switch (event.type) {
@@ -156,7 +155,7 @@ export async function runRequest(options: {
         server.waiting(receiver);
         break;
       case "server-lost":
-        server.lost();
+        server.lost(receiver);
         break;
       case "server-back":
         server.back(receiver);

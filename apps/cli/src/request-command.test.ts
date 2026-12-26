@@ -393,10 +393,10 @@ test("a server that can't be reached is said once per outage, and so is its retu
 });
 
 test("a socket that hangs is said after 10 s, also while another receiver of the group is done", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const lost = "Lost the server. Reconnecting…\n";
   const h = harness();
   await h.ready();
-  t.mock.timers.enable({ apis: ["setTimeout"] });
   h.emit({ type: "server-connecting" });
   t.mock.timers.tick(9999);
   assert.equal(h.err(), "");
@@ -404,17 +404,66 @@ test("a socket that hangs is said after 10 s, also while another receiver of the
   assert.equal(h.err(), lost);
   h.finish({ type: "stopped" });
   await h.code;
-  t.mock.timers.reset();
 
   const group = await groupHarness();
   group.run(0).emit({ type: "paired" });
   await settled();
   const before = group.err();
-  t.mock.timers.enable({ apis: ["setTimeout"] });
   group.run(1).emit({ type: "server-connecting" });
   group.run(0).emit({ type: "server-done" });
   t.mock.timers.tick(10_000);
   assert.equal(group.err(), `${before}${lost}`);
+  group.events.emit("SIGINT", "SIGINT");
+  await group.code;
+});
+
+test("a group says that the server is back once no receiver is without it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lost = "Lost the server. Reconnecting…\n";
+  const back = "Reconnected to the server.\n";
+  const group = await groupHarness();
+  group.run(0).emit({ type: "paired" });
+  await settled();
+  let before = group.err().length;
+  const emit = (at: number, type: "connecting" | "lost" | "back" | "done") =>
+    group.run(at).emit({ type: `server-${type}` });
+  const says = (text: string, why: string) => {
+    assert.equal(group.err().slice(before), text, why);
+    before = group.err().length;
+  };
+
+  for (const end of ["back", "done"] as const) {
+    emit(0, "connecting");
+    emit(0, end);
+    t.mock.timers.tick(10_000);
+    says("", `${end} before 10 s`);
+  }
+
+  emit(0, "connecting");
+  emit(1, "connecting");
+  t.mock.timers.tick(10_000);
+  says(lost, "both hang");
+  emit(0, "back");
+  says("", "the other still hangs");
+  emit(1, "back");
+  says(back, "both are back");
+
+  emit(0, "lost");
+  emit(1, "lost");
+  emit(1, "back");
+  says(lost, "the other is still without it after a drop");
+  emit(0, "done");
+  says(back, "the one left has it");
+
+  emit(0, "lost");
+  emit(1, "lost");
+  emit(0, "done");
+  emit(1, "done");
+  says(lost, "nobody reached it");
+  emit(1, "connecting");
+  emit(1, "back");
+  says(back, "the next one reached it");
+
   group.events.emit("SIGINT", "SIGINT");
   await group.code;
 });

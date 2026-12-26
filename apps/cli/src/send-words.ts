@@ -32,27 +32,41 @@ export function parseSize(text: string): number | undefined {
 export const secretNames = (count: number): string[] =>
   count === 1 ? ["Secret"] : Array.from({ length: count }, (_, i) => `Secret ${i + 1}`);
 
-/** Says that the server can't be reached and that it is back, once per outage, not once per reconnect attempt. */
+/**
+ * Says that the server can't be reached, and that it is back once no `source` is without it: once
+ * per outage, not once per reconnect attempt.
+ */
 export function serverLines(log: (line: string) => void) {
   let said = false;
-  const lost = () => {
+  /** Whether a socket opened since the last loss. */
+  let reached = false;
+  const say = () => {
     if (!said) {
       said = true;
+      reached = false;
       log("Lost the server. Reconnecting…");
     }
   };
-  const watch = serverWatch((gone) => gone && lost());
+  const watch = serverWatch((gone) => {
+    if (gone) {
+      say();
+    } else if (said && reached) {
+      said = false;
+      log("Reconnected to the server.");
+    }
+  });
   return {
     /** Says it at once. */
-    lost,
+    lost(source?: unknown) {
+      say();
+      reached = false;
+      watch.lost(source);
+    },
     /** `source` has no server yet: says it unless `back` or `done` comes within the page's 10 s. */
     waiting: (source?: unknown) => watch.lost(source),
     back(source?: unknown) {
+      reached = true;
       watch.clear(source);
-      if (said) {
-        said = false;
-        log("Reconnected to the server.");
-      }
     },
     /** `source` needs the server no more, which may still be gone. */
     done: (source?: unknown) => watch.clear(source),
