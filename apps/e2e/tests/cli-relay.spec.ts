@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Cli, expectRecorded, framesOf, hasCliAfter, startCli } from "../src/cli.ts";
-import { canaryFile, expect } from "../src/fixtures.ts";
+import { canaryFile, cuttableSignal, expect } from "../src/fixtures.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
 import { allocations, peerList, relayOnly, relayUp, since, sizeOf } from "../src/relay.ts";
@@ -177,6 +177,74 @@ test("a relay-only recipient that reloads after the grant still gets the file", 
     expect((await peerList(recipient, "iceUrls"))?.some((url) => url.startsWith("turn:"))).toBe(
       true,
     );
+    expect(await peerList(recipient, "relayPaths")).toEqual([
+      browserName === "webkit" ? "relay/" : "relay/udp",
+    ]);
+    const ended = await cli.exited;
+    expect(ended.code, "the CLI's exit code").toBe(0);
+  } finally {
+    if (cli) {
+      cli.child.kill();
+      const ended = await cli.exited;
+      leaks.capture(cliOutputCaptures("cli", ended, printed));
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// FID-996: the CLI's `refused` with `turn` goes to a socket that died, so the page learns of the
+// grant from the `joined` of its next attempt. Started STUN only, that attempt would gather nothing.
+test("a relay-only recipient whose socket died before the grant gets the file without a click", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+  browserName,
+  observed,
+  recordingProxy,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  let cli: Cli | undefined;
+  let printed: string | undefined;
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("cli", { sends });
+    cli = startCli(proxy.origin, proxy.cert, path, {
+      args: ["--relay"],
+      env: { FIDANT_TEST_STALL_MS: "1500" },
+    });
+    printed = await cli.link;
+    const link = new URL(printed);
+    leaks.watchKey("link secret from the CLI", link.hash.slice(1));
+    const cliFrames = async (direction: "frame-sent" | "frame-received", t: string) =>
+      framesOf(await observed("cli").records(), proxy.origin, direction).filter(
+        (message) => message.t === t,
+      );
+
+    const recipient = await relayOnly(actor, "recipient", "udp");
+    const socket = await cuttableSignal(recipient);
+    await recipient.clock.install();
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
+    // Its version marker, its commit and its answer, which starts the CLI's stall.
+    await expect
+      .poll(async () => (await cliFrames("frame-received", "relay")).length)
+      .toBeGreaterThanOrEqual(3);
+    await socket.cut();
+    expect(await cliFrames("frame-sent", "refuse"), "the socket died before the grant").toEqual([]);
+    await expect
+      .poll(async () => (await cliFrames("frame-sent", "refuse")).map((message) => message.reason))
+      .toEqual(["turn"]);
+    // The page joins again after its retry delay and, while the server still held the old socket,
+    // 5 s after `busy`, on its faked clock.
+    await expect(async () => {
+      await recipient.clock.fastForward(1000);
+      await expect(takeButton(recipient)).toBeVisible({ timeout: 1000 });
+    }).toPass();
+
+    const bytes = await download(recipient, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     expect(await peerList(recipient, "relayPaths")).toEqual([
       browserName === "webkit" ? "relay/" : "relay/udp",
     ]);

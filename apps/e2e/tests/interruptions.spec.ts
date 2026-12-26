@@ -28,12 +28,15 @@ import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
   bundleHash,
+  checkDialog,
   type Demo,
   download,
   MiB,
   makeFile,
   messages,
   openSender,
+  recipientNumber,
+  senderNumber,
   sha256Hex,
   takeButton,
   test,
@@ -273,13 +276,67 @@ test("a waiting recipient sees when the sender goes offline", async ({ demo, lea
   const link = await addRecipient(leaks, sender, makeName(leaks, canary, "Anna"));
 
   const recipient = await demo.open("recipient");
+  await recipient.clock.install();
   await recipient.goto(link);
   await expect(takeButton(recipient)).toBeVisible();
   await sender.close();
+  // It waits a while first: the sender may have lost only its own connection to the server.
+  await expect(recipient.getByRole("heading", { name: "Connecting to the sender…" })).toBeVisible();
+  await expect(takeButton(recipient)).toHaveCount(0);
+  await recipient.clock.fastForward(15_000);
   await expect(recipient.getByText("The sender is no longer connected")).toBeVisible();
   await expect(await openTraces(recipient)).toContainText(
     /Server, Memory, lasted [^:]*: This page connected\./,
   );
+});
+
+// The server ends the sender's socket with a close frame, so it holds nothing for a takeover (0033)
+// and tells the recipient at once that the sender is gone (0186).
+test("a recipient whose sender's socket drops before Receive gets the next offer by itself, with a new safety number", async ({
+  demo,
+  observed,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  let drop = async () => {};
+  const sender = await openSender(demo, file, "", async (page) => {
+    await page.clock.install();
+    await page.routeWebSocket("/signal", (ws) => {
+      const server = ws.connectToServer();
+      drop = async () => {
+        await server.close({ code: 1000 });
+        await ws.close({ code: 1006 });
+      };
+    });
+  });
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name, true);
+  const recipient = await demo.open("recipient");
+  await recipient.goto(link);
+  const connecting = recipient.getByRole("heading", { name: "Connecting to the sender…" });
+
+  const first = await recipientNumber(recipient);
+  await drop();
+  await expect(connecting).toBeVisible();
+  await expect(async () => {
+    await sender.clock.fastForward(1000);
+    await expect(recipient.getByRole("heading", { name: "Safety number" })).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
+  const second = await recipientNumber(recipient);
+  expect(second === first, "the new connection has a number of its own").toBe(false);
+  expect(await senderNumber(sender, name)).toBe(second);
+  await recipient.getByRole("button", { name: "They said it matches" }).click();
+  await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
+  expect(sha256Hex(await download(recipient, file))).toBe(sha256Hex(file.bytes));
+
+  const joins = await messages(observed, "recipient", "join");
+  expect(
+    joins.map((message) => message.wait),
+    "one new join, which waits for the sender",
+  ).toEqual([undefined, true]);
 });
 
 test("a lost sender says whether the download can continue", async ({ demo, leaks, canary }) => {
