@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cliFile, parseCliFile } from "@fidant/transfer/cli-floor";
+import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { fallbackSignaling, findSignaling, MAX_SIGNALS_BYTES, relaysOf } from "./signaling.ts";
 
 const ORIGIN = "https://fidant.test";
@@ -144,4 +146,26 @@ test("the relays the pages name hold for their own signaling server, not for one
   assert.deepEqual(relaysOf({ relays: [] }, undefined), [], "no relay: none is taken");
   assert.equal(relaysOf({ relays }, "wss://other.test/signal"), undefined);
   assert.equal(relaysOf({}, undefined), undefined);
+});
+
+test("the CLI drops a STUN server that /cli.json doesn't name and keeps the named one", (t) => {
+  const socket = new EventTarget();
+  t.mock.method(globalThis, "WebSocket", function WebSocket() {
+    return socket;
+  });
+  const named = { urls: ["stun:relay.test:3478"] };
+  const relays = [...named.urls, "turn:relay.test:3478?transport=udp"];
+  const floor = parseCliFile(cliFile("0.2.0", "0.1.0", relays)) ?? {};
+  const taken: unknown[] = [];
+  connectSignaling({
+    url: "wss://fidant.test/signal",
+    relayUrls: relaysOf(floor, undefined),
+  }).subscribe((message) => {
+    taken.push(message.t === "joined" && message.iceServers);
+  });
+  const iceServers = [{ urls: ["stun:evil.test:3478"] }, named];
+  const id = "A".repeat(22);
+  const data = JSON.stringify({ t: "joined", link: id, attempt: id, iceServers, turn: false });
+  socket.dispatchEvent(Object.assign(new Event("message"), { data }));
+  assert.deepEqual(taken, [[named]]);
 });

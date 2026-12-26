@@ -10,7 +10,7 @@ export const MINIMUM_CLI = "0.14.0";
 export interface CliFile {
   minimum: string;
   current: string;
-  /** The relays' turn: and turns: URLs, from a build that knows them: the only ones the CLI takes from a server (0167). */
+  /** The relays' URLs, stun: too, from a build that knows them: the only ones the CLI takes from a server (0167, 0185). */
   relays?: string[];
 }
 
