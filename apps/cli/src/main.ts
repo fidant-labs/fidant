@@ -10,6 +10,7 @@
 //   from an argument, which would land in the shell's history and the process list. A piped
 //   secret holds stdin, so it never gets the menu, and needs --print-links. Given with files, it
 //   goes after them in the same transfer, and no error names a file, in case one is the secret.
+//   Each further --secret adds one, typed at a prompt of its own: a pipe holds one (0189).
 // fidant receive [<folder>]: takes a send link from a hidden prompt, or from stdin when that is no
 //   terminal (send-link.ts), never from an argument: it holds the key. It saves the link's files in
 //   the folder and shows or saves its secret (receive-command.ts, 0146), and asks as fidant request
@@ -47,8 +48,15 @@ import { fileType } from "./file-type.ts";
 import { isForeground } from "./foreground.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
-import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
-import { parseSize } from "./send-words.ts";
+import {
+  fieldPrompt,
+  PROMPT,
+  promptSecret,
+  readSecretStream,
+  secretFromBytes,
+  TOO_LONG,
+} from "./secret-input.ts";
+import { parseSize, secretNames } from "./send-words.ts";
 import { fromProblem, nameProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
@@ -71,7 +79,7 @@ const OPTIONS = {
   from: { type: "string" },
   relay: { type: "boolean" },
   check: { type: "boolean" },
-  secret: { type: "boolean" },
+  secret: { type: "boolean", multiple: true },
   pick: { type: "string", multiple: true },
   "no-interactive": { type: "boolean", short: "y" },
   "print-links": { type: "boolean" },
@@ -143,7 +151,7 @@ const synopses: Record<Command | "fidant", string> = {
   fidant: `Usage: fidant <command> [options]
        fidant [options] <file>...       (short for fidant send)`,
   send: `Usage: fidant send [options] <file>...
-       fidant send [options] [<file>...] --secret`,
+       fidant send [options] [<file>...] --secret...`,
   receive: "Usage: fidant receive [options] [<folder>]",
   request: "Usage: fidant request [options] [<folder>]",
   submit: `Usage: fidant submit [options] <request link> <file>...
@@ -190,7 +198,7 @@ ${HELP_HELP}
 ${documentation}`,
   send: `${synopses.send}
 
-Sends the files, a secret text, or both, as one transfer of up to
+Sends the files, secret texts, or both, as one transfer of up to
 ${MAX_ITEMS} items, to each recipient. In a terminal it opens a menu; with
 --print-links it prints the links instead.
 
@@ -205,6 +213,7 @@ Options:
                        prompt, never from an argument; with files, it goes
                        after them. Pipe in several lines:
                        pass show db | fidant send --secret --print-links
+                       Repeat --secret for more, each typed at its own prompt
   --print-links        Print each link on stdout instead of opening the menu,
                        or one name<TAB>link line per --to. Each link holds its
                        key. Only into a pipe or a file; in CI, only into a
@@ -219,15 +228,15 @@ ${HELP_HELP}
 ${documentation}`,
   receive: `${synopses.receive}
 
-Receives what a send link (https://fidant.se/r/...) offers: files, a secret
-text, or both. Paste the link at the hidden prompt, or pipe it in, never as
+Receives what a send link (https://fidant.se/r/...) offers: files, secret
+texts, or both. Paste the link at the hidden prompt, or pipe it in, never as
 an argument, since it holds the key:
   pbpaste | fidant receive
 
 Saves the files in the folder (default .) under their names, never replacing
 a file, and prints each saved file's path once the checksum matched. In a
 terminal, with no folder named, it shows a secret text instead of saving it
-as secret.txt.
+as secret.txt, or several as secret-1.txt, secret-2.txt and so on.
 
 In a terminal it asks before it saves, and it asks about the safety number
 if the sender turned that on. A pipe can't answer questions: to be asked
@@ -550,7 +559,7 @@ async function requestCommand(): Promise<never> {
   }
   // A run that shows a secret uses no folder (0143 point 2). What stands beside --secret can be a
   // secret typed where the folder goes.
-  const secret = values.secret ?? false;
+  const secret = values.secret !== undefined;
   const unnamed = secret && positionals.length > 0;
   const folder =
     !secret || positionals.length > 0 || !isatty(1)
@@ -667,7 +676,9 @@ if (values.file) {
   usageError("--file is an option of fidant request.");
 }
 const sending = !browser;
-const secret = values.secret ?? false;
+const secret = values.secret !== undefined;
+// With fidant submit, --secret once stands for every text the request asks for (0129).
+const secretCount = requestLink === undefined ? (values.secret?.length ?? 0) : secret ? 1 : 0;
 const picks = values.pick ?? [];
 if (picks.length > 0 && requestLink === undefined) {
   usageError("--pick is an option of fidant submit.");
@@ -701,10 +712,13 @@ if (browser && positionals.length > 1) {
   usageError(`name one file.\n\n${shortUsage(command)}`);
 }
 // Counts only, so it names no file, in case one is the secret or part of a pick.
-if (positionals.length + (secret ? 1 : 0) + picks.length > MAX_ITEMS) {
+if (positionals.length + secretCount + picks.length > MAX_ITEMS) {
   usageError(
-    `send at most ${MAX_ITEMS} items at once, the secret ${picks.length > 0 ? "and each --pick " : ""}included.\n\n${shortUsage(command)}`,
+    `send at most ${MAX_ITEMS} items at once, ${secretCount > 1 ? "each --secret" : "the secret"} ${picks.length > 0 ? "and each --pick " : ""}included.\n\n${shortUsage(command)}`,
   );
+}
+if (secretCount > 1 && !process.stdin.isTTY) {
+  usageError("a pipe holds one secret: give --secret once, or type each secret at its prompt.");
 }
 if (!browser && values["no-open"]) {
   usageError("--no-open is an option of fidant browser.");
@@ -897,10 +911,10 @@ for (const given of positionals) {
 const from = values.from?.trim() ?? "";
 
 /**
- * The secret, read and checked as the send page checks a typed one. A pipe is read to its
- * end; a terminal gets the hidden prompt, which asks again after a refusal.
+ * A secret, read and checked as the send page checks a typed one. A pipe is read to its
+ * end; a terminal gets the hidden `prompt`, which asks again after a refusal.
  */
-async function readSecret(): Promise<string> {
+async function readSecret(prompt = PROMPT): Promise<string> {
   if (!process.stdin.isTTY) {
     const bytes = await readSecretStream(process.stdin);
     if (bytes === undefined) {
@@ -912,7 +926,7 @@ async function readSecret(): Promise<string> {
     }
     return read.text;
   }
-  const result = await promptSecret();
+  const result = await promptSecret({ prompt });
   if ("cancelled" in result) {
     // Ctrl-C exits 130, as SIGINT does; Ctrl-D on an empty prompt sends nothing either.
     process.exit(result.cancelled === "ctrl-c" ? 130 : 1);
@@ -1038,7 +1052,14 @@ if (sending) {
     console.error(floor.notice);
   }
   const typed = secret && request && process.stdin.isTTY ? process.stdin : undefined;
-  const text = secret && !typed ? (piped ?? (await readSecret())) : undefined;
+  const texts = piped === undefined ? [] : [piped];
+  if (secret && !typed && piped === undefined) {
+    for (const name of secretNames(secretCount)) {
+      texts.push(
+        await readSecret(secretCount > 1 ? fieldPrompt(`${name} of ${secretCount}`) : PROMPT),
+      );
+    }
+  }
   // Links stay on the origin; only the socket goes where its pages connect.
   const { findSignaling, relaysOf } = await import("./signaling.ts");
   const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
@@ -1055,7 +1076,7 @@ if (sending) {
     const { runMenu } = await import("./menu.ts");
     const code = await runMenu({
       files,
-      ...(text !== undefined && { text }),
+      texts,
       origin,
       ...server,
       relay,
@@ -1086,7 +1107,7 @@ if (sending) {
   process.exit(
     await runSend({
       paths: files.map((file) => file.path),
-      ...(text !== undefined && { text }),
+      texts,
       picks,
       origin,
       ...server,

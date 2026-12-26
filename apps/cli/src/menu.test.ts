@@ -258,7 +258,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
   const fake = fakeIo(fakeSender);
   const ran = runMenu(
     {
-      text,
+      texts: [text],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       relayUrls: ["turn:relay.test:3478"],
@@ -279,7 +279,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
   fake.stdin.emit("data", Buffer.from("q"));
   assert.equal(await ran, 1);
 
-  assert.equal(given[0]?.text, text);
+  assert.deepEqual(given[0]?.texts, [text]);
   assert.deepEqual(given[0]?.paths, []);
   assert.equal(given[0]?.from, "Erik");
   assert.deepEqual(given[0]?.relayUrls, ["turn:relay.test:3478"]);
@@ -331,7 +331,7 @@ test("a secret every recipient has says the secret, never the text", {
   const fake = fakeIo(fakeSender);
   const ran = runMenu(
     {
-      text,
+      texts: [text],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       relayUrls: undefined,

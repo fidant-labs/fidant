@@ -26,6 +26,10 @@ export function parseSize(text: string): number | undefined {
   return bytes >= 1 && Number.isSafeInteger(Math.round(bytes)) ? Math.round(bytes) : undefined;
 }
 
+/** What the CLI calls each of `count` secrets, in order: numbered when there are several. */
+export const secretNames = (count: number): string[] =>
+  count === 1 ? ["Secret"] : Array.from({ length: count }, (_, i) => `Secret ${i + 1}`);
+
 /**
  * The CLI's words for a frame version mismatch. `upgrade` is install.ts's upgradeHow for
  * how this copy was installed.

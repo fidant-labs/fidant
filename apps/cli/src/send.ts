@@ -48,7 +48,7 @@ export type SendOutcome =
   | "used-up"
   | "too-slow";
 
-/** The files at `paths`, then a secret `text` (checked by secretProblem), or with `target` also `picks`, and how to send them. */
+/** The files at `paths`, then the secret `texts` (checked by secretProblem), or with `target` also `picks`, and how to send them. */
 export type SendOptions = SenderInput & {
   /** Like https://fidant.se. The links are built on it. */
   origin: string;
@@ -163,7 +163,7 @@ type Tracked = {
 };
 
 /**
- * Sends the files at `paths`, then the secret `text`, on one link per name (or one unnamed link),
+ * Sends the files at `paths`, then the secret `texts`, on one link per name (or one unnamed link),
  * each to the first browser that opens it, and to any recipient `onReady`'s `add` adds later.
  * Each recipient ends on its own; a link that ends other than delivered is removed while the
  * others go on (0070). Resolves once every recipient has ended, with their outcomes in `names`
@@ -250,7 +250,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
 
   const input: SenderInput = {
     ...(options.paths && { paths: options.paths }),
-    ...(options.text !== undefined && { text: options.text }),
+    ...(options.texts && { texts: options.texts }),
     ...(options.picks && { picks: options.picks }),
   };
   const sender = await createSender({

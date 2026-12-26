@@ -271,7 +271,7 @@ test("names, notices and messages reach the terminal without control or format c
 });
 
 /** A secret text as menu.ts hands it to render: its META name and UTF-8 size, never shown. */
-const secret = { name: "secret.txt", size: 1234, secret: true };
+const secret = { name: "secret.txt", size: 1234, secrets: 1 };
 
 test("a secret's header reads Secret, with no name or size, in both phases", () => {
   const setup = render({ menu: initialMenu(["Anna"], false), file: secret, style: plain, upgrade });
@@ -283,6 +283,12 @@ test("a secret's header reads Secret, with no name or size, in both phases", () 
   for (const text of [setup.join("\n"), sending.join("\n")]) {
     assert.doesNotMatch(text, /secret\.txt|1234|1\.2 kB/);
   }
+});
+
+test("several secrets are numbered in the header", () => {
+  const file = { name: "", size: 9, secrets: 2, files: [] };
+  const lines = render({ menu: initialMenu([], false), file, style: plain, upgrade });
+  assert.deepEqual(lines.slice(1, 4), ["  Secret 1", "  Secret 2", ""]);
 });
 
 test("a secret's recipient shows no speed, and its link hint says the secret", () => {
@@ -374,7 +380,7 @@ test("several items are a transfer: the header lists each file, then Secret, and
   const several = {
     name: "",
     size: 3_001_234,
-    secret: true,
+    secrets: 1,
     files: [file, { name: "notes.txt", size: 1_000_000 }],
   };
   const setup = render({
@@ -398,7 +404,7 @@ test("several items are a transfer: the header lists each file, then Secret, and
   const text = render({ menu, file: several, sender, speeds, style: plain, upgrade }).join("\n");
   assert.doesNotMatch(text, /\/s/, "no speed beside a secret");
   assert.match(text, /This link holds the key to the transfer\. v hides it\./);
-  const files = { ...several, secret: false };
+  const files = { ...several, secrets: 0 };
   assert.match(
     render({ menu, file: files, sender, speeds, style: plain, upgrade }).join("\n"),
     /41 MB\/s/,
@@ -413,7 +419,7 @@ test("files with a secret show no bar or percentage, files alone do", () => {
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
   const speeds = new Map([["id-Anna", 617]]);
   const items = [file, { name: "notes.txt", size: 1_000_000 }];
-  const withSecret = { name: "", size: 3_001_234, secret: true, files: items };
+  const withSecret = { name: "", size: 3_001_234, secrets: 1, files: items };
   const text = render({ menu, file: withSecret, sender, speeds, style: plain, upgrade }).join("\n");
   assert.match(text, /Anna\s+sending…/);
   assert.doesNotMatch(text, /%|[█░]|\/s/);

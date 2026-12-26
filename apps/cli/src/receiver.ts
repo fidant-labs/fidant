@@ -35,7 +35,8 @@
 //   then on, so only that sender can continue the files. Before that every pairing's key is taken.
 // - Every answer is a bundle of one file per field (0134 point 3), read as it streams with BundleSink:
 //   the CLI accepts the offer at once, or once `confirm` and `ask` said yes, and claims each file
-//   under its manifest item's name, or a secret under TEXT_NAME, once the manifest arrives. They are saved only together: every one
+//   under its manifest item's name, or a secret under TEXT_NAME, or secret-<n>.txt when a send link
+//   has several, once the manifest arrives. They are saved only together: every one
 //   is removed on every end but a checked one (`discards`).
 // - With `maxSize` (0136) an offer that is clearly over it is declined, and files that only the
 //   manifest shows to be over it together fail before any is made. Both end as `too-big`.
@@ -134,10 +135,10 @@ export type ReceiverProblem =
 export type ReceiverEnd =
   /** The checksum matched and the files, or the secret, are at `paths`, one per field in the form's order: exit 0. */
   | { type: "saved"; paths: string[] }
-  /** The checksum matched, and with no `folder` this is the secret: exit 0. */
-  | { type: "saved"; secret: Uint8Array }
+  /** The checksum matched, and with no `folder` this is the secret, or a send link's secrets in the sender's order: exit 0. */
+  | { type: "saved"; secrets: Uint8Array[] }
   /** Both at once, the files' paths in the sender's order: only from a send link with `showSecret`. */
-  | { type: "saved"; paths: string[]; secret: Uint8Array }
+  | { type: "saved"; paths: string[]; secrets: Uint8Array[] }
   /**
    * receiveFile failed on the sender's data, a reply that doesn't hold what each field asks for, or
    * a version, or the files were over `maxSize` or a group's offer over its cap (`too-big`, 0136), or
@@ -249,15 +250,18 @@ function refusesName(cause: unknown): boolean {
 const sizeOf = (entries: readonly BundleEntry[]) =>
   entries.reduce((sum, entry) => sum + entry.size, 0);
 
-/** Counts the files' own bytes among a bundle's first `bytes`: neither its header nor a secret's. */
+/** Counts the files' own bytes among a bundle's first `bytes`: neither its header nor the secrets'. */
 function fileCounter(bundle: number, entries: readonly BundleEntry[]) {
   const header = bundle - sizeOf(entries);
-  const at = entries.findIndex(isTextOffer);
-  const before = at < 0 ? Infinity : sizeOf(entries.slice(0, at));
-  const secret = entries[at]?.size ?? 0;
   return (bytes: number) => {
-    const items = Math.max(0, bytes - header);
-    return items - Math.min(secret, Math.max(0, items - before));
+    let left = Math.max(0, bytes - header);
+    let files = 0;
+    for (const entry of entries) {
+      const taken = Math.min(entry.size, left);
+      files += isTextOffer(entry) ? 0 : taken;
+      left -= taken;
+    }
+    return files;
   };
 }
 
@@ -553,7 +557,7 @@ function receive(
       });
     }
     /**
-     * Claims the files the manifest names, or the memory for a secret to hand over; a reply that
+     * Claims the files the manifest names, and memory for each secret to hand over; a reply that
      * doesn't fit the form, or whose files are over maxSize, fails before any is made.
      */
     const open = async (offer: FileOffer, entries: BundleEntry[]) => {
@@ -570,13 +574,15 @@ function receive(
       const files = told.map((entry) => ({ name: entry.name, size: entry.size }));
       const made: Awaited<ReturnType<typeof createFileSink>>[] = [];
       const sinks: Sink[] = [];
-      let held: ReturnType<typeof memorySink> | undefined;
+      const held: ReturnType<typeof memorySink>[] = [];
+      const texts = entries.filter(isTextOffer);
       for (const entry of entries) {
         const isSecret = isTextOffer(entry);
         if (folder === undefined || (isSecret && showSecret)) {
-          held = memorySink();
-          discards.push(held.discard);
-          sinks.push(held.sink);
+          const memory = memorySink();
+          held.push(memory);
+          discards.push(memory.discard);
+          sinks.push(memory.sink);
           continue;
         }
         if (result) {
@@ -586,7 +592,11 @@ function receive(
         try {
           const file = await createFileSink(
             folder,
-            isSecret ? TEXT_NAME : entry.name,
+            !isSecret
+              ? entry.name
+              : texts.length > 1
+                ? `secret-${texts.indexOf(entry) + 1}.txt`
+                : TEXT_NAME,
             options.mark,
           );
           discards.push(file.discard);
@@ -600,13 +610,12 @@ function receive(
         }
       }
       const paths = made.map((file) => file.path);
-      const shown = held;
       saved = () => {
-        if (!shown) {
+        if (held.length === 0) {
           return { type: "saved", paths };
         }
-        const secret = shown.secret();
-        return paths.length > 0 ? { type: "saved", paths, secret } : { type: "saved", secret };
+        const secrets = held.map((memory) => memory.secret());
+        return paths.length > 0 ? { type: "saved", paths, secrets } : { type: "saved", secrets };
       };
       if (!asksText && files.length > 0) {
         // Progress, which starts with this, would tell a secret's length.

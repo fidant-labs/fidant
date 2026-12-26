@@ -1110,7 +1110,7 @@ const secretOffer = {
 /** The end of a run that got `secret` to show. */
 const shown = (secret: string | Uint8Array): ReceiverEnd => ({
   type: "saved",
-  secret: typeof secret === "string" ? new TextEncoder().encode(secret) : secret,
+  secrets: [typeof secret === "string" ? new TextEncoder().encode(secret) : secret],
 });
 /** Neither stream may tell the secret's size or the name its sender gave it. */
 const untold = (h: { out: string[]; err(): string }) =>
