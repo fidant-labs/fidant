@@ -184,7 +184,11 @@ test.describe("with motion", () => {
     const start = await scrolled(page);
     expect(start).toBeGreaterThan(100);
     await pauseClock(page);
-    await next.evaluate((button: HTMLElement) => button.click());
+    // A double click starts two glides.
+    await next.evaluate((button: HTMLElement) => {
+      button.click();
+      button.click();
+    });
     await runUntil(page, async () => {
       expect(await scrolled(page)).toBeGreaterThan(start + 20);
     });

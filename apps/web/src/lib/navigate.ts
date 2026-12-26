@@ -6,6 +6,7 @@ let stopGlide = () => {};
 
 /** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls or leaves the page, jumps if they prefer less motion. */
 export function glideTo(el: HTMLElement) {
+  stopGlide();
   const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
   const goal = () => el.getBoundingClientRect().top + scrollY - offset;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
