@@ -38,6 +38,39 @@ test("a short drop says nothing, and the next one gets its own 10 s", (t) => {
   assert.equal(shown.at(-1), true);
 });
 
+test("each source gets its own 10 s", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let shown = false;
+  const server = serverWatch((lost) => {
+    shown = lost;
+  });
+  server.lost("a");
+  t.mock.timers.tick(9000);
+  server.lost("b");
+  server.clear("a");
+  t.mock.timers.tick(9999);
+  assert.equal(shown, false);
+  t.mock.timers.tick(1);
+  assert.equal(shown, true);
+});
+
+test("two receive pages on one server: the bar stays until both have a socket", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let shown = false;
+  const server = serverWatch((lost) => {
+    shown = lost;
+  });
+  const pages = [watched(server, () => {}), watched(server, () => {})];
+  for (const page of pages) {
+    page({ type: "socket-connecting" });
+  }
+  t.mock.timers.tick(10_000);
+  pages[0]?.({ type: "socket-open" });
+  assert.equal(shown, true);
+  pages[1]?.({ type: "socket-open" });
+  assert.equal(shown, false);
+});
+
 test("a request's page is without the server until its socket opens, and after a drop it retries", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let shown = false;
@@ -51,10 +84,16 @@ test("a request's page is without the server until its socket opens, and after a
     t.mock.timers.tick(10_000);
     return shown;
   };
-  assert.equal(after10s({ type: "waiting" }), true, "a socket that hangs");
+  assert.equal(after10s({ type: "socket-connecting" }, { type: "waiting" }), true, "it hangs");
   assert.equal(after10s({ type: "socket-open" }), false);
+  assert.equal(after10s({ type: "waiting" }), false, "the pause before the next attempt");
   assert.equal(after10s({ type: "socket-closed", code: 1006, retries: true }), true);
+  const path = Promise.resolve(undefined);
+  assert.equal(after10s({ type: "connected", path }), false, "a file can move without the server");
+  assert.equal(after10s({ type: "socket-connecting" }), true);
+  // The old attempt's socket closes after the new one began.
+  assert.equal(after10s({ type: "socket-closed", code: 1000, retries: false }), true);
   assert.equal(after10s({ type: "over" }), false, "the link was removed or ended");
   assert.equal(after10s({ type: "socket-closed", code: 1006, retries: false }), false);
-  assert.equal(passed.length, 5);
+  assert.equal(passed.length, 10);
 });

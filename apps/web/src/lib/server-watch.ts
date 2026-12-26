@@ -16,18 +16,20 @@ export type ServerWatch = {
 
 /** Calls `show(true)` once any source was lost for LOST_AFTER_MS, and `show(false)` once none is. */
 export function serverWatch(show: (lost: boolean) => void): ServerWatch {
-  const down = new Set<unknown>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const down = new Map<unknown, ReturnType<typeof setTimeout>>();
   return {
     lost(source) {
-      down.add(source);
-      timer ??= setTimeout(() => show(true), LOST_AFTER_MS);
+      if (!down.has(source)) {
+        down.set(
+          source,
+          setTimeout(() => show(true), LOST_AFTER_MS),
+        );
+      }
     },
     clear(source) {
+      clearTimeout(down.get(source));
       down.delete(source);
       if (down.size === 0) {
-        clearTimeout(timer);
-        timer = undefined;
         show(false);
       }
     },
@@ -37,7 +39,7 @@ export function serverWatch(show: (lost: boolean) => void): ServerWatch {
 /**
  * Passes one receive page's reports on to `report`, and tells `server` while that page waits
  * without the server: from the start of an attempt, whose socket may hang without closing, or from
- * a drop, until a socket opens or the page stops waiting.
+ * a drop, until a socket opens, the sender's connection does, or the page stops waiting.
  */
 export function watched(
   server: ServerWatch,
@@ -45,10 +47,20 @@ export function watched(
 ): (report: RequestReport) => void {
   const source = {};
   return (event) => {
-    if (event.type === "waiting" || (event.type === "socket-closed" && event.retries)) {
-      server.lost(source);
-    } else if (event.type === "socket-open" || event.type === "over") {
-      server.clear(source);
+    switch (event.type) {
+      case "socket-connecting":
+        server.lost(source);
+        break;
+      case "socket-closed":
+        if (event.retries) {
+          server.lost(source);
+        }
+        break;
+      case "socket-open":
+      case "connected":
+      case "over":
+        server.clear(source);
+        break;
     }
     report(event);
   };
