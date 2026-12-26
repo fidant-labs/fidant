@@ -18,11 +18,11 @@ import {
   type SenderAction,
   type SenderState,
 } from "@fidant/transfer/sender-state";
+import { serverWatch } from "@fidant/transfer/server-watch";
 import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { beep, notify } from "./notify.ts";
-import { serverWatch } from "./server-watch.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "./signaling-list.ts";
 import { type TraceEvent, type TraceLog, useTraceLog } from "./trace-log.ts";
 import { keepScreenOn } from "./wake-lock.ts";
