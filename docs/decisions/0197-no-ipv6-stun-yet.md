@@ -1,9 +1,11 @@
-# 0197: Whether the relay offers STUN over IPv6
+# 0197: No STUN over IPv6 until the relay has an address that outlives its box
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Linear: FID-332
 - Features: relay, cli
+
+This record amends 0015 (`0015-relay-switch.md`) in one place, under "Replacement". 0015 is not superseded. No code changes.
 
 ## Context
 
@@ -21,7 +23,7 @@
 
 ### What was measured
 
-On 2026-12-26, on one Mac with IPv6, against coturn 4.19.2 on the same Mac with `install.sh`'s listening settings. Nothing was sent to a server of ours. The box runs Ubuntu's coturn, an older version.
+On 2026-12-26, on one Mac with IPv6, against coturn 4.19.2 on the same Mac with `install.sh`'s listening settings. The CLI's last row used loopback addresses. Nothing was sent to a server of ours. The box runs Ubuntu's coturn, an older version.
 
 | Question                                                 | Chromium 161             | Firefox 162                                                                                           | WebKit 27.2              | The CLI's library (libdatachannel 0.24.6)                                                                 |
 | -------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
@@ -62,10 +64,46 @@ CloudFormation makes the new box, moves the static IPv4 address, then deletes th
 
 | Option                                                                                                          | For                                                                                                            | Against                                                                                                                                                                                            |
 | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A. No STUN over IPv6 for now                                                                                    | Nothing can go stale. No new machinery.                                                                        | Pairs that only IPv6 could connect directly keep needing the relay. Their share grows with IPv6.                                                                                                   |
+| A. No STUN over IPv6 for now (chosen)                                                                           | Nothing can go stale. No new machinery.                                                                        | Pairs that only IPv6 could connect directly keep needing the relay. Their share grows with IPv6.                                                                                                   |
 | B. The box's address in `relays.json`, as the issue asks                                                        | No DNS record.                                                                                                 | A commit for each replacement, against 0139. The issue's guard no longer works. It costs the CLI its IPv4 address half the time.                                                                   |
 | C. A fourth URL with a name that has only an AAAA record                                                        | The address follows the deploy.                                                                                | A stale address, with no limit after a failed deploy. The CLI must drop the URL first, and `MINIMUM_CLI` must rise.                                                                                |
 | D. One `stun:` URL in place of today's, with a name of its own that has an A and an AAAA record                 | The address follows the deploy. The CLI keeps its IPv4 address with no change. Uses no fourth slot in the end. | The same stale address. Two releases, so that open pages know the new URL before the old one goes. A stale or missing AAAA record is silent.                                                       |
 | E. C or D, and the AAAA record is removed before the old box is deleted                                         | Closes the gap in a normal replacement and after a failed `dns` job.                                           | A `FidantDns` deploy and a wait before `FidantApp`, only when the box will change, so the pipeline must predict that. A hand deploy still skips it. Running transfers keep asking the old address. |
 | F. An address that outlives the box: STUN on a small EC2 machine in our own VPC, or a relay host that keeps one | No stale address, so no guard is needed.                                                                       | A second machine to run, pay for and patch, for this alone. Of the hosts in 0151, none is chosen yet.                                                                                              |
 | G. The box reports its IPv6 address with its signed key, and the server hands it out                            | The server drops the address with the box.                                                                     | 0185 makes the pages refuse any address they don't name. Loosening that gives a broken-into signaling server back the choice of STUN server.                                                       |
+
+## Decision
+
+Option A. The relay's list stays as it is, with one `stun:` URL over IPv4.
+
+- By the guess above, the gain is a few pairs in a hundred at most, and they have the relay today. Against it stands a name that points at an address we no longer hold, for minutes at every replacement and without a limit after a failed deploy. The harm from that is unlikely, but it would make two things our pages say untrue: who sees your IP address, and that a direct connection is direct. We would not see it happen.
+- The guard that made the issue's design safe is gone since 0139, and nothing we have replaces it.
+
+### What would change this
+
+Any one of these reopens the question:
+
+1. A relay host that keeps an IPv6 address when its box is replaced, as Lightsail does with a static IPv4 address. FID-156, a second relay on another provider, checks for this when it compares hosts. Hetzner keeps one (https://docs.hetzner.com/cloud/servers/primary-ips/faq/, read 2026-12-26), but 0151 rules Hetzner out until our pipeline can sign in there without a stored key.
+2. A static IPv6 address in Lightsail.
+3. A count that shows many more pairs would gain. The `path` lines of the server's log give the share of attempts that end on `relay` or `failed`, for the 14 days they are kept. That share times the share of pairs with IPv6 at both ends is the most IPv6 could save. Well above the 4 in 100 guessed here, option F's own machine may be worth its cost.
+
+### What a later design keeps to
+
+- One `stun:` URL per relay, except while one replaces another: then both must give an IPv4 address, because the CLI's library uses one at random. So option D's name, with an A and an AAAA record, and not option C's.
+- The new URL joins the list one release before the old one leaves it (0167, "Changing the relays"). `STUN_URLS` in `signal.ts` follows.
+- The name is in no certificate, and has the CAA record `0 issue ";"`. `sto.relay.fidant.se` itself gets no AAAA record.
+- `/privacy`, `/how`, its traces explorer and `docs/how-fidant-works/` speak of "public address" and "IP address" without a version, so they stay true today. A build changes them to say that the other browser and our relay see an IPv6 address too, which David accepted on 2026-11-26.
+- Before it goes live, a maintainer checks what couldn't be checked without AWS or a second network: that the box's own coturn answers over IPv6; that the stack's `Ipv6Addresses` holds one address, the box's; that Firefox and Safari take the name, from a network with IPv6; and that two browsers on different IPv6 networks connect over it.
+
+### Replacement
+
+| Record             | Where it says                                                                                         | Read                                                                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0015, Consequences | "`sto` has no IPv6 URL, because the list is committed and a box's IPv6 address changes with the box." | `sto` has no IPv6 URL, because a box's IPv6 address changes with the box, and a name for it would point at an address we no longer hold for a while after each replacement (0197). |
+
+## Consequences
+
+- Two browsers that only IPv6 could connect directly still need the relay, and fail when the sender doesn't allow it. This grows as IPv6 does.
+- Our pages give a browser no way to ask our relay over IPv6, so it still learns no public IPv6 address to signal. The CLI still signals its own, as before.
+- `install.sh` stays, so no box is replaced for this.
+- The relay box still answers STUN over IPv6 to anyone who knows its address, as it does now. No page or CLI is told of it.
