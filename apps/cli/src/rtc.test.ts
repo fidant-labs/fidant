@@ -228,7 +228,7 @@ async function fakeRelay(password = "") {
     packets++;
     const method = message.readUInt16BE(0);
     // An answer. Answering it too would never end when it comes from another fake relay.
-    if (method & 0x0110) {
+    if (method & 0x0100) {
       return;
     }
     const answer = (type: number, body: Buffer, key?: Buffer) => {
@@ -385,7 +385,6 @@ test("a closed connection releases its relay address, and a silent relay holds n
   const relay = await fakeRelay("c");
   /** Resolves once the connection has its relay address. */
   const connect = async () => {
-    // With a certificate: without one, macOS can give the library a port another fake relay has.
     const pc = new NodeRTC({
       iceServers: turn(relay.at.replace("127.0.0.1", "localhost")),
       certificates: [await newCertificate()],
