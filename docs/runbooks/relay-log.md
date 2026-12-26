@@ -22,6 +22,12 @@ systemctl show -p LoadState --value fidant-relay-log
 
 It must print `loaded`. `not-found` means that the box is older than FID-1007 and has no such log. Then stop here: a deploy of `main` replaces the box.
 
+```sh
+swapon --show --noheadings | wc -l
+```
+
+It must print `0`. With swap, the log could be written to disk. If it prints another number, run `swapoff -a` and the check again, and go on only once it prints `0`.
+
 ## 2. Turn it on
 
 ```sh
@@ -48,9 +54,9 @@ It must print `/usr/bin/sleep 6d` and a number, the seconds since the log was tu
 
 ## 3. Read it
 
-- `tail -f /run/fidant-relay-log/turn.log` follows it. The times are UTC. Stop it with Ctrl+C.
+- `tail -f /run/fidant-relay-log/turn.log | cat -v` follows it. `cat -v` makes control characters harmless: strangers choose some of what coturn logs. The times are UTC. Stop it with Ctrl+C.
 - It goes on when coturn restarts. It is in memory, so a reboot deletes it and turns it off.
-- It takes at most 64 MB. `df --output=pcent /run/fidant-relay-log` prints how full it is. At `100%` coturn relays as before but drops new lines. To go on, turn it off (step 4) and on again (step 2), which deletes what it holds.
+- It takes at most 64 MB. `df --output=pcent /run/fidant-relay-log` prints how full it is. At `100%` coturn relays as before but drops new lines, and writes them nowhere else. To go on, turn it off (step 4) and on again (step 2), which deletes what it holds.
 
 ## 4. Turn it off early
 
@@ -65,9 +71,7 @@ Check that coturn runs without it, and that the file is gone:
 ```sh
 systemctl is-active coturn
 tr '\0' '\n' <"/proc/$(systemctl show -p MainPID --value coturn)/cmdline" | grep -cx -e --log-file=/dev/null
-find /run/fidant-relay-log /tmp /var/tmp /var/log -name 'turn*log' | wc -l
+find /run /tmp /var/tmp /var/log -name 'turn*log' | wc -l
 ```
 
 They must print `active`, `1` and `0`. If coturn isn't `active`, run `systemctl restart coturn` and the check again. If the second or third number still differs, run `systemctl reboot`: the relay is away for a few minutes, and the log is gone. Then open the shell and run the check once more.
-
-`systemctl restart fidant-relay-log` also turns it off. It prints `Job for fidant-relay-log.service canceled.` and doesn't turn it on again.
