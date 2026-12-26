@@ -20,21 +20,55 @@ const iam = (eventName: string, requestParameters: Event = {}) =>
   event("iam.amazonaws.com", eventName, { awsRegion: "us-east-1", requestParameters });
 const calls = (eventSource: string, names: string[]) =>
   names.map((name) => event(eventSource, name));
-const session = (roleName: string) => ({
-  userIdentity: {
-    type: "AssumedRole",
-    sessionContext: { sessionIssuer: { type: "Role", userName: roleName } },
-  },
-});
 
-const ecsRole = "AWSServiceRoleForECS";
-const balancerRole = "AWSServiceRoleForElasticLoadBalancing";
-
-const calledBy = (roleName: string, eventSource: string, eventName: string) =>
-  event(eventSource, eventName, session(roleName));
+const ecsRole = "aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS";
+const balancerRole =
+  "aws-service-role/elasticloadbalancing.amazonaws.com/AWSServiceRoleForElasticLoadBalancing";
 
 export function samples(members: string[]): Record<string, { match: Event[]; miss: Event[] }> {
   const [dns = "", poc = ""] = members;
+  const session = (role: string, account = poc) => ({
+    userIdentity: {
+      type: "AssumedRole",
+      sessionContext: {
+        sessionIssuer: {
+          type: "Role",
+          arn: `arn:aws:iam::${account}:role/${role}`,
+          userName: role.split("/").at(-1),
+        },
+      },
+    },
+  });
+  const calledBy = (role: string, eventSource: string, eventName: string, account = poc) =>
+    event(eventSource, eventName, session(role, account));
+  const routineRoles = [releaseRoleName, relayCapRoleName, ecsRole, balancerRole];
+  const byRoutineRoles = (eventSource: string, eventName: string) =>
+    routineRoles.map((role) => calledBy(role, eventSource, eventName));
+  const byLookalikes = (eventSource: string, eventName: string) => [
+    ...[dns, "444444444444"].flatMap((account) =>
+      routineRoles.map((role) => calledBy(role, eventSource, eventName, account)),
+    ),
+    ...["x/fidant-release", "x/relay-cap", "AWSServiceRoleForECS"].map((role) =>
+      calledBy(role, eventSource, eventName),
+    ),
+    event(eventSource, eventName, {
+      userIdentity: {
+        type: "FederatedUser",
+        sessionContext: {
+          sessionIssuer: {
+            type: "IAMUser",
+            arn: `arn:aws:iam::${poc}:user/${releaseRoleName}`,
+            userName: releaseRoleName,
+          },
+        },
+      },
+    }),
+  ];
+  const updateService = (requestParameters: Event = {}) =>
+    event("ecs.amazonaws.com", "UpdateService", {
+      ...session(releaseRoleName),
+      requestParameters: { cluster: "fidant", service: "fidant-signal", ...requestParameters },
+    });
   const write = (eventSource: string, account: string, more: Event = {}) =>
     event(`${eventSource}.amazonaws.com`, "CreateThing", { recipientAccountId: account, ...more });
   const other = "999999999999";
@@ -175,11 +209,17 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           "RunTask",
           "StartTask",
         ]),
+        ...[
+          { desiredCount: 0 },
+          { taskDefinition: "fidant-signal:1" },
+          { networkConfiguration: { awsvpcConfiguration: { subnets: ["subnet-0"] } } },
+          { loadBalancers: [{ targetGroupArn: "arn:aws:elasticloadbalancing:x" }] },
+        ].map((change) => updateService({ ...change, forceNewDeployment: true })),
       ],
       miss: [
         event("lambda.amazonaws.com", "GetFunction20150331v2", { readOnly: true }),
         event("lambda.amazonaws.com", "DeleteFunction20150331"),
-        event("ecs.amazonaws.com", "UpdateService"),
+        updateService({ forceNewDeployment: true }),
         event("ec2.amazonaws.com", "DeleteLaunchTemplate"),
         event("lightsail.amazonaws.com", "GetInstanceMetricData", { readOnly: true }),
         event("lightsail.amazonaws.com", "GetInstances", { readOnly: true }),
@@ -610,7 +650,7 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         },
       ],
     },
-    // The service watches count a write by its source and `readOnly`, so a match needs no name here; these are calls that no watch names. The service-linked roles' names are on https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using-service-linked-roles-for-clusters.html and https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html; that a call of theirs carries the name in sessionIssuer.userName is inferred (0195).
+    // The service watches count a write by its source and `readOnly`, so a match needs no name here. The form of a role's and a service-linked role's sessionIssuer.arn is on https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-user-identity.html and https://docs.aws.amazon.com/eks/latest/userguide/understanding-service-name-entries.html (0195).
     "Fidant AWS write to a site service": {
       match: [
         event("acm.amazonaws.com", "ImportCertificate"),
@@ -630,10 +670,11 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           event("route53.amazonaws.com", name, { awsRegion: "us-east-1" }),
         ),
         event("wafv2.amazonaws.com", "DisassociateWebACL", { errorCode: "AccessDenied" }),
+        ...byLookalikes("cloudfront.amazonaws.com", "CreateInvalidation"),
       ],
       miss: [
+        ...byRoutineRoles("elasticloadbalancing.amazonaws.com", "RegisterTargets"),
         calledBy(releaseRoleName, "cloudfront.amazonaws.com", "CreateInvalidation"),
-        calledBy(ecsRole, "elasticloadbalancing.amazonaws.com", "RegisterTargets"),
         calledBy(ecsRole, "elasticloadbalancing.amazonaws.com", "DeregisterTargets"),
         event("acm.amazonaws.com", "DescribeCertificate", { readOnly: true }),
         event("s3.amazonaws.com", "CreateBucket"),
@@ -659,18 +700,17 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         ...calls("lightsail.amazonaws.com", ["CreateBucketAccessKey", "SetupInstanceHttps"]),
         ...calls("ssm.amazonaws.com", ["ModifyDocumentPermission", "PutParameter"]),
         event("ssm.amazonaws.com", "PutParameter", { userIdentity: { type: "Root" } }),
+        ...byLookalikes("ssm.amazonaws.com", "PutParameter"),
       ],
       miss: [
+        ...byRoutineRoles("ec2.amazonaws.com", "CreateNetworkInterface"),
         ...["CreateChangeSet", "ExecuteChangeSet", "DeleteChangeSet"].map((name) =>
           stack(name, { stackName: "FidantApp" }),
         ),
         calledBy(releaseRoleName, "ecs.amazonaws.com", "UpdateService"),
         calledBy(relayCapRoleName, "ssm.amazonaws.com", "PutParameter"),
         calledBy(relayCapRoleName, "lightsail.amazonaws.com", "PutInstancePublicPorts"),
-        ...["CreateNetworkInterface", "CreateNetworkInterfacePermission"].map((name) =>
-          calledBy(ecsRole, "ec2.amazonaws.com", name),
-        ),
-        calledBy(balancerRole, "ec2.amazonaws.com", "CreateNetworkInterface"),
+        calledBy(ecsRole, "ec2.amazonaws.com", "CreateNetworkInterfacePermission"),
         event("ec2.amazonaws.com", "DescribeInstances", { readOnly: true }),
         event("ec2-instance-connect.amazonaws.com", "SendSSHPublicKey"),
       ],
@@ -688,10 +728,12 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           "PutBucketPublicAccessBlock",
         ]),
         ...calls("secretsmanager.amazonaws.com", ["PutSecretValue", "ReplicateSecretToRegions"]),
+        ...byLookalikes("ecr.amazonaws.com", "PutImage"),
       ],
       miss: [
-        ...["InitiateLayerUpload", "UploadLayerPart", "CompleteLayerUpload", "PutImage"].map(
-          (name) => calledBy(releaseRoleName, "ecr.amazonaws.com", name),
+        ...byRoutineRoles("ecr.amazonaws.com", "PutImage"),
+        ...["InitiateLayerUpload", "UploadLayerPart", "CompleteLayerUpload"].map((name) =>
+          calledBy(releaseRoleName, "ecr.amazonaws.com", name),
         ),
         event("ecr.amazonaws.com", "GetAuthorizationToken"),
         event("ecr.amazonaws.com", "PolicyExecutionEvent", { readOnly: true }),
@@ -703,7 +745,11 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
     "Fidant AWS write to an alarm, log or mail service": {
       match: [
         ...calls("events.amazonaws.com", ["CreateConnection", "DisableRule"]),
-        ...calls("logs.amazonaws.com", ["DeleteMetricFilter", "PutIntegration"]),
+        ...calls("logs.amazonaws.com", [
+          "DeleteMetricFilter",
+          "PutBearerTokenAuthentication",
+          "StartQuery",
+        ]),
         ...calls("monitoring.amazonaws.com", [
           "DeleteAlarms",
           "DisableAlarmActions",
@@ -711,10 +757,12 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           "PutMetricStream",
         ]),
         ...calls("ses.amazonaws.com", ["CreateRelay", "SetActiveReceiptRuleSet"]),
-        ...calls("sns.amazonaws.com", ["AddPermission", "Unsubscribe"]),
+        ...calls("sns.amazonaws.com", ["SetSubscriptionAttributes", "Unsubscribe"]),
+        ...byRoutineRoles("monitoring.amazonaws.com", "DeleteAlarms"),
       ],
       miss: [
-        ...calls("logs.amazonaws.com", ["CreateLogStream", "StartQuery"]),
+        event("logs.amazonaws.com", "CreateLogStream"),
+        calledBy(relayCapRoleName, "logs.amazonaws.com", "CreateLogStream"),
         event("monitoring.amazonaws.com", "DescribeAlarms", { readOnly: true }),
         event("eventsv2.amazonaws.com", "CreateEventBus"),
         event("oam.amazonaws.com", "CreateSink"),
@@ -734,7 +782,7 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           roleName: releaseRoleName,
           permissionsBoundary: "arn:aws:iam::222222222222:policy/fidant-deploy-boundary",
         }),
-        calledBy(relayCapRoleName, "iam.amazonaws.com", "PutRolePolicy"),
+        ...byRoutineRoles("iam.amazonaws.com", "PutRolePolicy"),
       ],
       miss: [
         event("iam.amazonaws.com", "GetRole", { readOnly: true }),
