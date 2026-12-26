@@ -1,5 +1,5 @@
 // Words both senders of the CLI print: the menu (menu-view.ts) and `fidant <file>` without
-// it (send-command.ts). A leaf module, so neither imports the other's view.
+// it (send-command.ts), and some that `fidant request` prints too. A leaf module, so neither imports the other's view.
 
 const units = ["B", "kB", "MB", "GB", "TB"];
 const SIZE = new RegExp(`^(\\d+(?:\\.\\d+)?) ?(${units.join("|")})$`, "i");
@@ -29,6 +29,25 @@ export function parseSize(text: string): number | undefined {
 /** What the CLI calls each of `count` secrets, in order: numbered when there are several. */
 export const secretNames = (count: number): string[] =>
   count === 1 ? ["Secret"] : Array.from({ length: count }, (_, i) => `Secret ${i + 1}`);
+
+/** Says that the server can't be reached and that it is back, once per outage, not once per reconnect attempt. */
+export function serverLines(log: (line: string) => void): { lost(): void; back(): void } {
+  let lost = false;
+  return {
+    lost() {
+      if (!lost) {
+        lost = true;
+        log("Lost the server. Reconnecting…");
+      }
+    },
+    back() {
+      if (lost) {
+        lost = false;
+        log("Reconnected to the server.");
+      }
+    },
+  };
+}
 
 /**
  * The CLI's words for a frame version mismatch. `upgrade` is install.ts's upgradeHow for

@@ -1,10 +1,10 @@
 // The sender wiring that the send page and the submit page share. The page makes the controller
 // (@fidant/transfer/sender-controller) and this hook runs it: it connects the socket, keeps the
 // controller's state for render, feeds the trace log, says when the server has been gone for
-// LOST_AFTER_MS, runs the ask alerts (ask-alerts.ts) and keeps the screen on while files move
-// (wake-lock.ts). On pagehide it closes every connection, and, unless the page may come back from
-// the back-forward cache, the socket. The page asks before the tab closes on
-// something unfinished (use-leave-warning.ts).
+// 10 s (server-watch.ts), runs the ask alerts (ask-alerts.ts) and keeps the screen on while files
+// move (wake-lock.ts). On pagehide it closes every connection, and, unless the page may come back
+// from the back-forward cache, the socket. The page asks before the tab closes on something
+// unfinished (use-leave-warning.ts).
 //
 // It sends no message and runs no sender action itself (apps/cli/src/parity.test.ts checks).
 
@@ -22,12 +22,10 @@ import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { beep, notify } from "./notify.ts";
+import { serverWatch } from "./server-watch.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "./signaling-list.ts";
 import { type TraceEvent, type TraceLog, useTraceLog } from "./trace-log.ts";
 import { keepScreenOn } from "./wake-lock.ts";
-
-/** How long the server may stay unreachable before the page says so. */
-const LOST_AFTER_MS = 10_000;
 
 /** The controller options that are the same on both pages. */
 type Wired = Pick<
@@ -87,7 +85,7 @@ export function useSender(page: {
     if (!page.live) {
       return;
     }
-    let lost: ReturnType<typeof setTimeout> | undefined;
+    const server = serverWatch(setLostServer);
 
     const controller = page.connect({
       signaling: connectSignaling({
@@ -126,15 +124,12 @@ export function useSender(page: {
           case "socket-open":
             // Before the `resume` and `host` that follow, which the log reads against this socket.
             trace({ t: "socket-open" });
-            clearTimeout(lost);
-            lost = undefined;
-            setLostServer(false);
+            server.clear();
             break;
           case "socket-closed":
             trace({ t: "socket-closed", code: event.code });
-            // Short drops (a server restart) reconnect quietly.
             if (!event.byClient) {
-              lost ??= setTimeout(() => setLostServer(true), LOST_AFTER_MS);
+              server.lost();
             }
             break;
           case "peer-closed":
@@ -186,7 +181,7 @@ export function useSender(page: {
     window.addEventListener("pagehide", onPageHide);
 
     return () => {
-      clearTimeout(lost);
+      server.clear();
       window.removeEventListener("pagehide", onPageHide);
       void controller.close();
       controllerRef.current = undefined;

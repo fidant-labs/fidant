@@ -152,7 +152,7 @@ for (const transport of ["udp", "tcp"] as const) {
   }) => {
     test.skip(
       browserName === "firefox",
-      "With both pages allowed only relay candidates, Firefox reports that ICE failed within half a second of the answer, and the recipient's page says it couldn't connect",
+      "Firefox's DTLS sometimes fails when the recipient's side of the relayed route is up first, and the recipient then has to press Try again (0209)",
     );
     const stdoutStart = await sizeOf(serverStdoutLog);
     const coturnStart = await sizeOf(coturnLog);
@@ -468,6 +468,24 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   ]);
   await clearFinished(recipient, true);
   expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
+});
+
+test("a sender whose browser may use only the relay is asked too, and sends through it", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+  const sender = await relayOnly(actor, "sender", "udp");
+  const link = await hostFor(sender, file, leaks);
+  const recipient = await relayOnly(actor, "recipient", "udp");
+  await recipient.goto(link);
+  await sender
+    .getByRole("button", { name: "Allow our relay for Anna", exact: true })
+    .click({ timeout: 15_000 });
+  await expect(takeButton(recipient)).toBeVisible({ timeout: 30_000 });
+  expect(sha256Hex(await download(recipient, file))).toBe(sha256Hex(file.bytes));
+  await expect(sender.getByText("Through our relay", { exact: true })).toBeVisible();
 });
 
 test("a sender who allows the relay hears no more alerts, even ten minutes on", async ({
