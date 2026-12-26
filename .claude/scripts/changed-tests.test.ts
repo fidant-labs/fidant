@@ -38,7 +38,7 @@ test(".claude/scripts runs the script tests only", () => {
 });
 
 test("docs and other files run the tests that read repo files", () => {
-  for (const path of ["docs/how-fidant-works.md", "AGENTS.md", ".github/workflows/ci.yml"]) {
+  for (const path of ["docs/how-fidant-works/keys.md", "AGENTS.md", ".github/workflows/ci.yml"]) {
     assert.deepEqual(select([path]), { all: false, scripts: false, filters: repoFiles }, path);
   }
 });
@@ -78,7 +78,7 @@ test("a nested config file is not root config", () => {
 });
 
 test("a mix selects both", () => {
-  assert.deepEqual(select(["apps/cli/src/send.ts", "docs/how-fidant-works.md", "README.md"]), {
+  assert.deepEqual(select(["apps/cli/src/send.ts", "docs/how-fidant-works/keys.md", "README.md"]), {
     all: false,
     scripts: false,
     filters: ["...{./apps/cli}", ...repoFiles],

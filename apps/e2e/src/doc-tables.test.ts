@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 // FID-785: padded tables re-pad every row when one cell widens, so parallel pull requests
-// conflict on the whole table. biome.json leaves these two files unformatted; this keeps them unpadded.
+// conflict on the whole table. biome.json leaves these files unformatted; this keeps them unpadded.
 const root = new URL("../../..", import.meta.url);
+const sections = globSync("docs/how-fidant-works/**/*.md", { cwd: root });
 
-for (const doc of ["docs/how-fidant-works.md", "docs/features.md"]) {
+for (const doc of ["docs/how-fidant-works.md", ...sections, "docs/features.md"]) {
   test(`${doc} writes its tables unpadded: | a | b | and | --- | --- |`, () => {
     const padded = readFileSync(new URL(doc, root), "utf8")
       .split("\n")
