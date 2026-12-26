@@ -26,12 +26,7 @@ test("GitHub can format every file of docs/how-fidant-works/", () => {
   const limit = 200_000;
   for (const doc of sections) {
     const size = statSync(new URL(doc, root)).size;
-    assert.ok(
-      size < limit,
-      `${doc} is ${size} bytes, over ${limit}: split it. GitHub stopped formatting the single file ` +
-        "these came from when its HTML passed about 510 KB (measured 2026-12-26), and this text " +
-        "makes up to 1.7 bytes of HTML per byte, so a file would fail from about 300,000 bytes.",
-    );
+    assert.ok(size < limit, `${doc} is ${size} bytes: GitHub may stop formatting it`);
   }
 });
 
@@ -42,3 +37,21 @@ test("docs/how-fidant-works.md links to every file of docs/how-fidant-works/", (
     [],
   );
 });
+
+for (const lang of ["en", "sv"]) {
+  test(`the /security link into docs/how-fidant-works/ lands on a heading (${lang})`, () => {
+    const info = readFileSync(new URL(`apps/web/src/i18n/site-info-${lang}.ts`, root), "utf8");
+    const links = [...info.matchAll(/blob\/main\/(docs\/how-fidant-works[^"#]*)#([^"]+)"/g)];
+    assert.equal(links.length, 1);
+    for (const [, doc, anchor] of links) {
+      const headings = readFileSync(new URL(doc as string, root), "utf8").matchAll(/^#+ (.+)$/gm);
+      const anchors = [...headings].map(([, title]) =>
+        (title as string)
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}_ -]/gu, "")
+          .replaceAll(" ", "-"),
+      );
+      assert.ok(anchors.includes(anchor as string), `${doc} has no heading for #${anchor}`);
+    }
+  });
+}
