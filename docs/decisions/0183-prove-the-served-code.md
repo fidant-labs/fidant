@@ -13,7 +13,7 @@ Files are encrypted in the browser, so no infrastructure can read them as long a
 
 Two parts exist:
 
-- `apps/web/scripts/check-served.ts`, which step 2 moved to `.github/scripts/`, builds `production`'s commit and compares every file with what fidant.se answers. Before step 3 it ran only when a person started it, and it runs our code on their computer.
+- `apps/web/scripts/check-served.ts` builds `production`'s commit and compares every file with what fidant.se answers. It runs only when a person starts it, and it runs our code on their computer.
 - Each CLI release has an attestation: a statement, signed through GitHub, of which commit and workflow built the file (0075). The pages have none.
 
 ### What was measured on 2026-12-26
@@ -64,11 +64,18 @@ The steps come in three pull requests: FID-999 (step 1), FID-1000 (steps 2 and 3
 3. **Run it about every hour on GitHub.**
    - One job builds `production`. Another, which installs nothing, compares, with the script from `main`. So a bad npm package can't switch the comparison off. Neither has a secret or can write anything.
    - A third job opens an issue on a difference or a failure, as in 0169.
-   - A check that has stopped must not look like one that passes. Anyone with write access can disable the workflow, and GitHub [disables schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) after 60 days without activity. So `/security` links to the public list of runs, which shows the last good one, and an alarm in our AWS account, "Fidant served code not checked for 3 hours", goes off after 3 hours without a good run. A Lambda function in `FidantApp` asks GitHub's public API, so nothing in GitHub needs a right in AWS and no secret is stored.
-   - When `production` moves on during a run and its build no longer matches, the run ends red but opens no issue, as a refused release does in 0169. It isn't a good run, so the alarm still counts the time.
-   - Before it counts as working, a build changed on purpose and a disabled workflow must each raise their alarm (`docs/runbooks/served-code.md`, "Checks after the first merge").
+   - A check that has stopped must not look like one that passes. Anyone with write access can disable the workflow, and GitHub [disables schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) after 60 days without activity. So `/security` links to the public list of runs, which shows the last good one, and an alarm outside GitHub, for example in our AWS account, goes off after 3 hours without a good run.
+   - Before it counts as working, a build changed on purpose and a disabled workflow must each raise their alarm.
 4. **Attest the pages in the release.** A job of its own signs one list with the path and hash of every file (211 today; [the limit](https://github.com/actions/attest#attestation-limits) is 1,024). Before it signs, it checks that the files are the ones the build job made, as `cli-release.yml` does. It runs none of our code and can't use the release's AWS role. A copy of each list is published outside GitHub's attestation store.
 5. **Let the check use the attestation instead of a build.** It passes only when one attestation covers every served file, each at its own path. That attestation must come from `release-jobs.yml`, for the `production` branch at its newest commit, on GitHub's own runners. Otherwise an old release, a mix of several, or a build from another branch would pass. The hourly job also runs this, beside its own build, so a missing attestation raises the alarm.
+
+### Note, 2026-12-26: what FID-1000 built, and what goes back to David
+
+- **Built:** step 2, and of step 3 the workflow `.github/workflows/served-code.yml` and its public issue. The script is now `.github/scripts/check-served.ts`. **Not built:** the alarm for a check that has stopped, and the text about the check on `/security`.
+- **GitHub starts schedules late.** Here, `nightly.yml` started a median of 8.5 hours late over 30 runs (0.9 to 22.3 hours), and `lighthouse.yml` a median of 10.5 hours. We also read the last 100 scheduled runs of each of 35 public repositories that ask for a run every hour, at minute 17 as we do. In 28 the median gap between runs was 7.5 to 8.3 hours, and 6 ran hourly. No hourly schedule had run in our repository yet, so our own rate is not known, and "about every hour" and "3 hours" in this record may be untrue.
+- **So the workflow also runs after each release**, on the push to `production`, and we measure how often the schedule runs. How often the check should run, the alarm's limit and the sentence on `/security` then go back to David.
+- **A correction to step 3 and the table above.** A bad npm package can't change the script that compares. But it runs in the build, so it can make a build that matches whatever fidant.se serves, for example by copying the live site, and the check then passes. Wherever the table says that the hourly check finds a change, that holds only without such a package.
+- **When `production` moves on during a run** and its build no longer matches, the run ends red but opens no issue, as a refused release does in 0169. The push that moved it starts a new run.
 
 ### What we could say on `/security`
 
@@ -101,6 +108,5 @@ Each was answered as recommended.
 - A server that recognises the check can give it the right files.
 - Files that older releases left in the bucket, and the signaling server's image, are still not checked.
 - The public log gets an entry for each attested release. It holds nothing about visitors.
-- No monthly cost is expected for the job or the attestations: GitHub's standard runners are [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions). The alarm costs about $0.10 a month: one standard CloudWatch alarm, and about 4,400 short Lambda calls, which are far below a cent.
-- The alarm's function shares its network address with other AWS customers, and GitHub allows an address 60 calls an hour without a sign-in. If GitHub refuses six looks in a row, the alarm goes off with nothing wrong. We don't know how often that happens.
+- No monthly cost is expected for the job or the attestations: GitHub's standard runners are [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions). The alarm outside GitHub was not priced.
 - Not tested: an attestation of the pages, and how an import map behaves in Safari itself.
