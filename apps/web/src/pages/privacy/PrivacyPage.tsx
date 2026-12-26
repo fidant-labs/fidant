@@ -5,7 +5,7 @@ import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 
 // The privacy notice: short and plain, for people who aren't technical. The explaining lives on the
-// /how pages. Keep every sentence true of what the code does today: docs/how-fidant-works.md is the
+// /how pages. Keep every sentence true of what the code does today: docs/how-fidant-works/ is the
 // source of truth, checked against apps/server/src/signaling.ts and apps/server/src/mail.ts.
 // The text lives in i18n/site-info-en.ts and i18n/site-info-sv.ts under `privacy`, apart from its
 // two lists, which the landing page shows too: i18n/site-en.ts and i18n/site-sv.ts, `serverFacts`.
