@@ -28,16 +28,16 @@ calls() {
   m=$(aws logs filter-log-events --log-group-name "$g" --start-time "$1" --filter-pattern "$2" --query 'events[].message' --output json --profile "$M" --region eu-north-1) &&
     printf '%s' "$m" | jq -r '.[] | fromjson | [.recipientAccountId, .awsRegion, .eventSource, .eventName, (.errorCode // "ok")] | @tsv' | mask | LC_ALL=C sort | uniq -c
 }
-month=$(( ($(date +%s) - 2592000) * 1000 ))
+old=$(( ($(date +%s) - 7776000) * 1000 ))
 i=$(aws sso-admin list-instances --query 'Instances[].IdentityStoreId' --output text --profile "$M" --region eu-north-1)
 printf '%s\n' "$p" | grep -c 'account-access'; printf '%s\n' "$i" | grep -cE '^[0-9a-f-]+$'
 ```
 
-The last line must print `1` twice: the deployed pattern is this one, and Identity Center's one instance is in eu-north-1. `calls` prints each kind of call with its count, account, Region, source, name and error code, or `ok`.
+The last line must print `1` twice: the watch is deployed, and Identity Center's one instance is in eu-north-1. Step 7 of 0087's runbook tests the deployed pattern itself. `calls` prints each kind of call with its count, account, Region, source, name and error code, or `ok`.
 
 1. **Its events reach the log group, and a sign-in doesn't match.**
-   - `calls "$month" '{ ($.eventSource = "sso*") || ($.eventSource = "identity*") || ($.eventSource = "account-access*") }'` must print a line with `MGMT`, `eu-north-1`, `sso.amazonaws.com` and `CreateToken`: the sign-ins of the last 30 days. No such line means that the trail doesn't get these events there, so the alarm can't work.
-   - `calls "$month" "$p"` prints the changes of the last 30 days. Each line must be a change that a maintainer knows of, and there may be none. A change that nobody knows of is followed up as a way in. A line that comes with every sign-in means that the alarm would go off every day: a pull request leaves that name out of the pattern.
+   - `calls "$old" '{ ($.eventSource = "sso*") || ($.eventSource = "identity*") || ($.eventSource = "account-access*") }'` must print a line with `MGMT`, `eu-north-1`, `sso.amazonaws.com` and `CreateToken`: the sign-ins of the last 90 days, or since the trail started. No such line means that the trail doesn't get these events there, so the alarm can't work.
+   - `calls "$old" "$p"` prints the changes of the same time. Each line must be a change that a maintainer knows of, and there may be none. A change that nobody knows of is followed up as a way in. A line that comes with every sign-in means that the alarm would go off every day: a pull request leaves that name out of the pattern.
    - Lines of the first list that are changes but not in the second have a name that the pattern misses: a pull request adds it.
 2. **The API's calls set it off.** This makes a group with no user and no assignment, which gives nobody access, and deletes it:
    - `since=$(date -u +%Y-%m-%dT%H:%M:%SZ); s=$(( $(date +%s) * 1000 )); n=$(aws identitystore create-group --identity-store-id "$i" --display-name fidant-watch-probe --query GroupId --output text --profile "$M" --region eu-north-1) && aws identitystore delete-group --identity-store-id "$i" --group-id "$n" --profile "$M" --region eu-north-1 && echo deleted` must print `deleted`.
@@ -45,9 +45,20 @@ The last line must print `1` twice: the deployed pattern is this one, and Identi
    - Then `aws cloudwatch describe-alarm-history --alarm-name "$f" --history-item-type StateUpdate --start-date "$since" --query "length(AlarmHistoryItems[?contains(HistorySummary, 'to ALARM')])" --output text --profile "$M" --region eu-north-1` must print `1`, and both mailboxes must have the alarm's email.
 3. **The console's calls set it off.** Once `aws cloudwatch describe-alarms --alarm-names "$f" --query 'MetricAlarms[0].StateValue' --output text --profile "$M" --region eu-north-1` prints `OK`:
    - Run `s=$(( $(date +%s) * 1000 ))`. In the console of `fidant-mgmt`, in eu-north-1, open IAM Identity Center, Groups, and create the group `fidant-watch-probe` with no user. Then delete it.
-   - Within 20 minutes, `calls "$s" "$p"` must print a line for the creation and one for the deletion. AWS's pages say that the source is `sso-directory.amazonaws.com` or `identitystore.amazonaws.com`. If it prints nothing, the first command of step 1 with `"$s"` in place of `"$month"` shows the names that the console used.
+   - Within 20 minutes, `calls "$s" "$p"` must print a line for the creation and one for the deletion. AWS's pages say that the source is `sso-directory.amazonaws.com` or `identitystore.amazonaws.com`. If it prints nothing, the first command of step 1 with `"$s"` in place of `"$old"` shows the names that the console used.
 4. **Nothing is left.** `aws identitystore list-groups --identity-store-id "$i" --query 'Groups[].DisplayName' --output json --profile "$M" --region eu-north-1 | jq '[.[] | select(. == "fidant-watch-probe")] | length'` must print `0`.
+5. **Everyone who has access is known.** A user or an assignment from before the deploy set nothing off, so look once at what exists:
 
-A real change shows the console's name for an assignment, a permission set, a password reset or an MFA reset, which this doesn't try. After the next one, run `calls "$month" "$p"` and look for it.
+   ```sh
+   a=$(aws sso-admin list-instances --query 'Instances[0].InstanceArn' --output text --profile "$M" --region eu-north-1)
+   aws identitystore list-users --identity-store-id "$i" --query 'Users[].[UserId,UserName]' --output text --profile "$M" --region eu-north-1 | while read -r id name; do
+     printf '%s: ' "$name"
+     aws sso-admin list-account-assignments-for-principal --instance-arn "$a" --principal-id "$id" --principal-type USER --query 'length(AccountAssignments)' --output json --profile "$M" --region eu-north-1 </dev/null || echo failed
+   done; echo end
+   ```
 
-When the alarm emails, `calls "$month" "$p"` shows what was called, and 0087's "Finding the calls behind an alarm" shows when and by whom. Ask the other maintainer. If neither of you made the change, undo it in Identity Center first, and treat the session that made it as stolen.
+   It must print one line for each maintainer, with the number of assignments they have, those through a group included, then `end`, and no other user, not even with `0`. Follow up a user that neither of you knows as a way in. It doesn't list what account access manager gives (0193), which Fidant doesn't use.
+
+A real change shows the console's name for an assignment, a permission set, a password reset or an MFA reset, which this doesn't try. Nor does it try account access manager and directory sync, whose sources are inferred (0193). After the next one, run `calls "$old" "$p"` and look for it.
+
+When the alarm emails, `calls "$old" "$p"` shows what was called, and 0087's "Finding the calls behind an alarm" shows when and by whom. Ask the other maintainer. If neither of you made the change, treat the session that made it as stolen: end that user's sessions and disable the user first, because the session can repeat the change and an alarm already in ALARM emails nothing for it. Then undo the change, and run `calls` again.
