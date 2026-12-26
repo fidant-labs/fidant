@@ -583,6 +583,7 @@ export const en = {
       /** The side menu: its label, its four groups and the names of the pages in the first. */
       menu: {
         label: "Documentation",
+        skip: "Skip the menu",
         start: "Get started",
         apps: "Apps",
         depth: "How it works",

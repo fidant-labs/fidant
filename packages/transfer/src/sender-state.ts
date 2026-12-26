@@ -199,7 +199,7 @@
 // - The ask (decision 0036). `turn-up` records that the server said a relay is
 //   up for the current attempt. `stalled` means the sender's peer, which has no
 //   relay, stalled (onSetupStalled in peer.ts), or that the setup timeout came
-//   while a slow route still had extra time (decision 0176). With
+//   before a slow route had stalled (decision 0176). With
 //   `turn-up`, the attempt ends: the recipient returns to "waiting" with `ask`,
 //   the attempt's ID, and the connection is closed. No refusal is sent, so the
 //   server keeps the recipient bound while the sender is asked. It counts as a

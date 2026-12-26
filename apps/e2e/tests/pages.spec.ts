@@ -236,7 +236,10 @@ for (const [width, height] of [
       await started(page);
       below[path] = await page.evaluate(() => {
         const main = document.querySelector("main");
-        const first = [...(main?.children ?? [])].find((el) => el.getBoundingClientRect().height);
+        // Over 1 px: a skip link is 1 px high until it has focus.
+        const first = [...(main?.children ?? [])].find(
+          (el) => el.getBoundingClientRect().height > 1,
+        );
         const header = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
         return Math.round((first?.getBoundingClientRect().top ?? 0) - header);
       });

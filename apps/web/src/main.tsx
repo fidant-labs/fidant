@@ -3,6 +3,7 @@ import { App, viewOf } from "./App.tsx";
 import { I18nProvider } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath, startLanguage } from "./i18n/language.ts";
 import { loadLanguage } from "./i18n/texts.ts";
+import { movedSection } from "./pages/how/step-list.ts";
 import { applyTheme, initialTheme } from "./theme.ts";
 
 /** Encryption needs Web Crypto, which browsers only offer on HTTPS or localhost. */
@@ -52,6 +53,10 @@ if (root && !document.documentElement.hidden && !unrouted) {
   // The dev panel (src/dev) wraps the app in the dev server only: a build drops this import.
   const Root = import.meta.env.DEV ? (await import("./dev/DevApp.tsx")).DevApp : App;
   const lang = startLanguage(location.pathname);
+  const moved = movedSection(barePath(location.pathname), location.hash);
+  if (moved) {
+    history.replaceState(history.state, "", localizedPath(moved, lang));
+  }
   // Loaded first, so render reuses the elements of the page the server sent, correcting any that
   // differ (preact-iso's hydrate wouldn't correct them).
   try {

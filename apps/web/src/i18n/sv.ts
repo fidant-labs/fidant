@@ -579,6 +579,7 @@ export const sv: { technical: Technical } = {
       pages: "Föregående och nästa sida",
       menu: {
         label: "Dokumentation",
+        skip: "Hoppa över menyn",
         start: "Kom igång",
         apps: "Appar",
         depth: "Så fungerar det",
