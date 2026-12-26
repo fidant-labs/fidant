@@ -45,13 +45,13 @@ B or C can be added later if someone asks for it.
 
 1. **The items.** A send carries 1 to 10 items, any of them a secret. The files go first, then the secrets in the order the sender added them. `BundleSink` checks each secret's size as before and no longer counts them.
 2. **The send page.** "Add secret" adds a box for each secret. While the last box is empty it only moves focus there. With several boxes, each is labelled "Secret 1", "Secret 2" and so on. An open box counts as an item, and a box still empty goes when the first link is made.
-3. **The receive page.** It shows each secret in its own box with its own Copy, under the same numbers. A lone secret looks as before.
-4. **`fidant send`.** `--secret` may be given several times. The CLI then asks for each at its own prompt, "Secret 1 of 3". A pipe or a file holds one secret, so more than one `--secret` without a terminal ends with exit 2 before anything is read. `fidant submit` still fills every text field from one `--secret`, and a repeated one changes nothing.
+3. **The receive page.** It shows each secret in its own box with its own Copy, under the same numbers, and says that the secrets aren't saved anywhere. When no file came with them, it says that the secrets are here instead of that a download is complete. A lone secret looks as before.
+4. **`fidant send`.** `--secret` may be given several times. The CLI then asks for each at its own prompt, "Secret 1 of 3", which first drops what is still coming in from a paste at the one before it. A pipe or a file holds one secret, so more than one `--secret` without a terminal ends with exit 2 before anything is read. `fidant submit` still fills every text field from one `--secret`, and a repeated one changes nothing.
 5. **`fidant receive`.** Several secrets are shown under the lines `Secret 1:`, `Secret 2:` and so on, or saved as `secret-1.txt`, `secret-2.txt` and so on. One secret is shown and saved as before.
 6. **Padding.** A secret sent alone still takes exactly one CHUNK. Several secrets, like a secret with files, show their total size roughly.
 7. **Answers to requests don't change.** They have a label per field. `fidant request` now ends a reply with more texts than its form has as `mismatch`, because the shared check no longer refuses it first.
 8. **The version.** `apps/cli` and `MINIMUM_CLI` go to 0.28.0. `FRAME_VERSION` stays, because the frames don't change.
-9. **An offer without the relay line counts as `off`**, as 0167 recommended for this occasion. The code that let such an offer use the recipient's relay goes.
+9. **An offer without the relay line counts as `off`**, as 0167 recommended for this occasion. The code that let such an offer use the recipient's relay goes. Such an offer doesn't say that the sender uses no relay either, so a route that can't be told stays unnamed (0181), as with an offer that allows the relay.
 10. **The script limit** for `/send`, `/how` and `/apps/cli` in `apps/web/lighthouserc.json` goes from 305,000 to 310,000 bytes.
 11. **The CLI's 3 s wait on a slow direct route stays** (0176). FID-984 was closed without a change, because the library the CLI uses doesn't say that checks arrive. `apps/cli/src/parity.ts` lists it with no issue and says that we live with it.
 
@@ -74,7 +74,9 @@ B or C can be added later if someone asks for it.
 
 ## Consequences
 
-- Every CLI before 0.28.0 stops at start with the way to upgrade. A run that is already waiting goes on.
+- Every CLI before 0.28.0 stops at start with the way to upgrade. A run that is already going, such as an open 0.27.0 menu or a waiting `fidant receive`, goes on, and does what the older open pages below do.
+- The new floor reaches fidant.se with the merge, and the CLI's own release is a separate run, `cli-release.yml`. If that run fails, every CLI user is stopped with nothing to upgrade to until it is re-run.
+- A plain revert can't pass: the release refuses a version below the one in the tap (`releasePlan` in `apps/cli/scripts/formula.ts`). A rollback reverts the code and releases it as 0.28.1 or later. It raises `MINIMUM_CLI` to that version too, because 0.28.0 can send several secrets, which the reverted code refuses.
 - A receive page opened before the release refuses a send with several secrets as invalid data until it is reloaded.
 - A send page opened before 0167's release allows the recipient no relay of its own until it is reloaded.
 - Anyone who can see the encrypted traffic learns the rough total size of several secrets. With one per link, each length stays hidden. /how says so.

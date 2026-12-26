@@ -148,7 +148,7 @@ export const info: InfoText = {
       ],
       [
         "Ta emot utan webbläsare",
-        "fidant receive frågar efter länken du har fått och sparar filerna i en mapp du väljer. Det visar en hemlighet bara i en terminal när du inte anger någon mapp. Annars sparar det den som secret.txt. Länken innehåller nyckeln, så klistra in den när CLI:t frågar eller skicka in den via en pipe: pbpaste | fidant receive.",
+        "fidant receive frågar efter länken du har fått och sparar filerna i en mapp du väljer. Det visar hemligheter bara i en terminal när du inte anger någon mapp. Annars sparar det dem: en ensam hemlighet som secret.txt, flera som secret-1.txt, secret-2.txt och så vidare. Länken innehåller nyckeln, så klistra in den när CLI:t frågar eller skicka in den via en pipe: pbpaste | fidant receive.",
       ],
       [
         "Gjort för skript också",

@@ -149,7 +149,7 @@ export const info = {
       ],
       [
         "Receive without a browser",
-        "fidant receive asks for the link you got and saves the files in a folder you choose. It shows a secret only in a terminal when you name no folder. Otherwise it saves it as secret.txt. The link holds the key, so paste it at the prompt or pipe it in: pbpaste | fidant receive.",
+        "fidant receive asks for the link you got and saves the files in a folder you choose. It shows secrets only in a terminal when you name no folder. Otherwise it saves them: a single one as secret.txt, several as secret-1.txt, secret-2.txt and so on. The link holds the key, so paste it at the prompt or pipe it in: pbpaste | fidant receive.",
       ],
       [
         "Made for scripts too",
