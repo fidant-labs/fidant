@@ -102,9 +102,11 @@ export function formatTimeLeft(seconds: number, lang: Lang): string {
   return siteText(lang).format.timeLeft(duration);
 }
 
+const CLOCK = new Intl.DateTimeFormat("en-GB", { timeStyle: "medium", hourCycle: "h23" });
+
 /** A local 24-hour time with seconds, like "14:02:40". */
 export function formatClock(ms: number): string {
-  return new Date(ms).toLocaleTimeString("en-GB", { hourCycle: "h23" });
+  return CLOCK.format(ms);
 }
 
 /**

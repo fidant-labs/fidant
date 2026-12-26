@@ -13,6 +13,10 @@ import { CheckNumber } from "./CheckNumber.tsx";
 // to the previous check's button must not answer this one.
 const ARM_MS = 500;
 
+/** How this dialog and the activity log's look, apart from their padding. */
+export const DIALOG =
+  "m-auto w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl backdrop:bg-black/50";
+
 /** An unanswered check, in the order of the cards: its ID, the link's name, its number, and whether the dialog was put off with "Not now". */
 export type CheckItem = { id: string; name: string; number: string; later: boolean | undefined };
 
@@ -100,7 +104,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      class="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-border bg-popover p-6 text-popover-foreground shadow-xl backdrop:bg-black/50"
+      class={`${DIALOG} p-6`}
       // Escape puts the check off; the card then offers it again.
       onCancel={(event) => {
         event.preventDefault();
