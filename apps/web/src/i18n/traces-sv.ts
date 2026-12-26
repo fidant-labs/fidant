@@ -424,7 +424,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de tillåter notiser: en notis när något är redo att tas emot, när de ska välja var det ska sparas, när kontrollnumret är klart, när det har kommit fram och när det inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och, när det har kommit fram, om det var en hemlighet som skickades ensam, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
+            "Om de tillåter notiser: en notis när något är redo att tas emot, när de ska välja var det ska sparas, när kontrollnumret är klart, när det har kommit fram och när det inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och, när det har kommit fram, om det fanns en fil med och, om inte, om det var en hemlighet, flera eller svaren på en förfrågan, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
           ],
           [
             "",
