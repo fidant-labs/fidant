@@ -102,9 +102,7 @@ test("a text goes from the send page to the recipient, who shows and copies it",
   await sender.goto("/send");
   await expect(sender).toHaveTitle("Send something securely – Fidant");
   const addSecret = sender.getByRole("button", { name: "Add secret" });
-  await expect(addSecret).toHaveAttribute("aria-expanded", "false");
   await addSecret.click();
-  await expect(addSecret).toHaveAttribute("aria-expanded", "true");
   const field = sender.getByLabel("Your secret");
   await expect(field).toBeFocused();
   await expect(field).toHaveId("text");
@@ -223,6 +221,60 @@ test("a text goes from the send page to the recipient, who shows and copies it",
   await expect(field).toHaveValue("");
   await expect(recipientRow(sender, name)).toHaveCount(0);
   await expect(sender.locator("#from")).toHaveValue(from);
+});
+
+test("several secrets go on one link, numbered on both pages", async ({ actor, leaks, canary }) => {
+  const [one = "", two = "", three = "", gone = ""] = ["one", "two", "three", "gone"].map(
+    (label) => {
+      const text = base32Token(canary.fork(`secret ${label}`), 40);
+      leaks.watchContent(`secret ${label}`, text);
+      return text;
+    },
+  );
+  const name = makeName(leaks, canary, "Anna");
+  const { page: sender } = await actor("sender");
+  await sender.goto("/send#secret");
+  const addSecret = sender.getByRole("button", { name: "Add secret" });
+  const box = (n: number) => sender.getByLabel(`Secret ${n}`, { exact: true });
+  const boxes = sender.locator("#secrets textarea");
+  await sender.getByLabel("Your secret").fill(one);
+  await addSecret.click();
+  await expect(box(2)).toBeFocused();
+  await expect(box(1)).toHaveValue(one);
+  // The last box is still empty, so another press only goes back to it.
+  await addSecret.click();
+  await expect(box(2)).toBeFocused();
+  await expect(boxes).toHaveCount(2);
+  await box(2).fill(gone);
+  for (const text of [two, three]) {
+    await addSecret.click();
+    await expect(boxes.last()).toBeFocused();
+    await boxes.last().fill(text);
+  }
+  await sender.getByRole("button", { name: "Remove Secret 2" }).click();
+  await expect(sender.getByRole("button", { name: "Remove Secret 2" })).toBeFocused();
+  await expect(box(2)).toHaveValue(two);
+  await expect(box(3)).toHaveValue(three);
+  await addSecret.click();
+  await expect(boxes).toHaveCount(4);
+  await continueToLinks(sender);
+  const totals = await recordTotals(sender);
+  const link = await addLink(leaks, sender, name);
+  await expect(boxes, "an empty box goes with the first link").toHaveCount(3);
+  await expect(addSecret).toBeDisabled();
+
+  const { page } = await openRecipient(actor, link);
+  await showButton(page).click();
+  for (const [i, text] of [one, two, three].entries()) {
+    const shown = page.getByRole("region", { name: `Secret ${i + 1}`, exact: true });
+    await expect(page.getByRole("heading", { name: `Secret ${i + 1}`, exact: true })).toBeVisible();
+    await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
+  }
+  await page.getByRole("button", { name: "Copy secret" }).nth(1).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(two);
+  await expect(delivered(sender, name)).toBeAttached();
+  expect(await totals(), "progress would show the secrets' length").toEqual([]);
 });
 
 test("a pasted text over 10,000 characters stays whole and can't be shared until shortened", async ({
