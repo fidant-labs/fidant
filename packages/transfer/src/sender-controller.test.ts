@@ -1205,6 +1205,34 @@ test("a request's safety number is reported only when its FORM asks, with no cli
   }
 });
 
+test("a link hosted again keeps the sender's yes to our relay only when told to", async (t) => {
+  const h = start(t, { asks: true });
+  h.open();
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const target = await joinRequest(parsed);
+  const linkId = request.linkId;
+  for (const relay of [true, false]) {
+    h.controller.add("", { request: target, relay });
+    assert.deepEqual(h.sent.at(-1), {
+      t: "host",
+      links: [linkId],
+      turn: false,
+      ...(relay && { turnLinks: [linkId] }),
+    });
+    const attempt = relay ? A1 : A2;
+    const peer = await h.join(linkId, attempt);
+    assert.equal(h.peers.at(-1)?.relayAllowed, relay);
+    if (!relay) {
+      h.receive({ t: "turn-up", link: linkId, attempt });
+      peer.onSetupStalled?.();
+    }
+    assert.equal(h.recipient()?.ask, relay ? undefined : A2);
+    h.controller.remove(linkId);
+  }
+});
+
 test("a requester that stops an accepted submission makes the sender let go of the link", async (t) => {
   const h = start(t, { onForm: async () => payload() });
   h.open();
