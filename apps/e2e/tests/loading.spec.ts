@@ -2,7 +2,7 @@
 // script and site text part only on that page.
 
 import type { Page } from "@playwright/test";
-import { choose, expect, ownScripts, started, test } from "../src/fixtures.ts";
+import { choose, chooseFile, expect, ownScripts, started, test } from "../src/fixtures.ts";
 
 const shown = (page: Page) => page.locator("main:not([hidden] *) h1").first();
 
@@ -111,6 +111,44 @@ test("each page's script loads when the visitor first opens that page", async ({
   await choose(page, "Language", "Svenska");
   await expect(shown(page)).toHaveText("Skicka säkert");
   expect(scripts.slice(5).sort()).toEqual(["site-sv", "site-transfer-sv", "sv"]);
+});
+
+/** The hashing scripts the page asked for since the last `clearResourceTimings`, by module. */
+const hashing = (page: Page) =>
+  page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .flatMap(({ name }) => /(worker-hasher|hash-worker)-[\w-]{8}\.js$/.exec(name)?.[1] ?? []),
+  );
+
+for (const path of ["/send", "/sv/skicka", "/send#secret", "/", `/s/${"A".repeat(22)}`]) {
+  test(`the hashing scripts load as ${path === "/" ? "a move inside the app opens the send page" : `${path} opens`}, whatever it sends`, async ({
+    page,
+  }) => {
+    await page.goto(path);
+    await started(page);
+    if (path === "/") {
+      expect(await hashing(page)).toEqual([]);
+      await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
+    }
+    await expect.poll(() => hashing(page)).toEqual(["worker-hasher", "hash-worker"]);
+  });
+}
+
+test("adding more than 4 MiB asks only for the worker the browser already holds", async ({
+  page,
+}) => {
+  await page.goto("/send");
+  await started(page);
+  await expect.poll(() => hashing(page)).toEqual(["worker-hasher", "hash-worker"]);
+  await page.evaluate(() => performance.clearResourceTimings());
+  await chooseFile(page, {
+    name: "large.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.alloc(9 * 1024 * 1024),
+  });
+  // The recorder turns the browser's cache off, so whether this one reaches the network can't be seen here.
+  await expect.poll(() => hashing(page)).toEqual(["hash-worker"]);
 });
 
 test("a switch loads each site text part opened so far in the other language", async ({ page }) => {

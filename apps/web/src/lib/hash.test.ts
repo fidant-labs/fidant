@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { type FileHasher, HASH_SLICE_BYTES, hashFile } from "@fidant/transfer/send-file";
-import { hashOffPage } from "./hash.ts";
+import { fetchHasher, HASHER_WAIT_MS, hashOffPage } from "./hash.ts";
 import { type HashWorker, hashInWorker, WORKER_START_MS } from "./worker-hasher.ts";
 
 const bytes = new Uint8Array(randomBytes(2 * HASH_SLICE_BYTES + 7));
@@ -13,12 +13,12 @@ const { signal } = new AbortController();
 
 type Fake = HashWorker & { posted: number; stopped: boolean };
 
-/** Loads worker-hasher.ts with `worker` in place of the browser's. */
-const loads = (open: () => HashWorker) => async () => ({
-  WORKER_START_MS,
-  hashInWorker: (hash: (hasher: FileHasher) => Promise<Uint8Array>, stop: AbortSignal) =>
-    hashInWorker(hash, stop, open),
-});
+/** hashInWorker with `worker` in place of the browser's. */
+const fetchedWith =
+  (open: () => HashWorker) =>
+  (hash: (hasher: FileHasher) => Promise<Uint8Array>, stop: AbortSignal) =>
+    hashInWorker(hash, stop, open);
+const loads = (open: () => HashWorker) => Promise.resolve(fetchedWith(open));
 
 function fakeWorker(): Fake {
   const worker: Fake = {
@@ -68,8 +68,12 @@ test("a file of several slices is hashed in the worker, whole", async () => {
   assert.ok(worker.stopped);
 });
 
-test("a file of one slice loads no worker", async () => {
-  const digest = await hashOffPage(small, signal, () => assert.fail("no worker"));
+test("a file of one slice starts no worker", async () => {
+  const digest = await hashOffPage(
+    small,
+    signal,
+    loads(() => assert.fail("no worker")),
+  );
   assert.deepEqual(digest, sha256(bytes.subarray(0, HASH_SLICE_BYTES)));
 });
 
@@ -85,8 +89,55 @@ test("the page hashes when the worker's files are gone", async () => {
     sha256(bytes),
   );
   assert.ok(gone.stopped);
-  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
-  assert.deepEqual(await hashOffPage(file, signal, lost), sha256(bytes));
+});
+
+test("a hash uses the scripts the page fetched as it opened, and asks for none", async () => {
+  const fresh: typeof import("./hash.ts") = await import(`./hash.ts?${Math.random()}`);
+  const workers: Fake[] = [];
+  let asked = 0;
+  const load = async () => {
+    asked++;
+    return {
+      hashInWorker: fetchedWith(() => {
+        const worker = workers.shift();
+        assert.ok(worker);
+        return worker;
+      }),
+    };
+  };
+  workers.push(await realWorker());
+  assert.ok(await fresh.fetchHasher(load));
+  const worker = await realWorker();
+  workers.push(worker);
+  assert.deepEqual(await fresh.hashOffPage(file, signal), sha256(bytes));
+  assert.equal(worker.posted, 5);
+  assert.equal(asked, 1);
+});
+
+test("a page that couldn't fetch the hashing scripts asks for nothing again, and hashes itself", async () => {
+  let asked = 0;
+  const load = () => {
+    asked++;
+    return Promise.reject(new TypeError("Failed to fetch"));
+  };
+  assert.equal(await fetchHasher(load), undefined);
+  assert.deepEqual(await hashOffPage(file, signal), sha256(bytes));
+  assert.equal(await fetchHasher(load), undefined);
+  assert.equal(asked, 1);
+});
+
+test("a hash doesn't wait past HASHER_WAIT_MS for the scripts", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let done = false;
+  const hash = hashOffPage(file, signal, new Promise(() => {})).finally(() => {
+    done = true;
+  });
+  t.mock.timers.tick(HASHER_WAIT_MS - 1);
+  await new Promise(setImmediate);
+  assert.equal(done, false);
+  t.mock.timers.tick(1);
+  t.mock.timers.reset();
+  assert.deepEqual(await hash, sha256(bytes));
 });
 
 test("a worker that doesn't start in time is ended and refused", async (t) => {
