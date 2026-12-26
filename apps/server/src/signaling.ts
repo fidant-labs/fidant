@@ -44,7 +44,7 @@ export const HEARTBEAT_MS = 30_000;
 /** How long the server holds a side of an armed attempt after its socket closed (decision 0033). */
 export const TAKEOVER_MS = 30_000;
 
-/** Caps on open sockets, incoming messages, bytes queued to a socket, and notices and codes emailed. Tests lower them through the `limits` option. */
+/** Caps on open sockets, incoming messages, bytes queued to a socket and to all of them, and notices and codes emailed. Tests lower them through the `limits` option. */
 export const LIMITS = {
   sockets: 1000,
   socketsPerAddress: 32,
@@ -431,7 +431,7 @@ export function attachSignaling(
     maxPayload: 64 * 1024,
     maxFragments: limits.messageParts,
     maxBufferedChunks: limits.messageParts,
-    // @ts-expect-error @types/ws lacks it. Pongs aren't in `queuedTotal`; no page or CLI pings.
+    // @ts-expect-error @types/ws lacks it. Pongs aren't in `queuedTotal`; of our clients only Firefox pings.
     maxPendingAutoPongs: 1,
   });
   const peers = new Map<WebSocket, Peer>();

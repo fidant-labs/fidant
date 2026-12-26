@@ -2223,7 +2223,7 @@ test("ends sockets that don't read once all queues pass their total, and keeps t
   }
   const data = "A".repeat(MAX_RELAY_DATA);
   const deadline = Date.now() + 60_000;
-  // Relays to a socket stop at 256 KiB queued, so the total has room for two of the six.
+  // Relays to a socket stop at 256 KiB queued, so at least four of the six must go.
   while (left < 4 && Date.now() < deadline) {
     for (const { host, link } of stuck) {
       for (let i = 0; i < 10; i += 1) {
