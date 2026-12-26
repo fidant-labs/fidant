@@ -1,6 +1,6 @@
 # 0198: No notice of a new release on an open send page
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Linear: FID-283
 - Features: send, hosting
@@ -62,3 +62,22 @@ A reload also swaps the code. The open page runs what it loaded, and no later re
 **The lever.** In A to D, whoever controls the CDN or the signaling server can make open pages ask for a reload. That can end links that work, and it can move senders from the code they loaded to whatever fidant.se serves then. Our server has no such way today.
 
 **How often it would be right.** A to E would speak of up to 167 releases, of which 2 stopped an old page. Telling only of a new frame version would cut that to 2, the same two that the existing check covers.
+
+## Decision
+
+Option F. An open page gets no notice of a new release, and nothing is built.
+
+1. **Why not.** A notice would be right about 2 of up to 167 releases, and for those two the page already tells the sender. For the rest it would ask people to give up links that work, in most tabs left open for a day. It would also give our server or the CDN a say over open pages that they don't have today. The trace alone doesn't settle it: C and D have none.
+2. **What makes an old page stop is the frame version.** When a release fixes something that an old page must not go on doing, its pull request raises `FRAME_VERSION`. No page or CLI of the new version then transfers with one of the old, both ends say why, and the check fails closed and rests on the link's key instead of on our server. It costs every link that is out and, as `AGENTS.md` says (Conventions, "Feature parity"), a raised floor for the CLI, so it is for a change that is worth that. Two ends that both run the old version still transfer with each other.
+3. **A weaker old page is written down.** A record whose change leaves an old page weaker but working says so in its Consequences, as 0167, 0185 and 0189 do.
+
+The same holds for the request page and for a request link's page: they keep what they hold in memory too, and use the same check.
+
+## Consequences
+
+- No code, text, trace or message changes, and nothing in what counts as a leak.
+- After a release with a new frame version, a sender with an old page finds out when the first recipient opens a link, and that recipient has to wait for a new link. We accept that.
+- A sender whose page is from before 0167 or 0185 keeps the gaps those records name until the page is reloaded, and nothing on the page says so. We accept that too, because such pages go away as their tabs close.
+- Moving the signaling server to another address strands the pages opened before the move, so the old address has to go on working until they are gone.
+- Look at this again if senders report links that failed because their page was old, or if new frame versions become common. FID-331, which ends the automatic promotion, makes releases fewer. That weakens the argument about how often a notice would be right, but not the one about the lever.
+- If a notice is built after all, D is the place to start: it adds no request from the page and leaves the releases apart. It would speak only of a new frame version, and only on a page with no unfinished link.
