@@ -51,6 +51,7 @@ import {
   openTraces,
   pill,
   recordTotals,
+  serverSwitch,
   submission,
   submitted,
   tabKey,
@@ -2280,6 +2281,97 @@ test("Remove drops a waiting request link, and the other one still receives", as
   await page.getByRole("button", { name: "Remove Person 2" }).click();
   await expect(page.getByRole("heading", { name: "Your request links" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: /^Name/ })).toBeFocused();
+});
+
+test("the request page says when it can't reach the server, before the link is copied and while it waits", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  const setDown = await serverSwitch(page, true);
+  const alert = page.getByRole("alert");
+  const expectLost = async () => {
+    await expect(alert).toHaveAttribute("data-banner", "lost-server");
+    await expect(alert).toHaveText(
+      "Lost the connection to the server. Trying to reconnect… Anything already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
+    );
+  };
+  const expectBack = async () => {
+    // A retry waits up to 30 s (retryDelay).
+    await page.clock.fastForward(30_000);
+    await expect(alert).toHaveCount(0);
+  };
+  await page.clock.install();
+  // Narrow, so the bar is tall enough to cover a step's heading.
+  await page.setViewportSize({ width: 360, height: 800 });
+  const step3 = page.getByRole("heading", { name: "Your request links" });
+
+  await ask(page, "text", label, "group");
+  await expectStepAtTop(step3);
+  await setDown(true);
+  // The page waits LOST_AFTER_MS (10 s) before it says so.
+  await page.clock.fastForward(10_000);
+  await expectLost();
+  const top = (await step3.boundingBox())?.y ?? 0;
+  const bar = await alert.boundingBox();
+  expect(top, "the bar came over step 3").toBeGreaterThanOrEqual(
+    (bar?.y ?? 0) + (bar?.height ?? 0),
+  );
+  await expect(page.getByRole("button", { name: "Copy link for Group 1" })).toBeEnabled();
+  await setDown(false);
+  await expectBack();
+
+  await setDown(true);
+  // Then only the one-person link can bring the bar.
+  await page.getByRole("button", { name: "Remove Group 1" }).click();
+  await page.getByRole("radio", { name: "One person" }).check();
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: "Request link for Person 1" });
+  await expect(shown).toHaveText(/\/s\//);
+  const link = (await shown.textContent()) ?? "";
+  // Shown once the page began its attempt, which starts the 10 s.
+  await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expectLost();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  await expectStepAtTop(step3);
+  // The bar sticks where it fits and covers nothing that has focus; at 400 % zoom it scrolls away.
+  for (const [width, height, sticks] of [
+    [360, 800, true],
+    [320, 256, false],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const covered = await page.evaluate(() => {
+      const bar = document.querySelector('[data-banner="lost-server"]');
+      const stops = document.querySelectorAll<HTMLElement>(
+        "main :is(a, button, input):not(:disabled)",
+      );
+      return [...stops].reverse().flatMap((stop) => {
+        stop.focus();
+        const box = stop.getBoundingClientRect();
+        const over = bar?.getBoundingClientRect();
+        const hidden = !over || (box.top >= over.top - 1 && box.bottom <= over.bottom + 1);
+        return hidden && document.activeElement === stop ? [stop.outerHTML.slice(0, 200)] : [];
+      });
+    });
+    expect(covered, `under the bar at ${width}x${height}`).toEqual([]);
+    await page.getByRole("button", { name: "Copy link for Person 1" }).focus();
+    await (sticks ? expect(alert).toBeInViewport() : expect(alert).not.toBeInViewport());
+  }
+  await setDown(false);
+  await expectBack();
+
+  // The link made while the server was gone works.
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(submitted(sender)).toBeVisible();
 });
 
 test("Add link is off while the server's most links wait, and on again after Remove", async ({

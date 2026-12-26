@@ -245,7 +245,7 @@ test("parks a join with wait and says it waits", async () => {
   assert.deepEqual(joins(h), [
     { t: "join", link: h.request.linkId, attempt: lastAttempt(h), wait: true },
   ]);
-  assert.deepEqual(h.events, [{ type: "waiting" }]);
+  assert.deepEqual(told(h), [{ type: "waiting" }]);
 });
 
 test("saves a checked file, reports the sender's key and the offer, and closes the socket", async () => {
@@ -545,6 +545,20 @@ test("a socket that drops while parked parks again on a new attempt", async () =
   h.open();
   await until(() => joins(h).length === 2, "a new join");
   assert.notEqual(joins(h)[1]?.attempt, joins(h)[0]?.attempt);
+  assert.deepEqual(
+    h.events.slice(0, 4).map((event) => event.type),
+    ["server-back", "waiting", "server-lost", "server-back"],
+  );
+});
+
+test("a socket that drops during the transfer says nothing of the server", async () => {
+  const { h, ended } = await deliver({
+    group: false,
+    onEvent: (event) => event.type === "offer" && harness?.drop(),
+  });
+  await until(ended, "the end");
+  assert.equal((await h.receiver.done).type, "saved");
+  assert.equal(said(h, "server-lost"), false);
 });
 
 test("an old server's bad-message to the waiting join ends the run", async () => {
@@ -641,6 +655,8 @@ async function leave<H extends Run>(h: H, how: (h: H) => void = hostGone) {
   }, "a new join");
 }
 
+/** Every event but those about the server, which each open of the fake socket gives. */
+const told = (h: Run) => h.events.filter((e) => !e.type.startsWith("server-"));
 const said = (h: Run, type: ReceiverEvent["type"]) => h.events.some((e) => e.type === type);
 
 test("with confirm, an offer gets no ACCEPT and makes no file until the number matches", async () => {
@@ -653,7 +669,7 @@ test("with confirm, an offer gets no ACCEPT and makes no file until the number m
   );
   assert.equal(frames.recipient, 1, "FORM only");
   assert.deepEqual(await readdir(dir), []);
-  assert.deepEqual(h.events, [{ type: "waiting" }, { type: "paired" }]);
+  assert.deepEqual(told(h), [{ type: "waiting" }, { type: "paired" }]);
   questions[0]?.answer(true);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
   assert.deepEqual(await sending, { type: "receipt", match: true });
@@ -814,7 +830,7 @@ test("with ask, an offer gets no ACCEPT, pins nobody and makes no file until the
   );
   assert.equal(frames.recipient, 1, "FORM only");
   assert.deepEqual(await readdir(dir), []);
-  assert.deepEqual(h.events, [{ type: "waiting" }, { type: "paired" }]);
+  assert.deepEqual(told(h), [{ type: "waiting" }, { type: "paired" }]);
   questions[0]?.answer(true);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
   assert.deepEqual(await sending, { type: "receipt", match: true });
@@ -2659,7 +2675,7 @@ test("a send link's file is saved after a plain join, with no sender's key", asy
   assert.deepEqual(await h.receiver.done, savedReport());
   assert.deepEqual(await sending, { type: "receipt", match: true });
   assert.equal(await readFile(join(dir, "report.txt"), "utf8"), "hello there");
-  assert.deepEqual(h.events, [
+  assert.deepEqual(told(h), [
     { type: "waiting" },
     { type: "paired" },
     { type: "accepted" },
@@ -3154,7 +3170,7 @@ for (const first of ["recipient", "sender"] as const) {
     says[first]();
     await pause();
     assert.equal(files.length, 0);
-    assert.deepEqual(h.events, [{ type: "waiting" }, { type: "paired" }]);
+    assert.deepEqual(told(h), [{ type: "waiting" }, { type: "paired" }]);
     says[first === "sender" ? "recipient" : "sender"]();
     await asked(files, 1);
     assert.equal(said(h, "accepted"), false);
@@ -3186,7 +3202,7 @@ for (const by of ["recipient", "sender"] as const) {
     // Too late.
     questions[0]?.answer(true);
     await joinsNoMore(h, 1);
-    assert.deepEqual(h.events, [{ type: "waiting" }, { type: "paired" }]);
+    assert.deepEqual(told(h), [{ type: "waiting" }, { type: "paired" }]);
     assert.deepEqual(await readdir(dir), []);
   });
 }
