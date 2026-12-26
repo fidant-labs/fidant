@@ -42,9 +42,6 @@ test.skip(!process.env.FIDANT_E2E_RELAYS_FILE, "coturn not found; brew install c
 // The server checks each relay at startup, and again after every restart, so `loc` is up soon.
 test.beforeAll(({ playwright }) => relayUp(playwright));
 
-const loopbackRelay =
-  "Firefox pairs the local coturn's 127.0.0.1 relay candidates with no LAN candidate and ends ICE at once, and adding the sender's relay doesn't bring it back";
-
 const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 /** The signaling messages of type `t` that an actor sent or received so far. */
@@ -153,7 +150,10 @@ for (const transport of ["udp", "tcp"] as const) {
     canary,
     browserName,
   }) => {
-    test.skip(browserName === "firefox", loopbackRelay);
+    test.skip(
+      browserName === "firefox",
+      "With both pages allowed only relay candidates, Firefox reports that ICE failed within half a second of the answer, and the recipient's page says it couldn't connect",
+    );
     const stdoutStart = await sizeOf(serverStdoutLog);
     const coturnStart = await sizeOf(coturnLog);
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
