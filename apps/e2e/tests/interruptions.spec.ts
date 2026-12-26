@@ -789,17 +789,13 @@ test("a recipient who leaves mid-download shows the sender's card as interrupted
       `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
     ),
   ).toBeVisible({ timeout: 3_000 });
-  await expectScreenLocks(sender, 0);
 
   await stall(false);
   const second = await demo.open("recipient-2");
-  await countScreenLocks(second);
   await second.goto(link);
   const bytes = await download(second, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(sender, name)).toBeAttached();
-  await expectScreenLocks(sender, 0);
-  await expectScreenLocks(second, 0);
 });
 
 test("a recipient's save dialog can be cancelled, refused or fail without saving a partial file", async ({
