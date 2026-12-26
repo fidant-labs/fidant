@@ -324,25 +324,30 @@ type StatsEntry = {
   port?: number;
 };
 
-/** "address port" of a candidate line of type relay, else undefined. Kept only in memory. */
-export function relayAddress(candidate: string): string | undefined {
+/** A candidate line's "address port" and type, with any mDNS name as "local". Kept only in memory. */
+export function candidateAt(candidate: string): [at: string, type: string | undefined] {
   // candidate:<foundation> <component> <protocol> <priority> <address> <port> typ <type> …
-  const f = candidate.replace(/^a=/, "").trim().split(/\s+/);
-  return f[6] === "typ" && f[7] === "relay" ? `${f[4]?.toLowerCase()} ${f[5]}` : undefined;
+  const f = candidate.trim().split(/\s+/);
+  return [`${f[4]?.toLowerCase().replace(/.*\.local$/, "local")} ${f[5]}`, f[7]];
 }
 
 /**
  * How a connection runs, from an RTCStatsReport (or any Map of stats): "relay"
  * if either side of the selected candidate pair is a TURN relay candidate, or
- * the remote side is at one of `remoteRelays` (from relayAddress), "stun" if
- * either is server- or peer-reflexive, else "direct". The remote check is for
- * a relay address that ICE met as peer-reflexive before it was signaled:
- * libdatachannel never corrects that type. Undefined when no pair is selected or
- * a side of it has no type. Addresses are only compared, never kept, sent or logged.
+ * the remote side is at an address that was `signaled` (from candidateAt) as one,
+ * "stun" if either is server- or peer-reflexive, else "direct". The remote check
+ * is for an address that ICE met as peer-reflexive before it was signaled:
+ * Firefox and libdatachannel never correct that type. Undefined when no pair is
+ * selected, a side of it has no type, or `mayRelay` and the remote side is at an
+ * address that was never signaled: it can be the relay, whose candidate the
+ * signaling server withheld. A signaled mDNS name counts by its port, as a browser that
+ * can't resolve it never says what it stands for (0181). Addresses are only compared,
+ * never kept, sent or logged.
  */
 export function connectionPath(
   stats: ReadonlyMap<string, StatsEntry>,
-  remoteRelays: ReadonlySet<string> = new Set(),
+  signaled: ReadonlyMap<string, string | undefined> = new Map(),
+  mayRelay = false,
 ): OpenPath | undefined {
   const entries = [...stats.values()];
   const pairId = entries.find(
@@ -355,11 +360,13 @@ export function connectionPath(
     id ? stats.get(id) : undefined,
   );
   const types = [local?.candidateType, remote?.candidateType];
-  const remoteAt = `${(remote?.address ?? remote?.ip)?.toLowerCase()} ${remote?.port}`;
-  if (types.includes("relay") || remoteRelays.has(remoteAt)) {
+  const known =
+    signaled.get(`${(remote?.address ?? remote?.ip)?.toLowerCase()} ${remote?.port}`) ??
+    signaled.get(`local ${remote?.port}`);
+  if (types.includes("relay") || known === "relay") {
     return "relay";
   }
-  if (types.includes(undefined)) {
+  if (types.includes(undefined) || (mayRelay && types[1] === "prflx" && !known)) {
     return undefined;
   }
   if (types.includes("srflx") || types.includes("prflx")) {
@@ -515,8 +522,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   let dropped = false;
   /** The newest path read, so that one it overtook reports nothing stale. */
   let newestPath: Promise<OpenPath | undefined>;
-  /** Signaled remote relay addresses, "address port", for connectionPath. Memory only. */
-  const remoteRelays = new Set<string>();
+  /** The remote candidates that were signaled, for connectionPath. Memory only. */
+  const signaled = new Map<string, string | undefined>();
+  /** Either side can use the relay. A recipient learns from the sealed offer that neither can. */
+  let mayRelay = side === "r" || options.relayAllowed === true;
   const pendingCandidates: Array<SignalCandidate | null> = [];
   let outgoing: Promise<void> = Promise.resolve();
   let incoming: Promise<void> = Promise.resolve();
@@ -652,7 +661,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       connection()
         .getStats()
         .then(
-          (stats) => connectionPath(stats, remoteRelays),
+          (stats) => connectionPath(stats, signaled, mayRelay),
           () => undefined,
         );
     const first = await read();
@@ -686,14 +695,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       return;
     }
     await connection().addIceCandidate(candidate);
-    noteRelay(candidate.candidate);
-  }
-
-  function noteRelay(line: string): void {
-    const at = relayAddress(line);
-    if (at) {
-      remoteRelays.add(at);
-    }
+    signaled.set(...candidateAt(candidate.candidate));
   }
 
   async function setRemote(type: "offer" | "answer", sdp: string, expected: string): Promise<void> {
@@ -703,7 +705,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       throw new PeerError("bad-signal", "the browser read another fingerprint");
     }
     for (const line of sdp.match(/^a=candidate:.*$/gm) ?? []) {
-      noteRelay(line);
+      signaled.set(...candidateAt(line));
     }
     const queued = pendingCandidates.splice(0);
     for (const candidate of queued) {
@@ -765,7 +767,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         await checkVersion();
         gotOffer = true;
-        if (withTurn && payload.sdp.includes(relayLine(false))) {
+        mayRelay = !payload.sdp.includes(relayLine(false));
+        if (withTurn && !mayRelay) {
           withTurn = false;
           await dropRelay?.();
         }

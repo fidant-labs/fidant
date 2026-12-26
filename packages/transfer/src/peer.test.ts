@@ -5,6 +5,7 @@ import { FRAME_VERSION } from "./frames.ts";
 import { deriveSignalKey, openSignal, sealSignal } from "./keys.ts";
 import { createLink } from "./link.ts";
 import {
+  candidateAt,
   connectionPath,
   createRecipientPeer,
   createSenderPeer,
@@ -17,7 +18,6 @@ import {
   RECOVERY_TIMEOUT_MS,
   RELAY_FALLBACK_MS,
   recipientCertificate,
-  relayAddress,
   SLOW_DIRECT_MS,
   webRtcAvailable,
 } from "./peer.ts";
@@ -82,25 +82,39 @@ function prflxAt(at: object): Map<string, object> {
   return stats;
 }
 
-test("relayAddress keeps the address and port of a relay candidate only", () => {
-  assert.equal(relayAddress(RELAY_LINE), "203.0.113.7 49152");
-  assert.equal(relayAddress(`a=${RELAY_LINE}`), "203.0.113.7 49152");
-  assert.equal(
-    relayAddress("candidate:3 1 udp 1 2001:DB8::1 3478 typ relay raddr :: rport 0"),
+test("candidateAt keeps a candidate's address, port and type, and no mDNS name", () => {
+  assert.deepEqual(candidateAt(RELAY_LINE), ["203.0.113.7 49152", "relay"]);
+  assert.deepEqual(candidateAt(`a=${RELAY_LINE}`), ["203.0.113.7 49152", "relay"]);
+  assert.deepEqual(candidateAt("candidate:3 1 udp 1 2001:DB8::1 3478 typ relay raddr :: rport 0"), [
     "2001:db8::1 3478",
-  );
-  assert.equal(relayAddress(candidate.candidate), undefined);
-  assert.equal(relayAddress("candidate:1 1 udp 1 1.2.3.4 5 typ srflx"), undefined);
-  assert.equal(relayAddress(""), undefined);
+    "relay",
+  ]);
+  assert.deepEqual(candidateAt("candidate:1 1 udp 1 ab-1.local 5 typ host"), ["local 5", "host"]);
 });
 
 test("connectionPath says relay for a peer-reflexive remote at a signaled relay address", () => {
-  const relays = new Set(["203.0.113.7 49152"]);
-  assert.equal(connectionPath(prflxAt({ address: "203.0.113.7" }), relays), "relay");
-  assert.equal(connectionPath(prflxAt({ ip: "203.0.113.7" }), relays), "relay");
-  assert.equal(connectionPath(prflxAt({ address: "203.0.113.7" })), "stun");
-  assert.equal(connectionPath(prflxAt({ address: "203.0.113.8" }), relays), "stun");
-  assert.equal(connectionPath(prflxAt({}), relays), "stun");
+  const signaled = new Map([candidateAt(RELAY_LINE)]);
+  for (const mayRelay of [true, false]) {
+    for (const at of [{ address: "203.0.113.7" }, { ip: "203.0.113.7" }]) {
+      assert.equal(connectionPath(prflxAt(at), signaled, mayRelay), "relay");
+    }
+  }
+});
+
+test("connectionPath names no path for a peer-reflexive remote that wasn't signaled, unless the relay is off", () => {
+  const signaled = new Map([candidateAt(RELAY_LINE)]);
+  // Chromium, then Firefox and WebKit, then libdatachannel.
+  for (const at of [{ address: "" }, { address: null }, { address: "203.0.113.8" }]) {
+    assert.equal(connectionPath(prflxAt(at), signaled, true), undefined);
+    assert.equal(connectionPath(prflxAt(at), signaled), "stun");
+  }
+  // Signaled: by its address, or by the port of an mDNS name that this browser can't resolve.
+  for (const [line, at] of [
+    ["candidate:1 1 udp 1 203.0.113.8 49152 typ srflx", { address: "203.0.113.8" }],
+    ["candidate:1 1 udp 1 ab-1.local 49152 typ host", { address: "" }],
+  ] as const) {
+    assert.equal(connectionPath(prflxAt(at), new Map([candidateAt(line)]), true), "stun");
+  }
 });
 
 test("connectionPath names no path when no pair is selected or a side of it is missing", () => {
@@ -1646,10 +1660,17 @@ async function rejoin(h: Harness, servers: RTCIceServer[] = freshServers) {
 
 /**
  * An open sender, or an open recipient that counts its onStalled calls and collects its onPath
- * values. `joins` is what the recipient's onStalled returns.
+ * values. `joins` is what the recipient's onStalled returns, `allowed` the sender's word on our relay.
  */
-async function openPeer(side: "s" | "r", servers = relayServers, joins?: boolean) {
+async function openPeer(
+  side: "s" | "r",
+  servers = relayServers,
+  joins?: boolean,
+  allowed = true,
+  stats = statsWith("host", "host"),
+) {
   resetFake(side === "s" ? SENDER_FP : RECIPIENT_FP);
+  FakePeerConnection.stats = stats;
   const seen = { stalled: 0, disconnected: 0, paths: [] as (string | undefined)[] };
   const h = await harness(side, undefined, servers, true, true, {
     ...(side === "r"
@@ -1664,13 +1685,15 @@ async function openPeer(side: "s" | "r", servers = relayServers, joins?: boolean
             seen.disconnected++;
           },
         }),
+    relayAllowed: allowed,
     onPath: (path) => seen.paths.push(path),
   });
   if (side === "s") {
     await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
     await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
   } else {
-    await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+    const sdp = sdpWith(SENDER_FP, "s1") + (allowed ? "" : relayLine(false));
+    await h.relay({ kind: "offer", sdp, check: false });
   }
   const pc = lastPc();
   setState(pc, "connected");
@@ -2059,6 +2082,43 @@ test("a path that can't be read is read once more, then stays unknown", async (t
       h.peer.close();
     }
   }
+});
+
+test("an unsignaled peer-reflexive remote is direct only when the sealed offer rules the relay out", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    for (const allowed of [true, false]) {
+      for (const then of ["the same", "closed", "unreadable"] as const) {
+        const unsignaled = prflxAt({ address: "" });
+        const h = await openPeer(side, relayServers, undefined, allowed, unsignaled);
+        await pass(t, 0);
+        if (then === "closed") {
+          h.peer.close();
+        } else if (then === "unreadable") {
+          FakePeerConnection.stats = new Map();
+        }
+        await pass(t, 1000);
+        const expected = allowed ? undefined : "stun";
+        assert.equal(await h.opens[0]?.path, expected, `${side}, then ${then}`);
+        h.peer.close();
+      }
+    }
+  }
+});
+
+test("several pair changes within one second report the newest path once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await openPeer("s");
+  const change = async (stats: Map<string, object>) => {
+    FakePeerConnection.stats = stats;
+    h.pc.ice.dispatchEvent(new Event("selectedcandidatepairchange"));
+    await pass(t, PAIR_SETTLE_MS);
+  };
+  await change(statsWith("srflx", "srflx"));
+  await change(new Map());
+  await change(statsWith("host", "relay"));
+  await pass(t, 2000);
+  assert.deepEqual(h.seen.paths, ["relay"]);
 });
 
 test("a pair that changes while connected reports the new path, on both sides", async (t) => {
