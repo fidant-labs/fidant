@@ -38,7 +38,7 @@ import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { SentLine, LinkSteps as Steps } from "../../components/LinkSteps.tsx";
-import { PathNote, StraightNote } from "../../components/path.tsx";
+import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatPercent, share } from "../../lib/format.ts";
@@ -449,7 +449,7 @@ function RecipientRow({
             <div
               class={`flex flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:1/1] [&_p]:m-0 ${onCompare ? "max-sm:items-center max-sm:[&_p]:grid max-sm:[&_p]:text-xs" : ""}`}
             >
-              {straight ? <StraightNote /> : path && <PathNote path={path} />}
+              {path && <PathNote path={path} straight={straight} />}
               {status === "receiving" && fileSize > 0 && (
                 <div class="max-sm:sr-only">
                   <SentLine label={t.send.progressFor(name)} sent={bytesSent} size={fileSize} />

@@ -10,7 +10,7 @@ import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
-import { PathNote, StraightNote } from "../../components/path.tsx";
+import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { share } from "../../lib/format.ts";
@@ -121,6 +121,7 @@ export function SubmissionCard({
   const problem = problemOf(recipient, t.submit, usedUp);
   const asked = recipient?.ask !== undefined;
   const status = recipient?.status ?? "waiting";
+  const straight = recipient !== undefined && wentStraight(recipient);
   const statusRef = useRef<HTMLParagraphElement>(null);
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
@@ -156,13 +157,11 @@ export function SubmissionCard({
         ) : (
           status === "declined" && <Icon name="declined" />
         )}
-        <span>{problem ?? statusOf(recipient, t.submit, usedUp)}</span>
+        <span>
+          {straight ? t.send.straight.status : (problem ?? statusOf(recipient, t.submit, usedUp))}
+        </span>
       </p>
-      {recipient && wentStraight(recipient) ? (
-        <StraightNote />
-      ) : (
-        recipient?.path && <PathNote path={recipient.path} />
-      )}
+      {recipient?.path && <PathNote path={recipient.path} straight={straight} />}
       {status === "receiving" && size > 0 && (
         <SentLine label={t.submit.progress} sent={sent} size={size} />
       )}

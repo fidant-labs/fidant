@@ -737,6 +737,8 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   await expect(download).toBeVisible();
   await expect(opened).toBeVisible();
 
+  const more = card.getByRole("link", { name: "More about how it works" });
+  await more.focus();
   const downloading = recipient.waitForEvent("download", { timeout: 60_000 });
   await download.click();
   await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible({
@@ -745,6 +747,8 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   const bytes = await readFile(await (await downloading).path());
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(card.getByText("Delivered straight to their device")).toBeVisible();
+  await expect(card.getByText("It didn't go through our relay.")).toBeVisible();
+  await expect(more).toBeFocused();
 });
 
 test("sends two files and a secret on one link, to memory and into a picked folder", async ({

@@ -9,7 +9,7 @@ import { type Dispatch, type StateUpdater, useId } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Direct, type DirectState } from "../../components/Direct.tsx";
-import { PathLine, StraightLine } from "../../components/path.tsx";
+import { PathLine } from "../../components/path.tsx";
 import { StepActions } from "../../components/step.tsx";
 import { Hint, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -58,7 +58,7 @@ function FileStep({
       : view.s === "done"
         ? doneTitle(t, view)
         : "";
-  const went = view.s === "done" && straight;
+  const went = view.s === "done" && straight === true;
   return (
     <>
       {/* The sender's typed name stays at the top on every step, as the send page's step label
@@ -77,11 +77,7 @@ function FileStep({
       </Heading>
       {children}
       {fields ? (
-        went ? (
-          <StraightLine />
-        ) : (
-          path && <PathLine path={path} />
-        )
+        path && <PathLine path={path} straight={went} />
       ) : (
         <Trust>
           <Direct
@@ -90,8 +86,8 @@ function FileStep({
             state={state}
             via={path === "relay" ? t.connection.relay.place : undefined}
           />
-          {went ? (
-            <StraightLine />
+          {path && went ? (
+            <PathLine path={path} straight />
           ) : (
             <Hint>
               {view.s === "offer" || view.s === "save"

@@ -908,7 +908,6 @@ export const transfer = {
       offered: "Connected. Waiting for the requester's page to take it…",
       receiving: "Sending to the requester's page",
       delivered: "Delivered to the requester's page",
-      straight: "Delivered straight to their device",
       declined: "The person who asked declined it.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",

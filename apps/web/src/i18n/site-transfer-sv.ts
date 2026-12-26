@@ -819,7 +819,6 @@ export const transfer: TransferText = {
       offered: "Ansluten. Väntar på att deras sida ska ta emot det…",
       receiving: "Skickar till sidan hos den som bad om det",
       delivered: "Levererat till sidan hos den som bad om det",
-      straight: "Levererat direkt till deras enhet",
       declined: "Den som bad om det avböjde.",
       interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
       failed: "Det kom inte fram oskadat.",
