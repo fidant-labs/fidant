@@ -1,11 +1,11 @@
 # 0199: One signaling process until a measured trigger
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Linear: FID-148
 - Features: signaling, hosting
 
-FID-148 asked four questions about hosting and DDoS. Three were answered in November 2026 and are built. This record is about the fourth: when signaling must run as more than one process, what triggers that, and how the processes share state. It also takes up what 0023 left to that question, a firewall on the signaling load balancer.
+FID-148 asked four questions about hosting and DDoS. Three were answered in November 2026 and are built. This record decides the fourth: when signaling must run as more than one process, what triggers that, and how the processes share state. It also decides what 0023 left to that question, a firewall on the signaling load balancer. It amends 0006 (`0006-signaling-limits-and-turn-credentials.md`): read it with the replacement under Decision.
 
 ## Context
 
@@ -27,7 +27,7 @@ The service never runs two tasks, not even during a release, because two would s
 
 ### What was measured
 
-On 2026-12-26 the server from `main` held 1,000 to 8,000 open sockets on a Mac, one or two runs for each count, with only the socket limit raised above 1,000. An open, idle socket took about 65 KB of memory, and at today's limit of 1,000 sockets the process used less than half of the 512 MB its task has. It ran on Node 26.13.1; the image has 26.15.0. The task itself, the load balancer and sockets on real networks were not measured. The measurements are kept with the issue.
+On 2026-12-26 the server from `main` held 1,000 to 8,000 open sockets on a Mac, one or two runs for each count. Above 1,000 it was a copy with raised limits. An open, idle socket took about 65 KB of memory, and at today's limit of 1,000 sockets the process used less than half of the 512 MB its task has. It ran on Node 26.13.1; the image has 26.15.0. The task itself, the load balancer and sockets on real networks were not measured. The measurements are kept with the issue.
 
 ### What can be observed today
 
@@ -71,3 +71,61 @@ All AWS pages were read on 2026-12-26.
 | A web ACL on the load balancer       | It enables AWS's protection of a load balancer against known malicious sources during an attack ([resource-level protection](https://docs.aws.amazon.com/waf/latest/developerguide/waf-anti-ddos-alb.html)), and it can hold a rate limit per source address ([rate-based rules](https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based-high-level-settings.html)). | With one rule, 6 USD a month until 31 January 2027, then about 7.30 USD (0.01 USD an hour for the load balancer, with no charge for the web ACL or its rules). In both periods also 0.60 USD per million requests ([pricing](https://aws.amazon.com/waf/pricing/)). |
 | A lower limit of sockets per address | One constant.                                                                                                                                                                                                                                                                                                                                                                                         | People behind one office or carrier address share the 32 already.                                                                                                                                                                                                   |
 | `/signal` behind CloudFront          | Absorbs floods at the edge.                                                                                                                                                                                                                                                                                                                                                                           | 0023 decided against it, and nothing here changes its reasons.                                                                                                                                                                                                      |
+
+## Decision
+
+Option A: signaling stays one process. When one process is no longer enough, option C: the link names its server. No shared store. The load balancer gets a web ACL soon, without waiting for a trigger.
+
+### The trigger
+
+Look at the load balancer's `ActiveConnectionCount` (statistic `Sum`, period 60 seconds) and at the service's `CPUUtilization`. A step below is due when either of these happens on an ordinary day, not during a flood:
+
+- **Sockets:** `ActiveConnectionCount` stays at or above 1,200 for 5 minutes in a row. That is at most 600 open sockets, 60 % of the limit. When the limit changes, the number follows: 1.2 times the limit.
+- **CPU:** `CPUUtilization` averages 60 % or more for 15 minutes in a row.
+
+A refusal with reason `full` on an ordinary day means that the trigger was missed.
+
+A follow-up adds three alarms to the topic that the relay's alarms use: one on each metric, and one on a metric filter for `upgrade-rejected` with reason `full`. Until then a maintainer reads the metrics by hand.
+
+### The steps
+
+| Trigger                                                                                | Step                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sockets, at today's limit of 1,000                                                     | 1. Raise `LIMITS.sockets` to at most 3,000 on the same task, once the measurement is repeated on the change. At 65 KB each, 2,000 more sockets take about 130 MB.                                                                                  |
+| Sockets, at the new limit                                                              | 2. A task with 1 vCPU and 2 GB, and a limit of at most 8,000. It costs about 40 USD a month instead of 10, at FID-148's prices (0.0445 USD per vCPU-hour, 0.0049 USD per GB-hour). The server runs on one thread, so more than 1 vCPU buys little. |
+| CPU                                                                                    | First a P-256 key for the server's own certificate, if it doesn't have one yet, then step 2's task. A higher socket limit doesn't help here.                                                                                                       |
+| Either one after step 2, or the day Fidant runs signaling in a second region (FID-649) | 3. A second process, sharded by name.                                                                                                                                                                                                              |
+
+A release that drops sockets is not a trigger, because a socket ends with its process however many there are. If the gap at a release starts to matter, a blue/green deployment is the thing to try first. It moves new connections from the old task to the new one in one step, so the pairs would be split only briefly. That is untried.
+
+### How two processes share state
+
+They don't. Each process has a name of its own and an entry in `/signals.json`, which already is a list. Whoever makes the link picks one server and puts its ID in it: the sender for a send link, the recipient's page or CLI for a request link. The other end connects to the server the link names. A link that names none means the first entry, so links made before the change keep working. Both ends of a link then meet in one process, and the pairing in `signaling.ts` stays as it is.
+
+- C is preferred to B because a list that changes moves no link, and because a second region needs a choice of server.
+- D is rejected for as long as C works. It would add a store that knows who pairs with whom, and a part that stops every new transfer when it is down.
+- The issue that builds it decides where the ID goes in the link, what a page does when the named server is down, and what becomes of the limits that count for the whole server: the limit per address (0006) and the mail limits (0012) would each apply once per process. Any process can answer a relay's request for its secret, because all have the same master.
+
+### DDoS
+
+- The pages have what CloudFront and its flat-rate plan give, and a flood there costs nothing extra (0023).
+- The relay closes on cost, not on bytes (0021). Its addresses can't be hidden, because browsers need them.
+- Signaling has the server's own limits (0006) and AWS's Shield Standard, which is on for every AWS customer at no charge, against common network and transport layer attacks ([Shield Standard](https://docs.aws.amazon.com/waf/latest/developerguide/ddos-standard-summary.html)).
+- **The load balancer gets a web ACL** with one rate-based rule per source address. It keeps no logs, no sampled requests and no metrics that hold an address, as the pages' web ACLs don't. It sees what the load balancer already sees, at the same company. A follow-up issue attaches it soon, and a maintainer approves that one, because it costs about 7 USD a month. Waiting for the new price on 1 February 2027 would save nothing. The follow-up sets the rate, with room for many people behind one address, and tries how the rule treats a WebSocket after its upgrade, which AWS's pages we read don't say.
+- What 0006 accepted for the POC about the limit on all sockets stays accepted, and so does the limit of 32 sockets per address.
+- `/signal` stays off CloudFront.
+
+This record replaces one sentence of 0006:
+
+| Where                                                                                                                                                   | Now                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 0006, Consequences, as 0023 replaces it: "The upgrade path is a firewall on the load balancer or more than one signaling process (FID-148 question 4)." | The upgrade path is a web ACL on the load balancer and a higher limit on sockets, and later a second signaling process (0199). |
+
+## Consequences
+
+- The capacity steps build nothing and cost nothing until a trigger says so. The web ACL and the alarms don't wait for one.
+- One process stays one point of failure. If the task or its zone fails, no new transfer starts until ECS has a new task up.
+- Follow-ups: the web ACL, the three alarms, and a clearer text on a send link's recipient page for when it can't reach the server. The web ACL's pull request also updates the pages that say what the load balancer sees and keeps.
+- The steps rest on measurements from a Mac. The first real reading is `CPUUtilization` and `MemoryUtilization` next to `ActiveConnectionCount` in production. If they disagree with the steps, a new record corrects them.
+- C is a link format change when it comes: both senders and both receivers in one pull request, `MINIMUM_CLI`, `docs/how-fidant-works.md` and `/how/traces`.
+- DDoS protection in the comparison of production hosts belongs to FID-26.
