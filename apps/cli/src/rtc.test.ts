@@ -124,6 +124,23 @@ test("no connection shares its port with another program's IPv4 socket", async (
   );
 });
 
+test("a second connection with the same certificate works while the first is open", async () => {
+  const certificates = [await newCertificate()];
+  const pcs = [new NodeRTC({ iceServers: [], certificates })];
+  try {
+    pcs[0]?.createDataChannel("fidant");
+    const second = new NodeRTC({ iceServers: [], certificates });
+    pcs.push(second);
+    second.createDataChannel("fidant");
+    await second.setLocalDescription();
+    assert.ok(second.localDescription?.sdp.includes("m=application"));
+  } finally {
+    for (const pc of pcs) {
+      pc.close();
+    }
+  }
+});
+
 test("each connection gets its own certificate", async () => {
   const fingerprints = [];
   for (let i = 0; i < 2; i++) {

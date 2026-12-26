@@ -30,8 +30,9 @@
 //   They are held from the start, because createDataChannel() already gathers them.
 // - The port: macOS gives the library's socket, on IPv6 and IPv4 at once, a port without looking at
 //   the IPv4 sockets on it. One that another program has open there then gets every IPv4 packet, the
-//   relay's answers included (FID-990). So on macOS a free port is found and held here, with
-//   the certificate because that is made asynchronously, and let go as the library binds it.
+//   relay's answers included (FID-990). So on macOS a free port is found here first, with the
+//   certificate because that is made asynchronously. Another program can still take it before the
+//   library does, which is rarer than the fault.
 // - The fingerprint check stays on: libdatachannel refuses a DTLS certificate
 //   that differs from the remote SDP's fingerprint.
 
@@ -45,13 +46,8 @@ const HOUR_MS = 60 * 60 * 1000;
 /** Each certificate as libdatachannel's options take it: the names say file, the values are PEM text. */
 const pems = new WeakMap<RTCCertificate, { certificatePemFile: string; keyPemFile: string }>();
 
-interface HeldPort {
-  port: number;
-  release(): void;
-}
-
-/** The port each certificate's first connection uses. */
-const ports = new WeakMap<RTCCertificate, HeldPort>();
+/** The port each certificate's first connection uses. A second one gets its own, as the first may still have it. */
+const ports = new WeakMap<RTCCertificate, number>();
 
 async function bindUdp(options: SocketOptions, port = 0) {
   const socket = createSocket(options).unref();
@@ -65,30 +61,22 @@ async function bindUdp(options: SocketOptions, port = 0) {
   }
 }
 
-/** Holds a UDP port that is free on IPv4 and IPv6; undefined when it finds none, as without IPv6. */
-async function holdPort(): Promise<HeldPort | undefined> {
+/** A UDP port that is free on IPv4 and IPv6; undefined when it finds none, as without IPv6. */
+async function freePort(): Promise<number | undefined> {
   for (let i = 0; i < 10; i++) {
     const v4 = await bindUdp({ type: "udp4" });
     const port = v4?.address().port;
     const v6 = port && (await bindUdp({ type: "udp6", ipv6Only: true }, port));
-    if (v4 && port && v6) {
-      return {
-        port,
-        release() {
-          v4.close();
-          v6.close();
-        },
-      };
-    }
     v4?.close();
+    if (v6) {
+      v6.close();
+      return port;
+    }
   }
   return undefined;
 }
 
 class NodeRTCPeerConnection extends Polyfill {
-  /** Until the library binds it, which createDataChannel() and setRemoteDescription() make it do. */
-  #port: HeldPort | undefined;
-
   /** Our own candidates, until a remote description is applied. */
   #held: Event[] | undefined = [];
 
@@ -105,28 +93,12 @@ class NodeRTCPeerConnection extends Polyfill {
         credential: encodeURIComponent(credential),
       })),
       ...pem,
-      ...(port && { portRangeBegin: port.port, portRangeEnd: port.port }),
+      ...(port && { portRangeBegin: port, portRangeEnd: port }),
       disableFingerprintVerification: false,
     } as RTCConfiguration);
-    if (port) {
+    if (certificate) {
       ports.delete(certificate);
-      this.#port = port;
     }
-  }
-
-  #releasePort(): void {
-    this.#port?.release();
-    this.#port = undefined;
-  }
-
-  override createDataChannel(label: string, options?: RTCDataChannelInit) {
-    this.#releasePort();
-    return super.createDataChannel(label, options);
-  }
-
-  override close(): void {
-    this.#releasePort();
-    super.close();
   }
 
   /** libdatachannel writes candidates as SDP lines, "a=candidate:…"; browsers expect "candidate:…". */
@@ -175,7 +147,6 @@ class NodeRTCPeerConnection extends Polyfill {
   }
 
   override async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
-    this.#releasePort();
     await super.setRemoteDescription(description);
     const held = this.#held ?? [];
     this.#held = undefined;
@@ -228,7 +199,7 @@ async function generateCertificate(): Promise<RTCCertificate> {
     certificatePemFile: x509.toString(),
     keyPemFile: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
   });
-  const port = process.platform === "darwin" ? await holdPort() : undefined;
+  const port = process.platform === "darwin" ? await freePort() : undefined;
   if (port) {
     ports.set(cert, port);
   }
