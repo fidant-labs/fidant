@@ -1164,6 +1164,7 @@ async function loseTakenOffer(
   t: Parameters<typeof harness>[0],
   sink: Sink,
   confirm = async () => true,
+  path = "direct",
 ) {
   const link = createLink("https://fidant.test");
   const resumed: number[] = [];
@@ -1183,7 +1184,7 @@ async function loseTakenOffer(
   await openSocket(h);
   pair(h);
   // The bundle's bytes can't be read, so the sender fails right after ACCEPT, which the part follows.
-  await sendBundle(h, { secret: link.secret, size: 100, request: false }).catch(() => {});
+  await sendBundle(h, { secret: link.secret, size: 100, request: false, path }).catch(() => {});
   h.peers.at(-1)?.options.onClose("connection-failed");
   return { h, secret: link.secret, resumed };
 }
@@ -1270,6 +1271,20 @@ test("the route shown stays the relay once it carried a part of the file, until 
   got.length = 0;
   await run("direct", 0, size + 1);
   assert.equal(of("route").at(-1), "direct");
+});
+
+test("a relayed attempt that carried no bytes leaves the next one its own route", async (t) => {
+  const { h, secret, resumed } = await loseTakenOffer(t, countingSink(), undefined, "relay");
+  await until(() => h.controller.keeping, "the kept part");
+  const routes = () => h.events.flatMap((e) => (e.type === "route" ? [e.path] : []));
+  assert.equal(routes().at(-1), "relay");
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  void sendBundle(h, { secret, size: 100, request: false }).catch(() => {});
+  await until(() => resumed.length > 0, "the resume");
+  assert.deepEqual(resumed, [0]);
+  assert.equal(routes().at(-1), "direct");
 });
 
 test("a kept part is discarded once the recipient says the numbers differ, even after the loss", async (t) => {
