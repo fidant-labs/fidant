@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emailedFragment, type ServerMessage } from "@fidant/protocol";
+import { bundleOf } from "./bundle.ts";
 import { encodeFields, type Field } from "./form.ts";
 import { FORM_PADDED_BYTES, MAX_CHUNK_BYTES, padJson } from "./frames.ts";
 import type { OpenPath } from "./peer.ts";
@@ -21,6 +22,7 @@ import {
   fakes,
   hasTurn,
   openInfo,
+  receivingChannel,
   silentChannel,
 } from "./sender-fakes.ts";
 import {
@@ -34,6 +36,7 @@ import {
   type SenderAction,
   TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
+  wentStraight,
 } from "./sender-state.ts";
 import type { SignalingClose } from "./signaling-client.ts";
 import { MAX_TEXT_BYTES } from "./text-secret.ts";
@@ -631,6 +634,26 @@ test("an ACCEPT past the start of the file continues a relayed transfer, and one
       await settle(1);
     }
     assert.equal(h.recipient()?.path, shown);
+  }
+});
+
+test("a delivery reads its route once more at the receipt", async (t) => {
+  for (const now of ["direct", "relay", undefined] as const) {
+    const file = bundleOf([new File(["hello"], "file.txt")]);
+    const sha256 = crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    const h = start(t, {
+      relay: "allowed",
+      payload: () => ({ file, from: "", sha256: sha256.then((sum) => new Uint8Array(sum)) }),
+    });
+    h.open();
+    const peer = await h.join(added(h), A1);
+    peer.now = now;
+    peer.onOpen?.(receivingChannel(secretOf(h), A1), openInfo("direct"));
+    await dispatched(h, "receipt");
+    const recipient = h.recipient();
+    assert.equal(recipient?.status, "delivered");
+    assert.equal(recipient && wentStraight(recipient), now === "direct", now);
+    assert.equal(h.events().filter((e) => e.type === "path").length, 1, "no path of its own");
   }
 });
 

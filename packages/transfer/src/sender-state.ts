@@ -423,7 +423,8 @@ export type SenderAction =
   /** `resumed`: it continues what an earlier attempt sent. */
   | { type: "accepted"; linkId: string; resumed?: boolean }
   | { type: "progress"; linkId: string; bytesSent: number }
-  | { type: "receipt"; linkId: string; match: boolean }
+  /** `path`: how the connection ran when the receipt arrived, if that was read; undefined when unknown. */
+  | { type: "receipt"; linkId: string; match: boolean; path?: OpenPath | undefined }
   /**
    * `rejoin`: the sender can't restart ICE (the CLI), so a drop once the channel
    * opened asks the recipient to join again as a new attempt ("turn") instead of refusing "drop".
@@ -809,9 +810,10 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       if (current.status !== "receiving") {
         return unchanged;
       }
+      const read = "path" in action ? routed({ ...current, read: true }, action.path) : current;
       const next: Recipient = action.match
-        ? { ...current, status: "delivered" }
-        : { ...reset(current, "failed"), error: CHECKSUM_MISMATCH };
+        ? { ...read, status: "delivered" }
+        : { ...reset(read, "failed"), error: CHECKSUM_MISMATCH };
       return { state: replace(state, next), effects: [{ type: "close", linkId }] };
     }
     case "dropped":

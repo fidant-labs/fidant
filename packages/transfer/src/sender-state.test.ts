@@ -1167,6 +1167,32 @@ test("a delivery went straight only when every part any attempt took is known to
   }
 });
 
+test("the route read at the receipt counts for the delivery, and ends no attempt under a refused relay", () => {
+  const { state: s0, linkId } = withRecipient();
+  const taken = (attempt: string, turn = true): SenderAction[] => [
+    joined(linkId, attempt, turn),
+    { type: "channel-open", linkId },
+    { type: "path", linkId, attempt, path: "direct" },
+    { type: "accepted", linkId },
+  ];
+  const receipt = (path: OpenPath | undefined, match = true): SenderAction => ({
+    type: "receipt",
+    linkId,
+    match,
+    path,
+  });
+  const after = (...steps: SenderAction[]) => {
+    const recipient = findRecipient(run(s0, ...steps).state, linkId);
+    return recipient && [recipient.status, recipient.path, wentStraight(recipient)];
+  };
+  assert.deepEqual(after(...taken(A), receipt("direct")), ["delivered", "direct", true]);
+  assert.deepEqual(after(...taken(A), receipt("relay")), ["delivered", "relay", false]);
+  assert.deepEqual(after(...taken(A), receipt(undefined)), ["delivered", undefined, false]);
+  assert.deepEqual(after(...taken(A, false), receipt("relay")), ["delivered", "relay", false]);
+  const damaged = [...taken(A), receipt("relay", false), ...taken(B)];
+  assert.deepEqual(after(...damaged, receipt("direct")), ["delivered", "direct", false]);
+});
+
 test("a path for another attempt is ignored", () => {
   const { state: s0, linkId } = withRecipient();
   const offered = run(s0, joined(linkId, B), { type: "channel-open", linkId }).state;

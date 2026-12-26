@@ -2206,6 +2206,20 @@ test("a pair that changes while connected reports the new path, on both sides", 
   }
 });
 
+test("currentPath reads the path at once, and reports nothing", async () => {
+  const h = await openPeer("s");
+  for (const [stats, path] of [
+    [statsWith("host", "relay"), "relay"],
+    [statsWith("srflx", "host"), "stun"],
+    [new Map(), undefined],
+  ] as const) {
+    FakePeerConnection.stats = stats;
+    assert.equal(await h.peer.currentPath(), path);
+  }
+  assert.deepEqual(h.seen.paths, []);
+  h.peer.close();
+});
+
 test("a remote relay candidate, trickled or in the SDP, turns a peer-reflexive pair into relay", async () => {
   for (const via of ["trickle", "sdp"] as const) {
     resetFake(SENDER_FP);

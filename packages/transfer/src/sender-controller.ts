@@ -575,7 +575,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
             if (result.type === "receipt") {
               // Report the path before the socket closes, as the page does for a short transfer.
               await connection.pathDone;
-              dispatch({ type: "receipt", linkId, match: result.match });
+              // A move just before the end may not have been reported yet.
+              const path = await connection.peer?.currentPath();
+              dispatch({ type: "receipt", linkId, match: result.match, path });
             } else if (result.type === "check-differs") {
               dispatch({ type: "check-differs", linkId });
             } else if (result.type === "declined") {
