@@ -207,6 +207,9 @@ const goBack =
 /** The same after a connection that failed or was lost, which the network can cause too. */
 const goBackFirst =
   "If the sender is on a phone, ask them to go back to Fidant before you try again.";
+/** Titles that several endings share. */
+const senderGone = "The sender is no longer connected";
+const senderLost = "The connection to the sender was lost";
 /** What ends a request, or only pauses it. */
 const requestEnds =
   "Closing or reloading the tab ends the request. In the background, the browser can pause it until you come back, and sometimes reloads it.";
@@ -508,7 +511,7 @@ export const transfer = {
       /** Problems that end the attempt before the list says whether it is a file or a secret. */
       problems: {
         lost: {
-          title: "The connection to the sender was lost",
+          title: senderLost,
           body: `Nothing was received. ${goBackFirst}`,
         },
         invalid: {
@@ -599,15 +602,15 @@ export const transfer = {
         body: "Each link can be open in one place at a time, and allows only a few connection attempts in a short time. Close any other tab with this link, wait half a minute and reload this page.",
       },
       offline: {
-        title: "The sender is no longer connected",
+        title: senderGone,
         body: goBack,
       },
       offlineReceiving: {
-        title: "The sender is no longer connected",
+        title: senderGone,
         body: `The download may be incomplete, and continues where it stopped if it can. ${goBack}`,
       },
       lost: {
-        title: "The connection to the sender was lost",
+        title: senderLost,
         body: `Nothing was saved. ${goBackFirst}`,
       },
       differed: {
@@ -619,7 +622,7 @@ export const transfer = {
         body: "This link had one before, so nothing was received. Someone may be in between. Try again or ask for a new link.",
       },
       lostReceiving: {
-        title: "The connection to the sender was lost",
+        title: senderLost,
         body: `Try again. The download continues where it stopped if it can. ${goBackFirst}`,
       },
       senderBusy: {
@@ -674,7 +677,7 @@ export const transfer = {
       },
       /** On a one-person request, whose own page made the link, in place of offlineReceiving; before the file arrives the page waits again by itself. */
       senderLeft: {
-        title: "The sender is no longer connected",
+        title: senderGone,
         body: "What they sent may not have been saved. Press Wait for a new sender, then ask them to go back to Fidant, or to send it again with the same request link.",
       },
       /** On a one-person request, whose own page made the link, in place of senderOutdated. */
@@ -935,15 +938,15 @@ export const transfer = {
     // Only the problems after an offer whose file wording would be wrong; the rest come from receive.problems.
     problems: {
       offlineReceiving: {
-        title: "The sender is no longer connected",
+        title: senderGone,
         body: `The secret wasn't shown. ${goBack}`,
       },
       lost: {
-        title: "The connection to the sender was lost",
+        title: senderLost,
         body: `The secret wasn't shown. ${goBackFirst}`,
       },
       lostReceiving: {
-        title: "The connection to the sender was lost",
+        title: senderLost,
         body: `The secret wasn't shown. Try again to make sure you get it. ${goBackFirst}`,
       },
       checksum: {
