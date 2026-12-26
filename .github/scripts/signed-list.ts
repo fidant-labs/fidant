@@ -161,9 +161,6 @@ export const runGh: Gh = (args) => {
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error("the GitHub CLI, gh, is not installed (it needs no sign-in for this)");
-    }
     const said = String((error as { stderr?: unknown }).stderr ?? "").trim();
     throw new Error(`gh attestation verify refused it: ${JSON.stringify(said.slice(-500))}`);
   }

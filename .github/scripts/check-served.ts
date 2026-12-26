@@ -527,10 +527,14 @@ type Deps = Waits & { tip: () => string; gh: Gh };
 
 /** Compares with the signed list of the newest release instead of a build: it runs no code of production's and needs no GitHub account. */
 async function attested(deps: Deps): Promise<void> {
+  let help = "";
   try {
-    deps.gh(["--version"]);
-  } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
+    help = deps.gh(["attestation", "verify", "--help"]);
+  } catch {}
+  if (!help.includes("--source-digest")) {
+    fail(
+      "the GitHub CLI, gh, is missing or too old to check a signed list. Install or update it, then run this again. It needs no sign-in for this.",
+    );
   }
   const commit = deps.tip();
   const { different, unanswered, trouble } = await settle(

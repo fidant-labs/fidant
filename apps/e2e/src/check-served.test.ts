@@ -515,8 +515,8 @@ type Bundle = ReturnType<typeof bundleOf>;
 const signing =
   (calls: string[][] = [], logged = true): Gh =>
   (args) => {
-    if (args[0] === "--version") {
-      return "gh";
+    if (args.includes("--help")) {
+      return "--source-digest";
     }
     calls.push(args);
     const bundle = JSON.parse(readFileSync(args[4] ?? "", "utf8")) as Bundle;
@@ -540,7 +540,7 @@ type World = {
   /** The bundles in GitHub's store, or the status it answers with. */
   store: Bundle[] | number;
   /** What fidant.se answers at the copy's address: a bundle, a text or a status. */
-  copy: Bundle | string | number;
+  copy: Bundle | string | number | (() => Bundle | number);
 };
 
 /** Runs the check against `world` and a fidant.se that serves a whole small build, apart from the answers `answer` gives. */
@@ -561,12 +561,11 @@ async function attest(
     const log = t.mock.method(console, "log", (line: string) => lines.push(line));
     const mock = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
       if (url === COPY) {
-        if (typeof world.copy === "number") {
-          return new Response(null, { status: world.copy });
+        const copy = typeof world.copy === "function" ? world.copy() : world.copy;
+        if (typeof copy === "number") {
+          return new Response(null, { status: copy });
         }
-        return new Response(
-          typeof world.copy === "string" ? world.copy : JSON.stringify(world.copy),
-        );
+        return new Response(typeof copy === "string" ? copy : JSON.stringify(copy));
       }
       const digest = url.match(
         /^https:\/\/api\.github\.com\/repos\/fidant-labs\/fidant\/attestations\/sha256:([0-9a-f]{64})\?per_page=100$/,
@@ -641,6 +640,7 @@ test("the signed list passes when it covers every file fidant.se serves and both
 for (const [what, certificate, field] of [
   ["an old release", { commit: "b".repeat(40) }, "sourceRepositoryDigest"],
   ["a build of another branch", { sourceRepositoryRef: "refs/heads/other" }, "sourceRepositoryRef"],
+  ["another issuer", { issuer: "https://example.com" }, "issuer"],
   ["a self-hosted runner", { runnerEnvironment: "self-hosted" }, "runnerEnvironment"],
   [
     "another workflow",
@@ -679,14 +679,33 @@ test("a list that Sigstore's public log doesn't hold, or that gh refuses, is ref
   assert.match(unlogged.log, /public log doesn't hold it/);
   const refused = await attest(t, () => ({}), {
     gh: (args) => {
-      if (args[0] !== "--version") {
+      if (!args.includes("--help")) {
         throw new Error("bad\n::error::signature");
       }
-      return "";
+      return "--source-digest";
     },
   });
   assert.equal(refused.result, "result=no-list\n");
   assert.doesNotMatch(refused.log, /^::/m, "no answer from outside starts a line of the log");
+});
+
+test("a list other than the one gh verified is refused", async (t) => {
+  const sign = signing();
+  const { result, log } = await attest(t, () => ({}), {
+    gh: (args) =>
+      args.includes("--help") ? sign(args) : sign(args).replace("pages/security/", "pages/other/"),
+  });
+  assert.equal(result, "result=no-list\n");
+  assert.match(log, /gh verified another list than the one compared/);
+});
+
+test("a copy that a release publishes only after the first look passes at the second", async (t) => {
+  let looks = 0;
+  const { said, log } = await attest(t, (list) => ({
+    copy: () => (looks++ === 0 ? 404 : bundleOf(list)),
+  }));
+  assert.equal(said, "passed", log);
+  assert.equal(looks, 2);
 });
 
 test("a site that mixes files of several releases differs from the newest list, though other lists name each file", async (t) => {
@@ -878,7 +897,7 @@ test("a place that gives no answer isn't taken for one without the list", async 
   assert.equal(result, "");
 });
 
-test("an address without an answer, a production that moved on and a missing gh each say so in the attested check", async (t) => {
+test("an address without an answer, a production that moved on and a missing or old gh each say so in the attested check", async (t) => {
   const silent = await attest(t, () => ({}), {
     answer: (path) => {
       if (path === "/send") {
@@ -892,8 +911,11 @@ test("an address without an answer, a production that moved on and a missing gh 
   const moved = await attest(t, () => ({ store: [], copy: 404 }), { tips: [TIP, "b".repeat(40)] });
   assert.match(moved.said, /production moved from a{40} to b{40}/);
   assert.equal(moved.result, "result=superseded\n");
-  const missing = await attest(t, () => ({}), { gh: noGh });
-  assert.deepEqual([missing.said, missing.result], ["Error: gh was called", ""]);
+  for (const gh of [noGh, () => "help without that flag"]) {
+    const { said, result, log } = await attest(t, () => ({}), { gh });
+    assert.match(said, /gh, is missing or too old/);
+    assert.deepEqual([result, log], ["", ""], "nothing is asked, so no list is called missing");
+  }
 });
 
 test("GitHub's store is read page by page, only at GitHub, until a list of the commit turns up", async (t) => {
