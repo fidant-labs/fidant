@@ -1705,6 +1705,28 @@ test("a parked join's dropped socket parks again after a backoff that doubles un
   assert.deepEqual(h.ends, []);
 });
 
+test("a closed socket says whether the request still needs the server", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  const retries = () =>
+    h.events.flatMap((event) => (event.type === "socket-closed" ? [event.retries] : []));
+  h.controller.start();
+  // A server that was never there, then one that goes while the join waits.
+  h.socket().drop();
+  await openSocket(h);
+  h.socket().drop();
+  assert.deepEqual(retries(), [true, true]);
+  t.mock.timers.tick(1000);
+  await openSocket(h);
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => h.peers.length > 0, "the peer");
+  h.peers.at(-1)?.options.onOpen?.(silentChannel(), openInfo("direct"));
+  h.socket().drop();
+  assert.deepEqual(retries(), [true, true, false], "an open channel goes on without the server");
+});
+
 test("a paired group's page whose sender sends no offer within 2 minutes ends the pairing", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { request, sender } = await requestAndSender();

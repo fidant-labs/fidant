@@ -442,7 +442,12 @@ export type ReceiverEvent =
   /** With afterLoss "continue": a connection dropped after the accept, and new attempts follow for `delays.giveUp`. */
   | { type: "dropped" }
   | { type: "socket-open" }
-  | { type: "socket-closed"; code: number }
+  /**
+   * The attempt's socket closed or couldn't open. `retries`: the attempt still needed the server,
+   * so it, or one that follows by itself, connects again, unless the run ends now. Never once the
+   * channel is open.
+   */
+  | { type: "socket-closed"; code: number; retries: boolean }
   | { type: "peer-closed" };
 
 /** One attempt, as the caller sees it. The controller sets every field. */
@@ -1362,7 +1367,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       }
     };
     signaling.onClose(({ code, byClient }) => {
-      emit({ type: "socket-closed", code });
+      emit({
+        type: "socket-closed",
+        code,
+        // With "continue", a group's run that paired ends instead (carryOn).
+        retries: !byClient && current() && !attempt.channelOpen && !(carries && paired),
+      });
       // While joining again the new attempt opens its own socket.
       if (byClient || !current() || attempt.rejoining) {
         return;
