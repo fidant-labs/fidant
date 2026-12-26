@@ -161,8 +161,8 @@ export type SendFileOptions = {
   confirm?: Promise<boolean>;
   /** Both sides said the numbers match; META goes next. */
   onChecked?(): void;
-  /** The recipient accepted; streaming starts. */
-  onAccepted(): void;
+  /** The recipient accepted; streaming starts at `offset`, past 0 when it kept a part of an earlier attempt. */
+  onAccepted(offset: number): void;
   /** File bytes that have left the channel's buffer so far. Throttled. */
   onProgress(bytesSent: number): void;
 } & (
@@ -285,7 +285,7 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
     if (start % chunkSize !== 0 || start > total) {
       throw new Error("ACCEPT offset is not a chunk boundary of this file");
     }
-    options.onAccepted();
+    options.onAccepted(start);
 
     // Read the recipient's frames in the background: CREDITs raise the limit
     // the chunk loop waits on, RECEIPT counts only after END, and DECLINE or anything else

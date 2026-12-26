@@ -411,8 +411,10 @@ export function ReceivePage({
             setView({ s: "connecting", asking: true });
             break;
           case "path":
-            setPath(event.path);
             trace({ t: "path", path: event.path, link: linkId });
+            break;
+          case "route":
+            setPath(event.path);
             break;
           case "relay-added":
             trace({ t: "relay-added", link: linkId });
@@ -450,7 +452,7 @@ export function ReceivePage({
   const receive = (
     attempt: ReceiverAttempt,
     _senderKey: string | undefined,
-    path: Promise<OpenPath>,
+    path: Promise<OpenPath | undefined>,
   ): ReceiverHooks => {
     onReport?.({ type: "connected", path });
     const current = () => attempt.current();

@@ -305,7 +305,9 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
               said(t, "opened the link. Connecting…", "The recipient opened the link. Connecting…"),
             );
           } else if (t.status === "receiving") {
-            const path = recipient.path ? ` (${recipient.path})` : "";
+            const path = recipient.path
+              ? ` (${recipient.path === "stun" ? "direct" : recipient.path})`
+              : "";
             options.log(said(t, `connected${path}. Sending…`, `Connected${path}. Sending…`));
           }
         }

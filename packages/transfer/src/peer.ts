@@ -28,6 +28,10 @@
 //   recipient → sender   relay seal_r({kind:"restart-answer", sdp})
 //   both                 connected again → onPath(path)
 //
+// ICE can also move to another candidate pair and stay connected, with a restart or without one.
+// The ICE transport says so, and the peer reads the path again → onPath(path) (decision 0181).
+// The CLI's library doesn't say so.
+//
 // The sender's connection going "disconnected" after the channel opened only
 // calls onDisconnected: its page re-sends `host`, so a dead signaling socket
 // surfaces and can take its attempt back (decision 0033).
@@ -124,8 +128,11 @@ import {
  */
 export const DEFAULT_MAX_MESSAGE_SIZE = 65536;
 
-/** How long to wait before reading a "stun" path again (see readPath). */
+/** How long to wait before reading a "stun" or unknown path again (see readPath). */
 const PATH_RECHECK_MS = 1000;
+
+/** How long after ICE moved to another pair the path is read: Chromium answers getStats from a cache for 50 ms. */
+export const PAIR_SETTLE_MS = 100;
 
 /** How long ICE gets without the relay: from the sender applying the answer, or the recipient sending it. */
 export const RELAY_FALLBACK_MS = 3000;
@@ -163,9 +170,10 @@ export type PeerOpenInfo = {
   maxMessageSize: number;
   /**
    * How the browsers reached each other, from the selected candidate pair.
-   * Resolves shortly after the channel opens; never rejects.
+   * Resolves shortly after the channel opens; never rejects. Undefined when the
+   * stats name no pair or can't be read: say nothing then, never "direct".
    */
-  path: Promise<OpenPath>;
+  path: Promise<OpenPath | undefined>;
   /** Whether the safety number is on: the sender's own setting, or the recipient's from the offer. */
   check: boolean;
   /** The safety number from the two fingerprints, "ddd ddd". Show it; never send or log it. */
@@ -250,8 +258,11 @@ export type PeerOptions = {
   onDisconnected?(): void;
   /** The connection reports connected after the channel opened, which ends the page's wait for a restart. */
   onConnected?(): void;
-  /** The connection is connected again after the channel opened: how it runs now. */
-  onPath?(path: OpenPath): void;
+  /**
+   * After the channel opened, the connection is connected again or moved to another candidate
+   * pair: how it runs now, undefined if that can't be read. Can repeat the last value.
+   */
+  onPath?(path: OpenPath | undefined): void;
   /**
    * This side added the relay's TURN servers to the connection: the sender's
    * fallback, the recipient taking its restart-offer, or a recipient built with
@@ -313,26 +324,35 @@ type StatsEntry = {
   port?: number;
 };
 
-/** "address port" of a candidate line of type relay, else undefined. Kept only in memory. */
-export function relayAddress(candidate: string): string | undefined {
+/** A candidate line's "address port" and type, with any mDNS name as "local". Kept only in memory. */
+export function candidateAt(candidate: string): [at: string, type: string | undefined] {
   // candidate:<foundation> <component> <protocol> <priority> <address> <port> typ <type> …
-  const f = candidate.replace(/^a=/, "").trim().split(/\s+/);
-  return f[6] === "typ" && f[7] === "relay" ? `${f[4]?.toLowerCase()} ${f[5]}` : undefined;
+  const f = candidate.trim().split(/\s+/);
+  return [`${f[4]?.toLowerCase().replace(/.*\.local$/, "local")} ${f[5]}`, f[7]];
 }
+
+/** No address, or a loopback, link-local or private one. */
+const NOT_PUBLIC = /^($|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1$|f[c-e])/;
 
 /**
  * How a connection runs, from an RTCStatsReport (or any Map of stats): "relay"
  * if either side of the selected candidate pair is a TURN relay candidate, or
- * the remote side is at one of `remoteRelays` (from relayAddress), "stun" if
- * either is server- or peer-reflexive, else "direct". The remote check is for
- * a relay address that ICE met as peer-reflexive before it was signaled:
- * libdatachannel never corrects that type. Addresses are only compared, never
- * kept, sent or logged.
+ * the remote side is at an address that was `signaled` (from candidateAt) as one,
+ * "stun" if either is server- or peer-reflexive, else "direct". The remote check
+ * is for an address that ICE met as peer-reflexive before it was signaled:
+ * Firefox and libdatachannel never correct that type. Undefined when no pair is
+ * selected, a side of it has no type, or `mayRelay` and the remote side is at an
+ * address that was never signaled: it can be the relay, whose candidate the
+ * signaling server withheld. A signaled mDNS name counts by its port, as a browser that
+ * can't resolve it never says what it stands for (0181), unless the remote address is
+ * public or the port is 9, which every TCP-active candidate names. Addresses are only
+ * compared, never kept, sent or logged.
  */
 export function connectionPath(
   stats: ReadonlyMap<string, StatsEntry>,
-  remoteRelays: ReadonlySet<string> = new Set(),
-): OpenPath {
+  signaled: ReadonlyMap<string, string | undefined> = new Map(),
+  mayRelay = false,
+): OpenPath | undefined {
   const entries = [...stats.values()];
   const pairId = entries.find(
     (s) => s.type === "transport" && s.selectedCandidatePairId,
@@ -340,15 +360,21 @@ export function connectionPath(
   const pair =
     (pairId ? stats.get(pairId) : undefined) ??
     entries.find((s) => s.type === "candidate-pair" && s.nominated && s.state === "succeeded");
-  // ponytail: no pair found (an old browser's stats) counts as direct; the
-  // data channel is open, so ICE did connect, and direct is the common case.
   const [local, remote] = [pair?.localCandidateId, pair?.remoteCandidateId].map((id) =>
     id ? stats.get(id) : undefined,
   );
   const types = [local?.candidateType, remote?.candidateType];
-  const remoteAt = `${(remote?.address ?? remote?.ip)?.toLowerCase()} ${remote?.port}`;
-  if (types.includes("relay") || remoteRelays.has(remoteAt)) {
+  const address = (remote?.address ?? remote?.ip ?? "").toLowerCase();
+  const known =
+    signaled.get(`${address} ${remote?.port}`) ??
+    (NOT_PUBLIC.test(address) && remote?.port !== 9
+      ? signaled.get(`local ${remote?.port}`)
+      : undefined);
+  if (types.includes("relay") || known === "relay") {
     return "relay";
+  }
+  if (types.includes(undefined) || (mayRelay && types[1] === "prflx" && !known)) {
+    return undefined;
   }
   if (types.includes("srflx") || types.includes("prflx")) {
     return "stun";
@@ -501,11 +527,12 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   let deadlineEarly = false;
   /** The connection left "connected" ("disconnected" or "failed") and has not come back. */
   let dropped = false;
-  /** Counts path reads, so that one a newer read overtook reports nothing stale. */
-  let pathReads = 0;
-  let newestPath: Promise<OpenPath> | undefined;
-  /** Signaled remote relay addresses, "address port", for connectionPath. Memory only. */
-  const remoteRelays = new Set<string>();
+  /** The newest path read, so that one it overtook reports nothing stale. */
+  let newestPath: Promise<OpenPath | undefined>;
+  /** The remote candidates that were signaled, for connectionPath. Memory only. */
+  const signaled = new Map<string, string | undefined>();
+  /** Either side can use the relay. A recipient learns from the sealed offer that neither can. */
+  let mayRelay = side === "r" || options.relayAllowed === true;
   const pendingCandidates: Array<SignalCandidate | null> = [];
   let outgoing: Promise<void> = Promise.resolve();
   let incoming: Promise<void> = Promise.resolve();
@@ -593,6 +620,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       // may never come; channel-open.ts says what happens then.
       if (!closed && !opened) {
         opened = true;
+        connection().sctp?.transport?.iceTransport?.addEventListener(
+          "selectedcandidatepairchange",
+          pairChanged,
+        );
         options.onOpen(next, {
           maxMessageSize: maxMessageSizeOf(connection()),
           path: readPath(),
@@ -605,32 +636,52 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   }
 
   /** The newest read wins: an older one that ends later resolves to the newest one's path. */
-  function readPath(): Promise<OpenPath> {
-    const read = ++pathReads;
-    const path = readPathOnce().then((value) =>
-      read === pathReads || !newestPath ? value : newestPath,
+  function readPath(): Promise<OpenPath | undefined> {
+    const path: Promise<OpenPath | undefined> = readPathOnce().then((value) =>
+      path === newestPath ? value : newestPath,
     );
     newestPath = path;
     return path;
   }
 
-  async function readPathOnce(): Promise<OpenPath> {
+  function reportPath(): void {
+    const path = readPath();
+    void path.then((value) => {
+      if (!closed && path === newestPath) {
+        options.onPath?.(value);
+      }
+    });
+  }
+
+  // ponytail: a pair used for less than PAIR_SETTLE_MS is missed; read getSelectedCandidatePair() here if that matters.
+  function pairChanged(): void {
+    setTimeout(() => {
+      // Otherwise the peer closed, or "connected" reads it.
+      if (connection().connectionState === "connected") {
+        reportPath();
+      }
+    }, PAIR_SETTLE_MS);
+  }
+
+  async function readPathOnce(): Promise<OpenPath | undefined> {
     const read = () =>
       connection()
         .getStats()
         .then(
-          (stats) => connectionPath(stats, remoteRelays),
-          () => "direct" as const,
+          (stats) => connectionPath(stats, signaled, mayRelay),
+          () => undefined,
         );
     const first = await read();
-    if (first !== "stun" || closed) {
+    if ((first && first !== "stun") || closed) {
       return first;
     }
     // A remote candidate shows as peer-reflexive while its trickled signal is
     // still being opened, even on one network. The browser corrects the type
-    // once the candidate is added, so read again a moment later.
+    // once the candidate is added, so read again a moment later. A restart leaves
+    // Firefox without a selected pair for a moment, so an unknown path gets the same.
     await new Promise((resolve) => setTimeout(resolve, PATH_RECHECK_MS));
-    return closed ? first : read();
+    const second = await read();
+    return closed || !(second || mayRelay) ? first : second;
   }
 
   async function addCandidate(candidate: SignalCandidate | null): Promise<void> {
@@ -652,14 +703,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       return;
     }
     await connection().addIceCandidate(candidate);
-    noteRelay(candidate.candidate);
-  }
-
-  function noteRelay(line: string): void {
-    const at = relayAddress(line);
-    if (at) {
-      remoteRelays.add(at);
-    }
+    signaled.set(...candidateAt(candidate.candidate));
   }
 
   async function setRemote(type: "offer" | "answer", sdp: string, expected: string): Promise<void> {
@@ -669,7 +713,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       throw new PeerError("bad-signal", "the browser read another fingerprint");
     }
     for (const line of sdp.match(/^a=candidate:.*$/gm) ?? []) {
-      noteRelay(line);
+      signaled.set(...candidateAt(line));
     }
     const queued = pendingCandidates.splice(0);
     for (const candidate of queued) {
@@ -731,7 +775,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         await checkVersion();
         gotOffer = true;
-        if (withTurn && payload.sdp.includes(relayLine(false))) {
+        mayRelay = !payload.sdp.includes(relayLine(false));
+        if (withTurn && !mayRelay) {
           withTurn = false;
           await dropRelay?.();
         }
@@ -1056,16 +1101,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         deadlineEarly = false;
         if (opened) {
           options.onConnected?.();
-        }
-        if (opened && options.onPath) {
-          // ponytail: a restart that never leaves "connected" reports no new path.
-          const path = readPath();
-          const read = pathReads;
-          void path.then((value) => {
-            if (!closed && read === pathReads) {
-              options.onPath?.(value);
-            }
-          });
+          reportPath();
         }
       } else if (state === "disconnected" || state === "failed" || state === "closed") {
         if (deadlineEarly) {

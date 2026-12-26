@@ -152,8 +152,11 @@ export type SenderEvent =
   | { type: "socket-closed"; code: number; byClient: boolean }
   /** `name` is the error's name; the peer's detail can quote SDP and is never passed on. */
   | { type: "peer-closed"; linkId: string; reason: PeerCloseReason; name?: string }
-  /** Every read of an open connection's path, also after a recovery; never a relay path the sender refused. */
-  | { type: "path"; linkId: string; path: OpenPath }
+  /**
+   * Every read of an open connection's path, also after a recovery, undefined when unknown; never a
+   * relay path the sender refused. What to show of the transfer is the recipient's `path` instead.
+   */
+  | { type: "path"; linkId: string; path: OpenPath | undefined }
   /** The link's connection added our relay after a stall. */
   | { type: "relay-added"; linkId: string }
   /** The link's signal key couldn't be derived, so its attempt ends as a drop with no peer made. */
@@ -343,9 +346,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
   };
 
   const sendPath = (linkId: string, connection: Connection, path: ConnectionPath) => {
-    if (!connection.pathSent) {
-      connection.pathSent = true;
-      signaling.send({ t: "path", link: linkId, path });
+    // The message names no attempt, so one read late must not count for the attempt that followed.
+    if (!connection.pathSent && (connections.get(linkId) ?? connection) === connection) {
+      connection.pathSent = signaling.send({ t: "path", link: linkId, path });
     }
   };
 
@@ -430,11 +433,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
     if (connection.abort.signal.aborted) {
       return;
     }
-    const onPath = (path: OpenPath) => {
+    const onPath = (path: OpenPath | undefined) => {
       const latest = findRecipient(state, linkId);
       if (latest) {
         const refused = refusesRelay(latest, attempt, path);
-        sendPath(linkId, connection, refused ? "failed" : path);
+        if (path) {
+          sendPath(linkId, connection, refused ? "failed" : path);
+        }
         if (!refused) {
           emit({ type: "path", linkId, path });
         }
@@ -558,7 +563,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
               dispatch({ type: "checked", linkId });
             },
           }),
-          onAccepted: () => dispatch({ type: "accepted", linkId }),
+          onAccepted: (offset) => dispatch({ type: "accepted", linkId, resumed: offset > 0 }),
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
         }).then(
           async (result) => {
@@ -598,7 +603,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       onClose(reason, _detail, name) {
         // `_detail` can quote SDP: never pass it on.
         emit({ type: "peer-closed", linkId, reason, ...(name && { name }) });
-        if (reason === "connection-failed") {
+        if (reason === "connection-failed" && !connection.pathDone) {
           sendPath(linkId, connection, "failed");
         }
         if (reason === "outdated" || reason === "peer-outdated") {

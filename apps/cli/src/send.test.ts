@@ -355,7 +355,7 @@ test("one link per name, handed out in order before anyone joins, and no name se
 async function receiving(r: Run, linkId: string, index: number, attempt: string): Promise<void> {
   const peer = await r.f.join(linkId, attempt);
   const secret = new URL(r.links[index] as string).hash.slice(1);
-  peer.onOpen?.(acceptingChannel(secret, attempt), openInfo());
+  peer.onOpen?.(acceptingChannel(secret, attempt), openInfo("stun"));
 }
 
 test("a recipient who declines ends alone, and its link leaves the next host", async (t) => {

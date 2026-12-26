@@ -5,10 +5,12 @@ import { FRAME_VERSION } from "./frames.ts";
 import { deriveSignalKey, openSignal, sealSignal } from "./keys.ts";
 import { createLink } from "./link.ts";
 import {
+  candidateAt,
   connectionPath,
   createRecipientPeer,
   createSenderPeer,
   errorName,
+  PAIR_SETTLE_MS,
   type PeerCloseReason,
   PeerError,
   type PeerOpenInfo,
@@ -16,7 +18,6 @@ import {
   RECOVERY_TIMEOUT_MS,
   RELAY_FALLBACK_MS,
   recipientCertificate,
-  relayAddress,
   SLOW_DIRECT_MS,
   webRtcAvailable,
 } from "./peer.ts";
@@ -81,29 +82,81 @@ function prflxAt(at: object): Map<string, object> {
   return stats;
 }
 
-test("relayAddress keeps the address and port of a relay candidate only", () => {
-  assert.equal(relayAddress(RELAY_LINE), "203.0.113.7 49152");
-  assert.equal(relayAddress(`a=${RELAY_LINE}`), "203.0.113.7 49152");
-  assert.equal(
-    relayAddress("candidate:3 1 udp 1 2001:DB8::1 3478 typ relay raddr :: rport 0"),
+test("candidateAt keeps a candidate's address, port and type, and no mDNS name", () => {
+  assert.deepEqual(candidateAt(RELAY_LINE), ["203.0.113.7 49152", "relay"]);
+  assert.deepEqual(candidateAt(`a=${RELAY_LINE}`), ["203.0.113.7 49152", "relay"]);
+  assert.deepEqual(candidateAt("candidate:3 1 udp 1 2001:DB8::1 3478 typ relay raddr :: rport 0"), [
     "2001:db8::1 3478",
-  );
-  assert.equal(relayAddress(candidate.candidate), undefined);
-  assert.equal(relayAddress("candidate:1 1 udp 1 1.2.3.4 5 typ srflx"), undefined);
-  assert.equal(relayAddress(""), undefined);
+    "relay",
+  ]);
+  assert.deepEqual(candidateAt("candidate:1 1 udp 1 ab-1.local 5 typ host"), ["local 5", "host"]);
 });
 
 test("connectionPath says relay for a peer-reflexive remote at a signaled relay address", () => {
-  const relays = new Set(["203.0.113.7 49152"]);
-  assert.equal(connectionPath(prflxAt({ address: "203.0.113.7" }), relays), "relay");
-  assert.equal(connectionPath(prflxAt({ ip: "203.0.113.7" }), relays), "relay");
-  assert.equal(connectionPath(prflxAt({ address: "203.0.113.7" })), "stun");
-  assert.equal(connectionPath(prflxAt({ address: "203.0.113.8" }), relays), "stun");
-  assert.equal(connectionPath(prflxAt({}), relays), "stun");
+  const signaled = new Map([candidateAt(RELAY_LINE)]);
+  for (const mayRelay of [true, false]) {
+    for (const at of [{ address: "203.0.113.7" }, { ip: "203.0.113.7" }]) {
+      assert.equal(connectionPath(prflxAt(at), signaled, mayRelay), "relay");
+    }
+  }
 });
 
-test("connectionPath says direct when no pair is found", () => {
-  assert.equal(connectionPath(new Map()), "direct");
+test("connectionPath names no path for a peer-reflexive remote that wasn't signaled, unless the relay is off", () => {
+  const signaled = new Map([candidateAt(RELAY_LINE)]);
+  // Chromium, then Firefox and WebKit, then libdatachannel.
+  for (const at of [{ address: "" }, { address: null }, { address: "203.0.113.8" }]) {
+    assert.equal(connectionPath(prflxAt(at), signaled, true), undefined);
+    assert.equal(connectionPath(prflxAt(at), signaled), "stun");
+  }
+  // Signaled: by its address, or by the port of an mDNS name that this browser can't resolve.
+  for (const [line, at] of [
+    ["candidate:1 1 udp 1 203.0.113.8 49152 typ srflx", { address: "203.0.113.8" }],
+    ["candidate:1 1 udp 1 ab-1.local 49152 typ host", { address: "" }],
+  ] as const) {
+    assert.equal(connectionPath(prflxAt(at), new Map([candidateAt(line)]), true), "stun");
+  }
+});
+
+test("connectionPath takes an mDNS name's port only for a remote at no public address, and never port 9", () => {
+  const pathAt = (address: string | null, port = 49152) =>
+    connectionPath(
+      prflxAt({ address, port }),
+      new Map([candidateAt(`candidate:1 1 tcp 1 ab-1.local ${port} typ host`)]),
+      true,
+    );
+  for (const address of [
+    "",
+    null,
+    "10.0.0.2",
+    "127.0.0.1",
+    "169.254.1.2",
+    "172.16.0.2",
+    "172.31.0.2",
+    "192.168.1.2",
+    "::1",
+    "FD00::2",
+    "fe80::2",
+  ]) {
+    assert.equal(pathAt(address), "stun", String(address));
+    assert.equal(pathAt(address, 9), undefined, `${address}, port 9`);
+  }
+  for (const address of ["203.0.113.8", "172.32.0.2", "100.10.0.2", "2001:db8::2"]) {
+    assert.equal(pathAt(address), undefined, address);
+  }
+});
+
+test("connectionPath names no path when no pair is selected or a side of it is missing", () => {
+  assert.equal(connectionPath(new Map()), undefined);
+  // Firefox during a restart: a transport that names no pair.
+  assert.equal(connectionPath(new Map([["T1", { type: "transport" }]])), undefined);
+  for (const local of ["host", "srflx"]) {
+    const stats = statsWith(local, "relay");
+    stats.delete("R1");
+    assert.equal(connectionPath(stats), undefined, local);
+  }
+  const ours = statsWith("relay", "host");
+  ours.delete("R1");
+  assert.equal(connectionPath(ours), "relay");
 });
 
 test("errorName keeps only names that are plain identifiers", () => {
@@ -127,7 +180,7 @@ function resetFake(...fingerprints: string[]) {
   FakePeerConnection.readBack = undefined;
   FakePeerConnection.localFingerprint = undefined;
   FakePeerConnection.throwOnConstruct = false;
-  FakePeerConnection.stats = new Map();
+  FakePeerConnection.stats = statsWith("host", "host");
   FakePeerConnection.statsGate = undefined;
   FakePeerConnection.generated = 0;
 }
@@ -172,7 +225,8 @@ class FakePeerConnection {
   remoteDescription: { type: string; sdp: string } | null = null;
   connectionState = "new";
   signalingState = "stable";
-  sctp = null;
+  readonly ice = new EventTarget();
+  sctp = { transport: { iceTransport: this.ice } };
   channel: { onopen: (() => void) | null } | undefined;
   onicecandidate = null;
   onconnectionstatechange = null;
@@ -1634,11 +1688,18 @@ async function rejoin(h: Harness, servers: RTCIceServer[] = freshServers) {
 
 /**
  * An open sender, or an open recipient that counts its onStalled calls and collects its onPath
- * values. `joins` is what the recipient's onStalled returns.
+ * values. `joins` is what the recipient's onStalled returns, `allowed` the sender's word on our relay.
  */
-async function openPeer(side: "s" | "r", servers = relayServers, joins?: boolean) {
+async function openPeer(
+  side: "s" | "r",
+  servers = relayServers,
+  joins?: boolean,
+  allowed = true,
+  stats = statsWith("host", "host"),
+) {
   resetFake(side === "s" ? SENDER_FP : RECIPIENT_FP);
-  const seen = { stalled: 0, disconnected: 0, paths: [] as string[] };
+  FakePeerConnection.stats = stats;
+  const seen = { stalled: 0, disconnected: 0, paths: [] as (string | undefined)[] };
   const h = await harness(side, undefined, servers, true, true, {
     ...(side === "r"
       ? {
@@ -1652,13 +1713,15 @@ async function openPeer(side: "s" | "r", servers = relayServers, joins?: boolean
             seen.disconnected++;
           },
         }),
+    relayAllowed: allowed,
     onPath: (path) => seen.paths.push(path),
   });
   if (side === "s") {
     await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
     await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
   } else {
-    await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+    const sdp = sdpWith(SENDER_FP, "s1") + (allowed ? "" : relayLine(false));
+    await h.relay({ kind: "offer", sdp, check: false });
   }
   const pc = lastPc();
   setState(pc, "connected");
@@ -1994,7 +2057,7 @@ test("a deadline started while connected starts again in full when the connectio
 test("a path read that a newer one overtook reports nothing stale", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   resetFake(SENDER_FP);
-  const paths: string[] = [];
+  const paths: (string | undefined)[] = [];
   const h = await harness("s", undefined, relayServers, true, true, {
     onPath: (path) => paths.push(path),
   });
@@ -2016,11 +2079,111 @@ test("a path read that a newer one overtook reports nothing stale", async (t) =>
   await settle();
   assert.deepEqual(paths, ["relay"]);
   // The older reads now read "direct", too late.
-  FakePeerConnection.stats = new Map();
+  FakePeerConnection.stats = statsWith("host", "host");
   t.mock.timers.tick(1000);
   await settle();
   assert.deepEqual(paths, ["relay"]);
   assert.equal(await h.opens[0]?.path, "relay");
+});
+
+test("a path that can't be read is read once more, then stays unknown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const reads of ["no pair", "a rejection"] as const) {
+    for (const later of [undefined, "relay"] as const) {
+      const h = await openPeer("s");
+      assert.equal(await h.opens[0]?.path, "direct");
+      h.pc.getStats = async () => {
+        if (reads === "a rejection") {
+          throw new DOMException("gone", "InvalidStateError");
+        }
+        return new Map();
+      };
+      setState(h.pc, "disconnected");
+      setState(h.pc, "connected");
+      await pass(t, 0);
+      assert.deepEqual(h.seen.paths, [], "not told before the second read");
+      if (later) {
+        h.pc.getStats = async () => statsWith("host", later);
+      }
+      await pass(t, 1000);
+      assert.deepEqual(h.seen.paths, [later], reads);
+      h.peer.close();
+    }
+  }
+});
+
+test("an unsignaled peer-reflexive remote is direct only when the sealed offer rules the relay out", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    for (const allowed of [true, false]) {
+      for (const then of ["the same", "closed", "unreadable"] as const) {
+        const unsignaled = prflxAt({ address: "" });
+        const h = await openPeer(side, relayServers, undefined, allowed, unsignaled);
+        await pass(t, 0);
+        if (then === "closed") {
+          h.peer.close();
+        } else if (then === "unreadable") {
+          FakePeerConnection.stats = new Map();
+        }
+        await pass(t, 1000);
+        const expected = allowed ? undefined : "stun";
+        assert.equal(await h.opens[0]?.path, expected, `${side}, then ${then}`);
+        h.peer.close();
+      }
+    }
+  }
+});
+
+test("a signaled route that turns unsignaled within a second is unknown, unless the relay is refused", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const allowed of [true, false]) {
+    const h = await openPeer("s", relayServers, undefined, allowed, statsWith("srflx", "host"));
+    await pass(t, 0);
+    FakePeerConnection.stats = prflxAt({ address: "" });
+    await pass(t, 1000);
+    assert.equal(await h.opens[0]?.path, allowed ? undefined : "stun");
+    h.peer.close();
+  }
+});
+
+test("several pair changes within one second report the newest path once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await openPeer("s");
+  const change = async (stats: Map<string, object>) => {
+    FakePeerConnection.stats = stats;
+    h.pc.ice.dispatchEvent(new Event("selectedcandidatepairchange"));
+    await pass(t, PAIR_SETTLE_MS);
+  };
+  await change(statsWith("srflx", "srflx"));
+  await change(new Map());
+  await change(statsWith("host", "relay"));
+  await pass(t, 2000);
+  assert.deepEqual(h.seen.paths, ["relay"]);
+});
+
+test("a pair that changes while connected reports the new path, on both sides", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    const h = await openPeer(side);
+    assert.equal(await h.opens[0]?.path, "direct");
+    FakePeerConnection.stats = statsWith("host", "relay");
+    h.pc.ice.dispatchEvent(new Event("selectedcandidatepairchange"));
+    await pass(t, PAIR_SETTLE_MS - 1);
+    assert.deepEqual(h.seen.paths, [], "Chromium may still answer from its cache");
+    await pass(t, 1);
+    assert.deepEqual(h.seen.paths, ["relay"], side);
+
+    // While the connection is down, "connected" reads the path instead.
+    setState(h.pc, "disconnected");
+    h.pc.ice.dispatchEvent(new Event("selectedcandidatepairchange"));
+    await pass(t, PAIR_SETTLE_MS);
+    assert.deepEqual(h.seen.paths, ["relay"], side);
+
+    h.peer.close();
+    h.pc.ice.dispatchEvent(new Event("selectedcandidatepairchange"));
+    await pass(t, PAIR_SETTLE_MS);
+    assert.deepEqual(h.seen.paths, ["relay"], side);
+  }
 });
 
 test("a remote relay candidate, trickled or in the SDP, turns a peer-reflexive pair into relay", async () => {

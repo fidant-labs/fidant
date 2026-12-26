@@ -17,7 +17,7 @@ import {
 export type RequestReport =
   | ReceiverEvent
   /** The data channel opened. `path` resolves later, even once the page is gone. */
-  | { type: "connected"; path: Promise<OpenPath> }
+  | { type: "connected"; path: Promise<OpenPath | undefined> }
   | { type: "receiving" }
   /** RECEIPT went out, which counts even if the connection ended first. */
   | { type: "received" }
@@ -72,7 +72,10 @@ export function requestReporter(
       now.ended = add(endOf(now, how));
     }
   };
-  const routed = (connection: Connection, path: OpenPath) => {
+  const routed = (connection: Connection, path: OpenPath | undefined) => {
+    if (!path) {
+      return;
+    }
     const next = route(path);
     const { connected, route: last } = connection;
     connection.route = next;
