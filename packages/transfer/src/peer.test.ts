@@ -818,10 +818,10 @@ async function answeredSender(servers = relayServers, onRelayAdded?: () => void)
   return { ...h, pc: lastPc() };
 }
 
-/** A recipient that answered an offer with ICE username fragment "s1". */
 /** An offer's SDP from a sender that allows the relay. */
 const allowingSdp = sdpWith(SENDER_FP, "s1") + relayLine(true);
 
+/** A recipient that answered an offer with ICE username fragment "s1". */
 async function answeredRecipient(servers = relayServers, onRelayAdded?: () => void) {
   resetFake(RECIPIENT_FP);
   const h = await harness(
@@ -2138,6 +2138,20 @@ test("an unsignaled peer-reflexive remote is direct only when the sealed offer r
       }
     }
   }
+});
+
+test("an offer that says nothing on the relay leaves an unsignaled peer-reflexive remote unnamed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetFake(RECIPIENT_FP);
+  FakePeerConnection.stats = prflxAt({ address: "" });
+  const h = await harness("r", undefined, relayServers);
+  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  setState(lastPc(), "connected");
+  openChannel(lastPc());
+  await pass(t, 0);
+  await pass(t, 1000);
+  assert.equal(await h.opens[0]?.path, undefined);
+  h.peer.close();
 });
 
 test("a signaled route that turns unsignaled within a second is unknown, unless the relay is refused", async (t) => {

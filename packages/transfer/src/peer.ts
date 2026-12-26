@@ -217,8 +217,8 @@ export type PeerOptions = {
   /**
    * Recipient only: build the connection with every server from `joined`,
    * TURN included, instead of STUN only. Set it on an attempt that follows a
-   * grant, so the recipient reserves its own relay as soon as it answers, unless
-   * the offer refuses the relay. Ignored without a TURN URL and on the sender.
+   * grant, so the recipient reserves its own relay as soon as it answers, if the
+   * offer allows the relay. Ignored without a TURN URL and on the sender.
    */
   relayFromStart?: boolean;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
@@ -775,8 +775,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         await checkVersion();
         gotOffer = true;
-        mayRelay = payload.sdp.includes(relayLine(true));
-        if (withTurn && !mayRelay) {
+        // An offer that says nothing rules no relay out of the route it names, but allows none here.
+        mayRelay = !payload.sdp.includes(relayLine(false));
+        if (withTurn && !payload.sdp.includes(relayLine(true))) {
           withTurn = false;
           await dropRelay?.();
         }
