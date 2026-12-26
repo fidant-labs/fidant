@@ -13,7 +13,7 @@ import {
 } from "@fidant/protocol";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
-import { attachSignaling, type Logger } from "./signaling.ts";
+import { attachSignaling, LIMITS, type Logger } from "./signaling.ts";
 import { finishInstall, type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
 
 const contentTypes: Record<string, string> = {
@@ -348,6 +348,31 @@ export function serveSlackInstall(
   };
 }
 
+/** Connections beside the WebSockets' `LIMITS.sockets` (decision 0206). */
+const spareConnections = 500;
+
+/** Closes a request's connection after the answer if it has a body, read or not, and answers 503 while `max` such requests wait for theirs. */
+export function limitBodies(next: RequestListener, max = 200): RequestListener {
+  let open = 0;
+  return (req, res) => {
+    const length = req.headers["content-length"] ?? "0";
+    if (length === "0" && req.headers["transfer-encoding"] === undefined) {
+      next(req, res);
+      return;
+    }
+    res.setHeader("connection", "close");
+    if (open >= max) {
+      res.writeHead(503, { "cache-control": "no-store", ...securityHeaders }).end();
+      return;
+    }
+    open++;
+    res.once("close", () => {
+      open--;
+    });
+    next(req, res);
+  };
+}
+
 export function ensureCert(dir: string, hosts: string[]): { key: Buffer; cert: Buffer } {
   const keyPath = join(dir, "key.pem");
   const certPath = join(dir, "cert.pem");
@@ -403,21 +428,30 @@ export function startServer(options: {
       ...ensureCert(options.certDir, options.hosts),
       ...(ms === undefined ? {} : { keepAliveTimeout: ms, headersTimeout: ms + 1000 }),
     },
-    serveSlackInstall(
-      options.slackClientSecret,
-      options.siteOrigin,
-      options.slackApi ?? "https://slack.com",
-      options.log ?? (() => {}),
-      serveSlack(
-        options.slack,
+    limitBodies(
+      serveSlackInstall(
+        options.slackClientSecret,
         options.siteOrigin,
-        serveRelays(
-          options.relays,
-          options.root === undefined ? notFound : serveStatic(options.root),
+        options.slackApi ?? "https://slack.com",
+        options.log ?? (() => {}),
+        serveSlack(
+          options.slack,
+          options.siteOrigin,
+          serveRelays(
+            options.relays,
+            options.root === undefined ? notFound : serveStatic(options.root),
+          ),
         ),
       ),
     ),
   );
+  server.maxConnections = LIMITS.sockets + spareConnections;
+  // Makes room for the next one; it can also cut an answer still on its way to a slow reader (0206).
+  server.on("drop", () => server.closeIdleConnections());
+  // Node hands these requests to this event instead of the listener above.
+  server.on("checkExpectation", (_req, res) => {
+    res.writeHead(417, { connection: "close", ...securityHeaders }).end();
+  });
   const stunServers = options.stun?.length ? [{ urls: options.stun }] : [];
   const signaling = attachSignaling(server, {
     log: options.log ?? (() => {}),
