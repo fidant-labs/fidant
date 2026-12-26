@@ -152,7 +152,8 @@
 //   (relayFromStart), since the CLI can't add the relay later; a sender that allowed the relay up
 //   front still gets a STUN-first first attempt (decision 0019). A `turn` can go to a socket that
 //   died, so a `joined` with TURN after a `turn-up` counts as a grant too, and so does one after an
-//   attempt that had TURN on offer and never opened (decision 0186). `host-gone`,
+//   attempt that had TURN on offer and whose connection failed after the answer: the connect timeout,
+//   the sender's `drop` or a failed peer, not a dropped socket (decision 0186). `host-gone`,
 //   any other refusal and a dropped socket end the wait as they end an
 //   attempt.
 // - Once the channel is open, `refused` with `turn` means a sender that can't
@@ -711,6 +712,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   // An offer on this link had the safety number on. The sender sets that when it makes the link, so a
   // later offer without it is someone else's: kept through `start()` (decision 0186).
   let numbered = false;
+  // The request's sender key the last pairing had.
+  let lastKey: string | undefined;
   // What ends the wait for that sender: it is gone, or its link is busy (decision 0186).
   let seeking: { problem: "left" | "busy"; stop: () => void } | undefined;
   // The recipient asked for an emailed link's code, so its step says so.
@@ -1052,10 +1055,6 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       release(attempt, linger, group !== undefined && letsGo && !attempt.hostGone && held);
       stopSeeking();
       attempt.ending = end;
-      // The direct route had its chance, and the CLI can't add the relay on a connection it has (0186).
-      if (isLost(end) && attempt.peer?.answered && !attempt.channelOpen && !attempt.relayRefused) {
-        granted = true;
-      }
       if (carries) {
         // A group's run ends instead of parking: whoever collects parks a fresh one.
         giveUp?.();
@@ -1083,6 +1082,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       options.onEnd(end, attempt);
       if (attempt.saidDiffers || !keepsPart(end)) {
         discard();
+      }
+    };
+    /** The connection failed before it opened: the direct route had its chance, and the CLI can't add the relay on a connection it has (0186). */
+    const neverConnected = () => {
+      if (current() && attempt.peer?.answered && !attempt.channelOpen && !attempt.relayRefused) {
+        granted = true;
       }
     };
     // The peer dropped, or never connected (ICE failed). If the sender's tab
@@ -1190,6 +1195,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           return;
         }
         if (!attempt.channelOpen) {
+          neverConnected();
           // After a drop, a sender the server still lists may never come: another lost connection.
           finish(
             attempt.peer || (carries && (paired || accepted() || rejoins > 0)) ? LOST : SERVER,
@@ -1622,6 +1628,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         },
         onClose: (reason) => {
           emit({ type: "peer-closed" });
+          if (reason === "connection-failed" || reason === "connection-closed") {
+            neverConnected();
+          }
           return reason === "unsupported"
             ? finish({ type: "error", problem: "browser" })
             : reason === "outdated" || reason === "peer-outdated"
@@ -1664,6 +1673,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           return;
         }
         own.onSenderKey(key);
+      }
+      if (key !== lastKey) {
+        lastKey = key;
+        withheld = attempt.relayUp === true;
       }
       // A group's page counts as paired only now: a sender that refuses the join, or stays hosted
       // after its submission, never sends a key, so such a pairing parks this page again after
@@ -1954,6 +1967,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           // a `join` that crossed the sender's `turn`, and the rejection starts the new attempt.
           if (!takesRefusal(attempt, message.reason)) {
             break;
+          }
+          if (message.reason === "drop") {
+            neverConnected();
           }
           if (attempt.saidDiffers) {
             finish({ type: "error", problem: "differs" });
