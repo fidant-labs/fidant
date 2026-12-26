@@ -18,7 +18,7 @@ import { keepOpen } from "../../lib/keep-open.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile, filesGoTo } from "../../lib/sink.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
-import type { HeadingTag, Offer, View } from "./view.ts";
+import type { DoneItem, HeadingTag, Offer, View } from "./view.ts";
 
 type FileView = Extract<View, { offer: Offer }>;
 
@@ -352,6 +352,12 @@ export function DoneStep({
   const { t, lang } = useI18n();
   const { offer } = view;
   const textBlob = offer.text ? view.blob : undefined;
+  // A send has no labels, so several secrets are told apart by number.
+  const texts = file.fields ? [] : (view.items ?? []).filter((item) => item.kind === "text");
+  const labelOf = (item: DoneItem) =>
+    item.label ||
+    (texts.length > 1 && item.kind === "text" && t.secret.numbered(texts.indexOf(item) + 1)) ||
+    "";
   return (
     <FileStep {...file} view={view}>
       {textBlob ? (
@@ -375,54 +381,55 @@ export function DoneStep({
                 <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
                 {file.fields ? t.receive.bundle.verified : t.receive.sent.verified}
               </p>
-              {view.items.map((item, i) => (
-                <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">
-                  {item.label && (
-                    <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
-                  )}
-                  {item.kind !== "file" && item.blob && holdFile ? (
-                    <p class="m-0 text-muted-foreground">{t.receive.held}</p>
-                  ) : item.kind !== "file" && item.blob ? (
-                    <ShownText blob={item.blob} {...(item.label && { label: item.label })} />
-                  ) : (
-                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <p class="m-0 flex min-w-0 flex-wrap gap-x-1.5">
-                        <span class="wrap-anywhere">{item.name}</span>
-                        <span aria-hidden="true">·</span>
-                        <span class="text-muted-foreground">{formatBytes(item.size, lang)}</span>
-                      </p>
-                      {item.blob && holdFile ? (
-                        <Button variant="outline" disabled>
-                          {t.receive.download}
-                        </Button>
-                      ) : item.blob ? (
-                        <SaveLink
-                          blob={item.blob}
-                          name={item.name}
-                          label={t.receive.download}
-                          auto={false}
-                          onSave={() =>
-                            setView((v) =>
-                              v.s === "done" && v.items
-                                ? {
-                                    ...v,
-                                    items: v.items.map((it, j) =>
-                                      j === i ? { ...it, saved: true } : it,
-                                    ),
-                                  }
-                                : v,
-                            )
-                          }
-                        />
-                      ) : (
-                        <p class="m-0 text-muted-foreground">
-                          <SavedWhere folder={view.folder} name={item.savedAs} />
+              {view.items.map((item, i) => {
+                const label = labelOf(item);
+                return (
+                  <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">
+                    {label && <h3 class="m-0 text-base font-semibold wrap-anywhere">{label}</h3>}
+                    {item.kind !== "file" && item.blob && holdFile ? (
+                      <p class="m-0 text-muted-foreground">{t.receive.held}</p>
+                    ) : item.kind !== "file" && item.blob ? (
+                      <ShownText blob={item.blob} {...(label && { label })} />
+                    ) : (
+                      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <p class="m-0 flex min-w-0 flex-wrap gap-x-1.5">
+                          <span class="wrap-anywhere">{item.name}</span>
+                          <span aria-hidden="true">·</span>
+                          <span class="text-muted-foreground">{formatBytes(item.size, lang)}</span>
                         </p>
-                      )}
-                    </div>
-                  )}
-                </section>
-              ))}
+                        {item.blob && holdFile ? (
+                          <Button variant="outline" disabled>
+                            {t.receive.download}
+                          </Button>
+                        ) : item.blob ? (
+                          <SaveLink
+                            blob={item.blob}
+                            name={item.name}
+                            label={t.receive.download}
+                            auto={false}
+                            onSave={() =>
+                              setView((v) =>
+                                v.s === "done" && v.items
+                                  ? {
+                                      ...v,
+                                      items: v.items.map((it, j) =>
+                                        j === i ? { ...it, saved: true } : it,
+                                      ),
+                                    }
+                                  : v,
+                              )
+                            }
+                          />
+                        ) : (
+                          <p class="m-0 text-muted-foreground">
+                            <SavedWhere folder={view.folder} name={item.savedAs} />
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
             </div>
           ) : (
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

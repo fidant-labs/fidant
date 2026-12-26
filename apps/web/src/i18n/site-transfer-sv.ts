@@ -177,7 +177,7 @@ export const transfer: TransferText = {
   send: {
     continue: "Fortsätt",
     title: "Skicka säkert",
-    lede: "Lägg till filer, en hemlighet eller båda delarna, och gör sedan en länk för varje person. Allt går från den här webbläsaren till dem, krypterat, och laddas aldrig upp eller sparas på vägen.",
+    lede: "Lägg till filer, hemligheter eller båda delarna, och gör sedan en länk för varje person. Allt går från den här webbläsaren till dem, krypterat, och laddas aldrig upp eller sparas på vägen.",
     addFile: "Lägg till fil",
     addSecret: "Lägg till hemlighet",
     step: (n: number, of: number) => `Steg ${n} av ${of}`,
@@ -241,7 +241,7 @@ export const transfer: TransferText = {
       groupTooBig:
         "En gruppförfrågan tar emot upp till 32 MiB filer. Be den som frågade om en förfrågningslänk för en person om du vill skicka mer.",
       tooMany:
-        "En sändning rymmer upp till 10 saker, och en av dem kan vara en hemlighet. Välj färre filer, eller ta bort några.",
+        "En sändning rymmer upp till 10 saker, filer och hemligheter tillsammans. Välj färre filer, eller ta bort några.",
       local: "Filen från CLI:t kom inte fram. Kör CLI:t igen, eller välj filen här.",
       localBlocked:
         "Sidan kunde inte nå CLI:t på den här datorn. Din webbläsare kan ha blockerat den: om den frågade om webbplatsen får komma åt andra appar och tjänster på den här enheten och du valde Blockera, hjälper det inte att köra CLI:t igen förrän du tillåter det. I Chrome klickar du på ikonen till vänster om adressen och ställer in Åtkomst till lokalt nätverk på Tillåt. Firefox frågar igen nästa gång, om du inte bad den komma ihåg ditt val; ta då bort det valet från ikonen till vänster om adressen. Stoppa CLI:t och kör det sedan igen, eller välj filen här.",
@@ -432,7 +432,7 @@ export const transfer: TransferText = {
     },
     sent: {
       title: "Du har fått något",
-      what: "En eller flera filer, en hemlighet eller båda",
+      what: "En eller flera filer eller hemligheter",
       save: (name: string) => `Spara ${name}`,
       saveBody: "Välj var filen ska sparas. Den kommer när du har gjort det.",
       chooseFolder: "Välj en mapp",
@@ -843,6 +843,7 @@ export const transfer: TransferText = {
   },
   secret: {
     label: "Din hemlighet",
+    numbered: (n: number) => `Hemlighet ${n}`,
     hint: (max: number) => `Högst ${max.toLocaleString("sv")} tecken.`,
     count: (length: number, max: number) =>
       `${length.toLocaleString("sv")} av ${max.toLocaleString("sv")} tecken.`,

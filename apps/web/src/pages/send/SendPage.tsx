@@ -1,6 +1,6 @@
-// The sender page: add files and a secret (a pasted text that goes as one file), add named
+// The sender page: add files and secrets (each a pasted text that goes as one file), add named
 // recipients, share each one's link, and send them to every recipient who opens their link. One
-// send holds up to MAX_ITEMS items, at most one of them a secret, all on one link (FID-774).
+// send holds up to MAX_ITEMS items, all on one link (FID-774, 0189).
 //
 // The sender controller (@fidant/transfer/sender-controller, shared with the CLI)
 // hosts the links, answers the server, runs each connection and sends the file or text; the page
@@ -59,7 +59,7 @@ import { useSender } from "../../lib/use-sender.ts";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";
-import { AddedFiles, HandedQuestion, SecretField } from "./what-to-send.tsx";
+import { AddedFiles, HandedQuestion, SecretFields, secretId } from "./what-to-send.tsx";
 
 /** What the page's status region says, kept as data so its text follows a language switch. */
 type Cue =
@@ -91,7 +91,7 @@ export type SendReport = { status: TransferStatus; newSend: number };
  */
 export type SendPreview = {
   file?: FileSource | undefined;
-  /** The text in the box, which shows when set. */
+  /** The text in the one secret box, which shows when set. */
   text?: string;
   hash?: Hash;
   sender?: SenderState;
@@ -115,6 +115,15 @@ export type SendPreview = {
 
 /** Whether a key press, not a pointer, made the click. */
 const isKeyed = (click: MouseEvent) => click.detail === 0;
+
+const isTooLong = (secret: string) => secret.length > MAX_TEXT_LENGTH;
+
+/** After a Remove in `list`, focus goes to the Remove now in its place, the one before it, or `fallback`. */
+const focusRemove = (list: string, index: number, fallback: string) =>
+  requestAnimationFrame(() => {
+    const buttons = document.querySelectorAll<HTMLElement>(`#${list} button`);
+    (buttons[index] ?? buttons[index - 1] ?? document.getElementById(fallback))?.focus();
+  });
 
 /** Whether the middle of `el` shows: on screen, and under neither the header nor the bottom bar. */
 function onScreen(el: HTMLElement): boolean {
@@ -157,17 +166,17 @@ export function SendPage({
   preview?: SendPreview | undefined;
 }) {
   const { t, lang } = useI18n();
-  // The secret box shows: the send holds a secret, or will once typed.
-  const [secretOpen, setSecretOpen] = useState(!!secret);
+  // Each secret box's text, in the order added. An empty one holds no secret yet. Read through the
+  // ref from callbacks.
+  const [secrets, setSecrets] = useState<readonly string[]>(secret ? [""] : []);
+  const secretsRef = useRef(secrets);
   // The send page's files, in the order added. Read through the ref from callbacks.
   const [files, setFiles] = useState<FileSource[]>([]);
   const filesRef = useRef<FileSource[]>([]);
-  // The secret box's text, "" while it is closed.
-  const secretTextRef = useRef("");
   // The last send's items by kind. A lost file clears the page's items while a transfer can still deliver.
   const countsRef = useRef({ files: 0, secrets: 0 });
-  // The secret's wording only for a secret sent alone.
-  const text = secretOpen && files.length === 0;
+  // The secret's wording only when no file goes with it.
+  const text = secrets.length > 0 && files.length === 0;
   const { file, going, sentFiles, fileSize, hash, preparedRef, prepare, showPrepared } =
     usePrepared();
   const [mail, setMail] = useState(false);
@@ -193,7 +202,6 @@ export function SendPage({
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
-  const [textLength, setTextLength] = useState(0);
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
   const [continued, setContinued] = useState(false);
   const [logs, setLogs] = useState<ActivityLogs>(new Map());
@@ -288,14 +296,8 @@ export function SendPage({
     setFileError(preview.fileError ?? "");
     setFromCli(preview.handed);
     setFromError(preview.fromError ?? "");
-    setTextLength(preview.text?.length ?? 0);
-    setSecretOpen(preview.text !== undefined);
+    setBoxes(preview.text === undefined ? [] : [preview.text]);
     setContinued(preview.continued ?? state.recipients.length > 0);
-    // The box is not a controlled field, so its text is set here, or as it mounts (defaultValue).
-    const box = document.getElementById("text");
-    if (box instanceof HTMLTextAreaElement) {
-      box.value = preview.text ?? "";
-    }
   }, [preview]);
 
   // The file the CLI handed over, while it is one of the page's files. Let go of, so the
@@ -303,37 +305,42 @@ export function SendPage({
   // page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
 
+  const setBoxes = (boxes: readonly string[]) => {
+    secretsRef.current = boxes;
+    setSecrets(boxes);
+  };
+
   /**
-   * The send page's items: `next` as its files, in order, then the secret box's text. A text too
-   * long to send holds the whole send back, as it held back a secret sent alone.
+   * The send page's items: `next` as its files, in order, then the text of each box that has one. A
+   * text too long to send holds the whole send back, as it held back a secret sent alone.
    */
-  const setItems = (next: FileSource[]) => {
+  const setItems = (next: FileSource[], boxes = secretsRef.current) => {
     if (heldRef.current && !next.includes(heldRef.current)) {
       heldRef.current.close();
       heldRef.current = undefined;
     }
     filesRef.current = next;
     setFiles(next);
-    const typed = secretTextRef.current;
-    const secretItem = textFile(typed);
-    const items = typed.length > MAX_TEXT_LENGTH ? [] : secretItem ? [...next, secretItem] : next;
+    setBoxes(boxes);
+    const texts = boxes.flatMap((typed) => textFile(typed) ?? []);
+    const items = boxes.some(isTooLong) ? [] : [...next, ...texts];
     if (items.length > 0) {
-      countsRef.current = { files: next.length, secrets: secretItem ? 1 : 0 };
+      countsRef.current = { files: next.length, secrets: texts.length };
     }
     if (items.length > 0 && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
       // The relay box keeps its tick, so the relay follows it.
       controllerRef.current?.reset(allowRelay ? "allowed" : "refused");
     }
-    // ponytail: every change, each key in the secret box included, hashes the whole send again,
+    // ponytail: every change, each key in a secret box included, hashes the whole send again,
     // files and all; hash at Continue instead if large files make typing slow.
-    prepare(items, !!secretItem && next.length === 0, loseFile);
+    prepare(items, items.length === 1 && texts.length === 1, loseFile);
   };
 
   /**
    * Focus after the next render, which may take away or turn off what has it. After an add, `byKey`
    * or not, it goes to Continue only if that is on screen, so the page stays still. Any other focus
-   * lost, and a keyboard user's, goes to the first of Add file, Continue and the secret's box that is
+   * lost, and a keyboard user's, goes to the first of Add file, Continue and the first secret box that is
    * on, and scrolls there unless a pointer added.
    */
   const keepFocus = (byKey?: boolean) => {
@@ -372,7 +379,7 @@ export function SendPage({
     const refused = chosen.find(fileProblem);
     const problem = refused
       ? fileProblem(refused)
-      : next.length + (secretOpen ? 1 : 0) > MAX_ITEMS
+      : next.length + secretsRef.current.length > MAX_ITEMS
         ? "tooMany"
         : "";
     if (problem) {
@@ -401,16 +408,9 @@ export function SendPage({
     return true;
   };
 
-  const closeSecret = () => {
-    secretTextRef.current = "";
-    setSecretOpen(false);
-    setTextLength(0);
-  };
-
   // No item, an empty picker and no file error.
   const clearItems = () => {
-    closeSecret();
-    setItems([]);
+    setItems([], []);
     const input = document.getElementById("file");
     if (input instanceof HTMLInputElement) {
       input.value = "";
@@ -447,34 +447,32 @@ export function SendPage({
     }
   };
 
-  // Add secret opens the box beside the files. Pressed again, it only moves focus.
-  const openSecret = () => {
-    if (!secretOpen) {
+  // Adds an empty secret box after the others, unless the last one is still empty, or without `more`
+  // when there is one: then it only moves focus.
+  const openSecret = (more: boolean) => {
+    const last = secretsRef.current.at(-1);
+    if (last === undefined || (more && last !== "")) {
       dropHandoff();
       setCue(null);
       setFileError("");
-      setSecretOpen(true);
+      setBoxes([...secretsRef.current, ""]);
     }
     // After the render that brings the box.
-    requestAnimationFrame(() => document.getElementById("text")?.focus());
+    requestAnimationFrame(() =>
+      document.getElementById(secretId(secretsRef.current.length - 1))?.focus(),
+    );
   };
 
-  // The secret's Remove: the box goes, the files stay, and focus goes back to Add secret.
-  const removeSecret = () => {
-    closeSecret();
-    setItems(filesRef.current);
-    requestAnimationFrame(() => document.getElementById("add-secret")?.focus());
+  const removeSecret = (index: number) => {
+    setItems(filesRef.current, secretsRef.current.toSpliced(index, 1));
+    focusRemove("secrets", index, "add-secret");
   };
 
-  // A file's Remove: focus goes to the Remove now in its place, the one before it, or Add file.
   const removeFile = (index: number) => {
-    setItems(filesRef.current.filter((_, i) => i !== index));
+    setItems(filesRef.current.toSpliced(index, 1));
     setFileError("");
     setCue(null);
-    requestAnimationFrame(() => {
-      const buttons = document.querySelectorAll<HTMLElement>("#files button");
-      (buttons[index] ?? buttons[index - 1] ?? document.getElementById("file"))?.focus();
-    });
+    focusRemove("files", index, "file");
   };
 
   // The pending handoff, until the person takes its file (decision 0099). A file they pick, a
@@ -589,7 +587,7 @@ export function SendPage({
   const lockFrom = () => {
     const typed = from.trim();
     // What goes and, on a link, each item in it.
-    const items = [file, ...filesRef.current, textFile(secretTextRef.current)];
+    const items = [file, ...filesRef.current, ...secretsRef.current.map(textFile)];
     const problem = fromProblem(typed, items);
     setFromError(problem);
     if (problem) {
@@ -633,8 +631,12 @@ export function SendPage({
       emailInput?.focus();
       return;
     }
-    if (listed.length === 0 && !lockFrom()) {
-      return;
+    if (listed.length === 0) {
+      if (!lockFrom()) {
+        return;
+      }
+      // An empty box sends nothing: gone, the numbers left are the ones the recipient sees.
+      setBoxes(secretsRef.current.filter(Boolean));
     }
     const linkId = controllerRef.current?.add(name, {
       check: fields.linkKind === "check",
@@ -725,10 +727,10 @@ export function SendPage({
   const hasRecipients = sender.recipients.length > 0;
   const fileStatus =
     !text && (hash.status === "preparing" || hash.status === "failed") ? hash.status : undefined;
-  const tooLong = textLength > MAX_TEXT_LENGTH;
+  const tooLong = secrets.some(isTooLong);
   const canContinue = !!file && !tooLong && !hasRecipients;
-  // The send page's items fill MAX_ITEMS, an open secret box counting as one: Add file turns off.
-  const itemsFull = files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
+  // The send page's items fill MAX_ITEMS, an empty secret box counting as one.
+  const itemsFull = files.length + secrets.length >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
   const unfinished = sender.recipients.some((r) => r.status !== "delivered");
   // Closing the tab ends every transfer, so ask first while any is unfinished.
@@ -737,8 +739,8 @@ export function SendPage({
   // unless links exist already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
     if (secret && senderRef.current.recipients.length === 0) {
-      // Each navigation to the anchor opens the box, as Add secret does.
-      openSecret();
+      // Each navigation to the anchor opens the first box, as Add secret does.
+      openSecret(false);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const frame = requestAnimationFrame(() => {
         timer = setTimeout(() => document.getElementById("text")?.focus());
@@ -789,7 +791,7 @@ export function SendPage({
     ? `${sendingText}. ${keepOpen(t)}.`
     : `${t.send.allDone}. ${t.send.closeTab}.`;
   // The trace drawer's facts: a lone file's own, or what goes.
-  const about = (!secretOpen && files.length === 1 && files[0]) || file;
+  const about = (secrets.length === 0 && files.length === 1 && files[0]) || file;
   // Before the first link the bar names the open step, as its label and heading do.
   const title = post ? t.send.chat.title(post.channel) : t.send.title;
   const peopleHeading = forChat ? t.send.chat.heading(forChat) : t.send.peopleHeading;
@@ -833,7 +835,7 @@ export function SendPage({
 
   // The add boxes are large only while the page is empty. A page with links isn't, even once a lost
   // file has taken its items.
-  const compact = files.length > 0 || secretOpen || hasRecipients;
+  const compact = files.length > 0 || secrets.length > 0 || hasRecipients;
   // The added files are listed above it, so it never shows one. It stays, off, while the list locks
   // the items or they are full, so nothing moves.
   const off = hasRecipients || itemsFull;
@@ -899,17 +901,13 @@ export function SendPage({
         {files.length > 0 && (
           <AddedFiles files={files} locked={hasRecipients} onRemove={removeFile} />
         )}
-        {secretOpen && (
-          <SecretField
-            defaultValue={preview?.text}
-            length={textLength}
-            tooLong={tooLong}
+        {secrets.length > 0 && (
+          <SecretFields
+            secrets={secrets}
             locked={hasRecipients}
-            onInput={(value) => {
-              setTextLength(value.length);
-              secretTextRef.current = value;
-              setItems(filesRef.current);
-            }}
+            onInput={(index, value) =>
+              setItems(filesRef.current, secretsRef.current.with(index, value))
+            }
             onRemove={removeSecret}
           />
         )}
@@ -922,18 +920,16 @@ export function SendPage({
           }}
         />
         {/* Below the added items, side by side, or stacked on a narrow screen. Off while the list
-            locks the items, and still there, so step 1 keeps its height and nothing below it moves.
-            Add file is off too once the items are full, and Add secret once they are and hold none. */}
+            locks the items or they are full, and still there, so step 1 keeps its height and nothing
+            below it moves. */}
         <div class="mt-8 mb-6 grid gap-4 sm:grid-cols-2">
           {addFileBox}
           <AddButton
             id="add-secret"
             icon="key"
             compact={compact}
-            aria-expanded={secretOpen}
-            aria-controls={secretOpen ? "text" : undefined}
-            disabled={hasRecipients || (itemsFull && !secretOpen)}
-            onClick={openSecret}
+            disabled={off}
+            onClick={() => openSecret(true)}
           >
             {t.send.addSecret}
           </AddButton>
@@ -1031,7 +1027,8 @@ export function SendPage({
               // Ticking it answers every open ask, so no recipient is left waiting.
               controllerRef.current?.setRelay(allow);
             }}
-            text={text}
+            // Only a secret alone hides its size from the relay.
+            text={text && secrets.length === 1}
           />
         </Step>
       )}

@@ -218,7 +218,7 @@ export const transfer = {
   send: {
     continue: "Continue",
     title: "Send something securely",
-    lede: "Add files, a secret or both, then make a link for each person. It all goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
+    lede: "Add files, secrets or both, then make a link for each person. It all goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
     addFile: "Add file",
     addSecret: "Add secret",
     step: (n: number, of: number) => `Step ${n} of ${of}`,
@@ -286,7 +286,7 @@ export const transfer = {
       groupTooBig:
         "A group request takes up to 32 MiB of files. To send more, ask the requester for a request link for one person.",
       tooMany:
-        "One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some.",
+        "One send holds up to 10 items, files and secrets together. Choose fewer files, or remove some.",
       local: "The file from the CLI didn't arrive. Run the CLI again, or choose the file here.",
       localBlocked:
         "This page couldn't reach the CLI on this computer. Your browser may have blocked it: if it asked whether this site may access other apps and services on this device and you chose Block, running the CLI again doesn't help until you allow it. In Chrome, click the icon to the left of the address and set Local network access to Allow. Firefox asks again on the next try, unless you told it to remember your choice; then remove that choice from the icon to the left of the address. Stop the CLI, then run it again, or choose the file here.",
@@ -494,7 +494,7 @@ export const transfer = {
      */
     sent: {
       title: "You've been sent something",
-      what: "One or more files, a secret, or both",
+      what: "One or more files or secrets",
       /** When the save dialog couldn't open by itself after Receive, or was closed. */
       save: (name: string) => `Save ${name}`,
       saveBody: "Choose where to save the file. It arrives once you have.",
@@ -931,6 +931,8 @@ export const transfer = {
   },
   secret: {
     label: "Your secret",
+    /** Each of several secrets in a send, on both pages. */
+    numbered: (n: number) => `Secret ${n}`,
     hint: (max: number) => `Up to ${max.toLocaleString("en-US")} characters.`,
     count: (length: number, max: number) =>
       `${length.toLocaleString("en-US")} of ${max.toLocaleString("en-US")} characters.`,
