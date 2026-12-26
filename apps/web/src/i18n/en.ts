@@ -139,7 +139,7 @@ export const en = {
         heading: "Our server and relay",
         items: [
           "They keep what they see in memory or in short logs.",
-          "Only monthly traffic totals are kept longer.",
+          "Some totals are kept longer: the monthly traffic, and how many connections our server refused because it was full.",
           "What they see depends on how you send. The explorer below shows each trace, and for how long it is kept.",
         ],
         body: [],
