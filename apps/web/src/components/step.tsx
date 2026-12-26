@@ -54,7 +54,7 @@ export function Step({
       <Heading
         {...headingProps}
         id={headingId}
-        class={first ? undefined : "m-0 text-[1.75rem] font-bold"}
+        class={first ? undefined : "m-0 text-[1.75rem] font-bold wrap-anywhere"}
       >
         {heading}
       </Heading>
