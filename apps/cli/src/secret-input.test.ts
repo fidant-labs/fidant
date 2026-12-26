@@ -458,6 +458,28 @@ test("several secrets each get a numbered prompt, and a late part of a paste isn
   assert.ok(fake.restored());
 });
 
+test("what comes after a secret's Enter is dropped, and the next secret's prompt says so", async () => {
+  // In the same read as Enter, such as a paste the terminal doesn't mark, and right after it.
+  for (const [reads, said] of [
+    [["line 1\rline 2\r"], true],
+    [["first\r", "h"], true],
+    [["first\r\n"], false],
+    [["first\r", "\n"], false],
+    [["first\r"], false],
+  ] as const) {
+    const fake = fakeIo();
+    const result = promptSecrets(2, fake.io);
+    fake.type(...reads);
+    fake.quiet();
+    await setImmediate();
+    fake.quiet();
+    assert.equal(fake.writes.at(-1)?.startsWith(DROPPED), said, JSON.stringify(reads));
+    fake.type("second\r");
+    fake.quiet();
+    assert.equal(((await result) as { texts: string[] }).texts[1], "second");
+  }
+});
+
 test("Ctrl-C and Ctrl-D at the second secret's prompt cancel them all", async () => {
   for (const [key, cancelled] of [
     ["\x03", "ctrl-c"],
