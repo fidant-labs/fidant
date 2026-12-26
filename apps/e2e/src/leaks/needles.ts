@@ -30,8 +30,8 @@ export interface ByteSecret {
  * and mail to its address alone. `allowEmailed` drops findings there; elsewhere they stand.
  */
 export interface Allowed {
-  /** The emailed link's ID. */
-  link: string;
+  /** The emailed link's ID. Unset for messages that name no single link, such as `host`. */
+  link?: string;
   /**
    * The signaling messages about `link` that may carry it, as direction and type, such as
    * `sent email`, `received token` or `sent join`. Of `sent email` only the first counts: a link
