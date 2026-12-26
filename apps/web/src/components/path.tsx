@@ -6,7 +6,7 @@ import { Link, TextLink } from "./Link.tsx";
 
 type PathProps = {
   path: OpenPath;
-  /** Everything has arrived, and all of it is known to have gone directly. No live region then: the page says it elsewhere. */
+  /** Everything has arrived, and all of it is known to have gone directly. No live region then: the card's status line says it, or focus moves to the heading. */
   straight?: boolean;
 };
 
