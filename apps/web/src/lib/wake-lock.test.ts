@@ -48,18 +48,18 @@ beforeEach(() => {
 });
 afterEach(async () => {
   // The module's timer and lock outlive a test.
-  mock.timers.tick(30_000);
+  mock.timers.tick(60_000);
   await settled();
   mock.timers.reset();
   Reflect.deleteProperty(navigator, "wakeLock");
   Reflect.deleteProperty(globalThis, "document");
 });
 
-test("the screen stays on until 30 s after the last bytes, with one request", async () => {
+test("the screen stays on until 60 s after the last bytes, with one request", async () => {
   keepScreenOn();
-  mock.timers.tick(29_999);
+  mock.timers.tick(59_999);
   keepScreenOn();
-  mock.timers.tick(29_999);
+  mock.timers.tick(59_999);
   await settled();
   assert.equal(held.size, 1);
   mock.timers.tick(1);
@@ -73,7 +73,7 @@ test("the screen stays on until 30 s after the last bytes, with one request", as
 
 test("bytes that move again after the lock went ask for a new one", async () => {
   keepScreenOn();
-  mock.timers.tick(30_000);
+  mock.timers.tick(60_000);
   await settled();
   keepScreenOn();
   await settled();
@@ -89,7 +89,7 @@ test("the lock is asked for again once the page shows, also when bytes first mov
   show(true);
   await settled();
   assert.equal(held.size, 1);
-  mock.timers.tick(30_000);
+  mock.timers.tick(60_000);
   show(false);
   keepScreenOn();
   await settled();
@@ -99,11 +99,11 @@ test("the lock is asked for again once the page shows, also when bytes first mov
   assert.equal(held.size, 1);
 });
 
-test("a request answered after the 30 s leaves no lock", async () => {
+test("a request answered after the 60 s leaves no lock", async () => {
   const { promise, resolve } = Promise.withResolvers<void>();
   answer = promise;
   keepScreenOn();
-  mock.timers.tick(30_000);
+  mock.timers.tick(60_000);
   resolve();
   await settled();
   assert.equal(asked, 1);
@@ -130,7 +130,7 @@ test("a refusal is not asked again while bytes keep moving, only once they move 
   keepScreenOn();
   await settled();
   assert.equal(asked, 1);
-  mock.timers.tick(30_000);
+  mock.timers.tick(60_000);
   keepScreenOn();
   await settled();
   assert.equal(held.size, 1);
@@ -141,6 +141,6 @@ test("a browser without the API changes nothing", async () => {
   keepScreenOn();
   show(false);
   show(true);
-  mock.timers.tick(30_000);
+  mock.timers.tick(60_000);
   await settled();
 });

@@ -12,7 +12,10 @@ const renew = () => {
   }
 };
 
-/** Called each time bytes have moved: holds the page's one lock until 30 s after the last call. */
+/**
+ * Called each time bytes have moved: holds the page's one lock until 60 s after the last call,
+ * which a lost connection that recovers stays within.
+ */
 export function keepScreenOn(): void {
   // The browser drops the lock as the page hides.
   document.onvisibilitychange = renew;
@@ -21,7 +24,7 @@ export function keepScreenOn(): void {
   timer = setTimeout(() => {
     timer = undefined;
     renew();
-  }, 30_000);
+  }, 60_000);
   // Not on every call: a refused request would be repeated at each progress update.
   if (!running) {
     renew();
