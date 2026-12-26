@@ -20,6 +20,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `promote-by-hand.md`   | Promoting a commit to `production` by hand                                                                                            |
 | `release-failures.md`  | The issue a failed run opens, a skipped server image, moving `live` back, and the stops that work without a promotion                 |
 | `malicious-release.md` | Taking a bad release off fidant.se with `malicious-release.sh`: stop, clean the bucket, lift                                          |
+| `served-code.md`       | The hourly check of what fidant.se serves: what to do when it opens an issue or its alarm goes off, and trying both                   |
 | `malicious-commit.md`  | Ending the AWS sessions a bad commit could take, removing its ways back in, and replacing the server's four secrets                   |
 | `agent-app.md`         | The `fidant-agent` App's keys: how a session acts as the App, setting up a laptop, what to do if a key leaks, and taking the App back |
 | `claude-plugins.md`    | Installing the project's Claude Code plugins in a clone, and moving the ponytail and `fidant-workflow` pins                           |
