@@ -12,7 +12,11 @@ import type {
   SenderControllerOptions,
   SenderEvent,
 } from "@fidant/transfer/sender-controller";
-import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
+import {
+  initialSenderState,
+  type SenderAction,
+  type SenderState,
+} from "@fidant/transfer/sender-state";
 import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
@@ -38,6 +42,8 @@ export function useSender(page: {
    * latest render's.
    */
   connect(wired: Wired): SenderController;
+  /** An action changed the state: called before the page shows it. */
+  onState?(state: SenderState, action: SenderAction, previous: SenderState): void;
   /** A recipient has everything, and its checksum matched. */
   onDelivered(state: SenderState): void;
   /** Called after the hook has handled the event itself. */
@@ -104,6 +110,7 @@ export function useSender(page: {
         for (const link of after.filter((id) => !before.includes(id))) {
           trace({ t: "link-added", link });
         }
+        pageRef.current.onState?.(state, action, previous);
         showSender(state);
         if (action.type === "receipt" && action.match) {
           pageRef.current.onDelivered(state);

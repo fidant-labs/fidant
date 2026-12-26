@@ -26,9 +26,11 @@ import {
   TOO_SMALL_FOR_TEXT,
   unmarked,
 } from "@fidant/transfer/sender-state";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
+import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
 import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
@@ -38,6 +40,7 @@ import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatPercent, share } from "../../lib/format.ts";
+import type { ActivityLogs } from "../../lib/send-activity.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -61,6 +64,7 @@ export type CheckView = { number: string; said?: boolean; later?: boolean };
 
 type Props = {
   recipients: readonly Recipient[];
+  logs: ActivityLogs;
   /** The files' bytes, without any text sent with them; 0 shows no progress (FID-781). */
   fileSize: number;
   onRemove(linkId: string): void;
@@ -85,6 +89,7 @@ type Props = {
 
 export function RecipientList({
   recipients,
+  logs,
   fileSize,
   onRemove,
   onAllow,
@@ -98,6 +103,8 @@ export function RecipientList({
   onPosting,
 }: Props) {
   const { t } = useI18n();
+  // The name whose activity log is open.
+  const [logOf, setLogOf] = useState<string>();
   const unanswered = (r: Recipient) =>
     r.status === "checking" &&
     checks[r.linkId] !== undefined &&
@@ -110,27 +117,45 @@ export function RecipientList({
   return (
     <>
       <ul class="mt-3 mb-4 grid gap-3" aria-label={t.send.recipients}>
-        {ordered.map((recipient) => (
-          <RecipientRow
-            // Names are unique (onAdd refuses a taken one) and survive a link swap, so the card keeps its live regions and focus.
-            key={recipient.name}
-            recipient={recipient}
-            fileSize={fileSize}
-            onRemove={onRemove}
-            onAllow={onAllow}
-            check={checks[recipient.linkId]}
-            onCompare={
-              unanswered(recipient) && checks[recipient.linkId]?.later
-                ? () => onLater(recipient.linkId, false)
-                : undefined
-            }
-            chat={chat}
-            post={post}
-            channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
-            onPosting={onPosting}
-          />
-        ))}
+        {ordered.map((recipient) => {
+          const log = logs.get(recipient.name);
+          return (
+            <RecipientRow
+              // Names are unique (onAdd refuses a taken one) and survive a link swap, so the card keeps its live regions and focus.
+              key={recipient.name}
+              recipient={recipient}
+              logButton={
+                log && (
+                  <ActivityButton
+                    name={recipient.name}
+                    log={log}
+                    onOpen={() => setLogOf(recipient.name)}
+                  />
+                )
+              }
+              fileSize={fileSize}
+              onRemove={onRemove}
+              onAllow={onAllow}
+              check={checks[recipient.linkId]}
+              onCompare={
+                unanswered(recipient) && checks[recipient.linkId]?.later
+                  ? () => onLater(recipient.linkId, false)
+                  : undefined
+              }
+              chat={chat}
+              post={post}
+              channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
+              onPosting={onPosting}
+            />
+          );
+        })}
       </ul>
+      {/* Outside the cards: a delivered card moves in the list, which would close its own. */}
+      <ActivityDialog
+        name={logOf}
+        log={visible && logOf !== undefined ? logs.get(logOf) : undefined}
+        onClose={() => setLogOf(undefined)}
+      />
       <CheckDialog
         items={recipients.filter(unanswered).map((r) => ({
           id: r.linkId,
@@ -153,6 +178,7 @@ export function RecipientList({
 
 type RowProps = {
   recipient: Recipient;
+  logButton: ComponentChildren;
   fileSize: number;
   onRemove(linkId: string): void;
   onAllow(linkId: string): void;
@@ -168,6 +194,7 @@ type RowProps = {
 
 function RecipientRow({
   recipient,
+  logButton,
   fileSize,
   onRemove,
   onAllow,
@@ -278,6 +305,8 @@ function RecipientRow({
           used up, so there is nothing left to take back. */}
       <ItemCard
         title={name}
+        aside={logButton}
+        asideOver={passable && !chat && note !== "failed"}
         actions={
           status === "delivered" ? (
             // Remove's width, so a long name keeps its lines.

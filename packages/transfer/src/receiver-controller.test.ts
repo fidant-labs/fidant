@@ -637,7 +637,7 @@ test("a group's page holds its socket after a delivery, and one that never paire
       from: "",
       group: {
         onPaired: () => calls.push("paired"),
-        onEnded: () => calls.push("ended"),
+        onEnded: (end) => calls.push(`ended: ${end.type}`),
         onFailed: () => calls.push("failed"),
       },
     },
@@ -658,7 +658,7 @@ test("a group's page holds its socket after a delivery, and one that never paire
   assert.deepEqual(calls, ["paired"]);
   h.peers[0]?.options.onOpen(silentChannel(), openInfo());
   h.opened[0]?.end({ type: "received" }, true);
-  assert.deepEqual(calls, ["paired", "ended"]);
+  assert.deepEqual(calls, ["paired", "ended: received"]);
   assert.equal(h.socket().closes(), 0, "the socket waits for the sender to let go");
   h.receive({ t: "host-gone" });
   assert.equal(h.socket().closes(), 1);
@@ -771,6 +771,70 @@ async function pairRequest(h: Harness, linkId: string, jobKey: string, answered 
   made.peer.answered = answered;
   return made.options;
 }
+
+test("the path given to receive resolves once the attempt ended or the controller closed", async (t) => {
+  for (const over of ["ended", "closed"] as const) {
+    const paths: string[] = [];
+    const { h } = await sendLink(t, {
+      receive: (
+        _attempt: ReceiverAttempt,
+        _senderKey: string | undefined,
+        path: Promise<string>,
+      ) => {
+        void path.then((read) => paths.push(read));
+        return { offer: () => new Promise(() => {}), onResume: () => {}, onProgress: () => {} };
+      },
+    });
+    pair(h);
+    const { promise, resolve } = Promise.withResolvers<"relay">();
+    h.peers[0]?.options.onOpen(silentChannel(), { ...openInfo(), path: promise });
+    if (over === "ended") {
+      h.controller.attempt?.end({ type: "stopped" });
+    } else {
+      void h.controller.close();
+    }
+    resolve("relay");
+    await settle();
+    assert.deepEqual(paths, ["relay"], over);
+  }
+});
+
+test("a request's events tell a sender that allowed our relay from one that left while asked", async (t) => {
+  for (const [answer, next] of [
+    [{ t: "refused", reason: "turn" }, ["relay-allowed", "waiting"]],
+    [{ t: "host-gone" }, ["waiting"]],
+  ] as const) {
+    const { request, sender } = await requestAndSender();
+    const h = harness(t, {
+      request: {
+        linkId: request.linkId,
+        keys: request.keys,
+        fields: [{ kind: "text", label: "Note" }],
+        from: "",
+        onSenderKey() {},
+      },
+    });
+    h.controller.start();
+    const peer = await pairRequest(h, request.linkId, sender.jobKey);
+    assert.deepEqual(
+      h.events.filter((event) => event.type === "sender"),
+      [{ type: "sender", key: sender.jobKey }],
+    );
+    const { attempt = "" } = h.joins().at(-1) ?? {};
+    h.receive({ t: "turn-up", link: request.linkId, attempt });
+    peer.onSetupStalled?.();
+    assert.equal(h.events.at(-1)?.type, "relay-wait");
+    const before = h.events.length;
+    h.receive(answer);
+    assert.deepEqual(
+      h.events
+        .slice(before)
+        .map((event) => event.type)
+        .filter((type) => type === "relay-allowed" || type === "waiting"),
+      next,
+    );
+  }
+});
 
 /**
  * Pairs the latest parked join with `jobKey`, opens its channel, runs `whileOpen` on its peer,
