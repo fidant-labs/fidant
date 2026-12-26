@@ -35,14 +35,14 @@
      [ "$(gh run list --repo fidant-labs/fidant --workflow release.yml --limit 100 --json status --jq '[.[] | select(.status != "completed")] | length')" = 0 ] && pnpm --filter @fidant/infra cdk deploy FidantCi --force --profile fidant-poc
      ```
 
-     Then `pnpm --filter @fidant/infra cdk diff FidantCi --profile fidant-poc` must print `There were no differences`.
+     If it starts no deploy, a release is running or `gh` failed: run it again later, and go on only once it has deployed. Then `pnpm --filter @fidant/infra cdk diff FidantCi --profile fidant-poc` must print `There were no differences`.
 
-  3. Try the deployed policy, in the same terminal, because this uses step 1's `sim` and `a`. `sim simulate-principal-policy --policy-source-arn "arn:aws:iam::${a}:role/fidant-release"` must print the same six lines. When this step or step 2's `cdk diff` prints anything else, and running it again doesn't help, merge nothing and go to step 5.
+  3. Try the deployed policy, in the same terminal, because this uses step 1's `sim` and `a`. `sim simulate-principal-policy --policy-source-arn "arn:aws:iam::${a}:role/fidant-release"` must print the same six lines. Fewer lines mean that a command failed, as in step 1. When a line here has another decision, or step 2's `cdk diff` still shows differences after a deploy that ran, merge nothing and go to step 5.
   4. Merge the pull request that changes the image and watch its release. Once the run has ended, `gh run view <run id> --repo fidant-labs/fidant --log | grep -cE 'live names sha256:[0-9a-f]{64}, and the service runs it'` must print `1`. When it prints `0`, look in the log:
      - `(AccessDeniedException) when calling the UpdateService operation`, above `could not start a deployment`: AWS refused the restart. Go to step 5.
      - `live already names sha256:` and a digest: the release restarted nothing and shows nothing about the role. Wait for the next one that does.
      - Anything else isn't about this change: follow `release-failures.md`, then check the next release that restarts the service.
-  5. The way back. A release that AWS refused has moved `live` back, unless its log says `could not move live back`: then repair that first (`release-failures.md`), because a task that ECS replaces on its own would start the new image. Undo only the role's code and its test, not the whole pull request, because this file and `apps/infra/AGENTS.md` name its decision record. With the number of the pull request that changed the role:
+  5. The way back. A release that AWS refused has moved `live` back, unless its log says `could not move live back`: then first move it back as `release-failures.md` says, but leave out the re-run it ends with. While `live` names the new image, the re-run below would only print `live already names` and restart nothing. Undo only the role's code and its test, not the whole pull request, because this file and `apps/infra/AGENTS.md` name its decision record. With the number of the pull request that changed the role:
 
      ```sh
      m=$(gh pr view <number> --repo fidant-labs/fidant --json mergeCommit --jq .mergeCommit.oid) &&
@@ -51,4 +51,4 @@
      git diff --cached --name-only
      ```
 
-     It must end with the lines `apps/infra/src/ci.ts` and `apps/infra/src/stacks.test.ts`, and `pnpm --filter @fidant/infra test` must pass. Deploy from that branch with step 2's commands. For the change in 0207, step 3's command must then print `allowed` on every line but `ecs:enable-execute-command=true`, which stays `explicitDeny`. If a release had failed, re-run all jobs of the newest release run, the one for `production`'s tip, and do step 4's check on it. Then open the branch as a pull request that also corrects what the record (for that change 0207, which stays Proposed), `apps/infra/AGENTS.md` and this file say the role allows. Until it merges, nobody deploys `FidantCi` from `main`, because that would bring the refusal back.
+     It must end with the lines `apps/infra/src/ci.ts` and `apps/infra/src/stacks.test.ts`, and `pnpm --filter @fidant/infra test` must pass. Deploy from that branch with step 2's commands. For the change in 0207, step 3's command (in a new terminal, first define `sim` and `a` again as in step 1) must then print `allowed` on every line but `ecs:enable-execute-command=true`, which stays `explicitDeny`. If a release had failed, re-run all jobs of the newest release run, the one for `production`'s tip, and do step 4's check on it. Then open the branch as a pull request that also corrects what the record (for that change 0207, which stays Proposed), `apps/infra/AGENTS.md` and this file say the role allows. Until it merges, nobody deploys `FidantCi` from `main`, because that would bring the refusal back.
