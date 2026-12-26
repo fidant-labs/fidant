@@ -20,8 +20,8 @@ import {
   type ServerResponse,
 } from "node:http";
 import { get as httpsGet, request as httpsRequest } from "node:https";
-import { type AddressInfo, connect } from "node:net";
-import { tmpdir } from "node:os";
+import { type AddressInfo, BlockList, connect } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, type TestContext, test } from "node:test";
 import { type TLSSocket, connect as tlsConnect } from "node:tls";
@@ -1042,13 +1042,14 @@ test("startServer hands siteOrigin to signaling", async (t) => {
 });
 
 /** Starts the whole server and returns a way to write raw requests to it over TLS. */
-async function rawServer(t: TestContext) {
+async function rawServer(t: TestContext, proxies?: BlockList, host = "localhost") {
   const { server } = await startServer({
     port: 0,
     root,
     certDir: join(dir, "certs"),
     hosts: ["localhost"],
     relays,
+    proxies,
   });
   const { port } = server.address() as AddressInfo;
   const ca = ensureCert(join(dir, "certs"), []).cert;
@@ -1064,7 +1065,7 @@ async function rawServer(t: TestContext) {
     server.close();
   });
   const send = (text: string) => {
-    const socket = tlsConnect({ host: "localhost", port, ca });
+    const socket = tlsConnect({ host, servername: "localhost", port, ca });
     sockets.push(socket);
     const state = { answer: "", closed: false };
     socket.on("data", (chunk) => {
@@ -1084,9 +1085,11 @@ async function rawServer(t: TestContext) {
     return sent;
   };
   /** Sends a request whose body misses its last byte, and resolves once the server has it. */
-  const hold = async () => {
+  const hold = async (from = "192.0.2.1") => {
     const arrived = once(server, "request");
-    const sent = send("POST /relay-secret/new HTTP/1.1\r\nhost: x\r\ncontent-length: 4\r\n\r\nabc");
+    const sent = send(
+      `POST /relay-secret/new HTTP/1.1\r\nhost: x\r\nx-forwarded-for: ${from}\r\ncontent-length: 4\r\n\r\nabc`,
+    );
     await arrived;
     return sent;
   };
@@ -1133,13 +1136,17 @@ test("a body past the limit of bodies gets 503, and room returns when one ends",
 }, async (t) => {
   const waiting: ServerResponse[] = [];
   const limited = createServer(
-    limitBodies((req, res) => {
-      if (req.method === "POST") {
-        waiting.push(res);
-      } else {
-        res.end("ok");
-      }
-    }, 2),
+    limitBodies(
+      (req, res) => {
+        if (req.method === "POST") {
+          waiting.push(res);
+        } else {
+          res.end("ok");
+        }
+      },
+      undefined,
+      2,
+    ),
   );
   await new Promise<void>((done) => limited.listen(0, done));
   t.after(() => {
@@ -1191,13 +1198,104 @@ test("startServer lets 200 requests with a body wait and still answers one witho
   const { ask, hold } = await rawServer(t);
   const held = [];
   while (held.length < 200) {
-    held.push(await hold());
+    held.push(await hold(`192.0.2.${held.length % 10}`));
   }
   const post = "POST /relay-secret/new HTTP/1.1\r\nhost: x\r\ncontent-length: 4\r\n\r\nabcd";
   assert.match((await ask(post)).state.answer, /^HTTP\/1.1 503 /);
   const get = "GET /relay-status HTTP/1.1\r\nhost: x\r\n\r\n";
   assert.match((await ask(get)).state.answer, /^HTTP\/1.1 200 /);
   assert.ok(held.every(({ state }) => state.answer === "" && !state.closed));
+});
+
+test("an address with its share of waiting bodies gets 503, another is served, and its room returns", {
+  timeout: 10_000,
+}, async (t) => {
+  const waiting: ServerResponse[] = [];
+  const limited = createServer(limitBodies((_req, res) => waiting.push(res), undefined, 9, 2));
+  await new Promise<void>((done) => limited.listen(0, done));
+  t.after(() => {
+    limited.close();
+    limited.closeAllConnections();
+  });
+  const { port } = limited.address() as AddressInfo;
+  const post = (from: string | string[]) => {
+    const req = request({
+      host: "localhost",
+      port,
+      method: "POST",
+      headers: { "x-forwarded-for": from },
+    });
+    req.on("error", () => {});
+    req.write("a");
+    return req;
+  };
+  const status = async (req: ReturnType<typeof post>) =>
+    ((await once(req, "response")) as [IncomingMessage])[0].statusCode;
+  const hold = async (from: string) => {
+    const req = post(from);
+    await once(limited, "request");
+    return req;
+  };
+  const finishes = await hold("198.51.100.1");
+  const breaksOff = await hold("203.0.113.9, 198.51.100.1");
+  assert.equal(await status(post("198.51.100.1")), 503);
+  assert.equal(await status(post(["203.0.113.9", "198.51.100.2"])), 400);
+  await hold("198.51.100.2");
+  assert.equal(waiting.length, 3);
+
+  const ended = Promise.all(waiting.slice(0, 2).map((res) => once(res, "close")));
+  waiting[0]?.end();
+  assert.equal(await status(finishes), 200);
+  breaksOff.destroy();
+  await ended;
+  await hold("198.51.100.1");
+  await hold("198.51.100.1");
+  assert.equal(waiting.length, 5);
+  assert.equal(await status(post("198.51.100.1")), 503);
+});
+
+test("startServer lets 32 requests with a body wait for one address and serves the next address", {
+  timeout: 10_000,
+}, async (t) => {
+  const { ask, hold } = await rawServer(t);
+  const held = [];
+  while (held.length < 32) {
+    held.push(await hold());
+  }
+  const post = (from: string) =>
+    ask(
+      `POST /nothing HTTP/1.1\r\nhost: x\r\nx-forwarded-for: ${from}\r\ncontent-length: 1\r\n\r\na`,
+    );
+  assert.match((await post("192.0.2.1")).state.answer, /^HTTP\/1.1 503 /);
+  assert.match((await post("192.0.2.2")).state.answer, /^HTTP\/1.1 405 /);
+  assert.ok(held.every(({ state }) => state.answer === "" && !state.closed));
+});
+
+test("a body's forwarded address counts only from a configured proxy", {
+  timeout: 10_000,
+}, async (t) => {
+  const lan = Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a?.family === "IPv4" && !a.internal)?.address;
+  if (!lan) {
+    t.skip("no LAN address");
+    return;
+  }
+  const proxies = new BlockList();
+  proxies.addAddress(lan, "ipv4");
+  const trusting = await rawServer(t, proxies, lan);
+  const direct = await rawServer(t, undefined, lan);
+  for (let i = 0; i < 32; i++) {
+    await trusting.hold();
+    await direct.hold();
+  }
+  const post = (forwarded: string) =>
+    `POST /nothing HTTP/1.1\r\nhost: x\r\n${forwarded}content-length: 1\r\n\r\na`;
+  const other = post("x-forwarded-for: 192.0.2.2\r\n");
+  assert.match((await trusting.ask(other)).state.answer, /^HTTP\/1.1 405 /);
+  assert.match((await direct.ask(other)).state.answer, /^HTTP\/1.1 503 /);
+  const twoLines = post("x-forwarded-for: 192.0.2.2\r\nx-forwarded-for: 192.0.2.3\r\n");
+  assert.match((await trusting.ask(twoLines)).state.answer, /^HTTP\/1.1 400 /);
 });
 
 test("at the connection limit a new connection is closed, an idle one makes room, and a WebSocket and an unfinished request stay", {
