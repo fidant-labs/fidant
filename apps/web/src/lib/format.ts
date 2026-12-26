@@ -17,6 +17,18 @@ export function toHex(bytes: Uint8Array): string {
 
 const UNITS = ["KB", "MB", "GB", "TB"];
 
+const numbers = new Map<string, Intl.NumberFormat>();
+
+/** One formatter per language and number of decimals: making one is slow, and the pages format sizes on every progress step. */
+function decimals(lang: Lang, digits: number): Intl.NumberFormat {
+  const key = `${lang}${digits}`;
+  const number =
+    numbers.get(key) ??
+    new Intl.NumberFormat(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  numbers.set(key, number);
+  return number;
+}
+
 /** A human-readable size in decimal units, like Finder shows: "8.4 MB", "512 bytes" ("8,4 MB", "512 byte" in Swedish). */
 export function formatBytes(bytes: number, lang: Lang): string {
   if (bytes < 1000) {
@@ -32,11 +44,7 @@ export function formatBytes(bytes: number, lang: Lang): string {
     unit = next;
   }
   const digits = value < 10 ? 1 : 0;
-  const number = new Intl.NumberFormat(lang, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(value);
-  return `${number} ${unit}`;
+  return `${decimals(lang, digits).format(value)} ${unit}`;
 }
 
 /** A name typed by someone else, trimmed, or "" if it has no letter or digit to show. */
