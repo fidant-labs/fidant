@@ -747,21 +747,23 @@ test("nightly.yml runs the whole suite in each leg, never one group", () => {
   assert.doesNotMatch(readFileSync(new URL("nightly.yml", dir), "utf8"), /FIDANT_E2E_GROUP/);
 });
 
-test("only cli-release.yml names the tap, its environment or its App, or may write attestations", () => {
+test("only cli-release.yml names the tap, its environment or its App, and only it and the release's attest job may write attestations", () => {
   const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
   assert.ok(names.includes("cli-release.yml"));
   type Job = { environment?: unknown; permissions?: unknown };
   const writesAttestations = (p: unknown) =>
     p === "write-all" ||
     (!!p && typeof p === "object" && (p as Record<string, unknown>).attestations === "write");
+  const writers: string[] = [];
   for (const name of names.filter((n) => n !== "cli-release.yml")) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.doesNotMatch(text, /homebrew-tap|TAP_APP_|create-github-app-token/i, name);
-    assert.doesNotMatch(text, /attestations\s*:\s*['"]?write/i, name);
     const workflow = parse(name);
     assert.ok(!writesAttestations(workflow.permissions), `${name}: permissions`);
     for (const [id, job] of Object.entries((workflow.jobs ?? {}) as Record<string, Job>)) {
-      assert.ok(!writesAttestations(job.permissions), `${name} ${id}: permissions`);
+      if (writesAttestations(job.permissions)) {
+        writers.push(`${name} ${id}`);
+      }
       const env = job.environment;
       const named = env && typeof env === "object" ? (env as { name?: unknown }).name : env;
       const environment = String(named ?? "")
@@ -770,4 +772,5 @@ test("only cli-release.yml names the tap, its environment or its App, or may wri
       assert.notEqual(environment, "tap", `${name} ${id}`);
     }
   }
+  assert.deepEqual(writers, ["release-jobs.yml attest", "release.yml release"]);
 });
