@@ -1,3 +1,4 @@
+import { bankid } from "./bankid.ts";
 import { coturn } from "./coturn.ts";
 import { mailpit } from "./mailpit.ts";
 import { server } from "./server.ts";
@@ -15,7 +16,13 @@ export interface Stack {
 
 // Services start in this order and stop in reverse. Later services (database, storage, relay)
 // get their own module next to server.ts and go into this list before the services that need them.
-const defaultServices: readonly Service[] = [coturn, mailpit, slack, server];
+const defaultServices: readonly Service[] = [
+  coturn,
+  mailpit,
+  slack,
+  bankid({ auto: true }),
+  server,
+];
 
 /**
  * Starts every service of the local stack. If one fails, the ones already running are stopped
