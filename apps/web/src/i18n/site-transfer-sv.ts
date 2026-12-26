@@ -164,6 +164,8 @@ const traces: TraceTexts = {
   },
 };
 
+const keepOpen = (phone: boolean): string =>
+  phone ? "Ha kvar sidan på skärmen" : "Håll fliken öppen";
 const goBack =
   "Det du tar emot kommer direkt från avsändaren, som måste ha Fidant igång. En telefon kan pausa Fidant medan en annan app används. Be avsändaren gå tillbaka till Fidant och försök sedan igen. Om det inte hjälper kan du be om en ny länk.";
 
@@ -192,7 +194,7 @@ export const transfer: TransferText = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
-    keepOpen: "Håll fliken öppen",
+    keepOpen,
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
     allDone: "Alla länkar har levererat det du skickade",
     closeTab: "Du kan stänga fliken",
@@ -350,6 +352,7 @@ export const transfer: TransferText = {
     progressFor: (name: string) => `Förlopp för ${name}`,
     copy: "Kopiera länk",
     copyFor: (name: string) => `Kopiera länken till ${name}`,
+    comeBack: "Kom tillbaka hit när du har delat. Länken kan pausas medan du är i en annan app.",
     copyNote: {
       copied: "Kopierad",
       failed: "Det gick inte att kopiera. Markera länken nedan och kopiera den själv.",
@@ -452,7 +455,8 @@ export const transfer: TransferText = {
       `Skickas från ${from ? `enheten hos ${from}` : "avsändarens enhet"} till din. Krypterat, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
-    receivingCaption: "Tar emot från avsändaren. Ha fliken öppen tills det är klart.",
+    receivingCaption: (phone: boolean) =>
+      `Tar emot från avsändaren. ${keepOpen(phone)} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
@@ -781,8 +785,8 @@ export const transfer: TransferText = {
       "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
-    statusLede:
-      "Det går iväg så fort deras sida är ansluten. Håll fliken öppen tills det har kommit fram.",
+    statusLede: (phone: boolean) =>
+      `Det går iväg så fort deras sida är ansluten. ${keepOpen(phone)} tills det har kommit fram.`,
     locked: "Ta bort det nedan för att ändra vad du skickar in.",
     remove: "Ta bort det du skickar in",
     lostServer:

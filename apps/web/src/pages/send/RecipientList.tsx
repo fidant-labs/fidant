@@ -40,6 +40,7 @@ import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatPercent, share } from "../../lib/format.ts";
+import { onPhone } from "../../lib/on-phone.ts";
 import type { ActivityLogs } from "../../lib/send-activity.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 
@@ -438,6 +439,9 @@ function RecipientRow({
               ref={shareRef}
               class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${open ? "" : "invisible"}`}
             >
+              {passable && onPhone() && (
+                <p class="m-0 basis-full text-[0.85rem] text-muted-foreground">{t.send.comeBack}</p>
+              )}
               {asked && (
                 <AllowButton
                   onAllow={() => onAllow(linkId)}

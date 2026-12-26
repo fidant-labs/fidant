@@ -5,6 +5,7 @@ import { Button } from "#components/ui/button";
 import { NotifyMe, type NotifyMeState } from "../../components/NotifyMe.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
+import { onPhone } from "../../lib/on-phone.ts";
 
 /** The open step, then how the links are doing, and Notify me or Send a new file or secret beside it. */
 export function SendBarRow({
@@ -56,7 +57,9 @@ export function SendBarRow({
           </span>
           <span>
             <span class="block">{sendingText}</span>
-            <span class="block font-normal text-muted-foreground">{t.send.keepOpen}</span>
+            <span class="block font-normal text-muted-foreground">
+              {t.send.keepOpen(onPhone())}
+            </span>
           </span>
         </span>
         <span

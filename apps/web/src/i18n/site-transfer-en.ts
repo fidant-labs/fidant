@@ -201,6 +201,9 @@ const traces: TraceTexts = {
   },
 };
 
+/** What the send, receive and submit pages ask for while something waits or moves: a phone pauses a page that isn't on the screen, open or not. */
+const keepOpen = (phone: boolean): string =>
+  phone ? "Keep this page on screen" : "Keep the tab open";
 /** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
 const goBack =
   "What you receive comes straight from the sender, so Fidant has to be running on their side. A phone can pause it while they use another app. Ask them to go back to Fidant, then try again. If that doesn't help, ask for a new link.";
@@ -231,7 +234,7 @@ export const transfer = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
-    keepOpen: "Keep the tab open",
+    keepOpen,
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
     allDone: "Every link has delivered what you sent",
     closeTab: "You can close this tab",
@@ -393,6 +396,8 @@ export const transfer = {
     progressFor: (name: string) => `Progress for ${name}`,
     copy: "Copy link",
     copyFor: (name: string) => `Copy link for ${name}`,
+    /** Over a card's Copy and Share on a phone. */
+    comeBack: "Come back here after sharing. The link can pause while you're in another app.",
     copyNote: {
       copied: "Copied",
       failed: "Couldn't copy. Select the link below and copy it yourself.",
@@ -513,7 +518,8 @@ export const transfer = {
       `Sent from ${from ? `${from}'s` : "the sender's"} device to yours. Encrypted, and never stored along the way.`,
     receivingTitle: "Downloading…",
     progressLabel: "Download progress",
-    receivingCaption: "Receiving from the sender. Keep this tab open until it's done.",
+    receivingCaption: (phone: boolean) =>
+      `Receiving from the sender. ${keepOpen(phone)} until it's done.`,
     doneTitle: "Download complete",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
@@ -861,8 +867,8 @@ export const transfer = {
       "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files. Several people can submit at once. If many do, yours goes through when one of them is done.",
     submit: "Submit",
     statusHeading: "Your submission",
-    statusLede:
-      "It goes as soon as their page is connected. Keep this tab open until it has arrived.",
+    statusLede: (phone: boolean) =>
+      `It goes as soon as their page is connected. ${keepOpen(phone)} until it has arrived.`,
     locked: "Remove it below to change what you submit.",
     remove: "Remove submission",
     lostServer:

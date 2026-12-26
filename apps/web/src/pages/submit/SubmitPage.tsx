@@ -45,6 +45,7 @@ import { share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
+import { onPhone } from "../../lib/on-phone.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
@@ -504,7 +505,7 @@ export function SubmitPage({
             {t.submit.statusHeading}
           </StepTitle>
           {/* Not once it stopped: nothing goes by itself then. */}
-          {recipient?.locked ? <div class="h-4" /> : <Lede>{t.submit.statusLede}</Lede>}
+          {recipient?.locked ? <div class="h-4" /> : <Lede>{t.submit.statusLede(onPhone())}</Lede>}
           <SubmissionCard
             recipient={recipient}
             usedUp={usedUp}
@@ -527,7 +528,7 @@ export function SubmitPage({
                 ? `${t.send.step(2, 2)}: ${t.submit.statusHeading}`
                 : `${t.send.step(1, 2)}: ${t.submit.title}`
         }
-        sub={delivered ? t.send.closeTab : unfinished ? t.send.keepOpen : undefined}
+        sub={delivered ? t.send.closeTab : unfinished ? t.send.keepOpen(onPhone()) : undefined}
         done={delivered}
         waiting={unfinished}
         progress={
