@@ -49,8 +49,8 @@
 // relay, and a later restart-offer adds nothing. So does a sender's page with TURN servers whose
 // browser ends its gathering within FIRST_ADDRESS_MS and names no address, as one that may only
 // use a relay does: it makes its offer on a second connection, with them (0209).
-// No ICE agent contacts a TURN server before its first local description, so nothing is reserved until the
-// offer came. Unless it says the sender allowed the relay, the recipient goes
+// No ICE agent contacts a TURN server before its first local description, so
+// nothing is reserved until the offer came. Unless it says the sender allowed the relay, the recipient goes
 // on as if `joined` had no TURN URL: a connection built with one is replaced
 // first by one without, on the same certificate, since the CLI's can't change (0167).
 // The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
@@ -70,8 +70,8 @@
 // A peer without TURN servers holds such a "failed" until its stall (onSetupStalled), so the
 // sender can be asked for the relay, and closes then. Firefox also closes the sender's unopened
 // channel with it: that ends nothing here, but it ends a sender with TURN servers at once (0209).
-// If ICE is connected when the stall is due but drops before the channel opens, the peer stalls at that drop. The CLI's library reports that
-// drop as "closed". Before the stall is due, its "closed" can also be a DTLS failure, which the
+// If ICE is connected when the stall is due but drops before the channel opens, the peer
+// stalls at that drop. The CLI's library reports that drop as "closed". Before the stall is due, its "closed" can also be a DTLS failure, which the
 // relay can't mend, so the peer closes at once (decision 0166).
 //
 // The version marker (peer-signal.ts) is an `ice` signal whose empty candidate has the username
