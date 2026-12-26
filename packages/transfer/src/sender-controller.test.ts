@@ -634,6 +634,28 @@ test("an ACCEPT past the start of the file continues a relayed transfer, and one
   }
 });
 
+test("a request link removed after a relayed part and added again never says that it went straight", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const answer = await joinRequest(parsed);
+  for (const [path, expected] of [
+    ["relay", true],
+    ["direct", undefined],
+  ] as const) {
+    const h = start(t, { relay: "allowed", payload });
+    const add = () => assert.ok(h.controller.add("", { request: answer }));
+    add();
+    h.open();
+    const peer = await h.join(request.linkId, A1);
+    peer.onOpen?.(acceptingChannel(answer.link.secret, A1), openInfo(path));
+    await dispatched(h, "accepted");
+    h.controller.remove(request.linkId);
+    add();
+    assert.equal(h.recipient()?.unsure, expected, path);
+  }
+});
+
 test("a path read while the socket is down is sent at the next read", async (t) => {
   const h = start(t, { payload });
   h.open();

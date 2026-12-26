@@ -217,7 +217,7 @@ function sendBundle(
     size: number;
     request: boolean;
     check?: string;
-    path?: string;
+    path?: string | Promise<OpenPath | undefined>;
     /** How many of its first bytes can be read, as zeros. The read after them never ends. */
     readable?: number;
     signal?: AbortSignal;
@@ -260,7 +260,10 @@ function sendBundle(
   });
   h.peers
     .at(-1)
-    ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo(path, 65536, check));
+    ?.options.onOpen(
+      recipient as unknown as RTCDataChannel,
+      openInfo(path as string, 65536, check),
+    );
   return result;
 }
 
@@ -1974,14 +1977,11 @@ test("the route shown stays the relay once it carried a part of the file, until 
   };
   const now = (path: OpenPath | undefined) => h.peers.at(-1)?.options.onPath?.(path);
   const of = (type: "path" | "route") => h.events.flatMap((e) => (e.type === type ? [e.path] : []));
-  const straight = () => h.events.flatMap((e) => (e.type === "route" ? [e.straight] : []));
 
   await run("direct", 0);
-  assert.equal(straight().at(-1), true);
   now(undefined);
   now("direct");
   assert.deepEqual(of("route"), ["direct", undefined, "direct"]);
-  assert.equal(straight().at(-1), false, "a part ran on an unknown route");
   now("relay");
   now("direct");
   now(undefined);
@@ -2006,23 +2006,151 @@ test("the route shown stays the relay once it carried a part of the file, until 
   got.length = 0;
   await run("direct", 0, size + 1);
   assert.equal(of("route").at(-1), "direct");
-  assert.equal(straight().at(-1), true);
-
-  // A direct attempt that continues a part of an unknown route.
-  now(undefined);
-  await lose();
-  h.controller.start();
-  await openSocket(h);
-  h.events.length = 0;
-  pair(h);
-  const next = channelPair();
-  h.peers.at(-1)?.options.onOpen(next.recipient as unknown as RTCDataChannel, openInfo("direct"));
-  await until(() => of("route").length > 0, "the route");
-  assert.deepEqual(of("route"), ["direct"]);
-  assert.deepEqual(straight(), [false]);
-  next.sender.close();
-  await lose();
 });
+
+type Taken = {
+  /** The route the attempt opens on, or "unread" when it ends before that is read. */
+  path: OpenPath | "unknown" | "unread";
+  /** The routes it moves to after its bytes arrived. */
+  moves?: (OpenPath | undefined)[];
+  /** How far its sender can read the file; without it, nothing arrives. */
+  to?: number;
+  /** Another file than the one before, so it starts over. */
+  over?: true;
+  /** The recipient hasn't answered the offer when it ends. */
+  asked?: boolean;
+  /** Its sender offers nothing before it ends. */
+  silent?: boolean;
+};
+
+const NEVER = new Promise<never>(() => {});
+
+for (const [name, expected, attempts] of [
+  ["direct", true, []],
+  ["direct on the part it continues", true, [{ path: "direct", to: 70_000 }]],
+  ["direct over a public address before it", true, [{ path: "stun", to: 70_000 }]],
+  ["the relay for the part it continues", false, [{ path: "relay", to: 70_000 }]],
+  ["the relay before it started over", false, [{ path: "relay", to: 70_000 }, { over: true }]],
+  [
+    "the relay for a moment before it started over",
+    false,
+    [{ path: "direct", to: 70_000, moves: ["relay", "direct"] }, { over: true }],
+  ],
+  ["unknown for the part it continues", false, [{ path: "unknown", to: 70_000 }]],
+  ["unknown before it started over", false, [{ path: "unknown", to: 70_000 }, { over: true }]],
+  [
+    "unknown for a moment on the part it continues",
+    false,
+    [{ path: "direct", to: 70_000, moves: [undefined, "direct"] }],
+  ],
+  ["unread for the part it continues", false, [{ path: "unread", to: 70_000 }]],
+  ["unread before it started over", false, [{ path: "unread", to: 70_000 }, { over: true }]],
+  ["the relay for an attempt that carried nothing", true, [{ path: "relay" }]],
+  ["unread for an attempt that carried nothing", true, [{ path: "unread" }, { over: true }]],
+  [
+    "unread for an attempt that added nothing to a direct part",
+    true,
+    [{ path: "direct", to: 70_000 }, { path: "unread" }],
+  ],
+  [
+    "unread for an attempt that got no offer",
+    true,
+    [
+      { path: "direct", to: 70_000 },
+      { path: "unread", silent: true },
+    ],
+  ],
+  [
+    "the relay for an attempt that got no offer",
+    true,
+    [
+      { path: "direct", to: 70_000 },
+      { path: "relay", silent: true },
+    ],
+  ],
+  ["unread for an offer nobody answered", true, [{ path: "unread", asked: true }]],
+  ["the relay for an offer nobody answered", true, [{ path: "relay", asked: true }]],
+] as [string, boolean, (Taken | { over: true })[]][]) {
+  test(`a file came straight (${expected}): ${name}`, async (t) => {
+    const link = createLink("https://fidant.test");
+    let got = 0;
+    let taken = 0;
+    let asks = false;
+    const over = new AbortController();
+    t.after(() => over.abort());
+    const h = harness(
+      t,
+      { link: { linkId: link.linkId, secret: link.secret } },
+      {
+        receive: () => ({
+          offer: () => {
+            taken++;
+            return asks ? NEVER : Promise.resolve(countingSink());
+          },
+          onResume: () => taken++,
+          onProgress: (bytes) => {
+            got = bytes;
+          },
+        }),
+      },
+    );
+    let size = 200_000;
+    const run = async ({ path, to = 0, asked = false, silent = false }: Taken) => {
+      const before = { got, taken };
+      asks = asked;
+      h.events.length = 0;
+      h.controller.start();
+      await openSocket(h);
+      pair(h);
+      const way =
+        path === "unread" ? NEVER : path === "unknown" ? Promise.resolve(undefined) : path;
+      if (silent) {
+        const { recipient } = channelPair();
+        h.peers
+          .at(-1)
+          ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo(way as string));
+        await settle();
+        return;
+      }
+      void sendBundle(h, {
+        secret: link.secret,
+        size,
+        request: false,
+        path: way,
+        readable: to,
+        signal: over.signal,
+      }).catch(() => {});
+      await until(() => taken > before.taken, "the offer");
+      if (to > 0) {
+        await until(() => got > before.got, "bytes of the file");
+      }
+      await settle();
+    };
+    for (const attempt of attempts) {
+      if (!("path" in attempt)) {
+        size++;
+        got = 0;
+        continue;
+      }
+      await run(attempt);
+      for (const path of attempt.moves ?? []) {
+        h.peers.at(-1)?.options.onPath?.(path);
+      }
+      h.peers.at(-1)?.options.onClose("connection-failed");
+      await settle();
+    }
+    await run({ path: "direct", to: 140_000 });
+    const routes = h.events.flatMap((e) => (e.type === "route" ? [e] : []));
+    assert.equal(routes.at(-1)?.straight, expected);
+    assert.ok(routes.every((r) => !r.straight || r.path === "direct"));
+    for (const path of ["relay", undefined] as const) {
+      h.peers.at(-1)?.options.onPath?.(path);
+      h.peers.at(-1)?.options.onPath?.("direct");
+      const now = h.events.flatMap((e) => (e.type === "route" ? [e.straight] : []));
+      assert.equal(now.at(-1), false, `then ${path}`);
+    }
+  });
+}
 
 test("a relayed attempt that carried no bytes leaves the next one its own route", async (t) => {
   const { h, secret, resumed } = await loseTakenOffer(t, countingSink(), undefined, "relay");

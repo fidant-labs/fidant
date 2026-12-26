@@ -65,6 +65,7 @@ import {
   type SenderAction,
   type SenderEffect,
   type SenderState,
+  tookDetour,
   turnLinks,
   update,
 } from "./sender-state.ts";
@@ -313,6 +314,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
   // Each request link's offers so far: each told the other end a safety number (0127 point 7). A
   // link removed and added again keeps its count.
   const offers = new Map<string, number>();
+  // The links removed once tookDetour(): a request's, added again, never says that it went straight.
+  const detours = new Set<string>();
   // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
   // server after the `host` that carries its grant (decision 0036).
   let heldTurnRefusals: { linkId: string; attempt: string }[] = [];
@@ -892,6 +895,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
         ...(request && { jobKey: request.jobKey }),
         ...(request && isUsedUp(link.linkId) && { usedUp: true }),
         ...(allowed && { relay: true }),
+        ...(detours.has(link.linkId) && { unsure: true }),
       });
       if (!findRecipient(state, link.linkId)) {
         return undefined;
@@ -914,6 +918,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
     },
     usedUp: isUsedUp,
     remove(linkId) {
+      const recipient = findRecipient(state, linkId);
+      if (recipient && tookDetour(recipient)) {
+        detours.add(linkId);
+      }
       // The reducer closes an active recipient's connection, and dispatch hosts the rest.
       dispatch({ type: "remove", linkId });
     },

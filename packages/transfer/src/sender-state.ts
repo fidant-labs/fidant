@@ -178,8 +178,9 @@
 //   An unknown path clears it too, so no route is claimed. Once our relay carried
 //   a part of what a recipient took on this link, it stays "relay", except on an
 //   attempt that turns out to start over instead of continuing (decision 0181).
-//   Once a part ran while the route was unknown, wentStraight() never says that
-//   the link's delivery went directly (decision 0203).
+//   Once our relay carried a part, or a part ran while the route was unknown,
+//   wentStraight() never says that the link's delivery went directly, also after
+//   it started over (decision 0203).
 // - Each attempt keeps the sender's own choice on our relay when the server
 //   paired it (`relayAllowed`: `allowRelay` or the link's grant), which its
 //   offer tells the recipient (0167), and whether its peer may use the relay
@@ -395,6 +396,8 @@ export type SenderAction =
       usedUp?: boolean;
       /** The sender already allowed our relay for this link: added with its grant. */
       relay?: boolean;
+      /** The link was on the list before, and tookDetour(). */
+      unsure?: boolean;
     }
   | { type: "remove"; linkId: string }
   /** Empties the list, as `remove` on every recipient, so the sender can start on a new file or secret. */
@@ -530,10 +533,15 @@ export function refusesRelay(
   );
 }
 
-/** True for a delivery whose every part is known to have gone directly between the two devices (decision 0203). */
+/** True once our relay, or a route that is unknown or not read yet, carried a part of what a recipient took on this link, on any attempt. */
+export function tookDetour({ status, own, relayed, unsure }: Recipient): boolean {
+  return relayed === true || unsure === true || (status === "receiving" && !own);
+}
+
+/** True for a delivery on a link whose every attempt is known to have gone directly between the two devices (decision 0203). */
 export function wentStraight(recipient: Recipient): boolean {
-  const { status, path, unsure } = recipient;
-  return status === "delivered" && path !== undefined && path !== "relay" && !unsure;
+  const { status, path } = recipient;
+  return status === "delivered" && path !== undefined && path !== "relay" && !tookDetour(recipient);
 }
 
 /** Finds a recipient by link ID. */
@@ -650,6 +658,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       ...(action.check ? { check: true as const } : {}),
       ...(jobKey === undefined ? {} : { jobKey }),
       ...(action.relay ? { relay: true as const } : {}),
+      ...(action.unsure ? { unsure: true as const } : {}),
     };
     const recipient = action.usedUp ? usedUp(added) : added;
     return { state: { recipients: [...state.recipients, recipient] }, effects: [] };

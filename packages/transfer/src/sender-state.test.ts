@@ -37,6 +37,7 @@ const ORIGIN = "https://192.168.1.5:8443";
 /** Attempt IDs, one per join. */
 const A = "attemptAAAAAAAAAAAAAAA";
 const B = "attemptBBBBBBBBBBBBBBB";
+const C = "attemptCCCCCCCCCCCCCCC";
 const TURN = [{ urls: ["turn:127.0.0.1:3478"], username: "1700000000", credential: "hmac" }];
 
 /** Applies actions in order and collects every effect. */
@@ -1050,7 +1051,7 @@ test("once the relay carried a part of a link's files, only an attempt that star
   }
 });
 
-test("a delivery went straight only when every part of it is known to have gone directly", () => {
+test("a delivery went straight only when every part any attempt took is known to have gone directly", () => {
   const { state: s0, linkId } = withRecipient();
   const path = (attempt: string, way: OpenPath | undefined): SenderAction => ({
     type: "path",
@@ -1118,6 +1119,41 @@ test("a delivery went straight only when every part of it is known to have gone 
         path(A, "relay"),
         ...taken(B, true),
         path(B, "direct"),
+      ],
+    ],
+    [
+      "the relay on an attempt before it started over",
+      false,
+      [...taken(A), path(A, "relay"), drop, ...taken(B), path(B, "direct")],
+    ],
+    [
+      "the relay for a whole copy that arrived damaged",
+      false,
+      [
+        ...taken(A),
+        path(A, "relay"),
+        { type: "receipt", linkId, match: false },
+        ...taken(B),
+        path(B, "direct"),
+      ],
+    ],
+    [
+      "unknown on an attempt before it started over",
+      false,
+      [...taken(A), path(A, undefined), drop, ...taken(B), path(B, "direct")],
+    ],
+    [
+      "the relay and unknown on attempts that nobody took",
+      true,
+      [
+        ...taken(A).slice(0, 2),
+        path(A, "relay"),
+        drop,
+        ...taken(B).slice(0, 2),
+        path(B, undefined),
+        { type: "declined", linkId },
+        ...taken(C),
+        path(C, "direct"),
       ],
     ],
   ];
