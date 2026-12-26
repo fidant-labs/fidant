@@ -189,6 +189,7 @@ export const info = {
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
           "Fidant has not been independently audited yet.",
           "You can run a command on your own computer that builds the code in the production branch on GitHub, which fidant.se is released from, and asks fidant.se for the same files. It shows that, at the addresses it asked for and at that moment, fidant.se answered with the same file contents and security headers. It doesn't show what other visitors or browsers get, other addresses, other headers, or our server, and it doesn't show that the code is safe. The command runs that code on your computer and relies on GitHub's answer for which version fidant.se runs.",
+          "Our releases normally come with a signed list of their files, and a public log that we can't change holds each list's fingerprint. You can compare what fidant.se serves with the list without building our code. Some releases may lack a list.",
         ],
         link: [
           "How to check what fidant.se serves",

@@ -188,6 +188,7 @@ export const info: InfoText = {
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
           "Fidant har ännu inte granskats av någon oberoende part.",
           "Du kan köra ett kommando på din egen dator som bygger koden i grenen production på GitHub, som fidant.se byggs från, och ber fidant.se om samma filer. Det visar att fidant.se, på de adresser kommandot frågade efter och just då, svarade med samma filinnehåll och säkerhetshuvuden. Det visar inte vad andra besökare eller webbläsare får, andra adresser, andra HTTP-huvuden eller vår server, och inte att koden är säker. Kommandot kör koden på din dator och litar på GitHubs svar om vilken version fidant.se kör.",
+          "Våra versioner kommer normalt med en signerad lista över sina filer, och en offentlig logg som vi inte kan ändra innehåller varje listas fingeravtryck. Du kan jämföra det som fidant.se levererar med listan utan att bygga vår kod. Vissa versioner kan sakna en lista.",
         ],
         link: [
           "Så kontrollerar du vad fidant.se levererar",
