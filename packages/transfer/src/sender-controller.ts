@@ -280,7 +280,7 @@ type Connection = {
   number?: string;
   /** What the sender said about the safety number, once they said it. */
   said?: boolean;
-  pathSent?: boolean;
+  pathSent?: ConnectionPath;
   /** Resolves once the path was read and reported, so the socket can close after it. */
   pathDone?: Promise<void>;
 };
@@ -345,9 +345,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
     }
   };
 
+  /** The first path of a connection, and `relay` once more if it moves to the relay later. */
   const sendPath = (linkId: string, connection: Connection, path: ConnectionPath) => {
-    if (!connection.pathSent) {
-      connection.pathSent = true;
+    const { pathSent } = connection;
+    if (!pathSent || (path === "relay" && (pathSent === "direct" || pathSent === "stun"))) {
+      connection.pathSent = path;
       signaling.send({ t: "path", link: linkId, path });
     }
   };

@@ -574,6 +574,28 @@ test("path is sent once and reported on every read, before the path action", asy
   );
 });
 
+test("a connection that moves to the relay sends path once more, and one that leaves it doesn't", async (t) => {
+  for (const [first, next, sent] of [
+    ["direct", "relay", ["direct", "relay"]],
+    ["stun", "relay", ["stun", "relay"]],
+    ["relay", "direct", ["relay"]],
+  ] as const) {
+    const h = start(t, { payload, relay: "allowed" });
+    h.open();
+    const linkId = added(h);
+    const peer = await h.join(linkId, A1);
+    peer.onOpen?.(silentChannel(), openInfo(first));
+    await settle();
+    for (const path of [next, first, next]) {
+      peer.onPath?.(path);
+    }
+    assert.deepEqual(
+      h.sent.filter((m) => m.t === "path"),
+      sent.map((path) => ({ t: "path", link: linkId, path })),
+    );
+  }
+});
+
 test("an unknown path is reported and clears the route, and sends nothing until one is known", async (t) => {
   const h = start(t, { payload });
   h.open();
