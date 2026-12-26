@@ -96,8 +96,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RESULT: ${{ needs.compare.outputs.result }}
         run: |
-          said="The check did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why."
-          [ "$RESULT" != different ] || said="fidant.se answered with something else than a build of the public code. The log of the compare job lists what differs."
+          said="The check did not finish or did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why."
+          [ "$RESULT" != different ] || said="fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs."
           body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"$'\n\n'"$said"$'\n\n'"What to do next: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/served-code.md"
           # Anyone can open an issue with this title, so only one the Actions bot opened counts.
           issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \

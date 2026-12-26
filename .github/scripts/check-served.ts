@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 
 const SITE = "https://fidant.se";
@@ -24,6 +25,10 @@ const site = runInNewContext(
   Object.create(null),
 ) as { handler: (event: unknown) => Answer; HEADERS: Record<string, string>; PAGES: string[] };
 export const pages = [...site.PAGES];
+const PUBLIC = fileURLToPath(new URL("../../apps/web/public", import.meta.url));
+export const publicFiles = readdirSync(PUBLIC, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name !== ".DS_Store")
+  .map((entry) => relative(PUBLIC, join(entry.parentPath, entry.name)).split(sep).join("/"));
 const checkedHeaders = [...Object.keys(site.HEADERS), "content-type"];
 
 /** The bucket key the edge function asks for at `path`, and the status and checked headers it gives a 200 from the bucket. */
@@ -143,14 +148,14 @@ type Waits = {
   now: () => number;
 };
 
-/** Compares, and when a file differs or gets no answer, once more: when no release was seen in progress for a whole minute, or after 30 minutes. */
+/** Compares, and when a release is in progress, a file differs or one gets no answer, once more: when no release was seen in progress for a whole minute, or after 30 minutes. */
 export async function settle(deps: Waits & { compare: () => Promise<Found> }): Promise<Found> {
   const deadline = deps.now() + WAIT_MS;
   const first = await deps.compare();
-  if (first.different === 0 && first.unanswered === 0) {
+  let busy = await deps.releasing();
+  if (!busy && first.different === 0 && first.unanswered === 0) {
     return first;
   }
-  let busy = await deps.releasing();
   while (deps.now() < deadline) {
     await deps.sleep(60_000);
     const wasBusy = busy;
@@ -266,6 +271,11 @@ export function readBuild(dist: string): { files: string[]; faults: string[] } {
     "index.submit.sv.html",
     "cli.json",
     "signals.json",
+    "llms.txt",
+    "sitemap.xml",
+    "request-template.txt",
+    "request-template.schema.json",
+    ...publicFiles,
   ]);
   for (const file of files.filter((name) => /\.(html|js|css)$/.test(name))) {
     for (const [, name] of readFileSync(join(dist, file), "utf8").matchAll(ASSET)) {

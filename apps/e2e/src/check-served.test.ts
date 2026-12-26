@@ -17,6 +17,7 @@ import {
   edge,
   main,
   pages,
+  publicFiles,
   readBuild,
   releasing,
   servedAt,
@@ -178,8 +179,8 @@ async function settled(found: number[], busy: boolean[], kind = "different") {
   return { left: last.different + last.unanswered, comparedAt };
 }
 
-test("no difference passes at once, and a difference or a missing answer is looked at again after a minute", async () => {
-  assert.deepEqual(await settled([0], []), { left: 0, comparedAt: [0] });
+test("no difference passes at once when no release is in progress, and a difference or a missing answer is looked at again after a minute", async () => {
+  assert.deepEqual(await settled([0], [false]), { left: 0, comparedAt: [0] });
   for (const kind of ["different", "unanswered"]) {
     assert.deepEqual(await settled([2, 0], [false], kind), { left: 0, comparedAt: [0, 1] });
     assert.deepEqual(await settled([2, 1], [false], kind), { left: 1, comparedAt: [0, 1] });
@@ -192,6 +193,11 @@ test("a difference waits for a release in progress, and a full minute after it w
     comparedAt: [0, 4],
   });
   assert.deepEqual(await settled([2], [false, true, false]), { left: 2, comparedAt: [0, 3] });
+});
+
+test("a build that already matches is compared again once the release in progress has ended", async () => {
+  assert.deepEqual(await settled([0, 1], [true, true, false]), { left: 1, comparedAt: [0, 3] });
+  assert.deepEqual(await settled([0, 0], [true]), { left: 0, comparedAt: [0, 30] });
 });
 
 test("a release that never ends holds a difference back for 30 minutes at most", async () => {
@@ -208,12 +214,18 @@ function writeBuild(dir: string): void {
     "index.html": page,
     "pages/404.html": page,
     "pages/sv/404.html": page,
-    "robots.txt": "User-agent: *",
+    "llms.txt": "",
+    "sitemap.xml": "",
+    "request-template.txt": "",
+    "request-template.schema.json": "{}",
     "cli.json": "{}",
     "signals.json": "[]",
     [`assets/${SCRIPT}`]: `new Worker(new URL("./${WORKER}", import.meta.url))`,
     [`assets/${WORKER}`]: "postMessage(1)",
   };
+  for (const file of publicFiles) {
+    files[file] = "";
+  }
   for (const kind of ["receive", "submit"]) {
     files[`index.${kind}.en.html`] = `${page}${kind} en`;
     files[`index.${kind}.sv.html`] = `${page}${kind} sv`;
@@ -253,6 +265,10 @@ test("a build is compared only when it holds every file the site needs and nothi
     "index.submit.sv.html",
     "cli.json",
     "signals.json",
+    "robots.txt",
+    ".well-known/security.txt",
+    "sitemap.xml",
+    "llms.txt",
     `assets/${SCRIPT}`,
     `assets/${WORKER}`,
   ]) {
@@ -265,7 +281,10 @@ test("a build is compared only when it holds every file the site needs and nothi
   await withBuild((dist) => {
     drop(dist, "robots.txt");
     symlinkSync("../gone", join(dist, "robots.txt"));
-    assert.deepEqual(readBuild(dist).faults, ["robots.txt is neither a file nor a directory"]);
+    assert.deepEqual(readBuild(dist).faults, [
+      "robots.txt is neither a file nor a directory",
+      "robots.txt is missing",
+    ]);
   });
   await withBuild((dist) => {
     mkdirSync(join(dist, "pages/unlisted"));

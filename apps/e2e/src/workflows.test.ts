@@ -337,7 +337,7 @@ test("served-code.yml reports a difference apart from a check that didn't compar
     title,
     "--body",
     body(
-      "fidant.se answered with something else than a build of the public code. The log of the compare job lists what differs.",
+      "fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs.",
     ),
   ]);
   const open = { number: 7, title, user: { login: "github-actions[bot]" } };
@@ -347,7 +347,7 @@ test("served-code.yml reports a difference apart from a check that didn't compar
     "7",
     "--body",
     body(
-      "The check did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why.",
+      "The check did not finish or did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why.",
     ),
   ]);
   assert.ok(existsSync(new URL("../../../docs/runbooks/served-code.md", import.meta.url)));

@@ -21,7 +21,7 @@ Whoever sees it first acts on it.
 3. If none of these explains every line, treat it as a bad release and follow `malicious-release.md` at once. Its stop doesn't help when the attacker controls the CDN or the domain.
 4. Close the issue once a later run has passed.
 
-## When the issue says that the check did not compare everything
+## When the issue says that the check did not finish or did not compare everything
 
 This is no sign by itself that fidant.se serves something else. The run's log says why:
 
@@ -48,4 +48,4 @@ The check counts as working only after this.
 
    If it prints a line that starts with `production moved`, a merge came in between and no issue follows: run the `gh workflow run` command again, then step 3.
 5. `gh api --paginate 'repos/fidant-labs/fidant/issues?state=open&per_page=100' --jq '.[] | select(.title == "Served code check failed" and .user.login == "github-actions[bot]") | .number'` must print one number. With it, `gh issue view <number> --json body,comments --jq '[.body, .comments[].body] | map(select(contains("actions/runs/<run id>") and contains("fidant.se answered with something else"))) | length'` must print `1`.
-6. Clean up: `gh issue close <number>`, then `git push origin --delete test-served-code`.
+6. Clean up: `gh issue close <number> --comment "This was a test of the check: the build was changed on purpose. fidant.se was not."`, then `git push origin --delete test-served-code`.
