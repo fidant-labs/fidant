@@ -38,9 +38,11 @@ export function useCopyNote() {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const hide = useRef(() => setNote("")).current;
+  const gone = useRef(false);
 
   useEffect(
     () => () => {
+      gone.current = true;
       clearTimeout(timer.current);
       if (hideLast === hide) {
         hideLast = () => {};
@@ -50,6 +52,9 @@ export function useCopyNote() {
   );
 
   const showNote = (next: CopyNote) => {
+    if (gone.current) {
+      return;
+    }
     clearTimeout(timer.current);
     if (next === "copied") {
       hideLast();

@@ -390,7 +390,9 @@ export function DoneStep({
               </p>
               {texts.length > 0 && (
                 <Hint class="m-0">
-                  {file.fields ? t.receive.bundle.answersNotSaved : t.secret.notSaved(texts.length)}
+                  {file.fields && !singleField(file.fields)
+                    ? t.receive.bundle.answersNotSaved
+                    : t.secret.notSaved(texts.length)}
                 </Hint>
               )}
               {view.items.map((item, i) => {
