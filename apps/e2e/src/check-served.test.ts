@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -24,6 +25,9 @@ import {
   settle,
   verdict,
 } from "../../../.github/scripts/check-served.ts";
+import { type Gh, stored } from "../../../.github/scripts/signed-list.ts";
+
+const sha256 = (body: string | Buffer) => createHash("sha256").update(body).digest("hex");
 
 function assertServes(file: string) {
   const served = servedAt(file);
@@ -129,7 +133,7 @@ test("the checked headers are the edge function's security headers and the conte
 });
 
 test("a file is the same only with the expected status, headers and the built bytes", () => {
-  const built = Buffer.from("page");
+  const built = sha256("page");
   const headers = {
     "content-security-policy": "default-src 'self'",
     "referrer-policy": "no-referrer",
@@ -297,6 +301,10 @@ test("a build is compared only when it holds every file the site needs and nothi
   });
 });
 
+const noGh: Gh = () => {
+  throw new Error("gh was called");
+};
+
 type Fetch = (path: string, init: RequestInit) => Response | Promise<Response> | undefined;
 
 /** Stands in for a fidant.se that serves `dist`, apart from the answers `answer` gives. Returns what was asked. */
@@ -329,9 +337,13 @@ const cut = () =>
 test("compare asks for every served file without following a redirect, and counts a difference apart from no answer", async (t) => {
   await withBuild(async (dist) => {
     const { files } = readBuild(dist);
+    const counts = async () => {
+      const { different, unanswered } = await compare(files);
+      return { different, unanswered };
+    };
     const { asked } = serve(t, dist);
-    assert.deepEqual(await compare(dist, files), { different: 0, unanswered: 0 });
-    assert.equal(asked.length, files.length - 1, "all but the root index.html");
+    assert.deepEqual(await counts(), { different: 0, unanswered: 0 });
+    assert.equal(asked.length, files.size - 1, "all but the root index.html");
     assert.ok(asked.every(({ init }) => init.redirect === "manual"));
 
     serve(t, dist, (path) => {
@@ -343,7 +355,7 @@ test("compare asks for every served file without following a redirect, and count
       }
       return path === "/cli.json" ? cut() : undefined;
     });
-    assert.deepEqual(await compare(dist, files), { different: 1, unanswered: 2 });
+    assert.deepEqual(await counts(), { different: 1, unanswered: 2 });
   });
 });
 
@@ -373,6 +385,7 @@ test("the result is different only when an answer differed, superseded when prod
           sleep: async () => {},
           now: () => 0,
           tip,
+          gh: noGh,
         });
         said = "passed";
       } catch (error) {
@@ -456,6 +469,388 @@ test("a release counts as in progress until its run and every infra deploy compl
     [`${api}/release.yml/runs?branch=production&per_page=20`, { authorization: "Bearer t" }],
     [`${api}/deploy-infra.yml/runs?branch=main&per_page=20`, { authorization: "Bearer t" }],
   ]);
+});
+
+const TIP = "a".repeat(40);
+const COPY = `https://fidant.se/attestations/${TIP}.json`;
+type List = [name: string, sha256: string][];
+type Certificate = Record<string, unknown>;
+
+const listOf = (dist: string): List => [...readBuild(dist).files];
+
+/** A bundle as actions/attest makes one, with what gh would find in its certificate where its signature would be. */
+const bundleOf = (
+  list: List,
+  { commit = TIP, ...certificate }: { commit?: string } & Certificate = {},
+) => ({
+  signedBy: {
+    subjectAlternativeName:
+      "https://github.com/fidant-labs/fidant/.github/workflows/release-jobs.yml@refs/heads/main",
+    issuer: "https://token.actions.githubusercontent.com",
+    sourceRepositoryURI: "https://github.com/fidant-labs/fidant",
+    sourceRepositoryRef: "refs/heads/production",
+    sourceRepositoryDigest: commit,
+    runnerEnvironment: "github-hosted",
+    ...certificate,
+  },
+  dsseEnvelope: {
+    payload: Buffer.from(
+      JSON.stringify({
+        subject: list.map(([name, digest]) => ({ name, digest: { sha256: digest } })),
+        predicate: {
+          // What a list says of itself: anyone who can run a workflow here can claim the newest commit.
+          buildDefinition: { resolvedDependencies: [{ digest: { gitCommit: TIP } }] },
+        },
+      }),
+    ).toString("base64"),
+  },
+});
+type Bundle = ReturnType<typeof bundleOf>;
+
+/** Stands in for gh with a signature that is always right, so that only what the script checks itself decides. */
+const signing =
+  (calls: string[][] = [], logged = true): Gh =>
+  (args) => {
+    if (args[0] === "--version") {
+      return "gh";
+    }
+    calls.push(args);
+    const bundle = JSON.parse(readFileSync(args[4] ?? "", "utf8")) as Bundle;
+    const statement = JSON.parse(
+      Buffer.from(bundle.dsseEnvelope.payload, "base64").toString("utf8"),
+    ) as { subject: { digest: { sha256: string } }[] };
+    const file = sha256(readFileSync(args[2] ?? ""));
+    assert.ok(statement.subject.some(({ digest }) => digest.sha256 === file));
+    return JSON.stringify([
+      {
+        verificationResult: {
+          signature: { certificate: bundle.signedBy },
+          verifiedTimestamps: logged ? [{ type: "Tlog" }] : [],
+          statement,
+        },
+      },
+    ]);
+  };
+
+type World = {
+  /** The bundles in GitHub's store, or the status it answers with. */
+  store: Bundle[] | number;
+  /** What fidant.se answers at the copy's address: a bundle, a text or a status. */
+  copy: Bundle | string | number;
+};
+
+/** Runs the check against `world` and a fidant.se that serves a whole small build, apart from the answers `answer` gives. */
+async function attest(
+  t: TestContext,
+  make: (list: List, dist: string) => Partial<World>,
+  { answer, tips = [TIP], gh = signing() }: { answer?: Fetch; tips?: string[]; gh?: Gh } = {},
+) {
+  let said = "";
+  let result = "";
+  const lines: string[] = [];
+  await withBuild(async (dist, out) => {
+    writeFileSync(out, "");
+    const list = listOf(dist);
+    const world: World = { store: [bundleOf(list)], copy: bundleOf(list), ...make(list, dist) };
+    const { restore } = serve(t, dist, answer);
+    const site = globalThis.fetch;
+    const log = t.mock.method(console, "log", (line: string) => lines.push(line));
+    const mock = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      if (url === COPY) {
+        if (typeof world.copy === "number") {
+          return new Response(null, { status: world.copy });
+        }
+        return new Response(
+          typeof world.copy === "string" ? world.copy : JSON.stringify(world.copy),
+        );
+      }
+      const digest = url.match(
+        /^https:\/\/api\.github\.com\/repos\/fidant-labs\/fidant\/attestations\/sha256:([0-9a-f]{64})\?per_page=100$/,
+      )?.[1];
+      if (!digest) {
+        return site(url, init);
+      }
+      if (typeof world.store === "number") {
+        return new Response(null, { status: world.store });
+      }
+      const found = world.store.filter(({ dsseEnvelope }) =>
+        Buffer.from(dsseEnvelope.payload, "base64").toString("utf8").includes(digest),
+      );
+      return found.length > 0
+        ? Response.json({ attestations: found.map((bundle) => ({ bundle })) })
+        : new Response(null, { status: 404 });
+    });
+    const before = process.env.GITHUB_OUTPUT;
+    process.env.GITHUB_OUTPUT = out;
+    let time = 0;
+    let looked = 0;
+    try {
+      await main(["--attested"], {
+        releasing: async () => false,
+        sleep: async (ms) => {
+          time += ms;
+        },
+        now: () => time,
+        tip: () => tips[Math.min(looked++, tips.length - 1)] ?? "",
+        gh,
+      });
+      said = "passed";
+    } catch (error) {
+      said = String(error);
+    } finally {
+      mock.mock.restore();
+      log.mock.restore();
+      restore();
+      if (before === undefined) {
+        delete process.env.GITHUB_OUTPUT;
+      } else {
+        process.env.GITHUB_OUTPUT = before;
+      }
+    }
+    result = readFileSync(out, "utf8");
+  });
+  return { said, result, log: lines.join("\n") };
+}
+
+const only = (bundle: Bundle) => ({ store: [bundle], copy: bundle });
+
+test("the signed list passes when it covers every file fidant.se serves and both places have it", async (t) => {
+  const calls: string[][] = [];
+  const passed = await attest(t, () => ({}), { gh: signing(calls) });
+  assert.deepEqual([passed.said, passed.result], ["passed", ""], passed.log);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0]?.slice(5), [
+    "--repo",
+    "fidant-labs/fidant",
+    "--cert-identity",
+    "https://github.com/fidant-labs/fidant/.github/workflows/release-jobs.yml@refs/heads/main",
+    "--source-ref",
+    "refs/heads/production",
+    "--source-digest",
+    TIP,
+    "--deny-self-hosted-runners",
+    "--format",
+    "json",
+  ]);
+});
+
+for (const [what, certificate, field] of [
+  ["an old release", { commit: "b".repeat(40) }, "sourceRepositoryDigest"],
+  ["a build of another branch", { sourceRepositoryRef: "refs/heads/other" }, "sourceRepositoryRef"],
+  ["a self-hosted runner", { runnerEnvironment: "self-hosted" }, "runnerEnvironment"],
+  [
+    "another workflow",
+    {
+      subjectAlternativeName:
+        "https://github.com/fidant-labs/fidant/.github/workflows/ci.yml@refs/heads/main",
+    },
+    "subjectAlternativeName",
+  ],
+  [
+    "another branch's copy of the workflow",
+    {
+      subjectAlternativeName:
+        "https://github.com/fidant-labs/fidant/.github/workflows/release-jobs.yml@refs/heads/other",
+    },
+    "subjectAlternativeName",
+  ],
+  [
+    "another repository",
+    { sourceRepositoryURI: "https://github.com/someone/fidant" },
+    "sourceRepositoryURI",
+  ],
+] as [string, Certificate, string][]) {
+  test(`a list signed for ${what} is refused, whatever it says of itself, and says nothing of fidant.se`, async (t) => {
+    const { said, result, log } = await attest(t, (list) => only(bundleOf(list, certificate)));
+    assert.match(said, /no signed list of a{40}'s files that passes every check was found/);
+    assert.doesNotMatch(said, /differs/);
+    assert.equal(result, "result=unlisted\n");
+    assert.match(log, new RegExp(`its certificate's ${field} is `));
+  });
+}
+
+test("a list that Sigstore's public log doesn't hold, or that gh refuses, is refused", async (t) => {
+  const unlogged = await attest(t, () => ({}), { gh: signing([], false) });
+  assert.equal(unlogged.result, "result=unlisted\n");
+  assert.match(unlogged.log, /public log doesn't hold it/);
+  const refused = await attest(t, () => ({}), {
+    gh: (args) => {
+      if (args[0] !== "--version") {
+        throw new Error("bad\n::error::signature");
+      }
+      return "";
+    },
+  });
+  assert.equal(refused.result, "result=unlisted\n");
+  assert.doesNotMatch(refused.log, /^::/m, "no answer from outside starts a line of the log");
+});
+
+test("a site that mixes files of several releases differs from the newest list, though other lists name each file", async (t) => {
+  const old = "old security page";
+  const { said, result, log } = await attest(
+    t,
+    (list) => ({
+      store: [
+        bundleOf(list),
+        bundleOf(
+          list.map(([name, digest]) =>
+            name === "pages/security/index.html" ? [name, sha256(old)] : [name, digest],
+          ),
+          { commit: "b".repeat(40) },
+        ),
+      ],
+    }),
+    {
+      answer: (path) =>
+        path === "/security"
+          ? new Response(old, { headers: edge("/security", "en").headers })
+          : undefined,
+    },
+  );
+  assert.match(said, /fidant\.se differs from the signed list of a{40}/);
+  assert.equal(result, "result=different\n");
+  assert.match(
+    log,
+    /^different \/security \(pages\/security\/index\.html\): status 200, body differs$/m,
+  );
+});
+
+test("two lists of the newest commit that cover the site only together don't pass", async (t) => {
+  const { said, result, log } = await attest(t, (list) => ({
+    store: [
+      bundleOf(list.filter(([name]) => name !== "robots.txt")),
+      bundleOf(list.filter(([name]) => name !== "cli.json")),
+    ],
+    copy: 404,
+  }));
+  assert.match(said, /the signed list of a{40} is incomplete/);
+  assert.equal(result, "");
+  assert.match(log, /^robots\.txt is missing$/m);
+});
+
+test("a list without a file the site needs, a script that only another script names included, doesn't pass", async (t) => {
+  for (const file of ["robots.txt", "pages/security/index.html", `assets/${WORKER}`]) {
+    const { said, result, log } = await attest(t, (list) =>
+      only(bundleOf(list.filter(([name]) => name !== file))),
+    );
+    assert.match(said, /the signed list of a{40} is incomplete/, file);
+    assert.equal(result, "");
+    assert.ok(log.split("\n").includes(`${file} is missing`), file);
+  }
+});
+
+test("a list with other paths doesn't pass: a page the site has no address for, a file at another's path, a path twice or one outside the site", async (t) => {
+  const page = await attest(t, (list) =>
+    only(bundleOf([...list, ["pages/unlisted/index.html", sha256("x")]])),
+  );
+  assert.match(page.said, /incomplete or doesn't match site\.js/);
+  assert.match(page.log, /site\.js in this checkout doesn't serve pages\/unlisted\/index\.html/);
+
+  const swapped = await attest(t, (list) => {
+    const digests = new Map(list);
+    return only(
+      bundleOf(
+        list.map(([name, digest]) => [
+          name,
+          (name === "pages/index.html" && digests.get("pages/send/index.html")) ||
+            (name === "pages/send/index.html" && digests.get("pages/index.html")) ||
+            digest,
+        ]),
+      ),
+    );
+  });
+  assert.equal(swapped.result, "result=different\n");
+  assert.match(swapped.log, /^different \/ \(pages\/index\.html\)/m);
+
+  for (const extra of [
+    ["robots.txt", sha256("other")],
+    ["../robots.txt", sha256("")],
+    ["assets/../robots.txt", sha256("")],
+    ["/robots.txt", sha256("")],
+    ["a\n::error::b.js", sha256("")],
+    ["a.js", "not a hash"],
+  ] as List) {
+    const { said, result, log } = await attest(t, (list) => only(bundleOf([...list, extra])));
+    assert.match(said, /no signed list of a{40}'s files that passes/, extra[0]);
+    assert.equal(result, "result=unlisted\n");
+    assert.doesNotMatch(log, /::error/);
+  }
+});
+
+test("a release without a list, or with one in only one place, is reported without saying that fidant.se differs", async (t) => {
+  const none = await attest(t, () => ({ store: [], copy: 404 }));
+  assert.match(none.said, /no signed list of a{40}'s files that passes every check was found/);
+  assert.match(none.said, /This doesn't tell whether fidant\.se serves the published code/);
+  assert.equal(none.result, "result=unlisted\n");
+  for (const [world, place] of [
+    [{ store: [] }, "GitHub's attestation store"],
+    [{ copy: 404 }, COPY],
+    [{ copy: "<html>" }, COPY],
+  ] as [Partial<World>, string][]) {
+    const { said, result } = await attest(t, () => world);
+    assert.ok(said.includes(`${place} doesn't have that list`), said);
+    assert.match(said, /fidant\.se answered with the files on the signed list/);
+    assert.equal(result, "result=unlisted\n");
+  }
+});
+
+test("a place that gives no answer isn't taken for one without the list", async (t) => {
+  for (const world of [{ store: 403 }, { copy: 503 }]) {
+    const passed = await attest(t, () => world);
+    assert.deepEqual([passed.said, passed.result], ["passed", ""], passed.log);
+    assert.match(passed.log, /^no list from .*: it .*answered (403|503)/m);
+  }
+  const { said, result } = await attest(t, () => ({ store: 403, copy: 404 }));
+  assert.match(said, /gave no answer that tells/);
+  assert.equal(result, "");
+});
+
+test("an address without an answer, a production that moved on and a missing gh each say so in the attested check", async (t) => {
+  const silent = await attest(t, () => ({}), {
+    answer: (path) => {
+      if (path === "/send") {
+        throw new TypeError("fetch failed");
+      }
+      return undefined;
+    },
+  });
+  assert.match(silent.said, /gave no answer at 1 addresses/);
+  assert.equal(silent.result, "");
+  const moved = await attest(t, () => ({ store: [], copy: 404 }), { tips: [TIP, "b".repeat(40)] });
+  assert.match(moved.said, /production moved from a{40} to b{40}/);
+  assert.equal(moved.result, "result=superseded\n");
+  const missing = await attest(t, () => ({}), { gh: noGh });
+  assert.deepEqual([missing.said, missing.result], ["Error: gh was called", ""]);
+});
+
+test("GitHub's store is read page by page, only at GitHub, until a list of the commit turns up", async (t) => {
+  const digest = "c".repeat(64);
+  const first = `https://api.github.com/repos/fidant-labs/fidant/attestations/sha256:${digest}?per_page=100`;
+  const second = "https://api.github.com/repositories/1/attestations/x?after=1";
+  const list: List = [["robots.txt", digest]];
+  const read = async (link: string, token?: string) => {
+    const asked: [string, unknown][] = [];
+    const mock = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      asked.push([url, new Headers(init.headers).get("authorization")]);
+      return url === first
+        ? Response.json(
+            { attestations: [{ bundle: { dsseEnvelope: { payload: "e30=" } } }] },
+            { headers: { link: `<${link}>; rel="next"` } },
+          )
+        : Response.json({ attestations: [{ bundle: bundleOf(list) }] });
+    });
+    const { claims } = await stored([digest], TIP, token);
+    mock.mock.restore();
+    return { asked, found: claims.map(({ files }) => [...files]) };
+  };
+  assert.deepEqual(await read(second, "t"), {
+    asked: [
+      [first, "Bearer t"],
+      [second, "Bearer t"],
+    ],
+    found: [list],
+  });
+  assert.deepEqual(await read("https://example.com/", ""), { asked: [[first, null]], found: [] });
 });
 
 test("the build env drops what the release does not set and keeps the rest", () => {
