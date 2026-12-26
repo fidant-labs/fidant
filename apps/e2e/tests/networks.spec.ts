@@ -950,6 +950,12 @@ test.describe("the recipient's relay connection reset mid-transfer", { tag: "@re
 // nor its connection: the leak checks see what reaches the server, its logs and coturn, and the
 // page's recorded traffic, with the file and a send link's key watched.
 test.describe("the CLI", () => {
+  /** coturn closed the CLI's allocation, which would last 10 minutes. A session that only sent STUN closes with an empty user. */
+  const expectCliReleased = (start: number) =>
+    expect
+      .poll(async () => (await since(coturnLog, start)).toString())
+      .toMatch(/closed \(2nd stage\), user <[^>]+> .* remote 198\.51\.100\.2:/);
+
   test.use({ remoteBrowsers: { recipient: remoteBrowsers.b1, sender: remoteBrowsers.b1 } });
 
   test("sends across home routers", async ({ actor, observed, leaks, canary, baseURL }) => {
@@ -1079,6 +1085,7 @@ test.describe("the CLI", () => {
       ]);
       // coturn allocated the CLI's relay address: evidence apart from the CLI's own stats.
       expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
+      await expectCliReleased(coturnStart);
 
       // A connection per attempt, and the granted one reserved the page's own relay address and
       // runs over it, through TLS on 443.
@@ -1502,10 +1509,7 @@ test.describe("the CLI", () => {
             '{"event":"path","path":"relay"}',
           ]);
         expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
-        // The CLI came out of router-a. Left open, its allocation would last 10 minutes.
-        await expect
-          .poll(async () => (await since(coturnLog, coturnStart)).toString())
-          .toMatch(/closed \(2nd stage\).* remote 198\.51\.100\.2:/);
+        await expectCliReleased(coturnStart);
         await expect.poll(() => pathOf(page)).toMatch(/relay/);
         await watchIcePasswords(leaks, "sender", page);
       });
