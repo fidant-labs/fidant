@@ -2,7 +2,7 @@
 
 `.github/workflows/served-code.yml` compares fidant.se with a build of `production`, and with the signed list of the newest release's files, after each push to `production` and on a schedule (`docs/decisions/0183-prove-the-served-code.md`; "Checking what fidant.se serves" in `docs/how-fidant-works.md` says what it compares and what it can miss). The schedule asks for a run every hour, but GitHub can start one hours late.
 
-It opens the issue "Served code check failed", or comments on the open one, when fidant.se differs from the build or the list, when the list is missing, or when it couldn't compare everything. The issue says what each of the two comparisons found. Anyone can open an issue with that title and comment on the real one, so go by the author, `github-actions[bot]`, of the issue and of each comment.
+It opens the issue "Served code check failed", or comments on the open one, when fidant.se differs from the build or the list, when the list is missing in one or both of its places, or when it couldn't compare everything. The issue says what each of the two comparisons found. Anyone can open an issue with that title and comment on the real one, so go by the author, `github-actions[bot]`, of the issue and of each comment.
 
 No alarm tells you when the check itself has stopped. The [list of runs](https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml) shows when one last passed.
 
@@ -22,23 +22,27 @@ Whoever sees it first acts on it.
 3. If none of these explains every line, treat it as a bad release and follow `malicious-release.md` at once. Its stop doesn't help when the attacker controls the CDN or the domain.
 4. Close the issue once a later run has passed. A release that you re-run makes no push, so start the check yourself when it has ended: `gh workflow run served-code.yml`.
 
-## When the issue says that the signed list is missing
+## When the issue says that a signed list is missing
 
-This is no sign by itself that fidant.se serves something else: go by what the issue says about the comparison with a build. Each release puts its list in two places, GitHub's attestation store and `https://fidant.se/attestations/<commit>.json`, and doesn't wait for either.
+Each release puts its list in two places, GitHub's attestation store and `https://fidant.se/attestations/<commit>.json`, and doesn't wait for either.
+
+- `only one of the list's two places has it`: fidant.se answered with the files on the list in the other place, at every address checked.
+- `No signed list of the newest release's files could be verified`: this comparison can't tell what fidant.se serves. The release may have made none, but a swapped site can look like this too. Go by the comparison with a build. If the issue says anything else about it than that fidant.se answered with a build, build the commit yourself as in step 2 of the section above, before you look for the list.
 
 1. The log of the run's `attested` job has a line `no list from <place>: <why>` for each place without one, and a line `refused a list from <place>: <why>` for a list that didn't pass. A refusal by `gh attestation verify` that doesn't say what didn't match can also mean that `gh` couldn't reach Sigstore: re-run the failed jobs.
 2. With `sha` set to the commit in those lines, `gh run list --repo fidant-labs/fidant --workflow release.yml --branch production --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId'` prints the release's run ID. With it, `gh run view <run id> --repo fidant-labs/fidant --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion] | @tsv'` prints each job's ID, name and conclusion.
 3. If `release / attest` or `release / copy` did not end in `success`, its log says why. Re-run it: `gh run rerun --repo fidant-labs/fidant --job <job id>`. After `attest`, `copy` runs again too. GitHub keeps the files they need for 30 days. If it fails again, the next release makes a list of its own.
-4. If both ended in `success`, a list that was there is gone. Find out who removed it. At GitHub, someone with the right to can delete it under Attestations in the Actions tab. In the bucket, the release's role can't delete, but a maintainer signed in to AWS and an infra deploy job can, and the bucket keeps the versions of a deleted file. The other copy is still good: step 4 of "Check after the first merge: the first signed list" checks one by hand. Re-running `attest` as in step 3 makes a new list.
+4. If both ended in `success`, a list that was there is gone or was replaced. Find out who did it. At GitHub, someone with the right to can delete it under Attestations in the Actions tab. In the bucket, the release's role can't delete, but a maintainer signed in to AWS and an infra deploy job can, and the bucket keeps the versions of a deleted file. A list in the other place is still good: step 4 of "Check after the first merge: the first signed list" checks one by hand. Re-running `attest` as in step 3 makes a new list.
 5. When the run has ended, start the check with `gh workflow run served-code.yml`, and close the issue once it has passed.
 
-## When the issue says that the check did not finish or did not compare everything
+## When the issue says that a comparison did not finish or did not compare everything
 
-This is no sign by itself that fidant.se serves something else. The run's log says why:
+It can't tell what fidant.se serves, and a swapped site can look like this too. The run's log says why:
 
 - `no answer` and an address: fidant.se gave no whole answer there, twice. Open https://fidant.se yourself. If it doesn't answer you either, or the log or your browser names a problem with the certificate, find out why before you do anything else: someone who took over the domain can cause that too. Otherwise re-run the failed jobs.
 - `is missing`, `is neither a file nor a directory` or `site.js in this checkout doesn't serve`: the build isn't whole, or it doesn't match `apps/infra/edge/site.js` on `main`. That happens when `main` adds or removes a page, or adds a file to `apps/web/public`, and `production` doesn't have that merge yet. If the issue "Promote failed" is open, follow `release-failures.md`. If not, and a re-run of all jobs says the same, find out what changed the build.
-- `is incomplete or doesn't match site.js in this checkout`, in the `attested` job: the same as above, for the signed list.
+- `is incomplete or doesn't match site.js in this checkout`, in the `attested` job: the same as above, for the signed list. If the log also has a line that starts with `different` and says `body differs`, follow the first section instead.
+- `no signed list of <commit> was found, and a place that may hold one gave no usable answer`, in the `attested` job: GitHub or fidant.se didn't answer. Re-run the failed jobs.
 - Anything else, such as a failed install or a job that ran out of time: re-run the failed jobs.
 
 Close the issue once a later run has passed.
