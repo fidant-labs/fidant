@@ -75,12 +75,12 @@ esac
 );
 chmodSync(join(bin, "aws"), 0o755);
 
-// DIES is a pattern on "<tool> <arguments>": a call that matches it is killed.
+// DIES is a pattern on "<tool> <arguments>": a call that matches it is killed. In bash, because dash, Linux's sh, drops exported functions.
 for (const tool of ["jq", "xargs", "grep", "cat", "mktemp"]) {
   const real = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
   writeFileSync(
     join(bin, tool),
-    `#!/bin/sh
+    `#!/usr/bin/env bash
 case "${tool} $*" in $DIES) kill -9 $$ ;; esac
 exec '${real}' "$@"
 `,
