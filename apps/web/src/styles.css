@@ -108,10 +108,11 @@
     /* A visible bottom bar, or App's pill about a transfer on another page, covers the end of the
        viewport, so App leaves this room under the page, and a control that focus scrolls into view
        stops above it. In a window too small for them, at 400 % zoom or with large text, both end the
-       page instead. Not a media query, whose rem ignores the page's own text size. */
+       page instead. Not a media query, whose rem ignores the page's own text size. No limit is a
+       whole pixel, so this is more than any room they need or less than any page is long, never near 0. */
     --bars-fit: calc(
-      max(min(100dvh - 24rem, 100vw - 15rem), min(100dvh - 19.99rem, 100vw - 39.99rem)) *
-      999
+      max(min(100dvh - 24.01rem, 100vw - 17.99rem), min(100dvh - 19.99rem, 100vw - 39.99rem)) *
+      99999
     );
     --bar-room: 0rem;
     --bottom-room: var(--bar-room);
@@ -122,10 +123,6 @@
     --bottom-cover: clamp(0rem, var(--bars-fit), var(--bottom-room));
     scroll-padding-bottom: var(--bottom-cover);
   }
-  /* What gets focus on a bar that sticks is in view already. Chromium would scroll the page to lift it out of the scroll padding. */
-  :is([data-page-bar], [data-pill]) * {
-    scroll-margin-block: var(--bottom-cover) calc(-1 * var(--bottom-cover));
-  }
   /* Below lg the docs pages' menu bar (DocsLayout, h-12 and a 1px border) sticks under the header. */
   @media (max-width: 63.99rem) {
     html:has([data-docs-bar]) {
@@ -133,7 +130,10 @@
     }
   }
   html:has([data-pill]) {
-    --bottom-room: clamp(2rem, var(--bars-fit), var(--pill-room));
+    --bottom-room: calc(
+      max(0rem, var(--bar-room) - 2rem) +
+      clamp(2rem, var(--bars-fit), var(--pill-room))
+    );
   }
   [data-pill] {
     max-height: max(var(--pill-max), -1 * var(--bars-fit));
@@ -155,7 +155,8 @@
   /* A row is one or two short lines here, so less room does, which a phone on its side needs. */
   @media (min-width: 40rem) {
     html:has([data-pill] > :nth-child(2)) {
-      --pill-room: min(11.5rem, 48dvh);
+      --pill-max: min(10.5rem, 48dvh - 1rem);
+      --pill-room: calc(var(--pill-max) + 1rem);
     }
   }
   /* The LostServer bar sticks only in a window of 40 by 20 rem or more. Not a media query, whose rem ignores the page's own text size. */
@@ -190,8 +191,9 @@
     --bar-room: max(6rem, 32rem - 140vw);
     --pill-bottom: calc(var(--bar-room) - 1rem);
   }
-  html:has([data-page-bar]:not([hidden] *)):has([data-pill]) {
-    --bottom-room: calc(var(--bar-room) - 2rem + clamp(2rem, var(--bars-fit), var(--pill-room)));
+  /* What gets focus on a bar that sticks is in view already. Chromium would scroll the page to lift it out of the scroll padding. */
+  html:has(:is([data-page-bar], [data-pill]) :focus) {
+    --bottom-cover: 0rem;
   }
   /* The traces drawer below lg (TraceDrawer) covers the page but isn't modal, so this locks the page's scrolling (0059). */
   @media (max-width: 63.99rem) {

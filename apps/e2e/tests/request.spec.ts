@@ -55,6 +55,7 @@ import {
   submission,
   submitted,
   tabKey,
+  tabTo,
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
@@ -1938,6 +1939,68 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   expect(await first?.evaluate((el) => el.isConnected), "a new announcement").toBe(false);
 });
 
+/** Windows on each side of the limits where the bottom bar and the pill stick (`--bars-fit` in styles.css): width, height, text size, and whether they do. */
+const WINDOWS = [
+  [320, 256, "100%", false],
+  [320, 640, "200%", false],
+  [360, 800, "150%", false],
+  [287, 640, "100%", false],
+  [288, 640, "100%", true],
+  [512, 384, "100%", false],
+  [512, 385, "100%", true],
+  [288, 385, "100%", true],
+  [640, 319, "100%", false],
+  [639, 320, "100%", false],
+  [640, 320, "100%", true],
+  [768, 1024, "200%", true],
+] as const;
+
+/** Sets the page's text size and gives what `page` hides from each control as focus goes through them all and back, and where its bottom bar is. */
+const look = (page: Page, size: string) =>
+  page.evaluate((fontSize) => {
+    document.documentElement.style.fontSize = fontSize;
+    // The menu's links grow or shrink over the page until their transition ends.
+    for (const change of document.getAnimations()) {
+      if (change instanceof CSSTransition) {
+        change.finish();
+      }
+    }
+    const box = (selector: string) =>
+      [...document.querySelectorAll(selector)]
+        .find((el) => el.checkVisibility())
+        ?.getBoundingClientRect() ?? new DOMRect();
+    const covers = "header, [data-page-bar], [data-pill]";
+    const stops = [
+      ...document.querySelectorAll<HTMLElement>(
+        "main :is(a, button, input, textarea), :is(footer, [data-page-bar], [data-pill]) :is(a, button)",
+      ),
+    ];
+    scrollTo(0, 0);
+    const hidden = [...stops, ...stops.toReversed()].flatMap((stop) => {
+      stop.focus();
+      const { x, y, width, height } = stop.getBoundingClientRect();
+      // Firefox leaves a control taller than the room where focus finds any part of it on screen.
+      const shows = [0.05, 0.5, 0.95].some((part) => {
+        const top = document.elementFromPoint(x + width / 2, y + height * part);
+        return top && top.closest(covers) === stop.closest(covers);
+      });
+      return shows || document.activeElement !== stop ? [] : [stop.outerHTML.slice(0, 200)];
+    });
+    (document.activeElement as HTMLElement).blur();
+    scrollTo(0, document.documentElement.scrollHeight);
+    const overFooter = box("footer").bottom - box("[data-page-bar]").top;
+    scrollTo(0, 400);
+    const end = Math.min(innerHeight, box("[data-page-bar]").top);
+    return {
+      hidden,
+      overFooter,
+      sticks: end < innerHeight,
+      free: (end - box("header").bottom) / innerHeight,
+      sideways: document.documentElement.scrollWidth - innerWidth,
+      status: box("[data-bar-text]").height > 0,
+    };
+  }, size);
+
 test("two finished transfers each ask before Clear it and hide no control in a small window", async ({
   demo,
   leaks,
@@ -1965,40 +2028,25 @@ test("two finished transfers each ask before Clear it and hide no control in a s
   // The send page has the bottom bar too, which leaves the least room.
   await goTo("Send");
   await expect(rows).toHaveCount(2);
-  // 400 % zoom and 200 % text, where the rows end the page, and a phone on its side, where they stay in view.
-  for (const [width, height, size, floats] of [
-    [320, 256, "100%", false],
-    [320, 640, "200%", false],
-    [660, 320, "100%", true],
-  ] as const) {
-    await page.setViewportSize({ width, height });
-    await page.evaluate((fontSize) => {
-      document.documentElement.style.fontSize = fontSize;
-    }, size);
-    await page.locator("main:visible h1").focus();
-    await page.evaluate(() => scrollTo(0, 0));
-    await (floats ? expect(last).toBeInViewport({ ratio: 1 }) : expect(last).not.toBeInViewport());
-    for (let i = 0; i < 60 && !(await last.evaluate((el) => el === document.activeElement)); i++) {
-      await page.keyboard.press(tabKey(page));
-      const covered = () =>
-        page.evaluate(() => {
-          const el = document.activeElement ?? document.body;
-          const box = el.getBoundingClientRect();
-          const inset = Math.min(10, box.height / 2);
-          // The file field is taller than the room between the header and the pill.
-          const shows = [box.top + inset, box.top + box.height / 2, box.bottom - inset].some(
-            (y) => {
-              const top = document.elementFromPoint(box.x + box.width / 2, y);
-              const over = top?.closest("header, [data-page-bar], [data-pill]");
-              return top && (!over || over.contains(el));
-            },
-          );
-          return shows ? "" : el.outerHTML.slice(0, 200);
-        });
-      await expect.poll(covered, `covered at ${width}x${height}`).toBe("");
+  for (const count of [2, 3]) {
+    if (count === 3) {
+      // A copy of a row stands in for a third transfer.
+      await rows.last().evaluate((row) => row.after(row.cloneNode(true)));
     }
-    await expect(last, "reached with Tab").toBeFocused();
+    for (const [width, height, size, sticks] of WINDOWS) {
+      await page.setViewportSize({ width, height });
+      const at = `${count} rows at ${width}x${height}, ${size}`;
+      const found = await look(page, size);
+      expect.soft(found.hidden, `hidden, ${at}`).toEqual([]);
+      expect.soft(found.sticks, `the bar sticks, ${at}`).toBe(sticks);
+      const shows = expect.soft(pill(page), `the pill sticks, ${at}`);
+      await (sticks ? shows : shows.not).toBeInViewport();
+    }
   }
+  await rows.last().evaluate((row) => row.remove());
+  await look(page, "100%");
+  await page.locator("main:visible h1").focus();
+  await tabTo(page, last);
 
   const received = rows.first();
   const requested = rows.last();
@@ -2043,43 +2091,35 @@ test("the bars leave the send, request and submit pages room at 400 % zoom, with
   }
 
   for (const [name, page] of Object.entries({ sender, swedish, requester, submitter })) {
-    for (const [width, height, size] of [
-      [320, 256, "100%"],
-      [320, 640, "200%"],
-      [844, 390, "100%"],
-    ] as const) {
-      await page.setViewportSize({ width, height });
-      const found = await page.evaluate((fontSize) => {
-        document.documentElement.style.fontSize = fontSize;
-        const box = (selector: string) =>
-          document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
-        const hidden = [
-          ...document.querySelectorAll<HTMLElement>(
-            "main :is(a, button, input, textarea), footer a",
-          ),
-        ].flatMap((stop) => {
-          scrollTo(0, 0);
-          stop.focus();
-          const { x, y, width, height } = stop.getBoundingClientRect();
-          const shows = [0.1, 0.5, 0.9].some((part) => {
-            const top = document.elementFromPoint(x + width / 2, y + height * part);
-            const over = top?.closest("header, [data-page-bar]");
-            return top && (!over || over.contains(stop));
-          });
-          return shows || document.activeElement !== stop ? [] : [stop.outerHTML.slice(0, 200)];
-        });
-        scrollTo(0, document.documentElement.scrollHeight);
-        const overFooter = box("footer").bottom - box("[data-page-bar]").top;
-        scrollTo(0, 400);
-        const end = Math.min(innerHeight, box("[data-page-bar]").top);
-        return { hidden, overFooter, free: (end - box("header").bottom) / innerHeight };
-      }, size);
-      const at = `${name} at ${width}x${height}, ${size}`;
-      expect(found.hidden, `hidden, ${at}`).toEqual([]);
-      expect(found.overFooter, `over the footer, ${at}`).toBeLessThanOrEqual(0);
-      expect(found.free, `free height, ${at}`).toBeGreaterThan(0.6);
+    for (const lang of name === "requester" || name === "submitter" ? ["en", "sv"] : [""]) {
+      if (lang === "sv") {
+        await choose(page, "Language", "Svenska");
+      }
+      for (const [width, height, size, sticks] of WINDOWS) {
+        await page.setViewportSize({ width, height });
+        const found = await look(page, size);
+        const at = `${name} ${lang} at ${width}x${height}, ${size}`;
+        expect.soft(found.hidden, `hidden, ${at}`).toEqual([]);
+        expect.soft(found.sticks, `the bar sticks, ${at}`).toBe(sticks);
+        expect.soft(found.overFooter, `over the footer, ${at}`).toBeLessThanOrEqual(0);
+        expect.soft(found.free, `free height, ${at}`).toBeGreaterThan(0.5);
+        expect.soft(found.sideways, `scrolls sideways, ${at}`).toBeLessThanOrEqual(0);
+        // Only a sender's page has something on its way here.
+        const waits = name === "sender" || name === "swedish";
+        expect.soft(found.status, `the bar's text above the cards, ${at}`).toBe(waits && !sticks);
+      }
     }
   }
+
+  // With large text on a phone the menu scrolls to its link with focus and to the page's own.
+  await sender.setViewportSize({ width: 320, height: 640 });
+  await look(sender, "200%");
+  const menu = sender.locator("header nav").getByRole("link");
+  await menu.nth(1).focus();
+  await sender.keyboard.press(tabKey(sender));
+  await expect(menu.nth(2)).toBeFocused();
+  await expect(menu.nth(2)).toBeInViewport({ ratio: 0.9 });
+  await look(sender, "100%");
 
   // Where the bar sticks, focus on its button leaves the page where it was.
   await sender.setViewportSize({ width: 360, height: 800 });

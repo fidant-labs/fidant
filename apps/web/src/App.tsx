@@ -644,7 +644,7 @@ function Layout({
         role="status"
         // Only what changed is announced, not every transfer again.
         aria-atomic="false"
-        class="pointer-events-none fixed inset-x-0 bottom-(--pill-bottom) z-40 flex justify-center px-4"
+        class="pointer-events-none z-40 flex justify-center px-4"
       >
         {/* Keyed, so a second clear in a row is announced too. */}
         {pressed?.cleared && (
