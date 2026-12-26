@@ -562,8 +562,198 @@ test("a peer lost before the file waits 1 s for `host-gone`, which says the send
 
   h.controller.start();
   await openSocket(h);
+  pair(h);
+  const again = silentChannel();
+  h.peers.at(-1)?.options.onOpen(again, openInfo());
+  again.dispatchEvent(new Event("close"));
+  await settle();
   h.receive({ t: "host-gone" });
+  assert.equal(h.sockets.length, 3, "a new attempt waits for the sender");
+  t.mock.timers.tick(15_000);
   assert.deepEqual(h.ends.at(-1), { type: "error", problem: "left" });
+});
+
+/** Where a link's recipient can be when its sender's socket drops, before Receive. */
+const BEFORE_RECEIVE = {
+  "a peer that never answered": () => {},
+  "the wait for our relay": (h: Harness) => {
+    const { link, attempt } = lastJoin(h);
+    h.receive({ t: "turn-up", link, attempt });
+    h.peers.at(-1)?.options.onSetupStalled?.();
+    assert.equal(h.events.at(-1)?.type, "relay-wait");
+  },
+  "an open offer": (h: Harness) => h.peers.at(-1)?.options.onOpen(silentChannel(), openInfo()),
+} as const;
+
+for (const [where, reach] of Object.entries(BEFORE_RECEIVE)) {
+  test(`a link's recipient waits 15 s for a sender whose socket dropped, from ${where}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    for (const back of [true, false]) {
+      const { h } = await sendLink(t);
+      pair(h);
+      reach(h);
+      const sockets = h.sockets.length;
+      h.receive({ t: "host-gone" });
+      await until(() => h.sockets.length > sockets, "the new attempt");
+      assert.equal(h.events.findLast((e) => e.type !== "peer-closed")?.type, "connecting");
+      await openSocket(h);
+      assert.equal(lastJoin(h).wait, true, "which the server holds until the sender is back");
+      t.mock.timers.tick(14_999);
+      assert.deepEqual(h.ends, []);
+      if (back) {
+        pair(h);
+        assert.equal(h.peers.length, 2);
+        t.mock.timers.tick(29_999);
+        assert.deepEqual(h.ends, [], "the sender's return ends the wait");
+        // A later drop gets a wait of its own.
+        h.receive({ t: "host-gone" });
+        await openSocket(h);
+        t.mock.timers.tick(14_999);
+        assert.deepEqual(h.ends, []);
+      }
+      t.mock.timers.tick(1);
+      assert.deepEqual(h.ends, [{ type: "error", problem: "left" }]);
+      t.mock.timers.tick(60_000);
+      assert.equal(h.ends.length, 1);
+    }
+  });
+}
+
+test("a recipient's own drops and a held waiting place don't make the wait for the sender longer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await sendLink(t);
+  pair(h);
+  h.receive({ t: "host-gone" });
+  await openSocket(h);
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(5000);
+  assert.equal(h.sockets.at(-1)?.sent.length, 2, "the same join again");
+  h.socket().drop();
+  t.mock.timers.tick(1000);
+  assert.equal(h.sockets.length, 3);
+  await openSocket(h);
+  assert.equal(lastJoin(h).wait, true);
+  t.mock.timers.tick(8999);
+  assert.deepEqual(h.ends, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "left" }]);
+});
+
+test("a link the server doesn't know is waited for only once it had a sender", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dead = await sendLink(t);
+  dead.h.receive({ t: "refused", reason: "unknown" });
+  assert.deepEqual(dead.h.ends, [{ type: "error", problem: "unknown" }]);
+
+  // Both sockets drop at once, and the recipient's is back first.
+  const { h, linkId } = await sendLink(t);
+  pair(h);
+  h.receive({ t: "relay", link: linkId, data: "signal" });
+  h.socket().drop();
+  await openSocket(h);
+  assert.equal(lastJoin(h).wait, undefined, "after a restart the server says `starting`");
+  h.receive({ t: "refused", reason: "unknown" });
+  assert.deepEqual(h.ends, []);
+  assert.equal(lastJoin(h).wait, true);
+  assert.equal(h.sockets.length, 2, "on the same socket");
+  pair(h);
+  assert.equal(h.peers.length, 2);
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(h.ends, []);
+  // From the sender it means that it dropped the link.
+  const gone = { type: "error", problem: "unknown" };
+  h.receive({ t: "refused", reason: "unknown" });
+  assert.deepEqual(h.ends, [gone]);
+  // Try again hears it at once.
+  h.controller.start();
+  await openSocket(h);
+  h.receive({ t: "refused", reason: "unknown" });
+  assert.deepEqual(h.ends, [gone, gone]);
+});
+
+test("the offer and a safety number are asked again on the new connection", async (t) => {
+  const link = createLink("https://fidant.test");
+  const numbers: string[] = [];
+  const sizes: { size: number }[] = [];
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      receive: (attempt, key, path) => ({
+        ...offers(sizes)(attempt, key, path),
+        confirm: async (number) => {
+          numbers.push(number);
+          return true;
+        },
+      }),
+    },
+  );
+  h.controller.start();
+  for (const check of ["123 456", "654 321"]) {
+    await openSocket(h);
+    pair(h);
+    sendBundle(h, { secret: link.secret, size: 100, request: false, check }).catch(() => {});
+    await until(() => sizes.length === numbers.length && numbers.at(-1) === check, "the offer");
+    const sockets = h.sockets.length;
+    h.receive({ t: "host-gone" });
+    await until(() => h.sockets.length > sockets, "the new attempt");
+  }
+  assert.deepEqual(numbers, ["123 456", "654 321"]);
+  assert.deepEqual(h.ends, []);
+});
+
+test("someone who leaves after each answer gets 5 connections with a link's safety number, then needs start()", async (t) => {
+  const { h } = await sendLink(t);
+  const leave = async (check: boolean, message: ServerMessage = { t: "host-gone" }) => {
+    pair(h);
+    Object.assign(h.peers.at(-1)?.peer ?? {}, { answered: true, check });
+    const sockets = h.sockets.length;
+    h.receive(message);
+    if (h.sockets.length > sockets) {
+      await openSocket(h);
+    }
+  };
+  for (let i = 0; i < 6; i++) {
+    await leave(false);
+  }
+  for (let i = 0; i < 4; i++) {
+    await leave(true, i % 2 ? { t: "refused", reason: "turn" } : undefined);
+  }
+  assert.deepEqual(h.ends, []);
+  assert.equal(h.sockets.length, 11);
+  await leave(true);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+  assert.equal(h.sockets.length, 11, "no sixth connection by itself");
+});
+
+test("an offer declined just before the sender's socket drops stays declined", async (t) => {
+  const link = createLink("https://fidant.test");
+  let decline: (() => void) | undefined;
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      receive: () => ({
+        offer: () =>
+          new Promise((resolve) => {
+            decline = () => resolve({ type: "declined" });
+          }),
+        onResume: () => {},
+        onProgress: () => {},
+      }),
+    },
+  );
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  sendBundle(h, { secret: link.secret, size: 100, request: false }).catch(() => {});
+  await until(() => decline !== undefined, "the offer");
+  decline?.();
+  await Promise.resolve();
+  h.receive({ t: "host-gone" });
+  await until(() => h.ends.length > 0, "the end");
+  assert.deepEqual(h.ends, [{ type: "declined" }]);
+  assert.equal(h.sockets.length, 1);
 });
 
 test("an emailed link asks the gate, sends the code and joins with the token", async (t) => {
@@ -1960,6 +2150,28 @@ test("continue: a connection whose safety number we answered isn't followed by a
   lostPeer(peer);
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
   assert.equal(h.sockets.length, 1);
+});
+
+test("continue: a link's run waits 15 s for a sender whose socket dropped before the accept", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const back of [true, false]) {
+    const { h } = await carryLink(t, { accepted: false });
+    await channelUp(h);
+    h.receive({ t: "host-gone" });
+    await until(() => h.sockets.length > 1, "the new attempt");
+    h.socket().open();
+    assert.equal(lastJoin(h).wait, true);
+    t.mock.timers.tick(14_999);
+    if (back) {
+      await channelUp(h);
+      t.mock.timers.tick(60_000);
+      assert.deepEqual(h.ends, []);
+      continue;
+    }
+    assert.deepEqual(h.ends, []);
+    t.mock.timers.tick(1);
+    assert.deepEqual(h.ends, [{ type: "error", problem: "left" }]);
+  }
 });
 
 test("in `continue` mode the connect timeout starts at `joined`, not while the socket never opens", async (t) => {

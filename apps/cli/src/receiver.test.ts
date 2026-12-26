@@ -51,6 +51,7 @@ const DELAYS = {
   busy: 1,
   starting: 1,
   hostGoneGrace: 1,
+  senderBack: 50,
   linger: 1,
   closeWait: 1,
   repark: () => 1,
@@ -2822,12 +2823,19 @@ for (const [what, leaves] of [
     },
   ],
 ] as const) {
-  test(`a send link's sender that left before the accept ends the run as left, ${what}`, async () => {
+  test(`a send link's sender that left before the accept ends the run as left unless it comes back, ${what}`, async () => {
     const h = await startLink();
     await pairLink(h);
-    leaves(h);
+    await leave(h, leaves);
+    joinsAre(h, [false, true]);
     assert.deepEqual(await h.receiver.done, { type: "error", problem: "left" });
-    await joinsNoMore(h, 1);
+    await joinsNoMore(h, 2);
+
+    const back = await startLink({ delays: { senderBack: 60_000 } });
+    await pairLink(back);
+    await leave(back, leaves);
+    send(await pairLink(back), [report()]);
+    assert.deepEqual(await back.receiver.done, savedReport());
   });
 }
 

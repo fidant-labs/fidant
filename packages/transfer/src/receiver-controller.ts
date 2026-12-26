@@ -43,7 +43,8 @@
 // a row, and a first one that never opened ends the run; after it, new attempts follow for
 // `delays.giveUp` from the drop until the caller says new bytes arrived (`progressed`), with a
 // link's `join` waiting for its sender. A group, and a connection whose safety number someone in
-// the middle could now guess (0017), end instead.
+// the middle could now guess (0017), end instead. A link's sender whose own socket dropped before
+// the accept is waited for in both modes (0186).
 //
 // It logs nothing. The link's secret, the request's keys and the derived secret stay in the memory
 // of the page that made it.
@@ -77,8 +78,11 @@
 //   end this one.
 // - `relay` goes to the peer. `refused` ends the attempt with the matching
 //   message, except a `busy`, or any refusal after `host-gone`, once the
-//   channel is open (decision 0031). `host-gone` ends it until the file starts
-//   arriving. A transfer under way needs the server only to recover a dropped
+//   channel is open (decision 0031). Until the file starts arriving, `host-gone` starts a new
+//   attempt whose `join` carries `wait`, since the sender may only have lost its signaling
+//   connection: a sender that hosts the link again within `delays.senderBack` is paired at once, and
+//   otherwise the page ends as "left" (decision 0186). An emailed link ends at once: the server
+//   dropped its binding with the sender's socket. A transfer under way needs the server only to recover a dropped
 //   route, not to go on (the sender may only have
 //   lost its signaling connection), so then `host-gone` is only remembered: if
 //   the sender's tab really closed, the peer drops too (at the latest when ICE
@@ -101,14 +105,16 @@
 //   attempt starts (new socket, new attempt ID), unless this page already
 //   answered the sender's offer: the answer gave anyone in the middle this
 //   connection's safety number, so every new connection would be another guess, and only
-//   the recipient's "Try again" makes one. A `token` counts only as the
+//   the recipient's "Try again" makes one, apart from those that follow `host-gone` and a grant of
+//   the relay, at most MAX_ANSWERS answers in all (decision 0186). A `token` counts only as the
 //   answer to a code this page sent. A socket that never opened is
 //   left to the signaling client's own retries. A server that started less
 //   than STARTING_MS ago may not know the sender's link yet, because the
 //   sender is still reconnecting, and refuses with `starting`: the page sends
 //   the same `join` again on the same socket after 1 s, and each
 //   `join` re-arms the connect timeout, so the server decides when waiting
-//   ends (decision 0018). `refused: unknown` always ends the attempt.
+//   ends (decision 0018). `refused: unknown` ends the attempt, unless a sender took this page's
+//   join before and the attempt followed by itself: then the page waits for it as after `host-gone` (decision 0186).
 // - Once the connection opened, the server sends `resume` with a token for
 //   this side of the attempt (decision 0033), kept only in memory and replaced
 //   by each new one. While the page holds a token it has not sent, a dropped
@@ -304,6 +310,8 @@ const DELAYS = {
   starting: 1000,
   /** After the peer drops, for a `host-gone` that says the sender left. */
   hostGoneGrace: 1000,
+  /** For a send link's sender whose own socket dropped to host the link again (decision 0186). */
+  senderBack: 15_000,
   /** A one-to-one request's channel open this long starts the count of MAX_REJOINS over (decision 0131). */
   steady: 10_000,
   /** After DECLINE or RECEIPT, for the sender to close the channel, and a group's hold (decisions 0124 and 0125). */
@@ -323,8 +331,9 @@ export const CONTACT_AFTER_MS = 60_000;
 const MAX_REJOINS = 4;
 
 /**
- * Connections of a one-to-one request that sent their answer, which tells the other end the safety
- * number, before only `start()` makes another (decision 0127 point 7).
+ * Connections of a one-to-one request, or of a link with the safety number, that sent their answer,
+ * which tells the other end the number, before only `start()` makes another (decisions 0127 point 7
+ * and 0186).
  */
 const MAX_ANSWERS = 5;
 
@@ -687,6 +696,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let paired = false;
   // The sender granted our relay for this link: kept through `start()`, and by `session` through a reload (FID-719).
   let granted = false;
+  // A send link's sender took this run's join, or had its socket drop first: it may be back in a moment.
+  let met = false;
+  // What ends the wait for that sender (decision 0186).
+  let seeking: { problem: "left"; stop: () => void } | undefined;
   // The recipient asked for an emailed link's code, so its step says so.
   let codeAsked = false;
   // Ended attempts whose peer or socket hasn't closed yet: a peer that lingers after DECLINE or
@@ -731,6 +744,18 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (last) {
         options.onEnd(end, last);
       }
+    }
+  };
+
+  const stopSeeking = () => {
+    seeking?.stop();
+    seeking = undefined;
+  };
+  /** Ends the run with `problem` unless the sender takes a join within `ms`, however many attempts that takes. */
+  const seek = (problem: "left", ms: number) => {
+    if (seeking?.problem !== problem) {
+      stopSeeking();
+      seeking = { problem, stop: limit(ms, () => endRun({ type: "error", problem })) };
     }
   };
 
@@ -818,7 +843,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   // `turnRestarts` counts the attempts started by `refused` with `turn` since the last start().
   // `reparks` counts a request page's parks again after a closed socket in a row. Every other
   // start, among them the park after `host-gone`, which follows a `joined`, counts from 0 again.
-  const begin = (rejoins = 0, turnRestarts = 0, reparks = 0) => {
+  // `clicked`: by start(), so a link the server doesn't know is said at once.
+  const begin = (rejoins = 0, turnRestarts = 0, reparks = 0, clicked = false) => {
     clearTimeout(pause);
     const previous = latest;
     if (previous && !previous.ended) {
@@ -845,8 +871,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       receiving: false,
       hostGone: false,
       relayRefused: false,
-      // After the accept a link's `join` waits for its sender too (0146).
-      ...((request || accepted()) && { parked: true }),
+      // A link's `join` waits for a sender that left (0186), and for any after the accept (0146).
+      ...((request || accepted() || seeking?.problem === "left") && { parked: true }),
       ended: false,
       timers: [],
       current: () => current(),
@@ -885,8 +911,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     let waiting = false;
     /** The signaling client was closed for good: no `join` can go out again. */
     let signalingClosed = false;
-    /** The channel got stuck on "connecting", so the new attempt counts as a rejoin, not a turn restart. */
-    let stuckJoin = false;
+    /** What the new attempt counts as when this one is `rejoining`. */
+    let rejoinAs: "turn" | "rejoin" | "same" = "turn";
     // Runs from the channel's open, and again from each reconnect after a stall, until the attempt
     // is released, its channel is lost or ICE stalls: a stalled channel still reads "open".
     let steadyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -917,7 +943,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       ) {
         return false;
       }
-      const spent = answers + (oneToOne && !trusted && attempt.peer?.answered ? 1 : 0);
+      const guess = oneToOne ? !trusted : options.link && attempt.peer?.check;
+      const spent = answers + (guess && attempt.peer?.answered ? 1 : 0);
       if (spent >= MAX_ANSWERS) {
         finish(LOST, false, true);
         return true;
@@ -1009,6 +1036,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       const letsGo = end.type === "received" || end.type === "declined";
       const held = !waiting && !(carries && signalingClosed);
       release(attempt, linger, group !== undefined && letsGo && !attempt.hostGone && held);
+      stopSeeking();
       attempt.ending = end;
       if (carries) {
         // A group's run ends instead of parking: whoever collects parks a fresh one.
@@ -1075,9 +1103,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     const dropped = () => {
       if (attempt.rejoining && current()) {
-        // Only now, with the part kept: the new attempt continues it. A stuck channel isn't
+        // Only now, with the part kept: the new attempt continues it. Only the sender's `turn` is
         // counted in turnRestarts, which also makes the new attempt start with our relay.
-        again(stuckJoin ? "rejoin" : "turn");
+        again(rejoinAs);
       } else {
         attempt.receiveFailed = true;
         lost();
@@ -1093,7 +1121,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         lost();
         return;
       }
-      stuckJoin = true;
+      rejoinAs = "rejoin";
       attempt.rejoining = true;
       abort.abort(new Error("joining again"));
     };
@@ -1620,6 +1648,24 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       pair(joined, derived.signalKey, certificate);
     };
     /**
+     * Whether a refused link's `join` is sent again once this run met its sender: on `unknown` it may
+     * be back in a moment (decision 0186).
+     */
+    const seeksAgain = (reason: RefusedReason): boolean => {
+      if (!met || accepted()) {
+        return false;
+      }
+      // After `joined`, the sender itself says it dropped the link.
+      if (reason === "unknown" && !clicked && !mark && !attempt.peer && !pairing) {
+        seek("left", delays.senderBack);
+        attempt.parked = true;
+        clearTimeout(connectTimer);
+        join(undefined);
+        return true;
+      }
+      return false;
+    };
+    /**
      * With "continue": a refusal other than `turn` that ends no transfer under way. A sender
      * signals only a join it took, so after its first signal a link's refusal is a lost
      * connection; a request's ends the run. A link's other refusals end the run (0146), but
@@ -1637,7 +1683,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           later(delays.starting, () => join(undefined));
         } else if (reason === "busy" && (took || rejoins > 0)) {
           again("same", delays.busy);
-        } else {
+        } else if (!seeksAgain(reason)) {
           finish(took ? LOST : { type: "error", problem: reason }, false, true);
         }
       } else if (attempt.heardSender || paired) {
@@ -1729,6 +1775,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             break;
           }
           attempt.relayRefused = !message.turn;
+          if (seeking?.problem === "left") {
+            stopSeeking();
+          }
           // A link's join after the accept waited for its sender (0146).
           if (!request && (attempt.parked || carries)) {
             attempt.parked = false;
@@ -1799,6 +1848,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         }
         case "relay": {
           attempt.heardSender = true;
+          if (current()) {
+            met = true;
+            stopSeeking();
+          }
           const route = relayRoute({
             awaitingKey: awaitingKey !== undefined,
             pairing: pairing !== undefined,
@@ -1880,7 +1933,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           } else if (oneToOne && message.reason === "busy" && kept === undefined) {
             // The sender hasn't noticed yet that the last connection dropped (decision 0131).
             attempt.timers.push(setTimeout(() => current() && again("same"), delays.busy));
-          } else if (message.reason !== "starting") {
+          } else if (
+            message.reason !== "starting" &&
+            !(options.link && seeksAgain(message.reason))
+          ) {
             // retriesRefusal always takes `starting`.
             finish(message.reason === "drop" ? LOST : { type: "error", problem: message.reason });
           }
@@ -1889,13 +1945,15 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           // A transfer under way can finish without the server; the peer
           // closing ends it if the sender really went away. Before that,
           // browsers can take many seconds to notice a closed tab over the
-          // data channel, so trust the server. A request page waits for its sender again.
+          // data channel, so trust the server. A request waits for its sender again, and a link's
+          // recipient for delays.senderBack, unless the server emailed the link: it dropped its
+          // binding with the sender's socket (decision 0186).
           switch (
             hostGoneAction({
               receiving: taking(),
               aborted: abort.signal.aborted,
               // A group's page ends the attempt, and finish() tells its card it ended.
-              request: oneToOne !== undefined,
+              waits: group === undefined && !mark && !attempt.saidDiffers,
             })
           ) {
             case "remember":
@@ -1905,8 +1963,19 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               if (current()) {
                 if (accepted()) {
                   finish(LOST);
-                } else {
+                  break;
+                }
+                if (!request) {
+                  met = true;
+                  seek("left", delays.senderBack);
+                }
+                if (request || !attempt.channelOpen || attempt.receiveFailed) {
                   again("same");
+                } else if (!attempt.rejoining) {
+                  // Its rejection keeps the part, or ends the attempt if the recipient declined.
+                  rejoinAs = "same";
+                  attempt.rejoining = true;
+                  abort.abort(new Error("joining again"));
                 }
               }
               break;
@@ -1948,8 +2017,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     start: () => {
       giveUp?.();
       giveUp = undefined;
+      stopSeeking();
       answers = 0;
-      begin();
+      begin(0, 0, 0, true);
     },
     get attempt() {
       return latest;
@@ -1988,6 +2058,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       clearTimeout(pause);
       giveUp?.();
       giveUp = undefined;
+      stopSeeking();
       if (attempt && !attempt.ended) {
         release(attempt);
       }

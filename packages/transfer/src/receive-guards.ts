@@ -233,18 +233,18 @@ export function errorProblem(
 
 /**
  * What `host-gone` does: remembered while the file arrives (the transfer may finish without the
- * server), and it ends the attempt once the peer dropped; before the file arrives, a request page
- * waits for its sender again, and any other page ends.
+ * server), and it ends the attempt once the peer dropped; before the file arrives, an attempt that
+ * `waits` parks again for its sender (decisions 0074 and 0186), and any other ends.
  */
 export function hostGoneAction(attempt: {
   receiving: boolean;
   aborted: boolean;
-  request: boolean;
+  waits: boolean;
 }): "remember" | "repark" | "end" {
   if (attempt.receiving) {
     return attempt.aborted ? "end" : "remember";
   }
-  return attempt.request ? "repark" : "end";
+  return attempt.waits ? "repark" : "end";
 }
 
 /**
