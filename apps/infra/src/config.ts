@@ -197,6 +197,16 @@ export const relayCertDays = {
   metricName: "RelayCertDaysLeft",
 };
 
+/** FidantSignal's filter counts these lines of the server's log, and FidantApp's alarm reads the count. */
+export const signalFull = {
+  pattern: '{ ($.event = "upgrade-rejected") && ($.reason = "full") }',
+  metricNamespace: "Fidant",
+  metricName: "SignalFull",
+};
+
+/** 60 % of the server's `LIMITS.sockets`, times two: the load balancer counts an open socket on both its sides. */
+export const signalConnectionsWarning = 1200;
+
 export const boxAllowanceBytes = 2_000_000_000_000;
 export const overageUsdPerGb = 0.09;
 export const relayOverageBudgetUsd = 20;

@@ -2486,6 +2486,76 @@ test("a relay whose certificate key went back to an earlier one emails the alert
   assert.deepEqual(alarm.OKActions, [alertTopic(box)]);
 });
 
+test("signaling near its connection limit, short of CPU or full emails the alert address, and missing data never does", () => {
+  const { signal } = signalApp();
+  const box = appBox();
+  const { MetricTransformations, ...filter } = metricFilter(signal, "SignalFull");
+  assert.deepEqual(filter, {
+    FilterPattern: '{ ($.event = "upgrade-rejected") && ($.reason = "full") }',
+    LogGroupName: { Ref: onlyOf(signal, "AWS::Logs::LogGroup").id },
+  });
+  assert.deepEqual(MetricTransformations, [
+    { MetricNamespace: "Fidant", MetricName: "SignalFull", MetricValue: "1" },
+  ]);
+
+  const common = {
+    ComparisonOperator: "GreaterThanOrEqualToThreshold",
+    TreatMissingData: "notBreaching",
+    AlarmActions: [alertTopic(box)],
+    OKActions: [alertTopic(box)],
+  };
+  assert.deepEqual(alarmsNamed(box, "Fidant signaling "), [
+    {
+      ...common,
+      AlarmName: "Fidant signaling nears its connection limit",
+      Metrics: [
+        {
+          Id: "expr_1",
+          Expression:
+            'SELECT SUM(ActiveConnectionCount) FROM SCHEMA("AWS/ApplicationELB", LoadBalancer)',
+          Period: 60,
+          ReturnData: true,
+        },
+      ],
+      Threshold: 1200,
+      EvaluationPeriods: 5,
+    },
+    {
+      ...common,
+      AlarmName: "Fidant signaling CPU at 60 % or more",
+      Namespace: "AWS/ECS",
+      MetricName: "CPUUtilization",
+      Dimensions: [
+        { Name: "ClusterName", Value: onlyOf(signal, "AWS::ECS::Cluster").properties.ClusterName },
+        { Name: "ServiceName", Value: onlyOf(signal, "AWS::ECS::Service").properties.ServiceName },
+      ],
+      Statistic: "Average",
+      Period: 300,
+      Threshold: 60,
+      EvaluationPeriods: 3,
+    },
+    {
+      ...common,
+      AlarmName: "Fidant signaling full, connections refused",
+      Namespace: "Fidant",
+      MetricName: "SignalFull",
+      Statistic: "Sum",
+      Period: 300,
+      Threshold: 1,
+      EvaluationPeriods: 1,
+    },
+  ]);
+});
+
+test("fidant-poc has one load balancer, which the alarm that sums every load balancer's connections assumes", () => {
+  const balancers = stacksFor(pocAccount).flatMap((stack) =>
+    Object.keys(
+      Template.fromStack(stack).findResources("AWS::ElasticLoadBalancingV2::LoadBalancer"),
+    ),
+  );
+  assert.equal(balancers.length, 1);
+});
+
 test("the cap's Lambda code imports nothing outside its folder", () => {
   const folder = new URL("./relay-cap/", import.meta.url);
   const files = readdirSync(folder).filter((name) => !name.endsWith(".test.ts"));

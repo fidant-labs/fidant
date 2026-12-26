@@ -877,7 +877,7 @@ async function limitedServer(
   const host = extra.host ?? "127.0.0.1";
   const limited = createServer();
   const limitedSignaling = attachSignaling(limited, {
-    log: () => {},
+    log: (event, fields) => logLines.push({ event, fields }),
     limits,
     proxies: extra.proxies,
     siteOrigin: extra.siteOrigin,
@@ -979,7 +979,11 @@ test("rejects upgrades with 503 once the server holds its total of sockets", asy
   const first = await connect(url);
   await connect(url);
   const other = { "x-forwarded-for": "198.51.100.1" };
+  const before = logLines.length;
   assert.equal(await upgradeStatus("/signal", other, limited), 503);
+  assert.deepEqual(logLines.slice(before), [
+    { event: "upgrade-rejected", fields: { reason: "full" } },
+  ]);
   first.socket.close();
   await first.closed;
   assert.equal(await upgradeAfterClose(limited, other), 101);
