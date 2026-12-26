@@ -772,6 +772,33 @@ async function pairRequest(h: Harness, linkId: string, jobKey: string, answered 
   return made.options;
 }
 
+test("the path given to receive resolves once the attempt ended or the controller closed", async (t) => {
+  for (const over of ["ended", "closed"] as const) {
+    const paths: string[] = [];
+    const { h } = await sendLink(t, {
+      receive: (
+        _attempt: ReceiverAttempt,
+        _senderKey: string | undefined,
+        path: Promise<string>,
+      ) => {
+        void path.then((read) => paths.push(read));
+        return { offer: () => new Promise(() => {}), onResume: () => {}, onProgress: () => {} };
+      },
+    });
+    pair(h);
+    const { promise, resolve } = Promise.withResolvers<"relay">();
+    h.peers[0]?.options.onOpen(silentChannel(), { ...openInfo(), path: promise });
+    if (over === "ended") {
+      h.controller.attempt?.end({ type: "stopped" });
+    } else {
+      void h.controller.close();
+    }
+    resolve("relay");
+    await settle();
+    assert.deepEqual(paths, ["relay"], over);
+  }
+});
+
 test("a request's events tell a sender that allowed our relay from one that left while asked", async (t) => {
   for (const [answer, next] of [
     [{ t: "refused", reason: "turn" }, ["relay-allowed", "waiting"]],
