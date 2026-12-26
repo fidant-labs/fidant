@@ -1,10 +1,11 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   canaryFile,
   choose,
   chooseFile,
   continueToLinks,
   expect,
+  expectStepAtTop,
   makeName,
   openSendPage,
   recipientRow,
@@ -97,6 +98,119 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
   await expect(recipientRow(page, name)).toBeVisible();
   await expect(page.getByLabel("Your secret")).toHaveCount(0);
+});
+
+/** Opens step 2 of the send page with a file, and leaves for Privacy by the menu. */
+async function leaveAtStep2(page: Page): Promise<Locator> {
+  await page.goto("/send");
+  await chooseFile(page, {
+    name: "a.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.alloc(8),
+  });
+  await continueToLinks(page);
+  await follow(page, "Privacy");
+  await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+  return page.getByRole("heading", { name: "Add recipients" });
+}
+
+/** Follows a menu link by the mouse, since link.click() may scroll first. */
+async function follow(page: Page, name: string): Promise<void> {
+  const box = await nav(page).getByRole("link", { name, exact: true }).boundingBox();
+  if (!box) {
+    throw new Error(`the ${name} link has no box`);
+  }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+const scrolled = (page: Page) => page.evaluate(() => Math.round(scrollY));
+
+test("the menu's Send leads to the open step, and Back to where the page was", async ({ page }) => {
+  const step2 = await leaveAtStep2(page);
+  await follow(page, "Send");
+  await expect(step2).toBeFocused();
+  await expectStepAtTop(step2);
+  await page.evaluate(() => scrollTo(0, 150));
+  await follow(page, "Privacy");
+  await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+  await page.goBack();
+  await expect(step2).toBeFocused();
+  expect(await scrolled(page)).toBe(150);
+
+  // With step 2 below the screen, focus goes to the title, so the first Tab keeps the place.
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(step2).not.toBeInViewport();
+  await follow(page, "Privacy");
+  await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+  await page.goBack();
+  await expect(page.locator("main:visible h1")).toBeFocused();
+  await expect(page.locator("main:visible h1")).not.toHaveText("Privacy");
+  expect(await scrolled(page)).toBe(0);
+});
+
+test.describe("with motion", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  /** Stops the page's clock, so a glide moves only with `runFor`. */
+  const pauseClock = async (page: Page) => {
+    await page.clock.install();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  };
+  /** Runs the page's clock frame by frame until `done` passes. */
+  const runUntil = (page: Page, done: () => Promise<void>) =>
+    expect(async () => {
+      await page.clock.runFor(16);
+      await done();
+    }).toPass({ intervals: [1] });
+
+  test("Back during a glide to a step stops it", async ({ page }) => {
+    const step2 = await leaveAtStep2(page);
+    await page.evaluate(() => scrollTo(0, 1000));
+    await pauseClock(page);
+    await follow(page, "Send");
+    await runUntil(page, async () => {
+      expect(await step2.isVisible()).toBe(true);
+      expect(await scrolled(page)).toBeGreaterThan(50);
+    });
+    await page.goBack();
+    await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+    await expect.poll(() => scrolled(page)).toBe(1000);
+    await page.clock.runFor(1_000);
+    expect(await scrolled(page)).toBe(1000);
+  });
+
+  test("a link followed during a glide to a step stops it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await openSendPage(page);
+    await chooseFile(page, {
+      name: "a.bin",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.alloc(8),
+    });
+    const next = page.getByRole("button", { name: "Continue" });
+    await next.scrollIntoViewIfNeeded();
+    const start = await scrolled(page);
+    expect(start).toBeGreaterThan(100);
+    await pauseClock(page);
+    // A double click starts two glides.
+    await next.evaluate((button: HTMLElement) => {
+      button.click();
+      button.click();
+    });
+    await runUntil(page, async () => {
+      expect(await scrolled(page)).toBeGreaterThan(start + 20);
+    });
+    await follow(page, "Privacy");
+    await runUntil(page, async () => {
+      expect(await page.locator("main:visible h1").textContent()).toBe("Privacy");
+    });
+    // The new page opens at its top and never leaves it.
+    for (let ms = 0; ms < 500; ms += 16) {
+      await page.clock.runFor(16);
+      expect(await scrolled(page)).toBe(0);
+    }
+  });
 });
 
 test("the footer links both ways to send, and every send address keeps a secret on its way", async ({

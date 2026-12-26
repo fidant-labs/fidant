@@ -17,15 +17,16 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { FormField } from "../../components/form.tsx";
-import { StepTitle } from "../../components/headings.tsx";
-import { Page, StepSection, useLinksStep } from "../../components/layout.tsx";
+import { Page } from "../../components/layout.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
-import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
+import { Step, StepActions } from "../../components/step.tsx";
+import { FieldError, Hint, Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
+import { useLinksStep } from "../../lib/use-links-step.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
@@ -369,15 +370,9 @@ export function RequestPage({
 
   // Three steps (FID-775): what to ask for, create the links, then the links'
   // cards, which hold what arrives on each.
-  const step = (n: number) => t.send.step(n, 3);
   return (
     <Page tall>
-      <section aria-labelledby={`${id}-title`}>
-        <StepLabel>{step(1)}</StepLabel>
-        <h1 id={`${id}-title`} class="mt-0">
-          {a.title}
-        </h1>
-        <Lede>{a.lede}</Lede>
+      <Step n={1} of={3} heading={a.title} headingId={`${id}-title`} lede={a.lede}>
         {/* Not components/NameField.tsx: with this page too, that would be one more script for each of
             the three pages to load. */}
         <FormField class="my-8">
@@ -429,17 +424,17 @@ export function RequestPage({
             requestAnimationFrame(() => goTo(createHeading.current));
           }}
         />
-      </section>
+      </Step>
       {continued && (
-        <StepSection
+        <Step
+          n={2}
+          of={3}
+          heading={a.form.createHeading}
+          headingId={`${id}-create`}
+          headingProps={{ ref: createHeading }}
           last={!(hasLinks && atLinks)}
           active={!(hasLinks && seenLinks)}
-          aria-labelledby={`${id}-create`}
         >
-          <StepLabel>{step(2)}</StepLabel>
-          <StepTitle ref={createHeading} id={`${id}-create`}>
-            {a.form.createHeading}
-          </StepTitle>
           <LinkForm
             id={id}
             fields={linkFields}
@@ -455,23 +450,27 @@ export function RequestPage({
                   : addWhy && a.form[addWhy]
             }
           />
-          <Button
-            size="lg"
-            className="mt-6"
-            id={`${id}-next`}
-            disabled={links.length === 0}
-            onClick={() => goTo(linksHeading.current)}
-          >
-            {t.send.continue}
-          </Button>
-        </StepSection>
+          <StepActions>
+            <Button
+              id={`${id}-next`}
+              disabled={links.length === 0}
+              onClick={() => goTo(linksHeading.current)}
+            >
+              {t.send.continue}
+            </Button>
+          </StepActions>
+        </Step>
       )}
       {links.length > 0 && form && (
-        <StepSection last active={seenLinks} aria-labelledby={`${id}-links`}>
-          <StepLabel>{step(3)}</StepLabel>
-          <StepTitle ref={linksHeading} id={`${id}-links`}>
-            {a.linksHeading}
-          </StepTitle>
+        <Step
+          n={3}
+          of={3}
+          heading={a.linksHeading}
+          headingId={`${id}-links`}
+          headingProps={{ ref: linksHeading }}
+          last
+          active={seenLinks}
+        >
           <ul class="m-0 mt-4 grid list-none gap-3 p-0" aria-labelledby={`${id}-links`}>
             {links.map((link) => (
               <RequestLink
@@ -498,15 +497,17 @@ export function RequestPage({
             ))}
           </ul>
           {allDone ? (
-            <Button className="mt-4" onClick={askAgain}>
-              {links.every((link) => link.group) ? a.group.again : a.askAgain}
-            </Button>
+            <StepActions>
+              <Button onClick={askAgain}>
+                {links.every((link) => link.group) ? a.group.again : a.askAgain}
+              </Button>
+            </StepActions>
           ) : (
             <Hint class="mt-3 mb-0">
               {open.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
             </Hint>
           )}
-        </StepSection>
+        </Step>
       )}
       <CheckDialog
         items={links.flatMap((link) => {
@@ -537,7 +538,7 @@ export function RequestPage({
         texts={{ ...t.send.check, ask: (_, name) => a.number.ask(name) }}
       />
       <p class="sr-only" role="status">
-        {cue && links.length > 0 && `${step(3)}: ${a.linksHeading}`}
+        {cue && links.length > 0 && `${t.send.step(3, 3)}: ${a.linksHeading}`}
       </p>
     </Page>
   );

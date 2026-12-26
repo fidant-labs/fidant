@@ -175,6 +175,9 @@
 // - `path` records how the current attempt's connection runs. It applies only
 //   to the attempt it names, so a path read late for an earlier attempt is
 //   ignored. Anything that resets the recipient clears it; delivery keeps it.
+//   An unknown path clears it too, so no route is claimed. Once our relay carried
+//   a part of what a recipient took on this link, it stays "relay", except on an
+//   attempt that turns out to start over instead of continuing (decision 0181).
 // - Each attempt keeps the sender's own choice on our relay when the server
 //   paired it (`relayAllowed`: `allowRelay` or the link's grant), which its
 //   offer tells the recipient (0167), and whether its peer may use the relay
@@ -320,8 +323,16 @@ export type Recipient = {
   readonly attempt?: string;
   /** The attempt ID of the last attempt that ended: a join carrying it is refused with "drop". */
   readonly ended?: string;
-  /** How the current attempt's connection runs, once its data channel opened. */
+  /**
+   * The route to show: `own`, or "relay" once `relayed`, unless the attempt is `fresh`.
+   */
   readonly path?: OpenPath;
+  /** How the current attempt's connection runs, once its data channel opened and if that is known. */
+  readonly own?: OpenPath;
+  /** Our relay carried a part of what a recipient took on this link, on any attempt: the sender can't tell which one a later attempt continues. */
+  readonly relayed?: boolean;
+  /** The current attempt started from the beginning, and our relay carried nothing of it yet. */
+  readonly fresh?: boolean;
   /** The sender's own choice on our relay for the current attempt, when it joined. */
   readonly relayAllowed?: boolean;
   /** Whether the current attempt's peer may use our relay: `relayAllowed`, and the server's `turn`. */
@@ -376,6 +387,8 @@ export type SenderAction =
       jobKey?: string;
       /** A request link that already had CHECK_ATTEMPTS offers: added locked. */
       usedUp?: boolean;
+      /** The sender already allowed our relay for this link: added with its grant. */
+      relay?: boolean;
     }
   | { type: "remove"; linkId: string }
   /** Empties the list, as `remove` on every recipient, so the sender can start on a new file or secret. */
@@ -398,7 +411,8 @@ export type SenderAction =
   | { type: "channel-open"; linkId: string }
   | { type: "checked"; linkId: string }
   | { type: "check-differs"; linkId: string }
-  | { type: "accepted"; linkId: string }
+  /** `resumed`: it continues what an earlier attempt sent. */
+  | { type: "accepted"; linkId: string; resumed?: boolean }
   | { type: "progress"; linkId: string; bytesSent: number }
   | { type: "receipt"; linkId: string; match: boolean }
   /**
@@ -431,7 +445,7 @@ export type SenderAction =
   | { type: "used-up"; linkId: string }
   /** The two pages run different frame versions; `older` is the one that must reload. */
   | { type: "outdated"; linkId: string; older: "sender" | "recipient" }
-  | { type: "path"; linkId: string; attempt: string; path: OpenPath }
+  | { type: "path"; linkId: string; attempt: string; path: OpenPath | undefined }
   | {
       type: "email";
       linkId: string;
@@ -497,7 +511,11 @@ export function isActive(recipient: Recipient): boolean {
 }
 
 /** True for a relay path on the recipient's active `attempt` that joined with the relay refused. */
-export function refusesRelay(recipient: Recipient, attempt: string, path: OpenPath): boolean {
+export function refusesRelay(
+  recipient: Recipient,
+  attempt: string,
+  path: OpenPath | undefined,
+): boolean {
   return (
     path === "relay" &&
     recipient.attempt === attempt &&
@@ -598,13 +616,14 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
 }
 
 function step(state: SenderState, action: SenderAction): SenderUpdate {
+  const unchanged: SenderUpdate = { state, effects: [] };
   if (action.type === "add") {
     if (
       state.fileLost ||
       state.recipients.length >= MAX_LINKS ||
       findRecipient(state, action.link.linkId)
     ) {
-      return { state, effects: [] };
+      return unchanged;
     }
     const { linkId, secret, url } = action.link;
     const { email, jobKey } = action;
@@ -618,13 +637,14 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       ...(email === undefined ? {} : { email, mail: "sending" as const }),
       ...(action.check ? { check: true as const } : {}),
       ...(jobKey === undefined ? {} : { jobKey }),
+      ...(action.relay ? { relay: true as const } : {}),
     };
     const recipient = action.usedUp ? usedUp(added) : added;
     return { state: { recipients: [...state.recipients, recipient] }, effects: [] };
   }
   if (action.type === "reset") {
     if (state.recipients.length === 0) {
-      return { state, effects: [] };
+      return unchanged;
     }
     const effects: SenderEffect[] = state.recipients
       .filter(isActive)
@@ -642,11 +662,11 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     return { state: changed ? { recipients } : state, effects };
   }
   if (action.type === "file-lost") {
-    return { state, effects: [] };
+    return unchanged;
   }
   if (action.type === "grants-refused") {
     if (!state.recipients.some((r) => r.relay)) {
-      return { state, effects: [] };
+      return unchanged;
     }
     const recipients = state.recipients.map((r) => {
       if (!r.relay) {
@@ -725,7 +745,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "channel-open":
       if (current.status !== "connecting") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(state, { ...current, status: current.check ? "checking" : "offered" }),
@@ -733,12 +753,12 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       };
     case "checked":
       if (current.status !== "checking") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return { state: replace(state, { ...current, status: "offered" }), effects: [] };
     case "check-differs":
       if (current.status !== "checking") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return end(
         state,
@@ -747,12 +767,18 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       );
     case "accepted":
       if (current.status !== "offered") {
-        return { state, effects: [] };
+        return unchanged;
       }
-      return { state: replace(state, { ...current, status: "receiving" }), effects: [] };
+      return {
+        state: replace(
+          state,
+          routed({ ...current, status: "receiving", fresh: !action.resumed }, current.own),
+        ),
+        effects: [],
+      };
     case "progress":
       if (current.status !== "receiving") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(state, { ...current, bytesSent: Math.max(0, action.bytesSent) }),
@@ -760,7 +786,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       };
     case "receipt": {
       if (current.status !== "receiving") {
-        return { state, effects: [] };
+        return unchanged;
       }
       const next: Recipient = action.match
         ? { ...current, status: "delivered" }
@@ -777,7 +803,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         );
       }
       if (action.type === "dropped" ? !isActive(current) : current.status !== "connecting") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return interrupt(state, current, action.type === "dropped" && action.rejoin === true);
     case "left": {
@@ -786,7 +812,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         return { state: replace(state, rest), effects: [] };
       }
       if (current.status !== "connecting") {
-        return { state, effects: [] };
+        return unchanged;
       }
       const next = failedCheck(current, waiting(current, true));
       if (next.locked) {
@@ -796,13 +822,13 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "turn-up":
       if (current.status !== "connecting" || current.attempt !== action.attempt) {
-        return { state, effects: [] };
+        return unchanged;
       }
       return { state: replace(state, { ...current, turnUp: true }), effects: [] };
     case "stalled": {
       const { attempt } = current;
       if (current.status !== "connecting" || current.turn !== false || attempt === undefined) {
-        return { state, effects: [] };
+        return unchanged;
       }
       if (!current.turnUp || (action.noAsk && !action.allowRelay)) {
         return { state: replace(state, { ...current, stalled: true }), effects: [] };
@@ -833,7 +859,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
             };
       }
       if (current.status !== "offered") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(state, reset(current, "declined")),
@@ -844,7 +870,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         !(current.status === "offered" && (current.check || current.jobKey !== undefined)) &&
         !(current.status === "connecting" && !current.check)
       ) {
-        return { state, effects: [] };
+        return unchanged;
       }
       return end(state, current, { ...reset(current, "failed"), error: TOO_SMALL_FOR_TEXT });
     case "outdated":
@@ -852,7 +878,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         current.status !== "connecting" &&
         !(current.status === "offered" && current.jobKey !== undefined)
       ) {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(state, {
@@ -868,7 +894,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         current.status === "delivered" ||
         !current.jobKey
       ) {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(
@@ -884,15 +910,15 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "path":
       if (current.attempt !== action.attempt) {
-        return { state, effects: [] };
+        return unchanged;
       }
       if (refusesRelay(current, action.attempt, action.path)) {
         return end(state, current, failedCheck(current, waiting(current, true)));
       }
-      return { state: replace(state, { ...current, path: action.path }), effects: [] };
+      return { state: replace(state, routed(current, action.path)), effects: [] };
     case "email": {
       if (current.mail === undefined || current.unbound) {
-        return { state, effects: [] };
+        return unchanged;
       }
       const keep =
         current.mail === "verified" ||
@@ -908,7 +934,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         return swap(state, current, action.fresh, action.status);
       }
       if (mail === current.mail && mark === current.mark) {
-        return { state, effects: [] };
+        return unchanged;
       }
       const marked =
         mark === undefined
@@ -1043,16 +1069,29 @@ function waiting(recipient: Recipient, blocked: boolean): Recipient {
     : { ...next, noConnect: true };
 }
 
+/** The recipient on a connection that runs over `own`, with the route to show. */
+function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
+  const { path: _path, own: _own, ...rest } = recipient;
+  const next = own ? { ...rest, own } : rest;
+  const taken = recipient.status === "receiving" || recipient.status === "delivered";
+  if ((recipient.relayed && !recipient.fresh) || (taken && own === "relay")) {
+    return { ...next, path: "relay", relayed: true, fresh: false };
+  }
+  return own ? { ...next, path: own } : next;
+}
+
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
- * `stalled`, ask, noRelay or noConnect. Its attempt, if any, becomes `ended`. The grant (`relay`)
- * stays.
+ * `stalled`, ask, noRelay, noConnect or `fresh`. Its attempt, if any, becomes `ended`. The grant
+ * (`relay`) and `relayed` stay.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {
     error: _error,
     attempt,
     path: _path,
+    own: _own,
+    fresh: _fresh,
     relayAllowed: _relayAllowed,
     turn: _turn,
     turnUp: _turnUp,

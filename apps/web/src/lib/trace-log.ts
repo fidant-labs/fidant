@@ -256,7 +256,7 @@ export type TraceEvent =
   | { t: "link-added"; link: string }
   | { t: "link-removed"; link: string }
   | { t: "relay-added"; link?: string }
-  | { t: "path"; path: OpenPath; link?: string }
+  | { t: "path"; path: OpenPath | undefined; link?: string }
   | { t: "peer-closed"; link?: string }
   | { t: "delivered"; files: number; secrets: number }
   | { t: "address-bar"; request?: true }
@@ -625,9 +625,16 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
     }
     case "path": {
       const key = `path:${prefix(event.link ?? "")}`;
+      const { path } = event;
+      const what = entries.find((entry) => entry.open === key)?.what;
+      if (what?.kind === "path" && what.path === path) {
+        break;
+      }
       closeKey(key);
-      add({ kind: "path", path: event.path }, stated("peerConnection"), key);
-      if (event.path === "relay") {
+      if (path) {
+        add({ kind: "path", path }, stated("peerConnection"), key);
+      }
+      if (path === "relay") {
         add({ kind: "relayCarries" }, stated("notKept"));
       }
       break;

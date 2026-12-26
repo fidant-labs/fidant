@@ -24,10 +24,21 @@
 // - ICE credentials: the library builds `turn:<user>:<password>@<host>` from them and reads that
 //   again, so an "@" in one, which the signaling server picks, would name another host. Here both
 //   are percent-encoded, which the library undoes after it has split the URL.
+// - Candidates of an offer: libdatachannel 0.24.6 can lose a connection whose recipient reaches it
+//   while it applies the answer (FID-973). So the offer names no address here, and the candidates
+//   come out as events once the answer is applied: until then the recipient has nowhere to send to.
+//   They are held from the start, because createDataChannel() already gathers them.
+// - The port: macOS gives the library's socket, on IPv6 and IPv4 at once, a port without looking at
+//   the IPv4 sockets on it. One that another program has open there then gets every IPv4 packet, the
+//   relay's answers included (FID-990). So on macOS a free port is found here first, with the
+//   certificate because that is made asynchronously. Another program can still take it before the
+//   library does, which is rarer than the fault.
 // - The fingerprint check stays on: libdatachannel refuses a DTLS certificate
 //   that differs from the remote SDP's fingerprint.
 
 import { generateKeyPairSync, randomInt, sign, X509Certificate } from "node:crypto";
+import { createSocket, type SocketOptions } from "node:dgram";
+import { once } from "node:events";
 import { RTCPeerConnection as Polyfill } from "node-datachannel/polyfill";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -35,10 +46,45 @@ const HOUR_MS = 60 * 60 * 1000;
 /** Each certificate as libdatachannel's options take it: the names say file, the values are PEM text. */
 const pems = new WeakMap<RTCCertificate, { certificatePemFile: string; keyPemFile: string }>();
 
+/** The port each certificate's first connection uses. A second one gets its own, as the first may still have it. */
+const ports = new WeakMap<RTCCertificate, number>();
+
+async function bindUdp(options: SocketOptions, port = 0) {
+  const socket = createSocket(options).unref();
+  try {
+    socket.bind(port);
+    await once(socket, "listening");
+    return socket;
+  } catch {
+    socket.close();
+    return undefined;
+  }
+}
+
+/** A UDP port that is free on IPv4 and IPv6; undefined when it finds none, as without IPv6. */
+async function freePort(): Promise<number | undefined> {
+  for (let i = 0; i < 10; i++) {
+    const v4 = await bindUdp({ type: "udp4" });
+    const port = v4?.address().port;
+    const v6 = port && (await bindUdp({ type: "udp6", ipv6Only: true }, port));
+    v4?.close();
+    if (v6) {
+      v6.close();
+      return port;
+    }
+  }
+  return undefined;
+}
+
 class NodeRTCPeerConnection extends Polyfill {
+  /** Our own candidates, until a remote description is applied. */
+  #held: Event[] | undefined = [];
+
   constructor(config: RTCConfiguration = {}) {
     const { certificates, iceServers, ...rest } = config;
-    const pem = certificates?.[0] && pems.get(certificates[0]);
+    const certificate = certificates?.[0];
+    const pem = certificate && pems.get(certificate);
+    const port = certificate && ports.get(certificate);
     super({
       ...rest,
       iceServers: iceServers?.map(({ urls, username = "", credential = "" }) => ({
@@ -47,12 +93,20 @@ class NodeRTCPeerConnection extends Polyfill {
         credential: encodeURIComponent(credential),
       })),
       ...pem,
+      ...(port && { portRangeBegin: port, portRangeEnd: port }),
       disableFingerprintVerification: false,
     } as RTCConfiguration);
+    if (certificate) {
+      ports.delete(certificate);
+    }
   }
 
   /** libdatachannel writes candidates as SDP lines, "a=candidate:…"; browsers expect "candidate:…". */
   override dispatchEvent(event: Event): boolean {
+    if (this.#held && event.type === "icecandidate") {
+      this.#held.push(event);
+      return true;
+    }
     const candidate = (event as RTCPeerConnectionIceEvent).candidate;
     if (event.type === "icecandidate" && candidate?.candidate.startsWith("a=")) {
       const fixed = {
@@ -68,6 +122,15 @@ class NodeRTCPeerConnection extends Polyfill {
     return super.dispatchEvent(event);
   }
 
+  override get localDescription(): RTCSessionDescription {
+    const description = super.localDescription;
+    if (!this.#held) {
+      return description;
+    }
+    const sdp = description.sdp.replace(/^a=(?:candidate:.*|end-of-candidates)\r?\n/gm, "");
+    return { type: description.type, sdp } as RTCSessionDescription;
+  }
+
   override get remoteDescription(): RTCSessionDescription {
     const description = super.remoteDescription;
     return (description.sdp ? description : null) as RTCSessionDescription;
@@ -80,6 +143,15 @@ class NodeRTCPeerConnection extends Polyfill {
       description?.type ?? (this.remoteDescription?.type === "offer" ? "answer" : "offer");
     if (type === "offer") {
       await super.setLocalDescription({ type });
+    }
+  }
+
+  override async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    await super.setRemoteDescription(description);
+    const held = this.#held ?? [];
+    this.#held = undefined;
+    for (const event of held) {
+      this.dispatchEvent(event);
     }
   }
 }
@@ -127,6 +199,10 @@ async function generateCertificate(): Promise<RTCCertificate> {
     certificatePemFile: x509.toString(),
     keyPemFile: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
   });
+  const port = process.platform === "darwin" ? await freePort() : undefined;
+  if (port) {
+    ports.set(cert, port);
+  }
   return cert;
 }
 

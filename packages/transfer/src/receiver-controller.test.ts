@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
 import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
 import { BundleSink } from "./bundle-sink.ts";
 import { createLink } from "./link.ts";
-import type { Peer } from "./peer.ts";
+import type { OpenPath, Peer } from "./peer.ts";
 import { GROUP_OFFER_MS, type Sink } from "./receive-file.ts";
 import {
   ALL_CAPABILITIES,
@@ -208,7 +209,19 @@ function sendBundle(
     size,
     request,
     check,
-  }: { secret: string; size: number; request: boolean; check?: string },
+    path = "direct",
+    readable = 0,
+    signal = new AbortController().signal,
+  }: {
+    secret: string;
+    size: number;
+    request: boolean;
+    check?: string;
+    path?: string;
+    /** How many of its first bytes can be read, as zeros. The read after them never ends. */
+    readable?: number;
+    signal?: AbortSignal;
+  },
   { sender, recipient } = channelPair(),
 ): Promise<SendResult> {
   const payload = {
@@ -216,10 +229,22 @@ function sendBundle(
       name: BUNDLE_NAME,
       type: BUNDLE_TYPE,
       size,
-      slice: () => ({ arrayBuffer: () => Promise.reject(new Error("the offer was taken")) }),
+      slice: (start: number, end: number) => ({
+        arrayBuffer: () =>
+          readable === 0
+            ? Promise.reject(new Error("the offer was taken"))
+            : end <= readable
+              ? Promise.resolve(new ArrayBuffer(end - start))
+              : new Promise<ArrayBuffer>(() => {}),
+      }),
     },
     from: "",
-    sha256: Promise.resolve(new Uint8Array(32)),
+    // The real one only for a file that can be read whole.
+    sha256: Promise.resolve(
+      createHash("sha256")
+        .update(new Uint8Array(readable < size ? 0 : size))
+        .digest(),
+    ),
   };
   const { attempt } = lastJoin(h);
   const result = sendFile({
@@ -227,7 +252,7 @@ function sendBundle(
     maxMessageSize: 65536,
     secret,
     attempt,
-    signal: new AbortController().signal,
+    signal,
     onAccepted: () => {},
     onProgress: () => {},
     ...(check !== undefined && { confirm: Promise.resolve(true) }),
@@ -235,7 +260,7 @@ function sendBundle(
   });
   h.peers
     .at(-1)
-    ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo("direct", 65536, check));
+    ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo(path, 65536, check));
   return result;
 }
 
@@ -637,7 +662,7 @@ test("a group's page holds its socket after a delivery, and one that never paire
       from: "",
       group: {
         onPaired: () => calls.push("paired"),
-        onEnded: () => calls.push("ended"),
+        onEnded: (end) => calls.push(`ended: ${end.type}`),
         onFailed: () => calls.push("failed"),
       },
     },
@@ -658,7 +683,7 @@ test("a group's page holds its socket after a delivery, and one that never paire
   assert.deepEqual(calls, ["paired"]);
   h.peers[0]?.options.onOpen(silentChannel(), openInfo());
   h.opened[0]?.end({ type: "received" }, true);
-  assert.deepEqual(calls, ["paired", "ended"]);
+  assert.deepEqual(calls, ["paired", "ended: received"]);
   assert.equal(h.socket().closes(), 0, "the socket waits for the sender to let go");
   h.receive({ t: "host-gone" });
   assert.equal(h.socket().closes(), 1);
@@ -771,6 +796,70 @@ async function pairRequest(h: Harness, linkId: string, jobKey: string, answered 
   made.peer.answered = answered;
   return made.options;
 }
+
+test("the path given to receive resolves once the attempt ended or the controller closed", async (t) => {
+  for (const over of ["ended", "closed"] as const) {
+    const paths: string[] = [];
+    const { h } = await sendLink(t, {
+      receive: (
+        _attempt: ReceiverAttempt,
+        _senderKey: string | undefined,
+        path: Promise<string>,
+      ) => {
+        void path.then((read) => paths.push(read));
+        return { offer: () => new Promise(() => {}), onResume: () => {}, onProgress: () => {} };
+      },
+    });
+    pair(h);
+    const { promise, resolve } = Promise.withResolvers<"relay">();
+    h.peers[0]?.options.onOpen(silentChannel(), { ...openInfo(), path: promise });
+    if (over === "ended") {
+      h.controller.attempt?.end({ type: "stopped" });
+    } else {
+      void h.controller.close();
+    }
+    resolve("relay");
+    await settle();
+    assert.deepEqual(paths, ["relay"], over);
+  }
+});
+
+test("a request's events tell a sender that allowed our relay from one that left while asked", async (t) => {
+  for (const [answer, next] of [
+    [{ t: "refused", reason: "turn" }, ["relay-allowed", "waiting"]],
+    [{ t: "host-gone" }, ["waiting"]],
+  ] as const) {
+    const { request, sender } = await requestAndSender();
+    const h = harness(t, {
+      request: {
+        linkId: request.linkId,
+        keys: request.keys,
+        fields: [{ kind: "text", label: "Note" }],
+        from: "",
+        onSenderKey() {},
+      },
+    });
+    h.controller.start();
+    const peer = await pairRequest(h, request.linkId, sender.jobKey);
+    assert.deepEqual(
+      h.events.filter((event) => event.type === "sender"),
+      [{ type: "sender", key: sender.jobKey }],
+    );
+    const { attempt = "" } = h.joins().at(-1) ?? {};
+    h.receive({ t: "turn-up", link: request.linkId, attempt });
+    peer.onSetupStalled?.();
+    assert.equal(h.events.at(-1)?.type, "relay-wait");
+    const before = h.events.length;
+    h.receive(answer);
+    assert.deepEqual(
+      h.events
+        .slice(before)
+        .map((event) => event.type)
+        .filter((type) => type === "relay-allowed" || type === "waiting"),
+      next,
+    );
+  }
+});
 
 /**
  * Pairs the latest parked join with `jobKey`, opens its channel, runs `whileOpen` on its peer,
@@ -1081,6 +1170,7 @@ async function loseTakenOffer(
   t: Parameters<typeof harness>[0],
   sink: Sink,
   confirm = async () => true,
+  path = "direct",
 ) {
   const link = createLink("https://fidant.test");
   const resumed: number[] = [];
@@ -1100,7 +1190,7 @@ async function loseTakenOffer(
   await openSocket(h);
   pair(h);
   // The bundle's bytes can't be read, so the sender fails right after ACCEPT, which the part follows.
-  await sendBundle(h, { secret: link.secret, size: 100, request: false }).catch(() => {});
+  await sendBundle(h, { secret: link.secret, size: 100, request: false, path }).catch(() => {});
   h.peers.at(-1)?.options.onClose("connection-failed");
   return { h, secret: link.secret, resumed };
 }
@@ -1116,6 +1206,187 @@ test("a part a lost connection kept resumes on the next attempt", async (t) => {
   await until(() => resumed.length > 0, "the resume");
   assert.deepEqual(resumed, [0]);
   assert.equal(sink.aborts, 0);
+});
+
+/**
+ * A link's recipient that took the offer and has part of the file when its sender leaves: the
+ * server says so, and the connection drops. `run` starts an attempt whose sender offers `file`
+ * bytes and gives the first `readable`; `refuse` one the server refuses. Each offer the recipient
+ * is asked about gets a sink of its own in `sinks`.
+ */
+async function leaveMidFile(t: Parameters<typeof harness>[0]) {
+  const link = createLink("https://fidant.test");
+  const size = 200_000;
+  const got: number[] = [];
+  const resumed: number[] = [];
+  const sinks: ReturnType<typeof countingSink>[] = [];
+  // The reads that never end hold their sendFile open.
+  const over = new AbortController();
+  t.after(() => over.abort());
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      receive: () => ({
+        offer: async () => {
+          const sink = countingSink();
+          sinks.push(sink);
+          return sink;
+        },
+        onResume: (_offer, bytes) => resumed.push(bytes),
+        onProgress: (bytes) => got.push(bytes),
+      }),
+    },
+  );
+  const run = async (readable: number, file = size) => {
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    void sendBundle(h, {
+      secret: link.secret,
+      size: file,
+      request: false,
+      readable,
+      signal: over.signal,
+    }).catch(() => {});
+  };
+  const refuse = async (reason: "unknown" | "used") => {
+    h.controller.start();
+    await openSocket(h);
+    h.receive({ t: "refused", reason });
+    assert.deepEqual(h.ends.at(-1), { type: "error", problem: reason });
+  };
+  await run(130_000);
+  await until(() => (got.at(-1) ?? 0) > 0, "bytes of the file");
+  h.receive({ t: "host-gone" });
+  h.peers.at(-1)?.options.onClose("connection-failed");
+  assert.deepEqual(h.ends, [{ type: "error", problem: "left" }]);
+  await until(() => h.controller.keeping, "the kept part");
+  return { h, size, got, resumed, sinks, run, refuse };
+}
+
+test("a file continues where it stopped once its sender is back, after Try again came too early twice", async (t) => {
+  const { h, size, got, resumed, sinks, run, refuse } = await leaveMidFile(t);
+  await refuse("unknown");
+  await refuse("unknown");
+  assert.equal(h.controller.keeping, true);
+  await run(size);
+  await until(() => h.ends.length > 3, "the end");
+  assert.deepEqual(h.ends.at(-1), { type: "received" });
+  assert.equal(got.at(-1), size);
+  assert.equal(resumed.length, 1);
+  assert.ok((resumed[0] ?? 0) > 0, "not from zero");
+  assert.equal(sinks.length, 1, "asked about the offer once");
+});
+
+test("a part kept while the sender is away goes with another file, a used link and the page", async (t) => {
+  await t.test("another file", async (t) => {
+    const { h, size, resumed, sinks, run, refuse } = await leaveMidFile(t);
+    await refuse("unknown");
+    await run(0, size + 1);
+    await until(() => sinks.length === 2, "the new offer");
+    assert.equal(sinks[0]?.aborts, 1);
+    assert.deepEqual(resumed, []);
+    assert.equal(h.controller.keeping, false);
+  });
+  await t.test("a used link", async (t) => {
+    const { h, sinks, refuse } = await leaveMidFile(t);
+    await refuse("used");
+    assert.equal(h.controller.keeping, false);
+    assert.equal(sinks[0]?.aborts, 1);
+  });
+  await t.test("the page", async (t) => {
+    const { h, sinks, refuse } = await leaveMidFile(t);
+    await refuse("unknown");
+    void h.controller.close();
+    assert.equal(h.controller.keeping, false);
+    assert.equal(sinks[0]?.aborts, 1);
+  });
+});
+
+test("the route shown stays the relay once it carried a part of the file, until the file starts over", async (t) => {
+  const link = createLink("https://fidant.test");
+  const size = 200_000;
+  const got: number[] = [];
+  // The reads that never end hold their sendFile open.
+  const over = new AbortController();
+  t.after(() => over.abort());
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      receive: () => ({
+        offer: async () => countingSink(),
+        onResume: () => {},
+        onProgress: (bytes) => got.push(bytes),
+      }),
+    },
+  );
+  /** A new attempt, on `path`, until bytes past `from` arrived. */
+  const run = async (path: string, from: number, file = size) => {
+    h.events.length = 0;
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    void sendBundle(h, {
+      secret: link.secret,
+      size: file,
+      request: false,
+      path,
+      readable: 130_000,
+      signal: over.signal,
+    }).catch(() => {});
+    await until(() => (got.at(-1) ?? 0) > from, "bytes of the file");
+  };
+  const lose = async () => {
+    h.peers.at(-1)?.options.onClose("connection-failed");
+    await until(() => h.controller.keeping, "the kept part");
+  };
+  const now = (path: OpenPath | undefined) => h.peers.at(-1)?.options.onPath?.(path);
+  const of = (type: "path" | "route") => h.events.flatMap((e) => (e.type === type ? [e.path] : []));
+
+  await run("direct", 0);
+  now(undefined);
+  now("direct");
+  assert.deepEqual(of("route"), ["direct", undefined, "direct"]);
+  now("relay");
+  now("direct");
+  now(undefined);
+  assert.deepEqual(of("route"), ["direct", undefined, "direct", "relay"]);
+  assert.deepEqual(of("path").slice(-3), ["relay", "direct", undefined], "the connection's own");
+  await lose();
+
+  // The next attempt continues the part on a direct route.
+  h.controller.start();
+  await openSocket(h);
+  h.events.length = 0;
+  pair(h);
+  const { sender, recipient } = channelPair();
+  h.peers.at(-1)?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo("direct"));
+  await until(() => of("path").length > 0, "the path");
+  assert.deepEqual(of("path"), ["direct"]);
+  assert.deepEqual(of("route"), ["relay"]);
+  sender.close();
+  await lose();
+
+  // Another file starts over.
+  got.length = 0;
+  await run("direct", 0, size + 1);
+  assert.equal(of("route").at(-1), "direct");
+});
+
+test("a relayed attempt that carried no bytes leaves the next one its own route", async (t) => {
+  const { h, secret, resumed } = await loseTakenOffer(t, countingSink(), undefined, "relay");
+  await until(() => h.controller.keeping, "the kept part");
+  const routes = () => h.events.flatMap((e) => (e.type === "route" ? [e.path] : []));
+  assert.equal(routes().at(-1), "relay");
+  h.controller.start();
+  await openSocket(h);
+  pair(h);
+  void sendBundle(h, { secret, size: 100, request: false }).catch(() => {});
+  await until(() => resumed.length > 0, "the resume");
+  assert.deepEqual(resumed, [0]);
+  assert.equal(routes().at(-1), "direct");
 });
 
 test("a kept part is discarded once the recipient says the numbers differ, even after the loss", async (t) => {

@@ -2,10 +2,11 @@
 // checksum, hashed once.
 
 import { bundleSource } from "@fidant/transfer/bundle";
-import { type FileSource, hashFile, watchReads } from "@fidant/transfer/send-file";
+import { type FileSource, watchReads } from "@fidant/transfer/send-file";
 import { MAX_TEXT_BYTES, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { toHex } from "./format.ts";
+import { hashOffPage } from "./hash.ts";
 
 export type Hash =
   | { status: "none" }
@@ -79,25 +80,23 @@ export function usePrepared(): {
       );
       setFile(bundle);
       // Hashed once; every recipient's transfer awaits the same promise, and the page shows it.
-      const sha256 = hashFile(bundle, controller.signal);
+      const sha256 = hashOffPage(bundle, controller.signal);
       preparedRef.current = {
         file: bundle,
         sha256,
         ...(oneChunk && { minChunkBytes: MAX_TEXT_BYTES }),
       };
       setHash({ status: "preparing" });
-      sha256.then(
-        (digest) => {
+      sha256
+        .then(
+          (digest): Hash => ({ status: "ready", hex: toHex(digest) }),
+          (): Hash => ({ status: "failed" }),
+        )
+        .then((done) => {
           if (!controller.signal.aborted) {
-            setHash({ status: "ready", hex: toHex(digest) });
+            setHash(done);
           }
-        },
-        () => {
-          if (!controller.signal.aborted) {
-            setHash({ status: "failed" });
-          }
-        },
-      );
+        });
     },
     showPrepared(shown, shownHash = { status: "none" }) {
       abortRef.current?.abort();

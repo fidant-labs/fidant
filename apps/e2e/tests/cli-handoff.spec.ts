@@ -519,9 +519,9 @@ test("once the CLI stops, the page stops hosting the handed file's links", async
     await sender.setViewportSize({ width: 390, height: 500 });
     await openSendPage(sender, cli.address);
     const take = question(sender).getByRole("button", { name: "Take the file" });
-    // Just above the bottom bar, which then covers Continue: focus goes from the button to Add file.
+    // Its lower half behind the bottom bar, which then covers Continue: focus goes to Add file.
     await take.evaluate((el) =>
-      scrollBy(0, el.getBoundingClientRect().bottom - (innerHeight - 80)),
+      scrollBy(0, el.getBoundingClientRect().bottom - (innerHeight - 62)),
     );
     // By the mouse, since take.click() may scroll first.
     const box = await take.boundingBox();

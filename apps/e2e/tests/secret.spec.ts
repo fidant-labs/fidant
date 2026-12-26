@@ -370,8 +370,8 @@ test("a recipient who loses the sender during a secret's offer isn't told it was
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   await expect(cut.getByText("The connection to the sender was lost")).toBeVisible();
   // The bundle's list of items, which says it is a secret, comes only after Receive (0111).
-  await expect(cut.getByText("The secret wasn't shown.", { exact: true })).toHaveCount(0);
-  await expect(cut.getByText("Nothing was received.", { exact: true })).toBeVisible();
+  await expect(cut.getByText("The secret wasn't shown.")).toHaveCount(0);
+  await expect(cut.getByText(/^Nothing was received\./)).toBeVisible();
 
   const greta = await addLink(leaks, sender, makeName(leaks, canary, "Greta"));
   const { page: closed } = await openRecipient(actor, greta, "greta");
@@ -380,8 +380,8 @@ test("a recipient who loses the sender during a secret's offer isn't told it was
   await expect(
     closed.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();
-  await expect(closed.getByText("The secret comes straight from their browser")).toHaveCount(0);
-  await expect(closed.getByText(/^What they send comes straight from them/)).toBeVisible();
+  await expect(closed.getByText("The secret wasn't shown.")).toHaveCount(0);
+  await expect(closed.getByText(/^Ask the sender to go back to Fidant/)).toBeVisible();
 });
 
 for (const check of [false, true]) {

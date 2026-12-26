@@ -98,7 +98,7 @@ export const traces = {
           ],
           [
             "",
-            "Once a recipient's connection opens: a random token from our server for that link, in this tab's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back. It stays until the page's next connection to our server uses it, the link connects again or you close the tab.",
+            "Once a recipient's connection has opened and your page can tell its route: a random token from our server for that link, in this tab's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back. It stays until the page's next connection to our server uses it, the link connects again or you close the tab.",
           ],
           [
             "",
@@ -106,7 +106,11 @@ export const traces = {
           ],
           [
             "",
-            "Once a transfer is finished and you move to another page of the site, a bar there offers Clear it. It ends sooner everything above that stays in this tab's memory: the links, their keys, the names, the secret, the log and, from a chat command, the channel. It doesn't touch what your browser keeps: its history, page icons, saved session, your clipboard, notifications and, until you reload or close the tab, a list of addresses the tab has used, with the part after # and, after a chat command, Slack's reply address. A link ID, without its key, can also stay in the tab's memory until then, such as that of a request link the tab was opened at.",
+            "On the send page, a log for each link, under Activity on its card: when it was opened, connected, failed or was delivered. Never a name, link, file name, key or IP address. Only in this tab's memory and never sent, until you remove the link, start a new send, close the tab or reload it.",
+          ],
+          [
+            "",
+            "Once a transfer is finished and you move to another page of the site, a bar there offers Clear it. It ends sooner everything above that stays in this tab's memory: the links, their keys, the names, the secret, the logs and, from a chat command, the channel. It doesn't touch what your browser keeps: its history, page icons, saved session, your clipboard, notifications and, until you reload or close the tab, a list of addresses the tab has used, with the part after # and, after a chat command, Slack's reply address. A link ID, without its key, can also stay in the tab's memory until then, such as that of a request link the tab was opened at.",
           ],
         ],
       },
@@ -166,7 +170,7 @@ export const traces = {
           ],
           [
             "",
-            "Once the browsers' connection opens: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. When a page takes its place back, our server sees the IP address it comes back from. The tokens are never logged.",
+            "Once the browsers' connection has opened and the sender's page can tell its route: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. When a page takes its place back, our server sees the IP address it comes back from. The tokens are never logged.",
           ],
           [
             "",
@@ -248,7 +252,7 @@ export const traces = {
         lines: [
           [
             "",
-            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, it was busy (it still has another page's connection or one that just dropped, another page is waiting on it, it had too many tries in a short time, or too many links already wait from the same address), your page doesn't have that link, your page ended the attempt, or our server had just started. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
+            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, it was busy (it still has another page's connection or one that just dropped, another page is waiting on it, it had too many tries in a short time, or too many links already wait from the same address), your page doesn't have that link, your page ended the attempt, or our server had just started. A link opened again after delivery is refused as used. Your page reports the route once per connection, when it opens or as soon as the page can tell: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
           ],
           [
             "",
@@ -281,7 +285,7 @@ export const traces = {
           ],
           [
             "",
-            "When our server starts or our relay's certificate gets another key: a line with the relay's ID, a hash of that public key and, if our server had seen that key there earlier since it started, a mark that it came back. It holds no trace of your transfer.",
+            "When our server starts or our relay's certificate gets another key: a line with the relay's ID, a hash of that public key and, if our server had seen that key there earlier since it started, a mark that it came back. About once a day: a line with the relay's ID and how many days its certificate has left. They hold no trace of your transfer.",
           ],
           [
             "",
@@ -382,7 +386,7 @@ export const traces = {
           ],
           [
             "file",
-            "If the connection drops while the file arrives: the part that arrived, in the page's memory or in the file or folder they chose to save to, so that Try again, or a new connection the page makes by itself after the drop, can continue it. The page discards it if the transfer ends some other way. When the tab closes or reloads, what was in memory is gone; what the browser does with an unfinished file from the save dialog hasn't been tested yet.",
+            "If the connection drops while the file arrives: the part that arrived, in the page's memory or in the file or folder they chose to save to, so that Try again, or a new connection the page makes by itself after the drop, can continue it. The page also keeps it while the sender is away or the link isn't active, and discards it on endings such as a failed check or a used link. When the tab closes or reloads, what was in memory is gone; what the browser does with an unfinished file from the save dialog hasn't been tested yet.",
           ],
           [
             "secret",
@@ -398,7 +402,7 @@ export const traces = {
           ],
           [
             "",
-            "Once the connection opens: a random token from our server, in the page's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back; it is gone when the transfer ends or the tab closes.",
+            "Once the connection has opened and the sender's page can tell its route: a random token from our server, in the page's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back; it is gone when the transfer ends or the tab closes.",
           ],
           [
             "",
@@ -419,6 +423,10 @@ export const traces = {
           [
             "",
             "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, any name they gave, the sender's public key and its fingerprint, on a link with a safety number the current connection's number and their answer for that sender and, when the page took the reply without their click, everything the sender sent, or of a larger reply its texts and, in a browser that can't save straight to disk, its files, or, on a group request, every submission's texts and files with the sender's name, only in the tab's memory, until the tab closes or reloads, they remove the link or they make a new request. Their name stays until the tab closes or reloads. A file the page took without their click, or a group's file, reaches their disk only when they press Download, and then lands where the browser saves downloads. The files of a larger reply are saved where they chose, or in the folder they picked, or, in a browser that can't save straight to disk, where the browser saves downloads. A request link or template link they copied stays on their clipboard. The page's address, /request, holds no link ID or key. If they opened it from a template link, the address bar and the browser's history also hold the template's labels and options and, if it is for a group, that choice, after #t=. Wherever they keep or share a template link, such as a bookmark, a note or a chat, anyone who reads it can read all of that, but it holds neither their name nor a key and can't open a request.",
+          ],
+          [
+            "",
+            "If they requested the file on the Request a file page: a log for each request link, under Activity on its card: when it was opened, connected, failed or received something and, on a group request, which sender it was, as a number, with the public key of each sender that opened the link, whether or not it then connected, so the number stays the same. Never a name, link, file name or IP address. Only in the tab's memory and never sent, until they remove the link, make a new request, close the tab or reload it.",
           ],
           [
             "",

@@ -438,21 +438,21 @@ function Layout({
   // The receive and submit pages' address as first opened. It holds the key, so it stays out of
   // the DOM: the link back shows only the path. The submit page parses its own in its own chunk.
   const back = useRef<Partial<Record<Transfer, string>>>({});
-  // The first transfer open on a page other than the one shown gets the link back, else the first finished one.
-  const find = (status: TransferStatus) =>
-    (Object.keys(statuses) as Transfer[]).find(
-      (page) => page !== route && statuses[page] === status,
-    );
-  const active = find("active");
-  const away = active ?? find("done");
+  // Always in this order: a row that moved would be announced again.
+  const away = (Object.keys(statuses) as Transfer[]).filter(
+    (page) => page !== route && statuses[page] !== "idle",
+  );
   // What "Clear it" last did on the page shown: asked about a transfer first, or cleared one.
-  const [press, setPress] = useState<{ at: Place; asked?: Transfer; cleared?: Transfer }>();
+  const [press, setPress] = useState<{
+    at: Place;
+    asked?: "receive" | "request";
+    cleared?: Transfer;
+  }>();
   const pressed = press?.at === place ? press : undefined;
-  const asked = pressed?.asked === away;
   // Unmounts the page and drops what Layout holds for it; its next visit starts afresh.
   const clearPage = (page: Transfer) => {
     // What arrived may exist nowhere else.
-    if (!asked && (page === "receive" || page === "request")) {
+    if (pressed?.asked !== page && (page === "receive" || page === "request")) {
       setPress({ at: place, asked: page });
       return;
     }
@@ -537,7 +537,8 @@ function Layout({
     // `place` holds a fragment only on /how, or `#secret` on the send page (where()).
     const named =
       route === "how" && place.hash ? document.getElementById(place.hash.slice(1)) : null;
-    // The send and request pages glide to their open step, so their menu link leads back to the work.
+    // The send and request pages glide to their open step, so their menu link leads back to the work;
+    // on Back and Forward the scroll position the browser restored stays.
     // A fragment such as #secret can make the page take focus itself, so the glide stays out of its way.
     const steps =
       (route === "send" || route === "request") && !place.hash
@@ -545,16 +546,23 @@ function Layout({
         : [];
     const step = named ? undefined : steps[steps.length - 1];
     const target = named?.closest<HTMLElement>("main:not([hidden] *) section") ?? step ?? null;
-    if (step) {
-      glideTo(step);
-    } else {
+    if (!step) {
       target?.scrollIntoView();
+    } else if (!lastTrusted.current) {
+      glideTo(step);
     }
     if (firstRoute.current) {
       firstRoute.current = false;
       return;
     }
-    focusHeading(target?.querySelector<HTMLElement>("h2"));
+    // On Back and Forward, the last step that isn't below the screen, so Tab goes on from there.
+    focusHeading(
+      step && lastTrusted.current
+        ? [
+            ...document.querySelectorAll<HTMLElement>("main:not([hidden] *) :is(h1, section > h2)"),
+          ].findLast((heading) => heading.getBoundingClientRect().top < innerHeight)
+        : target?.querySelector<HTMLElement>("h2"),
+    );
   }, [place]);
 
   if (holdsTransfer) {
@@ -563,7 +571,6 @@ function Layout({
   if ((route === "receive" || route === "submit") && !back.current[route]) {
     back.current[route] = location.pathname + location.hash;
   }
-  const url = away ? (back.current[away] ?? `/${away}`) : "";
   const { send: Send, submit: Submit, receive: Receive, request: Requester } = code;
   return (
     <div class="flex min-h-dvh flex-col pb-(--bottom-room)">
@@ -635,6 +642,8 @@ function Layout({
       <Footer theme={theme} onTheme={chooseTheme} />
       <div
         role="status"
+        // Only what changed is announced, not every transfer again.
+        aria-atomic="false"
         class="pointer-events-none fixed inset-x-0 bottom-(--pill-bottom) z-40 flex justify-center px-4"
       >
         {/* Keyed, so a second clear in a row is announced too. */}
@@ -643,35 +652,52 @@ function Layout({
             {t.openTransfer.cleared}
           </span>
         )}
-        {away && (
+        {away.length > 0 && (
           <div
             data-pill
-            // A finished one keeps its width, so its buttons stay put when the text changes.
-            class={`${active ? "" : "flex-wrap justify-end w-136"} pointer-events-auto flex items-center gap-3 rounded-3xl border border-border bg-popover/90 py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4`}
+            // One with a finished transfer keeps its width, so its buttons stay put when the text changes.
+            class="has-[button]:w-136 pointer-events-auto divide-y divide-border rounded-3xl border border-border bg-popover/90 text-sm text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4"
           >
-            {active && <LiveDot />}
-            <span class="grow max-sm:basis-full">
-              {active
-                ? t.openTransfer[active]
-                : asked
-                  ? t.openTransfer.unsaved
-                  : t.openTransfer.done[away]}
-            </span>
-            {!active && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onKeyDown={dropRepeat}
-                // A double click is one press.
-                onClick={(event) => event.detail < 2 && clearPage(away)}
-              >
-                {asked ? t.openTransfer.clearAnyway : t.openTransfer.clear}
-              </Button>
-            )}
-            {/* Only a click goes to the whole address: `href` never holds the key. */}
-            <Link href={url.split("#")[0] ?? ""} to={url} class={buttonVariants({ size: "sm" })}>
-              {t.openTransfer.back}
-            </Link>
+            {away.map((page) => {
+              const active = statuses[page] === "active";
+              const asked = pressed?.asked === page;
+              const url = back.current[page] ?? `/${page}`;
+              return (
+                <fieldset
+                  key={page}
+                  aria-labelledby={`away-${page}`}
+                  class={`${active ? "" : "flex-wrap justify-end"} flex items-center gap-3 py-1.5 pr-1.5 pl-4`}
+                >
+                  {active && <LiveDot />}
+                  <span id={`away-${page}`} class="grow max-sm:basis-full">
+                    {active
+                      ? t.openTransfer[page]
+                      : asked
+                        ? t.openTransfer.unsaved[page]
+                        : t.openTransfer.done[page]}
+                  </span>
+                  {!active && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onKeyDown={dropRepeat}
+                      // A double click is one press.
+                      onClick={(event) => event.detail < 2 && clearPage(page)}
+                    >
+                      {asked ? t.openTransfer.clearAnyway : t.openTransfer.clear}
+                    </Button>
+                  )}
+                  {/* Only a click goes to the whole address: `href` never holds the key. */}
+                  <Link
+                    href={url.split("#")[0] ?? ""}
+                    to={url}
+                    class={buttonVariants({ size: "sm" })}
+                  >
+                    {t.openTransfer.back}
+                  </Link>
+                </fieldset>
+              );
+            })}
           </div>
         )}
       </div>

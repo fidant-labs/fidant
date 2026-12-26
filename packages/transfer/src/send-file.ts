@@ -161,8 +161,8 @@ export type SendFileOptions = {
   confirm?: Promise<boolean>;
   /** Both sides said the numbers match; META goes next. */
   onChecked?(): void;
-  /** The recipient accepted; streaming starts. */
-  onAccepted(): void;
+  /** The recipient accepted; streaming starts at `offset`, past 0 when it kept a part of an earlier attempt. */
+  onAccepted(offset: number): void;
   /** File bytes that have left the channel's buffer so far. Throttled. */
   onProgress(bytesSent: number): void;
 } & (
@@ -285,7 +285,7 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
     if (start % chunkSize !== 0 || start > total) {
       throw new Error("ACCEPT offset is not a chunk boundary of this file");
     }
-    options.onAccepted();
+    options.onAccepted(start);
 
     // Read the recipient's frames in the background: CREDITs raise the limit
     // the chunk loop waits on, RECEIPT counts only after END, and DECLINE or anything else
@@ -525,6 +525,12 @@ export function yieldToPage(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+/** What hashFile hashes with. `update` may take the buffer away, as posting it to a worker does. */
+export type FileHasher = {
+  update(bytes: Uint8Array<ArrayBuffer>): unknown;
+  digest(): Uint8Array | Promise<Uint8Array>;
+};
+
 /**
  * The SHA-256 of a file, read in 4 MiB slices with a yield after each so the
  * page stays responsive. Rejects with `signal.reason` if `signal` aborts (for
@@ -533,12 +539,12 @@ export function yieldToPage(): Promise<void> {
 export async function hashFile(
   file: Pick<FileSource, "size" | "slice">,
   signal?: AbortSignal,
+  hash: FileHasher = new Sha256(),
 ): Promise<Uint8Array> {
-  const hash = new Sha256();
   for (let offset = 0; offset < file.size; offset += HASH_SLICE_BYTES) {
     signal?.throwIfAborted();
     const slice = file.slice(offset, Math.min(offset + HASH_SLICE_BYTES, file.size));
-    hash.update(new Uint8Array(await slice.arrayBuffer()));
+    await hash.update(new Uint8Array(await slice.arrayBuffer()));
     await yieldToPage();
   }
   signal?.throwIfAborted();

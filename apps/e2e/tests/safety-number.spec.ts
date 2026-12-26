@@ -325,7 +325,7 @@ test.describe("safety number", () => {
       server.onMessage((text) => ws.send(text));
     });
     await recipient.goto(link);
-    await expect(recipient.getByText("Couldn't connect to the sender's computer")).toBeVisible({
+    await expect(recipient.getByText("Couldn't connect to the sender's device")).toBeVisible({
       timeout: 10_000,
     });
     expect(joins, "joins").toBe(1);

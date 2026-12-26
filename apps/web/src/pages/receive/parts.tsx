@@ -1,6 +1,7 @@
 // The pieces of the receive page that more than one step uses.
 
 import type { ComponentChildren } from "preact";
+import { Card, CardContent } from "#components/ui/card";
 import { join, type Props } from "../../components/props.ts";
 import type { HeadingTag } from "./view.ts";
 
@@ -24,11 +25,22 @@ export function Heading({
 /** The box the file sits in, as on the send page. `inCard`: in a request's card, which is the box already. */
 export function ReceiveBox({
   inCard,
-  class: extra,
-  ...props
-}: Props<"div"> & { inCard?: boolean }) {
-  const box = inCard ? "mt-3" : "my-6 rounded-2xl border-2 border-border bg-card p-4";
-  return <div {...props} class={join(`${box} flex flex-col gap-4`, extra)} />;
+  children,
+  "aria-hidden": hidden,
+}: {
+  inCard?: boolean;
+  children: ComponentChildren;
+  "aria-hidden"?: "true";
+}) {
+  return inCard ? (
+    <div class="mt-3 flex flex-col gap-4">{children}</div>
+  ) : (
+    <Card aria-hidden={hidden} size="lg" className="my-6">
+      <CardContent>
+        <div class="flex flex-col gap-4">{children}</div>
+      </CardContent>
+    </Card>
+  );
 }
 
 /**

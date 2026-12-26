@@ -45,8 +45,10 @@ import { Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
+import { keepOpen } from "../../lib/keep-open.ts";
 import { notify } from "../../lib/notify.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
+import type { RequestReport } from "../../lib/request-activity.ts";
 import { readSession, writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
 import {
@@ -60,6 +62,7 @@ import {
 } from "../../lib/sink.ts";
 import { type TraceLog as Log, useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
+import { keepScreenOn } from "../../lib/wake-lock.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
@@ -134,8 +137,8 @@ type GroupRequest = {
   onSubmission(submission: Submission): void;
   /** Called once the sender's key holds: the card parks another page for the next sender. */
   onPaired(): void;
-  /** Called when the page's pairing ended, its submission taken or not: the card drops the page. */
-  onEnded(): void;
+  /** Called when the page's pairing ended, its submission taken or not, and how: the card drops the page. */
+  onEnded(end: ReceiverEnd): void;
   /**
    * Called instead of `onEnded` when the page ended with a problem that endsGroup says every later
    * pairing would meet: the card parks no more pages and keeps this one, showing its problem.
@@ -174,6 +177,7 @@ export function ReceivePage({
   holdFile = false,
   pin,
   matched = false,
+  onReport,
 }: {
   /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
   onStatus(status: TransferStatus): void;
@@ -192,6 +196,8 @@ export function ReceivePage({
   pin?: string | undefined;
   /** The requester's answer was that the number matches. */
   matched?: boolean;
+  /** Told what happens on a request, until it unmounts, for its card's activity log. The first render's is kept. */
+  onReport?: (report: RequestReport) => void;
 }) {
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
@@ -322,10 +328,12 @@ export function ReceivePage({
             return { s: "failed", problem: "differed" };
           case "left":
             // A one-to-one request's link is this page's own, so there is no new one to ask the sender for.
-            return {
-              s: "refused",
-              problem: oneToOne ? "senderLeft" : attempt.receiving ? "offlineReceiving" : "offline",
-            };
+            return oneToOne
+              ? { s: "refused", problem: "senderLeft" }
+              : {
+                  s: "failed",
+                  problem: attempt.receiving || attempt.resuming ? "offlineReceiving" : "offline",
+                };
           case "unbound":
             return { s: "refused", problem: "unbound" };
           case "old-server":
@@ -381,6 +389,7 @@ export function ReceivePage({
       },
       capabilities: ALL_CAPABILITIES,
       onEvent(event) {
+        onReport?.(event);
         switch (event.type) {
           case "waiting":
           case "connecting":
@@ -406,8 +415,10 @@ export function ReceivePage({
             setView({ s: "connecting", asking: true });
             break;
           case "path":
-            setPath(event.path);
             trace({ t: "path", path: event.path, link: linkId });
+            break;
+          case "route":
+            setPath(event.path);
             break;
           case "relay-added":
             trace({ t: "relay-added", link: linkId });
@@ -425,6 +436,7 @@ export function ReceivePage({
       },
       receive,
       onEnd(end, attempt) {
+        onReport?.({ type: "over", end });
         const next = viewOf(end, attempt);
         const state = own(attempt);
         setView(
@@ -441,7 +453,12 @@ export function ReceivePage({
   };
 
   // The data channel opened: the controller runs receiveFile, and these show and store what it hands over.
-  const receive = (attempt: ReceiverAttempt): ReceiverHooks => {
+  const receive = (
+    attempt: ReceiverAttempt,
+    _senderKey: string | undefined,
+    path: Promise<OpenPath | undefined>,
+  ): ReceiverHooks => {
+    onReport?.({ type: "connected", path });
     const current = () => attempt.current();
     const state = own(attempt);
     state.stop = () => attempt.end({ type: "stopped" });
@@ -563,6 +580,7 @@ export function ReceivePage({
       });
     const startReceiving = (offer: Offer, bytes: number) => {
       timeLeft = etaTracker(offer.size);
+      onReport?.({ type: "receiving" });
       setView({ s: "receiving", offer, bytes });
     };
     return {
@@ -638,11 +656,13 @@ export function ReceivePage({
         startReceiving(item || offer, Math.max(0, bytes - shift));
       },
       onProgress(bytes) {
+        keepScreenOn();
         const shown = Math.max(0, bytes - shift);
         const left = timeLeft?.(performance.now(), shown);
         setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
       },
       received(result) {
+        onReport?.({ type: "received" });
         if (offered && submitted && request?.onSubmission) {
           // RECEIPT went out, so its sender heard "delivered": it counts even if the page
           // stopped or the peer dropped meanwhile.
@@ -701,6 +721,7 @@ export function ReceivePage({
       removeEventListener("pagehide", onPageHide);
       // An ended attempt's timers check the controller's latest attempt, so they do nothing once it is closed.
       controllerRef.current?.close();
+      onReport?.({ type: "over" });
       // A request's card drops its own (RequestLink), since a group's pages share one grant.
       if (link && !request) {
         writeSession(`grant:${link.linkId}`, undefined);
@@ -807,6 +828,8 @@ export function ReceivePage({
       return;
     }
     userStep.current = true;
+    // Safari grants the first lock only soon after a tap, and the first bytes can come later.
+    keepScreenOn();
     take(attempt, view.offer.size, own(attempt).unasked ? true : undefined);
   };
 
@@ -983,6 +1006,7 @@ function ReceiveBar({
   const { bar } = t.receive;
   const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
   const words = secret ? t.secret : t.receive;
+  const stayOpen = keepOpen(t);
   const done = view.s === "done";
   // While the recipient waits for the sender or for the file, Notify me is worth offering.
   const waiting =
@@ -990,17 +1014,17 @@ function ReceiveBar({
   const [main, sub] = ((): [string, string | undefined] => {
     switch (view.s) {
       case "connecting":
-        return [view.waiting ? bar.waiting : bar.connecting, t.send.keepOpen];
+        return [view.waiting ? bar.waiting : bar.connecting, stayOpen];
       case "verify":
-        return [bar.verify, t.send.keepOpen];
+        return [bar.verify, stayOpen];
       case "check":
-        return [view.said ? bar.checkWaiting : bar.check, t.send.keepOpen];
+        return [view.said ? bar.checkWaiting : bar.check, stayOpen];
       case "offer":
         return [bar.offer, undefined];
       case "save":
-        return [bar.save, t.send.keepOpen];
+        return [bar.save, stayOpen];
       case "receiving":
-        return [words.receivingTitle, t.send.keepOpen];
+        return [words.receivingTitle, stayOpen];
       case "done":
         return [words.doneTitle, bar.checked];
       case "declined":

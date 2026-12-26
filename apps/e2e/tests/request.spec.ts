@@ -39,7 +39,9 @@ import {
   continueToLinks,
   delivered,
   expect,
+  expectStepAtTop,
   fakeSavePicker,
+  focusSettled,
   goBackTo,
   test as harness,
   type Leaks,
@@ -51,6 +53,7 @@ import {
   recordTotals,
   submission,
   submitted,
+  tabKey,
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
@@ -1855,7 +1858,7 @@ test("a request link's own page's one-file answer is taken into memory, saved on
   await page.keyboard.down("Enter");
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
-  await expect(pill(page)).toContainText("What you haven't saved will be lost.");
+  await expect(pill(page)).toContainText("What you requested is lost unless saved.");
   await expect(page.getByText(file.name).first()).toBeAttached();
   // Another page asks again: one press there must not clear.
   await page.locator("header nav").getByRole("link", { name: "Send", exact: true }).click();
@@ -1894,8 +1897,19 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   const page = await demo.open("requester");
   const link = await ask(page, "text", label);
   await sendFrom(page, "Anna");
+  // Another page has a way back to each, and only the finished one can be cleared.
+  await leave(page);
+  const sent = pill(page).getByRole("group", { name: "What you sent is still in this tab." });
+  const asked = pill(page).getByRole("group", { name: "Your request is still open in this tab." });
+  await expect(pill(page).getByRole("group")).toHaveCount(2);
+  await expect(sent.getByRole("button", { name: "Clear it" })).toBeVisible();
+  await expect(asked.getByRole("button")).toHaveCount(0);
+  await sent.getByRole("link", { name: "Go back to it" }).click();
+  await expect(delivered(page, "Anna")).toBeVisible();
+  await leave(page);
   // The request still waits for its sender while the finished send is cleared.
-  await goTo(page, "Request");
+  await asked.getByRole("link", { name: "Go back to it" }).click();
+  await expect(page).toHaveURL(/\/request$/);
   await expect(page.locator("main:visible h2:focus")).toHaveCount(1);
   await pill(page).getByRole("button", { name: "Clear it" }).press("Enter");
   await expect(pill(page)).toHaveCount(0);
@@ -1904,21 +1918,94 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(submitted(sender)).toBeVisible();
   await expect(page.getByText(text)).toBeVisible();
-  await leave(sender);
-  await goBackTo(sender, link);
 
-  // Two finished ones in a tab: the pill names each in turn, and each clear is announced anew.
+  // Two finished ones in a tab: each clears alone, and each clear is announced anew.
   await sendFrom(sender, "Bo");
   await leave(sender);
+  await goBackTo(sender, link);
+  await leave(sender);
   const cleared = sender.getByRole("status").getByText("Transfer cleared.", { exact: true });
-  await expect(pill(sender)).toContainText("What you sent is still in this tab.");
-  await pill(sender).getByRole("button", { name: "Clear it" }).press("Enter");
-  await expect(pill(sender)).toContainText("What you submitted is still in this tab.");
+  await pill(sender)
+    .getByRole("group", { name: "What you sent is still in this tab." })
+    .getByRole("button", { name: "Clear it" })
+    .press("Enter");
+  await expect(pill(sender)).toHaveText(/^What you submitted is still in this tab\./);
   const first = await cleared.elementHandle();
   await pill(sender).getByRole("button", { name: "Clear it" }).press("Enter");
   await expect(pill(sender)).toHaveCount(0);
   await expect(cleared).toHaveCount(1);
   expect(await first?.evaluate((el) => el.isConnected), "a new announcement").toBe(false);
+});
+
+test("two finished transfers each ask before Clear it and hide no control in a small window", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Access code");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const file = makeFile(leaks, canary, 1000);
+  const goTo = (name: string) =>
+    page.locator("header nav").getByRole("link", { name, exact: true }).click();
+
+  // One tab that received a file and got an answer to its own request.
+  const link = await addRecipient(leaks, await openSender(demo, file), "Anna");
+  const { page } = await receive(demo, "recipient", link, file, "1.0 KB");
+  await goTo("Request");
+  await addField(page, "text", label);
+  const sender = await openSubmit(demo, await createLink(page), "answerer");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(submitted(sender)).toBeVisible();
+
+  const rows = pill(page).getByRole("group");
+  const last = rows.last().getByRole("link", { name: "Go back to it" });
+  // The send page has the bottom bar too, which leaves the least room.
+  await goTo("Send");
+  await expect(rows).toHaveCount(2);
+  // 400 % zoom, where the rows end the page, and a phone on its side, where they stay in view.
+  for (const [width, height, floats] of [
+    [320, 256, false],
+    [660, 320, true],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.locator("main:visible h1").focus();
+    await page.evaluate(() => scrollTo(0, 0));
+    await (floats ? expect(last).toBeInViewport({ ratio: 1 }) : expect(last).not.toBeInViewport());
+    for (let i = 0; i < 60 && !(await last.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press(tabKey(page));
+      const covered = () =>
+        page.evaluate(() => {
+          const el = document.activeElement ?? document.body;
+          const box = el.getBoundingClientRect();
+          const inset = Math.min(10, box.height / 2);
+          // The file field is taller than the room between the header and the pill.
+          const shows = [box.top + inset, box.top + box.height / 2, box.bottom - inset].some(
+            (y) => {
+              const top = document.elementFromPoint(box.x + box.width / 2, y);
+              const over = top?.closest("header, [data-page-bar], [data-pill]");
+              return top && (!over || over.contains(el));
+            },
+          );
+          return shows ? "" : el.outerHTML.slice(0, 200);
+        });
+      await expect.poll(covered, `covered at ${width}x${height}`).toBe("");
+    }
+    await expect(last, "reached with Tab").toBeFocused();
+  }
+
+  const received = rows.first();
+  const requested = rows.last();
+  await received.getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(received).toContainText("What you received is lost unless saved.");
+  await expect(requested).toContainText("What you requested is still in this tab.");
+  await requested.getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(received).toContainText("What you received is still in this tab.");
+  await expect(requested).toContainText("What you requested is lost unless saved.");
+  await requested.getByRole("button", { name: "Clear anyway" }).press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("What you received is still in this tab.");
 });
 
 test("a one-person answer over the cap waits for Receive or Decline", async ({
@@ -3299,8 +3386,10 @@ test("a sender that leaves mid-download leaves the requester a way to wait for a
   await expect(
     page.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();
-  await expect(page.getByText("send it again with the same request link")).toBeVisible();
-  await expect(page.getByText("Ask them for a new link")).toHaveCount(0);
+  await expect(
+    page.getByText("go back to Fidant, or to send it again with the same request link"),
+  ).toBeVisible();
+  await expect(page.getByText(/ask .*for a new link/i)).toHaveCount(0);
 
   // The same link takes the sender's new page, which has another key than the pinned one.
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
@@ -3927,7 +4016,107 @@ harness(
       .getByRole("link", { name: "Request", exact: true })
       .locator(".animate-ping");
     await expect(liveDot).toHaveCount(0);
+
+    // The menu's link leads to step 2 until the requester has seen step 3, then to step 3.
+    const nav = page.locator("header nav");
+    const followMenu = async (heading: Locator) => {
+      await nav.getByRole("link", { name: "Privacy" }).click();
+      await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+      await nav.getByRole("link", { name: "Request", exact: true }).click();
+      await expect(heading).toBeFocused();
+      await expectStepAtTop(heading);
+    };
+    await followMenu(page.getByRole("heading", { name: "Create the links" }));
+    await expect(links).not.toBeInViewport();
+    await expect(liveDot).toHaveCount(0);
     await links.scrollIntoViewIfNeeded();
+    await expect(liveDot).toHaveCount(1);
+    await followMenu(links);
+
+    // Back keeps the place, and focuses the last step whose heading isn't below the screen.
+    const step2 = page.getByRole("heading", { name: "Create the links" });
+    await step2.evaluate((el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 40));
+    await expect(step2).toBeInViewport({ ratio: 1 });
+    await expect(links).not.toBeInViewport();
+    const place = await page.evaluate(() => scrollY);
+    const box = await nav.getByRole("link", { name: "Privacy" }).boundingBox();
+    if (!box) {
+      throw new Error("the Privacy link has no box");
+    }
+    // By the mouse, since link.click() may scroll first.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+    await page.goBack();
+    await expect(step2).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(place);
+  },
+);
+
+/** Opens the request page with one link, under the pill about a transfer on the send page. */
+async function linksUnderPill(
+  page: Page,
+  leaks: Leaks,
+  canary: SeededRandom,
+  size: { width: number; height: number },
+) {
+  await page.setViewportSize(size);
+  await page.goto("/send");
+  await chooseFile(page, {
+    name: "a.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.alloc(8),
+  });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Who is it for?").fill(makeName(leaks, canary, "Anna"));
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const request = page.locator("header nav").getByRole("link", { name: "Request", exact: true });
+  await request.click();
+  await addField(page, "text", makeLabel(leaks, canary, "API key"));
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Add link" }).click();
+  const links = page.getByRole("heading", { name: "Your request links" });
+  await expect(links).toBeAttached();
+  await expect(pill(page)).toBeVisible();
+  return { links, liveDot: request.locator(".animate-ping") };
+}
+
+harness(
+  "the request page's links don't count as seen behind the pill about another transfer",
+  async ({ actor, leaks, canary }) => {
+    const { page } = await actor("recipient");
+    const { links, liveDot } = await linksUnderPill(page, leaks, canary, {
+      width: 390,
+      height: 700,
+    });
+    const box = await pill(page).boundingBox();
+    if (!box) {
+      throw new Error("the pill has no box");
+    }
+    // Puts the heading's bottom edge level with the middle of the pill.
+    await links.evaluate(
+      (el, y) => scrollBy(0, el.getBoundingClientRect().bottom - y),
+      box.y + box.height / 2,
+    );
+    // The page hears the scroll within two frames.
+    await focusSettled(page);
+    await expect(liveDot).toHaveCount(0);
+    // As when the pill goes: its room does, and nothing scrolls.
+    await page.evaluate(() => document.documentElement.style.setProperty("--bottom-room", "0px"));
+    await expect(liveDot).toHaveCount(1);
+  },
+);
+
+harness(
+  "Continue opens the request links on a screen too low to show them above the pill",
+  async ({ actor, leaks, canary }) => {
+    const { page } = await actor("recipient");
+    const { links, liveDot } = await linksUnderPill(page, leaks, canary, {
+      width: 667,
+      height: 331,
+    });
+    await expect(liveDot).toHaveCount(0);
+    await page.getByRole("button", { name: "Continue" }).last().click();
+    await expect(links).toBeFocused();
     await expect(liveDot).toHaveCount(1);
   },
 );

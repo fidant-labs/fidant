@@ -7,6 +7,7 @@ import { appIcon, Icon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { SectionTitle } from "../../components/headings.tsx";
 import { Link, TextLink } from "../../components/Link.tsx";
+import { Band } from "../../components/layout.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { SECRET_HREF } from "../../lib/routes.ts";
 
@@ -84,13 +85,10 @@ export function LandingPage() {
       </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{l.lede}</p>
       <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <Link href="/send" class={cn(buttonVariants({ size: "lg" }), "h-12 gap-2 px-6 text-base")}>
+        <Link href="/send" class={cn(buttonVariants({ size: "lg" }))}>
           {l.cta} <Icon name="arrow" class="size-4" />
         </Link>
-        <Link
-          href={SECRET_HREF}
-          class={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-12 px-6 text-base")}
-        >
+        <Link href={SECRET_HREF} class={cn(buttonVariants({ variant: "outline", size: "lg" }))}>
           {t.menu.secret}
         </Link>
         <TextLink href="/how">{l.how}</TextLink>
@@ -163,10 +161,7 @@ export function LandingPage() {
 
       <p class="mt-16 max-w-2xl border-l-2 border-foreground pl-4 text-[1.05rem]">{l.caveat}</p>
 
-      <section
-        class="mt-20 rounded-3xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14"
-        aria-labelledby="try-heading"
-      >
+      <Band aria-labelledby="try-heading">
         <div class="flex items-center gap-3" aria-hidden="true">
           <Icon name="computer" class="size-9" />
           <span class="w-10 border-t-2 border-dashed border-background/40 sm:w-16" />
@@ -182,19 +177,13 @@ export function LandingPage() {
         </h2>
         <p class="mt-3 max-w-xl text-[1.1rem] opacity-80">{l.tryBody}</p>
         <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
-          <Link
-            href="/send"
-            class={cn(
-              buttonVariants({ size: "lg" }),
-              "h-12 gap-2 bg-background px-6 text-base text-foreground hover:bg-background/90",
-            )}
-          >
+          <Link href="/send" class={cn(buttonVariants({ size: "lg" }))}>
             {l.tryCta} <Icon name="arrow" class="size-4" />
           </Link>
           <TextLink href={SECRET_HREF}>{l.trySecret}</TextLink>
         </div>
         <p class="mt-6 mb-0 text-[0.9rem] opacity-70">{l.noAccount}</p>
-      </section>
+      </Band>
     </main>
   );
 }

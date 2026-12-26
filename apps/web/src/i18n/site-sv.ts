@@ -58,10 +58,13 @@ export const sv: BaseMessages = {
       send: "Det du skickade finns kvar i den här fliken.",
       receive: "Det du tog emot finns kvar i den här fliken.",
       request: "Det du bad om finns kvar i den här fliken.",
-      submit: "Det du skickade in finns kvar i den här fliken.",
+      submit: "Ditt svar på förfrågan finns kvar i den här fliken.",
     },
     clear: "Rensa det",
-    unsaved: "Det du inte har sparat går förlorat.",
+    unsaved: {
+      receive: "Det du tog emot men inte har sparat går förlorat.",
+      request: "Det du bad om men inte har sparat går förlorat.",
+    },
     clearAnyway: "Rensa ändå",
     cleared: "Överföringen har rensats.",
   },
@@ -156,7 +159,7 @@ export const sv: BaseMessages = {
       label: "Via vårt relä",
       place: "Relä i Stockholm",
       explain:
-        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går det via vårt relä i Stockholm. Det är låst hela vägen: reläet kan inte öppna det och sparar det inte. Reläet ser båda enheternas internetadresser och som mest ungefär hur mycket som skickas.",
+        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går allt eller en del av det via vårt relä i Stockholm. Det är låst hela vägen: reläet kan inte öppna det och sparar det inte. Reläet ser båda enheternas internetadresser och som mest ungefär hur mycket som skickas.",
     },
   },
   format: {
@@ -221,7 +224,7 @@ export const sv: BaseMessages = {
       ],
       [
         "Hur varje anslutning gick",
-        "Avsändarens sida berättar för oss om varje anslutning gick direkt, via vårt relä eller misslyckades. Vi skriver in det i våra loggar, för att veta hur ofta anslutningar behöver vårt relä.",
+        "Avsändarens sida berättar för oss om varje anslutning gick direkt, via vårt relä eller misslyckades, om sidan kan avgöra det. Vi skriver in det i våra loggar, för att veta hur ofta anslutningar behöver vårt relä.",
       ],
       [
         "Varför en mottagare nekades",

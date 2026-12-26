@@ -7,6 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { TextLink } from "../../components/Link.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Draft } from "./FormBuilder.tsx";
@@ -44,9 +45,8 @@ export function FormActions({
     `${location.origin}/request${templateFragment({ fields: draft.fields, group })}`;
   return (
     <>
-      <div class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <StepActions>
         <Button
-          size="lg"
           disabled={draft.why !== "" || locked}
           aria-describedby={draft.why ? `${id}-why` : undefined}
           onClick={onContinue}
@@ -54,7 +54,6 @@ export function FormActions({
           {t.send.continue}
         </Button>
         <Button
-          size="lg"
           variant="outline"
           disabled={draft.why !== ""}
           aria-describedby={draft.why ? `${id}-why` : undefined}
@@ -68,7 +67,7 @@ export function FormActions({
         >
           {note && a.templateNote[note]}
         </span>
-      </div>
+      </StepActions>
       {/* Once a copy has failed, so the requester can copy it by hand. Text, not a link. */}
       {copyFailed && draft.why === "" && (
         <output class="mt-2 block font-mono text-[0.7rem] wrap-anywhere text-muted-foreground select-all">

@@ -201,6 +201,16 @@ const traces: TraceTexts = {
   },
 };
 
+/** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
+const goBack =
+  "Ask the sender to go back to Fidant, then try again. A phone can pause it while they use another app. If that doesn't help, ask for a new link.";
+/** The same after a connection that failed or was lost, which the network can cause too. */
+const goBackFirst =
+  "If the sender is on a phone, ask them to go back to Fidant before you try again.";
+/** What ends a request, or only pauses it. */
+const requestEnds =
+  "Closing or reloading the tab ends the request. In the background, the browser can pause it until you come back, and sometimes reloads it.";
+
 export const transfer = {
   send: {
     continue: "Continue",
@@ -228,6 +238,8 @@ export const transfer = {
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
     keepOpen: "Keep the tab open",
+    /** The same on a phone, which pauses a page that isn't on the screen, open or not. */
+    keepOnScreen: "Keep this page on screen",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
     allDone: "Every link has delivered what you sent",
     closeTab: "You can close this tab",
@@ -370,7 +382,7 @@ export const transfer = {
         `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
     },
     noConnect: (name: string, channel?: string) =>
-      `${LinkOf(name, channel)} was opened but couldn't connect to your computer. The link still works if they try again.`,
+      `${LinkOf(name, channel)} was opened but couldn't connect to your device. The link still works if they try again.`,
     noRelay: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
     /** `to` is the masked address, like a***@example.se. */
@@ -389,6 +401,8 @@ export const transfer = {
     progressFor: (name: string) => `Progress for ${name}`,
     copy: "Copy link",
     copyFor: (name: string) => `Copy link for ${name}`,
+    /** Over the cards on a phone, while any link is unfinished. */
+    comeBack: "Come back here after sharing a link. It can pause while you're in another app.",
     copyNote: {
       copied: "Copied",
       failed: "Couldn't copy. Select the link below and copy it yourself.",
@@ -495,7 +509,7 @@ export const transfer = {
       problems: {
         lost: {
           title: "The connection to the sender was lost",
-          body: "Nothing was received.",
+          body: `Nothing was received. ${goBackFirst}`,
         },
         invalid: {
           title: "Something went wrong with the transfer",
@@ -506,10 +520,11 @@ export const transfer = {
     },
     decline: "Decline",
     offerCaption: (from: string) =>
-      `Sent from ${from ? `${from}'s` : "the sender's"} computer to yours. Encrypted, and never stored along the way.`,
+      `Sent from ${from ? `${from}'s` : "the sender's"} device to yours. Encrypted, and never stored along the way.`,
     receivingTitle: "Downloading…",
     progressLabel: "Download progress",
-    receivingCaption: "Receiving from the sender. Keep this tab open until it's done.",
+    receivingCaption: (keepOpen: string) =>
+      `Receiving from the sender. ${keepOpen} until it's done.`,
     doneTitle: "Download complete",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
@@ -518,7 +533,7 @@ export const transfer = {
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",
     saveFile: "Save file",
-    doneCaption: "Sent from the sender's computer to yours. Encrypted the whole way.",
+    doneCaption: "Sent from the sender's device to yours. Encrypted the whole way.",
     declinedBody:
       "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
     tryAgain: "Try again",
@@ -569,7 +584,7 @@ export const transfer = {
       },
       unknown: {
         title: "This link isn't active",
-        body: "What you receive comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
+        body: goBack,
       },
       unbound: {
         title: "This link no longer works",
@@ -585,15 +600,15 @@ export const transfer = {
       },
       offline: {
         title: "The sender is no longer connected",
-        body: "What they send comes straight from them, so they have to stay connected until you have it. Ask them for a new link.",
+        body: goBack,
       },
       offlineReceiving: {
         title: "The sender is no longer connected",
-        body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Ask them for a new link.",
+        body: `The download may be incomplete, and continues where it stopped if it can. ${goBack}`,
       },
       lost: {
         title: "The connection to the sender was lost",
-        body: "Nothing was saved.",
+        body: `Nothing was saved. ${goBackFirst}`,
       },
       differed: {
         title: "The numbers didn't match",
@@ -601,7 +616,7 @@ export const transfer = {
       },
       lostReceiving: {
         title: "The connection to the sender was lost",
-        body: "Try again. The download continues where it stopped if it can.",
+        body: `Try again. The download continues where it stopped if it can. ${goBackFirst}`,
       },
       senderBusy: {
         title: "This link is busy",
@@ -626,8 +641,8 @@ export const transfer = {
         body: "Nothing was saved, and the sender sees that it didn't arrive.",
       },
       connect: {
-        title: "Couldn't connect to the sender's computer",
-        body: "Your two computers couldn't reach each other.",
+        title: "Couldn't connect to the sender's device",
+        body: `Your two devices couldn't reach each other. ${goBackFirst}`,
       },
       browser: {
         title: "This browser can't connect to the sender",
@@ -656,7 +671,7 @@ export const transfer = {
       /** On a one-person request, whose own page made the link, in place of offlineReceiving; before the file arrives the page waits again by itself. */
       senderLeft: {
         title: "The sender is no longer connected",
-        body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Press Wait for a new sender, then ask them to send it again with the same request link.",
+        body: "What they sent may not have been saved. Press Wait for a new sender, then ask them to go back to Fidant, or to send it again with the same request link.",
       },
       /** On a one-person request, whose own page made the link, in place of senderOutdated. */
       requestSenderOutdated: {
@@ -680,7 +695,7 @@ export const transfer = {
   /** The Request a file page, which makes a request link and waits on it for a sender (decision 0063). */
   request: {
     title: "Request a file",
-    lede: "Make a link that asks someone for files or texts. What they send comes straight from their computer to this tab, encrypted the whole way and never stored along the way. A script can submit with fidant submit.",
+    lede: "Make a link that asks someone for files or texts. What they send comes straight from their device to this tab, encrypted the whole way and never stored along the way. A script can submit with fidant submit.",
     /** Step 3's heading: the cards of the links made in step 2 (decision 0112). */
     linksHeading: "Your request links",
     /** A card's link, by the link's name. */
@@ -691,8 +706,7 @@ export const transfer = {
       failed: "Couldn't copy. Select the link above and copy it yourself.",
     },
     making: "Making the link…",
-    keepOpen:
-      "Keep this tab open until it has arrived. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background.",
+    keepOpen: `Keep this tab open until it has arrived. ${requestEnds}`,
     fingerprint: {
       label: "Key fingerprint (optional)",
       help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one. Paste it before the sender replies: without it, the page takes a reply with up to 32 MiB of files at once.",
@@ -724,8 +738,7 @@ export const transfer = {
     },
     /** A group request's collecting (decision 0108). */
     group: {
-      keepOpen:
-        "Keep this tab open while you collect. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background. The submissions are kept only in this tab.",
+      keepOpen: `Keep this tab open while you collect. ${requestEnds} The submissions are kept only in this tab.`,
       heading: "Submissions",
       count: (n: number, max: number) =>
         `${n} of up to ${plural(max, "submission", "submissions")}`,
@@ -857,8 +870,8 @@ export const transfer = {
       "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files. Several people can submit at once. If many do, yours goes through when one of them is done.",
     submit: "Submit",
     statusHeading: "Your submission",
-    statusLede:
-      "It goes as soon as their page is connected. Keep this tab open until it has arrived.",
+    /** The page's bar says what to keep open meanwhile (`send.keepOpen`). */
+    statusLede: "It goes as soon as their page is connected.",
     locked: "Remove it below to change what you submit.",
     remove: "Remove submission",
     lostServer:
@@ -895,7 +908,7 @@ export const transfer = {
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>
         `The connection to the requester's page ended ${times} times, so this page won't connect again. Reload it, then submit again.`,
-      ask: "Couldn't connect directly to the requester's page. It is waiting for your answer: allow our relay?",
+      ask: "Couldn't connect directly to the requester's page, so nothing has been delivered yet. Allow our relay?",
       noRelay:
         "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",
       noConnect:
@@ -917,21 +930,17 @@ export const transfer = {
     tooLong: "Shorten the secret to share it.",
     // Only the problems after an offer whose file wording would be wrong; the rest come from receive.problems.
     problems: {
-      offline: {
-        title: "The sender's page is closed",
-        body: "The secret comes straight from their browser, so it has to stay open. Ask them for a new link.",
-      },
       offlineReceiving: {
-        title: "The sender's page is closed",
-        body: "The secret comes straight from their browser, so it has to stay open. The secret wasn't shown. Ask them for a new link.",
+        title: "The sender is no longer connected",
+        body: `The secret wasn't shown. ${goBack}`,
       },
       lost: {
         title: "The connection to the sender was lost",
-        body: "The secret wasn't shown.",
+        body: `The secret wasn't shown. ${goBackFirst}`,
       },
       lostReceiving: {
         title: "The connection to the sender was lost",
-        body: "The secret wasn't shown. Try again to make sure you get it.",
+        body: `The secret wasn't shown. Try again to make sure you get it. ${goBackFirst}`,
       },
       checksum: {
         title: "The secret didn't arrive intact",
@@ -959,6 +968,40 @@ export const transfer = {
     copyNote: {
       copied: "Copied",
       failed: "Couldn't copy. Select the secret in the box above and copy it yourself.",
+    },
+  },
+  /** A link card's activity log (decision 0177). */
+  activity: {
+    button: (n: number) => `Activity (${n})`,
+    buttonFor: (n: number, name: string) => `Activity (${n}) for ${name}`,
+    title: (name: string) => `Activity for ${name}`,
+    note: "Kept only in this tab.",
+    sender: (n: number, event: string) => `Sender ${n}: ${event}`,
+    events: {
+      created: "Link created",
+      opened: "Link opened",
+      failed: "Couldn't connect",
+      asked: "Couldn't connect directly",
+      allowed: "Relay allowed",
+      connected: "Connected",
+      direct: "Connected directly",
+      relay: "Connected through our relay",
+      confirmed: "Safety number confirmed",
+      differed: "Safety number didn't match",
+      expired: "Safety number not confirmed in time",
+      sending: "Sending started",
+      interrupted: "Sending interrupted",
+      damaged: "Didn't arrive intact",
+      unsent: "Secret not sent",
+      declined: "Declined",
+      ended: "Connection ended",
+      outdated: "Opened in another version",
+      closed: "Link no longer works",
+      delivered: "Delivered",
+      receiving: "Receiving started",
+      broken: "Receiving interrupted",
+      received: "Received",
+      refused: "You declined",
     },
   },
   traces,

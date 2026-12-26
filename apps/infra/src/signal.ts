@@ -16,6 +16,7 @@ import type { Construct } from "constructs";
 import {
   imageRepository,
   primaryDomain,
+  relayCertDays,
   relayKeyReturns,
   relayName,
   relays,
@@ -124,6 +125,13 @@ export class SignalStack extends Stack {
       filterPattern: logs.FilterPattern.literal(relayKeyReturns.pattern),
       metricNamespace: relayKeyReturns.metricNamespace,
       metricName: relayKeyReturns.metricName,
+    });
+    logGroup.addMetricFilter("RelayCertDays", {
+      filterPattern: logs.FilterPattern.literal(relayCertDays.pattern),
+      metricNamespace: relayCertDays.metricNamespace,
+      metricName: relayCertDays.metricName,
+      metricValue: "$.daysLeft",
+      dimensions: { Relay: "$.relay" },
     });
 
     const task = new ecs.FargateTaskDefinition(this, "Task", {

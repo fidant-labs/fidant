@@ -24,12 +24,13 @@ after(() => cleanup());
 const warnings: string[] = [];
 initLogger("Warning", (_level, message) => warnings.push(message));
 
+const newCertificate = () =>
+  NodeRTC.generateCertificate({ name: "ECDSA", namedCurve: "P-256" } as EcKeyGenParams);
+
 test("setLocalDescription() with no argument makes an offer with one sha-256 fingerprint", async () => {
   const pc = new NodeRTC({
     iceServers: [],
-    certificates: [
-      await NodeRTC.generateCertificate({ name: "ECDSA", namedCurve: "P-256" } as EcKeyGenParams),
-    ],
+    certificates: [await newCertificate()],
   });
   try {
     pc.createDataChannel("fidant", { ordered: true });
@@ -44,33 +45,106 @@ test("setLocalDescription() with no argument makes an offer with one sha-256 fin
   }
 });
 
-test("candidates come out in the browser's form, without the SDP line's a=", async () => {
-  const pc = new NodeRTC({ iceServers: [] });
+test("an offer names no candidate, and they come out in the browser's form once the answer is applied", async () => {
+  const [sender, recipient] = [new NodeRTC({ iceServers: [] }), new NodeRTC({ iceServers: [] })];
   try {
-    const first = new Promise<RTCIceCandidate>((resolve) => {
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          resolve(event.candidate);
-        }
-      };
+    const candidates: RTCIceCandidate[] = [];
+    sender.onicecandidate = (event) => {
+      if (event.candidate) {
+        candidates.push(event.candidate);
+      }
+    };
+    sender.createDataChannel("fidant", { ordered: true });
+    // Real waits: a candidate that must not come. libdatachannel has gathered them by then.
+    await setTimeout(100);
+    await sender.setLocalDescription();
+    const offer = { type: "offer" as const, sdp: sender.localDescription?.sdp ?? "" };
+    assert.doesNotMatch(offer.sdp, /candidate/);
+    await recipient.setRemoteDescription(offer);
+    await recipient.setLocalDescription();
+    await setTimeout(100);
+    assert.equal(candidates.length, 0);
+    await sender.setRemoteDescription({
+      type: "answer",
+      sdp: recipient.localDescription?.sdp ?? "",
     });
-    pc.createDataChannel("fidant", { ordered: true });
-    await pc.setLocalDescription();
-    const candidate = await first;
-    assert.match(candidate.candidate, /^candidate:/);
-    assert.equal(candidate.sdpMid, "0");
+    assert.ok(candidates[0]);
+    assert.match(candidates[0].candidate, /^candidate:/);
+    assert.equal(candidates[0].sdpMid, "0");
+    assert.match(sender.localDescription?.sdp ?? "", /^a=candidate:/m);
+    assert.match(recipient.localDescription?.sdp ?? "", /^a=candidate:/m);
   } finally {
-    pc.close();
+    sender.close();
+    recipient.close();
+  }
+});
+
+test("no connection shares its port with another program's IPv4 socket", async () => {
+  // Stands in for those programs: by itself, macOS gives 6 in 100 connections one of these ports.
+  const others = await Promise.all(
+    Array.from({ length: 1000 }, async () => {
+      const socket = createSocket("udp4").bind();
+      await once(socket, "listening");
+      return socket;
+    }),
+  );
+  const taken = new Set(others.map((socket) => socket.address().port));
+  const connection = async () =>
+    new NodeRTC({ iceServers: [], certificates: [await newCertificate()] });
+  const portOf = async (pc: RTCPeerConnection) => {
+    const port = () => / UDP \d+ \S+ (\d+) typ host/.exec(pc.localDescription?.sdp ?? "")?.[1];
+    await until(() => port() !== undefined);
+    return Number(port());
+  };
+  const ports: number[] = [];
+  try {
+    for (let i = 0; i < 60; i++) {
+      const [sender, recipient] = [await connection(), await connection()];
+      try {
+        sender.createDataChannel("fidant");
+        await sender.setLocalDescription();
+        await recipient.setRemoteDescription(sender.localDescription as RTCSessionDescription);
+        await recipient.setLocalDescription();
+        await sender.setRemoteDescription(recipient.localDescription as RTCSessionDescription);
+        ports.push(await portOf(sender), await portOf(recipient));
+      } finally {
+        sender.close();
+        recipient.close();
+      }
+    }
+  } finally {
+    for (const socket of others) {
+      socket.close();
+    }
+  }
+  assert.ok(ports.every((port) => port > 0));
+  assert.deepEqual(
+    ports.filter((port) => taken.has(port)),
+    [],
+  );
+});
+
+test("a second connection with the same certificate works while the first is open", async () => {
+  const certificates = [await newCertificate()];
+  const pcs = [new NodeRTC({ iceServers: [], certificates })];
+  try {
+    pcs[0]?.createDataChannel("fidant");
+    const second = new NodeRTC({ iceServers: [], certificates });
+    pcs.push(second);
+    second.createDataChannel("fidant");
+    await second.setLocalDescription();
+    assert.ok(second.localDescription?.sdp.includes("m=application"));
+  } finally {
+    for (const pc of pcs) {
+      pc.close();
+    }
   }
 });
 
 test("each connection gets its own certificate", async () => {
   const fingerprints = [];
   for (let i = 0; i < 2; i++) {
-    const certificate = await NodeRTC.generateCertificate({
-      name: "ECDSA",
-      namedCurve: "P-256",
-    } as EcKeyGenParams);
+    const certificate = await newCertificate();
     const pc = new NodeRTC({ iceServers: [], certificates: [certificate] });
     pc.createDataChannel("fidant");
     await pc.setLocalDescription();
@@ -82,7 +156,7 @@ test("each connection gets its own certificate", async () => {
   assert.notEqual(fingerprints[0], fingerprints[1]);
 });
 
-// node-datachannel 0.33.7 can lose a connection that comes up while the sender applies the answer (FID-973); without the sender's candidates none does.
+// node-datachannel 0.33.7 can lose a connection whose recipient starts DTLS before the sender's ICE connects (FID-973); without the sender's candidates none does.
 class NoCandidatesRTC extends NodeRTC {
   override async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
     const sdp = (description.sdp ?? "").replace(/^a=candidate:.*\r?\n/gm, "");
@@ -254,7 +328,11 @@ test("ICE credentials reach the relay as they are, and none names another host",
     [`u:p@${other.at}?x=`, "p"],
   ] as const) {
     const relay = await fakeRelay(credential);
-    const pc = new NodeRTC({ iceServers: turn(relay.at, username, credential) });
+    // With a certificate, as every peer has: on macOS it brings a port no other program has.
+    const pc = new NodeRTC({
+      iceServers: turn(relay.at, username, credential),
+      certificates: [await newCertificate()],
+    });
     try {
       pc.createDataChannel("fidant");
       await pc.setLocalDescription();

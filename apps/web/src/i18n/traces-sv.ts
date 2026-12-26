@@ -92,7 +92,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När en mottagares anslutning öppnas: ett slumpmässigt värde från vår server för den länken, bara i den här flikens minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats. Det finns kvar tills sidans nästa anslutning till vår server använder det, länken ansluter igen eller du stänger fliken.",
+            "När en mottagares anslutning har öppnats och din sida kan avgöra vilken väg den går: ett slumpmässigt värde från vår server för den länken, bara i den här flikens minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats. Det finns kvar tills sidans nästa anslutning till vår server använder det, länken ansluter igen eller du stänger fliken.",
           ],
           [
             "",
@@ -100,7 +100,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggen och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, en lista över adresser som fliken har använt, med delen efter # och, efter ett chattkommando, Slacks svarsadress. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
+            "På sidan Skicka, en logg för varje länk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller levererades. Aldrig ett namn, en länk, ett filnamn, en nyckel eller en IP-adress. Bara i den här flikens minne och skickas aldrig, tills du tar bort länken, börjar skicka något nytt, stänger fliken eller laddar om den.",
+          ],
+          [
+            "",
+            "När en överföring är avslutad och du går till en annan sida på webbplatsen erbjuder en rad längst ner där Rensa det. Då försvinner redan där allt ovan som finns i den här flikens minne: länkarna, deras nycklar, namnen, hemligheten, loggarna och, från ett chattkommando, kanalen. Den rör inte det som webbläsaren sparar: historik, webbplatsikoner, sparad session, ditt urklipp, notiser och, tills du laddar om eller stänger fliken, en lista över adresser som fliken har använt, med delen efter # och, efter ett chattkommando, Slacks svarsadress. Ett länk-ID, utan sin nyckel, kan också finnas kvar i flikens minne tills dess, till exempel det i en förfrågningslänk som fliken öppnades på.",
           ],
         ],
       },
@@ -160,7 +164,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När webbläsarnas anslutning öppnas: ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats i överföringen. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder. När en sida tar tillbaka sin plats ser vår server från vilken IP-adress den kommer tillbaka. Värdena skrivs aldrig till loggen.",
+            "När webbläsarnas anslutning har öppnats och avsändarens sida kan avgöra vilken väg den går: ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats i överföringen. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder. När en sida tar tillbaka sin plats ser vår server från vilken IP-adress den kommer tillbaka. Värdena skrivs aldrig till loggen.",
           ],
           [
             "",
@@ -242,7 +246,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, den var upptagen (den har kvar en annan sidas anslutning eller en som nyss bröts, en annan sida väntar på den, den har fått för många försök på kort tid eller så väntar redan för många länkar från samma adress), din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
+            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, den var upptagen (den har kvar en annan sidas anslutning eller en som nyss bröts, en annan sida väntar på den, den har fått för många försök på kort tid eller så väntar redan för många länkar från samma adress), din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång per anslutning, när den öppnas eller så snart sidan kan avgöra den: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
           ],
           [
             "",
@@ -275,7 +279,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När vår server startar eller vårt reläs certifikat får en annan nyckel: en rad med reläets ID, en kontrollsumma av den publika nyckeln och, om vår server hade sett nyckeln där tidigare sedan den startade, en markering om att den kom tillbaka. Den innehåller inga spår av din överföring.",
+            "När vår server startar eller vårt reläs certifikat får en annan nyckel: en rad med reläets ID, en kontrollsumma av den publika nyckeln och, om vår server hade sett nyckeln där tidigare sedan den startade, en markering om att den kom tillbaka. Ungefär en gång om dagen: en rad med reläets ID och hur många dagar dess certifikat har kvar. De innehåller inga spår av din överföring.",
           ],
           [
             "",
@@ -380,7 +384,7 @@ export const traces: TracesText = {
           ],
           [
             "file",
-            "Om anslutningen bryts medan filen kommer fram: det som hann komma fram, i sidans minne eller i filen eller mappen de valde att spara till, så att Försök igen, eller en ny anslutning som sidan själv gör efter avbrottet, kan fortsätta därifrån. Sidan kastar det om överföringen slutar på något annat sätt. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
+            "Om anslutningen bryts medan filen kommer fram: det som hann komma fram, i sidans minne eller i filen eller mappen de valde att spara till, så att Försök igen, eller en ny anslutning som sidan själv gör efter avbrottet, kan fortsätta därifrån. Sidan behåller det också medan avsändaren är borta eller länken inte är aktiv, och kastar det till exempel om en kontroll inte går igenom eller länken redan har använts. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
           ],
           [
             "secret",
@@ -396,7 +400,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När anslutningen öppnas: ett slumpmässigt värde från vår server, bara i sidans minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats, och det försvinner när överföringen slutar eller fliken stängs.",
+            "När anslutningen har öppnats och avsändarens sida kan avgöra vilken väg den går: ett slumpmässigt värde från vår server, bara i sidans minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats, och det försvinner när överföringen slutar eller fliken stängs.",
           ],
           [
             "",
@@ -417,6 +421,10 @@ export const traces: TracesText = {
           [
             "",
             "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sina etiketter och alternativ, deras namn om de har angett det, avsändarens publika nyckel och dess fingeravtryck, på en länk med kontrollnummer den aktuella anslutningens nummer och deras svar för den avsändaren och, när sidan tog emot svaret utan deras klick, allt som avsändaren skickade, eller av ett större svar texterna och, i en webbläsare som inte kan spara direkt till disk, filerna, eller, vid en gruppförfrågan, varje svars texter och filer med avsändarens namn, bara i flikens minne, tills fliken stängs eller laddas om, de tar bort länken eller de gör en ny förfrågan. Deras namn finns kvar tills fliken stängs eller laddas om. En fil som sidan tog emot utan deras klick, eller en grupps fil, hamnar på deras disk först när de trycker på Ladda ner, och då där webbläsaren sparar nedladdningar. Filerna i ett större svar sparas där de valde, eller i mappen de valde, eller, i en webbläsare som inte kan spara direkt till disk, där webbläsaren sparar nedladdningar. En förfrågningslänk eller mallänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel. Om de öppnade sidan från en mallänk finns också mallens etiketter och alternativ och, om den är för en grupp, det valet, efter #t= i adressfältet och webbläsarens historik. Var de än sparar eller delar en mallänk, till exempel i ett bokmärke, en anteckning eller en chatt, kan alla som läser den läsa allt det, men den innehåller varken deras namn eller någon nyckel och kan inte öppna en förfrågan.",
+          ],
+          [
+            "",
+            "Om de bad om filen på sidan Be om en fil: en logg för varje förfrågningslänk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller tog emot något och, vid en gruppförfrågan, vilken avsändare det var, som ett nummer, med den publika nyckeln för varje avsändare som öppnade länken, även om den sedan inte anslöt, så att numret förblir detsamma. Aldrig ett namn, en länk, ett filnamn eller en IP-adress. Bara i flikens minne och skickas aldrig, tills de tar bort länken, gör en ny förfrågan, stänger fliken eller laddar om den.",
           ],
           [
             "",

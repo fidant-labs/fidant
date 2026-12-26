@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emailedFragment, type ServerMessage } from "@fidant/protocol";
 import { encodeFields, type Field } from "./form.ts";
-import { FORM_PADDED_BYTES, padJson } from "./frames.ts";
+import { FORM_PADDED_BYTES, MAX_CHUNK_BYTES, padJson } from "./frames.ts";
+import type { OpenPath } from "./peer.ts";
 import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import {
   type Capability,
@@ -376,10 +377,10 @@ for (const asks of [false, true]) {
 // The "restarts" capability.
 
 /** Joins `a1` and opens its channel with a transfer that stays in flight: the recipient is offered. */
-async function offered(h: Harness): Promise<{ linkId: string; peer: FakePeer }> {
+async function offered(h: Harness, info = openInfo()): Promise<{ linkId: string; peer: FakePeer }> {
   const linkId = added(h);
   const peer = await h.join(linkId, A1);
-  peer.onOpen?.(silentChannel(), openInfo());
+  peer.onOpen?.(silentChannel(), info);
   await settle();
   assert.equal(h.recipient()?.status, "offered");
   return { linkId, peer };
@@ -571,6 +572,101 @@ test("path is sent once and reported on every read, before the path action", asy
     h.sent.filter((m) => m.t === "path").length,
     1,
     "a later failure sends no second path",
+  );
+});
+
+test("an unknown path is reported and clears the route, and sends nothing until one is known", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), { ...openInfo(), path: Promise.resolve(undefined) });
+  await settle();
+  const paths = () => h.sent.filter((m) => m.t === "path");
+  assert.deepEqual(paths(), []);
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "path"),
+    [{ type: "path", linkId, path: undefined }],
+  );
+  assert.equal(h.recipient()?.path, undefined);
+  peer.onPath?.("stun");
+  assert.deepEqual(paths(), [{ t: "path", link: linkId, path: "stun" }]);
+  assert.equal(h.recipient()?.path, "stun");
+});
+
+test("a connection that opened with an unknown path and then failed isn't reported as failed", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const { peer } = await offered(h, { ...openInfo(), path: Promise.resolve(undefined) });
+  peer.onClose?.("connection-failed");
+  assert.deepEqual(
+    h.sent.filter((m) => m.t === "path"),
+    [],
+  );
+});
+
+test("an ACCEPT past the start of the file continues a relayed transfer, and one at the start doesn't", async (t) => {
+  for (const [offset, shown] of [
+    [MAX_CHUNK_BYTES, "relay"],
+    [0, "direct"],
+  ] as const) {
+    const h = start(t, {
+      relay: "allowed",
+      payload: () => ({
+        ...payload(),
+        file: new File([new Uint8Array(3 * MAX_CHUNK_BYTES)], "file.txt"),
+      }),
+    });
+    h.open();
+    const linkId = added(h);
+    const secret = secretOf(h);
+    const first = await h.join(linkId, A1);
+    first.onOpen?.(acceptingChannel(secret, A1), openInfo("relay"));
+    await dispatched(h, "accepted");
+    first.onClose?.("channel-closed");
+    const second = await h.join(linkId, A2);
+    second.onOpen?.(acceptingChannel(secret, A2, 0, offset), openInfo("direct"));
+    const until = performance.now() + 5000;
+    while (h.recipient()?.status !== "receiving" && performance.now() < until) {
+      await settle(1);
+    }
+    assert.equal(h.recipient()?.path, shown);
+  }
+});
+
+test("a path read while the socket is down is sent at the next read", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const { linkId, peer } = await offered(h, { ...openInfo(), path: Promise.resolve(undefined) });
+  const paths = () => h.sent.filter((m) => m.t === "path");
+  h.drop();
+  peer.onPath?.("direct");
+  assert.deepEqual(paths(), []);
+  h.open();
+  peer.onPath?.("direct");
+  peer.onPath?.("direct");
+  assert.deepEqual(paths(), [{ t: "path", link: linkId, path: "direct" }]);
+});
+
+test("a path read after another attempt started is not sent, as it would count for that one", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = added(h);
+  const first = await h.join(linkId, A1);
+  let read: (path: OpenPath) => void = () => {};
+  first.onOpen?.(silentChannel(), {
+    ...openInfo(),
+    path: new Promise((resolve) => {
+      read = resolve;
+    }),
+  });
+  first.onClose?.("connection-failed");
+  await h.join(linkId, A2);
+  read("stun");
+  await settle();
+  assert.deepEqual(
+    h.sent.filter((m) => m.t === "path"),
+    [],
   );
 });
 
@@ -1106,6 +1202,34 @@ test("a request's safety number is reported only when its FORM asks, with no cli
       number ? [{ type: "check-number", linkId, number: "123 456" }] : [],
       String(number),
     );
+  }
+});
+
+test("a link hosted again keeps the sender's yes to our relay only when told to", async (t) => {
+  const h = start(t, { asks: true });
+  h.open();
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const target = await joinRequest(parsed);
+  const linkId = request.linkId;
+  for (const relay of [true, false]) {
+    h.controller.add("", { request: target, relay });
+    assert.deepEqual(h.sent.at(-1), {
+      t: "host",
+      links: [linkId],
+      turn: false,
+      ...(relay && { turnLinks: [linkId] }),
+    });
+    const attempt = relay ? A1 : A2;
+    const peer = await h.join(linkId, attempt);
+    assert.equal(h.peers.at(-1)?.relayAllowed, relay);
+    if (!relay) {
+      h.receive({ t: "turn-up", link: linkId, attempt });
+      peer.onSetupStalled?.();
+    }
+    assert.equal(h.recipient()?.ask, relay ? undefined : A2);
+    h.controller.remove(linkId);
   }
 });
 

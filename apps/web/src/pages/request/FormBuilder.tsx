@@ -16,6 +16,7 @@ import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { AddButton } from "../../components/FileDrop.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
@@ -318,7 +319,6 @@ export function FormBuilder({
                 <Button
                   id={`${id}-add-option-${item.key}`}
                   variant="outline"
-                  className="gap-1.5"
                   disabled={locked || optionsFull}
                   aria-describedby={optionsFull ? `${id}-options-full-${item.key}` : undefined}
                   onClick={() => {
@@ -344,19 +344,19 @@ export function FormBuilder({
       })}
       <div class="flex flex-wrap gap-3">
         {(["file", "text", "choice"] as const).map((kind) => (
-          <Button
+          <AddButton
             key={kind}
             id={`${id}-add-${kind}`}
-            variant="outline"
-            className="h-14 flex-1 gap-2 rounded-2xl border-2 border-dashed text-base"
+            icon="plus"
+            compact
+            class="flex-1"
             disabled={locked || full}
             aria-label={a.add[kind]}
             aria-describedby={full ? `${id}-full` : undefined}
             onClick={() => add(kind)}
           >
-            <Icon name="plus" class="size-5" />
             {a.kinds[kind]}
-          </Button>
+          </AddButton>
         ))}
       </div>
       {full && (
