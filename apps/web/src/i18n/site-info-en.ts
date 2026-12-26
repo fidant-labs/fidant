@@ -196,16 +196,6 @@ export const info = {
         ],
       },
       {
-        heading: "How the served code is checked",
-        body: [
-          "About every hour, a job on GitHub compares what fidant.se serves with a build of the public code, and opens a public issue if they differ. It can miss code that is served only briefly between two runs, only to some visitors, or by a server that recognises the check.",
-        ],
-        link: [
-          "See when it last passed",
-          "https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml?query=event%3Aschedule",
-        ],
-      },
-      {
         heading: "The CLI",
         body: [
           "This page covers the web app. The CLI sends and receives in a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
