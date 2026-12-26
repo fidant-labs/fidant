@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createSocket } from "node:dgram";
+import { once } from "node:events";
 import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +39,7 @@ import {
 } from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
+import { releaseRelay } from "./relay-release.ts";
 import {
   allDelivered,
   CLOSE_WAIT_MS,
@@ -613,6 +616,26 @@ test("close settles as soon as the socket closed, leaves no timer, and a second 
   await closing;
   assert.equal(timers(), before, "the cap's timer is cleared");
   assert.equal(h.closes(), 1, "the socket is closed once");
+});
+
+test("close waits for a relay to answer the release of its address", async () => {
+  const h = await start(false, undefined, undefined, undefined, undefined, 60_000);
+  h.open();
+  const relay = createSocket("udp4");
+  relay.bind(0, "127.0.0.1");
+  await once(relay, "listening");
+  relay.unref();
+  const asked = once(relay, "message");
+  releaseRelay(0, ["127.0.0.1"], [{ urls: `turn:127.0.0.1:${relay.address().port}` }]);
+  let settled = false;
+  const closing = h.sender.close().then(() => {
+    settled = true;
+  });
+  const [request, from] = await asked;
+  assert.equal(settled, false, "waits for the relay");
+  relay.send(request, from.port, from.address);
+  await closing;
+  relay.close();
 });
 
 test("a new socket's host replaces a pending re-host", async () => {
