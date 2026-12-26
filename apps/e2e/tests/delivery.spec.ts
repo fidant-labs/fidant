@@ -426,7 +426,7 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
     (await pill(recipient).getByRole("link", { name: "Go back to it" }).boundingBox())?.x;
   const at = await backAt();
   await clear(recipient).dblclick();
-  await expect(pill(recipient)).toContainText("What you haven't saved will be lost.");
+  await expect(pill(recipient)).toContainText("What you received is lost unless saved.");
   await expect(clear(recipient)).toHaveText("Clear anyway");
   expect(await backAt(), "the buttons stay under the pointer").toBe(at);
   await expect(recipient.getByText(file.name)).toHaveCount(1);

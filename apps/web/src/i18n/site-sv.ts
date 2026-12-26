@@ -61,7 +61,10 @@ export const sv: BaseMessages = {
       submit: "Ditt svar på förfrågan finns kvar i den här fliken.",
     },
     clear: "Rensa det",
-    unsaved: "Det du inte har sparat går förlorat.",
+    unsaved: {
+      receive: "Det du tog emot men inte sparat går förlorat.",
+      request: "Det du bad om men inte sparat går förlorat.",
+    },
     clearAnyway: "Rensa ändå",
     cleared: "Överföringen har rensats.",
   },

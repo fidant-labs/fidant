@@ -1854,7 +1854,7 @@ test("a request link's own page's one-file answer is taken into memory, saved on
   await page.keyboard.down("Enter");
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
-  await expect(pill(page)).toContainText("What you haven't saved will be lost.");
+  await expect(pill(page)).toContainText("What you requested is lost unless saved.");
   await expect(page.getByText(file.name).first()).toBeAttached();
   // Another page asks again: one press there must not clear.
   await page.locator("header nav").getByRole("link", { name: "Send", exact: true }).click();
@@ -1931,6 +1931,40 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   await expect(pill(sender)).toHaveCount(0);
   await expect(cleared).toHaveCount(1);
   expect(await first?.evaluate((el) => el.isConnected), "a new announcement").toBe(false);
+});
+
+test("two finished transfers each ask before Clear it", async ({ demo, leaks, canary }) => {
+  const label = makeLabel(leaks, canary, "Access code");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const file = makeFile(leaks, canary, 1000);
+  const goTo = (name: string) =>
+    page.locator("header nav").getByRole("link", { name, exact: true }).click();
+
+  // One tab that received a file and got an answer to its own request.
+  const link = await addRecipient(leaks, await openSender(demo, file), "Anna");
+  const { page } = await receive(demo, "recipient", link, file, "1.0 KB");
+  await goTo("Request");
+  await addField(page, "text", label);
+  const sender = await openSubmit(demo, await createLink(page), "answerer");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(submitted(sender)).toBeVisible();
+
+  const rows = pill(page).getByRole("group");
+  await goTo("Send");
+  await expect(rows).toHaveCount(2);
+  const received = rows.first();
+  const requested = rows.last();
+  await received.getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(received).toContainText("What you received is lost unless saved.");
+  await expect(requested).toContainText("What you requested is still in this tab.");
+  await requested.getByRole("button", { name: "Clear it" }).press("Enter");
+  await expect(received).toContainText("What you received is still in this tab.");
+  await expect(requested).toContainText("What you requested is lost unless saved.");
+  await requested.getByRole("button", { name: "Clear anyway" }).press("Enter");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("What you received is still in this tab.");
 });
 
 test("a one-person answer over the cap waits for Receive or Decline", async ({

@@ -443,7 +443,11 @@ function Layout({
     (page) => page !== route && statuses[page] !== "idle",
   );
   // What "Clear it" last did on the page shown: asked about a transfer first, or cleared one.
-  const [press, setPress] = useState<{ at: Place; asked?: Transfer; cleared?: Transfer }>();
+  const [press, setPress] = useState<{
+    at: Place;
+    asked?: "receive" | "request";
+    cleared?: Transfer;
+  }>();
   const pressed = press?.at === place ? press : undefined;
   // Unmounts the page and drops what Layout holds for it; its next visit starts afresh.
   const clearPage = (page: Transfer) => {
@@ -661,7 +665,7 @@ function Layout({
                     {active
                       ? t.openTransfer[page]
                       : asked
-                        ? t.openTransfer.unsaved
+                        ? t.openTransfer.unsaved[page]
                         : t.openTransfer.done[page]}
                   </span>
                   {!active && (

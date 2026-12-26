@@ -40,18 +40,20 @@ How the pill shows several:
 3. **The rows keep one order:** send, receive, submit, request. A row that changes state stays where it is, so a press lands on the row it was meant for.
 4. **A screen reader hears only the row that changed,** not the other rows again. Each row is a group named by its text, which tells the "Go back to it" links apart.
 5. **The page keeps room for every row** under its footer. From 45 % of the window's height the pill scrolls, as with two rows at 400 % zoom, so it never fills the window.
-6. **No link in the pill shows a key.** Each shows its page's path alone, and only a press goes to the whole address, as before.
-7. **A link that sends and asks for a reply** (option 3) waits until users ask for it.
+6. **The question names its transfer.** When "Clear it" asks first, the row says "What you received is lost unless saved." or "What you requested is lost unless saved.", because another row may hold something too.
+7. **No link in the pill shows a key.** Each shows its page's path alone, and only a press goes to the whole address, as before.
+8. **A link that sends and asks for a reply** (option 3) waits until users ask for it.
 
 ### Replacements
 
 | Record | Where it says                                                                   | Read                                                                                         |
 | ------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | 0171   | Point 1: "An active one keeps its own pill, without 'Clear it', and goes first" | Each transfer has a row in the one pill, in a fixed order; an active one's has no "Clear it" |
+| 0171   | Point 2: the pill's text changes to "What you haven't saved will be lost."      | The row's text changes to the one in point 6 for its page                                    |
 
 ## Consequences
 
 - Closing the tab still ends every transfer in it. The browser asks first while one is open.
 - A finished transfer now shows, with "Clear it", also while another one is active. Before, it waited for the active one to end.
 - At 320 px wide in Swedish, two rows take up to 187 px and three scroll in a 568 px tall window.
-- `request.spec.ts` checks two rows, the way back from each and that each clears alone. Not tried with a screen reader.
+- `request.spec.ts` checks two rows, the way back from each and that each asks and clears alone. Not tried with a screen reader.

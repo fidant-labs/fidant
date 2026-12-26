@@ -67,7 +67,10 @@ export const en = {
     },
     clear: "Clear it",
     /** On a page that received something, "Clear it" asks with this first, and becomes "Clear anyway". */
-    unsaved: "What you haven't saved will be lost.",
+    unsaved: {
+      receive: "What you received is lost unless saved.",
+      request: "What you requested is lost unless saved.",
+    },
     clearAnyway: "Clear anyway",
     cleared: "Transfer cleared.",
   },
