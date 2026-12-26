@@ -868,8 +868,8 @@ export const transfer = {
       "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files. Several people can submit at once. If many do, yours goes through when one of them is done.",
     submit: "Submit",
     statusHeading: "Your submission",
-    statusLede: (phone: boolean) =>
-      `It goes as soon as their page is connected. ${keepOpen(phone)} until it has arrived.`,
+    /** The page's bar says what to keep open meanwhile (`send.keepOpen`). */
+    statusLede: "It goes as soon as their page is connected.",
     locked: "Remove it below to change what you submit.",
     remove: "Remove submission",
     lostServer:

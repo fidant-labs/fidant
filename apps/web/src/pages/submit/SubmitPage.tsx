@@ -505,7 +505,7 @@ export function SubmitPage({
             {t.submit.statusHeading}
           </StepTitle>
           {/* Not once it stopped: nothing goes by itself then. */}
-          {recipient?.locked ? <div class="h-4" /> : <Lede>{t.submit.statusLede(onPhone())}</Lede>}
+          {recipient?.locked ? <div class="h-4" /> : <Lede>{t.submit.statusLede}</Lede>}
           <SubmissionCard
             recipient={recipient}
             usedUp={usedUp}

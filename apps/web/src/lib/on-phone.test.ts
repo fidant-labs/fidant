@@ -6,10 +6,9 @@ import { onPhone } from "./on-phone.ts";
 
 test("a touch screen is asked to keep the page on screen, a computer only to keep the tab open", (t) => {
   const texts = () =>
-    [en, sv].flatMap(({ send, receive, submit }) => [
+    [en, sv].flatMap(({ send, receive }) => [
       send.keepOpen(onPhone()),
       receive.receivingCaption(onPhone()),
-      submit.statusLede(onPhone()),
     ]);
   // Node has no matchMedia, as when the pages are prerendered.
   const computer = texts();

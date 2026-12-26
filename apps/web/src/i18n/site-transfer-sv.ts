@@ -785,8 +785,7 @@ export const transfer: TransferText = {
       "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
-    statusLede: (phone: boolean) =>
-      `Det går iväg så fort deras sida är ansluten. ${keepOpen(phone)} tills det har kommit fram.`,
+    statusLede: "Det går iväg så fort deras sida är ansluten.",
     locked: "Ta bort det nedan för att ändra vad du skickar in.",
     remove: "Ta bort det du skickar in",
     lostServer:
