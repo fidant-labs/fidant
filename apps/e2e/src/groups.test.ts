@@ -44,8 +44,7 @@ test("the CLI compat grep takes every top-level test and describe that starts a 
   for (const name of cliCompatSpecs) {
     const source = readFileSync(new URL(`../tests/${name}`, import.meta.url), "utf8");
     const starting = source
-      .split(/^(?=test(?:\.describe)?\(|for \()/m)
-      .slice(1)
+      .split(/^(?=\w)/m)
       .filter((block) => /\b(?:startCli|startMenu|startHandoff|needsCliAfter)\(/.test(block));
     assert.ok(starting.length > 0, `${name} starts a CLI`);
     for (const block of starting) {
