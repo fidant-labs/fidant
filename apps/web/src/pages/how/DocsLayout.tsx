@@ -2,9 +2,11 @@
 // headings of the page it is on and marks the one the reader has scrolled to, then the page, then
 // links to the previous and next page.
 
+import { cn } from "cn";
 import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
+import { buttonVariants } from "#components/ui/button";
 import { Link, TextLink } from "../../components/Link.tsx";
 import { Page } from "../../components/layout.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -79,8 +81,9 @@ function useCurrentSection(ids: readonly string[]) {
 /**
  * The menu scrolls with the page until the open page's entry reaches the top, then stops there:
  * it sticks at minus that entry's distance from the menu's top, which CSS can't know, so this
- * measures it into --open-top when the page opens and whenever the menu changes size, never on
- * scroll.
+ * measures it into --open-top when the page opens and whenever a group in it changes size, never on
+ * scroll. The menu ends at the bottom of the window once it has stopped, and scrolls on its own
+ * from there, so its last entries are in reach on a short window.
  */
 function useOpenEntryOffset(href: string) {
   const nav = useRef<HTMLElement>(null);
@@ -91,12 +94,16 @@ function useOpenEntryOffset(href: string) {
     }
     const measure = () => {
       const entry = menu.querySelector("[data-open]");
-      const top = entry ? entry.getBoundingClientRect().top - menu.getBoundingClientRect().top : 0;
+      const top = entry
+        ? entry.getBoundingClientRect().top - menu.getBoundingClientRect().top + menu.scrollTop
+        : 0;
       menu.style.setProperty("--open-top", `${Math.round(top)}px`);
     };
     measure();
     const resized = new ResizeObserver(measure);
-    resized.observe(menu);
+    for (const group of menu.children) {
+      resized.observe(group);
+    }
     return () => resized.disconnect();
   }, [href]);
   return nav;
@@ -179,7 +186,9 @@ export function DocsLayout({
       <p class="m-0 mb-2 text-[0.8rem] font-semibold tracking-wide text-muted-foreground uppercase">
         {title}
       </p>
-      <ol class="m-0 list-none border-l border-border p-0">{paths.map(item)}</ol>
+      <ol aria-label={title} class="m-0 list-none border-l border-border p-0">
+        {paths.map(item)}
+      </ol>
     </div>
   );
 
@@ -200,6 +209,16 @@ export function DocsLayout({
 
   return (
     <Page column="max-w-6xl pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12">
+      {/* From lg only: the bar below lg is one Tab stop. */}
+      <a
+        href="#content"
+        class={cn(
+          buttonVariants({ size: "sm" }),
+          "fixed top-20 z-60 transition-none not-focus:sr-only max-lg:hidden",
+        )}
+      >
+        {h.menu.skip}
+      </a>
       {/* Below lg the menu folds into a bar that names the open page, so the text comes first. It
           folds only the list of pages, never page text. Keyed by page, so a new page starts it
           closed; choosing a heading on this page closes it too. */}
@@ -231,14 +250,15 @@ export function DocsLayout({
           {menu}
         </nav>
       </details>
+      {/* Its scroll padding adds an entry's height, because Firefox leaves a focused entry half hidden. */}
       <nav
         ref={nav}
         aria-label={h.menu.label}
-        class="hidden text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:block lg:self-start"
+        class="hidden text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:-mx-1.5 lg:block lg:max-h-[calc(100dvh-4.5rem+var(--open-top,0px))] lg:scroll-pt-[calc(4rem+var(--open-top,0px))] lg:self-start lg:overflow-y-auto lg:px-1.5 lg:pb-6"
       >
         {menu}
       </nav>
-      <div ref={contentRef ?? null} class="min-w-0">
+      <div ref={contentRef ?? null} id="content" class="min-w-0 scroll-mt-8">
         <div ref={start} aria-hidden="true" />
         <HerePath.Provider value={href}>{children}</HerePath.Provider>
         {(previous || next) && (

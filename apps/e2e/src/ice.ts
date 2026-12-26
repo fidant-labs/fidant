@@ -36,6 +36,7 @@ export interface ConnectionEvent {
 
 type PageGlobals = typeof globalThis & {
   peerConnections?: PeerConnectionRecord[];
+  lastPeerConnection?: RTCPeerConnection;
   showSaveFilePicker?: unknown;
 };
 
@@ -69,6 +70,7 @@ export async function recordPeerConnections(context: BrowserContext): Promise<vo
         super(config);
         const record: PeerConnectionRecord = { stats: [], gathered: [], events: [] };
         records.push(record);
+        page.lastPeerConnection = this;
         this.addEventListener("icecandidate", ({ candidate }) => {
           if (candidate?.type) {
             record.gathered.push(candidate.type);
@@ -119,6 +121,18 @@ export async function recordPeerConnections(context: BrowserContext): Promise<vo
 /** The peer connections a page recorded through `recordPeerConnections`. */
 export function readPeerConnections(page: Page): Promise<PeerConnectionRecord[]> {
   return page.evaluate(() => (globalThis as PageGlobals).peerConnections ?? []);
+}
+
+/** The page's last peer connection now: its ICE state, and how many of the other side's STUN checks it received. */
+export function readIceProgress(page: Page): Promise<{ ice: string; checks: number }> {
+  return page.evaluate(async () => {
+    const pc = (globalThis as PageGlobals).lastPeerConnection;
+    let checks = 0;
+    for (const entry of (await pc?.getStats())?.values() ?? []) {
+      checks += entry.type === "candidate-pair" ? (entry.requestsReceived ?? 0) : 0;
+    }
+    return { ice: pc?.iceConnectionState ?? "none", checks };
+  });
 }
 
 export interface SelectedPair {

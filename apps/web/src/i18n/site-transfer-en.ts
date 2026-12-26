@@ -181,7 +181,7 @@ const traces: TraceTexts = {
   stays: "until deleted",
   refused: {
     used: "the link was already used",
-    busy: "the sender was busy with another recipient",
+    busy: "the link was in use or had too many tries in a short time, or too many links already waited from the same address",
     unknown: "the link isn't open",
     drop: "the sender gave up on that attempt",
     starting: "our server had just started",
@@ -651,7 +651,7 @@ export const transfer = {
       },
       taken: {
         title: "Another sender connected to this request",
-        body: "It wasn't the sender you took a file or text from, or whose safety number you answered, so the page turned it away. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
+        body: "It wasn't the sender you took a file or text from, or whose safety number you answered, so the page turned it away. If the sender is a job that ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
       },
       /** On a one-person request, whose own page made the link, in place of offlineReceiving; before the file arrives the page waits again by itself. */
       senderLeft: {
@@ -714,7 +714,7 @@ export const transfer = {
       differed:
         "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
     },
-    used: "This request link has been used. To get another file, make a new link.",
+    used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",
     /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
     reply: {
