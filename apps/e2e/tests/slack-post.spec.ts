@@ -378,8 +378,67 @@ test("sv: a secret and then a file share the command's five posts, and the cards
   await recipient.goto(link);
   await expect(takeButton(recipient)).toBeVisible();
   await expect(over).toBeHidden();
+  expect(await card(page, last).ariaSnapshot()).not.toContain(words.over);
   expect(await height()).toBeCloseTo(before ?? 0);
 });
+
+for (const stop of ["the fifth post", "the target's age"] as const) {
+  test(`sv: a card keeps its height from the moment its link is opened when ${stop} ends the posts`, async ({
+    actor,
+    leaks,
+    canary,
+  }) => {
+    const words = WORDS.sv;
+    const hash = marker(leaks, { ageMs: 20 * 60_000 });
+    const { page } = await openSender(actor, "sv", `${words.path}${sendHash("secret", hash)}`, {
+      clock: true,
+    });
+    await fillAndContinue(page, "sv", "secret", leaks, canary);
+    await page.getByRole("radio", { name: "Länk", exact: true }).check();
+    await page.setViewportSize({ width: 320, height: 800 });
+    const [delivered, opened, waiting] = ["#general", "#general (2)", "#general (3)"] as const;
+    const links = [
+      await create(page, "sv", leaks, delivered, false),
+      await create(page, "sv", leaks, opened, false),
+    ];
+    await create(page, "sv", leaks, waiting, false);
+    const height = async (name: string) =>
+      Number((await card(page, name).boundingBox())?.height.toFixed(2));
+    const before = await height(waiting);
+    const postButton = (name: string) =>
+      card(page, name).locator(`button[aria-label="${words.postFor(name)}"]`);
+    await expect(postButton(opened)).toBeEnabled();
+    for (const [i, link] of links.entries()) {
+      const { page: recipient } = await actor(`recipient-${i}`);
+      await recipient.goto(link);
+      await expect(takeButton(recipient)).toBeVisible();
+      if (i === 0) {
+        await takeButton(recipient).click();
+        await expect(
+          card(page, delivered).getByRole("button", { name: words.removeChannel(delivered) }),
+        ).toHaveCount(0);
+      }
+    }
+    for (const name of [delivered, opened]) {
+      await expect(postButton(name)).toBeDisabled();
+      expect(await height(name), `${name} once opened`).toBe(before);
+    }
+
+    if (stop === "the fifth post") {
+      for (const n of [4, 5, 6, 7, 8]) {
+        await create(page, "sv", leaks, `#general (${n})`, true);
+        await post(page, "sv", `#general (${n})`);
+      }
+    } else {
+      await page.clock.fastForward(10 * 60_000);
+    }
+    await expect(card(page, waiting).getByText(words.over, { exact: true })).toBeVisible();
+    expect(await height(waiting), "the note is taller than the button").toBeGreaterThan(before);
+    for (const name of [delivered, opened]) {
+      expect(await height(name), `${name} once the posts ended`).toBe(before);
+    }
+  });
+}
 
 test("en: a post Slack refuses says so on the card, and copying the link stays the way on", async ({
   actor,

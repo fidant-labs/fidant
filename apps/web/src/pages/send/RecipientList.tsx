@@ -243,9 +243,15 @@ function RecipientRow({
     post !== undefined &&
     shareable &&
     (postState === "sending" || (postState === undefined && post.open));
+  const noteState = postState ?? (post && !post.open ? "over" : undefined);
+  // Kept from when the link was opened: the note still holds its space then, hidden.
+  const heldNote = useRef(noteState);
+  if (open) {
+    heldNote.current = noteState;
+  }
   const postNote = !post
     ? ""
-    : postState === "posted"
+    : heldNote.current === "posted"
       ? t.send.chat.posted(
           post.channel,
           new Intl.DateTimeFormat(lang, {
@@ -254,9 +260,9 @@ function RecipientRow({
             hourCycle: "h23",
           }).format(posting?.at),
         )
-      : postState === "failed"
+      : heldNote.current === "failed"
         ? t.send.post.failed(post.where)
-        : postState === undefined && !post.open
+        : heldNote.current === "over"
           ? t.send.post.over
           : "";
   const chatStatus = !channel
@@ -310,8 +316,8 @@ function RecipientRow({
     <li class="min-w-0">
       {/* The card keeps the height it has while the link waits: its status line and its bottom row
           hold the waiting ones' space, and an emailed link's own lines hold theirs, so the cards below
-          never move. Only a long error and the relay's ask make a card taller (decisions 0168 and
-          0201). A delivered link is used up, so there is nothing left to take back. */}
+          don't move. Only a long error, the relay's ask and, while the link waits, the note over the
+          post button make a card taller (decisions 0168 and 0201). A delivered link is used up, so there is nothing left to take back. */}
       <ItemCard
         title={name}
         aside={logButton}
@@ -331,7 +337,7 @@ function RecipientRow({
           )
         }
       >
-        {/* Always under the name, so the card keeps its shape. An empty row for a link that must not be passed on. */}
+        {/* Under the name, so the card keeps its shape. A held link's row is empty; a locked or lost link has none. */}
         {placed && (
           <>
             {chat && (
