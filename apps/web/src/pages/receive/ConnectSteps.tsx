@@ -88,7 +88,7 @@ export function ConnectingStep({
             <span class="flex h-6 items-center">
               <span class="h-4 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
             </span>
-            <span class="flex h-5 items-center">
+            <span class="flex h-6 items-center">
               <span class="h-4 w-1/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
             </span>
           </span>

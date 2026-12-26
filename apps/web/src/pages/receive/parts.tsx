@@ -35,7 +35,7 @@ export function ReceiveBox({
   return inCard ? (
     <div class="mt-3 flex flex-col gap-4">{children}</div>
   ) : (
-    <Card {...props} className="my-6">
+    <Card {...props} size="lg" className="my-6">
       <CardContent className="flex flex-col gap-4">{children}</CardContent>
     </Card>
   );

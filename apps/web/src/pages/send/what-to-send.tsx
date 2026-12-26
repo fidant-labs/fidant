@@ -120,7 +120,7 @@ export function HandedQuestion({
   return (
     <section aria-labelledby={asked && "handed-title"}>
       {/* Without a question no card shows, but the status region stays in the page. */}
-      <Card className={asked ? "my-8" : "contents"}>
+      <Card size="lg" className={asked ? "my-8" : "contents"}>
         <CardContent>
           <div role="status">
             {asked && (
