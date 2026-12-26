@@ -774,13 +774,49 @@ test("a Try again refused as busy keeps the part, and the next one sends only th
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 });
 
+/** Only Chromium's locks are counted: `granted` is how many a page holds. */
+const isChromium = (page: Page) => page.context().browser()?.browserType().name() === "chromium";
+
+async function countScreenLocks(page: Page): Promise<void> {
+  if (!isChromium(page)) {
+    return;
+  }
+  // Headless Chromium refuses without it.
+  await page.context().grantPermissions(["screen-wake-lock"]);
+  await page.addInitScript(() => {
+    const g = globalThis as { granted?: number };
+    let count = 0;
+    g.granted = count;
+    const request = WakeLock.prototype.request;
+    WakeLock.prototype.request = async function (type) {
+      const lock = await request.call(this, type);
+      g.granted = ++count;
+      lock.addEventListener("release", () => {
+        g.granted = --count;
+      });
+      return lock;
+    };
+  });
+}
+
+async function expectScreenLocks(page: Page, count: 0 | 1): Promise<void> {
+  if (isChromium(page)) {
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as { granted?: number }).granted))
+      .toBe(count);
+  }
+}
+
 test("a recipient who leaves mid-download shows the sender's card as interrupted", async ({
   demo,
   leaks,
   canary,
 }) => {
   const file = makeFile(leaks, canary, 100_001);
-  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const sender = await openSender(demo, file, "", async (page) => {
+    await page.addInitScript(breakableSender);
+    await countScreenLocks(page);
+  });
   const stall = (stalled: boolean) =>
     sender.evaluate((on) => {
       (globalThis as { stalled?: boolean }).stalled = on;
@@ -790,12 +826,17 @@ test("a recipient who leaves mid-download shows the sender's card as interrupted
   const card = recipientRow(sender, name);
 
   const first = await demo.open("recipient-1");
+  await countScreenLocks(first);
   await first.goto(link);
   await expect(takeButton(first)).toBeVisible();
+  await expectScreenLocks(sender, 0);
+  await expectScreenLocks(first, 0);
   await stall(true);
   await takeButton(first).click();
   await expect(first.getByRole("heading", { name: "Downloading…" })).toBeVisible();
   await expect(card.getByText(`Sending through ${name}'s link`)).toBeVisible();
+  await expectScreenLocks(sender, 1);
+  await expectScreenLocks(first, 1);
 
   // The receive page's pagehide closes its peer, so the sender notices at once instead of when
   // ICE consent expires (about 15 s).
