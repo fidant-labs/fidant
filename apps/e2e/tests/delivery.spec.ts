@@ -784,7 +784,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   const fileError = sender.locator("#file-error");
   const noneAdded = "None of the files you just chose were added.";
   await expect(fileError).toHaveText(
-    `One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some. ${noneAdded}`,
+    `One send holds up to 10 items, files and secrets together. Choose fewer files, or remove some. ${noneAdded}`,
   );
   await expect(listed).toHaveCount(0);
   // So is a pick with a file that can't be sent, and the error says which when there are others.
