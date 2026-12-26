@@ -1,6 +1,6 @@
 # Keeping this true
 
-A pull request that changes security or data flow updates this document in the same pull request. That covers keys, encryption, the link format, frames, signaling messages, the connection paths and relay, what the server or relay sees, keeps or logs, limits, HTTP headers, and any new mode of transfer.
+A pull request that changes security or data flow updates this document (`docs/how-fidant-works.md` and the files in `docs/how-fidant-works/`) in the same pull request. That covers keys, encryption, the link format, frames, signaling messages, the connection paths and relay, what the server or relay sees, keeps or logs, limits, HTTP headers, and any new mode of transfer.
 
 That includes "Every path and its traces", the `/how/traces` explorer's text (`traces-en.ts` and `traces-sv.ts`), the word list's (`glossary-en.ts` and `glossary-sv.ts`), the protection table's (`protect-en.ts` and `protect-sv.ts`) and, for the CLI, the `/how/cli` page's text (`cli-en.ts` and `cli-sv.ts`).
 

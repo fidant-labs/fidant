@@ -6,4 +6,4 @@ Not built. Designed in `docs/decisions/0001-e2e-tests-and-leak-model.md`, `0002-
 - The key is split. The server stores one half and releases it only after the receipt is signed.
 - Events go to a tamper-evident, hash-chained audit log, anchored with RFC 3161 timestamps, with parties as HMAC references instead of names or personal identity numbers.
 
-When it ships, this document and the pages below get the new mode.
+When it ships, `docs/how-fidant-works.md` and the files in `docs/how-fidant-works/` get the new mode, and so do the web pages that "Keeping this true" lists.
