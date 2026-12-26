@@ -45,23 +45,37 @@ test("setLocalDescription() with no argument makes an offer with one sha-256 fin
   }
 });
 
-test("candidates come out in the browser's form, without the SDP line's a=", async () => {
-  const pc = new NodeRTC({ iceServers: [] });
+test("an offer names no candidate, and they come out in the browser's form once the answer is applied", async () => {
+  const [sender, recipient] = [new NodeRTC({ iceServers: [] }), new NodeRTC({ iceServers: [] })];
   try {
-    const first = new Promise<RTCIceCandidate>((resolve) => {
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          resolve(event.candidate);
-        }
-      };
+    const candidates: RTCIceCandidate[] = [];
+    sender.onicecandidate = (event) => {
+      if (event.candidate) {
+        candidates.push(event.candidate);
+      }
+    };
+    sender.createDataChannel("fidant", { ordered: true });
+    // Real waits: a candidate that must not come. libdatachannel has gathered them by then.
+    await setTimeout(100);
+    await sender.setLocalDescription();
+    const offer = { type: "offer" as const, sdp: sender.localDescription?.sdp ?? "" };
+    assert.doesNotMatch(offer.sdp, /candidate/);
+    await recipient.setRemoteDescription(offer);
+    await recipient.setLocalDescription();
+    await setTimeout(100);
+    assert.equal(candidates.length, 0);
+    await sender.setRemoteDescription({
+      type: "answer",
+      sdp: recipient.localDescription?.sdp ?? "",
     });
-    pc.createDataChannel("fidant", { ordered: true });
-    await pc.setLocalDescription();
-    const candidate = await first;
-    assert.match(candidate.candidate, /^candidate:/);
-    assert.equal(candidate.sdpMid, "0");
+    assert.ok(candidates[0]);
+    assert.match(candidates[0].candidate, /^candidate:/);
+    assert.equal(candidates[0].sdpMid, "0");
+    assert.match(sender.localDescription?.sdp ?? "", /^a=candidate:/m);
+    assert.match(recipient.localDescription?.sdp ?? "", /^a=candidate:/m);
   } finally {
-    pc.close();
+    sender.close();
+    recipient.close();
   }
 });
 
@@ -83,7 +97,7 @@ test("each connection gets its own certificate", async () => {
   assert.notEqual(fingerprints[0], fingerprints[1]);
 });
 
-// node-datachannel 0.33.7 can lose a connection that comes up while the sender applies the answer (FID-973); without the sender's candidates none does.
+// node-datachannel 0.33.7 can lose a connection whose recipient starts DTLS before the sender's ICE connects (FID-973); without the sender's candidates none does.
 class NoCandidatesRTC extends NodeRTC {
   override async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
     const sdp = (description.sdp ?? "").replace(/^a=candidate:.*\r?\n/gm, "");
@@ -304,16 +318,13 @@ test("a closed connection releases its relay address, and a silent relay holds n
   /** Resolves once the connection has its relay address. */
   const connect = async () => {
     const pc = new NodeRTC({ iceServers: turn(relay.at.replace("127.0.0.1", "localhost")) });
-    const relayed = new Promise<void>((resolve) => {
-      pc.onicecandidate = ({ candidate }) => {
-        if (candidate?.candidate.includes(" typ relay ")) {
-          resolve();
-        }
-      };
-    });
     pc.createDataChannel("fidant");
     await pc.setLocalDescription();
-    await relayed;
+    // No event names it, because the offer's addresses are held until an answer is applied.
+    const own = pc as unknown as { ext_localCandidates: RTCIceCandidate[] };
+    while (!own.ext_localCandidates.some(({ candidate }) => candidate.includes(" typ relay "))) {
+      await setTimeout(5);
+    }
     return pc;
   };
   const pc = await connect();
