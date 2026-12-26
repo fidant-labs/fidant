@@ -525,7 +525,7 @@ const signing =
       {
         verificationResult: {
           signature: { certificate: bundle.signedBy },
-          verifiedTimestamps: logged ? [{ type: "Tlog" }] : [],
+          verifiedTimestamps: [{ type: logged ? "Tlog" : "TimestampAuthority" }],
           statement,
         },
       },
