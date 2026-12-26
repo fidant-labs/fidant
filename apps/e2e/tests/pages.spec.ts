@@ -672,6 +672,38 @@ test("back to a scrolled page keeps its scroll position (FID-692)", async ({ pag
   expect(Math.abs((await page.evaluate(() => scrollY)) - start)).toBeLessThanOrEqual(2);
 });
 
+test("back and forward between pages of different height keep the scroll position", async ({
+  page,
+}) => {
+  const heading = page.locator("main:visible h1");
+  const scrollTop = () => page.evaluate(() => Math.round(scrollY));
+  await page.goto("/privacy");
+  await started(page);
+  await page.evaluate(() => scrollTo(0, 1000));
+  // Not click(), which may scroll first.
+  await page
+    .locator("header nav")
+    .getByRole("link", { name: "Send", exact: true })
+    .dispatchEvent("click");
+  await expect(heading).not.toHaveText("Privacy");
+  await expect(heading).toBeFocused();
+  // The send page ends above 1,000 px, so the browser can't restore Privacy's position before it shows.
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
+  ).toBeLessThan(1000);
+  for (let round = 0; round < 2; round += 1) {
+    await page.evaluate(() => scrollTo(0, 200));
+    await page.goBack();
+    await expect(heading).toHaveText("Privacy");
+    await expect(heading).toBeFocused();
+    await expect.poll(scrollTop).toBe(1000);
+    await page.goForward();
+    await expect(heading).not.toHaveText("Privacy");
+    await expect(heading).toBeFocused();
+    await expect.poll(scrollTop).toBe(200);
+  }
+});
+
 test("a link scrolls to the top only once the new page shows (FID-933)", async ({ page }) => {
   await page.goto("/");
   await started(page);
