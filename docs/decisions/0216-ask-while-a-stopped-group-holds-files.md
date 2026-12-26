@@ -5,7 +5,7 @@
 - Linear: FID-1021
 - Features: request
 
-This record amends 0108 (`0108-group-requests.md`) and 0112 (`0112-several-request-links.md`), which stay Accepted. Read them with the rows under "Replacements". It merges as Proposed until the owner has accepted FID-1021's bottom bar.
+This record amends 0108 (`0108-group-requests.md`) and 0112 (`0112-several-request-links.md`), which stay Accepted. Read them with the rows under "Replacements". It merges as Proposed, with the code it describes, and a later pull request sets it to Accepted once the owner has agreed to it.
 
 ## Context
 
