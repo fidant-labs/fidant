@@ -384,6 +384,8 @@ export function RequestLink({
     <li class="min-w-0" aria-labelledby={`${id}-name`}>
       {/* The kind as an icon; screen readers get its text after the name. */}
       <ItemCard
+        // Not a scroll container, which the bottom bar in it would stick to.
+        class="overflow-clip"
         icon={
           <Icon name={group ? "users" : "user"} class="size-5 flex-none text-muted-foreground" />
         }

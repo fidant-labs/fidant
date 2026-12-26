@@ -25,7 +25,7 @@ export function ActivityButton({
       variant="ghost"
       aria-haspopup="dialog"
       aria-label={texts.buttonFor(log.length, name)}
-      className="h-6 px-1.5 text-[0.8rem] font-normal text-muted-foreground tabular-nums"
+      className="min-h-6 px-1.5 py-0 text-[0.8rem] font-normal text-muted-foreground tabular-nums"
       onKeyDown={dropRepeat}
       onClick={(event) => {
         // Safari doesn't focus a clicked button, and the dialog gives focus back to what had it.

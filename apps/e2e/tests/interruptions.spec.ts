@@ -920,7 +920,8 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   canary,
 }) => {
   // Three chunks, so a failure on the second write leaves a partial file to remove.
-  const file = makeFile(leaks, canary, 100_001);
+  const base = makeFile(leaks, canary, 100_001);
+  const file = leaks.watch({ ...base, name: `${"long_name_".repeat(8)}${base.name}` });
   const sender = await openSender(demo, file);
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
@@ -962,6 +963,9 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await pick("cancel");
   await expect(save).toBeEnabled();
   expect(await saved()).toEqual(["pick"]);
+  await recipient.setViewportSize({ width: 320, height: 640 });
+  const cut = await save.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(cut, "the long name past the button").toBeLessThanOrEqual(0);
   await recipient.evaluate(() => Object.assign(globalThis, { pick: "refuse" }));
   await save.click();
   await expect.poll(saved).toEqual(["pick", "pick"]);
