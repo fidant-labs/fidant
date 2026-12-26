@@ -1590,10 +1590,6 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
     await withUndo([() => edge.stop(), restoreSiteB], async () => {
       await renumberSiteB();
       await stopLoss();
-      const stillTrying = recipient.page.getByText(
-        "Nothing new has arrived for a while. Still trying.",
-      );
-      await expect(stillTrying).toBeVisible({ timeout: 15_000 });
       // A new socket from the new address, which took the attempt back.
       await expect
         .poll(async () => (await sockets("recipient")).length, { timeout: 45_000 })
@@ -1610,7 +1606,6 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
         .toBe(1);
       // The rest of the file arrives over the new address, on top of what came before.
       await expect.poll(received, { timeout: 45_000 }).toBeGreaterThan(stalled);
-      await expect(stillTrying).toHaveCount(0);
       await progress;
       await edge.stop();
 

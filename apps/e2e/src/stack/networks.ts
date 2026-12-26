@@ -74,6 +74,7 @@ export async function routerMode(router: "router-a" | "router-b", mode: RouterMo
 /**
  * Ends `lossy`'s random loss on router-b, which keeps its delay and rate. For after a route drops: one
  * packet lost just after the route is back can hold Chromium's resend timer for 10 s or more (0211).
+ * The next routerMode() undoes it.
  */
 export async function stopLoss(): Promise<void> {
   await run("docker", [...compose, "exec", "-T", "router-b", "/net/router.sh", "stop-loss"]);
