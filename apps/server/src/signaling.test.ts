@@ -2239,7 +2239,7 @@ test("ends sockets that don't read once all queues pass their total, and keeps t
 });
 
 test("ends a socket of the address that counts for the most, and not the largest socket (0204)", async (t) => {
-  const limited = await limitedServer(t, { queuedBytes: 30_000 });
+  const limited = await limitedServer(t, { queuedBytes: 33_000 });
   const url = `ws://127.0.0.1:${limited.port}/signal`;
   const relay = async (pair: Awaited<ReturnType<typeof pairAndReport>>, length: number) => {
     const message = { t: "relay", link: pair.link, data: "A".repeat(length) };
@@ -2249,6 +2249,10 @@ test("ends a socket of the address that counts for the most, and not the largest
   const pairFrom = (address: string) =>
     pairAndReport(t, url, "failed", { headers: { "x-forwarded-for": address } });
   const largest = await pairFrom("192.0.2.1");
+  // More sockets than the other address, which has more bytes.
+  for (let i = 0; i < 8; i += 1) {
+    await wsClient(t, url, { headers: { "x-forwarded-for": "192.0.2.1" } });
+  }
   const others = [];
   for (let i = 0; i < 4; i += 1) {
     const pair = await pairFrom("192.0.2.2");
