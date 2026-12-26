@@ -309,12 +309,9 @@ const SUBMISSIONS: Submission[] = [
 type ProblemKey = keyof typeof en.receive.problems;
 /** Problems shown as refused, with no Try again; the rest offer it. */
 const REFUSED: ReadonlySet<ProblemKey> = new Set([
-  "unknown",
   "unbound",
   "used",
   "busy",
-  "offline",
-  "offlineReceiving",
   "outdated",
   "senderOutdated",
   "senderLeft",

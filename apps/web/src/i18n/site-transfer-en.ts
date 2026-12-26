@@ -201,6 +201,10 @@ const traces: TraceTexts = {
   },
 };
 
+/** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
+const goBack =
+  "What you receive comes straight from the sender, so Fidant has to be running on their side. A phone can pause it while they use another app. Ask them to go back to Fidant, then try again. If that doesn't help, ask for a new link.";
+
 export const transfer = {
   send: {
     continue: "Continue",
@@ -569,7 +573,7 @@ export const transfer = {
       },
       unknown: {
         title: "This link isn't active",
-        body: "What you receive comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
+        body: goBack,
       },
       unbound: {
         title: "This link no longer works",
@@ -585,11 +589,11 @@ export const transfer = {
       },
       offline: {
         title: "The sender is no longer connected",
-        body: "What they send comes straight from them, so they have to stay connected until you have it. Ask them for a new link.",
+        body: goBack,
       },
       offlineReceiving: {
         title: "The sender is no longer connected",
-        body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Ask them for a new link.",
+        body: `What they sent may not have been saved. ${goBack}`,
       },
       lost: {
         title: "The connection to the sender was lost",
@@ -917,13 +921,9 @@ export const transfer = {
     tooLong: "Shorten the secret to share it.",
     // Only the problems after an offer whose file wording would be wrong; the rest come from receive.problems.
     problems: {
-      offline: {
-        title: "The sender's page is closed",
-        body: "The secret comes straight from their browser, so it has to stay open. Ask them for a new link.",
-      },
       offlineReceiving: {
-        title: "The sender's page is closed",
-        body: "The secret comes straight from their browser, so it has to stay open. The secret wasn't shown. Ask them for a new link.",
+        title: "The sender is no longer connected",
+        body: `The secret wasn't shown. ${goBack}`,
       },
       lost: {
         title: "The connection to the sender was lost",

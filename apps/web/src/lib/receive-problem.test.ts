@@ -56,7 +56,11 @@ test("refusedProblem offers Try again for a busy link only while a part is kept"
   assert.deepEqual(refusedProblem("busy", true), { s: "failed", problem: "senderBusy" });
   assert.deepEqual(refusedProblem("busy", false), { s: "refused", problem: "busy" });
   assert.deepEqual(refusedProblem("used", true), { s: "refused", problem: "used" });
-  assert.deepEqual(refusedProblem("unknown", true), { s: "refused", problem: "unknown" });
+});
+
+test("refusedProblem offers Try again for an unknown link, whose sender may be back soon", () => {
+  assert.deepEqual(refusedProblem("unknown", false), { s: "failed", problem: "unknown" });
+  assert.deepEqual(refusedProblem("unknown", true), { s: "failed", problem: "unknown" });
 });
 
 test("peerLostProblem says the numbers differed once the recipient said so", () => {

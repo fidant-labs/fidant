@@ -164,6 +164,9 @@ const traces: TraceTexts = {
   },
 };
 
+const goBack =
+  "Det du tar emot kommer direkt från avsändaren, som måste ha Fidant igång. En telefon kan pausa Fidant medan en annan app används. Be avsändaren gå tillbaka till Fidant och försök sedan igen. Om det inte hjälper kan du be om en ny länk.";
+
 export const transfer: TransferText = {
   send: {
     continue: "Fortsätt",
@@ -509,7 +512,7 @@ export const transfer: TransferText = {
       },
       unknown: {
         title: "Länken är inte aktiv",
-        body: "Det du tar emot kommer direkt från avsändaren, så länken fungerar bara medan avsändaren är ansluten. Be om en ny länk.",
+        body: goBack,
       },
       unbound: {
         title: "Länken fungerar inte längre",
@@ -525,11 +528,11 @@ export const transfer: TransferText = {
       },
       offline: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Be om en ny länk.",
+        body: goBack,
       },
       offlineReceiving: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Be om en ny länk.",
+        body: `Det som skickades kanske inte sparades. ${goBack}`,
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
@@ -834,13 +837,9 @@ export const transfer: TransferText = {
       `${length.toLocaleString("sv")} av ${max.toLocaleString("sv")} tecken.`,
     tooLong: "Korta hemligheten för att kunna dela den.",
     problems: {
-      offline: {
-        title: "Avsändarens sida är stängd",
-        body: "Hemligheten kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Be om en ny länk.",
-      },
       offlineReceiving: {
-        title: "Avsändarens sida är stängd",
-        body: "Hemligheten kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Hemligheten visades inte. Be om en ny länk.",
+        title: "Avsändaren är inte längre ansluten",
+        body: `Hemligheten visades inte. ${goBack}`,
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",

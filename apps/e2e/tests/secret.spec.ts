@@ -380,8 +380,8 @@ test("a recipient who loses the sender during a secret's offer isn't told it was
   await expect(
     closed.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();
-  await expect(closed.getByText("The secret comes straight from their browser")).toHaveCount(0);
-  await expect(closed.getByText(/^What they send comes straight from them/)).toBeVisible();
+  await expect(closed.getByText("The secret wasn't shown.")).toHaveCount(0);
+  await expect(closed.getByText(/^What you receive comes straight from the sender/)).toBeVisible();
 });
 
 for (const check of [false, true]) {
