@@ -251,7 +251,7 @@ export const traces = {
       },
       log: {
         name: "Our server log",
-        kept: "14 days, then AWS deletes them, usually within 72 hours. Count of connections refused because it was full: up to 15 months",
+        kept: "14 days, then AWS deletes them, usually within 72 hours. Count of connections refused because our server was full: up to 15 months",
         never: "Names, keys, IP addresses or file data.",
         lines: [
           [

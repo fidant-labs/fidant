@@ -59,7 +59,7 @@ The deploy itself sends up to three emails that say OK, one when each new alarm 
 
    It must print only `{"event":"upgrade-rejected","reason":"full"}`.
 
-3. **The other two alarms read our service.** Step 1 of "When an alarm goes off" printed lines with `connections` and with `CPUUtilization`, and ``aws cloudwatch list-metrics --namespace AWS/ApplicationELB --metric-name ActiveConnectionCount --recently-active PT3H --query 'Metrics[?length(Dimensions)==`1`].Dimensions[0].Value' --output text "${P[@]}"`` must print one name, which starts with `app/fidant-signal/`. A second name means that the alarm adds up two load balancers.
+3. **The other two alarms read our service.** Step 1 of "When an alarm goes off" printed lines with `connections` and with `CPUUtilization`, and ``aws cloudwatch list-metrics --namespace AWS/ApplicationELB --metric-name ActiveConnectionCount --recently-active PT3H --query 'Metrics[?length(Dimensions)==`1`].Dimensions[0].Value' --output text "${P[@]}"`` must print one name, which starts with `app/fidant-signal/`. A second name means that the alarm adds up two load balancers, or that one was replaced in the last few hours.
 4. **Each alarm emails, and goes back to OK.** Set each to ALARM by hand. CloudWatch puts it back at its next look at the numbers:
 
    ```sh

@@ -245,7 +245,7 @@ export const traces: TracesText = {
       },
       log: {
         name: "Vår serverlogg",
-        kept: "14 dagar, sedan raderar AWS dem, oftast inom 72 timmar. Antal anslutningar som nekades för att den var full: upp till 15 månader",
+        kept: "14 dagar, sedan raderar AWS dem, oftast inom 72 timmar. Antal anslutningar som nekades för att vår server var full: upp till 15 månader",
         never: "Namn, nycklar, IP-adresser eller filinnehåll.",
         lines: [
           [
