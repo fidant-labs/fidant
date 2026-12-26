@@ -1,0 +1,109 @@
+name: Served code
+
+# Compares fidant.se with a build of the public code after each push to production and on a schedule, which GitHub can start hours late (0183). No alarm tells when it has stopped.
+on:
+  push:
+    branches: [production]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/served-code.yml
+      - .github/scripts/check-served.ts
+
+permissions:
+  contents: read
+
+# A waiting run gives way to a newer one for the same branch, which builds production's newest commit and so checks no less.
+concurrency:
+  group: served-code-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: production
+          persist-credentials: false
+      # Its own step, before any package runs, so no package can change the commit that compare gets.
+      - id: commit
+        run: echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+      - run: .github/scripts/install-pnpm.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - env:
+          SIGNALS_FILE: signals.json
+        run: pnpm --filter @fidant/web build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: apps/web/dist
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: true
+
+  # Installs no package, and takes the script from main, so nothing the build ran can change the verdict but the build itself.
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      result: ${{ steps.compare.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: ${{ runner.temp }}/web
+      - id: compare
+        env:
+          COMMIT: ${{ needs.build.outputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/check-served.ts "$RUNNER_TEMP/web" "$COMMIT"
+
+  # Quiet when production moved on during the run, because the push that moved it starts a run of its own.
+  report:
+    needs: [build, compare]
+    if: always() && github.event_name != 'pull_request' && (needs.build.result == 'failure' || needs.build.result == 'cancelled' || needs.compare.result == 'failure' || needs.compare.result == 'cancelled') && needs.compare.outputs.result != 'superseded'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Comment on the open "Served code check failed" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.compare.outputs.result }}
+        run: |
+          said="The check did not finish or did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why."
+          [ "$RESULT" != different ] || said="fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs."
+          body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"$'\n\n'"$said"$'\n\n'"What to do next: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/served-code.md"
+          # Anyone can open an issue with this title, so only one the Actions bot opened counts.
+          issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Served code check failed" and .user.login == "github-actions[bot]") | .number' | sed -n 1p)
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Served code check failed" --body "$body"
+          fi
