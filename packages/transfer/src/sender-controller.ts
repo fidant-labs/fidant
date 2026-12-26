@@ -44,6 +44,7 @@ import type {
   ConnectionPath,
   EmailMessage,
   IceServer,
+  RefuseReason,
   ServerMessage,
 } from "@fidant/protocol";
 import { type Field, UnknownFieldKindError } from "./form.ts";
@@ -308,14 +309,15 @@ export function createSenderController(options: SenderControllerOptions): Sender
   let closing: Promise<void> | undefined;
   // Decision 0033: each link's unsent resume token and the attempt it is for, only in memory and
   // never logged or printed; and the links whose `resume` went out on this socket and wait for an answer.
-  const tokens = new Map<string, { attempt: string; token: string }>();
+  // `refused` is the refusal that ended the attempt here, which a dead socket may never have sent (0214).
+  const tokens = new Map<string, { attempt: string; token: string; refused?: RefuseReason }>();
   const resuming = new Set<string>();
   // Each request link's offers so far: each told the other end a safety number (0127 point 7). A
   // link removed and added again keeps its count.
   const offers = new Map<string, number>();
-  // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
+  // Refusals held back while `host` waits for the `resume` answers: one with `turn` must reach the
   // server after the `host` that carries its grant (decision 0036).
-  let heldTurnRefusals: { linkId: string; attempt: string }[] = [];
+  let heldRefusals: { linkId: string; attempt: string; reason: RefuseReason }[] = [];
   // With "outdated-refusal": the refusals waiting for an outdated attempt's join deadline.
   const refusals = new Set<ReturnType<typeof setTimeout>>();
 
@@ -339,11 +341,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
       ...(grants.length > 0 && { turnLinks: grants }),
     });
     grantsSent ||= sent && grants.length > 0;
-    const held = heldTurnRefusals;
-    heldTurnRefusals = [];
+    const held = heldRefusals;
+    heldRefusals = [];
     // A link that stopped being hosted meanwhile has no recipient left to refuse.
-    for (const { linkId, attempt } of held.filter(({ linkId }) => links.includes(linkId))) {
-      signaling.send({ t: "refuse", link: linkId, attempt, reason: "turn" });
+    for (const { linkId, attempt, reason } of held.filter(({ linkId }) => links.includes(linkId))) {
+      signaling.send({ t: "refuse", link: linkId, attempt, reason });
     }
   };
 
@@ -662,9 +664,17 @@ export function createSenderController(options: SenderControllerOptions): Sender
       case "close":
         closeConnection(effect.linkId);
         break;
-      case "refuse":
+      case "refuse": {
+        const armed = tokens.get(effect.linkId);
+        if (armed?.attempt === effect.attempt) {
+          armed.refused = effect.reason;
+        }
+        // One held for the attempt goes out after `host`, with the reason the attempt ended with.
+        if (heldRefusals.some((held) => held.attempt === effect.attempt)) {
+          break;
+        }
         if (effect.reason === "turn" && resuming.size > 0) {
-          heldTurnRefusals.push({ linkId: effect.linkId, attempt: effect.attempt });
+          heldRefusals.push(effect);
           break;
         }
         signaling.send({
@@ -674,6 +684,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
           reason: effect.reason,
         });
         break;
+      }
       case "host":
         host();
         break;
@@ -844,11 +855,19 @@ export function createSenderController(options: SenderControllerOptions): Sender
     grantsSent = false;
     emit({ type: "socket-open" });
     // Take back each held attempt before `host`, which then names its link on this socket too.
-    const armed = armedLinks(state, tokens);
-    for (const [linkId, { attempt, token }] of [...tokens]) {
+    // An attempt that ended here meanwhile is taken back too, only to refuse it: the server would
+    // hold its link for the old socket for up to a minute (0214).
+    const hosted = hostedLinks(state);
+    for (const [linkId, { attempt, token, refused }] of [...tokens]) {
       tokens.delete(linkId);
-      if (armed.includes(linkId) && signaling.send({ t: "resume", link: linkId, attempt, token })) {
+      if (
+        hosted.includes(linkId) &&
+        signaling.send({ t: "resume", link: linkId, attempt, token })
+      ) {
         resuming.add(linkId);
+        if (refused) {
+          heldRefusals.push({ linkId, attempt, reason: refused });
+        }
       }
     }
     host();
@@ -863,7 +882,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
     const unanswered = [...resuming];
     resuming.clear();
     // The server unbound those recipients with the socket, so there is nothing left to refuse.
-    heldTurnRefusals = [];
+    heldRefusals = [];
     for (const linkId of unanswered) {
       dispatch({ type: "resume-refused", linkId });
     }
@@ -961,7 +980,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       rehost = undefined;
       tokens.clear();
       resuming.clear();
-      heldTurnRefusals = [];
+      heldRefusals = [];
       closeConnections();
       closing = signaling.close();
       return closing;

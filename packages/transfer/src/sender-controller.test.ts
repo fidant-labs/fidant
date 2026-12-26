@@ -729,6 +729,66 @@ test("server-error carries the code, before already-hosted hosts again", (t) => 
   assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [linkId], turn: false }]);
 });
 
+for (const [restarts, reason] of [
+  [true, "drop"],
+  [false, "turn"],
+] as const) {
+  test(`a link whose attempt ended while the socket was down is taken back, hosted and freed with ${reason}`, async (t) => {
+    const h = start(t, { payload, capabilities: restarts ? ["restarts"] : [] });
+    h.open();
+    const linkId = added(h);
+    const peer = await h.join(linkId, A1);
+    peer.onOpen?.(silentChannel(), openInfo("direct"));
+    await dispatched(h, "channel-open");
+    h.receive({ t: "resume", link: linkId, attempt: A1, token: "one" });
+    h.drop();
+    peer.onClose?.("connection-closed", undefined, undefined);
+    assert.equal(h.recipient()?.status, "waiting");
+    const before = h.sent.length;
+    h.open();
+    assert.deepEqual(h.sent.slice(before), [
+      { t: "resume", link: linkId, attempt: A1, token: "one" },
+    ]);
+    h.receive({ t: "resume", link: linkId, attempt: A1, token: "two" });
+    assert.deepEqual(h.sent.slice(before + 1), [
+      { t: "host", links: [linkId], turn: false },
+      { t: "refuse", link: linkId, attempt: A1, reason },
+    ]);
+    // The next recipient gets through, and the ended attempt's token is not sent again.
+    await h.join(linkId, A2);
+    h.drop();
+    const after = h.sent.length;
+    h.open();
+    assert.deepEqual(h.sent.slice(after), [{ t: "host", links: [linkId], turn: false }]);
+  });
+}
+
+test("a recipient that asked again on an ended attempt hears only the refusal the attempt ended with", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct"));
+  await dispatched(h, "channel-open");
+  h.receive({ t: "resume", link: linkId, attempt: A1, token: "one" });
+  const other = h.controller.add("Bo");
+  assert.ok(other);
+  await h.join(other, A2);
+  h.receive({ t: "resume", link: other, attempt: A2, token: "two" });
+  h.drop();
+  peer.onClose?.("connection-failed", undefined, undefined);
+  h.open();
+  const before = h.sent.length;
+  h.receive({ t: "resume", link: linkId, attempt: A1, token: "three" });
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: [], turn: false });
+  assert.deepEqual(h.sent.slice(before), [], "nothing before the last answer");
+  h.receive({ t: "resume", link: other, attempt: A2, token: "four" });
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "host", links: [linkId, other], turn: false },
+    { t: "refuse", link: linkId, attempt: A1, reason: "turn" },
+  ]);
+});
+
 test("server-error comes before a bad-message drops the grants", async (t) => {
   const h = start(t, { relay: "on-stall" });
   h.open();
