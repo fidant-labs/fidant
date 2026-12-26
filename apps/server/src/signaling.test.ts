@@ -2588,13 +2588,18 @@ async function pairAndReport(
   t: { after(fn: () => void): void },
   url: string,
   path: "direct" | "stun" | "relay" | "failed" = "direct",
-  options: { hostPong?: boolean; turn?: boolean; headers?: Record<string, string> } = {},
+  options: {
+    hostPong?: boolean;
+    turn?: boolean;
+    headers?: Record<string, string>;
+    owner?: string;
+  } = {},
 ) {
   const link = linkId();
   const turn = options.turn ?? false;
-  const { headers = {} } = options;
+  const { headers = {}, owner } = options;
   const host = await wsClient(t, url, { autoPong: options.hostPong ?? true, headers });
-  host.send({ t: "host", links: [link], turn });
+  host.send({ t: "host", links: [link], turn, owner });
   const guest = await wsClient(t, url, { headers });
   const attempt = linkId();
   guest.send({ t: "join", link, attempt });
@@ -3904,4 +3909,186 @@ test("a new sender pairs with the parked join at once when the one that refused 
   await silent(two);
 
   await extraHost(t, url, two, link, twoAttempt);
+});
+
+// The tests below take links back with the sender's own secret, `owner` (decision 0215).
+
+/** Whether the server ended a side's socket without a close frame, as at a takeover. */
+function endedBy(side: WsSide): () => boolean {
+  let code: number | undefined;
+  side.socket.once("close", (closed) => {
+    code = closed;
+  });
+  return () => code === 1006;
+}
+
+test("gives a sender its link back from its old socket at once, before anyone opened it and with a recipient on it (0215)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  for (const opened of [false, true]) {
+    const [link, owner] = [linkId(), linkId()];
+    const hosts = { t: "host", links: [link], turn: false, owner };
+    const old = await wsClient(t, url);
+    old.send(hosts);
+    await silent(old);
+    const ended = endedBy(old);
+    const guest = await wsClient(t, url);
+    if (opened) {
+      guest.send({ t: "join", link, attempt: linkId() });
+      assert.equal((await guest.next()).t, "joined");
+    }
+    const back = await wsClient(t, url);
+    back.send(hosts);
+    await silent(back);
+    await until(ended, "the old socket's end");
+    if (opened) {
+      assert.deepEqual(await guest.next(), { t: "host-gone" });
+    }
+    const attempt = linkId();
+    guest.send({ t: "join", link, attempt });
+    await heardJoined([guest, back], link, attempt, false, false);
+    assert.ok(!lines.some((line) => line.includes(owner)));
+  }
+});
+
+test("a sender with its owner gets its link back although the recipient's quit spent its token (0215)", async (t) => {
+  const { url } = await holdServer(t);
+  const owner = linkId();
+  const { link, attempt, host, guest, hostToken } = await pairAndReport(t, url, "direct", {
+    owner,
+  });
+  guest.socket.close(1000);
+  assert.deepEqual(await host.next(), { t: "left", link });
+
+  const back = await wsClient(t, url);
+  await refusedWith(back, link, attempt, hostToken);
+  back.send({ t: "host", links: [link], turn: false, owner });
+  await silent(back);
+  const next = await wsClient(t, url);
+  const joined = linkId();
+  next.send({ t: "join", link, attempt: joined });
+  await heardJoined([next, back], link, joined, false, false);
+});
+
+test("answers already-hosted to a host with another owner, with none, or for a link hosted with none (0215)", async (t) => {
+  const { url } = await holdServer(t);
+  for (const [held, asked] of [
+    [linkId(), linkId()],
+    [linkId(), undefined],
+    [undefined, linkId()],
+    [undefined, undefined],
+  ]) {
+    const link = linkId();
+    const host = await wsClient(t, url);
+    host.send({ t: "host", links: [link], turn: false, owner: held });
+    const other = await wsClient(t, url);
+    other.send({ t: "host", links: [link], turn: false, owner: asked });
+    assert.deepEqual(await other.next(), { t: "error", code: "already-hosted" });
+    const guest = await wsClient(t, url);
+    const attempt = linkId();
+    guest.send({ t: "join", link, attempt });
+    await heardJoined([guest, host], link, attempt, false, false);
+  }
+});
+
+test("leaves an armed attempt to its token, whatever its sender's owner hosts (0215)", async (t) => {
+  const { url, lines } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  for (const dropped of [false, true]) {
+    const owner = linkId();
+    const pair = await pairAndReport(t, url, "direct", { owner });
+    const { link, attempt, host, guest, hostToken } = pair;
+    const idle = linkId();
+    host.send({ t: "host", links: [link, idle], turn: false, owner });
+    await silent(host);
+    if (dropped) {
+      await holdSide(pair, "host", lines);
+    }
+    const late = await wsClient(t, url);
+    late.send({ t: "host", links: [link], turn: false, owner });
+    assert.deepEqual(await late.next(), { t: "error", code: "already-hosted" });
+    // Taking the idle link ends the old socket, which holds the attempt as any lost socket does.
+    late.send({ t: "host", links: [link, idle], turn: false, owner });
+    assert.deepEqual(await late.next(), { t: "error", code: "already-hosted" });
+    await silent(late);
+    await silent(guest);
+
+    const back = await wsClient(t, url);
+    await resumeWith(back, link, attempt, hostToken);
+    back.send({ t: "host", links: [link, idle], turn: false, owner });
+    await silent(back);
+    back.send({ t: "relay", link, data: "eA" });
+    assert.deepEqual(await guest.next(), { t: "relay", link, data: "eA" });
+  }
+});
+
+test("a host sent again on the same socket with its owner keeps its recipient (0215)", async (t) => {
+  const { url } = await holdServer(t);
+  const [link, owner] = [linkId(), linkId()];
+  const host = await wsClient(t, url);
+  const guest = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false, owner });
+  await silent(host);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, false, false);
+  host.send({ t: "host", links: [link], turn: false, owner });
+  await silent(host);
+  host.send({ t: "relay", link, data: "eA" });
+  assert.deepEqual(await guest.next(), { t: "relay", link, data: "eA" });
+});
+
+test("gives each sender of a group link its own place back (0118, 0215)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const owners = [linkId(), linkId()];
+  const attempts = [linkId(), linkId()];
+  const hosts: WsSide[] = [];
+  const cards: WsSide[] = [];
+  for (const [i, owner] of owners.entries()) {
+    const card = await wsClient(t, url);
+    const attempt = attempts[i] as string;
+    await groupPark(card, link, attempt);
+    const host = await wsClient(t, url);
+    host.send({ t: "host", links: [link], turn: false, owner });
+    await heardJoined([card, host], link, attempt, false, false);
+    cards.push(card);
+    hosts.push(host);
+  }
+  for (const i of [1, 0]) {
+    const other = 1 - i;
+    const back = await wsClient(t, url);
+    // No group join is parked, so only its own place can take it.
+    back.send({ t: "host", links: [link], turn: false, owner: owners[i] });
+    await silent(back);
+    assert.deepEqual(await cards[i]?.next(), { t: "host-gone" });
+    hosts[i] = back;
+    await groupJoin(cards[i] as WsSide, back, link, linkId());
+    hosts[other]?.send({ t: "relay", link, data: "eA" });
+    assert.deepEqual(await cards[other]?.next(), { t: "relay", link, data: "eA" });
+  }
+  const third = await wsClient(t, url);
+  third.send({ t: "host", links: [link], turn: false, owner: linkId() });
+  assert.deepEqual(await third.next(), { t: "error", code: "already-hosted" });
+  prefixesOnly(lines);
+});
+
+test("never moves an emailed link by its owner, so its binding holds until its old socket ends (0012, 0215)", async (t) => {
+  const { url } = await mailServer(t);
+  const [link, plain, owner] = [linkId(), linkId(), linkId()];
+  const old = await wsClient(t, url, { mail: true });
+  old.send({ t: "host", links: [link, plain], turn: true, owner });
+  const mark = await emailLink(old, link);
+  const back = await wsClient(t, url, { mail: true });
+  back.send({ t: "host", links: [link], turn: true, owner });
+  assert.deepEqual(await back.next(), { t: "error", code: "already-hosted" });
+  const guest = await connect(url, true);
+  assert.notEqual(await gateOf(guest, link, mark), "");
+  guest.send({ t: "join", link, attempt: linkId() });
+  assert.deepEqual(await guest.next(), { t: "gate", link, to: "" });
+
+  const ended = endedBy(old);
+  back.send({ t: "host", links: [plain], turn: true, owner });
+  await silent(back);
+  await until(ended, "the old socket's end");
+  guest.send({ t: "join", link, attempt: linkId() });
+  assert.deepEqual(await guest.next(), { t: "refused", reason: "unknown" });
 });
