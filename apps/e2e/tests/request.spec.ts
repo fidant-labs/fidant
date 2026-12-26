@@ -2306,17 +2306,28 @@ test("the request page says when it can't reach the server, before the link is c
     await expect(alert).toHaveCount(0);
   };
   await page.clock.install();
+  // Narrow, so the bar is tall enough to cover a step's heading.
+  await page.setViewportSize({ width: 360, height: 800 });
+  const step3 = page.getByRole("heading", { name: "Your request links" });
 
   await ask(page, "text", label, "group");
+  await expectStepAtTop(step3);
   await setDown(true);
   // The page waits LOST_AFTER_MS (10 s) before it says so.
   await page.clock.fastForward(10_000);
   await expectLost();
+  const top = (await step3.boundingBox())?.y ?? 0;
+  const bar = await alert.boundingBox();
+  expect(top, "the bar came over step 3").toBeGreaterThanOrEqual(
+    (bar?.y ?? 0) + (bar?.height ?? 0),
+  );
   await expect(page.getByRole("button", { name: "Copy link for Group 1" })).toBeEnabled();
   await setDown(false);
   await expectBack();
 
   await setDown(true);
+  // Then only the one-person link can bring the bar.
+  await page.getByRole("button", { name: "Remove Group 1" }).click();
   await page.getByRole("radio", { name: "One person" }).check();
   await page.getByRole("button", { name: "Add link" }).click();
   const shown = page.getByRole("status", { name: "Request link for Person 1" });
@@ -2324,6 +2335,8 @@ test("the request page says when it can't reach the server, before the link is c
   const link = (await shown.textContent()) ?? "";
   await page.clock.fastForward(10_000);
   await expectLost();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  await expectStepAtTop(step3);
   // The bar sticks where it fits and covers nothing that has focus; at 400 % zoom it scrolls away.
   for (const [width, height, sticks] of [
     [360, 800, true],
