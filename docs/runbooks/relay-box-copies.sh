@@ -16,7 +16,7 @@ for tool in aws jq xargs; do
   command -v "$tool" >/dev/null || { echo "Not searched: $tool is not installed." >&2; exit 2; }
 done
 umask 077
-dir=$(mktemp -d) && [ -d "$dir" ] || exit 2
+dir=$(mktemp -d "${TMPDIR:-/tmp}/relay-box-copies.XXXXXX") && [ -d "$dir" ] || exit 2
 export dir
 
 # An error text can name the caller and the account, so only its code is printed when it has one.
