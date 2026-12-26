@@ -734,7 +734,7 @@ The web app's code is split into scripts, which a page fetches from the CDN the 
 
 | Event | Scripts the browser fetches, of those it doesn't hold | What that tells the CDN |
 | --- | --- | --- |
-| Any page load | `index`, `text`, `layout`, `InfoPage`, `chat`, `base64url`, `card` and `favicon` | nothing the page's address doesn't |
+| Any page load | `index`, `text`, `InfoPage`, `chat`, `base64url`, `card` and `favicon` | nothing the page's address doesn't |
 | Loading `/how` or a page under it | also `prepaint`, `site-en`, `HowPage`, `copy` and `en`, and on `/how/cli` `cli-en`, on `/how/traces` `traces-en`, on `/how/tech` `glossary-en`, on `/how/risks` `protect-en`, on `/how/slack` `site-info-en` | nothing the page's address doesn't |
 | Loading the Request a file page (`/request`) | also `prepaint`, `site-en`, `site-transfer-en`, `RequestPage`, `ReceivePage`, `ItemCard`, `activity`, `copy` and `path` | nothing the page's address doesn't |
 | Loading the send page | also `prepaint`, `site-en`, `site-transfer-en`, `SendPage`, `ItemCard`, `activity`, `stopped`, `copy` and `path` | nothing the page's address doesn't |
