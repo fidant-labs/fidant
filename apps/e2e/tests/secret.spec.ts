@@ -251,8 +251,16 @@ test("several secrets go on one link, numbered on both pages", async ({ actor, l
     await expect(boxes.last()).toBeFocused();
     await boxes.last().fill(text);
   }
+  // A box dragged taller keeps its height, and its Remove is another button than the one pressed,
+  // so a screen reader reads where focus went.
+  await box(3).evaluate((el) => {
+    el.style.height = "300px";
+  });
+  const removeNext = await sender.getByRole("button", { name: "Remove Secret 3" }).elementHandle();
   await sender.getByRole("button", { name: "Remove Secret 2" }).click();
   await expect(sender.getByRole("button", { name: "Remove Secret 2" })).toBeFocused();
+  expect(await removeNext?.evaluate((el) => el === document.activeElement)).toBe(true);
+  await expect(box(2)).toHaveCSS("height", "300px");
   await expect(box(2)).toHaveValue(two);
   await expect(box(3)).toHaveValue(three);
   await addSecret.click();
@@ -270,11 +278,72 @@ test("several secrets go on one link, numbered on both pages", async ({ actor, l
     await expect(page.getByRole("heading", { name: `Secret ${i + 1}`, exact: true })).toBeVisible();
     await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
   }
-  await page.getByRole("button", { name: "Copy secret" }).nth(1).click();
-  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(two);
+  await expect(page.getByText("Here are the secrets", { exact: true })).toBeVisible();
+  await expect(page.getByText("Download complete")).toHaveCount(0);
+  await expect(
+    page.getByText("The secrets aren't saved anywhere. Copy them before you close this tab."),
+  ).toBeVisible();
+  const copies = page.getByRole("button", { name: /^Cop(y secret|ied)$/ });
+  for (const [i, text] of [one, two, three].entries()) {
+    await expect(copies.nth(i)).toHaveAccessibleDescription(`Secret ${i + 1}`);
+    await copies.nth(i).click();
+    await expect(copies.nth(i)).toHaveAccessibleName("Copied");
+    await expect(page.getByRole("status").filter({ hasText: "Copied" })).toHaveText(
+      `Secret ${i + 1}: Copied`,
+    );
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  }
   await expect(delivered(sender, name)).toBeAttached();
   expect(await totals(), "progress would show the secrets' length").toEqual([]);
+});
+
+test("a full send takes no more secrets, and an empty box counts as none for the relay", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const text = makeText(leaks, canary);
+  const { page: sender } = await actor("sender");
+  await sender.goto("/send");
+  const addFile = sender.getByLabel("Add file");
+  const fileError = sender.locator("#file-error");
+  const boxes = sender.locator("#secrets textarea");
+  const removeFile = sender.locator("#files").getByRole("button");
+  const picks = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      name: `${i}.bin`,
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from([i]),
+    }));
+  await addFile.setInputFiles(picks(10));
+  await expect(sender.locator("#files > li")).toHaveCount(10);
+  await sender.getByRole("contentinfo").getByRole("link", { name: "Share a secret" }).click();
+  await expect(sender).toHaveURL(/\/send#secret$/);
+  await expect(fileError).toContainText("One send holds up to 10 items");
+  await expect(boxes).toHaveCount(0);
+
+  await removeFile.first().click();
+  await expect(fileError).toHaveCount(0);
+  await removeFile.first().click();
+  await sender.getByRole("button", { name: "Add secret" }).click();
+  await addFile.setInputFiles(picks(2));
+  await expect(fileError).toContainText("One send holds up to 10 items");
+  await sender.getByRole("button", { name: "Remove secret" }).click();
+  await expect(fileError).toHaveCount(0);
+
+  for (let left = 8; left > 0; left--) {
+    await removeFile.first().click();
+  }
+  await sender.getByRole("button", { name: "Add secret" }).click();
+  await boxes.fill(text);
+  await sender.getByRole("button", { name: "Add secret" }).click();
+  await expect(boxes).toHaveCount(2);
+  await continueToLinks(sender);
+  await sender.getByText("Connection options").click();
+  const relayHint = sender.getByText(/^Some networks block direct connections\./);
+  await expect(relayHint).not.toContainText("size");
+  await boxes.nth(1).fill("another");
+  await expect(relayHint).toContainText("size");
 });
 
 test("a pasted text over 10,000 characters stays whole and can't be shared until shortened", async ({

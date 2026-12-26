@@ -59,7 +59,7 @@ import { useSender } from "../../lib/use-sender.ts";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";
-import { AddedFiles, HandedQuestion, SecretFields, secretId } from "./what-to-send.tsx";
+import { AddedFiles, type Box, HandedQuestion, SecretFields, secretId } from "./what-to-send.tsx";
 
 /** What the page's status region says, kept as data so its text follows a language switch. */
 type Cue =
@@ -116,7 +116,10 @@ export type SendPreview = {
 /** Whether a key press, not a pointer, made the click. */
 const isKeyed = (click: MouseEvent) => click.detail === 0;
 
-const isTooLong = (secret: string) => secret.length > MAX_TEXT_LENGTH;
+const isTooLong = (box: Box) => box.text.length > MAX_TEXT_LENGTH;
+
+let boxCount = 0;
+const newBox = (text = ""): Box => ({ key: ++boxCount, text });
 
 /** After a Remove in `list`, focus goes to the Remove now in its place, the one before it, or `fallback`. */
 const focusRemove = (list: string, index: number, fallback: string) =>
@@ -166,9 +169,9 @@ export function SendPage({
   preview?: SendPreview | undefined;
 }) {
   const { t, lang } = useI18n();
-  // Each secret box's text, in the order added. An empty one holds no secret yet. Read through the
-  // ref from callbacks.
-  const [secrets, setSecrets] = useState<readonly string[]>(secret ? [""] : []);
+  // The secret boxes, in the order added. An empty one holds no secret yet. Read through the ref
+  // from callbacks.
+  const [secrets, setSecrets] = useState<readonly Box[]>(() => (secret ? [newBox()] : []));
   const secretsRef = useRef(secrets);
   // The send page's files, in the order added. Read through the ref from callbacks.
   const [files, setFiles] = useState<FileSource[]>([]);
@@ -296,7 +299,7 @@ export function SendPage({
     setFileError(preview.fileError ?? "");
     setFromCli(preview.handed);
     setFromError(preview.fromError ?? "");
-    setBoxes(preview.text === undefined ? [] : [preview.text]);
+    setBoxes(preview.text === undefined ? [] : [newBox(preview.text)]);
     setContinued(preview.continued ?? state.recipients.length > 0);
   }, [preview]);
 
@@ -305,7 +308,7 @@ export function SendPage({
   // page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
 
-  const setBoxes = (boxes: readonly string[]) => {
+  const setBoxes = (boxes: readonly Box[]) => {
     secretsRef.current = boxes;
     setSecrets(boxes);
   };
@@ -322,7 +325,7 @@ export function SendPage({
     filesRef.current = next;
     setFiles(next);
     setBoxes(boxes);
-    const texts = boxes.flatMap((typed) => textFile(typed) ?? []);
+    const texts = boxes.flatMap((box) => textFile(box.text) ?? []);
     const items = boxes.some(isTooLong) ? [] : [...next, ...texts];
     if (items.length > 0) {
       countsRef.current = { files: next.length, secrets: texts.length };
@@ -448,14 +451,18 @@ export function SendPage({
   };
 
   // Adds an empty secret box after the others, unless the last one is still empty, or without `more`
-  // when there is one: then it only moves focus.
+  // when there is one: then it only moves focus. A full send gets the error a pick over it gets.
   const openSecret = (more: boolean) => {
     const last = secretsRef.current.at(-1);
-    if (last === undefined || (more && last !== "")) {
+    if (last === undefined || (more && last.text !== "")) {
+      if (filesRef.current.length + secretsRef.current.length >= MAX_ITEMS) {
+        setFileError("tooMany");
+        return;
+      }
       dropHandoff();
       setCue(null);
       setFileError("");
-      setBoxes([...secretsRef.current, ""]);
+      setBoxes([...secretsRef.current, newBox()]);
     }
     // After the render that brings the box.
     requestAnimationFrame(() =>
@@ -465,6 +472,8 @@ export function SendPage({
 
   const removeSecret = (index: number) => {
     setItems(filesRef.current, secretsRef.current.toSpliced(index, 1));
+    setFileError("");
+    setCue(null);
     focusRemove("secrets", index, "add-secret");
   };
 
@@ -587,7 +596,11 @@ export function SendPage({
   const lockFrom = () => {
     const typed = from.trim();
     // What goes and, on a link, each item in it.
-    const items = [file, ...filesRef.current, ...secretsRef.current.map(textFile)];
+    const items = [
+      file,
+      ...filesRef.current,
+      ...secretsRef.current.map((box) => textFile(box.text)),
+    ];
     const problem = fromProblem(typed, items);
     setFromError(problem);
     if (problem) {
@@ -636,7 +649,7 @@ export function SendPage({
         return;
       }
       // An empty box sends nothing: gone, the numbers left are the ones the recipient sees.
-      setBoxes(secretsRef.current.filter(Boolean));
+      setBoxes(secretsRef.current.filter((box) => box.text));
     }
     const linkId = controllerRef.current?.add(name, {
       check: fields.linkKind === "check",
@@ -905,9 +918,10 @@ export function SendPage({
           <SecretFields
             secrets={secrets}
             locked={hasRecipients}
-            onInput={(index, value) =>
-              setItems(filesRef.current, secretsRef.current.with(index, value))
-            }
+            onInput={(index, value) => {
+              const { key } = secretsRef.current[index] as Box;
+              setItems(filesRef.current, secretsRef.current.with(index, { key, text: value }));
+            }}
             onRemove={removeSecret}
           />
         )}
@@ -1028,7 +1042,7 @@ export function SendPage({
               controllerRef.current?.setRelay(allow);
             }}
             // Only a secret alone hides its size from the relay.
-            text={text && secrets.length === 1}
+            text={text && secrets.filter((box) => box.text).length <= 1}
           />
         </Step>
       )}

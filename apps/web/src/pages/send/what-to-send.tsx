@@ -53,6 +53,9 @@ export function AddedFiles({
   );
 }
 
+/** A secret's box. `key` stays with it when one before it goes, so its height and focus do too. */
+export type Box = { key: number; text: string };
+
 /** The box of the secret at `index`. */
 export const secretId = (index: number) => (index === 0 ? "text" : `text-${index + 1}`);
 
@@ -63,7 +66,7 @@ export function SecretFields({
   onInput,
   onRemove,
 }: {
-  secrets: readonly string[];
+  secrets: readonly Box[];
   locked: boolean;
   onInput(index: number, value: string): void;
   onRemove(index: number): void;
@@ -71,12 +74,12 @@ export function SecretFields({
   const { t } = useI18n();
   return (
     <ul id="secrets" class="my-8 flex list-none flex-col gap-3 p-0">
-      {secrets.map((secret, index) => {
+      {secrets.map(({ key, text }, index) => {
         const id = secretId(index);
-        const tooLong = secret.length > MAX_TEXT_LENGTH;
+        const tooLong = text.length > MAX_TEXT_LENGTH;
         const name = secrets.length > 1 ? t.secret.numbered(index + 1) : undefined;
         return (
-          <li key={index}>
+          <li key={key}>
             <ItemCard
               icon={<Icon name="key" class="size-5 flex-none text-muted-foreground" />}
               title={<label for={id}>{name ?? t.secret.label}</label>}
@@ -93,7 +96,7 @@ export function SecretFields({
               <FormField class="mt-3">
                 <SecretBox
                   id={id}
-                  value={secret}
+                  value={text}
                   disabled={locked}
                   onInput={(event) => onInput(index, event.currentTarget.value)}
                   aria-invalid={tooLong ? "true" : "false"}
@@ -104,7 +107,7 @@ export function SecretFields({
                 </Hint>
                 {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
                 <FieldError id={`${id}-error`} when={tooLong} otherwise="-mt-2 mb-0">
-                  {tooLong && `${t.secret.count(secret.length, MAX_TEXT_LENGTH)} `}
+                  {tooLong && `${t.secret.count(text.length, MAX_TEXT_LENGTH)} `}
                   <span role="status">{tooLong && t.secret.tooLong}</span>
                 </FieldError>
               </FormField>
