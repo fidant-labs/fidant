@@ -319,7 +319,6 @@ export function FormBuilder({
                 <Button
                   id={`${id}-add-option-${item.key}`}
                   variant="outline"
-                  className="gap-1.5"
                   disabled={locked || optionsFull}
                   aria-describedby={optionsFull ? `${id}-options-full-${item.key}` : undefined}
                   onClick={() => {

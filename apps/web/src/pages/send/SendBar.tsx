@@ -1,8 +1,8 @@
 // What the send page puts in the bottom bar's row (BarShell in components/PageBar.tsx).
 
 import { Icon } from "#components/icons";
-import { Button } from "#components/ui/button";
 import { NotifyMe, type NotifyMeState } from "../../components/NotifyMe.tsx";
+import { DoneButton } from "../../components/PageBar.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 
@@ -78,15 +78,7 @@ export function SendBarRow({
         <NotifyMe notifyMe={notifyMe} waiting={unfinished} done={allDone}>
           {allDone && (
             // Only once every link has delivered, so it never cuts a transfer off.
-            <Button
-              size="sm"
-              // On a phone it wraps to two short rows rather than squeezing the bar's text,
-              // narrow enough that the done text beside it keeps to three rows at 320 px.
-              className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
-              onClick={onNewSend}
-            >
-              {t.send.newSend}
-            </Button>
+            <DoneButton onClick={onNewSend}>{t.send.newSend}</DoneButton>
           )}
         </NotifyMe>
       )}

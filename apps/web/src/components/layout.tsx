@@ -1,4 +1,4 @@
-// The page's column, and a text page's sections in it.
+// The page's column, and the sections of the text pages in it.
 
 import type { ComponentChildren } from "preact";
 import { join, type Props } from "./props.ts";
@@ -30,6 +30,16 @@ export function Page({
         {children}
       </main>
     </>
+  );
+}
+
+/** The dark section that ends the landing page and /apps/slack. Its main button is light on it. */
+export function Band(props: Omit<Props<"section">, "class">) {
+  return (
+    <section
+      {...props}
+      class="mt-20 rounded-xl bg-foreground px-6 py-10 text-background [--primary-foreground:var(--foreground)] [--primary:var(--background)] sm:px-12 sm:py-14"
+    />
   );
 }
 

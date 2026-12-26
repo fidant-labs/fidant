@@ -19,7 +19,7 @@ const buttonVariants = cva(
       size: {
         default: "h-8 gap-1.5 px-2.5",
         sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-9 gap-1.5 px-2.5",
+        lg: "h-12 gap-2 px-6 text-base",
         icon: "size-8",
       },
       /** A label that may be long, as with a name in it, takes more lines. */
