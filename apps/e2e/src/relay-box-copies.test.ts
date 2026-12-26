@@ -230,7 +230,9 @@ test("a copy in each place is listed and counted, and the relay box and its own 
           event({
             eventName: "CopySnapshot",
             userIdentity: {
-              sessionContext: { sessionIssuer: { userName: "cdk-role-123456789012-eu" } },
+              sessionContext: {
+                sessionIssuer: { arn: "arn:aws:iam::123456789012:role/cdk-role-123456789012-eu" },
+              },
             },
           }),
           event({ eventName: "CopySnapshot", errorCode: "AccessDenied" }),
@@ -249,9 +251,48 @@ test("a copy in each place is listed and counted, and the relay box and its own 
     assert.match(stdout, new RegExp(`^${place}: FOUND ${count}$`, "m"));
   }
   assert.ok(
-    stdout.includes(`found   copy-calls  eu-south-1  CopySnapshot  cdk-role-ACCOUNT-eu  ${at}\n`),
+    stdout.includes(
+      `found   copy-calls  eu-south-1  CopySnapshot  arn:aws:iam::ACCOUNT:role/cdk-role-ACCOUNT-eu  ${at}\n`,
+    ),
   );
   assert.ok(stdout.includes(`found   region-switches  us-east-1  ap-east-1  fidant-mgmt  ${at}\n`));
+});
+
+test("a caller's line holds its role's path, so a role of the same name elsewhere stands out", () => {
+  const name = "AWSReservedSSO_Admin_0123456789abcdef";
+  const callers = [`aws-reserved/sso.amazonaws.com/eu-north-1/${name}`, `other/${name}`];
+  const events = callers.map((path) => ({
+    CloudTrailEvent: JSON.stringify({
+      eventName: "CreateDisk",
+      eventTime: "2026-12-01T00:00:00Z",
+      userIdentity: {
+        arn: `arn:aws:sts::111122223333:assumed-role/${name}/session`,
+        sessionContext: {
+          sessionIssuer: { arn: `arn:aws:iam::111122223333:role/${path}`, userName: name },
+        },
+      },
+    }),
+  }));
+  const fake = answer("*lookup-events*=CopySnapshot*eu-south-1*", { Events: events });
+  const byHand = runbook.match(/```sh\n(R=<region>[\s\S]*?)```/)?.[1] ?? "";
+  const { stdout } = spawnSync("bash", ["-c", byHand.replace("<region>", "eu-south-1")], {
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      // The fake applies no --query, so it answers what the query would leave.
+      AWS_FAKE: answer(
+        "*lookup-events*",
+        events.map((event) => event.CloudTrailEvent),
+      ),
+      DIES: "",
+    },
+    encoding: "utf8",
+  });
+  for (const output of [run(fake).stdout, stdout]) {
+    for (const path of callers) {
+      assert.ok(output.includes(`arn:aws:iam::ACCOUNT:role/${path}`), output);
+    }
+  }
 });
 
 test("a call that is refused, throttled, cut off, empty, unreadable or without its list is never none", () => {
