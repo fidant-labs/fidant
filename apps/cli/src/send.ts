@@ -178,6 +178,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     status: "",
     // Progress from 0 bytes comes before the form, so before it's known whether anything is asked for.
     sent: askText || askPick ? 0 : -1,
+    straight: false,
   }));
   const byLink = new Map<string, Tracked>();
   let done = false;
