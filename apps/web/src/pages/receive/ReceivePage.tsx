@@ -1004,7 +1004,7 @@ function ReceiveBar({ view, traces, visible }: { view: View; traces: Log; visibl
   return (
     <PageBar
       {...barOf(t, view)}
-      traces={traces}
+      traces={[{ log: traces }]}
       // Its size and type are on the page already.
       facts={[]}
       visible={visible}

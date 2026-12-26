@@ -1,16 +1,15 @@
-// The bar at the bottom of the send, receive and submit pages: what the page is doing, its progress,
-// Notify me and the traces. BarShell is what all three share. PageBar is the receive page's and the
-// submit page's; the send page fills the shell itself, with what several links need.
+// The bar at the bottom of the send, receive, request and submit pages: what the page is doing, its
+// progress, Notify me and the traces. BarShell is what they all share. PageBar fills it for every
+// page but the send page, which fills the shell itself.
 
 import type { ComponentChildren, ComponentProps } from "preact";
 import { Button } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
-import type { TraceLog } from "../lib/trace-log.ts";
 import type { Hash } from "../lib/use-prepared.ts";
 import { Icon } from "./icons.tsx";
 import { NotifyMe, type NotifyMeState } from "./NotifyMe.tsx";
-import { TraceDrawer } from "./TraceDrawer.tsx";
+import { type NamedLogs, TraceDrawer } from "./TraceDrawer.tsx";
 
 type Facts = ReadonlyArray<readonly [string, ComponentChildren]>;
 
@@ -40,7 +39,7 @@ export function BarShell({
   done: boolean;
   /** How much has gone, from 0 to 1, or undefined for an empty track. */
   progress: number | undefined;
-  traces: TraceLog;
+  traces: NamedLogs;
   /** The file's facts for the traces panel. The file's name never shows there. */
   facts: Facts;
   visible: boolean;
@@ -150,7 +149,7 @@ export function PageBar({
   waiting: boolean;
   /** How much has gone, from 0 to 1. */
   progress: number;
-  traces: TraceLog;
+  traces: NamedLogs;
   /** The file's facts for the traces panel. The file's name never shows there. */
   facts: Facts;
   visible: boolean;

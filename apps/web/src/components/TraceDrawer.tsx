@@ -1,7 +1,7 @@
-// The traces in the bar at the bottom of the send, receive and submit pages: the button, and the panel or drawer it opens.
+// The traces in the bar at the bottom of the send, receive, request and submit pages: the button, and the panel or drawer it opens.
 
 import { cn } from "cn";
-import { type ComponentChildren, createPortal } from "preact";
+import { type ComponentChildren, createPortal, Fragment } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge } from "#components/ui/badge";
 import { buttonVariants } from "#components/ui/button";
@@ -9,6 +9,8 @@ import { useI18n } from "../i18n/I18n.tsx";
 import { describeTrace } from "../lib/format.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "../lib/trace-log.ts";
 import { Icon } from "./icons.tsx";
+
+export type NamedLogs = ReadonlyArray<{ name?: string; log: Log }>;
 
 function Facts({ rows }: { rows: ReadonlyArray<readonly [string, ComponentChildren]> }) {
   return (
@@ -43,7 +45,6 @@ function TraceLog({ log }: { log: Log }) {
   const { t, lang } = useI18n();
   return (
     <>
-      <p class="mt-3 mb-0 text-muted-foreground">{t.traces.note}</p>
       {log.entries.length === 0 ? (
         <p class="mt-3 mb-0">{t.traces.empty}</p>
       ) : (
@@ -140,8 +141,8 @@ export function TraceDrawer({
   onGreen,
   traces,
 }: {
-  /** This page's trace log, shown under the file facts. */
-  traces: Log;
+  /** This page's trace logs, shown under the file facts, each under its link's name if it has one. */
+  traces: NamedLogs;
   /** The file's facts, shown above the log; empty for a secret. */
   facts: ReadonlyArray<readonly [string, ComponentChildren]>;
   /** False while the page is hidden. A hidden page closes the drawer, so it never shows over the next page, and drops its panel, which is outside the page. */
@@ -150,7 +151,7 @@ export function TraceDrawer({
   onGreen: boolean;
 }) {
   const { t } = useI18n();
-  const left = tracesLeft(traces);
+  const left = traces.reduce((sum, { log }) => sum + tracesLeft(log), 0);
   const name = t.traces.button(left);
   // Never modal. On a wide screen the button shows it as a panel beside the page,
   // until the button or Close hides it; on a narrower one it opens a drawer over the page, with a
@@ -363,7 +364,20 @@ export function TraceDrawer({
                 </button>
               </div>
               {facts.length > 0 && <Facts rows={facts} />}
-              <TraceLog log={traces} />
+              <p class="mt-3 mb-0 text-muted-foreground">{t.traces.note}</p>
+              {traces.map(({ name, log }, index) => (
+                <Fragment key={index}>
+                  {name && (
+                    <h3
+                      class="mt-6 mb-0 border-t pt-4 text-base font-semibold wrap-anywhere"
+                      translate={false}
+                    >
+                      {name}
+                    </h3>
+                  )}
+                  <TraceLog log={log} />
+                </Fragment>
+              ))}
             </div>,
             target,
           )

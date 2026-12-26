@@ -1066,7 +1066,7 @@ export function SendPage({
         // The fill comes with the first link: the page is prerendered without links, and the CSP
         // blocks the style attribute that sets the fill's width.
         progress={hasRecipients ? progress : undefined}
-        traces={traces}
+        traces={[{ log: traces }]}
         facts={about && !text ? fileFacts(t, about, sentFiles.length === going.length, hash) : []}
         visible={shown}
       >
