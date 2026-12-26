@@ -574,6 +574,25 @@ test("path is sent once and reported on every read, before the path action", asy
   );
 });
 
+test("an unknown path is reported and clears the route, and sends nothing until one is known", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), { ...openInfo(), path: Promise.resolve(undefined) });
+  await settle();
+  const paths = () => h.sent.filter((m) => m.t === "path");
+  assert.deepEqual(paths(), []);
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "path"),
+    [{ type: "path", linkId, path: undefined }],
+  );
+  assert.equal(h.recipient()?.path, undefined);
+  peer.onPath?.("stun");
+  assert.deepEqual(paths(), [{ t: "path", link: linkId, path: "stun" }]);
+  assert.equal(h.recipient()?.path, "stun");
+});
+
 test("a relay added and a connection the controller closes are reported", async (t) => {
   const h = start(t, { payload });
   h.open();

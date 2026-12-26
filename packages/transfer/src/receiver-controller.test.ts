@@ -4,7 +4,7 @@ import type { ClientMessage, ServerMessage } from "@fidant/protocol";
 import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
 import { BundleSink } from "./bundle-sink.ts";
 import { createLink } from "./link.ts";
-import type { Peer } from "./peer.ts";
+import type { OpenPath, Peer } from "./peer.ts";
 import { GROUP_OFFER_MS, type Sink } from "./receive-file.ts";
 import {
   ALL_CAPABILITIES,
@@ -208,7 +208,19 @@ function sendBundle(
     size,
     request,
     check,
-  }: { secret: string; size: number; request: boolean; check?: string },
+    path = "direct",
+    readable = 0,
+    signal = new AbortController().signal,
+  }: {
+    secret: string;
+    size: number;
+    request: boolean;
+    check?: string;
+    path?: string;
+    /** How many of its first bytes can be read, as zeros. The read after them never ends. */
+    readable?: number;
+    signal?: AbortSignal;
+  },
   { sender, recipient } = channelPair(),
 ): Promise<SendResult> {
   const payload = {
@@ -216,7 +228,14 @@ function sendBundle(
       name: BUNDLE_NAME,
       type: BUNDLE_TYPE,
       size,
-      slice: () => ({ arrayBuffer: () => Promise.reject(new Error("the offer was taken")) }),
+      slice: (start: number, end: number) => ({
+        arrayBuffer: () =>
+          readable === 0
+            ? Promise.reject(new Error("the offer was taken"))
+            : end <= readable
+              ? Promise.resolve(new ArrayBuffer(end - start))
+              : new Promise<ArrayBuffer>(() => {}),
+      }),
     },
     from: "",
     sha256: Promise.resolve(new Uint8Array(32)),
@@ -227,7 +246,7 @@ function sendBundle(
     maxMessageSize: 65536,
     secret,
     attempt,
-    signal: new AbortController().signal,
+    signal,
     onAccepted: () => {},
     onProgress: () => {},
     ...(check !== undefined && { confirm: Promise.resolve(true) }),
@@ -235,7 +254,7 @@ function sendBundle(
   });
   h.peers
     .at(-1)
-    ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo("direct", 65536, check));
+    ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo(path, 65536, check));
   return result;
 }
 
@@ -1116,6 +1135,77 @@ test("a part a lost connection kept resumes on the next attempt", async (t) => {
   await until(() => resumed.length > 0, "the resume");
   assert.deepEqual(resumed, [0]);
   assert.equal(sink.aborts, 0);
+});
+
+test("the route shown stays the relay once it carried a part of the file, until the file starts over", async (t) => {
+  const link = createLink("https://fidant.test");
+  const size = 200_000;
+  const got: number[] = [];
+  // The reads that never end hold their sendFile open.
+  const over = new AbortController();
+  t.after(() => over.abort());
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      receive: () => ({
+        offer: async () => countingSink(),
+        onResume: () => {},
+        onProgress: (bytes) => got.push(bytes),
+      }),
+    },
+  );
+  /** A new attempt, on `path`, until bytes past `from` arrived. */
+  const run = async (path: string, from: number, file = size) => {
+    h.events.length = 0;
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    void sendBundle(h, {
+      secret: link.secret,
+      size: file,
+      request: false,
+      path,
+      readable: 130_000,
+      signal: over.signal,
+    }).catch(() => {});
+    await until(() => (got.at(-1) ?? 0) > from, "bytes of the file");
+  };
+  const lose = async () => {
+    h.peers.at(-1)?.options.onClose("connection-failed");
+    await until(() => h.controller.keeping, "the kept part");
+  };
+  const now = (path: OpenPath | undefined) => h.peers.at(-1)?.options.onPath?.(path);
+  const of = (type: "path" | "route") => h.events.flatMap((e) => (e.type === type ? [e.path] : []));
+
+  await run("direct", 0);
+  now(undefined);
+  now("direct");
+  assert.deepEqual(of("route"), ["direct", undefined, "direct"]);
+  now("relay");
+  now("direct");
+  now(undefined);
+  assert.deepEqual(of("route"), ["direct", undefined, "direct", "relay"]);
+  assert.deepEqual(of("path").slice(-3), ["relay", "direct", undefined], "the connection's own");
+  await lose();
+
+  // The next attempt continues the part on a direct route.
+  h.controller.start();
+  await openSocket(h);
+  h.events.length = 0;
+  pair(h);
+  const { sender, recipient } = channelPair();
+  h.peers.at(-1)?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo("direct"));
+  await until(() => of("path").length > 0, "the path");
+  assert.deepEqual(of("path"), ["direct"]);
+  assert.deepEqual(of("route"), ["relay"]);
+  sender.close();
+  await lose();
+
+  // Another file starts over.
+  got.length = 0;
+  await run("direct", 0, size + 1);
+  assert.equal(of("route").at(-1), "direct");
 });
 
 test("a kept part is discarded once the recipient says the numbers differ, even after the loss", async (t) => {

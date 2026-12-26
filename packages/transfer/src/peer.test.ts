@@ -9,6 +9,7 @@ import {
   createRecipientPeer,
   createSenderPeer,
   errorName,
+  PAIR_SETTLE_MS,
   type PeerCloseReason,
   PeerError,
   type PeerOpenInfo,
@@ -102,8 +103,18 @@ test("connectionPath says relay for a peer-reflexive remote at a signaled relay 
   assert.equal(connectionPath(prflxAt({}), relays), "stun");
 });
 
-test("connectionPath says direct when no pair is found", () => {
-  assert.equal(connectionPath(new Map()), "direct");
+test("connectionPath names no path when no pair is selected or a side of it is missing", () => {
+  assert.equal(connectionPath(new Map()), undefined);
+  // Firefox during a restart: a transport that names no pair.
+  assert.equal(connectionPath(new Map([["T1", { type: "transport" }]])), undefined);
+  for (const local of ["host", "srflx"]) {
+    const stats = statsWith(local, "relay");
+    stats.delete("R1");
+    assert.equal(connectionPath(stats), undefined, local);
+  }
+  const ours = statsWith("relay", "host");
+  ours.delete("R1");
+  assert.equal(connectionPath(ours), "relay");
 });
 
 test("errorName keeps only names that are plain identifiers", () => {
@@ -127,7 +138,7 @@ function resetFake(...fingerprints: string[]) {
   FakePeerConnection.readBack = undefined;
   FakePeerConnection.localFingerprint = undefined;
   FakePeerConnection.throwOnConstruct = false;
-  FakePeerConnection.stats = new Map();
+  FakePeerConnection.stats = statsWith("host", "host");
   FakePeerConnection.statsGate = undefined;
   FakePeerConnection.generated = 0;
 }
@@ -172,7 +183,8 @@ class FakePeerConnection {
   remoteDescription: { type: string; sdp: string } | null = null;
   connectionState = "new";
   signalingState = "stable";
-  sctp = null;
+  readonly ice = new EventTarget();
+  sctp = { transport: { iceTransport: this.ice } };
   channel: { onopen: (() => void) | null } | undefined;
   onicecandidate = null;
   onconnectionstatechange = null;
@@ -1638,7 +1650,7 @@ async function rejoin(h: Harness, servers: RTCIceServer[] = freshServers) {
  */
 async function openPeer(side: "s" | "r", servers = relayServers, joins?: boolean) {
   resetFake(side === "s" ? SENDER_FP : RECIPIENT_FP);
-  const seen = { stalled: 0, disconnected: 0, paths: [] as string[] };
+  const seen = { stalled: 0, disconnected: 0, paths: [] as (string | undefined)[] };
   const h = await harness(side, undefined, servers, true, true, {
     ...(side === "r"
       ? {
@@ -1994,7 +2006,7 @@ test("a deadline started while connected starts again in full when the connectio
 test("a path read that a newer one overtook reports nothing stale", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   resetFake(SENDER_FP);
-  const paths: string[] = [];
+  const paths: (string | undefined)[] = [];
   const h = await harness("s", undefined, relayServers, true, true, {
     onPath: (path) => paths.push(path),
   });
@@ -2016,11 +2028,62 @@ test("a path read that a newer one overtook reports nothing stale", async (t) =>
   await settle();
   assert.deepEqual(paths, ["relay"]);
   // The older reads now read "direct", too late.
-  FakePeerConnection.stats = new Map();
+  FakePeerConnection.stats = statsWith("host", "host");
   t.mock.timers.tick(1000);
   await settle();
   assert.deepEqual(paths, ["relay"]);
   assert.equal(await h.opens[0]?.path, "relay");
+});
+
+test("a path that can't be read is read once more, then stays unknown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const reads of ["no pair", "a rejection"] as const) {
+    for (const later of [undefined, "relay"] as const) {
+      const h = await openPeer("s");
+      assert.equal(await h.opens[0]?.path, "direct");
+      h.pc.getStats = async () => {
+        if (reads === "a rejection") {
+          throw new DOMException("gone", "InvalidStateError");
+        }
+        return new Map();
+      };
+      setState(h.pc, "disconnected");
+      setState(h.pc, "connected");
+      await pass(t, 0);
+      assert.deepEqual(h.seen.paths, [], "not told before the second read");
+      if (later) {
+        h.pc.getStats = async () => statsWith("host", later);
+      }
+      await pass(t, 1000);
+      assert.deepEqual(h.seen.paths, [later], reads);
+      h.peer.close();
+    }
+  }
+});
+
+test("a pair that changes while connected reports the new path, on both sides", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    const h = await openPeer(side);
+    assert.equal(await h.opens[0]?.path, "direct");
+    FakePeerConnection.stats = statsWith("host", "relay");
+    h.pc.ice.dispatchEvent(new Event("selectedcandidatepairchange"));
+    await pass(t, PAIR_SETTLE_MS - 1);
+    assert.deepEqual(h.seen.paths, [], "Chromium may still answer from its cache");
+    await pass(t, 1);
+    assert.deepEqual(h.seen.paths, ["relay"], side);
+
+    // While the connection is down, "connected" reads the path instead.
+    setState(h.pc, "disconnected");
+    h.pc.ice.dispatchEvent(new Event("selectedcandidatepairchange"));
+    await pass(t, PAIR_SETTLE_MS);
+    assert.deepEqual(h.seen.paths, ["relay"], side);
+
+    h.peer.close();
+    h.pc.ice.dispatchEvent(new Event("selectedcandidatepairchange"));
+    await pass(t, PAIR_SETTLE_MS);
+    assert.deepEqual(h.seen.paths, ["relay"], side);
+  }
 });
 
 test("a remote relay candidate, trickled or in the SDP, turns a peer-reflexive pair into relay", async () => {

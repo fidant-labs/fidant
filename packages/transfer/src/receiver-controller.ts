@@ -90,7 +90,8 @@
 //   or `host-gone` came: joining the sender's new socket would be a new
 //   pairing. The `joined` that answers goes to the peer (rejoined), which
 //   restarts ICE with the sender on the same connection; its ICE servers are
-//   kept nowhere else. The path shown follows the peer (onPath). Once the
+//   kept nowhere else. The route shown follows the peer (onPath), but stays the
+//   relay once it carried a part of what this page took (decision 0181). Once the
 //   channel is open, the answers a repeated `join` can get instead never end
 //   the transfer: `refused` with `busy` (the server's cap, or an older
 //   sender's page), any `refused` after `host-gone`, a `gate`, and an older
@@ -401,8 +402,14 @@ export type ReceiverEvent =
   | { type: "relay-wait" }
   /** That wait has lasted CONTACT_AFTER_MS. */
   | { type: "relay-wait-long" }
-  /** How the browsers reached each other, once the channel opened and after each recovery. */
-  | { type: "path"; path: OpenPath }
+  /** How the connection runs now, once the channel opened and whenever that may have changed; undefined when unknown. */
+  | { type: "path"; path: OpenPath | undefined }
+  /**
+   * The route to show for the transfer, when it changes; each attempt starts with none. As `path`,
+   * but once our relay carried a part of what the caller took it stays "relay", also on an attempt
+   * that continues it.
+   */
+  | { type: "route"; path: OpenPath | undefined }
   /** The peer added the relay's TURN servers. */
   | { type: "relay-added" }
   /** The attempt's first `join` went out. */
@@ -685,6 +692,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let pause: ReturnType<typeof setTimeout> | undefined;
   // The part a lost connection kept, for the next attempt's receiveFile to continue.
   let kept: Resumable | undefined;
+  /** Our relay carried a part of what the caller took last, which `kept` may hold. */
+  let relayed = false;
   const discard = () => {
     void kept?.sink.abort();
     kept = undefined;
@@ -1080,9 +1089,21 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       abort.abort(new Error("joining again"));
     };
     // A short transfer can end before the path resolves, so this checks the attempt, not current().
-    const showPath = (resolved: OpenPath) => {
+    let path: OpenPath | undefined;
+    let shown: OpenPath | undefined;
+    const showRoute = () => {
+      relayed ||= attempt.receiving && path === "relay";
+      const route = relayed && (attempt.receiving || attempt.resuming) ? "relay" : path;
+      if (route !== shown) {
+        shown = route;
+        emit({ type: "route", path: route });
+      }
+    };
+    const showPath = (resolved: OpenPath | undefined) => {
       if (latest === attempt) {
-        emit({ type: "path", path: resolved });
+        path = resolved;
+        emit({ type: "path", path });
+        showRoute();
       }
     };
     // Without it, a sender whose signals never arrive leaves "Connecting…" up for good.
@@ -1367,6 +1388,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           if (!current()) {
             return new Promise(() => {});
           }
+          relayed = false;
+          showRoute();
           // A group's submission arrives without a click, up to its cap (decisions 0108 point 2 and 0116).
           if (request && group && !takesOffer(request.fields, offer)) {
             attempt.declinedAs = { type: "failed", reason: "too-big" };
@@ -1379,6 +1402,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             }
             if (sink) {
               attempt.receiving = true;
+              if (latest === attempt) {
+                showRoute();
+              }
               // The first take (the page's own under the cap, or Receive) pins this sender (0107, 0114, 0121).
               if (oneToOne && attempt.senderKey !== undefined && !signal.aborted) {
                 pinned ??= attempt.senderKey;
@@ -1391,6 +1417,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         onResume(offer, bytes) {
           if (current()) {
             attempt.receiving = true;
+            relayed &&= bytes > 0;
+            showRoute();
             hooks.onResume(offer, bytes);
           }
         },

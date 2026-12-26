@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type EmailStatus, MAX_LINKS } from "@fidant/protocol";
 import { createLink, type Link } from "./link.ts";
+import type { OpenPath } from "./peer.ts";
 import {
   armedLinks,
   CHECK_ATTEMPTS,
@@ -970,6 +971,77 @@ test("path records the current attempt's path through offered, receiving and del
   ).state;
   assert.equal(statusOf(delivered, linkId), "delivered");
   assert.equal(findRecipient(delivered, linkId)?.path, "direct", "delivery keeps the path");
+});
+
+test("an unknown path clears the route, in any status", () => {
+  const { state: s0, linkId } = withRecipient();
+  let state = run(
+    s0,
+    joined(linkId, A),
+    { type: "channel-open", linkId },
+    { type: "path", linkId, attempt: A, path: "direct" },
+  ).state;
+  for (const step of [undefined, { type: "accepted", linkId }] satisfies (
+    | SenderAction
+    | undefined
+  )[]) {
+    state = step ? update(state, step).state : state;
+    const { state: next, effects } = update(state, {
+      type: "path",
+      linkId,
+      attempt: A,
+      path: undefined,
+    });
+    const recipient = findRecipient(next, linkId);
+    assert.equal(recipient && "path" in recipient, false);
+    assert.equal(recipient?.status, step ? "receiving" : "offered");
+    assert.deepEqual(effects, []);
+  }
+});
+
+test("once the relay carried a part of the file, the route stays relay until it starts over", () => {
+  const { state: s0, linkId } = withRecipient();
+  const path = (attempt: string, way: OpenPath | undefined): SenderAction => ({
+    type: "path",
+    linkId,
+    attempt,
+    path: way,
+  });
+  const open = (attempt: string, way: OpenPath): SenderAction[] => [
+    joined(linkId, attempt),
+    { type: "channel-open", linkId },
+    path(attempt, way),
+  ];
+  const shown = (state: SenderState) => findRecipient(state, linkId)?.path;
+
+  // Before the recipient took it, the route is only the connection's.
+  const offered = run(s0, ...open(A, "relay"), path(A, "direct")).state;
+  assert.equal(shown(offered), "direct");
+  assert.equal(shown(run(offered, { type: "accepted", linkId }).state), "direct");
+
+  for (const start of ["relay", "direct"] as const) {
+    let state = run(s0, ...open(A, start), { type: "accepted", linkId }).state;
+    state = run(state, path(A, "relay"), path(A, "direct")).state;
+    assert.equal(shown(state), "relay", `after ${start}`);
+    assert.equal(shown(run(state, path(A, undefined)).state), "relay");
+    const delivered = run(state, { type: "receipt", linkId, match: true }).state;
+    assert.equal(shown(delivered), "relay", "delivery keeps it");
+
+    // Dropped, then continued directly, twice: still the same transfer.
+    for (const attempt of [B, A]) {
+      state = run(state, { type: "dropped", linkId }, ...open(attempt, "direct")).state;
+      assert.equal(shown(state), "direct", "nobody took it on this attempt yet");
+      state = run(state, { type: "accepted", linkId, resumed: true }).state;
+      assert.equal(shown(state), "relay");
+    }
+    // The same file from its beginning is a new transfer.
+    const over = run(state, { type: "dropped", linkId }, ...open(B, "direct"), {
+      type: "accepted",
+      linkId,
+    }).state;
+    assert.equal(shown(over), "direct");
+    assert.equal(shown(run(over, path(B, "stun")).state), "stun");
+  }
 });
 
 test("a path for another attempt is ignored", () => {
