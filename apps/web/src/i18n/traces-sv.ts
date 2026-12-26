@@ -328,7 +328,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, i högst 7 dagar, med anslutningstider, IP-adresser och datamängder.",
+            "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, med anslutningstider, IP-adresser och datamängder, också för webbläsare som bara frågar efter sin adress. Den stänger av sig själv och raderas inom 7 dagar.",
           ],
           [
             "",

@@ -333,7 +333,7 @@ export const traces = {
           ],
           [
             "",
-            "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes.",
+            "No log of the traffic. We turn one on only to fix a fault or stop abuse, with connection times, IP addresses and data volumes, also of browsers that only ask for their address. It turns itself off and is deleted within 7 days.",
           ],
           [
             "",
