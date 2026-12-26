@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { compareVersions, MINIMUM_CLI } from "@fidant/transfer/cli-floor";
 import {
   type Answer,
   API,
@@ -21,7 +22,10 @@ import {
   installedLine,
   installRelease,
   nextPage,
+  parsePart,
   parseReleases,
+  partOf,
+  plan,
   planCompat,
   publishedReleases,
   type Release,
@@ -186,6 +190,33 @@ test("compatPlan follows 0076's rules", () => {
     compatPlan({ releases: published("0.1.0", "0.2.0"), floor: "0.2.0", own: "0.2.0" }),
     { kind: "run", releases: published("0.2.0") },
   );
+});
+
+test("the legs share the releases, each release in exactly one", () => {
+  const releases = published("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0");
+  for (const parts of [1, 2, 3, 6]) {
+    const legs = Array.from({ length: parts }, (_, i) => partOf(releases, { part: i + 1, parts }));
+    assert.deepEqual(
+      legs.flat().sort((a, b) => a.version.localeCompare(b.version)),
+      releases,
+      `${parts} legs`,
+    );
+  }
+  assert.deepEqual(partOf(releases, { part: 1, parts: 2 }), published("0.2.0", "0.4.0"));
+  assert.deepEqual(partOf(releases, { part: 1, parts: 6 }), []);
+  assert.deepEqual(
+    partOf(published("0.1.0", "0.1.1", "0.2.0", "0.3.0"), { part: 2, parts: 2 }),
+    published("0.1.0", "0.3.0"),
+    "a release that only one leg sees moves no other",
+  );
+});
+
+test("parsePart takes <part>/<parts> counted from 1", () => {
+  assert.deepEqual(parsePart("1/1"), { part: 1, parts: 1 });
+  assert.deepEqual(parsePart("2/10"), { part: 2, parts: 10 });
+  for (const bad of ["", "1", "0/2", "3/2", "1/0", "/2", "1/", "1/2/3", " 1/2", "1/2\n", "-1/2"]) {
+    assert.equal(parsePart(bad), undefined, JSON.stringify(bad));
+  }
 });
 
 test("nextPage follows rel=next only on api.github.com", () => {
@@ -366,6 +397,46 @@ test("planCompat leaves out a release under 30 minutes old that no formula commi
   );
 });
 
+test(
+  "each leg plans its own releases, and one that no release falls to runs nothing",
+  withDir(async (dir) => {
+    const [major = 0, minor = 0, patch = 0] = MINIMUM_CLI.split(".").map(Number);
+    const versions = [0, 1].map((later) => `${major}.${minor}.${patch + later}`);
+    const { get } = fakeApi({
+      [releasesUrl]: ok(versions.map((version) => release(version))),
+      [commitsUrl]: ok(versions.map((_, index) => ({ sha: commit(String(index)) }))),
+      ...Object.fromEntries(
+        versions.map((version, index) => [
+          contentsUrl(commit(String(index))),
+          contents(formula(version, sha("a"))),
+        ]),
+      ),
+    });
+    const log = mock.method(console, "log", () => {});
+    try {
+      for (const parts of [1, 2, 3]) {
+        const planned: string[] = [];
+        for (let part = 1; part <= parts; part++) {
+          const leg = join(dir, `${part}-${parts}`);
+          await plan(leg, { part, parts }, `${leg}.output`, get);
+          const file = join(leg, "releases.json");
+          const runs = existsSync(file)
+            ? parseReleases(JSON.parse(readFileSync(file, "utf8"))).map(({ version }) => version)
+            : [];
+          assert.equal(
+            readFileSync(`${leg}.output`, "utf8"),
+            `run=${runs.length > 0}\nfloor=${MINIMUM_CLI}\n`,
+          );
+          planned.push(...runs);
+        }
+        assert.deepEqual(planned.sort(compareVersions), versions, `${parts} legs`);
+      }
+    } finally {
+      log.mock.restore();
+    }
+  }),
+);
+
 test("the formula wait outlasts cli-release.yml's publish job", () => {
   const workflow = readFileSync(
     fileURLToPath(new URL("../../../.github/workflows/cli-release.yml", import.meta.url)),
@@ -400,10 +471,14 @@ test("the command refuses wrong usage without reading the tap", () => {
     ["verify", "x"],
     ["install"],
     ["install", "d", "extra"],
+    ["install", "d", "1/2"],
     ["install", "d", "--output", "f"],
     ["plan"],
-    ["plan", "d", "--output"],
-    ["plan", "d", "-o", "f"],
+    ["plan", "d"],
+    ["plan", "d", "--output", "f"],
+    ["plan", "d", "3/2"],
+    ["plan", "d", "1/2", "--output"],
+    ["plan", "d", "1/2", "-o", "f"],
   ]) {
     const run = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
     assert.equal(run.status, 2, args.join(" "));

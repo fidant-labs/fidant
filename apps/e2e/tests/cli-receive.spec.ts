@@ -25,6 +25,7 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
+import { leakFailed } from "../src/leaks/report.ts";
 import { shellQuote, type Terminal } from "../src/terminal.ts";
 import {
   addRecipient,
@@ -264,9 +265,10 @@ test.describe("receiving with the CLI", () => {
     expect(terminal.screen()).toMatch(
       new RegExp(`^Offered: at most 30\\d kB from ${from} \\(not verified\\)\\r?$`, "m"),
     );
-    expect(terminal.screen().includes(file.name), "the name comes only after the accept").toBe(
-      false,
-    );
+    expect(
+      terminal.screen().includes(file.name),
+      leakFailed("the file's name before the accept"),
+    ).toBe(false);
     expect(await readdir(folder), "nothing is saved").toEqual([]);
 
     await terminal.press("y");
@@ -352,8 +354,8 @@ test.describe("receiving with the CLI", () => {
     await checkDialog(sender, name).getByRole("button", { name: "It matches" }).click();
     await expect(row.getByText("Waiting for them to confirm too")).toBeVisible();
     const before = terminal.screen();
-    expect(before, "nothing of the offer is shown yet").not.toContain("Offered:");
-    expect(before.includes(from), "nor who sends it").toBe(false);
+    expect(before, leakFailed("the offer before both confirmed")).not.toContain("Offered:");
+    expect(before.includes(from), leakFailed("who sends it before both confirmed")).toBe(false);
     await terminal.press("y");
     await terminal.waitFor(OFFER_QUESTION);
     expect(terminal.screen()).toContain(` from ${from} (not verified)`);

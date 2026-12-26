@@ -57,6 +57,7 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
+import { leakFailed } from "../src/leaks/report.ts";
 import { maskError, shellQuote, type Terminal } from "../src/terminal.ts";
 import {
   addRecipient,
@@ -439,8 +440,8 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.stderr).toContain("Delivered");
     // Piped stderr is most likely a CI log: it never names the field (decision 0107), nor who asks
     // (decision 0145).
-    expect(ended.stderr).not.toContain("The request asks for");
-    expect(ended.stderr).not.toContain("Request from");
+    expect(ended.stderr, leakFailed("the form on stderr")).not.toContain("The request asks for");
+    expect(ended.stderr, leakFailed("who asks on stderr")).not.toContain("Request from");
     expect(ended.stdout, "nothing on stdout").toBe("");
 
     // The request is used: the page closed its socket, and offers a new request instead.
@@ -624,7 +625,7 @@ test.describe("submitting to a request with the CLI", () => {
     const ended = await cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
     expect(ended.stderr).toContain("Delivered");
-    expect(ended.stderr).not.toContain("The request asks for");
+    expect(ended.stderr, leakFailed("the form on stderr")).not.toContain("The request asks for");
     expect(ended.stdout, "nothing on stdout").toBe("");
   });
 
@@ -724,7 +725,7 @@ test.describe("submitting to a request with the CLI", () => {
       // The terminal adds the return to a bare line feed in raw mode too.
       expect(ended.transcript, "every line starts at the left edge").not.toMatch(/[^\r]\n/);
       for (const text of [code, key]) {
-        expect(ended.transcript.includes(text), "a typed text was echoed").toBe(false);
+        expect(ended.transcript.includes(text), leakFailed("a typed text was echoed")).toBe(false);
       }
       expect(await readFile(out, "utf8"), "nothing on stdout").toBe("");
     } catch (error) {
@@ -1529,7 +1530,7 @@ test.describe("submitting to a request with the CLI", () => {
         expect((await stat(join(folder, "secret.txt"))).mode & 0o777).toBe(0o600);
         // The leak scan finds the secret itself in either stream: nothing exempts it here.
         expect(ended.stderr).toContain(`From ${from} (not verified)`);
-        expect(ended.stdout + ended.stderr).not.toMatch(SIZE);
+        expect(ended.stdout + ended.stderr, leakFailed("the secret's size")).not.toMatch(SIZE);
       });
 
       test("fidant request --secret shows the secret in a terminal, and saves nothing", async ({
@@ -1575,7 +1576,7 @@ test.describe("submitting to a request with the CLI", () => {
           `${link}\n${secret}\n`,
         );
         expect(stderr).toContain("Checksum matched.");
-        expect(stderr).not.toMatch(SIZE);
+        expect(stderr, leakFailed("the secret's size")).not.toMatch(SIZE);
         expect(await readdir(folder), "no file is made").toEqual([]);
       });
     });

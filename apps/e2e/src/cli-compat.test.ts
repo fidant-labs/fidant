@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { load } from "js-yaml";
-import { cliCompatSpecs } from "./groups.ts";
+import { cliCompatGrep, cliCompatSpecs } from "./groups.ts";
 import { formatBlocked, formatLeakReport, leakFailed } from "./leaks/report.ts";
 import { bash, withDir } from "./release-harness.ts";
 
@@ -28,6 +28,7 @@ type Job = {
   permissions?: unknown;
   "runs-on"?: string;
   "timeout-minutes"?: unknown;
+  strategy?: { "fail-fast"?: unknown; matrix?: Record<string, unknown> };
   env?: unknown;
   steps: Step[];
 };
@@ -98,7 +99,7 @@ test("the plan runs right after installing dependencies, and every later step bu
 test("the upload leaves out saved mail under its own artifact name", () => {
   const uploads = steps().filter(isUpload);
   assert.equal(uploads.length, 1);
-  assert.equal(uploads[0]?.with?.name, "e2e-observations-cli-compat");
+  assert.equal(uploads[0]?.with?.name, `e2e-observations-cli-compat-\${{ matrix.part }}`);
   assert.deepEqual(String(uploads[0]?.with?.path).trim().split("\n"), [
     "apps/e2e/observations",
     "apps/e2e/observations-retried",
@@ -119,11 +120,19 @@ test("only the plan and install steps get the run's token", () => {
   assert.equal(job?.env, undefined, "no job-level env");
 });
 
+test("the legs count from 1 with none left out, so each release runs in one of them", () => {
+  const parts = job?.strategy?.matrix?.part;
+  assert.ok(Array.isArray(parts) && parts.length > 0);
+  assert.deepEqual(job?.strategy?.matrix, { part: parts.map((_, i) => i + 1) });
+  assert.equal(job?.strategy?.["fail-fast"], false);
+  assert.equal(steps()[planIndex()]?.env?.PART, `\${{ matrix.part }}/\${{ strategy.job-total }}`);
+});
+
 test("the plan and install steps run cli-compat.ts's plan and install", () => {
   const plan = steps()[planIndex()]?.run ?? "";
   assert.match(
     plan,
-    /\nnode apps\/cli\/scripts\/cli-compat\.ts plan "\$RUNNER_TEMP\/compat" --output "\$GITHUB_OUTPUT"\n/,
+    /\nnode apps\/cli\/scripts\/cli-compat\.ts plan "\$RUNNER_TEMP\/compat" "\$PART" --output "\$GITHUB_OUTPUT"\n/,
   );
   assert.match(
     named("Install releases").run ?? "",
@@ -154,11 +163,12 @@ test("each installed release runs exactly cliCompatSpecs, named by the loop's ve
   const lines = run.split("\n").filter((line) => /\bpnpm --filter @fidant\/e2e e2e\b/.test(line));
   assert.equal(lines.length, 1);
   const match =
-    /^\s*if ! PLAYWRIGHT_JSON_OUTPUT_FILE="\$report" FIDANT_E2E_CLI="\$path" FIDANT_E2E_CLI_RELEASE="\$v" pnpm --filter @fidant\/e2e e2e (.+) --retries=1 --reporter=list,json; then$/.exec(
+    /^\s*if ! PLAYWRIGHT_JSON_OUTPUT_FILE="\$report" FIDANT_E2E_CLI="\$path" FIDANT_E2E_CLI_RELEASE="\$v" pnpm --filter @fidant\/e2e e2e (.+) --grep '(.+)' --retries=1 --reporter=list,json; then$/.exec(
       lines[0] ?? "",
     );
   assert.ok(match, lines[0]);
   assert.deepEqual(match[1]?.split(" "), [...cliCompatSpecs]);
+  assert.equal(match[2], cliCompatGrep);
   assert.match(run, /read -r v path\b/);
   assert.match(
     run,

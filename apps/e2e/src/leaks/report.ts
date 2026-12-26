@@ -19,8 +19,9 @@ export function logViolations(
 }
 
 /**
- * The message of a failed leak assertion. Those in `cliCompatSpecs` all take it, because ci.yml's
- * cli-compat job looks for its first words in the report, so that a retry never clears a leak.
+ * The message of a failed leak assertion. Those in the tests that `cliCompatSpecs` and
+ * `cliCompatGrep` pick all take it, because ci.yml's cli-compat job looks for its first words in
+ * the report, so that a retry never clears a leak.
  */
 export const leakFailed = (what: string) => `Leak check failed: ${what}`;
 
