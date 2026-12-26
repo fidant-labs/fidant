@@ -4,11 +4,18 @@ const GLIDE_MS = 450;
 
 let stopGlide = () => {};
 
-/** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls or leaves the page, jumps if they prefer less motion. */
-export function glideTo(el: HTMLElement) {
+/** Scrolls the window to `el` with an ease-in-out curve, past its top where a low window wouldn't show `field`, which it then focuses; stops if the user scrolls or leaves the page, jumps if they prefer less motion. */
+export function glideTo(el: HTMLElement, field?: HTMLElement | null) {
   stopGlide();
   const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-  const goal = () => el.getBoundingClientRect().top + scrollY - offset;
+  const cover = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+  const goal = () =>
+    scrollY +
+    Math.max(
+      el.getBoundingClientRect().top - offset,
+      (field?.getBoundingClientRect().bottom ?? Number.NEGATIVE_INFINITY) + cover - innerHeight,
+    );
+  field?.focus({ preventScroll: true });
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     scrollTo({ top: goal(), behavior: "instant" });
     return;

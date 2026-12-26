@@ -716,9 +716,8 @@ export function SendPage({
       setTimeout(() => {
         const top = document.getElementById("choose");
         if (top) {
-          glideTo(top);
+          glideTo(top, document.getElementById("file"));
         }
-        document.getElementById("file")?.focus({ preventScroll: true });
       }),
     );
   };
@@ -837,9 +836,8 @@ export function SendPage({
     requestAnimationFrame(() => {
       const target = document.getElementById("recipients");
       if (target) {
-        glideTo(target);
+        glideTo(target, document.getElementById(forChat ? "add" : "recipient-name"));
       }
-      document.getElementById(forChat ? "add" : "recipient-name")?.focus({ preventScroll: true });
     });
   };
 
