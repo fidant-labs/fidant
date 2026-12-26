@@ -194,6 +194,11 @@ for (const transport of ["udp", "tcp"] as const) {
       await expect(log).not.toContainText("Route: direct");
       // The log and the connection line also say "through our relay".
       await expect(page.getByText("Through our relay", { exact: true })).toBeVisible();
+      if (page === sender) {
+        await expect(
+          page.getByText("Delivered through Anna's link", { exact: true }),
+        ).toBeVisible();
+      }
       // The receive page also explains the relay, with nothing to open.
       if (page === recipient) {
         await expect(

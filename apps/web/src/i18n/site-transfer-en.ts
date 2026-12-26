@@ -384,6 +384,11 @@ export const transfer = {
       recipientOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
     },
+    /** In place of `status.delivered` when all of it is known to have gone directly. The card's title names the link, so only screen readers get `through`. */
+    straight: {
+      status: "Delivered straight to their device",
+      through: (name: string, channel?: string) => `, through ${linkOf(name, channel)}`,
+    },
     noConnect: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect to your device. The link still works if they try again.`,
     noRelay: (name: string, channel?: string) =>
@@ -539,6 +544,7 @@ export const transfer = {
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",
     saveFile: "Save file",
+    straight: "It came straight from the sender's device",
     doneCaption: "Sent from the sender's device to yours. Encrypted the whole way.",
     declinedBody:
       "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
@@ -902,6 +908,7 @@ export const transfer = {
       offered: "Connected. Waiting for the requester's page to take it…",
       receiving: "Sending to the requester's page",
       delivered: "Delivered to the requester's page",
+      straight: "Delivered straight to their device",
       declined: "The person who asked declined it.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",

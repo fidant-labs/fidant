@@ -154,6 +154,8 @@ export const sv: BaseMessages = {
       label: "Direkt anslutning",
       explain:
         "Det går direkt mellan de två enheterna. Varje sida kan se den andras internetadress, precis som i ett videosamtal.",
+      noRelay: "Det gick inte via vårt relä.",
+      saw: "Varje sida kunde se den andras internetadress, precis som i ett videosamtal.",
     },
     relay: {
       label: "Via vårt relä",

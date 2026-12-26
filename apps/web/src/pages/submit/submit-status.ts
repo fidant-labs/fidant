@@ -7,6 +7,7 @@ import {
   SENDER_OUTDATED,
   TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
+  wentStraight,
 } from "@fidant/transfer/sender-state";
 import type { Messages } from "../../i18n/site-en.ts";
 
@@ -74,6 +75,8 @@ export function statusOf(r: Recipient | undefined, t: Submit, usedUp: boolean): 
     case "connecting":
     case "checking":
       return status.connecting;
+    case "delivered":
+      return wentStraight(r) ? status.straight : status.delivered;
     default:
       return status[r.status];
   }

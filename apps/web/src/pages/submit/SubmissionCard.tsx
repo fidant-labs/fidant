@@ -3,14 +3,14 @@
 // is its status line for a connection that needs the submitter, which step 1 shows on its own
 // before Submit, because the requester's form can't arrive until it is solved.
 
-import type { Recipient } from "@fidant/transfer/sender-state";
+import { type Recipient, wentStraight } from "@fidant/transfer/sender-state";
 import { useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
-import { PathNote } from "../../components/path.tsx";
+import { PathNote, StraightNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { share } from "../../lib/format.ts";
@@ -158,7 +158,11 @@ export function SubmissionCard({
         )}
         <span>{problem ?? statusOf(recipient, t.submit, usedUp)}</span>
       </p>
-      {recipient?.path && <PathNote path={recipient.path} />}
+      {recipient && wentStraight(recipient) ? (
+        <StraightNote />
+      ) : (
+        recipient?.path && <PathNote path={recipient.path} />
+      )}
       {status === "receiving" && size > 0 && (
         <SentLine label={t.submit.progress} sent={sent} size={size} />
       )}

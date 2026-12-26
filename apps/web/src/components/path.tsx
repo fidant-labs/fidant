@@ -23,6 +23,39 @@ export function PathNote({ path }: { path: OpenPath }) {
   );
 }
 
+/** In place of PathNote once all of it is known to have gone directly. Not a live region: the status line says it. */
+export function StraightNote() {
+  const { t } = useI18n();
+  return (
+    <p class="mt-2 mb-0 text-[0.9rem]">
+      {t.connection.direct.noRelay}{" "}
+      <Link
+        href="/how/direct"
+        class="rounded-sm text-muted-foreground underline underline-offset-4"
+      >
+        {t.connection.more} <span class="max-sm:sr-only">{t.connection.about}</span>
+      </Link>
+    </p>
+  );
+}
+
+/** In place of PathLine once all of it is known to have come directly. Not a live region: focus moves to the heading then. */
+export function StraightLine() {
+  const { t } = useI18n();
+  const { noRelay, saw } = t.connection.direct;
+  return (
+    <div class="mt-2 text-[0.9rem]">
+      <p class="m-0 font-medium">{t.receive.straight}</p>
+      <p class="mt-1 mb-0 text-muted-foreground">
+        {noRelay} {saw}{" "}
+        <TextLink href="/how/direct">
+          {t.connection.more} {t.connection.about}
+        </TextLink>
+      </p>
+    </div>
+  );
+}
+
 /** How a connection runs, with what that means and a link to its /how step, all shown at once. */
 export function PathLine({ path }: { path: OpenPath }) {
   const { t } = useI18n();

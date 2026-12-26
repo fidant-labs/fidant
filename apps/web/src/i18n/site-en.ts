@@ -158,6 +158,9 @@ export const en = {
       label: "Direct connection",
       explain:
         "It goes straight between the two devices. Each side can see the other's internet address, like on a video call.",
+      /** Once it has arrived, when all of it is known to have gone directly. */
+      noRelay: "It didn't go through our relay.",
+      saw: "Each side could see the other's internet address, like on a video call.",
     },
     relay: {
       label: "Through our relay",

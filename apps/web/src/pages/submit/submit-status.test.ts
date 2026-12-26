@@ -40,3 +40,12 @@ for (const [key, said] of cases) {
 test("a check limit says the link is used up, alone", () => {
   assert.equal(problemOf(failed(CHECK_LIMIT), t, true), t.status.usedUp(CHECK_ATTEMPTS));
 });
+
+test("a delivered submission says that it went straight only when all of it is known to have", () => {
+  const delivered: Recipient = { ...base, status: "delivered" };
+  const said = (r: Recipient) => statusOf(r, t, false);
+  assert.equal(said({ ...delivered, path: "direct" }), t.status.straight);
+  assert.equal(said({ ...delivered, path: "direct", unsure: true }), t.status.delivered);
+  assert.equal(said({ ...delivered, path: "relay" }), t.status.delivered);
+  assert.equal(said(delivered), t.status.delivered);
+});

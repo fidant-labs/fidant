@@ -9,7 +9,7 @@ import { type Dispatch, type StateUpdater, useId } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Direct, type DirectState } from "../../components/Direct.tsx";
-import { PathLine } from "../../components/path.tsx";
+import { PathLine, StraightLine } from "../../components/path.tsx";
 import { StepActions } from "../../components/step.tsx";
 import { Hint, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -31,7 +31,9 @@ type FileStepProps = {
   group: boolean;
   /** Opened from a link Fidant emailed. */
   emailed: boolean;
-  path: OpenPath | undefined;
+  path?: OpenPath | undefined;
+  /** The route is direct, and so was every part taken so far. */
+  straight?: boolean;
 };
 
 /** The frame each of the four steps fills with its part: who it comes from, the heading and how it travels. */
@@ -41,6 +43,7 @@ function FileStep({
   fields,
   emailed,
   path,
+  straight,
   children,
 }: FileStepProps & { view: FileView; children: ComponentChildren }) {
   const { t } = useI18n();
@@ -55,6 +58,7 @@ function FileStep({
       : view.s === "done"
         ? doneTitle(t, view)
         : "";
+  const went = view.s === "done" && straight;
   return (
     <>
       {/* The sender's typed name stays at the top on every step, as the send page's step label
@@ -73,7 +77,11 @@ function FileStep({
       </Heading>
       {children}
       {fields ? (
-        path && <PathLine path={path} />
+        went ? (
+          <StraightLine />
+        ) : (
+          path && <PathLine path={path} />
+        )
       ) : (
         <Trust>
           <Direct
@@ -82,18 +90,22 @@ function FileStep({
             state={state}
             via={path === "relay" ? t.connection.relay.place : undefined}
           />
-          <Hint>
-            {view.s === "offer" || view.s === "save"
-              ? t.receive.offerCaption(offer.from)
-              : view.s === "receiving"
-                ? t.receive.receivingCaption(keepOpen(t))
-                : t.receive.doneCaption}
-          </Hint>
+          {went ? (
+            <StraightLine />
+          ) : (
+            <Hint>
+              {view.s === "offer" || view.s === "save"
+                ? t.receive.offerCaption(offer.from)
+                : view.s === "receiving"
+                  ? t.receive.receivingCaption(keepOpen(t))
+                  : t.receive.doneCaption}
+            </Hint>
+          )}
           <Encryption
             emailed={emailed}
             sha256={view.s === "done" && !offer.text ? view.sha256 : undefined}
           />
-          {path && <PathLine path={path} />}
+          {path && !went && <PathLine path={path} />}
         </Trust>
       )}
     </>
