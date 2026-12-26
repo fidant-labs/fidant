@@ -40,7 +40,7 @@ import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatPercent, share } from "../../lib/format.ts";
-import { onPhone } from "../../lib/on-phone.ts";
+import { onPhone } from "../../lib/keep-open.ts";
 import type { ActivityLogs } from "../../lib/send-activity.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
 
@@ -117,6 +117,9 @@ export function RecipientList({
   const ordered = [...recipients.filter((r) => r.status !== "delivered"), ...done];
   return (
     <>
+      {done.length < recipients.length && onPhone() && (
+        <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground">{t.send.comeBack}</p>
+      )}
       <ul class="mt-3 mb-4 grid gap-3" aria-label={t.send.recipients}>
         {ordered.map((recipient) => {
           const log = logs.get(recipient.name);
@@ -439,9 +442,6 @@ function RecipientRow({
               ref={shareRef}
               class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${open ? "" : "invisible"}`}
             >
-              {passable && onPhone() && (
-                <p class="m-0 basis-full text-[0.85rem] text-muted-foreground">{t.send.comeBack}</p>
-              )}
               {asked && (
                 <AllowButton
                   onAllow={() => onAllow(linkId)}

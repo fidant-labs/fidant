@@ -292,6 +292,8 @@ test("a link opened while the sender's page is paused works on Try again once th
   const sender = await openSender(demo, file, "", async (page) => {
     await page.clock.install();
     await page.addInitScript(() => {
+      const media = matchMedia.bind(globalThis);
+      globalThis.matchMedia = (query) => media(query === "(pointer: coarse)" ? "all" : query);
       const Socket = WebSocket;
       globalThis.WebSocket = class extends Socket {
         constructor(...args: ConstructorParameters<typeof WebSocket>) {
@@ -303,6 +305,9 @@ test("a link opened while the sender's page is paused works on Try again once th
   });
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
+  const comeBack = sender.getByText("Come back here after sharing a link.");
+  await expect(comeBack).toBeVisible();
+  await expect(sender.getByText("Keep this page on screen", { exact: true })).toBeVisible();
   const hosts = async () => (await messages(observed, "sender", "host")).length;
   await expect.poll(hosts).toBeGreaterThan(0);
 
@@ -331,6 +336,7 @@ test("a link opened while the sender's page is paused works on Try again once th
   await tryAgain.click();
   expect(sha256Hex(await download(recipient, file))).toBe(sha256Hex(file.bytes));
   await expect(delivered(sender, name)).toBeAttached();
+  await expect(comeBack).toHaveCount(0);
 });
 
 test("a lost sender says whether the download can continue", async ({ demo, leaks, canary }) => {

@@ -45,8 +45,8 @@ import { Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
+import { keepOpen } from "../../lib/keep-open.ts";
 import { notify } from "../../lib/notify.ts";
-import { onPhone } from "../../lib/on-phone.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
 import type { RequestReport } from "../../lib/request-activity.ts";
 import { readSession, writeSession } from "../../lib/session.ts";
@@ -999,7 +999,7 @@ function ReceiveBar({
   const { bar } = t.receive;
   const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
   const words = secret ? t.secret : t.receive;
-  const keepOpen = t.send.keepOpen(onPhone());
+  const stayOpen = keepOpen(t);
   const done = view.s === "done";
   // While the recipient waits for the sender or for the file, Notify me is worth offering.
   const waiting =
@@ -1007,17 +1007,17 @@ function ReceiveBar({
   const [main, sub] = ((): [string, string | undefined] => {
     switch (view.s) {
       case "connecting":
-        return [view.waiting ? bar.waiting : bar.connecting, keepOpen];
+        return [view.waiting ? bar.waiting : bar.connecting, stayOpen];
       case "verify":
-        return [bar.verify, keepOpen];
+        return [bar.verify, stayOpen];
       case "check":
-        return [view.said ? bar.checkWaiting : bar.check, keepOpen];
+        return [view.said ? bar.checkWaiting : bar.check, stayOpen];
       case "offer":
         return [bar.offer, undefined];
       case "save":
-        return [bar.save, keepOpen];
+        return [bar.save, stayOpen];
       case "receiving":
-        return [words.receivingTitle, keepOpen];
+        return [words.receivingTitle, stayOpen];
       case "done":
         return [words.doneTitle, bar.checked];
       case "declined":

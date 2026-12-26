@@ -164,11 +164,10 @@ const traces: TraceTexts = {
   },
 };
 
-const keepOpen = (phone: boolean): string =>
-  phone ? "Ha kvar sidan på skärmen" : "Håll fliken öppen";
 const goBack =
   "Be avsändaren gå tillbaka till Fidant och försök sedan igen. En telefon kan pausa Fidant medan en annan app används. Om det inte hjälper kan du be om en ny länk.";
-const stillAway = "Om det inte hjälper kan du be avsändaren gå tillbaka till Fidant.";
+const goBackFirst =
+  "Om avsändaren använder en telefon, be avsändaren gå tillbaka till Fidant innan du försöker igen.";
 const requestEnds =
   "Om du stänger eller laddar om fliken upphör förfrågan. I bakgrunden kan webbläsaren pausa fliken tills du kommer tillbaka, och ibland laddas den om.";
 
@@ -197,7 +196,8 @@ export const transfer: TransferText = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
-    keepOpen,
+    keepOpen: "Håll fliken öppen",
+    keepOnScreen: "Ha sidan framme",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
     allDone: "Alla länkar har levererat det du skickade",
     closeTab: "Du kan stänga fliken",
@@ -355,7 +355,8 @@ export const transfer: TransferText = {
     progressFor: (name: string) => `Förlopp för ${name}`,
     copy: "Kopiera länk",
     copyFor: (name: string) => `Kopiera länken till ${name}`,
-    comeBack: "Kom tillbaka hit när du har delat. Länken kan pausas medan du är i en annan app.",
+    comeBack:
+      "Kom tillbaka hit när du har delat länken. Den kan pausas medan du använder en annan app.",
     copyNote: {
       copied: "Kopierad",
       failed: "Det gick inte att kopiera. Markera länken nedan och kopiera den själv.",
@@ -443,7 +444,7 @@ export const transfer: TransferText = {
       problems: {
         lost: {
           title: "Anslutningen till avsändaren bröts",
-          body: `Ingenting togs emot. Försök igen. ${stillAway}`,
+          body: `Ingenting togs emot. ${goBackFirst}`,
         },
         invalid: {
           title: "Något gick fel med överföringen",
@@ -458,8 +459,8 @@ export const transfer: TransferText = {
       `Skickas från ${from ? `enheten hos ${from}` : "avsändarens enhet"} till din. Krypterat, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
-    receivingCaption: (phone: boolean) =>
-      `Tar emot från avsändaren. ${keepOpen(phone)} tills det är klart.`,
+    receivingCaption: (keepOpen: string) =>
+      `Tar emot från avsändaren. ${keepOpen} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
@@ -543,7 +544,7 @@ export const transfer: TransferText = {
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
-        body: `Ingenting sparades. Försök igen. ${stillAway}`,
+        body: `Ingenting sparades. ${goBackFirst}`,
       },
       differed: {
         title: "Numren stämde inte",
@@ -551,7 +552,7 @@ export const transfer: TransferText = {
       },
       lostReceiving: {
         title: "Anslutningen till avsändaren bröts",
-        body: `Försök igen. Nedladdningen fortsätter där den avbröts om det går. ${stillAway}`,
+        body: `Försök igen. Nedladdningen fortsätter där den avbröts om det går. ${goBackFirst}`,
       },
       senderBusy: {
         title: "Länken är upptagen",
@@ -578,7 +579,7 @@ export const transfer: TransferText = {
       },
       connect: {
         title: "Det gick inte att ansluta till avsändarens enhet",
-        body: "Era två enheter kunde inte nå varandra. Om avsändaren använder en telefon kan den ha pausat Fidant. Be då avsändaren gå tillbaka dit och försök sedan igen.",
+        body: `Era två enheter kunde inte nå varandra. ${goBackFirst}`,
       },
       browser: {
         title: "Den här webbläsaren kan inte ansluta till avsändaren",
@@ -847,11 +848,11 @@ export const transfer: TransferText = {
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
-        body: `Hemligheten visades inte. Försök igen. ${stillAway}`,
+        body: `Hemligheten visades inte. ${goBackFirst}`,
       },
       lostReceiving: {
         title: "Anslutningen till avsändaren bröts",
-        body: `Hemligheten visades inte. Försök igen för att vara säker på att du får den. ${stillAway}`,
+        body: `Hemligheten visades inte. Försök igen för att vara säker på att du får den. ${goBackFirst}`,
       },
       checksum: {
         title: "Hemligheten kom inte fram oskadd",

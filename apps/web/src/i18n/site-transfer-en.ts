@@ -201,14 +201,12 @@ const traces: TraceTexts = {
   },
 };
 
-/** What the send, receive and submit pages ask for while something waits or moves: a phone pauses a page that isn't on the screen, open or not. */
-const keepOpen = (phone: boolean): string =>
-  phone ? "Keep this page on screen" : "Keep the tab open";
 /** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
 const goBack =
   "Ask the sender to go back to Fidant, then try again. A phone can pause it while they use another app. If that doesn't help, ask for a new link.";
-/** The same after a lost connection, where trying again often helps by itself. */
-const stillAway = "If that doesn't help, ask the sender to go back to Fidant.";
+/** The same after a connection that failed or was lost, which the network can cause too. */
+const goBackFirst =
+  "If the sender is on a phone, ask them to go back to Fidant before you try again.";
 /** What ends a request, or only pauses it. */
 const requestEnds =
   "Closing or reloading the tab ends the request. In the background, the browser can pause it until you come back, and sometimes reloads it.";
@@ -239,7 +237,9 @@ export const transfer = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
-    keepOpen,
+    keepOpen: "Keep the tab open",
+    /** The same on a phone, which pauses a page that isn't on the screen, open or not. */
+    keepOnScreen: "Keep this page on screen",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
     allDone: "Every link has delivered what you sent",
     closeTab: "You can close this tab",
@@ -401,8 +401,8 @@ export const transfer = {
     progressFor: (name: string) => `Progress for ${name}`,
     copy: "Copy link",
     copyFor: (name: string) => `Copy link for ${name}`,
-    /** Over a card's Copy and Share on a phone. */
-    comeBack: "Come back here after sharing. The link can pause while you're in another app.",
+    /** Over the cards on a phone, while any link is unfinished. */
+    comeBack: "Come back here after sharing a link. It can pause while you're in another app.",
     copyNote: {
       copied: "Copied",
       failed: "Couldn't copy. Select the link below and copy it yourself.",
@@ -509,7 +509,7 @@ export const transfer = {
       problems: {
         lost: {
           title: "The connection to the sender was lost",
-          body: `Nothing was received. Try again. ${stillAway}`,
+          body: `Nothing was received. ${goBackFirst}`,
         },
         invalid: {
           title: "Something went wrong with the transfer",
@@ -523,8 +523,8 @@ export const transfer = {
       `Sent from ${from ? `${from}'s` : "the sender's"} device to yours. Encrypted, and never stored along the way.`,
     receivingTitle: "Downloading…",
     progressLabel: "Download progress",
-    receivingCaption: (phone: boolean) =>
-      `Receiving from the sender. ${keepOpen(phone)} until it's done.`,
+    receivingCaption: (keepOpen: string) =>
+      `Receiving from the sender. ${keepOpen} until it's done.`,
     doneTitle: "Download complete",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
@@ -608,7 +608,7 @@ export const transfer = {
       },
       lost: {
         title: "The connection to the sender was lost",
-        body: `Nothing was saved. Try again. ${stillAway}`,
+        body: `Nothing was saved. ${goBackFirst}`,
       },
       differed: {
         title: "The numbers didn't match",
@@ -616,7 +616,7 @@ export const transfer = {
       },
       lostReceiving: {
         title: "The connection to the sender was lost",
-        body: `Try again. The download continues where it stopped if it can. ${stillAway}`,
+        body: `Try again. The download continues where it stopped if it can. ${goBackFirst}`,
       },
       senderBusy: {
         title: "This link is busy",
@@ -642,7 +642,7 @@ export const transfer = {
       },
       connect: {
         title: "Couldn't connect to the sender's device",
-        body: "Your two devices couldn't reach each other. If the sender is on a phone, ask them to go back to Fidant, then try again. The phone may have paused it.",
+        body: `Your two devices couldn't reach each other. ${goBackFirst}`,
       },
       browser: {
         title: "This browser can't connect to the sender",
@@ -936,11 +936,11 @@ export const transfer = {
       },
       lost: {
         title: "The connection to the sender was lost",
-        body: `The secret wasn't shown. Try again. ${stillAway}`,
+        body: `The secret wasn't shown. ${goBackFirst}`,
       },
       lostReceiving: {
         title: "The connection to the sender was lost",
-        body: `The secret wasn't shown. Try again to make sure you get it. ${stillAway}`,
+        body: `The secret wasn't shown. Try again to make sure you get it. ${goBackFirst}`,
       },
       checksum: {
         title: "The secret didn't arrive intact",

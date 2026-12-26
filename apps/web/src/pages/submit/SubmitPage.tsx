@@ -43,9 +43,9 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
+import { keepOpen } from "../../lib/keep-open.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { armSound, notify } from "../../lib/notify.ts";
-import { onPhone } from "../../lib/on-phone.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
@@ -528,7 +528,7 @@ export function SubmitPage({
                 ? `${t.send.step(2, 2)}: ${t.submit.statusHeading}`
                 : `${t.send.step(1, 2)}: ${t.submit.title}`
         }
-        sub={delivered ? t.send.closeTab : unfinished ? t.send.keepOpen(onPhone()) : undefined}
+        sub={delivered ? t.send.closeTab : unfinished ? keepOpen(t) : undefined}
         done={delivered}
         waiting={unfinished}
         progress={
