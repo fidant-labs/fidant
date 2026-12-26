@@ -2111,18 +2111,9 @@ test("the bars leave the send, request and submit pages room at 400 % zoom, with
     }
   }
 
-  // With large text on a phone the menu scrolls to its link with focus and to the page's own.
-  await sender.setViewportSize({ width: 320, height: 640 });
-  await look(sender, "200%");
-  const menu = sender.locator("header nav").getByRole("link");
-  await menu.nth(1).focus();
-  await sender.keyboard.press(tabKey(sender));
-  await expect(menu.nth(2)).toBeFocused();
-  await expect(menu.nth(2)).toBeInViewport({ ratio: 0.9 });
-  await look(sender, "100%");
-
   // Where the bar sticks, focus on its button leaves the page where it was.
   await sender.setViewportSize({ width: 360, height: 800 });
+  await look(sender, "100%");
   const moved = await sender.evaluate(() => {
     scrollTo(0, 200);
     document.querySelector<HTMLElement>("[data-page-bar] [aria-haspopup]")?.focus();
@@ -2130,6 +2121,37 @@ test("the bars leave the send, request and submit pages room at 400 % zoom, with
   });
   await expect(sender.getByRole("button", { name: /^Traces/ })).toBeFocused();
   expect(moved, "scrolled by focus on the bar").toBe(0);
+
+  // With large text on a phone the menu scrolls to the link with focus and to the page's own, and the row about what is still on its way fits.
+  for (const [page, how] of [
+    [sender, "How it works"],
+    [swedish, "Så fungerar det"],
+  ] as const) {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await look(page, "200%");
+    const menu = page.locator("header nav").getByRole("link");
+    await menu.nth(1).focus();
+    await page.keyboard.press(tabKey(page));
+    await expect(menu.nth(2)).toBeFocused();
+    await expect(menu.nth(2), "the link with focus").toBeInViewport({ ratio: 0.9 });
+    await menu.first().focus();
+    await page.locator("footer").getByRole("link", { name: how, exact: true }).click();
+    await expect(menu.nth(2)).toHaveAttribute("aria-current", "page");
+    await expect(menu.nth(2), "the page's own link").toBeInViewport({ ratio: 0.9 });
+    for (const [width, height, size] of [
+      [320, 640, "200%"],
+      [288, 385, "100%"],
+      [576, 769, "200%"],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      // Firefox finds nothing at a row that has just faded in, so this waits until a click would land.
+      await pill(page).getByRole("link").click({ trial: true });
+      const at = `${how} at ${width}x${height}, ${size}`;
+      expect.soft((await look(page, size)).hidden, `hidden, ${at}`).toEqual([]);
+      const cut = await pill(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect.soft(cut, `cut off the row, ${at}`).toBeLessThanOrEqual(0);
+    }
+  }
 });
 
 test("a one-person answer over the cap waits for Receive or Decline", async ({
