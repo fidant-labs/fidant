@@ -9,7 +9,7 @@ import * as sns from "aws-cdk-lib/aws-sns";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
 import { bootstrapStacks } from "./ci.ts";
-import { relayCapRoleName } from "./config.ts";
+import { relayCapRoleName, releaseRoleName } from "./config.ts";
 
 export type WatchStackProps = StackProps & {
   orgId: string;
@@ -19,29 +19,58 @@ export type WatchStackProps = StackProps & {
 
 const trailName = "fidant-watch";
 
-export const usedServices = [
-  "acm",
-  "cloudformation",
-  "cloudfront",
-  "ec2",
-  "ecr",
-  "ecs",
-  "elasticloadbalancing",
-  "events",
-  "iam",
-  "kms",
-  "lambda",
-  "lightsail",
-  "logs",
-  "monitoring",
-  "pricingplanmanager",
-  "route53",
-  "s3",
-  "secretsmanager",
-  "ses",
-  "sns",
-  "ssm",
-  "wafv2",
+const serviceWatches: {
+  name: string;
+  metric: string;
+  services: string[];
+  routineCalls?: string[];
+  everyCaller?: true;
+}[] = [
+  {
+    name: "Fidant AWS write to a site service",
+    metric: "WriteToSiteService",
+    services: [
+      "acm",
+      "cloudfront",
+      "elasticloadbalancing",
+      "pricingplanmanager",
+      "route53",
+      "wafv2",
+    ],
+  },
+  {
+    name: "Fidant AWS write to a compute service",
+    metric: "WriteToComputeService",
+    services: ["cloudformation", "ec2", "ecs", "lambda", "lightsail", "ssm"],
+    routineCalls: ["CreateChangeSet", "ExecuteChangeSet", "DeleteChangeSet"],
+  },
+  {
+    name: "Fidant AWS write to a data service",
+    metric: "WriteToDataService",
+    services: ["ecr", "kms", "s3", "secretsmanager"],
+    routineCalls: ["GetAuthorizationToken"],
+  },
+  {
+    name: "Fidant AWS write to an alarm, log or mail service",
+    metric: "WriteToAlarmService",
+    services: ["events", "logs", "monitoring", "ses", "sns"],
+    routineCalls: ["CreateLogStream", "StartQuery"],
+  },
+  {
+    name: "Fidant AWS write to IAM",
+    metric: "WriteToIam",
+    services: ["iam"],
+    everyCaller: true,
+  },
+];
+
+export const usedServices = serviceWatches.flatMap(({ services }) => services).sort();
+
+const routineCallers = [
+  releaseRoleName,
+  relayCapRoleName,
+  "AWSServiceRoleForECS",
+  "AWSServiceRoleForElasticLoadBalancing",
 ];
 
 export const ownStacks: Record<"dns" | "poc" | "mgmt", Record<string, string[]>> = {
@@ -62,8 +91,10 @@ export const ownStacks: Record<"dns" | "poc" | "mgmt", Record<string, string[]>>
 const anyOf = (values: string[], field = "eventName") =>
   values.map((value) => `($.${field} = "${value}")`).join(" || ");
 
-const noneOf = (stacks: string[]) =>
-  stacks.map((stack) => `($.requestParameters.stackName != "${stack}")`).join(" && ");
+const noneIn = (values: string[], field = "$.eventName") =>
+  values.map((value) => `(${field} != "${value}")`).join(" && ");
+
+const noneOf = (stacks: string[]) => noneIn(stacks, "$.requestParameters.stackName");
 
 const notOwn = (stacks: Record<string, string[]>) =>
   Object.entries(stacks)
@@ -328,10 +359,24 @@ export function watches(members: string[]): Watch[] {
     {
       name: "Fidant AWS write to an unused service",
       metric: "WriteToUnusedService",
-      pattern: `{ ($.readOnly IS FALSE) && (${anyOf(members, "recipientAccountId")}) && ${usedServices
-        .map((service) => `($.eventSource != "${service}.*")`)
-        .join(" && ")} }`,
+      pattern: `{ ($.readOnly IS FALSE) && (${anyOf(members, "recipientAccountId")}) && ${noneIn(
+        usedServices.map((service) => `${service}.*`),
+        "$.eventSource",
+      )} }`,
     },
+    ...serviceWatches.map(({ name, metric, services, routineCalls, everyCaller }) => ({
+      name,
+      metric,
+      pattern: `{ ${[
+        "($.readOnly IS FALSE)",
+        `(${anyOf(
+          services.map((service) => `${service}.*`),
+          "eventSource",
+        )})`,
+        ...(everyCaller ? [] : [`((${issuer} NOT EXISTS) || (${noneIn(routineCallers, issuer)}))`]),
+        ...(routineCalls ? [noneIn(routineCalls)] : []),
+      ].join(" && ")} }`,
+    })),
     {
       name: "Fidant AWS trail silent",
       metric: "TrailEvents",

@@ -1,5 +1,5 @@
 import { bootstrapStacks } from "./ci.ts";
-import { relayCapRoleName } from "./config.ts";
+import { relayCapRoleName, releaseRoleName } from "./config.ts";
 import { ownStacks, usedServices } from "./watch.ts";
 
 type Event = Record<string, unknown>;
@@ -26,6 +26,12 @@ const session = (roleName: string) => ({
     sessionContext: { sessionIssuer: { type: "Role", userName: roleName } },
   },
 });
+
+const ecsRole = "AWSServiceRoleForECS";
+const balancerRole = "AWSServiceRoleForElasticLoadBalancing";
+
+const calledBy = (roleName: string, eventSource: string, eventName: string) =>
+  event(eventSource, eventName, session(roleName));
 
 export function samples(members: string[]): Record<string, { match: Event[]; miss: Event[] }> {
   const [dns = "", poc = ""] = members;
@@ -602,6 +608,137 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           awsRegion: "us-east-1",
           recipientAccountId: poc,
         },
+      ],
+    },
+    // The service watches count a write by its source and `readOnly`, so a match needs no name here; these are calls that no watch names. The service-linked roles' names are on https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using-service-linked-roles-for-clusters.html and https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html; that a call of theirs carries the name in sessionIssuer.userName is inferred (0195).
+    "Fidant AWS write to a site service": {
+      match: [
+        event("acm.amazonaws.com", "ImportCertificate"),
+        ...["PublishFunction", "UpdateResponseHeadersPolicy", "DisassociateDistributionWebACL"].map(
+          (name) => event("cloudfront.amazonaws.com", name, { awsRegion: "us-east-1" }),
+        ),
+        event("cloudfront.amazonaws.com", "CreateInvalidation", { awsRegion: "us-east-1" }),
+        ...calls("elasticloadbalancing.amazonaws.com", [
+          "AddListenerCertificates",
+          "CreateListener",
+          "SetSecurityGroups",
+          "RegisterTargets",
+        ]),
+        calledBy("fidant-new", "elasticloadbalancing.amazonaws.com", "RegisterTargets"),
+        event("pricingplanmanager.amazonaws.com", "CancelSubscription"),
+        ...["ActivateKeySigningKey", "CreateHostedZone", "NewCall"].map((name) =>
+          event("route53.amazonaws.com", name, { awsRegion: "us-east-1" }),
+        ),
+        event("wafv2.amazonaws.com", "DisassociateWebACL", { errorCode: "AccessDenied" }),
+      ],
+      miss: [
+        calledBy(releaseRoleName, "cloudfront.amazonaws.com", "CreateInvalidation"),
+        calledBy(ecsRole, "elasticloadbalancing.amazonaws.com", "RegisterTargets"),
+        calledBy(ecsRole, "elasticloadbalancing.amazonaws.com", "DeregisterTargets"),
+        event("acm.amazonaws.com", "DescribeCertificate", { readOnly: true }),
+        event("s3.amazonaws.com", "CreateBucket"),
+        event("route53domains.amazonaws.com", "TransferDomain"),
+        { eventSource: "route53.amazonaws.com", eventName: "CreateHostedZone" },
+      ],
+    },
+    "Fidant AWS write to a compute service": {
+      match: [
+        ...calls("cloudformation.amazonaws.com", ["UpdateStack", "SetStackPolicy"]),
+        ...calls("ec2.amazonaws.com", [
+          "AuthorizeSecurityGroupIngress",
+          "CreateNetworkInterfacePermission",
+          "CreateVpcEndpoint",
+          "ModifySnapshotAttribute",
+        ]),
+        event("ecs.amazonaws.com", "UpdateService"),
+        calledBy("fidant-new", "ecs.amazonaws.com", "UpdateService"),
+        ...calls("lambda.amazonaws.com", [
+          "PublishLayerVersion20181031",
+          "PutFunctionEventInvokeConfig",
+        ]),
+        ...calls("lightsail.amazonaws.com", ["CreateBucketAccessKey", "SetupInstanceHttps"]),
+        ...calls("ssm.amazonaws.com", ["ModifyDocumentPermission", "PutParameter"]),
+        event("ssm.amazonaws.com", "PutParameter", { userIdentity: { type: "Root" } }),
+      ],
+      miss: [
+        ...["CreateChangeSet", "ExecuteChangeSet", "DeleteChangeSet"].map((name) =>
+          stack(name, { stackName: "FidantApp" }),
+        ),
+        calledBy(releaseRoleName, "ecs.amazonaws.com", "UpdateService"),
+        calledBy(relayCapRoleName, "ssm.amazonaws.com", "PutParameter"),
+        calledBy(relayCapRoleName, "lightsail.amazonaws.com", "PutInstancePublicPorts"),
+        ...["CreateNetworkInterface", "CreateNetworkInterfacePermission"].map((name) =>
+          calledBy(ecsRole, "ec2.amazonaws.com", name),
+        ),
+        calledBy(balancerRole, "ec2.amazonaws.com", "CreateNetworkInterface"),
+        event("ec2.amazonaws.com", "DescribeInstances", { readOnly: true }),
+        event("ec2-instance-connect.amazonaws.com", "SendSSHPublicKey"),
+      ],
+    },
+    // S3 logs some calls under names other than the API's, such as PutBucketPublicAccessBlock (https://docs.aws.amazon.com/AmazonS3/latest/userguide/cloudtrail-logging-s3-info.html).
+    "Fidant AWS write to a data service": {
+      match: [
+        ...calls("ecr.amazonaws.com", ["PutImage", "PutRegistryPolicy"]),
+        ...calls("kms.amazonaws.com", ["CreateGrant", "PutKeyPolicy"]),
+        ...calls("s3.amazonaws.com", [
+          "DeleteBucketPolicy",
+          "PutAccessPointPolicy",
+          "PutAccountPublicAccessBlock",
+          "PutBucketAcl",
+          "PutBucketPublicAccessBlock",
+        ]),
+        ...calls("secretsmanager.amazonaws.com", ["PutSecretValue", "ReplicateSecretToRegions"]),
+      ],
+      miss: [
+        ...["InitiateLayerUpload", "UploadLayerPart", "CompleteLayerUpload", "PutImage"].map(
+          (name) => calledBy(releaseRoleName, "ecr.amazonaws.com", name),
+        ),
+        event("ecr.amazonaws.com", "GetAuthorizationToken"),
+        event("ecr.amazonaws.com", "PolicyExecutionEvent", { readOnly: true }),
+        event("kms.amazonaws.com", "Decrypt", { readOnly: true }),
+        event("secretsmanager.amazonaws.com", "GetSecretValue", { readOnly: true }),
+        event("s3express.amazonaws.com", "CreateBucket"),
+      ],
+    },
+    "Fidant AWS write to an alarm, log or mail service": {
+      match: [
+        ...calls("events.amazonaws.com", ["CreateConnection", "DisableRule"]),
+        ...calls("logs.amazonaws.com", ["DeleteMetricFilter", "PutIntegration"]),
+        ...calls("monitoring.amazonaws.com", [
+          "DeleteAlarms",
+          "DisableAlarmActions",
+          "PutAlarmMuteRule",
+          "PutMetricStream",
+        ]),
+        ...calls("ses.amazonaws.com", ["CreateRelay", "SetActiveReceiptRuleSet"]),
+        ...calls("sns.amazonaws.com", ["AddPermission", "Unsubscribe"]),
+      ],
+      miss: [
+        ...calls("logs.amazonaws.com", ["CreateLogStream", "StartQuery"]),
+        event("monitoring.amazonaws.com", "DescribeAlarms", { readOnly: true }),
+        event("eventsv2.amazonaws.com", "CreateEventBus"),
+        event("oam.amazonaws.com", "CreateSink"),
+      ],
+    },
+    "Fidant AWS write to IAM": {
+      match: [
+        ...[
+          "PutRolePolicy",
+          "AttachRolePolicy",
+          "DeleteRolePolicy",
+          "AddRoleToInstanceProfile",
+          "CreateServiceLinkedRole",
+          "EnableOutboundWebIdentityFederation",
+        ].map((name) => iam(name)),
+        iam("CreateRole", {
+          roleName: releaseRoleName,
+          permissionsBoundary: "arn:aws:iam::222222222222:policy/fidant-deploy-boundary",
+        }),
+        calledBy(relayCapRoleName, "iam.amazonaws.com", "PutRolePolicy"),
+      ],
+      miss: [
+        event("iam.amazonaws.com", "GetRole", { readOnly: true }),
+        event("sts.amazonaws.com", "GetSessionToken"),
       ],
     },
     "Fidant AWS trail silent": {
