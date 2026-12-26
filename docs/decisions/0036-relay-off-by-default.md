@@ -1,7 +1,7 @@
 # 0036: The relay off by default, allowed per link when asked
 
-- Status: Proposed
-- Date: 2026-11-26
+- Status: Accepted
+- Date: 2026-12-26
 - Linear: FID-338
 - Features: send, signaling, recovery, relay
 
@@ -201,4 +201,8 @@ None of them is superseded. Read them with these replacements.
   - A server from before this change refuses a `host` with `turnLinks`: it answers `error` `bad-message` and closes the socket. It also never sends `turn-up`, so a page that only ever talked to it never shows an ask and never sends the field. A page that got a grant from a newer server can still send the field to an older one after a rollback (the service goes back to the previous image when a new task fails its health check, and `live` can be moved back). When a `bad-message` comes on a socket that sent `turnLinks`, the page drops every grant, and its reconnect hosts the same links without the field (FID-449). The links stay hosted, and only the grants are lost: a recipient on one of those links needs the sender to allow the relay again, which an older server never asks for. A newer server's `bad-message` on such a socket, which only a fault in the page can cause, drops the grants the same way.
 - Chrome on Android can't show the notification from a page (`notifyPermission` reports "unsupported" there), so it gets the sounds and the card only.
 - Tests: unit tests for the parsers, the server's grant and `turn-up`, the peer's stall, the sender's reducer and the alerts. End-to-end tests in Chromium for the ask, the wait, the restart and the alerts, on Playwright's clock, so `pnpm e2e` gets no slower. Two rows in the networks suite with real timers.
+- Accepted on 2026-12-26 because it is built, not because a person tried it: nobody had written down a run by hand (FID-454). By then the ask, the recipient's wait and its restart also ran in Playwright's Firefox and WebKit, on one machine. On networks that need the relay, they ran in Chromium only. Not tried by then:
+  - the beep and the notification in any real browser, since the tests replace both with fakes, so the assumptions under "Alerts" are still unverified,
+  - Safari and an iPhone, since Playwright's WebKit is neither,
+  - a page that asks or waits for minutes in a background tab, since the tests jump the clock.
 - 0008, 0009, 0015, 0017, 0019, 0024, 0031 and 0033 stay Accepted.
