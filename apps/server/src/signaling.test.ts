@@ -3154,8 +3154,13 @@ test("a recipient's quit that reaches the server first spends the sender's token
   const hosts = { t: "host", links: [link], turn: false } as const;
   back.send(hosts);
   assert.deepEqual(await back.next(), { t: "error", code: "already-hosted" });
+  const next = await wsClient(t, url);
+  next.send({ t: "join", link, attempt: linkId() });
+  assert.equal((await next.next()).t, "joined", "with the old socket");
+  await silent(back);
 
   host.socket.terminate();
+  assert.deepEqual(await next.next(), { t: "host-gone" });
   await until(() => lines.some((line) => JSON.parse(line).event === "host-closed"), "its close");
   back.send(hosts);
   await silent(back);

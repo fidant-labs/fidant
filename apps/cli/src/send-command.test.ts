@@ -1013,7 +1013,7 @@ test("fidant submit blames its own lost connection first, and ends as timed out 
   assert.equal(await run.code, EXIT.timeout);
   assert.match(
     run.err.text,
-    /This CLI lost its connection, and the server most likely hasn't let go of it yet, so this request is busy\. /,
+    /This CLI lost its connection, and the server most likely hasn't let go of it yet, so this request can't be used right now\. /,
   );
   assert.doesNotMatch(run.err.text, /another sender/);
 });

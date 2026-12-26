@@ -18,7 +18,7 @@ This record amends 0033 (`0033-signal-socket-takeover.md`) and 0063 (`0063-send-
 | Both sockets closed with no close frame                       | 30 s                          | `busy`, and `fidant receive` exits 1      |
 | Both sockets silent, still open at the server                 | 43 to 50 s                    | `busy`, and `fidant receive` exits 1      |
 | Silent, and nobody had opened the link yet                    | up to a minute                | not tried                                 |
-| Only the sender's silent: the server heard the recipient quit | up to a minute, from the code | not tried                                 |
+| Only the sender's silent: the server heard the recipient quit | up to a minute, from the code | paired with the old socket                |
 | The server restarted                                          | not at all                    | connects                                  |
 
 - So a deploy doesn't cause it. A laptop that sleeps, a change of network or a proxy that drops its connections does.
@@ -54,6 +54,6 @@ A, with the words of B for what A doesn't cover.
 ## Consequences
 
 - When the server hasn't heard the recipient quit, as when both were cut off, the link is free as soon as the sender is back, in the CLI and on both pages.
-- When only the sender's network changed, which is likely the most common case, nothing gets faster. The server heard the quit, so it refuses the token, and the sender's old silent socket keeps the link for up to a minute. A link nobody has connected to yet waits as long. Option C would fix both, and is a change to who may host a link: FID-1023 decides it. A test in `apps/server/src/signaling.test.ts` pins today's behavior.
+- When only the sender's network changed, which is likely the most common case, nothing gets faster. The server heard the quit, so it refuses the token, and the sender's old silent socket keeps the link for up to a minute. A recipient who opens it meanwhile is paired with that socket and doesn't connect. A link nobody has connected to yet waits as long. Option C would fix both, and is a change to who may host a link: FID-1023 decides it. A test in `apps/server/src/signaling.test.ts` pins today's behavior.
 - A sender that reconnects after an attempt that ended in the ordinary way sends one `resume` that the server refuses, so the log gets one more `resume-refused` line and `host` waits one round trip. This was already so for a delivered link.
 - `fidant submit` guesses from its clock. If another sender holds the request while the computer sleeps, the socket lost on waking counts as one that held it, so for 65 s the CLI blames its own connection, and a wait that runs out then ends with 124 instead of 1.

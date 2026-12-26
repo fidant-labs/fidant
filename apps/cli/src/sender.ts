@@ -553,7 +553,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     heldFrom = Date.now() + REHOST_AFTER_MS;
     const line = other
       ? "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…"
-      : `This CLI lost its connection, and the server most likely hasn't let go of it yet, so ${options.onRefused ? "this request" : "one of your links"} is busy. That should pass by itself within about a minute: keep the CLI running.`;
+      : `This CLI lost its connection, and the server most likely hasn't let go of it yet, so ${options.onRefused ? "this request" : "one of your links"} can't be used right now. That should pass by itself within about a minute: keep the CLI running.`;
     if (line !== refusalSaid) {
       refusalSaid = line;
       log(line);
