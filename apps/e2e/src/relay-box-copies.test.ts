@@ -258,19 +258,28 @@ test("a copy in each place is listed and counted, and the relay box and its own 
   assert.ok(stdout.includes(`found   region-switches  us-east-1  ap-east-1  fidant-mgmt  ${at}\n`));
 });
 
-test("a caller's line holds its role's path, so a role of the same name elsewhere stands out", () => {
+test("a caller's line holds its role's path, or its kind without a role, and no session name", () => {
   const name = "AWSReservedSSO_Admin_0123456789abcdef";
   const callers = [`aws-reserved/sso.amazonaws.com/eu-north-1/${name}`, `other/${name}`];
-  const events = callers.map((path) => ({
+  const session = `arn:aws:sts::111122223333:assumed-role/${name}/someone@example.com`;
+  const identities = [
+    ...callers.map((path) => ({
+      type: "AssumedRole",
+      arn: session,
+      sessionContext: {
+        sessionIssuer: { arn: `arn:aws:iam::111122223333:role/${path}`, userName: name },
+      },
+    })),
+    { type: "AssumedRole", arn: session },
+    { type: "AWSService", invokedBy: "lightsail.amazonaws.com" },
+    { type: "IAMUser", arn: "arn:aws:iam::111122223333:user/someone@example.com" },
+    { type: "Root", arn: "arn:aws:iam::111122223333:root" },
+  ];
+  const events = identities.map((userIdentity) => ({
     CloudTrailEvent: JSON.stringify({
       eventName: "CreateDisk",
       eventTime: "2026-12-01T00:00:00Z",
-      userIdentity: {
-        arn: `arn:aws:sts::111122223333:assumed-role/${name}/session`,
-        sessionContext: {
-          sessionIssuer: { arn: `arn:aws:iam::111122223333:role/${path}`, userName: name },
-        },
-      },
+      userIdentity,
     }),
   }));
   const fake = answer("*lookup-events*=CopySnapshot*eu-south-1*", { Events: events });
@@ -289,9 +298,16 @@ test("a caller's line holds its role's path, so a role of the same name elsewher
     encoding: "utf8",
   });
   for (const output of [run(fake).stdout, stdout]) {
-    for (const path of callers) {
-      assert.ok(output.includes(`arn:aws:iam::ACCOUNT:role/${path}`), output);
+    for (const caller of [
+      ...callers.map((path) => `arn:aws:iam::ACCOUNT:role/${path}`),
+      "AssumedRole",
+      "lightsail.amazonaws.com",
+      "IAMUser",
+      "Root",
+    ]) {
+      assert.ok(output.split(/\s+/).includes(caller), output);
     }
+    assert.doesNotMatch(output, /someone/);
   }
 });
 
