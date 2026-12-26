@@ -24,11 +24,13 @@
 // - ICE credentials: the library builds `turn:<user>:<password>@<host>` from them and reads that
 //   again, so an "@" in one, which the signaling server picks, would name another host. Here both
 //   are percent-encoded, which the library undoes after it has split the URL.
+// - close() releases the connection's relay addresses, which the library leaves open (relay-release.ts).
 // - The fingerprint check stays on: libdatachannel refuses a DTLS certificate
 //   that differs from the remote SDP's fingerprint.
 
 import { generateKeyPairSync, randomInt, sign, X509Certificate } from "node:crypto";
 import { RTCPeerConnection as Polyfill } from "node-datachannel/polyfill";
+import { releaseRelay } from "./relay-release.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -36,6 +38,9 @@ const HOUR_MS = 60 * 60 * 1000;
 const pems = new WeakMap<RTCCertificate, { certificatePemFile: string; keyPemFile: string }>();
 
 class NodeRTCPeerConnection extends Polyfill {
+  /** The servers it may hold a relay address on, until it is closed. */
+  #relays: RTCIceServer[] | undefined;
+
   constructor(config: RTCConfiguration = {}) {
     const { certificates, iceServers, ...rest } = config;
     const pem = certificates?.[0] && pems.get(certificates[0]);
@@ -49,6 +54,7 @@ class NodeRTCPeerConnection extends Polyfill {
       ...pem,
       disableFingerprintVerification: false,
     } as RTCConfiguration);
+    this.#relays = iceServers;
   }
 
   /** libdatachannel writes candidates as SDP lines, "a=candidate:…"; browsers expect "candidate:…". */
@@ -66,6 +72,16 @@ class NodeRTCPeerConnection extends Polyfill {
       return super.dispatchEvent(copy);
     }
     return super.dispatchEvent(event);
+  }
+
+  override close(): void {
+    super.close();
+    const own = this.ext_localCandidates.map(({ candidate }) => candidate).join("\n");
+    const port = / (\d+) typ host/.exec(own)?.[1];
+    if (this.#relays && port && own.includes(" typ relay ")) {
+      releaseRelay(Number(port), this.#relays);
+    }
+    this.#relays = undefined;
   }
 
   override get remoteDescription(): RTCSessionDescription {

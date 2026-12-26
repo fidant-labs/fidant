@@ -89,6 +89,7 @@ import {
 } from "@fidant/transfer/receiver-controller";
 import { keyFingerprint, type Request } from "@fidant/transfer/request";
 import { isTextOffer, TEXT_NAME } from "@fidant/transfer/text-secret";
+import { relaysReleased } from "./relay-release.ts";
 import { NodeRTC } from "./rtc.ts";
 import { createFileSink } from "./save-file.ts";
 import type { SignalingServer } from "./signaling.ts";
@@ -321,7 +322,7 @@ export type LinkOptions = Omit<
 };
 
 export type Receiver = {
-  /** Resolves once the run ended, its socket closed (or CLOSE_WAIT passed) and every file of an unsaved answer is gone. */
+  /** Resolves once the run ended, its socket closed (or CLOSE_WAIT passed), every file of an unsaved answer is gone and its relay addresses are released. */
   done: Promise<ReceiverEnd>;
   /** Ends the run as `stopped`, unless it already ended; resolves with `done`. */
   stop(): Promise<ReceiverEnd>;
@@ -406,7 +407,7 @@ function receive(
     resolveDone = resolve;
   });
 
-  /** Ends the run once: done waits for every socket and lingering peer, and removes an unsaved answer's files. */
+  /** Ends the run once: done waits for every socket, lingering peer and relay release, and removes an unsaved answer's files. */
   const finishRun = (end: ReceiverEnd) => {
     if (result) {
       return;
@@ -419,6 +420,7 @@ function receive(
           ? []
           : Promise.all(discards.map((discard) => discard().catch(() => {}))),
       )
+      .then(relaysReleased)
       .then(() => resolveDone(settled));
   };
 

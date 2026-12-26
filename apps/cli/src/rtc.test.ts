@@ -16,6 +16,7 @@ import {
 } from "@fidant/transfer/peer";
 import { parseSignalPayload } from "@fidant/transfer/peer-signal";
 import { cleanup, initLogger } from "node-datachannel";
+import { relaysReleased } from "./relay-release.ts";
 import { NodeRTC } from "./rtc.ts";
 
 // libdatachannel's threads keep the process alive until cleaned up.
@@ -141,26 +142,54 @@ function attribute(type: number, value: Buffer): Buffer {
 
 /**
  * A UDP socket in place of a relay: it counts its packets, asks each Allocate for credentials
- * (401), and keeps the user of each one whose MESSAGE-INTEGRITY `password` gives.
+ * (401), and keeps the user of each one whose MESSAGE-INTEGRITY `password` gives. It gives that one
+ * a relay address, held by the port it came from until a signed Refresh with lifetime 0.
  */
 async function fakeRelay(password = "") {
   const socket = createSocket("udp4");
   const users = new Set<string>();
+  const held = new Set<number>();
   let packets = 0;
   socket.on("message", (message, from) => {
     packets++;
+    const method = message.readUInt16BE(0);
+    const answer = (type: number, body: Buffer, key?: Buffer) => {
+      const head = Buffer.from(message.subarray(0, 20));
+      head.writeUInt16BE(type, 0);
+      head.writeUInt16BE(body.length + (key ? 24 : 0), 2);
+      const plain = Buffer.concat([head, body]);
+      const mac = key && attribute(0x0008, createHmac("sha1", key).update(plain).digest());
+      socket.send(mac ? Buffer.concat([plain, mac]) : plain, from.port, from.address);
+    };
     let user: string | undefined;
+    let lifetime: number | undefined;
     for (let at = 20; at + 4 <= message.length; ) {
       const [type, length] = [message.readUInt16BE(at), message.readUInt16BE(at + 2)];
       const value = message.subarray(at + 4, at + 4 + length);
       if (type === 0x0006) {
         user = value.toString();
+      } else if (type === 0x000d) {
+        lifetime = value.readUInt32BE();
       } else if (type === 0x0008) {
         const signed = Buffer.from(message.subarray(0, at));
         signed.writeUInt16BE(at + 4, 2);
         const key = createHash("md5").update(`${user}:test:${password}`).digest();
         if (user !== undefined && createHmac("sha1", key).update(signed).digest().equals(value)) {
           users.add(user);
+          if (method === 0x0004 && lifetime === 0) {
+            held.delete(from.port);
+            answer(0x0104, attribute(0x000d, Buffer.alloc(4)), key);
+          } else if (method === 0x0003) {
+            held.add(from.port);
+            // 127.0.0.1:9, XORed with the magic cookie.
+            const address = Buffer.from("0001211b5e12a443", "hex");
+            const body = [
+              attribute(0x0016, address),
+              attribute(0x0020, address),
+              attribute(0x000d, Buffer.from([0, 0, 2, 88])),
+            ];
+            answer(0x0103, Buffer.concat(body), key);
+          }
         }
         return;
       }
@@ -171,16 +200,19 @@ async function fakeRelay(password = "") {
       attribute(0x0014, Buffer.from("test")),
       attribute(0x0015, Buffer.from("nonce")),
     ]);
-    const head = Buffer.from(message.subarray(0, 20));
-    head.writeUInt16BE(0x0113, 0);
-    head.writeUInt16BE(body.length, 2);
-    socket.send(Buffer.concat([head, body]), from.port, from.address);
+    answer(method | 0x0110, body);
   });
   socket.bind(0, "127.0.0.1");
   await once(socket, "listening");
   socket.unref();
   const at = `127.0.0.1:${socket.address().port}`;
-  return { at, users, packets: () => packets };
+  return {
+    at,
+    users,
+    held,
+    packets: () => packets,
+    silence: () => socket.removeAllListeners("message"),
+  };
 }
 
 const turn = (at: string, username = "u", credential = "c"): RTCIceServer[] => [
@@ -265,4 +297,36 @@ test("ICE credentials reach the relay as they are, and none names another host",
     }
   }
   assert.equal(other.packets(), 0);
+});
+
+test("a closed connection releases its relay address, and a silent relay holds nothing up for long", async () => {
+  const relay = await fakeRelay("c");
+  /** Resolves once the connection has its relay address. */
+  const connect = async () => {
+    const pc = new NodeRTC({ iceServers: turn(relay.at) });
+    const relayed = new Promise<void>((resolve) => {
+      pc.onicecandidate = ({ candidate }) => {
+        if (candidate?.candidate.includes(" typ relay ")) {
+          resolve();
+        }
+      };
+    });
+    pc.createDataChannel("fidant");
+    await pc.setLocalDescription();
+    await relayed;
+    return pc;
+  };
+  const pc = await connect();
+  assert.equal(relay.held.size, 1);
+  pc.close();
+  await relaysReleased();
+  assert.equal(relay.held.size, 0);
+
+  const late = await connect();
+  relay.silence();
+  const start = performance.now();
+  late.close();
+  await relaysReleased();
+  const took = performance.now() - start;
+  assert.ok(took > 900 && took < 2000, `${took} ms`);
 });
