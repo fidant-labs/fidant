@@ -3990,6 +3990,51 @@ test("answers already-hosted to a host with another owner, with none, or for a l
   }
 });
 
+test("stops counting a socket before it takes its links from it by their owner (0204, 0215)", async (t) => {
+  const [idle, active, owner] = [linkId(), linkId(), linkId()];
+  const toHost = { t: "relay", link: active, data: "A".repeat(9000) };
+  const toGuest = { t: "relay", link: idle, data: "A".repeat(4000) };
+  const resume = { t: "resume", link: active, attempt: active, token: "A".repeat(22) };
+  // Room for all four sockets below, but not for the `host-gone` as well.
+  const queuedBytes =
+    counted(toHost) +
+    counted(toGuest) +
+    counted(resume) +
+    counted({ t: "hello", mail: false }) +
+    40;
+  const limited = await limitedServer(t, { queuedBytes });
+  const url = `ws://127.0.0.1:${limited.port}/signal`;
+  const old = await wsClient(t, url);
+  old.send({ t: "host", links: [idle, active], turn: false, owner });
+  const connected = once(limited.server, "connection");
+  const waits = await wsClient(t, url);
+  const [toWaits] = (await connected) as [Socket];
+  waits.send({ t: "join", link: idle, attempt: idle });
+  await heardJoined([waits, old], idle, idle, false, false);
+  const receives = await wsClient(t, url);
+  receives.send({ t: "join", link: active, attempt: active });
+  await heardJoined([receives, old], active, active, false, false);
+  old.send({ t: "path", link: active, path: "direct" });
+  const armed = await old.next();
+  assert.ok(armed.t === "resume");
+  assert.equal((await receives.next()).t, "resume");
+  receives.send(toHost);
+  assert.deepEqual(await old.next(), toHost);
+  // Its messages stay queued on the server, so the `host-gone` adds to what they count for.
+  toWaits.cork();
+  old.send(toGuest);
+  await silent(old);
+
+  const back = await wsClient(t, url);
+  back.send({ t: "host", links: [idle], turn: false, owner });
+  await once(old.socket, "close");
+  // The old socket's armed attempt is held, as after a lost network, and not let go.
+  await resumeWith(back, active, active, armed.token);
+  toWaits.uncork();
+  assert.deepEqual(await waits.next(), toGuest);
+  assert.deepEqual(await waits.next(), { t: "host-gone" });
+});
+
 test("leaves an armed attempt to its token, whatever its sender's owner hosts (0215)", async (t) => {
   const { url, lines } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   for (const dropped of [false, true]) {
