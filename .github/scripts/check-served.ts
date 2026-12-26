@@ -11,6 +11,10 @@ const WAIT_MS = 30 * 60_000;
 
 const LINK_ID = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
 
+/** A built file that a page, script or style names: any under assets/, or one beside it by the hash Vite puts in its name. */
+const ASSET = /(?:\bassets\/|\.\/(?=[\w.-]*-[\w-]{8}\.))([\w.-]+\.\w+)/g;
+const encoded = (file: string) => file.split("/").map(encodeURIComponent).join("/");
+
 type Fields = Record<string, { value: string }>;
 type Answer = { uri?: string; statusCode?: number; headers: Fields };
 
@@ -89,7 +93,7 @@ export function servedAt(file: string): Served {
     };
   }
   return {
-    path: `/${file.split("/").map(encodeURIComponent).join("/")}`,
+    path: `/${encoded(file)}`,
     status: 200,
     language: "en",
   };
@@ -132,25 +136,30 @@ export function verdict(
   ].join(", ");
 }
 
-/** Compares until nothing differs, or until a difference outlasts every release in progress and a minute more. */
-export async function settle(deps: {
-  compare: () => Promise<number>;
+type Found = { different: number; unanswered: number };
+type Waits = {
   releasing: () => Promise<boolean>;
   sleep: (ms: number) => Promise<unknown>;
   now: () => number;
-}): Promise<boolean> {
+};
+
+/** Compares, and when a file differs or gets no answer, once more: when no release was seen in progress for a whole minute, or after 30 minutes. */
+export async function settle(deps: Waits & { compare: () => Promise<Found> }): Promise<Found> {
   const deadline = deps.now() + WAIT_MS;
-  let releasing = true;
-  while ((await deps.compare()) > 0) {
-    if (!releasing || deps.now() >= deadline) {
-      return false;
-    }
-    do {
-      await deps.sleep(60_000);
-      releasing = await deps.releasing();
-    } while (releasing && deps.now() < deadline);
+  const first = await deps.compare();
+  if (first.different === 0 && first.unanswered === 0) {
+    return first;
   }
-  return true;
+  let busy = await deps.releasing();
+  while (deps.now() < deadline) {
+    await deps.sleep(60_000);
+    const wasBusy = busy;
+    busy = await deps.releasing();
+    if (!busy && !wasBusy) {
+      break;
+    }
+  }
+  return deps.compare();
 }
 
 /** Whether a run that can change what fidant.se answers has not ended. An answer GitHub doesn't give counts as yes. */
@@ -185,9 +194,10 @@ function run(command: string, args: string[], cwd?: string): string {
   return execFileSync(command, args, { cwd, encoding: "utf8" }).trim();
 }
 
+class Failed extends Error {}
+
 function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
+  throw new Failed(message);
 }
 
 function productionTip(): string {
@@ -236,15 +246,54 @@ function build(): { dist: string; commit: string } {
   return { dist: join(root, "apps/web/dist"), commit: released };
 }
 
-/** Asks fidant.se for every file of `dist`, prints each that differs, and returns how many do. */
-async function compare(dist: string): Promise<number> {
-  const files = readdirSync(dist, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(dist, join(entry.parentPath, entry.name)).split(sep).join("/"))
+/** The files in `dist`, and every reason why comparing them would not cover the whole site. */
+export function readBuild(dist: string): { files: string[]; faults: string[] } {
+  const entries = readdirSync(dist, { recursive: true, withFileTypes: true }).map((entry) => ({
+    entry,
+    path: relative(dist, join(entry.parentPath, entry.name)).split(sep).join("/"),
+  }));
+  const files = entries
+    .filter(({ entry }) => entry.isFile())
+    .map(({ path }) => path)
     .sort();
-  if (!files.includes("pages/index.html")) {
-    fail(`${dist} holds no build of the pages`);
+  const needed = new Set([
+    ...pages.map((page) => (page === "/" ? "pages/index.html" : `pages${page}/index.html`)),
+    "pages/404.html",
+    "pages/sv/404.html",
+    "index.receive.en.html",
+    "index.receive.sv.html",
+    "index.submit.en.html",
+    "index.submit.sv.html",
+    "cli.json",
+    "signals.json",
+  ]);
+  for (const file of files.filter((name) => /\.(html|js|css)$/.test(name))) {
+    for (const [, name] of readFileSync(join(dist, file), "utf8").matchAll(ASSET)) {
+      needed.add(`assets/${name}`);
+    }
   }
+  const unserved = files.filter((file) => {
+    const served = servedAt(file);
+    if ("skip" in served) {
+      return false;
+    }
+    const { key, status } = edge(served.path, served.language);
+    return key !== encoded(file) || status !== served.status;
+  });
+  return {
+    files,
+    faults: [
+      ...entries
+        .filter(({ entry }) => !entry.isFile() && !entry.isDirectory())
+        .map(({ path }) => `${path} is neither a file nor a directory`),
+      ...[...needed].filter((file) => !files.includes(file)).map((file) => `${file} is missing`),
+      ...unserved.map((file) => `site.js in this checkout doesn't serve ${file}`),
+    ],
+  };
+}
+
+/** Asks fidant.se for each of `files`, prints each that differs or gets no whole answer, and counts both. */
+export async function compare(dist: string, files: string[]): Promise<Found> {
   const results = await Promise.all(
     files.map(async (file) => {
       const served = servedAt(file);
@@ -252,25 +301,27 @@ async function compare(dist: string): Promise<number> {
         return `skipped ${file}: ${served.skip}`;
       }
       const where = `${served.path} (${file})`;
+      let got: Parameters<typeof verdict>[1];
       try {
         const response = await fetch(`${SITE}${served.path}`, {
           redirect: "manual",
           headers: { "accept-language": served.language },
           signal: AbortSignal.timeout(60_000),
         });
-        const line = verdict(
-          { status: served.status, headers: edge(served.path, served.language).headers },
-          {
-            status: response.status,
-            headers: response.headers,
-            body: Buffer.from(await response.arrayBuffer()),
-          },
-          readFileSync(join(dist, file)),
-        );
-        return line === "same" ? line : `different ${where}${line.slice("different".length)}`;
+        got = {
+          status: response.status,
+          headers: response.headers,
+          body: Buffer.from(await response.arrayBuffer()),
+        };
       } catch (error) {
-        return `different ${where}: ${error instanceof Error ? error.message : error}`;
+        return `no answer ${where}: ${error instanceof Error ? (error.cause ?? error) : error}`;
       }
+      const line = verdict(
+        { status: served.status, headers: edge(served.path, served.language).headers },
+        got,
+        readFileSync(join(dist, file)),
+      );
+      return line === "same" ? line : `different ${where}${line.slice("different".length)}`;
     }),
   );
 
@@ -278,10 +329,11 @@ async function compare(dist: string): Promise<number> {
   for (const line of results.filter((line) => line !== "same")) {
     console.log(line);
   }
+  const found = { different: count("different"), unanswered: count("no answer") };
   console.log(
-    `same ${count("same")}, different ${count("different")}, skipped ${count("skipped")}`,
+    `same ${count("same")}, different ${found.different}, no answer ${found.unanswered}, skipped ${count("skipped")}`,
   );
-  return count("different");
+  return found;
 }
 
 function output(result: string): void {
@@ -290,25 +342,39 @@ function output(result: string): void {
   }
 }
 
-async function main(): Promise<void> {
-  const [builtDist, builtCommit] = process.argv.slice(2);
+export async function main(
+  [builtDist, builtCommit]: string[],
+  deps: Waits & { tip: () => string } = { releasing, sleep, now: Date.now, tip: productionTip },
+): Promise<void> {
   const { dist, commit } =
     builtDist && builtCommit ? { dist: builtDist, commit: builtCommit } : build();
-  const same = await settle({
-    compare: () => compare(dist),
-    releasing,
-    sleep,
-    now: Date.now,
-  });
-  if (same) {
+  const { files, faults } = readBuild(dist);
+  const found =
+    faults.length === 0
+      ? await settle({ ...deps, compare: () => compare(dist, files) })
+      : undefined;
+  if (found?.different === 0 && found.unanswered === 0) {
     console.log(`fidant.se served this build of ${commit} at every address checked`);
     return;
   }
-  const tip = productionTip();
+  for (const fault of faults) {
+    console.log(fault);
+  }
+  const tip = deps.tip();
   if (tip !== commit) {
     output("superseded");
     fail(
       `production moved from ${commit} to ${tip} meanwhile, so this build can't tell. Run it again on ${tip}.`,
+    );
+  }
+  if (!found) {
+    fail(
+      `the build of ${commit} is incomplete or doesn't match site.js in this checkout (listed above), so nothing was compared. This says nothing about fidant.se.`,
+    );
+  }
+  if (found.different === 0) {
+    fail(
+      `fidant.se gave no answer at ${found.unanswered} addresses (listed above), so not everything was compared. Every answer that came was the same as the build of ${commit}. Run it again.`,
     );
   }
   output("different");
@@ -317,6 +383,12 @@ async function main(): Promise<void> {
   );
 }
 
-if (import.meta.main) {
-  await main();
+// Before Node 24.2 this is undefined, and a check that did nothing would exit 0.
+if (import.meta.main !== false) {
+  try {
+    await main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Failed ? error.message : error);
+    process.exit(1);
+  }
 }
