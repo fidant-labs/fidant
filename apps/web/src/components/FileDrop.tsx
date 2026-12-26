@@ -14,6 +14,9 @@ const addFace = (compact: boolean | undefined) =>
 const addBox =
   "min-h-14 rounded-xl border-2 border-border bg-card outline-offset-2 outline-primary transition-colors";
 
+/** The edge while the box waits for something. In dark mode the page's own border colour is too faint on it. */
+const dashed = "border-dashed dark:border-input";
+
 function AddIcon({
   name,
   compact,
@@ -49,7 +52,8 @@ export function AddButton({
       class={cn(
         addFace(compact),
         addBox,
-        "border-dashed not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 disabled:cursor-not-allowed disabled:opacity-50",
+        dashed,
+        "not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 disabled:cursor-not-allowed disabled:opacity-50",
         extra,
       )}
     >
@@ -100,7 +104,7 @@ export function FileDrop({
       class={cn(
         "relative flex flex-col justify-center",
         addBox,
-        chosen ? "border-solid" : "border-dashed",
+        chosen ? "border-solid" : dashed,
         input &&
           (input.disabled
             ? "opacity-50"
