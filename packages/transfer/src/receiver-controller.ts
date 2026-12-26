@@ -651,7 +651,7 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   parked?: boolean;
   /** Set once the sender's offer arrived. */
   offered?: boolean;
-  /** The offer was declined so: over a group's cap, or by an end the caller's `offer` gave. */
+  /** The offer was declined so: over a group's cap, or by the caller's `offer`. */
   declinedAs?: ReceiverEnd;
   /** How the attempt ended, once onEnd heard it. */
   ending?: ReceiverEnd;
@@ -1463,7 +1463,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               attempt.declinedAs = sink;
               return undefined;
             }
-            if (sink) {
+            if (!sink) {
+              attempt.declinedAs = { type: "declined" };
+            } else {
               attempt.receiving = true;
               if (latest === attempt) {
                 showRoute();
@@ -1496,7 +1498,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             settle({ type: "error", problem: "differs" });
           } else if (attempt.declinedAs) {
             // The page's group closes its peer at once (FID-902).
-            settle(attempt.declinedAs, carries && linger);
+            settle(
+              attempt.declinedAs,
+              (carries || attempt.declinedAs.type === "declined") && linger,
+            );
           } else if (result.type === "declined") {
             settle({ type: "declined" }, linger);
           } else {
@@ -2004,6 +2009,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
                   finish(LOST);
                   break;
                 }
+                // Its DECLINE may still be on its way, and receiveFile's end ends the attempt so.
+                if (attempt.declinedAs) {
+                  break;
+                }
                 if (!request) {
                   met = true;
                   seek("left", delays.senderBack);
@@ -2011,7 +2020,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
                 if (request || !attempt.channelOpen || attempt.receiveFailed) {
                   again("same");
                 } else if (!attempt.rejoining) {
-                  // Its rejection keeps the part, or ends the attempt if the recipient declined.
+                  // Its rejection keeps the part.
                   rejoinAs = "same";
                   attempt.rejoining = true;
                   abort.abort(new Error("joining again"));
@@ -2019,7 +2028,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               }
               break;
             case "end":
-              finish({ type: "error", problem: "left" });
+              finish({ type: "error", problem: attempt.saidDiffers ? "differs" : "left" });
               break;
           }
           break;
