@@ -39,7 +39,9 @@ import {
   continueToLinks,
   delivered,
   expect,
+  expectStepAtTop,
   fakeSavePicker,
+  focusSettled,
   goBackTo,
   test as harness,
   type Leaks,
@@ -3926,7 +3928,107 @@ harness(
       .getByRole("link", { name: "Request", exact: true })
       .locator(".animate-ping");
     await expect(liveDot).toHaveCount(0);
+
+    // The menu's link leads to step 2 until the requester has seen step 3, then to step 3.
+    const nav = page.locator("header nav");
+    const followMenu = async (heading: Locator) => {
+      await nav.getByRole("link", { name: "Privacy" }).click();
+      await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+      await nav.getByRole("link", { name: "Request", exact: true }).click();
+      await expect(heading).toBeFocused();
+      await expectStepAtTop(heading);
+    };
+    await followMenu(page.getByRole("heading", { name: "Create the links" }));
+    await expect(links).not.toBeInViewport();
+    await expect(liveDot).toHaveCount(0);
     await links.scrollIntoViewIfNeeded();
+    await expect(liveDot).toHaveCount(1);
+    await followMenu(links);
+
+    // Back keeps the place, and focuses the last step whose heading isn't below the screen.
+    const step2 = page.getByRole("heading", { name: "Create the links" });
+    await step2.evaluate((el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 40));
+    await expect(step2).toBeInViewport({ ratio: 1 });
+    await expect(links).not.toBeInViewport();
+    const place = await page.evaluate(() => scrollY);
+    const box = await nav.getByRole("link", { name: "Privacy" }).boundingBox();
+    if (!box) {
+      throw new Error("the Privacy link has no box");
+    }
+    // By the mouse, since link.click() may scroll first.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+    await page.goBack();
+    await expect(step2).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(place);
+  },
+);
+
+/** Opens the request page with one link, under the pill about a transfer on the send page. */
+async function linksUnderPill(
+  page: Page,
+  leaks: Leaks,
+  canary: SeededRandom,
+  size: { width: number; height: number },
+) {
+  await page.setViewportSize(size);
+  await page.goto("/send");
+  await chooseFile(page, {
+    name: "a.bin",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.alloc(8),
+  });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Who is it for?").fill(makeName(leaks, canary, "Anna"));
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const request = page.locator("header nav").getByRole("link", { name: "Request", exact: true });
+  await request.click();
+  await addField(page, "text", makeLabel(leaks, canary, "API key"));
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Add link" }).click();
+  const links = page.getByRole("heading", { name: "Your request links" });
+  await expect(links).toBeAttached();
+  await expect(pill(page)).toBeVisible();
+  return { links, liveDot: request.locator(".animate-ping") };
+}
+
+harness(
+  "the request page's links don't count as seen behind the pill about another transfer",
+  async ({ actor, leaks, canary }) => {
+    const { page } = await actor("recipient");
+    const { links, liveDot } = await linksUnderPill(page, leaks, canary, {
+      width: 390,
+      height: 700,
+    });
+    const box = await pill(page).boundingBox();
+    if (!box) {
+      throw new Error("the pill has no box");
+    }
+    // Puts the heading's bottom edge level with the middle of the pill.
+    await links.evaluate(
+      (el, y) => scrollBy(0, el.getBoundingClientRect().bottom - y),
+      box.y + box.height / 2,
+    );
+    // The page hears the scroll within two frames.
+    await focusSettled(page);
+    await expect(liveDot).toHaveCount(0);
+    // As when the pill goes: its room does, and nothing scrolls.
+    await page.evaluate(() => document.documentElement.style.setProperty("--bottom-room", "0px"));
+    await expect(liveDot).toHaveCount(1);
+  },
+);
+
+harness(
+  "Continue opens the request links on a screen too low to show them above the pill",
+  async ({ actor, leaks, canary }) => {
+    const { page } = await actor("recipient");
+    const { links, liveDot } = await linksUnderPill(page, leaks, canary, {
+      width: 667,
+      height: 331,
+    });
+    await expect(liveDot).toHaveCount(0);
+    await page.getByRole("button", { name: "Continue" }).last().click();
+    await expect(links).toBeFocused();
     await expect(liveDot).toHaveCount(1);
   },
 );
