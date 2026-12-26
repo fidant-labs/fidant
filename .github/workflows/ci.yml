@@ -153,10 +153,16 @@ jobs:
   # Runs every published release of the CLI at or above the version floor through the
   # CLI's specs against this pull request's stack (docs/decisions/0076-run-released-commands-against-pull-requests.md,
   # read with 0055). The plan decides whether anything runs; with nothing to run, every later step
-  # is skipped and the job still ends success, which the e2e job needs.
+  # is skipped and the job still ends success, which the e2e job needs. The legs share the releases
+  # (docs/decisions/0180-compat-runs-request-links-in-two-legs.md); a longer `part` list splits them further.
   cli-compat:
+    name: cli-compat-${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     permissions:
       contents: read
       attestations: read
@@ -178,10 +184,11 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/compat"
-          node apps/cli/scripts/cli-compat.ts plan "$RUNNER_TEMP/compat" --output "$GITHUB_OUTPUT"
+          node apps/cli/scripts/cli-compat.ts plan "$RUNNER_TEMP/compat" "$PART" --output "$GITHUB_OUTPUT"
       - name: Install releases
         if: steps.plan.outputs.run == 'true'
         env:
@@ -259,7 +266,7 @@ jobs:
             fi
             report="$RUNNER_TEMP/compat/report-$v.json"
             echo "::group::fidant $v"
-            if ! PLAYWRIGHT_JSON_OUTPUT_FILE="$report" FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts --retries=1 --reporter=list,json; then
+            if ! PLAYWRIGHT_JSON_OUTPUT_FILE="$report" FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts request.spec.ts --grep '\bCLI\b' --retries=1 --reporter=list,json; then
               echo "::endgroup::"
               echo "::error::cli-compat: fidant $v fails against this pull request. Raise the floor to a version this change releases (0055), or mark a test of something new with needsCliAfter (0076)."
               exit 1
@@ -285,7 +292,7 @@ jobs:
       - if: failure() || steps.releases.outputs.retried == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-observations-cli-compat
+          name: e2e-observations-cli-compat-${{ matrix.part }}
           path: |
             apps/e2e/observations
             apps/e2e/observations-retried
