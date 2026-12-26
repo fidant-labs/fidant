@@ -96,7 +96,8 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    /* Relative, or the absolute sr-only texts escape the overflow-anchor App sets on html. */
+    @apply relative bg-background text-foreground;
   }
   html {
     @apply font-sans;
