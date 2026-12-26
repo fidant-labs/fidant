@@ -233,7 +233,7 @@ export function tracesLeft(log: TraceLog): number {
 export type Signal =
   // Sent
   | { t: "host"; links: string[] }
-  /** `wait`: a request page's join, which the server holds until a sender hosts the link (decision 0074). */
+  /** `wait`: the server holds the join until a sender hosts the link: a request page's (0074), or a send link's whose sender left (0186). */
   | { t: "join"; link: string; wait?: true }
   | { t: "refuse"; link: string; attempt: number; reason: RefusedReason }
   | { t: "path"; path: ConnectionPath }
@@ -284,7 +284,7 @@ export type Tracking = {
   readonly lastHost?: { readonly fresh: readonly string[]; readonly logged: boolean };
   /** True after an `already-hosted` answer: the server holds an unknown part of what `hosted` names. */
   readonly uncertain: boolean;
-  /** Links this page joined with `wait`, as a request page does (decision 0074). */
+  /** Request links: those whose first `join` has `wait` (0074). A send link's has it only after a plain one (0186). */
   readonly requests: readonly string[];
   /**
    * Request links paired on an attempt this page hadn't seen, whose next received `relay` is the
@@ -740,18 +740,20 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         }
         break;
       case "join":
-        lastJoin = message.link;
         // A join while paired asks for a restart, which a refusal leaves bound (decision 0031).
         if (isOpen(`pair:${message.link}`)) {
           restarting = [...without(restarting, message.link), message.link];
         }
         // Silence means the server holds it: a refusal comes at once (decision 0074).
         if (message.wait) {
-          requests = [...without(requests, message.link), message.link];
+          if (lastJoin !== message.link) {
+            requests = [...without(requests, message.link), message.link];
+          }
           closeKey(`park:${message.link}`);
           add({ kind: "parked", link: message.link }, stated("connection"), `park:${message.link}`);
           add({ kind: "logParked", link: message.link, maybe: false }, stated("log14d"));
         }
+        lastJoin = message.link;
         break;
       case "refuse":
         // The server ignores a refusal of an attempt that is not the bound one, as a late refusal
