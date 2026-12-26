@@ -30,6 +30,7 @@ import {
   turnLinks,
   unmarked,
   update,
+  wentStraight,
 } from "./sender-state.ts";
 
 const ORIGIN = "https://192.168.1.5:8443";
@@ -256,7 +257,7 @@ test("a sender that can't restart ICE ends an opened attempt on a join again and
         status: "waiting",
         bytesSent: 0,
         ended: A,
-        ...(reached === "receiving" && { error: INTERRUPTED }),
+        ...(reached === "receiving" && { error: INTERRUPTED, unsure: true }),
       },
       reached,
     );
@@ -568,7 +569,7 @@ test("a drop before delivery returns the recipient to waiting and frees the link
       bytesSent: 0,
       ended: A,
       ...(reached === "connecting" && { noConnect: true }),
-      ...(reached === "receiving" && { error: INTERRUPTED }),
+      ...(reached === "receiving" && { error: INTERRUPTED, unsure: true }),
     });
     assert.deepEqual(
       dropped.effects,
@@ -1049,6 +1050,87 @@ test("once the relay carried a part of a link's files, only an attempt that star
   }
 });
 
+test("a delivery went straight only when every part of it is known to have gone directly", () => {
+  const { state: s0, linkId } = withRecipient();
+  const path = (attempt: string, way: OpenPath | undefined): SenderAction => ({
+    type: "path",
+    linkId,
+    attempt,
+    path: way,
+  });
+  const taken = (attempt: string, resumed = false): SenderAction[] => [
+    joined(linkId, attempt),
+    { type: "channel-open", linkId },
+    { type: "accepted", linkId, resumed },
+  ];
+  const drop: SenderAction = { type: "dropped", linkId };
+  const receipt: SenderAction = { type: "receipt", linkId, match: true };
+  const cases: Array<[string, boolean, SenderAction[]]> = [
+    ["direct", true, [...taken(A), path(A, "direct")]],
+    ["over a public address", true, [...taken(A), path(A, "stun")]],
+    ["the relay", false, [...taken(A), path(A, "relay")]],
+    ["the relay for a part", false, [...taken(A), path(A, "relay"), path(A, "direct")]],
+    ["never read", false, taken(A)],
+    ["unknown", false, [...taken(A), path(A, undefined)]],
+    ["unknown for a part", false, [...taken(A), path(A, undefined), path(A, "direct")]],
+    [
+      "unknown before it was taken",
+      true,
+      [
+        ...taken(A).slice(0, 2),
+        path(A, undefined),
+        path(A, "direct"),
+        { type: "accepted", linkId },
+      ],
+    ],
+    [
+      "unknown when it was taken",
+      false,
+      [
+        ...taken(A).slice(0, 2),
+        path(A, undefined),
+        { type: "accepted", linkId },
+        path(A, "direct"),
+      ],
+    ],
+    [
+      "direct on both attempts",
+      true,
+      [...taken(A), path(A, "direct"), drop, ...taken(B, true), path(B, "direct")],
+    ],
+    [
+      "unread on the attempt it continues",
+      false,
+      [...taken(A), drop, ...taken(B, true), path(B, "direct")],
+    ],
+    [
+      "unknown on the attempt it continues",
+      false,
+      [...taken(A), path(A, undefined), drop, ...taken(B, true), path(B, "direct")],
+    ],
+    [
+      "a refused relay on the attempt it continues",
+      false,
+      [
+        joined(linkId, A, false),
+        ...taken(A).slice(1),
+        path(A, "direct"),
+        path(A, "relay"),
+        ...taken(B, true),
+        path(B, "direct"),
+      ],
+    ],
+  ];
+  for (const [name, expected, steps] of cases) {
+    const receiving = run(s0, ...steps).state;
+    const before = findRecipient(receiving, linkId);
+    assert.equal(before && wentStraight(before), false, `${name}: not delivered yet`);
+    const after = findRecipient(run(receiving, receipt).state, linkId);
+    assert.equal(after?.status, "delivered", name);
+    assert.equal(after && wentStraight(after), expected, name);
+  }
+});
+
 test("a path for another attempt is ignored", () => {
   const { state: s0, linkId } = withRecipient();
   const offered = run(s0, joined(linkId, B), { type: "channel-open", linkId }).state;
@@ -1202,7 +1284,12 @@ test("a relay path under a refused relay ends the attempt like a timeout", () =>
     const result = update(state, { type: "path", linkId, attempt: A, path: "relay" });
     assert.deepEqual(
       findRecipient(result.state, linkId),
-      { ...findRecipient(s0, linkId), ended: A, noConnect: true },
+      {
+        ...findRecipient(s0, linkId),
+        ended: A,
+        noConnect: true,
+        ...(steps.length === 2 && { unsure: true }),
+      },
       `after ${steps}`,
     );
     assert.deepEqual(result.effects, [

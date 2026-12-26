@@ -1974,11 +1974,14 @@ test("the route shown stays the relay once it carried a part of the file, until 
   };
   const now = (path: OpenPath | undefined) => h.peers.at(-1)?.options.onPath?.(path);
   const of = (type: "path" | "route") => h.events.flatMap((e) => (e.type === type ? [e.path] : []));
+  const straight = () => h.events.flatMap((e) => (e.type === "route" ? [e.straight] : []));
 
   await run("direct", 0);
+  assert.equal(straight().at(-1), true);
   now(undefined);
   now("direct");
   assert.deepEqual(of("route"), ["direct", undefined, "direct"]);
+  assert.equal(straight().at(-1), false, "a part ran on an unknown route");
   now("relay");
   now("direct");
   now(undefined);
@@ -2003,6 +2006,22 @@ test("the route shown stays the relay once it carried a part of the file, until 
   got.length = 0;
   await run("direct", 0, size + 1);
   assert.equal(of("route").at(-1), "direct");
+  assert.equal(straight().at(-1), true);
+
+  // A direct attempt that continues a part of an unknown route.
+  now(undefined);
+  await lose();
+  h.controller.start();
+  await openSocket(h);
+  h.events.length = 0;
+  pair(h);
+  const next = channelPair();
+  h.peers.at(-1)?.options.onOpen(next.recipient as unknown as RTCDataChannel, openInfo("direct"));
+  await until(() => of("route").length > 0, "the route");
+  assert.deepEqual(of("route"), ["direct"]);
+  assert.deepEqual(straight(), [false]);
+  next.sender.close();
+  await lose();
 });
 
 test("a relayed attempt that carried no bytes leaves the next one its own route", async (t) => {

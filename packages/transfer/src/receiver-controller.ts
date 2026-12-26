@@ -96,7 +96,8 @@
 //   pairing. The `joined` that answers goes to the peer (rejoined), which
 //   restarts ICE with the sender on the same connection; its ICE servers are
 //   kept nowhere else. The route shown follows the peer (onPath), but stays the
-//   relay once it carried a part of what this page took (decision 0181). Once the
+//   relay once it carried a part of what this page took (decision 0181), and
+//   counts as straight only while no part ran on an unknown one (0203). Once the
 //   channel is open, the answers a repeated `join` can get instead never end
 //   the transfer: `refused` with `busy` (the server's cap, or an older
 //   sender's page), any `refused` after `host-gone`, a `gate`, and an older
@@ -430,9 +431,9 @@ export type ReceiverEvent =
   /**
    * The route to show for the transfer, when it changes; each attempt starts with none. As `path`,
    * but once our relay carried a part of what the caller took it stays "relay", also on an attempt
-   * that continues it.
+   * that continues it. `straight`: the route is direct, and so was every part taken so far.
    */
-  | { type: "route"; path: OpenPath | undefined }
+  | { type: "route"; path: OpenPath | undefined; straight: boolean }
   /** The peer added the relay's TURN servers. */
   | { type: "relay-added" }
   /** The attempt's first `join` went out. */
@@ -735,6 +736,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let kept: Resumable | undefined;
   /** Our relay carried a part of what the caller took last, which `kept` may hold. */
   let relayed = false;
+  /** The same for a part that ran while the route was unknown or not read yet. */
+  let unsure = false;
   const discard = () => {
     void kept?.sink.abort();
     kept = undefined;
@@ -1153,18 +1156,24 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     // A short transfer can end before the path resolves, so this checks the attempt, not current().
     let path: OpenPath | undefined;
+    let read = false;
     let shown: OpenPath | undefined;
+    let shownStraight = false;
     const showRoute = () => {
       relayed ||= attempt.receiving && path === "relay";
+      unsure ||= attempt.receiving && read && !path;
       const route = relayed && (attempt.receiving || attempt.resuming) ? "relay" : path;
-      if (route !== shown) {
+      const straight = route !== undefined && route !== "relay" && !unsure;
+      if (route !== shown || straight !== shownStraight) {
         shown = route;
-        emit({ type: "route", path: route });
+        shownStraight = straight;
+        emit({ type: "route", path: route, straight });
       }
     };
     const showPath = (resolved: OpenPath | undefined) => {
       if (latest === attempt) {
         path = resolved;
+        read = true;
         emit({ type: "path", path });
         showRoute();
       }
@@ -1462,6 +1471,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             return new Promise(() => {});
           }
           relayed = false;
+          unsure = false;
           showRoute();
           // A group's submission arrives without a click, up to its cap (decisions 0108 point 2 and 0116).
           if (request && group && !takesOffer(request.fields, offer)) {
@@ -1496,6 +1506,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           if (current()) {
             attempt.receiving = true;
             relayed &&= bytes > 0;
+            unsure &&= bytes > 0;
             showRoute();
             hooks.onResume(offer, bytes);
           }
@@ -1540,6 +1551,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
                   keepsPart(attempt.ending, oneToOne !== undefined)));
           if (part && keeps && (carries || !isText(part.sink))) {
             kept = part;
+            unsure ||= !read;
           } else {
             void part?.sink.abort();
           }

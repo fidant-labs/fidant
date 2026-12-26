@@ -178,6 +178,8 @@
 //   An unknown path clears it too, so no route is claimed. Once our relay carried
 //   a part of what a recipient took on this link, it stays "relay", except on an
 //   attempt that turns out to start over instead of continuing (decision 0181).
+//   Once a part ran while the route was unknown, wentStraight() never says that
+//   the link's delivery went directly (decision 0203).
 // - Each attempt keeps the sender's own choice on our relay when the server
 //   paired it (`relayAllowed`: `allowRelay` or the link's grant), which its
 //   offer tells the recipient (0167), and whether its peer may use the relay
@@ -329,10 +331,14 @@ export type Recipient = {
   readonly path?: OpenPath;
   /** How the current attempt's connection runs, once its data channel opened and if that is known. */
   readonly own?: OpenPath;
+  /** The current attempt's route was read, so without `own` it is unknown. */
+  readonly read?: true;
   /** Our relay carried a part of what a recipient took on this link, on any attempt: the sender can't tell which one a later attempt continues. */
   readonly relayed?: boolean;
   /** The current attempt started from the beginning, and our relay carried nothing of it yet. */
   readonly fresh?: boolean;
+  /** A part of what a recipient took on this link, on any attempt, ran while the route was unknown or not read yet. */
+  readonly unsure?: true;
   /** The sender's own choice on our relay for the current attempt, when it joined. */
   readonly relayAllowed?: boolean;
   /** Whether the current attempt's peer may use our relay: `relayAllowed`, and the server's `turn`. */
@@ -522,6 +528,12 @@ export function refusesRelay(
     recipient.relayAllowed === false &&
     isActive(recipient)
   );
+}
+
+/** True for a delivery whose every part is known to have gone directly between the two devices (decision 0203). */
+export function wentStraight(recipient: Recipient): boolean {
+  const { status, path, unsure } = recipient;
+  return status === "delivered" && path !== undefined && path !== "relay" && !unsure;
 }
 
 /** Finds a recipient by link ID. */
@@ -913,9 +925,14 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         return unchanged;
       }
       if (refusesRelay(current, action.attempt, action.path)) {
-        return end(state, current, failedCheck(current, waiting(current, true)));
+        // Our relay may have carried a part before this ended it, so the route so far isn't known.
+        const { own: _own, ...over } = current;
+        return end(state, current, failedCheck(current, waiting(over, true)));
       }
-      return { state: replace(state, routed(current, action.path)), effects: [] };
+      return {
+        state: replace(state, routed({ ...current, read: true }, action.path)),
+        effects: [],
+      };
     case "email": {
       if (current.mail === undefined || current.unbound) {
         return unchanged;
@@ -1072,8 +1089,12 @@ function waiting(recipient: Recipient, blocked: boolean): Recipient {
 /** The recipient on a connection that runs over `own`, with the route to show. */
 function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
   const { path: _path, own: _own, ...rest } = recipient;
-  const next = own ? { ...rest, own } : rest;
   const taken = recipient.status === "receiving" || recipient.status === "delivered";
+  const next: Recipient = {
+    ...rest,
+    ...(own && { own }),
+    ...(taken && rest.read && !own && { unsure: true }),
+  };
   if ((recipient.relayed && !recipient.fresh) || (taken && own === "relay")) {
     return { ...next, path: "relay", relayed: true, fresh: false };
   }
@@ -1082,15 +1103,16 @@ function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
 
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
- * `stalled`, ask, noRelay, noConnect or `fresh`. Its attempt, if any, becomes `ended`. The grant
- * (`relay`) and `relayed` stay.
+ * `stalled`, ask, noRelay, noConnect, `read` or `fresh`. Its attempt, if any, becomes `ended`. The grant
+ * (`relay`), `relayed` and `unsure` stay.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {
     error: _error,
     attempt,
     path: _path,
-    own: _own,
+    own,
+    read: _read,
     fresh: _fresh,
     relayAllowed: _relayAllowed,
     turn: _turn,
@@ -1101,7 +1123,13 @@ function reset(recipient: Recipient, status: RecipientStatus): Recipient {
     noConnect: _noConnect,
     ...rest
   } = recipient;
-  return { ...rest, ...(attempt === undefined ? {} : { ended: attempt }), status, bytesSent: 0 };
+  return {
+    ...rest,
+    ...(attempt === undefined ? {} : { ended: attempt }),
+    ...(recipient.status === "receiving" && !own && { unsure: true as const }),
+    status,
+    bytesSent: 0,
+  };
 }
 
 function replace(state: SenderState, recipient: Recipient): SenderState {
