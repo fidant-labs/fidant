@@ -366,6 +366,32 @@ test("--wait stays off while the run waits for a sender that dropped", async (t)
   assert.deepEqual(h.out, [URL_LINE]);
 });
 
+test("a server that can't be reached is said once per outage, and so is its return", async () => {
+  const lost = "Lost the server. Reconnecting…\n";
+  const back = "Reconnected to the server.\n";
+  const h = harness();
+  await h.ready();
+  h.emit({ type: "server-lost" });
+  h.emit({ type: "server-back" });
+  h.emit({ type: "waiting" });
+  assert.equal(h.err(), `${lost}${back}${WAITING}`);
+  h.finish({ type: "stopped" });
+  await h.code;
+
+  // A group's receivers share the server, so the second one says nothing new.
+  const group = await groupHarness();
+  group.run(0).emit({ type: "paired" });
+  await settled();
+  const before = group.err();
+  group.run(0).emit({ type: "server-lost" });
+  group.run(1).emit({ type: "server-lost" });
+  group.run(1).emit({ type: "server-back" });
+  group.run(0).emit({ type: "server-back" });
+  assert.equal(group.err(), `${before}${lost}${back}`);
+  group.events.emit("SIGINT", "SIGINT");
+  await group.code;
+});
+
 const NUMBER = "482 913";
 const ASKED = `Safety number: ${NUMBER}\nPress y if the sender sees the same number, n if it differs.\n`;
 const WAITING = "Send this link to the sender. Waiting for a sender…\n";

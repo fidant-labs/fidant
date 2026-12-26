@@ -106,6 +106,7 @@ import { openPathSource, type PathSource } from "./path-source.ts";
 import { type ChoiceField, givenAnswer } from "./pick.ts";
 import { relaysReleased } from "./relay-release.ts";
 import { NodeRTC } from "./rtc.ts";
+import { serverLines } from "./send-words.ts";
 import type { SignalingServer } from "./signaling.ts";
 
 /**
@@ -534,8 +535,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const nameOf = (linkId: string) =>
     findRecipient(controller.state(), linkId)?.name || "The recipient";
 
-  // Said once per outage, not once per reconnect attempt.
-  let serverLost = false;
+  const server = serverLines(log);
   const onEvent = (event: SenderEvent) => {
     switch (event.type) {
       case "timeout":
@@ -558,15 +558,11 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         options.onCheckNumber?.(event.linkId, event.number);
         break;
       case "socket-open":
-        if (serverLost) {
-          serverLost = false;
-          log("Reconnected to the server.");
-        }
+        server.back();
         break;
       case "socket-closed":
-        if (!event.byClient && !serverLost) {
-          serverLost = true;
-          log("Lost the server. Reconnecting…");
+        if (!event.byClient) {
+          server.lost();
         }
         break;
       default:

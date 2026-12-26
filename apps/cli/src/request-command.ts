@@ -32,7 +32,7 @@ import {
   SECRET_FORM,
 } from "./receiver.ts";
 import type { SendIO } from "./send-command.ts";
-import { formatBytes, secretNames } from "./send-words.ts";
+import { formatBytes, secretNames, serverLines } from "./send-words.ts";
 import type { SignalingServer } from "./signaling.ts";
 import { terminalRun } from "./terminal-run.ts";
 
@@ -148,6 +148,15 @@ export async function runRequest(options: {
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   };
 
+  // Every receiver of a group reaches the same server, so one tells for all of them.
+  const server = serverLines(log);
+  const onServer = (event: ReceiverEvent) => {
+    if (event.type === "server-lost") {
+      server.lost();
+    } else if (event.type === "server-back") {
+      server.back();
+    }
+  };
   let waited = false;
   /** Whether the last safety number was confirmed; undefined before the first question. */
   let confirmed: boolean | undefined;
@@ -173,6 +182,7 @@ export async function runRequest(options: {
       const print = reporter(say, words, labels);
       return {
         onEvent(event) {
+          onServer(event);
           if (event.type === "waiting") {
             waiting(
               "Compare each submission's key fingerprint with the one its sender's fidant submit or request page shows.",
@@ -247,6 +257,7 @@ export async function runRequest(options: {
   const receiver = receive({
     ...common,
     onEvent: (event: ReceiverEvent) => {
+      onServer(event);
       if (event.type === "waiting") {
         if (state.unanswered) {
           // Said here, not when the question closes: only a sender who left or whose connection
