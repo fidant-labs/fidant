@@ -853,6 +853,23 @@ test("a no ends the run as declined even when the sender leaves before DECLINE i
   channels.sender.close();
 });
 
+test("a question the terminal ends with a no as the sender leaves declines nothing", async () => {
+  const signals: AbortSignal[] = [];
+  const h = await start(undefined, {
+    ask: (_offer, signal) =>
+      new Promise((answer) => {
+        signals.push(signal);
+        signal.addEventListener("abort", () => answer(false));
+      }),
+  });
+  const first = await offer(await pair(h), "first.txt", "");
+  await until(() => signals.length === 1, "the question about the file");
+  await leave(h);
+  first.channels.sender.close();
+  await offer(await pair(h), "second.txt", "");
+  await until(() => signals.length === 2, "the question about the next file");
+});
+
 for (const late of [true, false]) {
   test(`a late ${late ? "yes" : "no"} for a sender that left changes nothing, and the next offer has its own question`, async () => {
     const { h, questions } = await startHolding();

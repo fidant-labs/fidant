@@ -1474,7 +1474,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               return undefined;
             }
             if (!sink) {
-              attempt.declinedAs = { type: "declined" };
+              // A question that ended with its connection was never answered.
+              if (!signal.aborted) {
+                attempt.declinedAs = { type: "declined" };
+              }
             } else {
               attempt.receiving = true;
               if (latest === attempt) {
