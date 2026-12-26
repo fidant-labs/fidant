@@ -1,6 +1,6 @@
 # The check of what fidant.se serves
 
-`.github/workflows/served-code.yml` compares fidant.se with a build of `production` after each release and on a schedule (`docs/decisions/0183-prove-the-served-code.md`; "Checking what fidant.se serves" in `docs/how-fidant-works.md` says what it compares and what it can miss). The schedule asks for a run every hour, but GitHub can start one hours late.
+`.github/workflows/served-code.yml` compares fidant.se with a build of `production` after each push to `production` and on a schedule (`docs/decisions/0183-prove-the-served-code.md`; "Checking what fidant.se serves" in `docs/how-fidant-works.md` says what it compares and what it can miss). The schedule asks for a run every hour, but GitHub can start one hours late.
 
 It opens the issue "Served code check failed", or comments on the open one, when fidant.se differs from the build or when it couldn't compare everything. Anyone can open an issue with that title and comment on the real one, so go by the author, `github-actions[bot]`, of the issue and of each comment.
 
@@ -19,14 +19,14 @@ Whoever sees it first acts on it.
    - Only headers differ, and the newest `deploy-infra.yml` run failed: `FidantPages` still runs the older edge function. Fix the deploy.
    - A maintainer's stop is up. Every address then has `status 503`, and each run comments until the stop is lifted (`malicious-release.md`).
 3. If none of these explains every line, treat it as a bad release and follow `malicious-release.md` at once. Its stop doesn't help when the attacker controls the CDN or the domain.
-4. Close the issue once a later run has passed.
+4. Close the issue once a later run has passed. A release that you re-run makes no push, so start the check yourself when it has ended: `gh workflow run served-code.yml`.
 
 ## When the issue says that the check did not finish or did not compare everything
 
 This is no sign by itself that fidant.se serves something else. The run's log says why:
 
 - `no answer` and an address: fidant.se gave no whole answer there, twice. Open https://fidant.se yourself. If it doesn't answer you either, or the log or your browser names a problem with the certificate, find out why before you do anything else: someone who took over the domain can cause that too. Otherwise re-run the failed jobs.
-- `is missing`, `is neither a file nor a directory` or `site.js in this checkout doesn't serve`: the build isn't whole, or it doesn't match `apps/infra/edge/site.js` on `main`. That happens when `main` adds or removes a page and `production` doesn't have that merge yet. If the issue "Promote failed" is open, follow `release-failures.md`. If not, and a re-run of all jobs says the same, find out what changed the build.
+- `is missing`, `is neither a file nor a directory` or `site.js in this checkout doesn't serve`: the build isn't whole, or it doesn't match `apps/infra/edge/site.js` on `main`. That happens when `main` adds or removes a page, or adds a file to `apps/web/public`, and `production` doesn't have that merge yet. If the issue "Promote failed" is open, follow `release-failures.md`. If not, and a re-run of all jobs says the same, find out what changed the build.
 - Anything else, such as a failed install or a job that ran out of time: re-run the failed jobs.
 
 Close the issue once a later run has passed.

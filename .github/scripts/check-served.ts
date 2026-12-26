@@ -151,8 +151,8 @@ type Waits = {
 /** Compares, and when a release is in progress, a file differs or one gets no answer, once more: when no release was seen in progress for a whole minute, or after 30 minutes. */
 export async function settle(deps: Waits & { compare: () => Promise<Found> }): Promise<Found> {
   const deadline = deps.now() + WAIT_MS;
-  const first = await deps.compare();
   let busy = await deps.releasing();
+  const first = await deps.compare();
   if (!busy && first.different === 0 && first.unanswered === 0) {
     return first;
   }

@@ -269,6 +269,8 @@ test("a build is compared only when it holds every file the site needs and nothi
     ".well-known/security.txt",
     "sitemap.xml",
     "llms.txt",
+    "request-template.txt",
+    "request-template.schema.json",
     `assets/${SCRIPT}`,
     `assets/${WORKER}`,
   ]) {

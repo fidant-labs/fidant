@@ -1,6 +1,6 @@
 name: Served code
 
-# Compares fidant.se with a build of the public code after each release and on a schedule, which GitHub can start hours late (0183). No alarm tells when it has stopped.
+# Compares fidant.se with a build of the public code after each push to production and on a schedule, which GitHub can start hours late (0183). No alarm tells when it has stopped.
 on:
   push:
     branches: [production]
