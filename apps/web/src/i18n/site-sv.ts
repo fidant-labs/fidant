@@ -156,7 +156,7 @@ export const sv: BaseMessages = {
       label: "Via vårt relä",
       place: "Relä i Stockholm",
       explain:
-        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går det via vårt relä i Stockholm. Det är låst hela vägen: reläet kan inte öppna det och sparar det inte. Reläet ser båda enheternas internetadresser och som mest ungefär hur mycket som skickas.",
+        "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går allt eller en del av det via vårt relä i Stockholm. Det är låst hela vägen: reläet kan inte öppna det och sparar det inte. Reläet ser båda enheternas internetadresser och som mest ungefär hur mycket som skickas.",
     },
   },
   format: {

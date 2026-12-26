@@ -161,7 +161,7 @@ export const en = {
       /** Under the relay in the receive page's drawing. Every relay is in Stockholm for now. */
       place: "Relay in Stockholm",
       explain:
-        "The two networks couldn't connect directly, which is common on mobile data and office Wi-Fi. So it goes through our relay in Stockholm. It stays locked the whole way: the relay can't open it and doesn't keep it. The relay sees both devices' internet addresses and at most roughly how much is sent.",
+        "The two networks couldn't connect directly, which is common on mobile data and office Wi-Fi. So some or all of it goes through our relay in Stockholm. It stays locked the whole way: the relay can't open it and doesn't keep it. The relay sees both devices' internet addresses and at most roughly how much is sent.",
     },
   },
   format: {
