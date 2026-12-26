@@ -182,6 +182,10 @@ function stuckChannel(): RTCDataChannel {
   return Object.assign(silentChannel(), { readyState: "connecting" });
 }
 
+/** What each closed socket said about needing the server, in order. */
+const retriesOf = (h: Harness) =>
+  h.events.flatMap((event) => (event.type === "socket-closed" ? [event.retries] : []));
+
 const lastJoin = (h: Harness) => {
   const join = h.joins().at(-1);
   assert.ok(join, "a join went out");
@@ -370,7 +374,12 @@ test("a request's parked join asks again 5 s after `busy`", async (t) => {
   h.controller.start();
   await openSocket(h);
   assert.equal(lastJoin(h).wait, true);
-  assert.deepEqual(h.events, [{ type: "waiting" }, { type: "socket-open" }, { type: "join" }]);
+  assert.deepEqual(h.events, [
+    { type: "socket-connecting" },
+    { type: "waiting" },
+    { type: "socket-open" },
+    { type: "join" },
+  ]);
   h.receive({ t: "refused", reason: "busy" });
   t.mock.timers.tick(4999);
   assert.equal(h.joins().length, 1);
@@ -1709,8 +1718,7 @@ test("a closed socket says whether the request still needs the server", async (t
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { request, sender } = await requestAndSender();
   const h = harness(t, { request: oneToOne(request) });
-  const retries = () =>
-    h.events.flatMap((event) => (event.type === "socket-closed" ? [event.retries] : []));
+  const retries = () => retriesOf(h);
   h.controller.start();
   // A server that was never there, then one that goes while the join waits.
   h.socket().drop();
@@ -1725,6 +1733,37 @@ test("a closed socket says whether the request still needs the server", async (t
   h.peers.at(-1)?.options.onOpen?.(silentChannel(), openInfo("direct"));
   h.socket().drop();
   assert.deepEqual(retries(), [true, true, false], "an open channel goes on without the server");
+});
+
+test("a closed socket of an ended attempt, or one the page closed, needs no server", async (t) => {
+  const { request } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  await openSocket(h);
+  h.socket().drop(1000, true);
+  h.controller.attempt?.end({ type: "stopped" });
+  h.socket().drop();
+  assert.deepEqual(retriesOf(h), [false, false]);
+});
+
+test("socket-connecting comes with each new socket, not with the pause before one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) }, { delays: { repark: () => 30_000 } });
+  const connecting = () => h.events.filter((e) => e.type === "socket-connecting").length;
+  h.controller.start();
+  assert.equal(connecting(), 1);
+  // The first host-gone joins again at once, and the second pauses first.
+  await pairRequest(h, request.linkId, sender.jobKey, false);
+  h.receive({ t: "host-gone" });
+  assert.equal(connecting(), 2);
+  await pairRequest(h, request.linkId, sender.jobKey, false);
+  h.receive({ t: "host-gone" });
+  t.mock.timers.tick(29_999);
+  assert.equal(connecting(), 2);
+  t.mock.timers.tick(1);
+  assert.equal(connecting(), 3);
+  assert.equal(h.sockets.length, 3);
 });
 
 test("a paired group's page whose sender sends no offer within 2 minutes ends the pairing", async (t) => {
@@ -2641,6 +2680,46 @@ test("continue: a group's paired run ends as lost where the page parks or asks",
   h.receive({ t: "host-gone" });
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
   assert.equal(h.sockets.length, 1);
+});
+
+for (const group of [false, true]) {
+  test(`continue: a dropped socket that ends ${group ? "a group's" : "a one-person"} run needs no server`, async (t) => {
+    const { request, sender } = await requestAndSender();
+    const own = {
+      ...oneToOne(request),
+      group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+    };
+    const h = harness(
+      t,
+      { request: group ? own : oneToOne(request) },
+      carrying({ accepted: false }),
+    );
+    h.controller.start();
+    await pairRequest(h, request.linkId, sender.jobKey);
+    h.socket().drop();
+    assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+    assert.deepEqual(retriesOf(h), [false]);
+  });
+}
+
+test("continue: a dropped socket needs the server while the run goes on after its first drop", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) }, carrying({ accepted: false }));
+  h.controller.start();
+  for (let answered = 1; answered <= 5; answered++) {
+    const peer = await pairRequest(h, request.linkId, sender.jobKey);
+    if (answered === 1) {
+      peer.onOpen(silentChannel(), openInfo());
+      lostPeer(peer);
+      t.mock.timers.tick(1000);
+    } else {
+      h.socket().drop();
+    }
+  }
+  // The fifth answered connection is the last (0157).
+  assert.deepEqual(retriesOf(h), [true, true, true, false]);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
 });
 
 test("continue: an attempt joins on its socket's first open only, and a new attempt skips the message that began it", async (t) => {
