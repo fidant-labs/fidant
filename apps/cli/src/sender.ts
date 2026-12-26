@@ -104,6 +104,7 @@ import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secre
 import { hashSource } from "./hash.ts";
 import { openPathSource, type PathSource } from "./path-source.ts";
 import { type ChoiceField, givenAnswer } from "./pick.ts";
+import { relaysReleased } from "./relay-release.ts";
 import { NodeRTC } from "./rtc.ts";
 import type { SignalingServer } from "./signaling.ts";
 
@@ -235,9 +236,9 @@ export type Sender = {
    */
   confirm(linkId: string, matches: boolean, number: string): void;
   /**
-   * Ends every connection and closes the signaling socket. Resolves once the socket has closed,
-   * or after CLOSE_WAIT_MS if it hasn't, so a caller can exit after it. Never rejects. A second
-   * call returns the same promise.
+   * Ends every connection and closes the signaling socket. Resolves once the socket has closed
+   * and the relay addresses are released, or after CLOSE_WAIT_MS if they aren't, so a caller can
+   * exit after it. Never rejects. A second call returns the same promise.
    */
   close(): Promise<void>;
 };
@@ -621,7 +622,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           clearTimeout(cap);
           resolve();
         };
-        socketClosed.then(done, done);
+        Promise.all([socketClosed, relaysReleased()]).then(done, done);
       });
       return closing;
     },

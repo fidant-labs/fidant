@@ -24,6 +24,7 @@
 // - ICE credentials: the library builds `turn:<user>:<password>@<host>` from them and reads that
 //   again, so an "@" in one, which the signaling server picks, would name another host. Here both
 //   are percent-encoded, which the library undoes after it has split the URL.
+// - close() releases the connection's relay addresses, which the library leaves open (relay-release.ts).
 // - Candidates of an offer: libdatachannel 0.24.6 can lose a connection whose recipient reaches it
 //   while it applies the answer (FID-973). So the offer names no address here, and the candidates
 //   come out as events once the answer is applied: until then the recipient has nowhere to send to.
@@ -39,7 +40,9 @@
 import { generateKeyPairSync, randomInt, sign, X509Certificate } from "node:crypto";
 import { createSocket, type SocketOptions } from "node:dgram";
 import { once } from "node:events";
+import { candidateAt } from "@fidant/transfer/peer";
 import { RTCPeerConnection as Polyfill } from "node-datachannel/polyfill";
+import { releaseRelay } from "./relay-release.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -77,6 +80,9 @@ async function freePort(): Promise<number | undefined> {
 }
 
 class NodeRTCPeerConnection extends Polyfill {
+  /** The servers it may hold a relay address on, until it is closed. */
+  #servers: RTCIceServer[] | undefined;
+
   /** Our own candidates, until a remote description is applied. */
   #held: Event[] | undefined = [];
 
@@ -96,6 +102,7 @@ class NodeRTCPeerConnection extends Polyfill {
       ...(port && { portRangeBegin: port, portRangeEnd: port }),
       disableFingerprintVerification: false,
     } as RTCConfiguration);
+    this.#servers = iceServers;
     if (certificate) {
       ports.delete(certificate);
     }
@@ -120,6 +127,20 @@ class NodeRTCPeerConnection extends Polyfill {
       return super.dispatchEvent(copy);
     }
     return super.dispatchEvent(event);
+  }
+
+  override close(): void {
+    super.close();
+    const own = this.ext_localCandidates.map(({ candidate }) => candidate);
+    const port = / (\d+) typ host/.exec(own.join("\n"))?.[1];
+    // Our relays relay from the address they answer on, so a relay address names its relay's.
+    const relays = own
+      .map(candidateAt)
+      .flatMap(([at, type]) => (type === "relay" ? (at.split(" ")[0] ?? []) : []));
+    if (this.#servers && port && relays.length > 0) {
+      releaseRelay(Number(port), relays, this.#servers);
+    }
+    this.#servers = undefined;
   }
 
   override get localDescription(): RTCSessionDescription {
