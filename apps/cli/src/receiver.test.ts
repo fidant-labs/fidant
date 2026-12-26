@@ -2765,6 +2765,25 @@ test("a send link's several secrets are handed over in order, or saved numbered"
   );
 });
 
+test("numbered secrets never replace a file, or one sent under the same name", async () => {
+  const taken = join(dir, "secret-1.txt");
+  await writeFile(taken, "mine");
+  const saved = await startLink({ showSecret: false });
+  send(await pairLink(saved), [
+    new File(["a file"], "secret-2.txt"),
+    text("hunter2"),
+    text("swordfish"),
+  ]);
+  const [file, one, two] = ["secret-2.txt", "secret-1 (1).txt", "secret-2 (1).txt"].map((name) =>
+    join(dir, name),
+  );
+  assert.deepEqual(await saved.receiver.done, { type: "saved", paths: [file, one, two] });
+  assert.equal(await readFile(taken, "utf8"), "mine");
+  assert.equal(await readFile(file ?? "", "utf8"), "a file");
+  assert.equal(await readFile(one ?? "", "utf8"), "hunter2");
+  assert.equal(await readFile(two ?? "", "utf8"), "swordfish");
+});
+
 test("progress while a file arrives leaves out the secret before it", async () => {
   const h = await startLink();
   const { channels } = await sendPart(h, await pairLink(h), 1, [text("x".repeat(5000)), big()]);

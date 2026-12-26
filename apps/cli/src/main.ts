@@ -48,15 +48,8 @@ import { fileType } from "./file-type.ts";
 import { isForeground } from "./foreground.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
-import {
-  fieldPrompt,
-  PROMPT,
-  promptSecret,
-  readSecretStream,
-  secretFromBytes,
-  TOO_LONG,
-} from "./secret-input.ts";
-import { parseSize, secretNames } from "./send-words.ts";
+import { promptSecrets, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
+import { parseSize } from "./send-words.ts";
 import { fromProblem, nameProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
@@ -464,7 +457,7 @@ async function receiveCommand(): Promise<never> {
         problem: `can't read the link: ${errorReason(error)}`,
       }));
   if ("cancelled" in link) {
-    // As readSecret below.
+    // As readSecrets below.
     process.exit(link.cancelled === "ctrl-c" ? SIGNAL_EXIT.SIGINT : EXIT.error);
   }
   if ("problem" in link) {
@@ -911,10 +904,10 @@ for (const given of positionals) {
 const from = values.from?.trim() ?? "";
 
 /**
- * A secret, read and checked as the send page checks a typed one. A pipe is read to its
- * end; a terminal gets the hidden `prompt`, which asks again after a refusal.
+ * The secrets, read and checked as the send page checks a typed one. A pipe is read to its end and
+ * holds one; a terminal gets a hidden prompt for each, which asks again after a refusal.
  */
-async function readSecret(prompt = PROMPT): Promise<string> {
+async function readSecrets(): Promise<string[]> {
   if (!process.stdin.isTTY) {
     const bytes = await readSecretStream(process.stdin);
     if (bytes === undefined) {
@@ -924,14 +917,14 @@ async function readSecret(prompt = PROMPT): Promise<string> {
     if ("problem" in read) {
       return fail(read.problem);
     }
-    return read.text;
+    return [read.text];
   }
-  const result = await promptSecret({ prompt });
+  const result = await promptSecrets(secretCount);
   if ("cancelled" in result) {
     // Ctrl-C exits 130, as SIGINT does; Ctrl-D on an empty prompt sends nothing either.
     process.exit(result.cancelled === "ctrl-c" ? 130 : 1);
   }
-  return result.text;
+  return result.texts;
 }
 
 // Test-only hooks (test-hooks.ts): read when sending, with the menu or without it, for apps/e2e
@@ -1042,7 +1035,7 @@ if (sending) {
   // A piped secret is read and checked before the floor, a typed one after it, so nobody types
   // a secret only to be told to upgrade. fidant submit asks for typed texts later still, once the
   // request's form has come (runSend's `typed`, 0129).
-  const piped = secret && !process.stdin.isTTY ? await readSecret() : undefined;
+  const piped = secret && !process.stdin.isTTY ? await readSecrets() : undefined;
   const floor = await readFloor(origin);
   if (floor.unreachable) {
     fail(floor.unreachable);
@@ -1052,14 +1045,7 @@ if (sending) {
     console.error(floor.notice);
   }
   const typed = secret && request && process.stdin.isTTY ? process.stdin : undefined;
-  const texts = piped === undefined ? [] : [piped];
-  if (secret && !typed && piped === undefined) {
-    for (const name of secretNames(secretCount)) {
-      texts.push(
-        await readSecret(secretCount > 1 ? fieldPrompt(`${name} of ${secretCount}`) : PROMPT),
-      );
-    }
-  }
+  const texts = piped ?? (secret && !typed ? await readSecrets() : []);
   // Links stay on the origin; only the socket goes where its pages connect.
   const { findSignaling, relaysOf } = await import("./signaling.ts");
   const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);

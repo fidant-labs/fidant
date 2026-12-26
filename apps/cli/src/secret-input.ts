@@ -9,6 +9,7 @@ import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { ERASE_LINE } from "./name-line.ts";
 import { printable } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
+import { secretNames } from "./send-words.ts";
 
 /**
  * The most bytes read from a pipe. A secret of MAX_TEXT_LENGTH UTF-16 units is at most
@@ -463,4 +464,25 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     unlisten();
     terminal.release();
   }
+}
+
+/** Asks for `count` secrets in order, each at a prompt of its own; a cancelled one ends them all. */
+export async function promptSecrets(
+  count: number,
+  io: Partial<SecretPromptIo> = {},
+): Promise<{ texts: string[] } | Exclude<PromptResult, { text: string }>> {
+  const texts: string[] = [];
+  for (const name of secretNames(count)) {
+    const result = await promptSecret({
+      ...io,
+      prompt: count > 1 ? fieldPrompt(`${name} of ${count}`) : PROMPT,
+      // A late part of the paste before it is not this secret.
+      discardEarly: texts.length > 0,
+    });
+    if ("cancelled" in result) {
+      return result;
+    }
+    texts.push(result.text);
+  }
+  return { texts };
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { ERASE_LINE } from "./name-line.ts";
 import {
@@ -11,6 +12,7 @@ import {
   MAX_SECRET_BYTES,
   PROMPT,
   promptSecret,
+  promptSecrets,
   QUIET_MS,
   readSecretStream,
   type SecretPromptIo,
@@ -433,6 +435,53 @@ test("input after Enter, in later reads of one paste, is discarded until a quiet
   assert.ok(fake.restored());
   assertNothingShown(fake.writes);
   assert.ok(!fake.writes.join("").includes("second"));
+});
+
+test("several secrets each get a numbered prompt, and a late part of a paste isn't the next secret", async () => {
+  const fake = fakeIo();
+  const result = promptSecrets(2, fake.io);
+  const prompts = () => fake.writes.flatMap((write) => /Secret \d of 2/.exec(write) ?? []);
+  assert.deepEqual(prompts(), ["Secret 1 of 2"]);
+  fake.type("first\r");
+  fake.quiet();
+  await setImmediate();
+  assert.ok(fake.stdin.raw, "the second prompt reads already");
+  fake.type("second line of the paste\r");
+  assert.deepEqual(prompts(), ["Secret 1 of 2"], "not drawn until the paste is over");
+  fake.quiet();
+  assert.deepEqual(prompts(), ["Secret 1 of 2", "Secret 2 of 2"]);
+  fake.type("second\r");
+  fake.quiet();
+  assert.deepEqual(await result, { texts: ["first", "second"] });
+  assert.ok(fake.restored());
+});
+
+test("Ctrl-C and Ctrl-D at the second secret's prompt cancel them all", async () => {
+  for (const [key, cancelled] of [
+    ["\x03", "ctrl-c"],
+    ["\x04", "eof"],
+  ] as const) {
+    const fake = fakeIo();
+    const result = promptSecrets(3, fake.io);
+    fake.type("first\r");
+    fake.quiet();
+    await setImmediate();
+    fake.quiet();
+    fake.type(key);
+    fake.quiet();
+    assert.deepEqual(await result, { cancelled });
+    assert.ok(fake.restored());
+    assert.ok(!fake.writes.join("").includes("Secret 3"));
+  }
+});
+
+test("one secret gets the prompt with no number, drawn at once", async () => {
+  const fake = fakeIo();
+  const result = promptSecrets(1, fake.io);
+  assert.equal(fake.writes[0], `\x1b[?2004h${PROMPT}`);
+  fake.type("only\r");
+  fake.quiet();
+  assert.deepEqual(await result, { texts: ["only"] });
 });
 
 test("a cancel waits out the quiet period too, and a signal during it still restores", async () => {
