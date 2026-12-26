@@ -22,17 +22,15 @@ systemctl show -p LoadState --value fidant-relay-log
 
 It must print `loaded`. `not-found` means that the box is older than FID-1007 and has no such log. Then stop here: a deploy of `main` replaces the box.
 
-```sh
-swapon --show --noheadings | wc -l
-```
-
-It must print `0`. With swap, the log could be written to disk. If it prints another number, run `swapoff -a` and the check again, and go on only once it prints `0`.
-
 ## 2. Turn it on
 
+With swap, the log could be written to disk, so this starts it only when `/proc/swaps` holds nothing but its heading:
+
 ```sh
-systemctl start fidant-relay-log
+if [ "$(wc -l </proc/swaps)" = 1 ]; then systemctl start fidant-relay-log; else echo "not started: swap is on"; fi
 ```
+
+It must print nothing. If it prints `not started: swap is on`, run `swapoff -a` and the command again.
 
 Check that coturn runs and writes the log:
 
