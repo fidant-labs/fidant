@@ -71,7 +71,7 @@ export function NotifyMe({
   const { t } = useI18n();
   const { id, canAsk, answer, ask } = notifyMe;
   return (
-    <div class="grid flex-none items-center justify-items-end">
+    <div class="grid max-w-full flex-none grid-cols-[minmax(0,auto)] items-center justify-items-end">
       <Button
         id={`${id}-me`}
         variant="outline"

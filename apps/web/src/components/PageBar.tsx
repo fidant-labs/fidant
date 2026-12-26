@@ -47,43 +47,47 @@ export function BarShell({
   children: ComponentChildren;
 }) {
   return (
-    <div
-      data-page-bar
-      // White on emerald-700 is 5.5:1.
-      class={`fixed inset-x-0 bottom-0 z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${done ? "text-white" : ""}`}
-    >
-      {/* The green that takes the bar once everything has arrived. It waits above the bar and
+    // Over the whole page, so the bar sticks to the window's end, or in a small window (--bars-fit in
+    // styles.css) ends the page.
+    <div class="pointer-events-none absolute inset-0 flex flex-col justify-end">
+      <div
+        data-page-bar
+        // White on emerald-700 is 5.5:1.
+        class={`pointer-events-auto sticky bottom-[min(0rem,var(--bars-fit))] z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${done ? "text-white" : ""}`}
+      >
+        {/* The green that takes the bar once everything has arrived. It waits above the bar and
           slides down from the progress line, its soft lower edge first; 60 % of its height is
           solid, which covers the whole bar when it has landed. */}
-      <div
-        class={`absolute inset-x-0 top-0 h-[170%] bg-linear-to-b from-emerald-700 from-60% to-transparent transition-transform duration-700 ease-out motion-reduce:transition-none ${done ? "translate-y-0" : "-translate-y-full"}`}
-        aria-hidden="true"
-      />
-      {/* The bar's top edge: a track that fills with what has gone. It is always there, and stays
+        <div
+          class={`absolute inset-x-0 top-0 h-[170%] bg-linear-to-b from-emerald-700 from-60% to-transparent transition-transform duration-700 ease-out motion-reduce:transition-none ${done ? "translate-y-0" : "-translate-y-full"}`}
+          aria-hidden="true"
+        />
+        {/* The bar's top edge: a track that fills with what has gone. It is always there, and stays
           full in a lighter green once done, so the bar never changes height. */}
-      <div class="absolute inset-x-0 top-0 h-1 bg-border" aria-hidden="true">
-        {progress !== undefined && (
-          <div
-            class={`h-full transition-[width,background-color] motion-reduce:transition-none ${done ? "bg-emerald-400" : "bg-emerald-600"}`}
-            style={{ width: `${progress * 100}%` }}
-          />
-        )}
-      </div>
-      {/* The row with the text and Notify me is centred with the page's column, at most as wide;
+        <div class="absolute inset-x-0 top-0 h-1 bg-border" aria-hidden="true">
+          {progress !== undefined && (
+            <div
+              class={`h-full transition-[width,background-color] motion-reduce:transition-none ${done ? "bg-emerald-400" : "bg-emerald-600"}`}
+              style={{ width: `${progress * 100}%` }}
+            />
+          )}
+        </div>
+        {/* The row with the text and Notify me is centred with the page's column, at most as wide;
           the Traces button is at the bar's right edge. On a phone the row takes what the button
           leaves. */}
-      <div class="relative grid grid-cols-[1fr_minmax(0,36rem)_1fr] items-center">
-        {/* As tall at every step: two lines of text with room around them, and three lines, which a
+        <div class="relative grid grid-cols-[1fr_minmax(0,36rem)_1fr] items-center">
+          {/* As tall at every step: two lines of text with room around them, and three lines, which a
             phone beside Notify me needs, in the same height with less room. */}
-        <div
-          data-bar-row
-          class="col-start-2 flex min-h-[3.95rem] min-w-0 items-center gap-2 sm:gap-3"
-        >
-          {children}
-        </div>
-        {/* At the bar's end on every step. */}
-        <div class="col-start-3 flex justify-end pl-2 sm:pl-3">
-          <TraceDrawer onGreen={done} visible={visible} traces={traces} facts={facts} />
+          <div
+            data-bar-row
+            class="col-start-2 flex min-h-[3.95rem] min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3"
+          >
+            {children}
+          </div>
+          {/* At the bar's end on every step. */}
+          <div class="col-start-3 flex justify-end pl-2 sm:pl-3">
+            <TraceDrawer onGreen={done} visible={visible} traces={traces} facts={facts} />
+          </div>
         </div>
       </div>
     </div>
@@ -97,7 +101,7 @@ export function DoneButton(props: Pick<ComponentProps<typeof Button>, "onClick" 
       size="sm"
       // On a phone it wraps to two short rows rather than squeezing the bar's text,
       // narrow enough that the done text beside it keeps to three rows at 320 px.
-      className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
+      className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:wrap-anywhere max-sm:whitespace-normal"
       {...props}
     />
   );
@@ -137,7 +141,7 @@ export function PageBar({
       visible={visible}
     >
       {/* The step's heading says the same, so this is no live region. */}
-      <p class="m-0 flex min-w-0 flex-1 items-center gap-3 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere">
+      <p class="m-0 flex min-w-0 flex-[1_1_7rem] items-center gap-3 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere">
         {done ? (
           <Icon name="check" class="size-4 flex-none" />
         ) : (

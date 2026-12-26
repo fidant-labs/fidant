@@ -107,13 +107,24 @@
     scroll-padding-top: calc(4rem + 1px);
     /* A visible bottom bar, or App's pill about a transfer on another page, covers the end of the
        viewport, so App leaves this room under the page, and a control that focus scrolls into view
-       stops above it. */
-    --bottom-room: 0px;
+       stops above it. In a window too small for them, at 400 % zoom or with large text, both end the
+       page instead. Not a media query, whose rem ignores the page's own text size. */
+    --bars-fit: calc(
+      max(min(100dvh - 24rem, 100vw - 15rem), min(100dvh - 19.99rem, 100vw - 39.99rem)) *
+      999
+    );
+    --bar-room: 0rem;
+    --bottom-room: var(--bar-room);
     --pill-bottom: 1rem;
     /* Two rows are at most 11.75rem tall; more may scroll. */
     --pill-max: min(14rem, 45dvh);
     --pill-room: 7rem;
-    scroll-padding-bottom: var(--bottom-room);
+    --bottom-cover: clamp(0rem, var(--bars-fit), var(--bottom-room));
+    scroll-padding-bottom: var(--bottom-cover);
+  }
+  /* What gets focus on a bar that sticks is in view already. Chromium would scroll the page to lift it out of the scroll padding. */
+  :is([data-page-bar], [data-pill]) * {
+    scroll-margin-block: var(--bottom-cover) calc(-1 * var(--bottom-cover));
   }
   /* Below lg the docs pages' menu bar (DocsLayout, h-12 and a 1px border) sticks under the header. */
   @media (max-width: 63.99rem) {
@@ -122,10 +133,10 @@
     }
   }
   html:has([data-pill]) {
-    --bottom-room: var(--pill-room);
+    --bottom-room: clamp(2rem, var(--bars-fit), var(--pill-room));
   }
   [data-pill] {
-    max-height: var(--pill-max);
+    max-height: max(var(--pill-max), -1 * var(--bars-fit));
     overflow-y: auto;
   }
   /* Scrolling in a modal dialog, or over its backdrop, never scrolls the page behind it, and the
@@ -162,11 +173,12 @@
   }
   /* With a visible bottom bar, App's pill sits above it. */
   html:has([data-page-bar]:not([hidden] *)) {
-    --bottom-room: 6rem;
+    /* At least the bar's height at every width, in both languages. */
+    --bar-room: max(6rem, 32rem - 140vw);
+    --pill-bottom: calc(var(--bar-room) - 1rem);
   }
   html:has([data-page-bar]:not([hidden] *)):has([data-pill]) {
-    --bottom-room: calc(var(--pill-room) + 4rem);
-    --pill-bottom: 5rem;
+    --bottom-room: calc(var(--bar-room) - 2rem + clamp(2rem, var(--bars-fit), var(--pill-room)));
   }
   /* The traces drawer below lg (TraceDrawer) covers the page but isn't modal, so this locks the page's scrolling (0059). */
   @media (max-width: 63.99rem) {
@@ -186,7 +198,7 @@
    panel: the pages reach under the slot by what the screen leaves right of the centred column, so
    from 84rem (the 36rem column and twice the 24rem panel) the column stays where it was. 100% is
    the width the pages and the panel share; the bar's 100cqw is that less the bar's 2rem of
-   padding, hence 58rem there. The bottom bar is fixed and full width, so its row moves left as
+   padding, hence 58rem there. The bottom bar is as wide as the window, so its row moves left as
    far as the column does. Outside the layers, so it wins over the utilities. */
 @media (min-width: 64rem) {
   :has(> #traces-slot > *) > :first-child {
@@ -200,15 +212,15 @@
   }
 }
 
-/* At 400 % zoom App's pill would hide the page, so it ends the page. Unlayered, to win over the utilities. */
-@media (max-height: 24rem) and (max-width: 39.99rem), (max-height: 19.99rem) {
-  html {
-    --pill-max: none;
-    --pill-room: 2rem;
-  }
-  :has(> [data-pill]) {
-    position: static;
-  }
+/* App's pill takes no height where it sticks, over the room App leaves for it; elsewhere it ends the
+   page. Unlayered, to win over the utilities. */
+:has(> [data-pill]) {
+  --over: clamp(0rem, var(--bars-fit), var(--bottom-room) - var(--pill-bottom));
+  position: sticky;
+  bottom: min(var(--pill-bottom), var(--bars-fit));
+  align-items: end;
+  max-height: max(0rem, -1 * var(--bars-fit));
+  margin-block: var(--over) calc(-1 * var(--over));
 }
 
 @theme {

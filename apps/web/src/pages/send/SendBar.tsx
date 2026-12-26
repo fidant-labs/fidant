@@ -37,7 +37,7 @@ export function SendBarRow({
           way on a narrow phone, hyphenating a long word, or breaking it where the browser can't,
           so the buttons beside it stay on the screen. */}
       <p
-        class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
+        class="m-0 grid min-w-0 flex-[1_1_7rem] text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
         aria-hidden="true"
       >
         <span

@@ -1965,12 +1965,16 @@ test("two finished transfers each ask before Clear it and hide no control in a s
   // The send page has the bottom bar too, which leaves the least room.
   await goTo("Send");
   await expect(rows).toHaveCount(2);
-  // 400 % zoom, where the rows end the page, and a phone on its side, where they stay in view.
-  for (const [width, height, floats] of [
-    [320, 256, false],
-    [660, 320, true],
+  // 400 % zoom and 200 % text, where the rows end the page, and a phone on its side, where they stay in view.
+  for (const [width, height, size, floats] of [
+    [320, 256, "100%", false],
+    [320, 640, "200%", false],
+    [660, 320, "100%", true],
   ] as const) {
     await page.setViewportSize({ width, height });
+    await page.evaluate((fontSize) => {
+      document.documentElement.style.fontSize = fontSize;
+    }, size);
     await page.locator("main:visible h1").focus();
     await page.evaluate(() => scrollTo(0, 0));
     await (floats ? expect(last).toBeInViewport({ ratio: 1 }) : expect(last).not.toBeInViewport());
@@ -2007,6 +2011,85 @@ test("two finished transfers each ask before Clear it and hide no control in a s
   await requested.getByRole("button", { name: "Clear anyway" }).press("Enter");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("What you received is still in this tab.");
+});
+
+test("the bars leave the send, request and submit pages room at 400 % zoom, with 200 % text and on a phone on its side", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Access code");
+  const requester = await demo.open("recipient");
+  const link = await ask(requester, "text", label);
+  const submitter = await openSubmit(demo, link, "submitter");
+  await expect(submitter.getByLabel(label)).toBeVisible();
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const [sender, swedish] = [await demo.open("sender"), await demo.open("swedish")];
+  for (const [page, path, next] of [
+    [sender, "/send#secret", "Continue"],
+    [swedish, "/sv/skicka#secret", "Fortsätt"],
+  ] as const) {
+    await page.setViewportSize({ width: 320, height: 256 });
+    await page.goto(path);
+    await page.locator("textarea").fill(text);
+    await page.getByRole("button", { name: next }).click();
+    const name = page.locator("#recipient-name");
+    await expect(name).toBeFocused();
+    await expect(name, "the field Continue focuses").toBeInViewport({ ratio: 0.95 });
+    await name.fill("Anna");
+    await name.press("Enter");
+    await expect(page.locator("[data-page-bar]")).toContainText(/0\s(of|av)\s1/);
+  }
+
+  for (const [name, page] of Object.entries({ sender, swedish, requester, submitter })) {
+    for (const [width, height, size] of [
+      [320, 256, "100%"],
+      [320, 640, "200%"],
+      [844, 390, "100%"],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const found = await page.evaluate((fontSize) => {
+        document.documentElement.style.fontSize = fontSize;
+        const box = (selector: string) =>
+          document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+        const hidden = [
+          ...document.querySelectorAll<HTMLElement>(
+            "main :is(a, button, input, textarea), footer a",
+          ),
+        ].flatMap((stop) => {
+          scrollTo(0, 0);
+          stop.focus();
+          const { x, y, width, height } = stop.getBoundingClientRect();
+          const shows = [0.1, 0.5, 0.9].some((part) => {
+            const top = document.elementFromPoint(x + width / 2, y + height * part);
+            const over = top?.closest("header, [data-page-bar]");
+            return top && (!over || over.contains(stop));
+          });
+          return shows || document.activeElement !== stop ? [] : [stop.outerHTML.slice(0, 200)];
+        });
+        scrollTo(0, document.documentElement.scrollHeight);
+        const overFooter = box("footer").bottom - box("[data-page-bar]").top;
+        scrollTo(0, 400);
+        const end = Math.min(innerHeight, box("[data-page-bar]").top);
+        return { hidden, overFooter, free: (end - box("header").bottom) / innerHeight };
+      }, size);
+      const at = `${name} at ${width}x${height}, ${size}`;
+      expect(found.hidden, `hidden, ${at}`).toEqual([]);
+      expect(found.overFooter, `over the footer, ${at}`).toBeLessThanOrEqual(0);
+      expect(found.free, `free height, ${at}`).toBeGreaterThan(0.6);
+    }
+  }
+
+  // Where the bar sticks, focus on its button leaves the page where it was.
+  await sender.setViewportSize({ width: 360, height: 800 });
+  const moved = await sender.evaluate(() => {
+    scrollTo(0, 200);
+    document.querySelector<HTMLElement>("[data-page-bar] [aria-haspopup]")?.focus();
+    return scrollY - 200;
+  });
+  await expect(sender.getByRole("button", { name: /^Traces/ })).toBeFocused();
+  expect(moved, "scrolled by focus on the bar").toBe(0);
 });
 
 test("a one-person answer over the cap waits for Receive or Decline", async ({
