@@ -1,9 +1,21 @@
 // The activity log on a link's card (decision 0177): its button adds no height to the card, its
 // dialog keeps a failed try after the one that worked, and focus comes back to the button, also when
-// the safety number's dialog opened on top of it.
+// the safety number's dialog opened on top of it. A group request's log has each sender's
+// connections in order, and the pages ask for the log's script by themselves.
 
 import type { Locator, Page } from "@playwright/test";
-import { choose, delivered, expect, makeName, recipientRow } from "../src/fixtures.ts";
+import {
+  appReady,
+  choose,
+  chooseFile,
+  continueToLinks,
+  delivered,
+  expect,
+  makeName,
+  recipientRow,
+  submitted,
+} from "../src/fixtures.ts";
+import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
   checkDialog,
@@ -85,8 +97,8 @@ test("a link's activity log lists a failed try and the one that worked, and neve
   await button.click();
   const log = sender.getByRole("dialog", { name: `Activity for ${name}` });
   await expect(lines(log)).toHaveText(["Link created", "Link opened", "Couldn't connect"]);
-  const close = log.getByRole("button", { name: "Close" });
-  await expect(close).toBeFocused();
+  const title = log.getByRole("heading");
+  await expect(title).toBeFocused();
 
   // The next try's lines come while the log is open, and the safety number's dialog on top of it.
   const recipient = await demo.open("second");
@@ -95,7 +107,7 @@ test("a link's activity log lists a failed try and the one that worked, and neve
   const number = checkDialog(sender, name);
   await number.getByRole("button", { name: "It matches" }).click();
   await expect(number).toBeHidden();
-  await expect(close).toBeFocused();
+  await expect(title).toBeFocused();
   await expect(lines(log)).toHaveText([
     "Link created",
     "Link opened",
@@ -123,6 +135,113 @@ test("a link's activity log lists a failed try and the one that worked, and neve
     "Sending started",
     "Delivered",
   ]);
-  await close.click();
+  await log.getByRole("button", { name: "Close" }).click();
   await expect(button).toBeFocused();
+});
+
+/** Every script `page` asks for from now on, by name. */
+function scriptsOf(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("request", (request) => {
+    const name = /^\/assets\/(.+)-[\w-]{8}\.js$/.exec(new URL(request.url()).pathname)?.[1];
+    if (name) {
+      seen.push(name);
+    }
+  });
+  return seen;
+}
+
+test("the send page asks for the log's script as it opens, and for none on Continue or Activity", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 1000);
+  const name = makeName(leaks, canary, "Anna");
+  const page = await demo.open("sender");
+  const scripts = scriptsOf(page);
+  await page.goto("/send");
+  await expect.poll(() => scripts).toContain("ActivityLog");
+  await appReady(page);
+  await page.waitForLoadState("networkidle");
+  const before = [...scripts];
+  await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+  await continueToLinks(page);
+  await addRecipient(leaks, page, name);
+  await recipientRow(page, name)
+    .getByRole("button", { name: /^Activity/ })
+    .click();
+  await expect(page.getByRole("dialog", { name: `Activity for ${name}` })).toBeVisible();
+  expect(scripts).toEqual(before);
+});
+
+test("a group request's log has a sender's two connections in order, and that it stopped", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = `${base32Token(canary.fork("label"), 20)}`;
+  const text = `${base32Token(canary.fork("text"), 40)}`;
+  leaks.watchText("label", label);
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  // The card's 5 s retries before a page pairs run on its faked clock.
+  await page.clock.install();
+  const scripts = scriptsOf(page);
+  await page.goto("/request");
+  await expect.poll(() => scripts).toContain("ActivityLog");
+  await appReady(page);
+  await page.waitForLoadState("networkidle");
+  const before = [...scripts];
+  await page.getByRole("button", { name: "Add a text field" }).click();
+  await page.getByLabel("Label", { exact: true }).fill(label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("radio", { name: "A group" }).check();
+  await page.getByRole("button", { name: "Add link" }).click();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const shown = page.getByRole("status", { name: "Request link for Group 1" });
+  await expect(shown).toHaveText(/#[A-Za-z0-9_-]{87}$/);
+  const { pathname, hash } = new URL((await shown.textContent()) ?? "");
+
+  await page.getByRole("button", { name: /^Activity/ }).click();
+  const log = page.getByRole("dialog", { name: "Activity for Group 1" });
+  await expect(lines(log)).toHaveText(["Link created"]);
+  expect(scripts).toEqual(before);
+
+  const sender = await demo.open("sender");
+  await sender.clock.install();
+  await sender.goto(pathname + hash);
+  const read = [
+    "Link created",
+    "Sender 1: Link opened",
+    "Sender 1: Connected directly",
+    "Sender 1: Connection ended",
+  ];
+  await expect(sender.getByLabel(label)).toBeVisible();
+  await expect(lines(log)).toHaveText(read);
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(async () => {
+    for (const each of [page, sender]) {
+      await each.clock.fastForward(5_000);
+    }
+    await expect(submitted(sender)).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  const sent = [
+    ...read,
+    "Sender 1: Link opened",
+    "Sender 1: Connected directly",
+    "Sender 1: Receiving started",
+    "Sender 1: Received",
+  ];
+  await expect(lines(log)).toHaveText(sent);
+  await log.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Stop collecting" }).click();
+  await page
+    .getByRole("group", { name: /^Stop collecting\?/ })
+    .getByRole("button", { name: "Stop collecting" })
+    .click();
+  await page.getByRole("button", { name: /^Activity/ }).click();
+  await expect(lines(log)).toHaveText([...sent, "Link no longer works"]);
 });
