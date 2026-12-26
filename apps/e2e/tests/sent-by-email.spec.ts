@@ -128,9 +128,7 @@ test.describe("emailed links", () => {
     await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible();
     await expect(recipient.getByText(`From ${from}`, { exact: true })).toBeVisible();
     const token = await watchToken(leaks, recipient, emailed, name);
-    const verified = recipientRow(sender, name).getByText(
-      `Verified with the code sent to ${masked}`,
-    );
+    const verified = recipientRow(sender, name).getByText(`Code used: ${masked}`);
     await expect(verified).toBeVisible();
 
     // The token is this tab's: another tab gets the code step. The link without its marker
