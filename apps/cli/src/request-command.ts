@@ -150,11 +150,20 @@ export async function runRequest(options: {
 
   // Every receiver of a group reaches the same server, so one tells for all of them.
   const server = serverLines(log);
-  const onServer = (event: ReceiverEvent) => {
-    if (event.type === "server-lost") {
-      server.lost();
-    } else if (event.type === "server-back") {
-      server.back();
+  const onServer = (event: ReceiverEvent, receiver?: object) => {
+    switch (event.type) {
+      case "server-connecting":
+        server.waiting(receiver);
+        break;
+      case "server-lost":
+        server.lost();
+        break;
+      case "server-back":
+        server.back(receiver);
+        break;
+      case "server-done":
+        server.done(receiver);
+        break;
     }
   };
   let waited = false;
@@ -180,9 +189,10 @@ export async function runRequest(options: {
       let submission = "";
       const say = (line: string) => log(submission + line);
       const print = reporter(say, words, labels);
+      const receiver = {};
       return {
         onEvent(event) {
-          onServer(event);
+          onServer(event, receiver);
           if (event.type === "waiting") {
             waiting(
               "Compare each submission's key fingerprint with the one its sender's fidant submit or request page shows.",

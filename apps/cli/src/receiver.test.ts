@@ -546,8 +546,15 @@ test("a socket that drops while parked parks again on a new attempt", async () =
   await until(() => joins(h).length === 2, "a new join");
   assert.notEqual(joins(h)[1]?.attempt, joins(h)[0]?.attempt);
   assert.deepEqual(
-    h.events.slice(0, 4).map((event) => event.type),
-    ["server-back", "waiting", "server-lost", "server-back"],
+    h.events.slice(0, 6).map((event) => event.type),
+    [
+      "server-connecting",
+      "server-back",
+      "waiting",
+      "server-lost",
+      "server-connecting",
+      "server-back",
+    ],
   );
 });
 
@@ -559,6 +566,23 @@ test("a socket that drops during the transfer says nothing of the server", async
   await until(ended, "the end");
   assert.equal((await h.receiver.done).type, "saved");
   assert.equal(said(h, "server-lost"), false);
+});
+
+test("the open channel and the run's end each say that the run needs the server no more", async () => {
+  let atOffer = false;
+  const { ended } = await deliver({
+    group: false,
+    onEvent: (event) => {
+      if (event.type === "offer") {
+        atOffer = !!harness && said(harness, "server-done");
+      }
+    },
+  });
+  await until(ended, "the end");
+  assert.ok(atOffer);
+  const stopped = await start();
+  await stopped.receiver.stop();
+  assert.equal(stopped.events.at(-1)?.type, "server-done");
 });
 
 test("an old server's bad-message to the waiting join ends the run", async () => {
@@ -1164,7 +1188,7 @@ for (const [what, letGo] of [
     const { h, ended } = await deliver({ group: true });
     const saved = { type: "saved", paths: [join(dir, "report.txt")] } as const;
     await until(() => h.events.some((e) => e.type === "saved"), "saved");
-    assert.deepEqual(h.events.at(-1), saved);
+    assert.deepEqual(told(h).at(-1), saved);
     await until(() => h.peers[0]?.closed === true, "the peer's close, which waits for no hold");
     assert.equal(h.closes(), 0);
     assert.equal(ended(), false);

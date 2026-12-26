@@ -1,6 +1,8 @@
 // Words both senders of the CLI print: the menu (menu-view.ts) and `fidant <file>` without
 // it (send-command.ts), and some that `fidant request` prints too. A leaf module, so neither imports the other's view.
 
+import { serverWatch } from "@fidant/transfer/server-watch";
+
 const units = ["B", "kB", "MB", "GB", "TB"];
 const SIZE = new RegExp(`^(\\d+(?:\\.\\d+)?) ?(${units.join("|")})$`, "i");
 
@@ -31,21 +33,29 @@ export const secretNames = (count: number): string[] =>
   count === 1 ? ["Secret"] : Array.from({ length: count }, (_, i) => `Secret ${i + 1}`);
 
 /** Says that the server can't be reached and that it is back, once per outage, not once per reconnect attempt. */
-export function serverLines(log: (line: string) => void): { lost(): void; back(): void } {
-  let lost = false;
+export function serverLines(log: (line: string) => void) {
+  let said = false;
+  const lost = () => {
+    if (!said) {
+      said = true;
+      log("Lost the server. Reconnecting…");
+    }
+  };
+  const watch = serverWatch((gone) => gone && lost());
   return {
-    lost() {
-      if (!lost) {
-        lost = true;
-        log("Lost the server. Reconnecting…");
-      }
-    },
-    back() {
-      if (lost) {
-        lost = false;
+    /** Says it at once. */
+    lost,
+    /** `source` has no server yet: says it unless `back` or `done` comes within the page's 10 s. */
+    waiting: (source?: unknown) => watch.lost(source),
+    back(source?: unknown) {
+      watch.clear(source);
+      if (said) {
+        said = false;
         log("Reconnected to the server.");
       }
     },
+    /** `source` needs the server no more, which may still be gone. */
+    done: (source?: unknown) => watch.clear(source),
   };
 }
 

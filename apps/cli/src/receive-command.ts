@@ -14,7 +14,7 @@ import { type ReceiverEnd, receiveLink } from "./receiver.ts";
 import { deliver, LINK_PROBLEMS, reporter } from "./request-command.ts";
 import type { SendIO } from "./send-command.ts";
 import type { SendLink } from "./send-link.ts";
-import { formatBytes } from "./send-words.ts";
+import { formatBytes, serverLines } from "./send-words.ts";
 import type { SignalingServer } from "./signaling.ts";
 import { terminalRun } from "./terminal-run.ts";
 
@@ -61,6 +61,7 @@ export async function runReceive(options: {
   /** The person pressed n at the number: the run ends only once the sender has been told (receiveFile). */
   let differs = false;
   const print = reporter(log, { thing: "transfer" });
+  const server = serverLines(log);
   log("Connecting to the sender…");
   const receiver = (options.receive ?? receiveLink)({
     link: options.link,
@@ -75,6 +76,12 @@ export async function runReceive(options: {
         log("The connection to the sender dropped before you answered. Connecting again…");
       } else if (event.type === "accepted") {
         stopWait();
+      } else if (event.type === "server-connecting" || event.type === "server-lost") {
+        server.waiting();
+      } else if (event.type === "server-back") {
+        server.back();
+      } else if (event.type === "server-done") {
+        server.done();
       }
       print(event);
     },

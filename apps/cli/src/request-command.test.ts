@@ -392,6 +392,33 @@ test("a server that can't be reached is said once per outage, and so is its retu
   await group.code;
 });
 
+test("a socket that hangs is said after 10 s, also while another receiver of the group is done", async (t) => {
+  const lost = "Lost the server. Reconnecting…\n";
+  const h = harness();
+  await h.ready();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  h.emit({ type: "server-connecting" });
+  t.mock.timers.tick(9999);
+  assert.equal(h.err(), "");
+  t.mock.timers.tick(1);
+  assert.equal(h.err(), lost);
+  h.finish({ type: "stopped" });
+  await h.code;
+  t.mock.timers.reset();
+
+  const group = await groupHarness();
+  group.run(0).emit({ type: "paired" });
+  await settled();
+  const before = group.err();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  group.run(1).emit({ type: "server-connecting" });
+  group.run(0).emit({ type: "server-done" });
+  t.mock.timers.tick(10_000);
+  assert.equal(group.err(), `${before}${lost}`);
+  group.events.emit("SIGINT", "SIGINT");
+  await group.code;
+});
+
 const NUMBER = "482 913";
 const ASKED = `Safety number: ${NUMBER}\nPress y if the sender sees the same number, n if it differs.\n`;
 const WAITING = "Send this link to the sender. Waiting for a sender…\n";
