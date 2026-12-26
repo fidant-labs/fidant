@@ -303,7 +303,7 @@ export const traces = {
       },
       relay: {
         name: "Our relay",
-        kept: "Nothing once the traffic has passed, except both IP addresses in memory if a browser reserved a relay address and didn't release it, for example because it crashed or lost its network: up to an hour. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
+        kept: "Nothing once the traffic has passed, except both IP addresses in memory if a relay address that a browser reserved isn't released, for example because the browser crashed or lost its network, or because the relay refused the request to release it: up to 10 minutes after that. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
         never: "The key, the file or the secret. It can't decrypt what it carries.",
         lines: [
           [

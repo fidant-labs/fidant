@@ -297,7 +297,7 @@ export const traces: TracesText = {
       },
       relay: {
         name: "Vårt relä",
-        kept: "Inget när trafiken har passerat, utom båda IP-adresserna i minnet om en webbläsare reserverade en reläadress och inte släppte den, till exempel för att den kraschade eller tappade nätverket: upp till en timme. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
+        kept: "Inget när trafiken har passerat, utom båda IP-adresserna i minnet om en reläadress som en webbläsare har reserverat inte släpps, till exempel för att webbläsaren kraschade eller tappade nätverket, eller för att reläet nekade begäran om att släppa den: upp till 10 minuter efter det. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
         never:
           "Nyckeln, filen eller hemligheten. Reläet kan inte låsa upp något av det som passerar.",
         lines: [
