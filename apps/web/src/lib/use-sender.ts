@@ -1,10 +1,10 @@
 // The sender wiring that the send page and the submit page share. The page makes the controller
 // (@fidant/transfer/sender-controller) and this hook runs it: it connects the socket, keeps the
 // controller's state for render, feeds the trace log, says when the server has been gone for
-// LOST_AFTER_MS, runs the ask alerts (ask-alerts.ts) and keeps the screen on while a file goes
-// (wake-lock.ts). On pagehide it closes every connection,
-// and, unless the page may come back from the back-forward cache, the socket. The page asks before
-// the tab closes on something unfinished (use-leave-warning.ts).
+// LOST_AFTER_MS, runs the ask alerts (ask-alerts.ts) and keeps the screen on while files move
+// (wake-lock.ts). On pagehide it closes every connection, and, unless the page may come back from
+// the back-forward cache, the socket. The page asks before the tab closes on
+// something unfinished (use-leave-warning.ts).
 //
 // It sends no message and runs no sender action itself (apps/cli/src/parity.test.ts checks).
 
@@ -24,7 +24,7 @@ import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { beep, notify } from "./notify.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "./signaling-list.ts";
 import { type TraceEvent, type TraceLog, useTraceLog } from "./trace-log.ts";
-import { useWakeLock } from "./wake-lock.ts";
+import { keepScreenOn } from "./wake-lock.ts";
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
@@ -114,6 +114,9 @@ export function useSender(page: {
         }
         pageRef.current.onState?.(state, action, previous);
         showSender(state);
+        if (action.type === "progress") {
+          keepScreenOn();
+        }
         if (action.type === "receipt" && action.match) {
           pageRef.current.onDelivered(state);
         }
@@ -201,8 +204,6 @@ export function useSender(page: {
   useEffect(() => {
     askAlertsRef.current?.set(asking ? asking.split(",") : []);
   }, [asking, page.live]);
-
-  useWakeLock(sender.recipients.some((r) => r.status === "receiving"));
 
   return {
     sender,

@@ -1,32 +1,29 @@
 // Keeps the screen on while files move: a phone that locks by itself pauses the page. A refusal
 // changes nothing. Safari refuses until one request comes within 5 s of a tap, then grants each until a reload.
 
-import { useEffect } from "preact/hooks";
-
-let moving = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
 let lock: Promise<WakeLockSentinel | undefined> | undefined;
 
-/** Lets go of the lock, also one not granted yet, and asks for a new one while files move. */
+/** Lets go of the lock, also one not granted yet, and asks for a new one while the timer runs. */
 const renew = () => {
   lock?.then((held) => held?.release());
-  if (moving) {
+  if (timer) {
     lock = navigator.wakeLock?.request("screen").catch(() => undefined);
   }
 };
 
-/** Holds the page's one lock until every transfer that called this has let go. */
-export function keepScreenOn(): () => void {
-  // The browser drops the lock as the page hides. Added once however often this runs, and never removed.
-  addEventListener("visibilitychange", renew);
-  moving++;
-  renew();
-  return () => {
-    moving--;
+/** Called each time bytes have moved: holds the page's one lock until 30 s after the last call. */
+export function keepScreenOn(): void {
+  // The browser drops the lock as the page hides.
+  document.onvisibilitychange = renew;
+  const running = timer;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    timer = undefined;
     renew();
-  };
-}
-
-/** `active` only while bytes move, never while the page waits for a person: that can take hours. */
-export function useWakeLock(active: boolean): void {
-  useEffect(() => (active ? keepScreenOn() : undefined), [active]);
+  }, 30_000);
+  // Not on every call: a refused request would be repeated at each progress update.
+  if (!running) {
+    renew();
+  }
 }

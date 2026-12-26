@@ -61,7 +61,7 @@ import {
 } from "../../lib/sink.ts";
 import { type TraceLog as Log, useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
-import { useWakeLock } from "../../lib/wake-lock.ts";
+import { keepScreenOn } from "../../lib/wake-lock.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
@@ -243,8 +243,6 @@ export function ReceivePage({
               true))));
   useLeaveWarning(downloading);
   const [picking, setPicking] = useState(false);
-  // A sent bundle's save dialog opens in the receiving view, before its files move.
-  useWakeLock(view.s === "receiving" && !picking);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const { traces, trace, onMessage } = useTraceLog("recipient");
   const notifyMe = useNotifyMe(useId(), true);
@@ -655,6 +653,7 @@ export function ReceivePage({
         startReceiving(item || offer, Math.max(0, bytes - shift));
       },
       onProgress(bytes) {
+        keepScreenOn();
         const shown = Math.max(0, bytes - shift);
         const left = timeLeft?.(performance.now(), shown);
         setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
@@ -826,6 +825,8 @@ export function ReceivePage({
       return;
     }
     userStep.current = true;
+    // Safari grants the first lock only soon after a tap, and the first bytes can come later.
+    keepScreenOn();
     take(attempt, view.offer.size, own(attempt).unasked ? true : undefined);
   };
 

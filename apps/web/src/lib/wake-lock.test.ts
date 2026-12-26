@@ -1,46 +1,37 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 import { keepScreenOn } from "./wake-lock.ts";
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 /** As a browser: refuses while hidden, and drops what it granted once the page hides. */
-let page: EventTarget;
+let page: { onvisibilitychange?: () => void };
 let hidden: boolean;
 let refuses: boolean;
 let asked: number;
 let held: Set<object>;
 /** Set, a request waits for it. */
 let answer: Promise<void> | undefined;
-let ends: (() => void)[];
 
 const show = (visible: boolean) => {
   hidden = !visible;
   if (hidden) {
     held.clear();
   }
-  page.dispatchEvent(new Event("visibilitychange"));
-};
-const start = () => {
-  const end = keepScreenOn();
-  ends.push(end);
-  return () => {
-    ends.splice(ends.indexOf(end), 1);
-    end();
-  };
+  page.onvisibilitychange?.();
 };
 const setWakeLock = (wakeLock: unknown) =>
   Object.defineProperty(navigator, "wakeLock", { value: wakeLock, configurable: true });
 
 beforeEach(() => {
-  page = new EventTarget();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  page = {};
   hidden = false;
   refuses = false;
   asked = 0;
   held = new Set();
   answer = undefined;
-  ends = [];
-  globalThis.addEventListener = page.addEventListener.bind(page) as typeof addEventListener;
+  Object.defineProperty(globalThis, "document", { value: page, configurable: true });
   setWakeLock({
     async request(type: string) {
       assert.equal(type, "screen");
@@ -56,19 +47,22 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
-  for (const end of ends) {
-    end();
-  }
+  // The module's timer and lock outlive a test.
+  mock.timers.tick(30_000);
   await settled();
+  mock.timers.reset();
   Reflect.deleteProperty(navigator, "wakeLock");
-  Reflect.deleteProperty(globalThis, "addEventListener");
+  Reflect.deleteProperty(globalThis, "document");
 });
 
-test("the screen stays on from a transfer's start to its end", async () => {
-  const end = start();
+test("the screen stays on until 30 s after the last bytes, with one request", async () => {
+  keepScreenOn();
+  mock.timers.tick(29_999);
+  keepScreenOn();
+  mock.timers.tick(29_999);
   await settled();
   assert.equal(held.size, 1);
-  end();
+  mock.timers.tick(1);
   await settled();
   assert.equal(held.size, 0);
   show(false);
@@ -77,21 +71,17 @@ test("the screen stays on from a transfer's start to its end", async () => {
   assert.equal(asked, 1, "nothing is asked once nothing moves");
 });
 
-test("two transfers hold one lock, until the last one ends", async () => {
-  const first = start();
-  const second = start();
+test("bytes that move again after the lock went ask for a new one", async () => {
+  keepScreenOn();
+  mock.timers.tick(30_000);
+  await settled();
+  keepScreenOn();
   await settled();
   assert.equal(held.size, 1);
-  first();
-  await settled();
-  assert.equal(held.size, 1);
-  second();
-  await settled();
-  assert.equal(held.size, 0);
 });
 
-test("the lock is asked for again once the page shows, also when the transfer began hidden", async () => {
-  const end = start();
+test("the lock is asked for again once the page shows, also when bytes first moved while hidden", async () => {
+  keepScreenOn();
   await settled();
   show(false);
   await settled();
@@ -99,9 +89,9 @@ test("the lock is asked for again once the page shows, also when the transfer be
   show(true);
   await settled();
   assert.equal(held.size, 1);
-  end();
+  mock.timers.tick(30_000);
   show(false);
-  start();
+  keepScreenOn();
   await settled();
   assert.equal(held.size, 0);
   show(true);
@@ -109,10 +99,11 @@ test("the lock is asked for again once the page shows, also when the transfer be
   assert.equal(held.size, 1);
 });
 
-test("a transfer that ends before the request is answered leaves no lock", async () => {
+test("a request answered after the 30 s leaves no lock", async () => {
   const { promise, resolve } = Promise.withResolvers<void>();
   answer = promise;
-  start()();
+  keepScreenOn();
+  mock.timers.tick(30_000);
   resolve();
   await settled();
   assert.equal(asked, 1);
@@ -122,7 +113,7 @@ test("a transfer that ends before the request is answered leaves no lock", async
 test("a request still open as the page hides and shows again leaves one lock", async () => {
   const { promise, resolve } = Promise.withResolvers<void>();
   answer = promise;
-  start();
+  keepScreenOn();
   show(false);
   show(true);
   resolve();
@@ -131,23 +122,25 @@ test("a request still open as the page hides and shows again leaves one lock", a
 });
 
 // An unhandled rejection fails the test.
-test("a refusal changes nothing, and the next transfer asks again", async () => {
+test("a refusal is not asked again while bytes keep moving, only once they move after a pause", async () => {
   refuses = true;
-  const end = start();
-  await settled();
-  end();
+  keepScreenOn();
   await settled();
   refuses = false;
-  start();
+  keepScreenOn();
+  await settled();
+  assert.equal(asked, 1);
+  mock.timers.tick(30_000);
+  keepScreenOn();
   await settled();
   assert.equal(held.size, 1);
 });
 
 test("a browser without the API changes nothing", async () => {
   setWakeLock(undefined);
-  const end = start();
+  keepScreenOn();
   show(false);
   show(true);
-  end();
+  mock.timers.tick(30_000);
   await settled();
 });
