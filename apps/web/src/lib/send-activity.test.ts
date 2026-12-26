@@ -8,7 +8,7 @@ import {
   type SenderState,
   update,
 } from "@fidant/transfer/sender-state";
-import { MAX_LINES } from "./activity.ts";
+import { type ActivityLog, append, lineOf, MAX_LINES } from "./activity.ts";
 import { type ActivityLogs, nextSendLogs } from "./send-activity.ts";
 
 const link = (linkId: string): Link => ({
@@ -53,6 +53,7 @@ function run(actions: (SenderAction | number)[], check = false) {
   }
   return logs;
 }
+const shown = (log: ActivityLog = []) => log.map(({ at, event }) => ({ at, event }));
 const events = (actions: (SenderAction | number)[], check?: boolean) =>
   run(actions, check)
     .get("Anna")
@@ -70,7 +71,7 @@ test("a failed try stays in the log after the one that delivered, each line with
     { type: "progress", linkId: "a", bytesSent: 9 },
     { type: "receipt", linkId: "a", match: true },
   ]).get("Anna");
-  assert.deepEqual(log, [
+  assert.deepEqual(shown(log), [
     { at: 0, event: "created" },
     { at: 1000, event: "opened" },
     { at: 2000, event: "failed" },
@@ -130,6 +131,25 @@ test("a route read after the sending started is where the connection opened", ()
   ]);
 });
 
+test("a route read before its own channel opened never lands on an older attempt's line", () => {
+  const first = [joined("1"), on("channel-open"), { type: "dropped", linkId: "a" } as const];
+  const start = ["created", "opened", "connected", "ended", "opened"];
+  const second = [...first, joined("2"), path("2", "relay")];
+  assert.deepEqual(events(second), start);
+  assert.deepEqual(events([...second, { type: "unsendable", linkId: "a" }]), [...start, "unsent"]);
+  assert.deepEqual(events([...second, on("channel-open")]), [...start, "relay"]);
+});
+
+test("a line keeps its id as the oldest go", () => {
+  let log = run([joined("1")]).get("Anna") ?? [];
+  const { id } = log.at(-1) ?? {};
+  for (let i = 1; i < MAX_LINES; i++) {
+    log = append(log, lineOf("opened", i));
+  }
+  assert.equal(log.length, MAX_LINES);
+  assert.equal(log[0]?.id, id);
+});
+
 test("an attempt whose end locks the link says how it ended, then that the link is dead", () => {
   const tries = (how: "check-differs" | "timeout") =>
     Array.from({ length: CHECK_ATTEMPTS }, (_, i) => [
@@ -164,9 +184,10 @@ test("an emailed link the server let go of no longer works", () => {
     email: "anna@example.test",
   }).state;
   const lost: SenderAction = { type: "server-lost" };
-  assert.deepEqual(nextSendLogs(new Map(), state, update(state, lost).state, lost, 7).get("Anna"), [
-    { at: 7, event: "closed" },
-  ]);
+  assert.deepEqual(
+    shown(nextSendLogs(new Map(), state, update(state, lost).state, lost, 7).get("Anna")),
+    [{ at: 7, event: "closed" }],
+  );
 });
 
 test("the safety number's answers", () => {
@@ -242,8 +263,8 @@ test("a link that replaces one whose email was refused is a new link in the same
     fresh: link("b"),
   };
   const next = update(state, refused).state;
-  const logs = new Map([["Anna", [{ at: 0, event: "created" as const }]]]);
-  assert.deepEqual(nextSendLogs(logs, state, next, refused, 7).get("Anna"), [
+  const logs = new Map([["Anna", [lineOf("created", 0)]]]);
+  assert.deepEqual(shown(nextSendLogs(logs, state, next, refused, 7).get("Anna")), [
     { at: 0, event: "created" },
     { at: 7, event: "created" },
   ]);

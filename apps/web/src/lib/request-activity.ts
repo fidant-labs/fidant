@@ -7,6 +7,8 @@ import {
   type ActivityLine,
   type ActivityLog,
   append,
+  lineOf,
+  REJOIN_MS,
   relabel,
   route,
 } from "./activity.ts";
@@ -25,8 +27,8 @@ export type RequestReport =
 type Connection = {
   key: string;
   sender: number | undefined;
-  /** The sender allowed our relay, so its page joins again by itself. */
-  joining?: boolean;
+  /** The sender allowed our relay, so its page joins again by itself, before this time. */
+  joining?: number | undefined;
   asked?: boolean;
   /** Its "connected" line, which names the route once that is known. */
   connected?: ActivityLine;
@@ -61,7 +63,7 @@ export function requestReporter(
 ): (report: RequestReport) => void {
   let now: Connection | undefined;
   const add = (event: ActivityEvent) => {
-    const line = { at: Date.now(), event, sender: now?.sender };
+    const line = lineOf(event, Math.min(Date.now(), now?.joining ?? Infinity), now?.sender);
     edit((log) => append(log, line));
     return line;
   };
@@ -83,8 +85,8 @@ export function requestReporter(
   return (report) => {
     switch (report.type) {
       case "sender":
-        if (now?.joining && !now.ended && now.key === report.key) {
-          now.joining = false;
+        if (now?.joining && !now.ended && now.key === report.key && Date.now() < now.joining) {
+          now.joining = undefined;
         } else {
           end();
           now = { key: report.key, sender: numberOf?.(report.key) };
@@ -98,8 +100,11 @@ export function requestReporter(
         }
         break;
       case "relay-allowed":
-        if (now) {
-          now.joining = true;
+        if (now && !now.ended) {
+          const connection = now;
+          const until = Date.now() + REJOIN_MS;
+          connection.joining = until;
+          setTimeout(() => now === connection && connection.joining === until && end(), REJOIN_MS);
         }
         break;
       case "connected":

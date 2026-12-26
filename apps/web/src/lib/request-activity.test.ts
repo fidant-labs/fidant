@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OpenPath } from "@fidant/transfer/peer";
 import type { ReceiverEnd } from "@fidant/transfer/receiver-controller";
-import type { ActivityLog } from "./activity.ts";
+import { type ActivityLog, REJOIN_MS } from "./activity.ts";
 import { type RequestReport, requestReporter } from "./request-activity.ts";
 
 /** A card's log: `page()` is a receive page's reporter, `lines()` what the log says. */
@@ -21,6 +21,7 @@ function card(group = false) {
         },
         group ? numberOf : undefined,
       ),
+    times: () => log.map(({ at, event }) => [at, event]),
     lines: () =>
       log.map(({ event, sender }) => (sender === undefined ? event : `${sender} ${event}`)),
   };
@@ -121,7 +122,8 @@ test("a route that changes gets a line only when it moves on or off the relay", 
   );
 });
 
-test("the join that follows our relay's grant goes on with the same connection", async () => {
+test("the join that follows our relay's grant goes on with the same connection", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   assert.deepEqual(
     await linesOf(
       sender(),
@@ -138,10 +140,36 @@ test("the join that follows our relay's grant goes on with the same connection",
   );
 });
 
-test("a sender that leaves during the ask has an end, and the next opening its own line", async () => {
+test("a sender that leaves during the ask has an end, and the next opening its own line", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const lines = ["opened", "asked", "failed", "opened"];
   assert.deepEqual(await linesOf(sender(), asked, waiting, connecting, sender()), lines);
   assert.deepEqual(await linesOf(sender("A"), asked, allowed, waiting, sender("B")), lines);
+});
+
+test("a sender that leaves once it allowed our relay ends when its join was due, and is a new opening later", (t) => {
+  // A hidden tab runs its timers late.
+  for (const timerRan of [true, false]) {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+    const { page, times } = card();
+    const report = page();
+    [sender(), asked, allowed, waiting].forEach(report);
+    if (timerRan) {
+      t.mock.timers.tick(REJOIN_MS);
+    }
+    const shown = [
+      [0, "opened"],
+      [0, "asked"],
+      [REJOIN_MS, "failed"],
+    ];
+    if (timerRan) {
+      assert.deepEqual(times(), shown);
+    }
+    t.mock.timers.setTime(REJOIN_MS + 60_000);
+    report(sender());
+    assert.deepEqual(times(), [...shown, [REJOIN_MS + 60_000, "opened"]]);
+    t.mock.timers.reset();
+  }
 });
 
 test("a connection's end depends on how far it came and on how it ended", async () => {

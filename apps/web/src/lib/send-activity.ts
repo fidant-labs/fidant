@@ -6,16 +6,18 @@ import {
   type SenderAction,
   type SenderState,
 } from "@fidant/transfer/sender-state";
-import { type ActivityEvent, type ActivityLog, append, relabel, route } from "./activity.ts";
+import {
+  type ActivityEvent,
+  type ActivityLog,
+  append,
+  lineOf,
+  REJOIN_MS,
+  relabel,
+  route,
+} from "./activity.ts";
 
 /** By recipient name, which is unique and survives a link swap. */
 export type ActivityLogs = ReadonlyMap<string, ActivityLog>;
-
-/**
- * How long after the sender allowed our relay a join is taken for the recipient's page joining again
- * by itself, which it does at once. A later one may be anyone's, so it gets its own line.
- */
-export const REJOIN_MS = 10_000;
 
 /** How an attempt that was in `status` ended. Not read from its error, which a link that locks at once replaces. */
 function endOf(status: Recipient["status"], action: SenderAction): ActivityEvent {
@@ -58,7 +60,7 @@ function sendEvents(a: Recipient, b: Recipient, action: SenderAction): ActivityE
     if (b.status === "connecting") {
       events.push("opened");
     } else if (a.status === "connecting") {
-      events.push("connected");
+      events.push(b.path ? route(b.path) : "connected");
     } else if (a.status === "checking") {
       events.push("confirmed");
     } else if (b.status === "receiving") {
@@ -83,9 +85,10 @@ function nextLog(
 ): ActivityLog {
   // A refused email swaps in a fresh link.
   if (!a || a.linkId !== b.linkId) {
-    return append(log, { at, event: "created" });
+    return append(log, lineOf("created", at));
   }
-  if (b.path && !a.path) {
+  // A route read before the channel opened waits for its line: the newest one is an older attempt's.
+  if (b.path && !a.path && b.status !== "connecting") {
     const connected = log.findLast((line) => line.event === "connected");
     return connected ? relabel(log, connected, route(b.path)) : log;
   }
@@ -93,7 +96,7 @@ function nextLog(
   const rejoins = last?.event === "allowed" && at - last.at < REJOIN_MS;
   return sendEvents(a, b, action)
     .filter((event) => event !== "opened" || !rejoins)
-    .reduce((lines, event) => append(lines, { at, event }), log);
+    .reduce((lines, event) => append(lines, lineOf(event, at)), log);
 }
 
 /** The send page's logs after one action. A removed recipient's log goes with it. */

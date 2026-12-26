@@ -96,10 +96,10 @@ export function ActivityDialog({
           </h3>
           <div role="log" aria-labelledby={titleId}>
             <ol class="m-0 list-none tall:min-h-42 px-6 py-0 text-[0.9rem] leading-5">
-              {log.map(({ at, event, sender }, i) => {
+              {log.map(({ id, at, event, sender }, i) => {
                 const day = newDay(log, i, lang);
                 return (
-                  <li key={i} class="flex flex-wrap items-baseline gap-x-2 py-1">
+                  <li key={id} class="flex flex-wrap items-baseline gap-x-2 py-1">
                     {day && <span class="w-full font-semibold">{day}</span>}
                     <time
                       datetime={new Date(at).toISOString()}

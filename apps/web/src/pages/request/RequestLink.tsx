@@ -29,7 +29,7 @@ import { ItemCard } from "../../components/ItemCard.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { type ActivityEvent, type ActivityLog, append } from "../../lib/activity.ts";
+import { type ActivityEvent, type ActivityLog, append, lineOf } from "../../lib/activity.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { type RequestReport, requestReporter } from "../../lib/request-activity.ts";
@@ -136,8 +136,8 @@ export function RequestLink({
   const [log, setLog] = useState<ActivityLog>([]);
   const [logOpen, setLogOpen] = useState(false);
   const add = (event: ActivityEvent) => {
-    const at = Date.now();
-    setLog((lines) => append(lines, { at, event }));
+    const line = lineOf(event, Date.now());
+    setLog((lines) => append(lines, line));
   };
   const [onReport] = useState(() => requestReporter(setLog));
   // A group's senders by public key, numbered in the order they first sent it, only for its log.
