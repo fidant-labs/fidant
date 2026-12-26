@@ -48,7 +48,7 @@
 // connection with the TURN servers already, so it counts as having added the
 // relay, and a later restart-offer adds nothing. No ICE agent contacts a TURN
 // server before its first local description, so nothing is reserved until the
-// offer came. When it says the sender didn't allow the relay, the recipient goes
+// offer came. Unless it says the sender allowed the relay, the recipient goes
 // on as if `joined` had no TURN URL: a connection built with one is replaced
 // first by one without, on the same certificate, since the CLI's can't change (0167).
 // The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
@@ -217,8 +217,8 @@ export type PeerOptions = {
   /**
    * Recipient only: build the connection with every server from `joined`,
    * TURN included, instead of STUN only. Set it on an attempt that follows a
-   * grant, so the recipient reserves its own relay as soon as it answers, unless
-   * the offer refuses the relay. Ignored without a TURN URL and on the sender.
+   * grant, so the recipient reserves its own relay as soon as it answers, if the
+   * offer allows the relay. Ignored without a TURN URL and on the sender.
    */
   relayFromStart?: boolean;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
@@ -775,8 +775,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         await checkVersion();
         gotOffer = true;
+        // An offer that says nothing rules no relay out of the route it names, but allows none here.
         mayRelay = !payload.sdp.includes(relayLine(false));
-        if (withTurn && !mayRelay) {
+        if (withTurn && !payload.sdp.includes(relayLine(true))) {
           withTurn = false;
           await dropRelay?.();
         }

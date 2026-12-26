@@ -13,11 +13,14 @@ import { useI18n } from "../../i18n/I18n.tsx";
 export function ShownText({
   blob,
   label,
+  labelId,
   onUnreadable,
 }: {
   blob: Blob;
   /** The box's name, the secret's by default. */
   label?: string;
+  /** The id of the heading that shows `label`, which tells one Copy from another. */
+  labelId?: string;
   /** The browser couldn't read the text; without it, the error shows in the text's place. */
   onUnreadable?: () => void;
 }) {
@@ -69,7 +72,11 @@ export function ShownText({
         )}
       </section>
       <div class="flex flex-wrap items-center gap-3" hidden={unreadable}>
-        <Button onClick={() => text !== undefined && copy(text)} disabled={text === undefined}>
+        <Button
+          onClick={() => text !== undefined && copy(text)}
+          disabled={text === undefined}
+          aria-describedby={labelId}
+        >
           <SwapLabel
             idle={t.secret.copy}
             active={t.secret.copyNote.copied}
@@ -80,6 +87,7 @@ export function ShownText({
           class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
           role="status"
         >
+          {note && label && <span class="sr-only">{label}: </span>}
           {note && t.secret.copyNote[note]}
         </span>
       </div>

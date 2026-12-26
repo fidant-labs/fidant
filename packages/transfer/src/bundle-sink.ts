@@ -13,11 +13,10 @@ import { ReceiveError, type Sink } from "./receive-file.ts";
 import { abortable } from "./send-file.ts";
 import { isTextOffer, TEXT_TYPE } from "./text-secret.ts";
 
-/** Whether a send may hold `entries`: at most `maxItems`, at most one of them a secret, and files the send page would take. */
+/** Whether a send may hold `entries`: at most `maxItems` secrets and files the send page would take. */
 function maySend(entries: readonly BundleEntry[], maxItems: number): boolean {
   return (
     entries.length <= maxItems &&
-    entries.filter((entry) => entry.type === TEXT_TYPE).length <= 1 &&
     entries.every((entry) =>
       entry.type === TEXT_TYPE ? isTextOffer(entry) : fileProblem(entry) === "",
     )
@@ -34,7 +33,7 @@ export type BundleSinkOptions = {
   open(entries: BundleEntry[]): Promise<Sink[]>;
 } & (
   | {
-      /** The most items the bundle may hold, at most one of them a text. */
+      /** The most items the bundle may hold, files and texts together. */
       maxItems: number;
       fields?: undefined;
     }

@@ -29,17 +29,39 @@ export function SwapLabel({
 
 type CopyNote = "copied" | "failed";
 
+/** Hides the note of the copy that the clipboard holds. */
+let hideLast = () => {};
+
 /** Copies a text to the clipboard; `note` says how it went, as a `copyNote` key, for 4 s. */
 export function useCopyNote() {
   const [note, setNote] = useState<CopyNote | "">("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const hide = useRef(() => setNote("")).current;
+  const gone = useRef(false);
+
+  useEffect(
+    () => () => {
+      gone.current = true;
+      clearTimeout(timer.current);
+      if (hideLast === hide) {
+        hideLast = () => {};
+      }
+    },
+    [hide],
+  );
 
   const showNote = (next: CopyNote) => {
+    if (gone.current) {
+      return;
+    }
     clearTimeout(timer.current);
+    if (next === "copied") {
+      hideLast();
+      hideLast = hide;
+    }
     setNote(next);
-    timer.current = setTimeout(() => setNote(""), 4000);
+    timer.current = setTimeout(hide, 4000);
   };
 
   const copy = async (text: string) => {

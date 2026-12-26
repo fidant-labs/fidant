@@ -117,9 +117,9 @@ test.describe("receiving with the CLI", () => {
   }
 
   /** A watched secret of one line that isn't all ASCII. */
-  function makeSecret(leaks: Leaks, canary: SeededRandom): string {
-    const secret = `${base32Token(canary.fork("secret"), 40)} åäö €`;
-    leaks.watchContent("secret", secret);
+  function makeSecret(leaks: Leaks, canary: SeededRandom, label = "secret"): string {
+    const secret = `${base32Token(canary.fork(label), 40)} åäö €`;
+    leaks.watchContent(label, secret);
     return secret;
   }
 
@@ -285,6 +285,62 @@ test.describe("receiving with the CLI", () => {
       `Saved ${join(folder, file.name)}`,
       join(folder, file.name),
       secret,
+      "",
+    ]);
+  });
+
+  test("fidant receive shows each secret typed at fidant send's prompts under its number", async ({
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    const secrets = ["first secret", "second secret"].map((label) =>
+      makeSecret(leaks, canary, label),
+    );
+    const [first = "", second = ""] = secrets;
+    const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+    const out = join(dir, "link");
+    const sender = startMenu(proxyB.origin, proxyB.cert, "--print-links", {
+      args: ["send", "--secret", "--secret"],
+      wrap: `exec "$@" >${shellQuote(out)}`,
+    });
+    const sent: (typeof started)[number] = {
+      end: async () => {
+        const { transcript } = await sender.kill();
+        const stdout = await readFile(out, "utf8").catch(() => "");
+        return { stdout, stderr: stripVTControlCharacters(transcript) };
+      },
+    };
+    started.push(sent);
+    for (const [i, secret] of secrets.entries()) {
+      await sender.waitFor(new RegExp(`Secret ${i + 1} of 2 \\(not shown;[^)]*\\): `));
+      await sender.press(`${secret}\r`);
+    }
+    let link = "";
+    await expect
+      .poll(async () => {
+        link = (await readFile(out, "utf8")).trim();
+        return link;
+      })
+      .not.toBe("");
+    sent.once = link;
+    leaks.watchKey("link secret from the CLI", new URL(link).hash.slice(1));
+
+    const proxy = await recordingProxy("cli", RECEIVES);
+    const { terminal, folder } = await receiveInTerminal(proxy, link, [second], first);
+    await terminal.waitFor(OFFER_QUESTION);
+    await terminal.press("y");
+    const { code, transcript } = await terminal.exited;
+    expect(code).toBe(0);
+    expect((await sender.exited).code).toBe(0);
+    expect(await readdir(folder), "nothing is saved").toEqual([]);
+    const lines = stripVTControlCharacters(transcript).split("\r\n");
+    expect(lines.slice(lines.indexOf("Checksum matched."))).toEqual([
+      "Checksum matched.",
+      "Secret 1:",
+      first,
+      "Secret 2:",
+      second,
       "",
     ]);
   });

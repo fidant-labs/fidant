@@ -1571,7 +1571,7 @@ for (const [what, reason, items] of [
   ["one file", "mismatch", [new File(["a"], "a.txt")]],
   ["one text", "mismatch", [secretItem]],
   ["a file and a text", "mismatch", [new File(["a"], "a.txt"), secretItem]],
-  ["two texts", "invalid", [secretItem, secretItem]],
+  ["two texts", "mismatch", [secretItem, secretItem]],
   ["three files", "invalid", ["a", "b", "c"].map((name) => new File([name], name))],
 ] as const) {
   test(`${what} for a form of two files ends as ${reason} before any file is made`, async () => {
@@ -2465,8 +2465,8 @@ test("without a folder a secret stays in memory until its checksum matched, and 
     const h = await start(undefined, { fields: SECRET_FORM, folder: null });
     const { sending } = send(await pair(h), [text(content)]);
     const end = await h.receiver.done;
-    assert.ok(end.type === "saved" && "secret" in end);
-    assert.equal(new TextDecoder().decode(end.secret), content);
+    assert.ok(end.type === "saved" && "secrets" in end);
+    assert.equal(new TextDecoder().decode(end.secrets[0]), content);
     assert.deepEqual(await sending, { type: "receipt", match: true });
   }
   const h = await start(undefined, { fields: SECRET_FORM, folder: null });
@@ -2555,7 +2555,7 @@ for (const got of ["nothing", "every byte"] as const) {
       const end = await h.receiver.done;
       assert.equal(count.frames, got === "nothing" ? 4 : 3, "INIT, META, what is left and END");
       assert.ok(end.type === "saved");
-      const bytes = "secret" in end ? end.secret : await readFile(end.paths[0] ?? "");
+      const bytes = "secrets" in end ? end.secrets[0] : await readFile(end.paths[0] ?? "");
       assert.equal(new TextDecoder().decode(bytes), "hunter2\n");
       assert.deepEqual(await readdir(dir), folder === null ? [] : ["secret.txt"]);
       assert.equal(said(h, "progress"), false, "its progress would tell its length");
@@ -2696,7 +2696,7 @@ for (const showSecret of [true, false]) {
     const [a, b] = [join(dir, "a.txt"), join(dir, "b.txt")];
     const end = await h.receiver.done;
     if (showSecret) {
-      assert.deepEqual(end, { type: "saved", paths: [a, b], secret: Buffer.from("hunter2") });
+      assert.deepEqual(end, { type: "saved", paths: [a, b], secrets: [Buffer.from("hunter2")] });
       assert.deepEqual((await readdir(dir)).sort(), ["a.txt", "b.txt"]);
     } else {
       const secret = join(dir, "secret.txt");
@@ -2731,7 +2731,7 @@ for (const showSecret of [true, false]) {
     assert.deepEqual(
       await h.receiver.done,
       showSecret
-        ? { type: "saved", secret: Buffer.from("hunter2") }
+        ? { type: "saved", secrets: [Buffer.from("hunter2")] }
         : { type: "saved", paths: [join(dir, "secret.txt")] },
     );
     assert.deepEqual(await readdir(dir), showSecret ? [] : ["secret.txt"]);
@@ -2741,6 +2741,48 @@ for (const showSecret of [true, false]) {
     );
   });
 }
+
+test("a send link's several secrets are handed over in order, or saved numbered", async () => {
+  const items = () => [text("hunter2"), new File(["a file"], "a.txt"), text("swordfish")];
+  const shown = await startLink({ showSecret: true });
+  send(await pairLink(shown), items());
+  const file = join(dir, "a.txt");
+  assert.deepEqual(await shown.receiver.done, {
+    type: "saved",
+    paths: [file],
+    secrets: [Buffer.from("hunter2"), Buffer.from("swordfish")],
+  });
+  await rm(file);
+  const saved = await startLink({ showSecret: false });
+  send(await pairLink(saved), items());
+  const [one, two] = [join(dir, "secret-1.txt"), join(dir, "secret-2.txt")];
+  assert.deepEqual(await saved.receiver.done, { type: "saved", paths: [one, file, two] });
+  assert.equal(await readFile(one, "utf8"), "hunter2");
+  assert.equal(await readFile(two, "utf8"), "swordfish");
+  assert.deepEqual(
+    saved.events.flatMap((e) => (e.type === "progress" ? [e.bytes] : [])),
+    [6, 6],
+  );
+});
+
+test("numbered secrets never replace a file, or one sent under the same name", async () => {
+  const taken = join(dir, "secret-1.txt");
+  await writeFile(taken, "mine");
+  const saved = await startLink({ showSecret: false });
+  send(await pairLink(saved), [
+    new File(["a file"], "secret-2.txt"),
+    text("hunter2"),
+    text("swordfish"),
+  ]);
+  const [file, one, two] = ["secret-2.txt", "secret-1 (1).txt", "secret-2 (1).txt"].map((name) =>
+    join(dir, name),
+  );
+  assert.deepEqual(await saved.receiver.done, { type: "saved", paths: [file, one, two] });
+  assert.equal(await readFile(taken, "utf8"), "mine");
+  assert.equal(await readFile(file ?? "", "utf8"), "a file");
+  assert.equal(await readFile(one ?? "", "utf8"), "hunter2");
+  assert.equal(await readFile(two ?? "", "utf8"), "swordfish");
+});
 
 test("progress while a file arrives leaves out the secret before it", async () => {
   const h = await startLink();
@@ -2944,7 +2986,7 @@ test("a send link's files under way continue after a drop, with a join that wait
   assert.deepEqual(await h.receiver.done, {
     type: "saved",
     paths: [bigPath()],
-    secret: Buffer.from("hunter2"),
+    secrets: [Buffer.from("hunter2")],
   });
   assert.ok(BIG.equals(await readFile(bigPath())), "the same bytes");
   assert.equal(count.frames, 2 + (BIG_CHUNKS - 2) + 1, "INIT, META, the rest and END");

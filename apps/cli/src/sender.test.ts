@@ -984,7 +984,7 @@ async function startText(text: string, from?: string): Promise<Harness> {
   const f = fakes();
   const sender = await createSender({
     ...f.seams,
-    text,
+    texts: [text],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     relayUrls: undefined,
@@ -1694,7 +1694,7 @@ async function startSeveral(): Promise<Harness> {
   const sender = await createSender({
     ...f.seams,
     paths: [join(dir, "b.csv"), join(dir, "file.txt")],
-    text: "hunter2",
+    texts: ["hunter2"],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     relayUrls: undefined,
@@ -1723,6 +1723,35 @@ test("several files and a secret go to a link as one bundle: the files in order,
     [TEXT_NAME, TEXT_TYPE, 7],
   ]);
   assert.equal(new TextDecoder().decode(item), "a,b\nhellohunter2");
+});
+
+test("several secrets go to a link in their order, with no rule of one chunk", async () => {
+  const f = fakes();
+  const sender = await createSender({
+    ...f.seams,
+    texts: ["hunter2", "swordfish"],
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    relayUrls: undefined,
+    log() {},
+  });
+  const h: Harness = { ...f, sender, logs: [] };
+  harness = h;
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  const { channel, frames } = keeping(secret);
+  // Too small for the longest secret in one chunk, which only a lone secret needs.
+  peer.onOpen?.(channel, openInfo("direct", MAX_TEXT_BYTES));
+  const { bytes } = await sentThrough(secret, frames);
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [
+    [TEXT_NAME, TEXT_TYPE, 7],
+    [TEXT_NAME, TEXT_TYPE, 9],
+  ]);
+  assert.equal(new TextDecoder().decode(item), "hunter2swordfish");
 });
 
 test("an answer to a request goes in the form's order, whatever the order of the arguments", async () => {
