@@ -66,6 +66,17 @@ test("a file of several slices is hashed in the worker, whole", async () => {
   assert.ok(worker.stopped);
 });
 
+test("a file one byte over a slice is hashed in the worker", async () => {
+  const hashOffPage = await openPage();
+  const worker = await realWorker();
+  const over = bytes.subarray(0, HASH_SLICE_BYTES + 1);
+  assert.deepEqual(
+    await hashOffPage(new File([over], "c.bin"), signal, () => worker),
+    sha256(over),
+  );
+  assert.equal(worker.posted, 4, "a start, 2 slices and the digest");
+});
+
 test("a file of one slice starts no worker", async () => {
   const { hashOffPage } = await newTab();
   let opened = 0;
