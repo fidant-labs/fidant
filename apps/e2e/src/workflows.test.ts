@@ -249,6 +249,17 @@ for (const [workflow, job, title, unless] of [
   });
 }
 
+test("served-code.yml runs on each push to production and on a schedule, and no such run cancels one in progress", () => {
+  const { on, concurrency } = parse("served-code.yml") as Record<string, Record<string, unknown>>;
+  assert.deepEqual(on?.push, { branches: ["production"] });
+  assert.deepEqual(on?.schedule, [{ cron: "17 * * * *" }]);
+  assert.match(String(concurrency?.group), /^served-code-\$\{\{ github\.ref \}\}$/);
+  assert.match(
+    String(concurrency?.["cancel-in-progress"]),
+    /^\$\{\{ github\.event_name == 'pull_request' \}\}$/,
+  );
+});
+
 test("served-code.yml's build and compare hold no secret and no write, and compare installs nothing", () => {
   type Scoped = {
     needs?: unknown;
@@ -287,7 +298,7 @@ test("served-code.yml's build and compare hold no secret and no write, and compa
   );
 });
 
-test("served-code.yml reports a difference apart from a check that didn't finish, on the Actions bot's open issue or a new one", () => {
+test("served-code.yml reports a difference apart from a check that didn't compare everything, on the Actions bot's open issue or a new one", () => {
   const title = "Served code check failed";
   const body = (said: string) =>
     `https://github.com/fidant-labs/fidant/actions/runs/1\n\n${said}\n\nWhat to do next: https://github.com/fidant-labs/fidant/blob/main/docs/runbooks/served-code.md`;
@@ -311,7 +322,9 @@ test("served-code.yml reports a difference apart from a check that didn't finish
     "comment",
     "7",
     "--body",
-    body("The check did not finish, so it says nothing about what fidant.se serves."),
+    body(
+      "The check did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why.",
+    ),
   ]);
   assert.ok(existsSync(new URL("../../../docs/runbooks/served-code.md", import.meta.url)));
 });

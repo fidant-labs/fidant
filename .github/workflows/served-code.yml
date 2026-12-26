@@ -1,7 +1,9 @@
 name: Served code
 
-# Compares fidant.se with a build of the public code (0183). An alarm in AWS goes off when no scheduled run passes for 3 hours.
+# Compares fidant.se with a build of the public code after each release and on a schedule, which GitHub can start hours late (0183). No alarm tells when it has stopped.
 on:
+  push:
+    branches: [production]
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -13,6 +15,7 @@ on:
 permissions:
   contents: read
 
+# A waiting run gives way to a newer one for the same branch, which builds production's newest commit and so checks no less.
 concurrency:
   group: served-code-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -75,7 +78,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/scripts/check-served.ts "$RUNNER_TEMP/web" "$COMMIT"
 
-  # Quiet when production moved on during the run, because the next run checks the new build.
+  # Quiet when production moved on during the run, because the push that moved it starts a run of its own.
   report:
     needs: [build, compare]
     if: always() && github.event_name != 'pull_request' && (needs.build.result == 'failure' || needs.build.result == 'cancelled' || needs.compare.result == 'failure' || needs.compare.result == 'cancelled') && needs.compare.outputs.result != 'superseded'
@@ -93,7 +96,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RESULT: ${{ needs.compare.outputs.result }}
         run: |
-          said="The check did not finish, so it says nothing about what fidant.se serves."
+          said="The check did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why."
           [ "$RESULT" != different ] || said="fidant.se answered with something else than a build of the public code. The log of the compare job lists what differs."
           body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"$'\n\n'"$said"$'\n\n'"What to do next: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/served-code.md"
           # Anyone can open an issue with this title, so only one the Actions bot opened counts.
