@@ -2418,12 +2418,15 @@ test.describe("the relay box", () => {
         inRelay("systemctl", "show", "-p", property, "--value", "fidant-relay-log");
       const size = async () => Number(await inRelay("sh", "-c", `wc -c <${dir}/turn.log`));
       const start = () => inRelay("systemctl", "start", "fidant-relay-log");
+      const strayLogs = () => inRelay("find", "/tmp", "/var/tmp", "/var/log", "-name", "turn*log");
+      const openFiles = () =>
+        inRelay("sh", "-c", "ls -l /proc/$(systemctl show -p MainPID --value coturn)/fd");
       const off = "/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= --log-file=/dev/null ";
       const on = `/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= --verbose --new-log-timestamp --log-file=${dir}/turn.log `;
       const expectOff = async () => {
         expect(await command()).toBe(off);
         expect(await inRelay("sh", "-c", `grep -c ${dir} /proc/mounts; ls -A ${dir}`)).toBe("0\n");
-        expect(await inRelay("find", "/tmp", "/var/tmp", "/var/log", "-name", "turn*log")).toBe("");
+        expect(await strayLogs()).toBe("");
         expect(await inRelay("systemctl", "is-active", "coturn")).toBe("active\n");
       };
       const turnOff = () =>
@@ -2436,10 +2439,9 @@ test.describe("the relay box", () => {
       await withUndo([turnOff], async () => {
         await start();
         expect(await command()).toBe(on);
-        // In memory, so a reboot deletes it, and the unit isn't enabled, so a reboot doesn't start it.
+        // In memory, so a reboot deletes it.
         expect(await inRelay("findmnt", "-no", "FSTYPE,SIZE", dir)).toMatch(/^tmpfs\s+64M\n$/);
-        expect(await inRelay("stat", "-c", "%a %U:%G", dir)).toBe("1770 root:turnserver\n");
-        expect(await unit("UnitFileState")).toBe("static\n");
+        expect(await inRelay("stat", "-c", "%a %U:%G", dir)).toBe("750 root:turnserver\n");
         const [sender, recipient] = await relayPeers(actor);
         const { echoed } = await relayedChannel(sender, recipient, relayIce("udp", secret));
         expect(echoed).toBe(true);
@@ -2464,6 +2466,31 @@ test.describe("the relay box", () => {
         expect(await command()).toBe(on);
         expect(await size()).toBeGreaterThan(before);
 
+        // A full log takes no more lines, and coturn then writes them nowhere else and goes on relaying.
+        await inRelay(
+          "sh",
+          "-c",
+          `dd if=/dev/zero of=${dir}/turn.log oflag=append conv=notrunc bs=1M 2>/dev/null || true`,
+        );
+        for (const restart of [false, true]) {
+          if (restart) {
+            await inRelay("systemctl", "restart", "coturn");
+          }
+          expect(
+            (await relayedChannel(sender, recipient, relayIce("udp", secret))).echoed,
+            `restart: ${restart}`,
+          ).toBe(true);
+          expect(await strayLogs()).toBe("");
+          // coturn closes the log when a write to it fails, so it did have lines to write.
+          expect(await openFiles()).not.toContain("turn.log");
+        }
+        await inRelay("journalctl", "--sync");
+        const journal = (await inRelay("journalctl", "-b", "-o", "export", "--no-pager")).split(
+          "\n",
+        );
+        expect(journal).toContain("UNIT=fidant-relay-log.service");
+        expect(journal.filter((line) => line === "_COMM=turnserver")).toEqual([]);
+
         // A restart, such as one a package upgrade makes, turns it off instead of starting over.
         await inRelay("sh", "-c", "systemctl restart fidant-relay-log 2>/dev/null || true");
         await expectOff();
@@ -2475,8 +2502,10 @@ test.describe("the relay box", () => {
           `mkdir -p ${override} && printf '[Service]\\nExecStart=\\nExecStart=/usr/bin/sleep 5\\n' \
             >${override}/short.conf && systemctl daemon-reload`,
         );
-        await start();
-        expect(await command()).toBe(on);
+        // In one call, so that a slow machine doesn't look after the 5 s have passed.
+        expect(
+          await inRelay("sh", "-c", `systemctl start fidant-relay-log && cat ${dir}/on`),
+        ).toContain("--verbose");
         await expect.poll(() => unit("ActiveState"), { timeout: 20_000 }).toBe("inactive\n");
         await expectOff();
       });

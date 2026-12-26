@@ -1669,13 +1669,26 @@ test("the relay's coturn logs to /dev/null unless fidant-relay-log, which ends w
     "EnvironmentFile=-/run/fidant-relay-log/on",
     "ExecStart=",
     "ExecStart=/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= $RELAY_LOG",
+    "ReadOnlyPaths=/tmp /var/tmp",
+    "StandardOutput=null",
   ]);
-  const unit = file("/etc/systemd/system/fidant-relay-log.service");
-  assert.deepEqual(
-    unit.filter((line) => /^(ExecStart|Restart|RuntimeMaxSec)=/.test(line)),
-    ["ExecStart=/usr/bin/sleep 6d"],
-  );
-  assert.ok(!unit.includes("[Install]"));
+  assert.deepEqual(file("/etc/systemd/system/fidant-relay-log.service"), [
+    "[Unit]",
+    "Description=Log the relay's traffic for 6 days, then delete the log",
+    "",
+    "[Service]",
+    "TimeoutSec=5min",
+    "ExecStartPre=/usr/bin/mount -t tmpfs -o X-mount.mkdir,size=64m,mode=750,gid=turnserver tmpfs /run/fidant-relay-log",
+    "ExecStartPre=/usr/bin/install -m 660 -g turnserver /dev/null /run/fidant-relay-log/turn.log",
+    `ExecStartPre=/bin/sh -c 'echo "RELAY_LOG=--verbose --new-log-timestamp --log-file=/run/fidant-relay-log/turn.log" >/run/fidant-relay-log/on'`,
+    "ExecStartPre=-/usr/bin/systemctl try-restart coturn",
+    "ExecStart=/usr/bin/sleep 6d",
+    "ExecStopPost=-/usr/bin/rm -f /run/fidant-relay-log/on",
+    "ExecStopPost=-/usr/bin/systemctl try-restart coturn",
+    "ExecStopPost=-/usr/bin/truncate -c -s 0 /run/fidant-relay-log/turn.log",
+    "ExecStopPost=-/usr/bin/umount -l /run/fidant-relay-log",
+    "ExecStopPost=-/usr/bin/systemctl --no-block stop fidant-relay-log",
+  ]);
 });
 
 test("the relay's writers name their temp files with mktemp, never a fixed name", () => {
@@ -1725,7 +1738,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-a9db289c");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-d331414a");
 });
 
 test("the relay box waits for its key pair, which FidantApp's key pair function makes under fidant-relay-sto-key", () => {
