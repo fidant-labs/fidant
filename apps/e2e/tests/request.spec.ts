@@ -2333,6 +2333,8 @@ test("the request page says when it can't reach the server, before the link is c
   const shown = page.getByRole("status", { name: "Request link for Person 1" });
   await expect(shown).toHaveText(/\/s\//);
   const link = (await shown.textContent()) ?? "";
+  // Shown once the page began its attempt, which starts the 10 s.
+  await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
   await page.clock.fastForward(10_000);
   await expectLost();
   await page.getByRole("button", { name: "Continue" }).nth(1).click();
