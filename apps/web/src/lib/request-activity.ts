@@ -73,7 +73,8 @@ export function requestReporter(
     }
   };
   const routed = (connection: Connection, path: OpenPath | undefined) => {
-    if (!path) {
+    // Once our relay carried files on this connection, leaving it gets no line (0181).
+    if (!path || (path !== "relay" && connection.route === "relay" && connection.receiving)) {
       return;
     }
     const next = route(path);

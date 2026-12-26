@@ -3,9 +3,9 @@
 - Status: Accepted
 - Date: 2026-12-26
 - Linear: FID-986
-- Features: relay, recovery, cli
+- Features: send, request, relay, recovery, cli
 
-This record amends 0031 (`0031-ice-restart-recovery.md`) and 0033 (`0033-signal-socket-takeover.md`).
+This record amends 0031 (`0031-ice-restart-recovery.md`), 0033 (`0033-signal-socket-takeover.md`) and 0177 (`0177-activity-log-on-link-cards.md`).
 
 ## Context
 
@@ -52,6 +52,7 @@ On 2026-12-26, two peer connections in one page on one Mac, in Playwright's Chro
 3. While connected, the route shown is the connection's. Once the relay was the route while the recipient was taking the files, the route shown for that transfer stays the relay. An attempt that continues the transfer keeps that, and one that starts from the beginning clears it. The sender knows which it is from the offset in ACCEPT.
 4. That memory is in the shared core, not in a page: `relayed` in `packages/transfer/src/sender-state.ts`, and in `packages/transfer/src/receiver-controller.ts`, whose `route` event says what to show. The `path` event of both controllers still says how the connection itself runs, for the Traces list.
 5. The sender sends `path` with `relay` once more when a connection that it reported as `direct` or `stun` moves to the relay.
+6. In a link's activity log each connection's line names that connection's own route, so a direct connection that continues a relayed transfer says "Connected directly" under the relayed one. Its line stays "Connected" while the route is unknown. A move to the relay gets a line. A move off it gets one only before the recipient takes the files.
 
 ### Replacements
 
@@ -60,6 +61,7 @@ On 2026-12-26, two peer connections in one page on one Mac, in Playwright's Chro
 | 0031, The path | "A page whose connection never left `connected` during a recovery reads nothing again."                                             | It reads the route again when its browser says that ICE moved to another pair.                                                                                |
 | 0031, The path | "The sender doesn't report the path to the server again. The server's `path` line still describes how the connection first opened." | It reports it again only when the connection moved to the relay after it opened directly. The first line still describes how the connection first opened.     |
 | 0033           | "The sender reports it once, when its data channel opens (0031)."                                                                   | It reports it when its data channel opens, if the route is known, and otherwise once a read names one. A later report still changes nothing about the arming. |
+| 0177, 3        | "The "Connected" line comes when the channel opens and names the route once the browser says which it is, up to a second later"     | The same, and it stays "Connected" if the browser doesn't say. A route that changes later gets a line as point 6 says.                                        |
 
 ## Consequences
 
@@ -69,4 +71,4 @@ On 2026-12-26, two peer connections in one page on one Mac, in Playwright's Chro
 - The CLI's library reports no change of pair. Its menu follows a change only when the connection was down in between, and the CLI can't restart ICE.
 - The two ends can name different routes for a few seconds, because each browser moves at its own time.
 - The relay backstop (0008) also runs when ICE moves to another pair, so it can end a refused relay earlier.
-- Checks: `peer.test.ts`, `sender-state.test.ts`, `sender-controller.test.ts` and `receiver-controller.test.ts` in `packages/transfer/src`, and `apps/web/src/lib/trace-log.test.ts`.
+- Checks: `peer.test.ts`, `sender-state.test.ts`, `sender-controller.test.ts` and `receiver-controller.test.ts` in `packages/transfer/src`, and `trace-log.test.ts`, `send-activity.test.ts` and `request-activity.test.ts` in `apps/web/src/lib`.

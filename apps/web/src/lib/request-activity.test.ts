@@ -29,7 +29,7 @@ function card(group = false) {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const sender = (key = "A"): RequestReport => ({ type: "sender", key });
-const connected = (path: OpenPath = "direct"): RequestReport => ({
+const connected = (path: OpenPath | undefined): RequestReport => ({
   type: "connected",
   path: Promise.resolve(path),
 });
@@ -122,6 +122,34 @@ test("a route that changes gets a line only when it moves on or off the relay", 
   );
 });
 
+test("a connection whose route isn't known claims none, and its next route is its own", async () => {
+  const unknown: RequestReport = { type: "path", path: undefined };
+  assert.deepEqual(await linesOf(sender(), connected(undefined), unknown, receiving), [
+    "opened",
+    "connected",
+    "receiving",
+  ]);
+  assert.deepEqual(
+    await linesOf(sender(), connected("direct"), unknown, { type: "path", path: "relay" }),
+    ["opened", "direct", "relay"],
+  );
+});
+
+test("a submission our relay carried a part of gets no direct line", async () => {
+  const relay: RequestReport = { type: "path", path: "relay" };
+  const direct: RequestReport = { type: "path", path: "direct" };
+  assert.deepEqual(
+    await linesOf(sender(), connected("relay"), receiving, direct, relay, received),
+    ["opened", "relay", "receiving", "received"],
+  );
+  assert.deepEqual(await linesOf(sender(), connected("direct"), receiving, relay, direct), [
+    "opened",
+    "direct",
+    "receiving",
+    "relay",
+  ]);
+});
+
 test("the join that follows our relay's grant goes on with the same connection", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   assert.deepEqual(
@@ -173,7 +201,7 @@ test("a sender that leaves once it allowed our relay ends when its join was due,
 });
 
 test("a connection's end depends on how far it came and on how it ended", async () => {
-  const start = [sender(), connected()];
+  const start = [sender(), connected("direct")];
   const shown = ["opened", "direct"];
   assert.deepEqual(await linesOf(...start, over({ type: "declined" })), [...shown, "refused"]);
   assert.deepEqual(await linesOf(...start, receiving, lost), [...shown, "receiving", "broken"]);
@@ -197,7 +225,7 @@ test("a group's connection says how it ended, and a sender cut for stalling isn'
 });
 
 test("Stop while receiving ends the connection, and what still arrived counts as received", async () => {
-  const start = [sender(), connected(), receiving, over()];
+  const start = [sender(), connected("direct"), receiving, over()];
   const lines = ["opened", "direct", "receiving"];
   assert.deepEqual(await linesOf(...start), [...lines, "broken"]);
   assert.deepEqual(await linesOf(...start, received), [...lines, "received"]);
@@ -212,7 +240,7 @@ test("two connections of one sender at once each keep their own thread", async (
   second(connected("relay"));
   first(lost);
   second(receiving);
-  other(connected());
+  other(connected("direct"));
   second(received);
   other(over());
   await settle();
