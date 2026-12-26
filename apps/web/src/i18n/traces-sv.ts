@@ -324,7 +324,7 @@ export const traces: TracesText = {
           ["relay file", "Filens storlek, bara ungefär."],
           [
             "relay secret",
-            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med filer, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
+            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med något annat, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
           ],
           [
             "",
@@ -450,7 +450,7 @@ export const traces: TracesText = {
           ["file", "Filens storlek, bara ungefär."],
           [
             "secret",
-            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med filer, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
+            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med något annat, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
           ],
           [
             "",

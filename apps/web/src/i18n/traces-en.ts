@@ -329,7 +329,7 @@ export const traces = {
           ["relay file", "The file's size, only roughly."],
           [
             "relay secret",
-            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with files, or in a form with more fields, only adds to the rounded total size.",
+            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with anything else, or in a form with more fields, only adds to the rounded total size.",
           ],
           [
             "",
@@ -452,7 +452,7 @@ export const traces = {
           ["file", "The file's size, only roughly."],
           [
             "secret",
-            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with files, or in a form with more fields, only adds to the rounded total size.",
+            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with anything else, or in a form with more fields, only adds to the rounded total size.",
           ],
           [
             "",

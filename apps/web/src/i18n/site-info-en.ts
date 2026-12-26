@@ -141,7 +141,7 @@ export const info = {
     points: [
       [
         "Send from where you work",
-        "fidant send <file>... sends files, fidant send --secret a secret, or both at once. A menu lets you add recipients and copy each one's link.",
+        "fidant send <file>... sends files, fidant send --secret a secret, or several of each at once. A menu lets you add recipients and copy each one's link.",
       ],
       [
         "The same links as the web app",

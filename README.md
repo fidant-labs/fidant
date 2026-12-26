@@ -2,7 +2,7 @@
 
 Secure file transfer. Files are encrypted in the sender's browser, or in the CLI on the sender's computer when it sends the file itself, and no infrastructure (our servers, hosts, relays, email) can read file content, as long as fidant.se serves the published code (see `docs/how-fidant-works.md`, "The served code"), except through a peer-to-peer link that Fidant emails, which is off until verified transfers need it (`docs/decisions/0030-email-off-until-verified-transfers.md`), text that someone types by mistake after a Slack command, a link the sender's browser posts into a Slack conversation, which Slack keeps (see `docs/how-fidant-works.md`, "Starting from Slack"), and mail that someone sends to `limit@relay.fidant.se` (see `docs/decisions/0043-relay-share-per-address.md`). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
 
-fidant.se runs the app, and the CLI, `fidant`, sends too (`docs/features.md`). One link holds up to 10 items: files and at most one secret. BankID, receipts and the audit log come later. How it works is in `docs/how-fidant-works.md`.
+fidant.se runs the app, and the CLI, `fidant`, sends too (`docs/features.md`). One link holds up to 10 items, files and secrets together. BankID, receipts and the audit log come later. How it works is in `docs/how-fidant-works.md`.
 
 ## Run it locally
 
@@ -26,7 +26,7 @@ Send a file or secret:
 
 1. On the sending device, open the LAN address the server printed (like `https://192.168.1.20:8443`), not `localhost`. Links made on `localhost` won't work on other devices, and the page warns about it.
 2. Accept the certificate warning. Do this once on each device.
-3. Optionally type your name under "Your name", then add what to send: up to 10 items, files with "Add file" (or dropped on its box) and at most one secret with "Add secret". The name only travels inside the encrypted file description and, for a link Fidant emails (off by default), in the email too. The recipient sees it marked as not verified.
+3. Optionally type your name under "Your name", then add what to send: up to 10 items, files with "Add file" (or dropped on its box) and secrets with "Add secret", each in a box of its own. The name only travels inside the encrypted file description and, for a link Fidant emails (off by default), in the email too. The recipient sees it marked as not verified.
 4. Add each recipient by name. Each one gets their own link. Names stay in the sender's browser, unless the sender types them after one of the Slack commands or puts them in a mail to `limit@relay.fidant.se`.
 5. Copy each link and send it to that person yourself, for example in a chat.
 6. The recipient opens the link, sees "You've been sent something" with the total size, and clicks Receive. A secret is shown on the page. For a single file, browsers with a save picker (desktop Chrome and Edge) ask where to save it, and others download it by themselves when the transfer is done, with a "Save file" button as a fallback. For several files, the same browsers ask for a folder, and others give each file a "Download" button.
@@ -64,7 +64,7 @@ Server stdout is one JSON object per line, with allowlisted fields only: the eve
 - A link is a bearer token. Anyone who opens an unused link first gets what was sent, so a forwarded link can be taken by someone else.
 - `pnpm e2e` runs in headless Chromium; Firefox and WebKit run nightly (`apps/e2e/README.md`). Results of manual runs in other browsers and on other devices are tracked in [docs/demo-results.md](docs/demo-results.md).
 - Browsers without a save picker (Safari, Firefox) hold the whole received file in memory until it is saved, so very large files may fail there.
-- One link holds at most 10 items, and at most one of them a secret. To change what is sent, remove all recipients first, or, once a link has delivered, press "Send a new file or secret".
+- One link holds at most 10 items, files and secrets together. To change what is sent, remove all recipients first, or, once a link has delivered, press "Send a new file or secret".
 
 ## Development
 
