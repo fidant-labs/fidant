@@ -130,7 +130,10 @@ test.describe("safety number", () => {
     await sameNumber(sender, name, recipient);
     expect(await recipient.locator("#receive [role=status]:empty").count()).toBeGreaterThan(0);
 
-    await tabTo(recipient, recipient.getByRole("button", { name: "They said it matches" }));
+    const matches = recipient.getByRole("button", { name: "They said it matches" });
+    // As in the sender's dialog, Tab skips the answer buttons for the number's first half second.
+    await expect(matches).toBeEnabled();
+    await tabTo(recipient, matches);
     await recipient.keyboard.press("Enter");
     await expect(recipient.getByRole("heading", { name: "Safety number" })).toBeFocused();
     await expect(
