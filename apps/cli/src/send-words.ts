@@ -38,19 +38,18 @@ export const secretNames = (count: number): string[] =>
  */
 export function serverLines(log: (line: string) => void) {
   let said = false;
-  /** Whether a socket opened since the last loss. */
-  let reached = false;
+  /** The sources that have the server. */
+  const open = new Set<unknown>();
   const say = () => {
     if (!said) {
       said = true;
-      reached = false;
       log("Lost the server. Reconnecting…");
     }
   };
   const watch = serverWatch((gone) => {
     if (gone) {
       say();
-    } else if (said && reached) {
+    } else if (said && open.size > 0) {
       said = false;
       log("Reconnected to the server.");
     }
@@ -58,18 +57,24 @@ export function serverLines(log: (line: string) => void) {
   return {
     /** Says it at once. */
     lost(source?: unknown) {
+      open.delete(source);
       say();
-      reached = false;
       watch.lost(source);
     },
     /** `source` has no server yet: says it unless `back` or `done` comes within the page's 10 s. */
-    waiting: (source?: unknown) => watch.lost(source),
+    waiting(source?: unknown) {
+      open.delete(source);
+      watch.lost(source);
+    },
     back(source?: unknown) {
-      reached = true;
+      open.add(source);
       watch.clear(source);
     },
     /** `source` needs the server no more, which may still be gone. */
-    done: (source?: unknown) => watch.clear(source),
+    done(source?: unknown) {
+      open.delete(source);
+      watch.clear(source);
+    },
   };
 }
 

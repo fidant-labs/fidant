@@ -464,6 +464,21 @@ test("a group says that the server is back once no receiver is without it", asyn
   emit(1, "back");
   says(back, "the next one reached it");
 
+  emit(0, "connecting");
+  t.mock.timers.tick(10_000);
+  says(lost, "one hangs");
+  emit(1, "back");
+  emit(1, "done");
+  emit(0, "done");
+  says("", "the one that reached it needs it no more, and the other never did");
+  emit(0, "back");
+  says(back, "one reached it");
+
+  emit(1, "lost");
+  says(lost, "the other dropped");
+  emit(1, "done");
+  says(back, "the one left had it all along");
+
   group.events.emit("SIGINT", "SIGINT");
   await group.code;
 });
