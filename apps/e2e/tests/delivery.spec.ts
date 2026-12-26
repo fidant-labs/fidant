@@ -848,6 +848,9 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   const shown = memory.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
   await expect(memory.getByRole("button", { name: "Copy" })).toBeVisible();
+  await expect(
+    memory.getByText("The secret isn't saved anywhere. Copy it before you close this tab."),
+  ).toBeVisible();
 
   // With one, both files go into the picked folder, beside a file of the first one's name.
   const folder = await demo.open("folder");

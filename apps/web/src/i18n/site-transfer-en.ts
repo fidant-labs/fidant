@@ -569,8 +569,12 @@ export const transfer = {
       sentBody: "Something is waiting for you.",
       saveTitle: "Choose where to save",
       saveBody: "The download starts once you have.",
-      doneBody: (secret: boolean): string =>
-        secret ? "Open the tab to see it." : "We checked it: this is exactly what was sent.",
+      doneBody: (secrets: number): string =>
+        secrets > 1
+          ? "Open the tab to see them."
+          : secrets === 1
+            ? "Open the tab to see it."
+            : "We checked it: this is exactly what was sent.",
       stoppedTitle: "Not received",
       stoppedBody: "Open the tab to see why.",
     },
@@ -970,9 +974,13 @@ export const transfer = {
     unsendable: (name: string, channel?: string) =>
       `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
     receivingTitle: "Opening the secret…",
-    doneTitle: "Here's the secret",
+    doneTitle: (secrets: number): string =>
+      secrets > 1 ? "Here are the secrets" : "Here's the secret",
     textLabel: "The secret",
-    notSaved: "It isn't saved anywhere. Copy it before you close this tab.",
+    notSaved: (secrets: number): string =>
+      secrets > 1
+        ? "The secrets aren't saved anywhere. Copy them before you close this tab."
+        : "The secret isn't saved anywhere. Copy it before you close this tab.",
     copy: "Copy secret",
     copyNote: {
       copied: "Copied",

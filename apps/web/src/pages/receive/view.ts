@@ -4,6 +4,7 @@ import type { CodeResult } from "@fidant/protocol";
 import type { BundleItem } from "@fidant/transfer/bundle";
 import type { FileOffer } from "@fidant/transfer/receive-file";
 import type { Messages } from "../../i18n/site-en.ts";
+import type { TransferText } from "../../i18n/site-transfer-en.ts";
 
 /** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
 export type ProblemKey = keyof Messages["receive"]["problems"];
@@ -48,6 +49,16 @@ export type DoneItem = Omit<BundleItem, "blob"> & {
   saved?: true;
   savedAs?: string | undefined;
 };
+
+/** How many secrets arrived, or 0 when a file did too: nothing was downloaded then. */
+export const secretsAlone = ({ offer, items }: Extract<View, { s: "done" }>): number =>
+  offer.text ? 1 : items?.every((item) => item.kind === "text") ? items.length : 0;
+
+/** What the page says once all is in: the heading's hidden status, the bar and the notification. */
+export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): string {
+  const secrets = secretsAlone(view);
+  return secrets > 0 ? t.secret.doneTitle(secrets) : t.receive.doneTitle;
+}
 
 /** The level of a step's heading: h1, or h2 on a request, under the Request a file page's h1. */
 export type HeadingTag = "h1" | "h2";

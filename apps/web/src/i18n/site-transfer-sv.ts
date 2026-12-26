@@ -501,10 +501,12 @@ export const transfer: TransferText = {
       sentBody: "Något väntar på dig.",
       saveTitle: "Välj var du vill spara",
       saveBody: "Nedladdningen börjar när du har valt.",
-      doneBody: (secret: boolean) =>
-        secret
-          ? "Öppna fliken för att se den."
-          : "Vi har kontrollerat det: det här är exakt det som skickades.",
+      doneBody: (secrets: number) =>
+        secrets > 1
+          ? "Öppna fliken för att se dem."
+          : secrets === 1
+            ? "Öppna fliken för att se den."
+            : "Vi har kontrollerat det: det här är exakt det som skickades.",
       stoppedTitle: "Inte mottaget",
       stoppedBody: "Öppna fliken för att se varför.",
     },
@@ -881,9 +883,12 @@ export const transfer: TransferText = {
     unsendable: (name: string) =>
       `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
     receivingTitle: "Öppnar hemligheten…",
-    doneTitle: "Här är hemligheten",
+    doneTitle: (secrets: number) => (secrets > 1 ? "Här är hemligheterna" : "Här är hemligheten"),
     textLabel: "Hemligheten",
-    notSaved: "Den sparas inte någonstans. Kopiera den innan du stänger fliken.",
+    notSaved: (secrets: number) =>
+      secrets > 1
+        ? "Hemligheterna sparas inte någonstans. Kopiera dem innan du stänger fliken."
+        : "Hemligheten sparas inte någonstans. Kopiera den innan du stänger fliken.",
     copy: "Kopiera hemligheten",
     copyNote: {
       copied: "Kopierad",

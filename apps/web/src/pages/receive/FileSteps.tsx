@@ -18,7 +18,7 @@ import { keepOpen } from "../../lib/keep-open.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile, filesGoTo } from "../../lib/sink.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
-import type { DoneItem, HeadingTag, Offer, View } from "./view.ts";
+import { type DoneItem, doneTitle, type HeadingTag, type Offer, type View } from "./view.ts";
 
 type FileView = Extract<View, { offer: Offer }>;
 
@@ -47,11 +47,14 @@ function FileStep({
   const { offer } = view;
   const state: DirectState =
     view.s === "offer" || view.s === "save" ? "ready" : view.s === "receiving" ? "active" : "done";
-  const words = offer.text ? t.secret : t.receive;
   // The heading stays the same from the offer to done: the file's box and the bottom bar show
   // the status. Focus still moves to it on each step, so a screen reader hears the status too.
   const status =
-    view.s === "receiving" ? words.receivingTitle : view.s === "done" ? words.doneTitle : "";
+    view.s === "receiving"
+      ? (offer.text ? t.secret : t.receive).receivingTitle
+      : view.s === "done"
+        ? doneTitle(t, view)
+        : "";
   return (
     <>
       {/* The sender's typed name stays at the top on every step, as the send page's step label
@@ -350,6 +353,7 @@ export function DoneStep({
   setView: Dispatch<StateUpdater<View>>;
 }) {
   const { t, lang } = useI18n();
+  const id = useId();
   const { offer } = view;
   const textBlob = offer.text ? view.blob : undefined;
   // A send has no labels, so several secrets are told apart by number.
@@ -370,7 +374,7 @@ export function DoneStep({
               // RECEIPT already went out, so the link is spent: no Try again.
               onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
             />
-            <Hint>{t.secret.notSaved}</Hint>
+            <Hint>{t.secret.notSaved(1)}</Hint>
           </>
         )
       ) : (
@@ -381,15 +385,23 @@ export function DoneStep({
                 <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
                 {file.fields ? t.receive.bundle.verified : t.receive.sent.verified}
               </p>
+              {texts.length > 0 && <Hint class="m-0">{t.secret.notSaved(texts.length)}</Hint>}
               {view.items.map((item, i) => {
                 const label = labelOf(item);
                 return (
                   <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">
-                    {label && <h3 class="m-0 text-base font-semibold wrap-anywhere">{label}</h3>}
+                    {label && (
+                      <h3 id={`${id}-${i}`} class="m-0 text-base font-semibold wrap-anywhere">
+                        {label}
+                      </h3>
+                    )}
                     {item.kind !== "file" && item.blob && holdFile ? (
                       <p class="m-0 text-muted-foreground">{t.receive.held}</p>
                     ) : item.kind !== "file" && item.blob ? (
-                      <ShownText blob={item.blob} {...(label && { label })} />
+                      <ShownText
+                        blob={item.blob}
+                        {...(label && { label, labelId: `${id}-${i}` })}
+                      />
                     ) : (
                       <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <p class="m-0 flex min-w-0 flex-wrap gap-x-1.5">
