@@ -78,6 +78,8 @@ test("etaTracker starts anew after a standstill", () => {
   assert.equal(left(12_000, 6_100_000), undefined);
   assert.equal(left(15_000, 7_000_000), undefined);
   assert.equal(left(17_000, 8_000_000), 4);
+  // Every byte is in: a check that is held up has no time left to show.
+  assert.equal(left(18_000, 10_000_000), undefined);
 });
 
 test("formatTimeLeft rounds to steps that don't flicker", () => {

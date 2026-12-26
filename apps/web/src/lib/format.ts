@@ -73,7 +73,7 @@ export function formatProgress(bytes: number, total: number, lang: Lang): string
 /** How long a download stands still before the page says so instead of how long is left. */
 export const STILL_MS = 5000;
 
-/** How long a transfer of `total` bytes has left, from the rate over the last `windowMs`; undefined while the connection warms up, at the start and after a standstill. */
+/** How long a transfer of `total` bytes has left, from the rate over the last `windowMs`; undefined while the connection warms up, at the start and after a standstill, and once every byte is in. */
 export function etaTracker(total: number, windowMs = 2000, warmupMs = 5000) {
   let samples: Array<readonly [number, number]> = [];
   let start: number | undefined;
@@ -87,7 +87,7 @@ export function etaTracker(total: number, windowMs = 2000, warmupMs = 5000) {
       samples.shift();
     }
     const [since, from] = samples[0] ?? [now, bytes];
-    if (now - start < warmupMs || bytes <= from) {
+    if (now - start < warmupMs || bytes <= from || bytes >= total) {
       return undefined;
     }
     return ((total - bytes) * (now - since)) / (bytes - from) / 1000;
