@@ -168,7 +168,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara.",
+            "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara. Tills den har svarat räknar den också anropet efter nätverksadressen det kom från, som är Slacks, inte din.",
           ],
           [
             "",
