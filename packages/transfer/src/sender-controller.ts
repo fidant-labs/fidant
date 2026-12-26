@@ -280,7 +280,7 @@ type Connection = {
   number?: string;
   /** What the sender said about the safety number, once they said it. */
   said?: boolean;
-  pathSent?: ConnectionPath;
+  pathSent?: boolean;
   /** Resolves once the path was read and reported, so the socket can close after it. */
   pathDone?: Promise<void>;
 };
@@ -345,12 +345,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
     }
   };
 
-  /** The first path of a connection, and `relay` once more if it moves to the relay later. */
   const sendPath = (linkId: string, connection: Connection, path: ConnectionPath) => {
-    const { pathSent } = connection;
-    if (!pathSent || (path === "relay" && (pathSent === "direct" || pathSent === "stun"))) {
-      connection.pathSent = path;
-      signaling.send({ t: "path", link: linkId, path });
+    // The message names no attempt, so one read late must not count for the attempt that followed.
+    if (!connection.pathSent && (connections.get(linkId) ?? connection) === connection) {
+      connection.pathSent = signaling.send({ t: "path", link: linkId, path });
     }
   };
 
@@ -605,7 +603,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       onClose(reason, _detail, name) {
         // `_detail` can quote SDP: never pass it on.
         emit({ type: "peer-closed", linkId, reason, ...(name && { name }) });
-        if (reason === "connection-failed") {
+        if (reason === "connection-failed" && !connection.pathDone) {
           sendPath(linkId, connection, "failed");
         }
         if (reason === "outdated" || reason === "peer-outdated") {
