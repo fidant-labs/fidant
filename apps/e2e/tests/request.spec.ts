@@ -31,6 +31,7 @@ import {
 } from "../src/cli.ts";
 import {
   allowClipboard,
+  askingNotification,
   breakableSender,
   canaryFile,
   choose,
@@ -2207,7 +2208,7 @@ test("one bar sums up two request links, names the one that needs the requester 
   await page.setViewportSize({ width: 390, height: 844 });
   await look(page, "100%");
   await bar.getByRole("button", { name: `Show ${long}` }).click();
-  await expect(card(long).getByText(long, { exact: true })).toBeFocused();
+  await expect(card(long).getByText("Compare the safety number with the sender")).toBeFocused();
   const compare = page.getByRole("button", { name: `Compare number for ${long}` });
   await expect(compare).toBeInViewport();
   await compare.click();
@@ -2220,9 +2221,48 @@ test("one bar sums up two request links, names the one that needs the requester 
   await expect(bar.getByRole("button", { name: /^Show/ })).toHaveCount(0);
   await submit("Person 1", "sender-b", first);
   await bar.getByRole("button", { name: "Show Person 1" }).click();
+  await expect(card("Person 1").getByRole("heading", { name: label })).toBeFocused();
   await expect(bar).not.toContainText("All links done");
   await card("Person 1").getByRole("link", { name: "Download" }).click();
   await expect(bar).toContainText("All links done");
+});
+
+test("Show takes the focus of what it hides, and the last link takes Notify me's answer with it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Signed form");
+  const page = await demo.open("recipient");
+  await page.addInitScript(askingNotification);
+  await ask(page, "file", label);
+  await page.getByRole("button", { name: "Add link" }).click();
+  const bar = page.locator("[data-page-bar]");
+  const answer = bar.getByText("Notifications on");
+  const submit = async (link: string, who: string) => {
+    const shown = page.getByRole("status", { name: `Request link for ${link}` });
+    await expect(shown).toHaveText(/#/);
+    const sender = await openSubmit(demo, (await shown.textContent()) ?? "", who);
+    await chooseFor(sender, label, makeFile(leaks, canary.fork(link), 1000));
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  };
+
+  await bar.getByRole("button", { name: "Notify me" }).focus();
+  await submit("Person 1", "sender");
+  await expect(bar.getByRole("button", { name: "Show Person 1" })).toBeFocused();
+  await page.getByRole("link", { name: "Download" }).click();
+  await expect(bar).toContainText("1 of 2 links done");
+  await bar.getByRole("button", { name: "Notify me" }).press("Enter");
+  await expect(answer).toBeFocused();
+  await submit("Person 2", "sender-b");
+  await expect(bar.getByRole("button", { name: "Show Person 2" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await page.getByRole("button", { name: "Remove Person 2" }).click();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole("button", { name: "Add link" }).click();
+  await expect(bar).toContainText("Waiting for the sender");
+  await expect(answer).toHaveCount(0);
 });
 
 test("a one-person answer over the cap waits for Receive or Decline", async ({

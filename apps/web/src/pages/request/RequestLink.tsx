@@ -53,7 +53,7 @@ const PREVIEW_REQUEST: Request = {
 /** The ID of a card's safety-number check in the page's dialog, and of its status line, which takes focus after an answer. */
 export const checkId = (key: number) => `request-${key}`;
 
-/** The ID of a card's name, which takes focus after the bottom bar's Show. */
+/** The ID of a card's name. */
 export const nameId = (key: number) => `request-name-${key}`;
 
 export function RequestLink({

@@ -12,7 +12,15 @@ import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-cap
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { serverWatch } from "@fidant/transfer/server-watch";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
@@ -38,7 +46,7 @@ import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from ".
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
-import { linkTraces, requestBar } from "./request-bar.ts";
+import { type BarLink, linkTraces, requestBar } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -433,12 +441,28 @@ export function RequestPage({
   ) : (
     bar?.sub
   );
-  const onShow = (key: number) => {
+  const showButton = useRef<HTMLButtonElement>(null);
+  // Show hides Notify me and its answer, which share its cell, so it takes the focus one of them had.
+  useLayoutEffect(() => {
+    const show = showButton.current;
+    if (show?.parentElement?.contains(document.activeElement)) {
+      show.focus();
+    }
+  }, [asks === undefined]);
+  // Focus goes to the part of the card that needs the person: the safety number's line, the
+  // problem's heading or the reply's, else the link's name.
+  const onShow = ({ key, compare }: BarLink) => {
     const name = document.getElementById(nameId(key));
     const card = name?.closest("li");
-    if (name && card) {
-      name.tabIndex = -1;
-      glideTo(card, name);
+    const find = (part: string) => card?.querySelector<HTMLElement>(part);
+    const part =
+      (compare && find("[data-status]:not(:empty)")) ||
+      find("[role=alert] h2") ||
+      find("h2, h3") ||
+      name;
+    if (card && part) {
+      part.tabIndex = -1;
+      glideTo(card, part);
     }
   };
 
@@ -642,10 +666,11 @@ export function RequestPage({
           action={
             asks && (
               <Button
+                ref={showButton}
                 size="sm"
                 className="col-start-1 row-start-1"
                 aria-label={a.bar.showFor(asks.name)}
-                onClick={() => onShow(asks.key)}
+                onClick={() => onShow(asks)}
               >
                 {a.bar.show}
               </Button>
