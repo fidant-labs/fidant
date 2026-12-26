@@ -5,6 +5,8 @@ import type { BundleItem } from "@fidant/transfer/bundle";
 import type { FileOffer } from "@fidant/transfer/receive-file";
 import type { Messages } from "../../i18n/site-en.ts";
 import type { TransferText } from "../../i18n/site-transfer-en.ts";
+import { share } from "../../lib/format.ts";
+import { keepOpen } from "../../lib/keep-open.ts";
 
 /** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
 export type ProblemKey = keyof Messages["receive"]["problems"];
@@ -61,6 +63,48 @@ export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): 
     return t.receive.bundle.answersTitle;
   }
   return secrets > 0 ? t.secret.doneTitle(secrets) : t.receive.doneTitle;
+}
+
+/** Whether a file that arrived is only in this page's memory, and was never downloaded. */
+export const holdsUnsaved = (view: View): boolean =>
+  view.s === "done" &&
+  view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) === true;
+
+/** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. */
+export function barOf(t: TransferText, view: View) {
+  const { bar } = t.receive;
+  const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
+  const words = secret ? t.secret : t.receive;
+  const stayOpen = keepOpen(t);
+  const done = view.s === "done";
+  const waiting =
+    view.s === "connecting" || view.s === "receiving" || (view.s === "check" && view.said === true);
+  const [main, sub] = ((): [string, string | undefined] => {
+    switch (view.s) {
+      case "connecting":
+        return [view.waiting ? bar.waiting : bar.connecting, stayOpen];
+      case "verify":
+        return [bar.verify, stayOpen];
+      case "check":
+        return [view.said ? bar.checkWaiting : bar.check, stayOpen];
+      case "offer":
+        return [bar.offer, undefined];
+      case "save":
+        return [bar.save, stayOpen];
+      case "receiving":
+        return [words.receivingTitle, stayOpen];
+      case "done":
+        return [doneTitle(t, view), bar.checked];
+      case "declined":
+        return [t.receive.sent.declinedTitle, undefined];
+      case "refused":
+      case "failed":
+        return [bar.stopped, undefined];
+    }
+  })();
+  const progress =
+    view.s === "done" ? 1 : view.s === "receiving" ? share(view.bytes, view.offer.size) : 0;
+  return { main, sub, done, waiting, progress };
 }
 
 /** The level of a step's heading: h1, or h2 on a request, under the Request a file page's h1. */
