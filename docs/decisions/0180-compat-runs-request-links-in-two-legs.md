@@ -30,13 +30,14 @@ This record amends 0076 (`0076-run-released-commands-against-pull-requests.md`),
 ## Decision
 
 - `cli-compat` also runs the tests of `request.spec.ts` that start the CLI. `cliCompatSpecs` in `apps/e2e/src/groups.ts` lists the four specs, and `cliCompatGrep` there is the job's `--grep`, which Playwright matches against each test's file name and titles.
-- The job is a matrix of two legs, `cli-compat-1` and `cli-compat-2`. The plan takes `<part>/<parts>`, the leg and how many there are, and keeps every `<parts>`th supported release, so each leg gets old releases and new ones, which skip fewer tests. Each leg's plan still checks every supported release against the formula. A leg left with no release ends `success` with a notice.
+- The job is a matrix of two legs, `cli-compat-1` and `cli-compat-2`. The plan takes `<part>/<parts>`, the leg and how many there are, and keeps the releases whose version's three numbers, added up and divided by `<parts>`, leave `<part>` minus one: with two legs, 0.14.0 runs in `cli-compat-1` and 0.15.0 in `cli-compat-2`. So each leg gets old releases and new ones, which skip fewer tests. The version alone decides, not the release's place in the list, because each leg reads the tap itself: a release published between the two reads would otherwise move the others, and one could run in no leg. Each leg's plan still checks every supported release against the formula. A leg left with no release ends `success` with a notice.
 - `fail-fast` is off, so one leg's failure doesn't hide the other's.
 - Each leak assertion in the tests the job picks takes its message from `leakFailed`, so a retry clears none of them.
 
 ## Consequences
 
-- On that laptop the job's own step took 334 seconds for the first leg's seven releases and 288 for the second's six, one run each, with no test retried. With CI's setup and half the installs, that puts the slower leg at about 420 seconds, against the 459 the one job takes now. No CI run has measured it yet.
+- On that laptop the job's own step took 622 seconds for the 13 releases, one run each, with no test retried: about 285 for the first leg's six and 335 for the second's seven, 0.27.0 among them. With CI's setup and half the installs, that puts the slower leg at about 420 seconds, against the 459 the one job takes now. No CI run has measured it yet.
+- The legs are even only while versions go up by one number at a time. A run of releases that all fall to one leg, such as every second minor version, makes that leg slower, but no release is skipped.
 - Each new supported release adds 40 to 60 seconds to one leg, so about 25 to a pull request's wait on average. When that makes `cli-compat` too slow, a longer `part` list in `ci.yml` splits the releases further, with no other change, or the floor rises (0055).
 - `cli-compat-1` and `cli-compat-2` replace `cli-compat` among a pull request's checks. No rule names it: the ruleset requires `check`, and `e2e` reads every leg (0162).
 - A new CLI test in `request.spec.ts` runs with every supported release, so one of something new needs `needsCliAfter`.

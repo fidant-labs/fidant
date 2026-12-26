@@ -202,8 +202,13 @@ test("the legs share the releases, each release in exactly one", () => {
       `${parts} legs`,
     );
   }
-  assert.deepEqual(partOf(releases, { part: 2, parts: 2 }), published("0.2.0", "0.4.0"));
-  assert.deepEqual(partOf(releases, { part: 6, parts: 6 }), []);
+  assert.deepEqual(partOf(releases, { part: 1, parts: 2 }), published("0.2.0", "0.4.0"));
+  assert.deepEqual(partOf(releases, { part: 1, parts: 6 }), []);
+  assert.deepEqual(
+    partOf(published("0.1.0", "0.1.1", "0.2.0", "0.3.0"), { part: 2, parts: 2 }),
+    published("0.1.0", "0.3.0"),
+    "a release that only one leg sees moves no other",
+  );
 });
 
 test("parsePart takes <part>/<parts> counted from 1", () => {

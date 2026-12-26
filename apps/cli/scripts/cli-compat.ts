@@ -208,9 +208,18 @@ export function parsePart(text: string): { part: number; parts: number } | undef
   return part && parts && part <= parts ? { part, parts } : undefined;
 }
 
-/** The releases one leg runs: every `parts`th one, so each leg gets old and new releases alike. */
-export const partOf = <T>(releases: T[], { part, parts }: { part: number; parts: number }) =>
-  releases.filter((_, index) => index % parts === part - 1);
+/**
+ * The releases one leg runs. The version alone picks the leg, by the sum of its numbers, because
+ * each leg reads the tap itself and may see another list; consecutive versions take turns.
+ */
+export const partOf = <T extends Release>(
+  releases: T[],
+  { part, parts }: { part: number; parts: number },
+) =>
+  releases.filter(
+    ({ version }) =>
+      version.split(".").reduce((sum, number) => sum + Number(number), 0) % parts === part - 1,
+  );
 
 /** The next page's URL in a Link header, or null; a next page off api.github.com throws. */
 export function nextPage(link: string | null): string | null {
