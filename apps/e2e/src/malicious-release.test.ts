@@ -193,7 +193,8 @@ test("clean and lift refuse, before any aws call, while the stop is not up", () 
   }
 });
 
-test("clean puts the worker at a leftover script with a dash key and deletes the other extras", () => {
+test("clean puts the worker at a leftover script with a dash key, keeps the signed lists and deletes the other extras", () => {
+  const list = [`attestations/${"c".repeat(40)}.json`, '"e"'];
   const { body } = answer("/sw.js", { "service-worker": { value: "script" } });
   const etag = `"${createHash("md5").update(body.data).digest("hex")}"`;
   const build = [
@@ -208,9 +209,12 @@ test("clean puts the worker at a leftover script with a dash key and deletes the
       ["evil.svg", '"e"'],
       ["x\u0001.svg", '"e"'],
       ["assets/old.js", '"e"'],
+      list,
+      ["attestations/evil.json", '"e"'],
+      [`${list[0]}\n`, '"e"'],
     ]),
   );
-  writeFileSync(join(bin, "after.json"), JSON.stringify([...build, ["-x.js", etag]]));
+  writeFileSync(join(bin, "after.json"), JSON.stringify([...build, ["-x.js", etag], list]));
   env = { CURL_OUT: "503 1" };
   const out = run("clean", "2", sha);
   assert.equal(out.status, 0, out.stderr);
@@ -220,7 +224,7 @@ test("clean puts the worker at a leftover script with a dash key and deletes the
   assert.equal(calls.includes("--key=evil.svg"), false);
   assert.match(
     calls,
-    /\{"Objects":\[\{"Key":"evil\.svg"\},\{"Key":"assets\/old\.js"\}\],"Quiet":true\}/,
+    /\{"Objects":\[\{"Key":"evil\.svg"\},\{"Key":"assets\/old\.js"\},\{"Key":"attestations\/evil\.json"\},\{"Key":"attestations\/c{40}\.json\\n"\}\],"Quiet":true\}/,
   );
   assert.equal(calls.match(/delete-objects/g)?.length, 1);
   const single = calls
@@ -228,7 +232,7 @@ test("clean puts the worker at a leftover script with a dash key and deletes the
     .filter((c) => c.includes("--key=x\u0001.svg "));
   assert.equal(single.length, 1);
   assert.equal(calls.includes('{"Key":"x\\u0001.svg"}'), false);
-  assert.match(out.stdout, /deleted 3 keys, whose versions stay under delete markers\n/);
+  assert.match(out.stdout, /deleted 5 keys, whose versions stay under delete markers\n/);
 });
 
 test("clean deletes 1,001 extras in batches of 1,000 and 1", () => {
