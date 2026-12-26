@@ -212,10 +212,7 @@ export function parsePart(text: string): { part: number; parts: number } | undef
  * The releases one leg runs. The version alone picks the leg, by the sum of its numbers, because
  * each leg reads the tap itself and may see another list; consecutive versions take turns.
  */
-export const partOf = <T extends Release>(
-  releases: T[],
-  { part, parts }: { part: number; parts: number },
-) =>
+export const partOf = (releases: Release[], { part, parts }: { part: number; parts: number }) =>
   releases.filter(
     ({ version }) =>
       version.split(".").reduce((sum, number) => sum + Number(number), 0) % parts === part - 1,
