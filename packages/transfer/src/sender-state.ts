@@ -403,6 +403,8 @@ export type SenderAction =
       relay?: boolean;
       /** The link was on the list before, and tookDetour(). */
       unsure?: boolean;
+      /** The attempt a link that was removed and added again last had: it never starts again. */
+      ended?: string;
     }
   | { type: "remove"; linkId: string }
   /** Empties the list, as `remove` on every recipient, so the sender can start on a new file or secret. */
@@ -655,7 +657,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       return unchanged;
     }
     const { linkId, secret, url } = action.link;
-    const { email, jobKey } = action;
+    const { email, jobKey, ended } = action;
     const added: Recipient = {
       name: action.name,
       linkId,
@@ -668,6 +670,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       ...(jobKey === undefined ? {} : { jobKey }),
       ...(action.relay ? { relay: true as const } : {}),
       ...(action.unsure ? { unsure: true as const } : {}),
+      ...(ended === undefined ? {} : { ended }),
     };
     const recipient = action.usedUp ? usedUp(added) : added;
     return { state: { recipients: [...state.recipients, recipient] }, effects: [] };

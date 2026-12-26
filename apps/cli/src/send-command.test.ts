@@ -1052,6 +1052,21 @@ test("fidant submit ends as taken, exit 1, when the wait runs out while the serv
   assert.doesNotMatch(run.err.text, /reported an error/);
 });
 
+test("fidant submit blames its own lost connection first, and ends as timed out while that holds the request", async (t) => {
+  const run = await submitting(t);
+  t.mock.timers.tick(WAIT_MS - 1000);
+  run.f.drop();
+  run.f.open();
+  run.f.receive({ t: "error", code: "already-hosted" });
+  t.mock.timers.tick(1000);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.match(
+    run.err.text,
+    /This CLI lost its connection, and the server most likely hasn't let go of it yet, so this request can't be used right now\. /,
+  );
+  assert.doesNotMatch(run.err.text, /another sender/);
+});
+
 test("fidant submit times out with 124 when the last refusal is long past", async (t) => {
   const run = await submitting(t);
   run.f.receive({ t: "error", code: "already-hosted" });

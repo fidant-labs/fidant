@@ -43,7 +43,8 @@
 // controller keeps each link's resume token for its attempt in memory only, and
 // never logs or prints it. `server-lost` leaves an armed recipient as it is,
 // and the new socket sends `resume` for each before `host`, which waits for
-// the answers. After the takeover the server may send `joined` for the same
+// the answers. It does so for an attempt that ended meanwhile too, and then
+// refuses it, so the server lets the link go (0214). After the takeover the server may send `joined` for the same
 // attempt, which the page answers with an ICE restart. Here, as for any join
 // again once the channel opened, it ends the attempt with "turn", and the
 // recipient's page joins again as a new attempt (FID-718).
@@ -99,7 +100,7 @@ import {
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
-import { connectSignaling } from "@fidant/transfer/signaling-client";
+import { connectSignaling, REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { hashSource } from "./hash.ts";
 import { openPathSource, type PathSource } from "./path-source.ts";
@@ -179,8 +180,8 @@ export type SenderOptions = SenderInput & {
   /** Called after every change to the recipients. */
   onChange?(state: SenderState): void;
   /**
-   * Called on each `already-hosted`, the server's refusal to host a link another socket holds,
-   * which the sender then logs no line for. Without it, each refusal is logged.
+   * Submitting to a request: called on each `already-hosted`, the server's refusal to host a link
+   * another socket holds, unless that is most likely the CLI's own lost one.
    */
   onRefused?(): void;
   /** For tests: the signaling client, the peer and the peer connection class. */
@@ -194,6 +195,9 @@ export type SenderOptions = SenderInput & {
   /** For tests: how long close waits for the signaling socket to close. CLOSE_WAIT_MS without it. */
   closeWaitMs?: number;
 };
+
+/** A socket the server lost holds its links for up to a minute (0033), and the CLI asks again every REHOST_AFTER_MS. */
+const OLD_SOCKET_MS = 60_000 + REHOST_AFTER_MS;
 
 /** The seams a test replaces: the signaling client, the peer, its connection class and the timeouts. */
 export type SenderSeams = Pick<
@@ -536,6 +540,32 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     findRecipient(controller.state(), linkId)?.name || "The recipient";
 
   const server = serverLines(log);
+  // The first socket can hang without closing.
+  server.waiting();
+  // When a socket that held a link was last lost, and since when the open one holds its links.
+  let lostAt = Number.NEGATIVE_INFINITY;
+  let heldFrom = Number.POSITIVE_INFINITY;
+  let refusalSaid = "";
+  /** Says why a link is refused, once per lost connection. Only a request's may have another sender. */
+  const refused = () => {
+    const other = options.onRefused && Date.now() - lostAt > OLD_SOCKET_MS;
+    // No answer to the next `host` means the server took it.
+    heldFrom = Date.now() + REHOST_AFTER_MS;
+    const lost = (effect: string) =>
+      `This CLI lost its connection, and the server most likely hasn't let go of it yet, so ${effect} right now. That should pass by itself within about a minute: keep the CLI running.`;
+    const line = other
+      ? "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…"
+      : options.onRefused
+        ? lost("this request can't be used")
+        : `${lost("your links may not work")} If it doesn't, stop the CLI and send again with a new link.`;
+    if (line !== refusalSaid) {
+      refusalSaid = line;
+      log(line);
+    }
+    if (other) {
+      options.onRefused?.();
+    }
+  };
   const onEvent = (event: SenderEvent) => {
     switch (event.type) {
       case "timeout":
@@ -547,8 +577,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         );
         break;
       case "server-error":
-        if (event.code === "already-hosted" && options.onRefused) {
-          options.onRefused();
+        if (event.code === "already-hosted") {
+          refused();
           break;
         }
         log(`The server reported an error: ${event.code}.`);
@@ -558,11 +588,17 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         options.onCheckNumber?.(event.linkId, event.number);
         break;
       case "socket-open":
+        heldFrom = Date.now();
         server.back();
         break;
       case "socket-closed":
         if (!event.byClient) {
           server.lost();
+          if (Date.now() >= heldFrom && controller.state().recipients.length > 0) {
+            lostAt = Date.now();
+            refusalSaid = "";
+          }
+          heldFrom = Number.POSITIVE_INFINITY;
         }
         break;
       default:
@@ -608,6 +644,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         return closing;
       }
       hashing.abort();
+      server.done();
       const socketClosed = controller.close();
       for (const source of opened) {
         void source.close();

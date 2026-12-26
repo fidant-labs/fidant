@@ -6,6 +6,7 @@
 
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
 import {
+  decodeEnd,
   decodeInit,
   encodeAccept,
   encodeCheck,
@@ -265,8 +266,9 @@ export function silentChannel(): RTCDataChannel {
 
 /**
  * An open data channel whose recipient accepts the file and then grants `credit` CHUNKs, none
- * by default: the transfer reaches "receiving" and stays there once the credit is used. It never
- * sends a RECEIPT. `offset` is the ACCEPT's. `secret` is the link's, `attempt` the join's.
+ * by default: the transfer reaches "receiving" and stays there once the credit is used. It sends
+ * a matching RECEIPT only with `answer` "take". `offset` is the ACCEPT's. `secret` is the link's,
+ * `attempt` the join's.
  * With `answer` "decline", the recipient declines the offer instead, and with "stop" it sends
  * DECLINE right after accepting, as a group link's card that cuts a sender (0125). With `check`, the
  * recipient sends that CHECK verdict right after INIT, as a recipient with the safety number on.
@@ -277,7 +279,7 @@ export function acceptingChannel(
   attempt: string,
   credit = 0,
   offset = 0,
-  answer: "accept" | "decline" | "stop" = "accept",
+  answer: "accept" | "decline" | "stop" | "take" = "accept",
   check?: boolean,
   form?: Uint8Array<ArrayBuffer>,
 ): RTCDataChannel {
@@ -301,6 +303,10 @@ export function acceptingChannel(
       return;
     }
     const frame = await reader.decrypt(data);
+    if (frame.kind === SenderKind.END && writer && answer === "take") {
+      const receipt = await writer.encrypt(RecipientKind.RECEIPT, decodeEnd(frame.body).sha256);
+      target.dispatchEvent(new MessageEvent("message", { data: receipt.buffer }));
+    }
     if (frame.kind === SenderKind.META && writer) {
       if (answer === "decline") {
         const decline = await writer.encrypt(RecipientKind.DECLINE, new Uint8Array(0));

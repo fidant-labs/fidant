@@ -1,6 +1,8 @@
 // Words both senders of the CLI print: the menu (menu-view.ts) and `fidant <file>` without
 // it (send-command.ts), and some that `fidant request` prints too. A leaf module, so neither imports the other's view.
 
+import { serverWatch } from "@fidant/transfer/server-watch";
+
 const units = ["B", "kB", "MB", "GB", "TB"];
 const SIZE = new RegExp(`^(\\d+(?:\\.\\d+)?) ?(${units.join("|")})$`, "i");
 
@@ -30,21 +32,48 @@ export function parseSize(text: string): number | undefined {
 export const secretNames = (count: number): string[] =>
   count === 1 ? ["Secret"] : Array.from({ length: count }, (_, i) => `Secret ${i + 1}`);
 
-/** Says that the server can't be reached and that it is back, once per outage, not once per reconnect attempt. */
-export function serverLines(log: (line: string) => void): { lost(): void; back(): void } {
-  let lost = false;
+/**
+ * Says that the server can't be reached, and that it is back once no `source` is without it: once
+ * per outage, not once per reconnect attempt.
+ */
+export function serverLines(log: (line: string) => void) {
+  let said = false;
+  /** The sources that have the server. */
+  const open = new Set<unknown>();
+  const say = () => {
+    if (!said) {
+      said = true;
+      log("Lost the server. Reconnecting…");
+    }
+  };
+  const watch = serverWatch((gone) => {
+    if (gone) {
+      say();
+    } else if (said && open.size > 0) {
+      said = false;
+      log("Reconnected to the server.");
+    }
+  });
   return {
-    lost() {
-      if (!lost) {
-        lost = true;
-        log("Lost the server. Reconnecting…");
-      }
+    /** Says it at once. */
+    lost(source?: unknown) {
+      open.delete(source);
+      say();
+      watch.lost(source);
     },
-    back() {
-      if (lost) {
-        lost = false;
-        log("Reconnected to the server.");
-      }
+    /** `source` has no server yet: says it unless `back` or `done` comes within the page's 10 s. */
+    waiting(source?: unknown) {
+      open.delete(source);
+      watch.lost(source);
+    },
+    back(source?: unknown) {
+      open.add(source);
+      watch.clear(source);
+    },
+    /** `source` needs the server no more, which may still be gone. */
+    done(source?: unknown) {
+      open.delete(source);
+      watch.clear(source);
     },
   };
 }

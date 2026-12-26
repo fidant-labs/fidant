@@ -61,8 +61,8 @@ const TOO_SLOW =
 
 /**
  * What the CLI prints when the server still holds the request it submits to for another
- * connection: most likely another sender, but the server can't tell that from the CLI's own old
- * socket after a reconnect (0074).
+ * connection: most likely another sender, since a refusal just after the CLI lost its own
+ * connection doesn't count (sender.ts).
  */
 export const TAKEN =
   "The server still held this request for another connection, most likely another sender, so nothing was sent.";
