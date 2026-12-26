@@ -3143,6 +3143,24 @@ test("a sender whose recipient quit while both sockets were down frees its link 
   }
 });
 
+test("a recipient's quit that reaches the server first spends the sender's token, so its old socket keeps the link (0214)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const { link, attempt, host, guest, hostToken } = await pairAndReport(t, url);
+  guest.socket.close(1000);
+  assert.deepEqual(await host.next(), { t: "left", link });
+
+  const back = await wsClient(t, url);
+  await refusedWith(back, link, attempt, hostToken);
+  const hosts = { t: "host", links: [link], turn: false } as const;
+  back.send(hosts);
+  assert.deepEqual(await back.next(), { t: "error", code: "already-hosted" });
+
+  host.socket.terminate();
+  await until(() => lines.some((line) => JSON.parse(line).event === "host-closed"), "its close");
+  back.send(hosts);
+  await silent(back);
+});
+
 test("refuses a resume that may not take a side and changes nothing (0033)", async (t) => {
   const { url, lines } = await holdServer(t);
   const pair = await pairAndReport(t, url);
