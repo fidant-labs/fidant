@@ -5,7 +5,7 @@
 - Linear: FID-1018
 - Features: recovery
 
-This record amends 0031, 0039 and 0050. Read them with the replacements under Decision.
+This record amends 0031, 0033, 0039 and 0050. Read them with the replacements under Decision.
 
 ## Context
 
@@ -29,7 +29,9 @@ On 2026-12-26, with the `lossy` link of the test (2 % loss each way, 80 ± 20 ms
 | 10            | All packets dropped for 1 s while the route was still the first one   | 1.1 to 1.4 s without data.                                                                                                                                                           |
 | 5 of those 10 | The same again 0.25 s after the first large packet to the new address | 8.2 to 13.9 s without data, in all five. In three the timeout then grew to 18 to 25 s.                                                                                               |
 
-A model of dcSCTP's rules, run 2,500 to 3,000 times per loss rate, and at 1 % and less with a 20 MB file so that the outage falls inside the transfer, gives how often a transfer stands still for more than 8 s again after a 12 s outage: about 2.7 % at the test's 2 % loss, 1.5 % at 1 %, 0.6 % at 0.5 % and 0.1 % at 0.1 %. So the test's link makes it about 5 to 25 times likelier than a link that loses 0.1 to 0.5 %. In the model about 0.1 to 0.2 % of the test's runs took more than the 45 s that the test leaves after the route is back. The model is ours, not libwebrtc's code.
+5 of the 14 runs are also among the 10, so there were 19 runs in all.
+
+A model of dcSCTP's rules, run 2,500 to 3,000 times per loss rate, gives how often a transfer stands still for more than 8 s again after a 12 s outage: about 2.7 % at the test's 2 % loss, 1.5 % at 1 %, 0.6 % at 0.5 % and 0.1 % at 0.1 %. It sent about 1.1 MB at 2 % and 1.8 MB at the lower rates, at 4 Mbit/s for 1 % and 2 % and at 1.5 Mbit/s for less, so that the outage fell inside the transfer. So the test's link makes it about 5 to 25 times likelier than a slower link that loses 0.1 to 0.5 %. In the model about 0.1 to 0.2 % of the test's runs took more than the 45 s that the test leaves after the route is back. The model is ours, not libwebrtc's code.
 
 ### What a person saw
 
@@ -47,20 +49,25 @@ The recipient's page kept "Downloading…", the progress and the last "About 10 
 
 ## Decision
 
-B. When a file's progress has stood still for 5 s before the whole file has arrived, the recipient's page shows "Nothing new has arrived for a while. Still trying." and hides the time left. Both change back with the next piece. It says so during the outage and during a later wait alike. A shared secret shows no progress, so nothing changes there. The sender's page and the CLI show no time left, so they stay as they are.
+B. When a download has begun and then stands still for 5 s before its last byte, the recipient's page shows "Nothing new for a while. Still trying." where the time left was. The next piece ends it, and the time left is worked out anew from the pieces after it. It says so during the outage and during a later wait alike. A screen reader is told of the first standstill of a download only, because on a slow link every piece ends one.
+
+A stall before the first piece shows no text: the recipient may still be choosing where to save, and the first piece is what tells the page that a link holds one secret (0111). One secret shows no progress after that, so it never gets the text. A link with several secrets shows its progress as a file does, so it can get the text, which is true there too. The sender's page and the CLI show no time left, so they stay as they are.
 
 The two tests that drop a page's route mid-transfer turn the link's random loss off once the route is gone (`stopLoss()`). They check that the transfer is recovered, not how Chromium times its retries, and a longer timeout would only have made the failure rarer. The CLI's two route cut tests keep the loss, because they go on over a new connection, whose timer starts afresh.
 
 ### Replacements
 
-| Where         | Says                                                                               | Read                                                                                       |
-| ------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 0031, Options | "Not built; the progress stops and then goes on."                                  | The page still names no reconnection. It says when nothing new has arrived for 5 s (0211). |
-| 0031 and 0050 | "The pages show no new text. Progress stops during the drop and goes on after it." | The recipient's page says so once a file's progress has stood still for 5 s.               |
-| 0039          | "The pages show no new text."                                                      | The same.                                                                                  |
+| Where                                     | Says                                                                               | Read                                                                                                                 |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 0031, Options                             | "Not built; the progress stops and then goes on."                                  | The page still names no reconnection. It says when nothing new has arrived for 5 s (0211).                           |
+| 0031, What stays                          | "The pages show no new text. Progress stops during the drop and goes on after it." | The same, but the recipient's page says so once a download that has begun has stood still for 5 s.                   |
+| 0033                                      | "No new page text."                                                                | The recipient's page shows 0211's text while a download stands still.                                                |
+| 0039                                      | "The pages show no new text."                                                      | The same.                                                                                                            |
+| 0050, its replacement for 0031's sentence | "The same between two pages."                                                      | Between two pages, as 0031 with the replacement above. What follows on the `fidant` command and "Connecting…" stays. |
 
 ## Consequences
 
 - A recipient learns that the page still tries. A person can't tell from it whether the route is gone or the browser waits.
-- On a link that takes more than 5 s for one piece of 48 KiB, less than about 80 kbit/s, the text shows between the pieces.
+- On a link that takes more than 5 s for one piece of 48 KiB, less than about 80 kbit/s, the text shows between the pieces, and no time left.
+- The drawing of the file on its way keeps moving while the download stands still.
 - The longest waits remain until libwebrtc changes. A fix there is to apply the cap to the first timeout too: in the model it leaves no wait over 7 s.
