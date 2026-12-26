@@ -5,7 +5,8 @@
 // takes the bytes piece by piece. Full 64-byte blocks are compressed straight
 // from the input; only a partial block at the end of an update is buffered.
 
-const K = new Uint32Array([
+// Signed on purpose: Firefox reads a Uint32Array as doubles and hashes five times slower.
+const K = new Int32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
   0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -25,8 +26,8 @@ const INITIAL_STATE = [
  * After `digest` the instance is finished; further calls throw.
  */
 export class Sha256 {
-  private state = new Uint32Array(INITIAL_STATE);
-  private w = new Uint32Array(64);
+  private state = new Int32Array(INITIAL_STATE);
+  private w = new Int32Array(64);
   /** Partial block carried between updates. */
   private tail = new Uint8Array(64);
   private tailLength = 0;
