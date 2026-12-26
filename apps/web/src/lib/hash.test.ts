@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { type FileHasher, HASH_SLICE_BYTES, hashFile } from "@fidant/transfer/send-file";
-import { hashOffPage } from "./hash.ts";
+import { HASH_SLICE_BYTES, hashFile } from "@fidant/transfer/send-file";
 import { type HashWorker, hashInWorker, WORKER_START_MS } from "./worker-hasher.ts";
 
 const bytes = new Uint8Array(randomBytes(2 * HASH_SLICE_BYTES + 7));
@@ -12,13 +11,6 @@ const sha256 = (data: Uint8Array) => new Uint8Array(createHash("sha256").update(
 const { signal } = new AbortController();
 
 type Fake = HashWorker & { posted: number; stopped: boolean };
-
-/** Loads worker-hasher.ts with `worker` in place of the browser's. */
-const loads = (open: () => HashWorker) => async () => ({
-  WORKER_START_MS,
-  hashInWorker: (hash: (hasher: FileHasher) => Promise<Uint8Array>, stop: AbortSignal) =>
-    hashInWorker(hash, stop, open),
-});
 
 function fakeWorker(): Fake {
   const worker: Fake = {
@@ -54,39 +46,90 @@ async function realWorker(on = (_posted: number) => {}) {
   return worker;
 }
 
+/** hash.ts as a tab that just opened has it: no worker tried yet. */
+const newTab = (): Promise<typeof import("./hash.ts")> => import(`./hash.ts?tab=${Math.random()}`);
+
+/** hashOffPage of a page that tried the worker as it opened, and saw it run. */
+async function openPage() {
+  const { hashOffPage, tryWorker } = await newTab();
+  const tried = await realWorker();
+  assert.equal(await tryWorker(() => tried), true);
+  assert.ok(tried.stopped);
+  return hashOffPage;
+}
+
 test("a file of several slices is hashed in the worker, whole", async () => {
+  const hashOffPage = await openPage();
   const worker = await realWorker();
-  assert.deepEqual(
-    await hashOffPage(
-      file,
-      signal,
-      loads(() => worker),
-    ),
-    sha256(bytes),
-  );
+  assert.deepEqual(await hashOffPage(file, signal, () => worker), sha256(bytes));
   assert.equal(worker.posted, 5, "a start, 3 slices and the digest");
   assert.ok(worker.stopped);
 });
 
-test("a file of one slice loads no worker", async () => {
-  const digest = await hashOffPage(small, signal, () => assert.fail("no worker"));
-  assert.deepEqual(digest, sha256(bytes.subarray(0, HASH_SLICE_BYTES)));
+test("a file one byte over a slice is hashed in the worker", async () => {
+  const hashOffPage = await openPage();
+  const worker = await realWorker();
+  const over = bytes.subarray(0, HASH_SLICE_BYTES + 1);
+  assert.deepEqual(
+    await hashOffPage(new File([over], "c.bin"), signal, () => worker),
+    sha256(over),
+  );
+  assert.equal(worker.posted, 4, "a start, 2 slices and the digest");
 });
 
-test("the page hashes when the worker's files are gone", async () => {
+test("a file of one slice starts no worker", async () => {
+  const { hashOffPage } = await newTab();
+  let opened = 0;
+  const digest = await hashOffPage(small, signal, () => {
+    opened++;
+    const gone = fakeWorker();
+    setImmediate(fire, gone, "onerror");
+    return gone;
+  });
+  assert.deepEqual(digest, sha256(bytes.subarray(0, HASH_SLICE_BYTES)));
+  assert.equal(opened, 0);
+});
+
+test("the page hashes when the worker's file is gone", async () => {
+  const hashOffPage = await openPage();
   const gone = fakeWorker();
   setImmediate(fire, gone, "onerror");
-  assert.deepEqual(
-    await hashOffPage(
-      file,
-      signal,
-      loads(() => gone),
-    ),
-    sha256(bytes),
-  );
+  assert.deepEqual(await hashOffPage(file, signal, () => gone), sha256(bytes));
   assert.ok(gone.stopped);
-  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
-  assert.deepEqual(await hashOffPage(file, signal, lost), sha256(bytes));
+});
+
+test("a hash waits for a worker script that is still on its way, and then uses it", async () => {
+  const { hashOffPage, tryWorker } = await newTab();
+  const onItsWay = fakeWorker();
+  const tried = tryWorker(() => onItsWay);
+  const worker = await realWorker();
+  let opened = 0;
+  const hash = hashOffPage(file, signal, () => {
+    opened++;
+    return worker;
+  });
+  await new Promise(setImmediate);
+  assert.equal(opened, 0);
+  fire(onItsWay, "onmessage");
+  assert.equal(await tried, true);
+  assert.deepEqual(await hash, sha256(bytes));
+  assert.equal(opened, 1);
+  assert.equal(worker.posted, 5);
+});
+
+test("a page whose worker didn't run doesn't ask for its script again, and hashes itself", async () => {
+  const { hashOffPage, tryWorker } = await newTab();
+  let opened = 0;
+  const open = () => {
+    opened++;
+    const gone = fakeWorker();
+    setImmediate(fire, gone, "onerror");
+    return gone;
+  };
+  assert.equal(await tryWorker(open), false);
+  assert.deepEqual(await hashOffPage(file, signal, open), sha256(bytes));
+  assert.equal(await tryWorker(open), false);
+  assert.equal(opened, 1);
 });
 
 test("a worker that doesn't start in time is ended and refused", async (t) => {
@@ -105,6 +148,7 @@ test("a worker that doesn't start in time is ended and refused", async (t) => {
 });
 
 test("another choice ends the worker and the hash", async () => {
+  const hashOffPage = await openPage();
   const controller = new AbortController();
   const worker = await realWorker((posted) => {
     if (posted === 2) {
@@ -112,11 +156,7 @@ test("another choice ends the worker and the hash", async () => {
     }
   });
   await assert.rejects(
-    hashOffPage(
-      file,
-      controller.signal,
-      loads(() => worker),
-    ),
+    hashOffPage(file, controller.signal, () => worker),
     /other file/,
   );
   assert.equal(worker.posted, 2);
@@ -124,6 +164,7 @@ test("another choice ends the worker and the hash", async () => {
 });
 
 test("another choice during a read ends the hash", async () => {
+  const hashOffPage = await openPage();
   const controller = new AbortController();
   const worker = await realWorker();
   const source = {
@@ -138,35 +179,26 @@ test("another choice during a read ends the hash", async () => {
     }),
   };
   await assert.rejects(
-    hashOffPage(
-      source,
-      controller.signal,
-      loads(() => worker),
-    ),
+    hashOffPage(source, controller.signal, () => worker),
     /other file/,
   );
   assert.ok(worker.stopped);
 });
 
 test("the page hashes when the worker fails halfway", async () => {
+  const hashOffPage = await openPage();
   const worker = await realWorker((posted) => {
     if (posted === 3) {
       worker.postMessage = () => {};
       setImmediate(fire, worker, "onerror");
     }
   });
-  assert.deepEqual(
-    await hashOffPage(
-      file,
-      signal,
-      loads(() => worker),
-    ),
-    sha256(bytes),
-  );
+  assert.deepEqual(await hashOffPage(file, signal, () => worker), sha256(bytes));
   assert.ok(worker.stopped);
 });
 
 test("a file that can't be read ends the worker and fails the hash", async () => {
+  const hashOffPage = await openPage();
   const worker = await realWorker();
   const source = {
     name: file.name,
@@ -175,11 +207,7 @@ test("a file that can't be read ends the worker and fails the hash", async () =>
     slice: () => ({ arrayBuffer: () => Promise.reject(new Error("unreadable")) }),
   };
   await assert.rejects(
-    hashOffPage(
-      source,
-      signal,
-      loads(() => worker),
-    ),
+    hashOffPage(source, signal, () => worker),
     /unreadable/,
   );
   assert.ok(worker.stopped);
