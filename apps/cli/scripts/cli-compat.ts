@@ -718,7 +718,12 @@ function usage(): never {
   process.exit(2);
 }
 
-async function plan(dir: string, leg: { part: number; parts: number }, output: string | undefined) {
+export async function plan(
+  dir: string,
+  leg: { part: number; parts: number },
+  output: string | undefined,
+  get = fetchGet,
+) {
   const emit = (lines: string[]) => {
     const text = lines.map((line) => `${line}\n`).join("");
     if (output) {
@@ -728,7 +733,7 @@ async function plan(dir: string, leg: { part: number; parts: number }, output: s
     }
   };
   const { floor, own } = floorAndOwn();
-  const outcome = await planCompat({ get: fetchGet, floor, own });
+  const outcome = await planCompat({ get, floor, own });
   const releases = outcome.kind === "run" ? partOf(outcome.releases, leg) : [];
   for (const version of outcome.kind === "run" ? outcome.waiting : []) {
     console.log(
@@ -747,9 +752,7 @@ async function plan(dir: string, leg: { part: number; parts: number }, output: s
       `::notice::${escapeData(`no published release of ${TAP} is at or above the floor ${floor}; nothing to run`)}`,
     );
   } else {
-    console.log(
-      `::notice::cli-compat has fewer releases than legs; leg ${leg.part} of ${leg.parts} runs none`,
-    );
+    console.log(`::notice::no release falls to cli-compat's leg ${leg.part} of ${leg.parts}`);
   }
   emit([`run=${releases.length > 0}`, `floor=${floor}`]);
 }

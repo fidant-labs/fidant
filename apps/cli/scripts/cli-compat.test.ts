@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { compareVersions, MINIMUM_CLI } from "@fidant/transfer/cli-floor";
 import {
   type Answer,
   API,
@@ -24,6 +25,7 @@ import {
   parsePart,
   parseReleases,
   partOf,
+  plan,
   planCompat,
   publishedReleases,
   type Release,
@@ -389,6 +391,46 @@ test("planCompat leaves out a release under 30 minutes old that no formula commi
     /fidant 0\.2\.0: the newest formula commit/,
   );
 });
+
+test(
+  "each leg plans its own releases, and one that no release falls to runs nothing",
+  withDir(async (dir) => {
+    const [major = 0, minor = 0, patch = 0] = MINIMUM_CLI.split(".").map(Number);
+    const versions = [0, 1].map((later) => `${major}.${minor}.${patch + later}`);
+    const { get } = fakeApi({
+      [releasesUrl]: ok(versions.map((version) => release(version))),
+      [commitsUrl]: ok(versions.map((_, index) => ({ sha: commit(String(index)) }))),
+      ...Object.fromEntries(
+        versions.map((version, index) => [
+          contentsUrl(commit(String(index))),
+          contents(formula(version, sha("a"))),
+        ]),
+      ),
+    });
+    const log = mock.method(console, "log", () => {});
+    try {
+      for (const parts of [1, 2, 3]) {
+        const planned: string[] = [];
+        for (let part = 1; part <= parts; part++) {
+          const leg = join(dir, `${part}-${parts}`);
+          await plan(leg, { part, parts }, `${leg}.output`, get);
+          const file = join(leg, "releases.json");
+          const runs = existsSync(file)
+            ? parseReleases(JSON.parse(readFileSync(file, "utf8"))).map(({ version }) => version)
+            : [];
+          assert.equal(
+            readFileSync(`${leg}.output`, "utf8"),
+            `run=${runs.length > 0}\nfloor=${MINIMUM_CLI}\n`,
+          );
+          planned.push(...runs);
+        }
+        assert.deepEqual(planned.sort(compareVersions), versions, `${parts} legs`);
+      }
+    } finally {
+      log.mock.restore();
+    }
+  }),
+);
 
 test("the formula wait outlasts cli-release.yml's publish job", () => {
   const workflow = readFileSync(
