@@ -28,7 +28,7 @@ type Job = {
   permissions?: unknown;
   "runs-on"?: string;
   "timeout-minutes"?: unknown;
-  strategy?: { "fail-fast"?: unknown; matrix?: { part?: unknown } };
+  strategy?: { "fail-fast"?: unknown; matrix?: Record<string, unknown> };
   env?: unknown;
   steps: Step[];
 };
@@ -123,10 +123,7 @@ test("only the plan and install steps get the run's token", () => {
 test("the legs count from 1 with none left out, so each release runs in one of them", () => {
   const parts = job?.strategy?.matrix?.part;
   assert.ok(Array.isArray(parts) && parts.length > 0);
-  assert.deepEqual(
-    parts,
-    parts.map((_, i) => i + 1),
-  );
+  assert.deepEqual(job?.strategy?.matrix, { part: parts.map((_, i) => i + 1) });
   assert.equal(job?.strategy?.["fail-fast"], false);
   assert.equal(steps()[planIndex()]?.env?.PART, `\${{ matrix.part }}/\${{ strategy.job-total }}`);
 });
