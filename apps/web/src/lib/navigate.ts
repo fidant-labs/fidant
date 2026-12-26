@@ -8,7 +8,11 @@ let stopGlide = () => {};
 export function glideTo(el: HTMLElement, field?: HTMLElement | null) {
   stopGlide();
   const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-  const cover = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+  // At least the width of a focus ring.
+  const cover = Math.max(
+    8,
+    parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0,
+  );
   const goal = () =>
     scrollY +
     Math.max(
