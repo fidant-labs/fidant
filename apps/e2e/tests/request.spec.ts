@@ -2282,6 +2282,89 @@ test("Remove drops a waiting request link, and the other one still receives", as
   await expect(page.getByRole("textbox", { name: /^Name/ })).toBeFocused();
 });
 
+test("the request page says when it can't reach the server, before the link is copied and while it waits", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  // While the server is "down", each socket closes before it opens, and the open ones drop.
+  await page.addInitScript(() => {
+    const g = globalThis as { down?: boolean; closes?: number; setDown?: (down: boolean) => void };
+    const sockets = new Set<WebSocket>();
+    g.down = true;
+    g.closes = 0;
+    globalThis.WebSocket = class extends globalThis.WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        sockets.add(this);
+        this.addEventListener("close", () => {
+          g.closes = (g.closes ?? 0) + 1;
+        });
+        if (g.down) {
+          this.close();
+        }
+      }
+    };
+    g.setDown = (down) => {
+      g.down = down;
+      g.closes = 0;
+      if (down) {
+        for (const socket of sockets) {
+          socket.close();
+        }
+      }
+    };
+  });
+  const setDown = (down: boolean) =>
+    page.evaluate(
+      (value) => (globalThis as { setDown?: (down: boolean) => void }).setDown?.(value),
+      down,
+    );
+  const socketClosed = () =>
+    page.waitForFunction(() => ((globalThis as { closes?: number }).closes ?? 0) > 0);
+  const alert = page.getByRole("alert");
+  const expectLost = async () => {
+    await expect(alert).toHaveAttribute("data-banner", "lost-server");
+    await expect(alert).toHaveText(
+      "Lost the connection to the server. Trying to reconnect… Anything already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
+    );
+  };
+  const expectBack = async () => {
+    // A retry waits up to 30 s (retryDelay).
+    await page.clock.fastForward(30_000);
+    await expect(alert).toHaveCount(0);
+  };
+  await page.clock.install();
+
+  const link = await ask(page, "text", label);
+  await socketClosed();
+  // The page waits LOST_AFTER_MS (10 s) before it says so.
+  await page.clock.fastForward(10_000);
+  await expectLost();
+  await expect(page.getByRole("button", { name: "Copy link for Person 1" })).toBeEnabled();
+  await setDown(false);
+  await expectBack();
+
+  await setDown(true);
+  await socketClosed();
+  await page.clock.fastForward(10_000);
+  await expectLost();
+  await setDown(false);
+  await expectBack();
+
+  // The link made while the server was gone works.
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(submitted(sender)).toBeVisible();
+});
+
 test("Add link is off while the server's most links wait, and on again after Remove", async ({
   demo,
   leaks,
