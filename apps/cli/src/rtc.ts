@@ -40,7 +40,7 @@
 import { generateKeyPairSync, randomInt, sign, X509Certificate } from "node:crypto";
 import { createSocket, type SocketOptions } from "node:dgram";
 import { once } from "node:events";
-import { relayAddress } from "@fidant/transfer/peer";
+import { candidateAt } from "@fidant/transfer/peer";
 import { RTCPeerConnection as Polyfill } from "node-datachannel/polyfill";
 import { releaseRelay } from "./relay-release.ts";
 
@@ -134,7 +134,9 @@ class NodeRTCPeerConnection extends Polyfill {
     const own = this.ext_localCandidates.map(({ candidate }) => candidate);
     const port = / (\d+) typ host/.exec(own.join("\n"))?.[1];
     // Our relays relay from the address they answer on, so a relay address names its relay's.
-    const relays = own.flatMap((line) => relayAddress(line)?.split(" ")[0] ?? []);
+    const relays = own
+      .map(candidateAt)
+      .flatMap(([at, type]) => (type === "relay" ? (at.split(" ")[0] ?? []) : []));
     if (this.#servers && port && relays.length > 0) {
       releaseRelay(Number(port), relays, this.#servers);
     }
