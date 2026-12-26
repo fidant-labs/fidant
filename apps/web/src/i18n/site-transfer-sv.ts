@@ -601,7 +601,7 @@ export const transfer: TransferText = {
       },
       server: {
         title: "Det gick inte att nå servern",
-        body: "Servern kopplar ihop dig med avsändaren. Kontrollera din internetanslutning.",
+        body: "Det kan bero på vår server eller din internetanslutning. Vänta en stund och försök igen.",
       },
       outdated: {
         title: "Den här sidan är inaktuell",

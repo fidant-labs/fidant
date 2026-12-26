@@ -49,7 +49,7 @@ export const en = {
   noscript:
     "The encryption runs in your browser, so Fidant needs JavaScript. Turn it on to send or receive a file.",
   loadFailed: {
-    text: "This page couldn't load. Check your connection and try again.",
+    text: "This page couldn't load. The problem may be our site or your connection, so wait a moment and try again.",
     retry: "Try again",
   },
   openTransfer: {
