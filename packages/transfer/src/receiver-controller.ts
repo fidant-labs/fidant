@@ -398,8 +398,12 @@ export type ReceiverEvent =
   | { type: "verify"; to: string; asked: boolean }
   /** The server's answer to a code asked for or entered. */
   | { type: "code"; result: CodeResult }
+  /** A request's sender sent its key, so it took this join. It keeps its key while it joins again. Before the pin. */
+  | { type: "sender"; key: string }
   /** The setup stalled with our relay up, which the sender hasn't allowed (decision 0036). */
   | { type: "relay-wait" }
+  /** The sender allowed it before the channel opened: a new attempt with the same sender follows by itself. */
+  | { type: "relay-allowed" }
   /** That wait has lasted CONTACT_AFTER_MS. */
   | { type: "relay-wait-long" }
   /** How the connection runs now, once the channel opened and whenever that may have changed; undefined when unknown. */
@@ -499,8 +503,8 @@ export type ReceiverRequest = {
       group: {
         /** Once the sender's key holds. */
         onPaired(): void;
-        /** When the paired page's pairing ended. */
-        onEnded(): void;
+        /** When the paired page's pairing ended, and how. */
+        onEnded(end: ReceiverEnd): void;
         /** Instead of `onEnded`, when the end is one every later pairing would meet (`endsGroup`). */
         onFailed(): void;
       };
@@ -541,9 +545,14 @@ export type ReceiverControllerOptions = (
   onEvent(event: ReceiverEvent): void;
   /**
    * The data channel opened on the current attempt: what the caller does with it while
-   * receiveFile runs. `senderKey` is a request's sender key for this attempt.
+   * receiveFile runs. `senderKey` is a request's sender key for this attempt. `path` resolves even
+   * once the attempt ended or the controller closed, when no `path` event comes.
    */
-  receive(attempt: ReceiverAttempt, senderKey: string | undefined): ReceiverHooks;
+  receive(
+    attempt: ReceiverAttempt,
+    senderKey: string | undefined,
+    path: Promise<OpenPath | undefined>,
+  ): ReceiverHooks;
   /** The attempt ended, as the caller should show it. Not called for a group's end that parks again or that `onEnded` takes. */
   onEnd(end: ReceiverEnd, attempt: ReceiverAttempt): void;
   /** Overrides some of the waits, for tests. */
@@ -1016,7 +1025,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (group) {
         if (!endsGroup(end)) {
           if (paired) {
-            group.onEnded();
+            group.onEnded(end);
             return;
           }
           emit({ type: "waiting" });
@@ -1320,7 +1329,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     // The data channel opened: receiveFile runs the transfer, and its end ends the attempt.
     const run = (channel: RTCDataChannel, info: PeerOpenInfo) => {
-      const hooks = options.receive(attempt, attempt.senderKey);
+      const hooks = options.receive(attempt, attempt.senderKey, info.path);
       // A safety number nobody compares would pass unchecked: end before receiveFile or the kept part (0147 check 3).
       if (info.check && !hooks.confirm) {
         finish({ type: "error", problem: "check" });
@@ -1567,6 +1576,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     let pairing: Promise<void> | undefined;
     const pairWith = async (own: ReceiverRequest, joined: JoinedMessage, data: string) => {
       const key = parseJobKey(data);
+      if (key && current()) {
+        emit({ type: "sender", key });
+      }
       let derived: { secret: string; signalKey: CryptoKey } | undefined;
       try {
         if (key) {
@@ -1818,6 +1830,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             if (next === "restart") {
               granted = true;
               session?.keepGrant();
+              emit({ type: "relay-allowed" });
               again("turn");
             } else if (next === "rejoin") {
               attempt.rejoining = true;

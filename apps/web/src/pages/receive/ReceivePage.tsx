@@ -47,6 +47,7 @@ import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
 import { notify } from "../../lib/notify.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
+import type { RequestReport } from "../../lib/request-activity.ts";
 import { readSession, writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
 import {
@@ -134,8 +135,8 @@ type GroupRequest = {
   onSubmission(submission: Submission): void;
   /** Called once the sender's key holds: the card parks another page for the next sender. */
   onPaired(): void;
-  /** Called when the page's pairing ended, its submission taken or not: the card drops the page. */
-  onEnded(): void;
+  /** Called when the page's pairing ended, its submission taken or not, and how: the card drops the page. */
+  onEnded(end: ReceiverEnd): void;
   /**
    * Called instead of `onEnded` when the page ended with a problem that endsGroup says every later
    * pairing would meet: the card parks no more pages and keeps this one, showing its problem.
@@ -174,6 +175,7 @@ export function ReceivePage({
   holdFile = false,
   pin,
   matched = false,
+  onReport,
 }: {
   /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
   onStatus(status: TransferStatus): void;
@@ -192,6 +194,8 @@ export function ReceivePage({
   pin?: string | undefined;
   /** The requester's answer was that the number matches. */
   matched?: boolean;
+  /** Told what happens on a request, until it unmounts, for its card's activity log. The first render's is kept. */
+  onReport?: (report: RequestReport) => void;
 }) {
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
@@ -381,6 +385,7 @@ export function ReceivePage({
       },
       capabilities: ALL_CAPABILITIES,
       onEvent(event) {
+        onReport?.(event);
         switch (event.type) {
           case "waiting":
           case "connecting":
@@ -427,6 +432,7 @@ export function ReceivePage({
       },
       receive,
       onEnd(end, attempt) {
+        onReport?.({ type: "over", end });
         const next = viewOf(end, attempt);
         const state = own(attempt);
         setView(
@@ -443,7 +449,12 @@ export function ReceivePage({
   };
 
   // The data channel opened: the controller runs receiveFile, and these show and store what it hands over.
-  const receive = (attempt: ReceiverAttempt): ReceiverHooks => {
+  const receive = (
+    attempt: ReceiverAttempt,
+    _senderKey: string | undefined,
+    path: Promise<OpenPath | undefined>,
+  ): ReceiverHooks => {
+    onReport?.({ type: "connected", path });
     const current = () => attempt.current();
     const state = own(attempt);
     state.stop = () => attempt.end({ type: "stopped" });
@@ -565,6 +576,7 @@ export function ReceivePage({
       });
     const startReceiving = (offer: Offer, bytes: number) => {
       timeLeft = etaTracker(offer.size);
+      onReport?.({ type: "receiving" });
       setView({ s: "receiving", offer, bytes });
     };
     return {
@@ -645,6 +657,7 @@ export function ReceivePage({
         setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
       },
       received(result) {
+        onReport?.({ type: "received" });
         if (offered && submitted && request?.onSubmission) {
           // RECEIPT went out, so its sender heard "delivered": it counts even if the page
           // stopped or the peer dropped meanwhile.
@@ -703,6 +716,7 @@ export function ReceivePage({
       removeEventListener("pagehide", onPageHide);
       // An ended attempt's timers check the controller's latest attempt, so they do nothing once it is closed.
       controllerRef.current?.close();
+      onReport?.({ type: "over" });
       // A request's card drops its own (RequestLink), since a group's pages share one grant.
       if (link && !request) {
         writeSession(`grant:${link.linkId}`, undefined);
