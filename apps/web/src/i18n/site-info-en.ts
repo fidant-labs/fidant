@@ -199,6 +199,7 @@ export const info = {
         heading: "The CLI",
         body: [
           "This page covers the web app. The CLI sends and receives in a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
+          "fidant send, submit, receive and request run code installed on your computer, not code from our site. If both of you use them, the encryption doesn't depend on what fidant.se serves. If you need the most protection, we recommend that you both use them. You still have to trust our code and the packages it uses, which reach you through GitHub, Homebrew and npm.",
         ],
         link: ["The CLI", "/how/cli"],
       },
