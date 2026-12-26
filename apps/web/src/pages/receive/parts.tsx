@@ -26,7 +26,7 @@ export function Heading({
 export function ReceiveBox({
   inCard,
   children,
-  ...props
+  "aria-hidden": hidden,
 }: {
   inCard?: boolean;
   children: ComponentChildren;
@@ -35,8 +35,10 @@ export function ReceiveBox({
   return inCard ? (
     <div class="mt-3 flex flex-col gap-4">{children}</div>
   ) : (
-    <Card {...props} size="lg" className="my-6">
-      <CardContent className="flex flex-col gap-4">{children}</CardContent>
+    <Card aria-hidden={hidden} size="lg" className="my-6">
+      <CardContent>
+        <div class="flex flex-col gap-4">{children}</div>
+      </CardContent>
     </Card>
   );
 }

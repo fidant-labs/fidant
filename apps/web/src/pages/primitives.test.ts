@@ -5,14 +5,14 @@ import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseSync } from "vite";
 
-/** What a page may add to a primitive: where it sits and how wide it is, never how it looks. */
+/** What a page may add to a primitive: where it sits and how much room it takes there, never how it looks or lays out its inside. */
 const LAYOUT = [
   /^m[xytrblse]?-/, // margin
-  /^(w|min-w|max-w|basis)-/, // width
-  /^(flex|grid|contents|hidden|invisible|sr-only|not-sr-only)$/, // display
-  /^(flex|grid|col|row|order)-|^\[grid-area:/, // rows and columns
-  /^(gap|gap-x|gap-y|items|justify|self|justify-self)-/, // spacing and alignment in them
-  /^(relative|absolute|fixed|sticky)$|^(top|right|bottom|left|inset|start|end|z)-/, // position
+  /^(w|min-w|max-w|basis)-|^h-full$/, // size
+  /^(block|contents|hidden|invisible|sr-only|not-sr-only)$/, // whether it shows
+  /^(grow|shrink)(-\d+)?$|^flex-(\d+|auto|initial|none)$/, // its share of a row
+  /^(col|row|order|self|justify-self|place-self)-|^\[grid-area:/, // its place in a row or a grid
+  /^(static|relative|absolute|fixed|sticky)$|^(top|right|bottom|left|inset|start|end|z)-/, // position
   /^transition-none$/, // a control that moves into place at once
 ];
 const isLayout = (name: string) => {
@@ -26,7 +26,7 @@ const isNode = (value: unknown): value is Node =>
 const childrenOf = (node: Node) => Object.values(node).flat().filter(isNode);
 const all = (node: Node): Node[] => [node, ...childrenOf(node).flatMap(all)];
 
-/** The classes a page adds to primitives in `code` that aren't layout, or that can't be read there. */
+/** What a page adds to primitives in `code` that isn't a layout class, or that can't be read there. */
 function restyles(code: string): string[] {
   const { program, errors } = parseSync("page.tsx", code);
   assert.deepEqual(errors, []);
@@ -38,16 +38,21 @@ function restyles(code: string): string[] {
       .flatMap((n) => (n.specifiers as Node[]).map((s) => (s.local as Node).name)),
   );
   const isPrimitive = (n: Node) => primitives.has(n.name);
-  /** The class names an expression can give; the arguments of buttonVariants() are its variants. */
+  const isVariants = (n: Node) =>
+    n.type === "CallExpression" && /Variants$/.test(String((n.callee as Node).name));
+  const text = (n: Node) => code.slice(Number(n.start), Number(n.end));
+  const words = (value: string) => value.split(/\s+/).filter(Boolean);
+  /** The class names an expression can give, or its code where they aren't written out. */
   const classes = (n: Node): string[] => {
+    if (isVariants(n)) {
+      return []; // Its variants are the primitive's own look; `added` reads its class.
+    }
     switch (n.type) {
       case "Literal":
-        return typeof n.value === "string" ? n.value.split(/\s+/).filter(Boolean) : [];
+        return typeof n.value === "string" ? words(n.value) : [];
       case "TemplateLiteral":
         return [
-          ...(n.quasis as { value: { cooked: string } }[]).flatMap((q) =>
-            q.value.cooked.split(/\s+/).filter(Boolean),
-          ),
+          ...(n.quasis as { value: { cooked: string } }[]).flatMap((q) => words(q.value.cooked)),
           ...(n.expressions as Node[]).flatMap(classes),
         ];
       case "JSXExpressionContainer":
@@ -59,24 +64,45 @@ function restyles(code: string): string[] {
           ? classes(n.right as Node)
           : [n.left as Node, n.right as Node].flatMap(classes);
       case "CallExpression":
-        return isPrimitive(n.callee as Node) ? [] : (n.arguments as Node[]).flatMap(classes);
+        return (n.arguments as Node[]).flatMap(classes);
       default:
-        return n.name === "undefined" ? [] : [code.slice(Number(n.start), Number(n.end))];
+        return n.name === "undefined" ? [] : [text(n)];
     }
   };
-  return nodes
-    .filter((n) => n.type === "JSXOpeningElement")
-    .flatMap((element) =>
-      (element.attributes as Node[])
-        .filter((a) => isNode(a.name) && /^class(Name)?$/.test(String(a.name.name)))
-        .filter(
-          (a) =>
-            isPrimitive(element.name as Node) ||
-            all(a).some((n) => n.type === "CallExpression" && isPrimitive(n.callee as Node)),
-        )
-        .flatMap((a) => classes(a.value as Node)),
-    )
-    .filter((name) => !isLayout(name));
+  /** What props or buttonVariants() options add: classes, or a `style` or a spread as it stands. */
+  const added = (props: Node[]) =>
+    props.flatMap((prop) => {
+      const name = String(((prop.name ?? prop.key) as Node | undefined)?.name);
+      return /^class(Name)?$/.test(name)
+        ? classes(prop.value as Node)
+        : /Spread/.test(prop.type) || name === "style"
+          ? [text(prop)]
+          : [];
+    });
+  const elements = nodes.filter((n) => n.type === "JSXOpeningElement");
+  /** The class attributes that make another element, such as a link, look like a button. */
+  const borrowed = elements
+    .filter((n) => !isPrimitive(n.name as Node))
+    .flatMap((n) => n.attributes as Node[])
+    .filter((a) => /^class(Name)?$/.test(String((a.name as Node | undefined)?.name)))
+    .filter((a) => all(a).some(isVariants));
+  const readable = new Set(borrowed.flatMap(all));
+  return [
+    ...elements
+      .filter((n) => isPrimitive(n.name as Node))
+      .flatMap((n) => added(n.attributes as Node[])),
+    ...added(borrowed),
+    ...nodes.filter(isVariants).flatMap(
+      (call) =>
+        readable.has(call)
+          ? (call.arguments as Node[]).flatMap((options) =>
+              options.type === "ObjectExpression"
+                ? added(options.properties as Node[])
+                : [text(options)],
+            )
+          : [text(call)], // Kept in a variable, so what a page adds to it can't be read.
+    ),
+  ].filter((name) => !isLayout(name));
 }
 
 test("no page restyles a primitive from components/ui/", () => {
@@ -91,7 +117,7 @@ test("no page restyles a primitive from components/ui/", () => {
     found,
     [],
     "A page passes these to a primitive from components/ui/, but may pass only layout classes " +
-      "(LAYOUT in this file), written out in place. For another look, use or extend a pattern in " +
+      "(LAYOUT in this file), written out in its class attribute. For another look, use or extend a pattern in " +
       "src/components/, or add a variant to the primitive (docs/decisions/0155-pages-built-from-patterns.md).",
   );
 });
@@ -103,15 +129,34 @@ test("a restyle is found however the class is written", () => {
       import { Button, buttonVariants } from "#components/ui/button";
       export const page = (on, extra) => ${jsx};
     `);
-  assert.deepEqual(page('<Button className="mt-4 sm:w-auto -mx-1 [grid-area:1/1]" />'), []);
+  assert.deepEqual(
+    page(
+      '<Button className="mt-4 sm:w-auto -mx-1 shrink-0 grow place-self-end [grid-area:1/1]" />',
+    ),
+    [],
+  );
   assert.deepEqual(page('<Button className="mt-4 h-14 dark:bg-card" />'), ["h-14", "dark:bg-card"]);
+  assert.deepEqual(page('<Button className="gap-3 flex-col items-start" />'), [
+    "gap-3",
+    "flex-col",
+    "items-start",
+  ]);
   assert.deepEqual(page('<Button class="font-mono" />'), ["font-mono"]);
   assert.deepEqual(page(`<Button className={\`mt-4 \${on ? "" : "rounded-xl"}\`} />`), [
     "rounded-xl",
   ]);
   assert.deepEqual(page('<Button className={cn("mt-4", on && "text-base")} />'), ["text-base"]);
   assert.deepEqual(page("<Button className={extra} />"), ["extra"]);
+  assert.deepEqual(page("<Button {...extra} />"), ["{...extra}"]);
+  assert.deepEqual(page("<Button style={extra} />"), ["style={extra}"]);
   assert.deepEqual(page('<a class={cn(buttonVariants({ size: "lg" }), "px-6")} />'), ["px-6"]);
+  assert.deepEqual(page('<a class={buttonVariants({ size: "lg", className: "mt-4 h-14" })} />'), [
+    "h-14",
+  ]);
+  assert.deepEqual(page("<a class={buttonVariants({ ...extra })} />"), ["...extra"]);
   assert.deepEqual(page('<a class={buttonVariants({ size: "lg" })} />'), []);
-  assert.deepEqual(page('<div class="rounded-xl" />'), []);
+  assert.deepEqual(page('[buttonVariants({ size: "lg" })].map((cls) => <a class={cls} />)'), [
+    'buttonVariants({ size: "lg" })',
+  ]);
+  assert.deepEqual(page('<div class="rounded-xl" style={extra} {...extra} />'), []);
 });

@@ -1,7 +1,7 @@
 // The receive page's steps for a transfer that ended without a file or a secret: declined, refused
 // and failed.
 
-import type { ComponentProps } from "preact";
+import type { ComponentChildren } from "preact";
 import { Button } from "#components/ui/button";
 import { StepActions } from "../../components/step.tsx";
 import { Hint, Lede, Problem } from "../../components/text.tsx";
@@ -25,10 +25,20 @@ function problemText(
 }
 
 /** The step's button. The body above it ends with the space, which in a request's card would add up. */
-function EndAction(props: Pick<ComponentProps<typeof Button>, "variant" | "onClick" | "children">) {
+function EndAction({
+  variant,
+  onClick,
+  children,
+}: {
+  variant?: "outline";
+  onClick(): void;
+  children: ComponentChildren;
+}) {
   return (
     <StepActions class="mt-0">
-      <Button {...props} />
+      <Button variant={variant} onClick={onClick}>
+        {children}
+      </Button>
     </StepActions>
   );
 }
