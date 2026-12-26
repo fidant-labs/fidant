@@ -454,6 +454,7 @@ function RecipientRow({
                 <div class="grid max-w-full items-center">
                   <Button
                     variant={asked ? "outline" : "default"}
+                    wrap
                     className={`[grid-area:1/1] ${postable ? "" : "invisible"}`}
                     aria-label={t.send.post.toFor(post.where, name)}
                     aria-disabled={postState === "sending"}

@@ -139,6 +139,7 @@ export function RecipientForm({
           <Button
             type="submit"
             id="add"
+            wrap
             disabled={off}
             aria-describedby={forChat && problem ? "recipient-hint" : undefined}
           >

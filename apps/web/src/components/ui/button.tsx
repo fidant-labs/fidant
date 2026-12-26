@@ -22,6 +22,10 @@ const buttonVariants = cva(
         lg: "h-fit min-h-12 gap-2 px-6 py-1 text-base",
         icon: "size-8",
       },
+      /** A label with a name in it, which may be one long word. */
+      wrap: {
+        true: "wrap-anywhere",
+      },
     },
     defaultVariants: {
       variant: "default",
@@ -34,11 +38,16 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  wrap,
   type = "button",
   ...props
 }: ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
   return (
-    <button type={type} className={cn(buttonVariants({ variant, size, className }))} {...props} />
+    <button
+      type={type}
+      className={cn(buttonVariants({ variant, size, wrap, className }))}
+      {...props}
+    />
   );
 }
 
