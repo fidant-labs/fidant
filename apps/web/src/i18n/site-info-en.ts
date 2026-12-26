@@ -32,7 +32,7 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "To find bugs in the browser app or the server.",
   ],
   path: [
-    "whether each connection was direct, went through our relay or failed",
+    "whether each connection was direct, went through our relay or failed, if the sender's page can tell",
     "To know how often connections need our relay, which tells us how big it must be.",
   ],
   port: [

@@ -83,8 +83,9 @@ test("tells onMessage each message sent and received, before subscribers, and no
   ]);
 });
 
-test("a joined keeps only the relays the pages name, and its stun: URLs", () => {
-  const stun = "stun:other.test:3478";
+test("a joined keeps only the relays and STUN servers the pages name", () => {
+  const stun = "stun:relay.test:3478";
+  const otherStun = "stun:evil.test:3478";
   const turn = "turn:relay.test:3478?transport=udp";
   const turns = "turns:relay.test:443?transport=tcp";
   const credentials = { username: "u", credential: "c" };
@@ -99,25 +100,34 @@ test("a joined keeps only the relays the pages name, and its stun: URLs", () => 
     return seen[0];
   };
   const all = [stun, turn, turns];
-  assert.deepEqual(joinedWith(all, [turn, turns]), [true, [{ urls: all, ...credentials }]]);
-  assert.deepEqual(joinedWith(all, [turns]), [true, [{ urls: [stun, turns], ...credentials }]]);
+  assert.deepEqual(joinedWith(all, all), [true, [{ urls: all, ...credentials }]]);
+  assert.deepEqual(joinedWith([otherStun, ...all], all), [true, [{ urls: all, ...credentials }]]);
+  assert.deepEqual(joinedWith([otherStun], all), [false, []], "no server is left");
+  assert.deepEqual(joinedWith(all, [stun, turns]), [
+    true,
+    [{ urls: [stun, turns], ...credentials }],
+  ]);
   for (const other of [
     "turn:evil.test:3478?transport=udp",
     "turn:relay.test:3479?transport=udp",
     "turn:relay.test:3478?transport=udp@evil.test",
   ]) {
-    assert.deepEqual(joinedWith([stun, other], [turn]), [
+    assert.deepEqual(joinedWith([stun, other], [stun, turn]), [
       false,
       [{ urls: [stun], ...credentials }],
     ]);
     assert.deepEqual(joinedWith([other], [turn]), [false, []], "no server is left");
   }
   assert.deepEqual(
-    joinedWith([stun], [turn]),
+    joinedWith([stun], [stun, turn]),
     [false, [{ urls: [stun], ...credentials }]],
     "`turn` true with no relay's URL",
   );
-  assert.deepEqual(joinedWith(all, []), [false, [{ urls: [stun], ...credentials }]]);
+  assert.deepEqual(
+    joinedWith(all, []),
+    [false, [{ urls: [stun], ...credentials }]],
+    "a list that names no STUN server, as with the relay turned off, takes any",
+  );
   assert.deepEqual(joinedWith([turn], undefined), [true, [{ urls: [turn], ...credentials }]]);
 });
 

@@ -92,7 +92,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När en mottagares anslutning öppnas: ett slumpmässigt värde från vår server för den länken, bara i den här flikens minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats. Det finns kvar tills sidans nästa anslutning till vår server använder det, länken ansluter igen eller du stänger fliken.",
+            "När en mottagares anslutning har öppnats och din sida kan avgöra vilken väg den går: ett slumpmässigt värde från vår server för den länken, bara i den här flikens minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats. Det finns kvar tills sidans nästa anslutning till vår server använder det, länken ansluter igen eller du stänger fliken.",
           ],
           [
             "",
@@ -164,7 +164,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När webbläsarnas anslutning öppnas: ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats i överföringen. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder. När en sida tar tillbaka sin plats ser vår server från vilken IP-adress den kommer tillbaka. Värdena skrivs aldrig till loggen.",
+            "När webbläsarnas anslutning har öppnats och avsändarens sida kan avgöra vilken väg den går: ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats i överföringen. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder. När en sida tar tillbaka sin plats ser vår server från vilken IP-adress den kommer tillbaka. Värdena skrivs aldrig till loggen.",
           ],
           [
             "",
@@ -246,7 +246,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, den var upptagen (den har kvar en annan sidas anslutning eller en som nyss bröts, en annan sida väntar på den, den har fått för många försök på kort tid eller så väntar redan för många länkar från samma adress), din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
+            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, den var upptagen (den har kvar en annan sidas anslutning eller en som nyss bröts, en annan sida väntar på den, den har fått för många försök på kort tid eller så väntar redan för många länkar från samma adress), din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång per anslutning, när den öppnas eller så snart sidan kan avgöra den: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
           ],
           [
             "",
@@ -400,7 +400,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När anslutningen öppnas: ett slumpmässigt värde från vår server, bara i sidans minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats, och det försvinner när överföringen slutar eller fliken stängs.",
+            "När anslutningen har öppnats och avsändarens sida kan avgöra vilken väg den går: ett slumpmässigt värde från vår server, bara i sidans minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats, och det försvinner när överföringen slutar eller fliken stängs.",
           ],
           [
             "",

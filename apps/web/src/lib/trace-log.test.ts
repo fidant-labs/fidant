@@ -224,6 +224,19 @@ test("links, paths, the relay and delivery end as the page sees them", () => {
   assert.equal(whoOf(log.entries[5]), "recipient");
 });
 
+test("an unknown route ends the route's line, and an unchanged one adds none", () => {
+  const log = play(
+    "sender",
+    { t: "path", path: "direct", link: LINK },
+    { t: "path", path: "direct", link: LINK },
+    { t: "path", path: undefined, link: LINK },
+    { t: "path", path: undefined, link: LINK },
+    { t: "path", path: "direct", link: LINK },
+  );
+  assert.deepEqual(kinds(log), ["path", "path"]);
+  assert.deepEqual(log.entries[0]?.until, { kind: "seen", at: T0 + 2 });
+});
+
 test("files and a secret get a line each, with how long each lasts", () => {
   for (const [role, t] of [
     ["sender", "delivered"],

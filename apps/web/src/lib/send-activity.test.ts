@@ -24,7 +24,7 @@ const joined = (attempt: string, turn = true): SenderAction => ({
   turn,
   allowRelay: turn,
 });
-const path = (attempt: string, way: "direct" | "stun" | "relay"): SenderAction => ({
+const path = (attempt: string, way: "direct" | "stun" | "relay" | undefined): SenderAction => ({
   type: "path",
   linkId: "a",
   attempt,
@@ -246,6 +246,63 @@ test("a route that changes gets a line only when it moves on or off the relay", 
       path("1", "direct"),
     ]),
     ["created", "opened", "direct", "relay", "direct"],
+  );
+});
+
+test("a connection whose route isn't known stays connected, and claims none when it can't be read later", () => {
+  const open = [joined("1"), on("channel-open"), path("1", undefined)];
+  assert.deepEqual(events([...open, on("accepted")]), [
+    "created",
+    "opened",
+    "connected",
+    "sending",
+  ]);
+  assert.deepEqual(
+    events([joined("1"), on("channel-open"), path("1", "direct"), path("1", undefined)]),
+    ["created", "opened", "direct"],
+  );
+  // The next connection's unread route leaves the lines of the one before alone.
+  assert.deepEqual(
+    events([
+      ...open,
+      { type: "dropped", linkId: "a" },
+      joined("2"),
+      on("channel-open"),
+      path("2", "direct"),
+      path("2", undefined),
+      path("2", "relay"),
+    ]),
+    ["created", "opened", "connected", "ended", "opened", "direct", "relay"],
+  );
+});
+
+test("each connection's lines name its own route, also when it continues a relayed transfer", () => {
+  assert.deepEqual(
+    events([
+      joined("1"),
+      on("channel-open"),
+      path("1", "relay"),
+      on("accepted"),
+      path("1", "direct"),
+      { type: "dropped", linkId: "a" },
+      joined("2"),
+      path("2", "direct"),
+      on("channel-open"),
+      { type: "accepted", linkId: "a", resumed: true },
+      path("2", "relay"),
+    ]),
+    [
+      "created",
+      "opened",
+      "relay",
+      "sending",
+      "direct",
+      "interrupted",
+      "opened",
+      "direct",
+      "sending",
+      "relay",
+    ],
   );
 });
 

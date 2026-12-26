@@ -2827,7 +2827,7 @@ test.describe("pages from the edge function", () => {
     remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
   });
 
-  test("open signaling on the image's name, take no relay but those they name, and a direct transfer completes", async ({
+  test("open signaling on the image's name, take no relay or STUN server but those they name, and a direct transfer completes", async ({
     actor,
     observed,
     leaks,
@@ -2838,8 +2838,8 @@ test.describe("pages from the edge function", () => {
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
     const name = makeName(leaks, canary, "Anna");
 
-    // A hostile server grants the relay and offers one that the pages don't name (0167).
-    const foreign = "turn:relay.evil.example:3478?transport=udp";
+    // A hostile server grants the relay and offers servers that the pages don't name (0167, 0185).
+    const foreign = ["turn:relay.evil.example:3478?transport=udp", "stun:relay.evil.example:3478"];
     const offerForeign = async ({ context, page }: Actor) => {
       await context.addInitScript(watchPeers, null);
       let joins = 0;
@@ -2854,7 +2854,7 @@ test.describe("pages from the edge function", () => {
             return message;
           }
           const { iceServers } = message as Signal & { iceServers: object[] };
-          const evil = { urls: [foreign], username: "u", credential: "c" };
+          const evil = { urls: foreign, username: "u", credential: "c" };
           return { ...message, turn: true, iceServers: [...iceServers, evil] } as Signal;
         },
         `wss://${signalHost}/signal`,
@@ -2873,9 +2873,7 @@ test.describe("pages from the edge function", () => {
       urls: string[];
     }[];
     const cliJson = await sender.page.evaluate(() => fetch("/cli.json").then((r) => r.json()));
-    expect(cliJson.relays).toEqual(
-      relays.flatMap(({ urls }) => urls).filter((url) => !url.startsWith("stun:")),
-    );
+    expect(cliJson.relays).toEqual(relays.flatMap(({ urls }) => urls));
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
     await continueToLinks(sender.page);
     await allowRelay(sender.page);
@@ -2911,7 +2909,7 @@ test.describe("pages from the edge function", () => {
     for (const { page } of [sender, recipient]) {
       const urls = await peerList(page, "iceUrls");
       expect(urls?.some((url) => url.startsWith("stun:"))).toBe(true);
-      expect(urls).not.toContain(foreign);
+      expect(urls?.filter((url) => foreign.includes(url))).toEqual([]);
       // A sender's page hands its connection a relay only 3 s later, but lists the credentials of
       // any it took at once.
       const log = await openTraces(page);

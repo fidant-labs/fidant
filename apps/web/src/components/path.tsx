@@ -10,7 +10,9 @@ export function PathNote({ path }: { path: OpenPath }) {
   const kind = path === "relay" ? "relay" : "direct";
   return (
     <p class="mt-2 mb-0 text-[0.9rem]">
-      <span class="font-medium">{t.connection[kind].label}</span>{" "}
+      <span class="font-medium" aria-live="polite">
+        {t.connection[kind].label}
+      </span>{" "}
       <Link
         href={`/how/${kind}`}
         class="rounded-sm text-muted-foreground underline underline-offset-4"
@@ -28,7 +30,9 @@ export function PathLine({ path }: { path: OpenPath }) {
   const { label, explain } = t.connection[kind];
   return (
     <div class="mt-2 text-[0.9rem]">
-      <p class="m-0 font-medium">{label}</p>
+      <p class="m-0 font-medium" aria-live="polite">
+        {label}
+      </p>
       <p class="mt-1 mb-0 text-muted-foreground">
         {explain}{" "}
         <TextLink href={`/how/${kind}`}>

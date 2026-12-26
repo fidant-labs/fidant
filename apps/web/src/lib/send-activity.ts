@@ -60,14 +60,12 @@ function sendEvents(a: Recipient, b: Recipient, action: SenderAction): ActivityE
     if (b.status === "connecting") {
       events.push("opened");
     } else if (a.status === "connecting") {
-      events.push(b.path ? route(b.path) : "connected");
+      events.push(b.own ? route(b.own) : "connected");
     } else if (a.status === "checking") {
       events.push("confirmed");
     } else if (b.status === "receiving") {
       events.push("sending");
     }
-  } else if (a.path && b.path && route(a.path) !== route(b.path) && isActive(b)) {
-    events.push(route(b.path));
   }
   // A delivered link was used up already.
   if (dead(b) && !dead(a) && b.status !== "delivered") {
@@ -87,10 +85,18 @@ function nextLog(
   if (!a || a.linkId !== b.linkId) {
     return append(log, lineOf("created", at));
   }
-  // A route read before the channel opened waits for its line: the newest one is an older attempt's.
-  if (b.path && !a.path && b.status !== "connecting") {
-    const connected = log.findLast((line) => line.event === "connected");
-    return connected ? relabel(log, connected, route(b.path)) : log;
+  // The connection's own route, not the card's. One read before the channel opened waits for its
+  // line: the newest one is an older attempt's.
+  if (action.type === "path" && b.attempt) {
+    const line = log.findLast(({ event }) => /^(connected|direct|relay)$/.test(event));
+    const next = action.path && route(action.path);
+    if (!next || b.status === "connecting" || line?.event === next) {
+      return log;
+    }
+    if (line?.event === "connected") {
+      return relabel(log, line, next);
+    }
+    return isActive(b) ? append(log, lineOf(next, at)) : log;
   }
   const last = log.at(-1);
   const rejoins = last?.event === "allowed" && at - last.at < REJOIN_MS;
