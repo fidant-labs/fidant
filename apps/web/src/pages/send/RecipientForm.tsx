@@ -139,7 +139,6 @@ export function RecipientForm({
           <Button
             type="submit"
             id="add"
-            wrap
             disabled={off}
             aria-describedby={forChat && problem ? "recipient-hint" : undefined}
           >
@@ -160,7 +159,11 @@ export function RecipientForm({
           {t.send.check.hint}
         </Hint>
       )}
-      {problem && <Hint id="recipient-hint">{problem}</Hint>}
+      {problem && (
+        <Hint id="recipient-hint" class="mb-0">
+          {problem}
+        </Hint>
+      )}
     </>
   );
 }

@@ -78,7 +78,7 @@ export function NotifyMe({
         size="sm"
         // A bell alone on a phone, where the bar's text needs the room; the bell and the
         // words from sm up. The words stay for screen readers either way.
-        className={`col-start-1 row-start-1 size-9 px-0 sm:h-7 sm:w-auto sm:px-2.5 ${waiting && canAsk ? "" : "invisible"}`}
+        className={`col-start-1 row-start-1 size-9 px-0 sm:h-fit sm:w-auto sm:px-2.5 ${waiting && canAsk ? "" : "invisible"}`}
         title={t.send.notifyMe}
         onClick={ask}
       >

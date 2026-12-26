@@ -102,7 +102,7 @@ export function DoneButton(props: Pick<ComponentProps<typeof Button>, "onClick" 
       size="sm"
       // On a phone it wraps to two short rows rather than squeezing the bar's text,
       // narrow enough that the done text beside it keeps to three rows at 320 px.
-      className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:wrap-anywhere max-sm:whitespace-normal"
+      className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:wrap-anywhere"
       {...props}
     />
   );

@@ -245,7 +245,7 @@ export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme):
         </nav>
       </div>
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 pb-8">
-        <p class="m-0 flex-[1_1_5rem] text-[0.85rem] text-muted-foreground">{t.footer.license}</p>
+        <p class="m-0 flex-[1_1_4rem] text-[0.85rem] text-muted-foreground">{t.footer.license}</p>
         <div class="flex max-w-full flex-none flex-wrap items-center gap-1">
           <Choice
             label={t.menu.language}

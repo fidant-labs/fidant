@@ -277,7 +277,7 @@ export function SaveStep({
       <OfferBox view={view} fields={file.fields} group={file.group}>
         <div class="flex flex-col gap-3">
           <StepActions stack>
-            <Button wrap onClick={onSave} disabled={picking} aria-describedby={`${id}-where`}>
+            <Button onClick={onSave} disabled={picking} aria-describedby={`${id}-where`}>
               <Icon name="download" class="size-4" />{" "}
               {view.folder
                 ? t.receive.sent.chooseFolder

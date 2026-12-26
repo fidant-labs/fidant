@@ -81,7 +81,7 @@ export function Header({
                   <Link
                     href={href}
                     aria-current={here ? "page" : undefined}
-                    class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} relative max-sm:h-11 max-sm:px-1.5 max-sm:text-[0.9375rem]`}
+                    class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} relative whitespace-nowrap max-sm:h-11 max-sm:px-1.5 max-sm:text-[0.9375rem]`}
                   >
                     {t.menu[section]}
                     {(section === "send" || section === "request") && live[section] && (
