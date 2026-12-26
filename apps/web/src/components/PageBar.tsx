@@ -181,7 +181,7 @@ export function PageBar({
             />
           </span>
         )}
-        <span>
+        <span class="min-w-0">
           <span class="block">{main}</span>
           {!done && <LostLine />}
           {sub && (

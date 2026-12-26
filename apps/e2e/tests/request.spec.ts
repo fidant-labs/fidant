@@ -2211,9 +2211,17 @@ test("one bar sums up two request links, names the one that needs the requester 
     expect.soft(found.sideways, `scrolls sideways, ${at}`).toBeLessThanOrEqual(0);
     expect.soft(found.status, `the bar's text above the cards, ${at}`).toBe(!sticks);
   }
-  await page.setViewportSize({ width: 390, height: 844 });
-  await look(page, "100%");
-  await bar.getByRole("button", { name: `Show ${long}` }).click();
+  const show = bar.getByRole("button", { name: `Show ${long}` });
+  for (const width of [320, 1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await look(page, "100%");
+    const named = await bar.getByText(long, { exact: true }).boundingBox();
+    const button = await show.boundingBox();
+    expect
+      .soft((named?.x ?? 0) + (named?.width ?? 0), `the name ends before Show at ${width}`)
+      .toBeLessThanOrEqual(button?.x ?? 0);
+  }
+  await show.click();
   await expect(card(long).getByText("Compare the safety number with the sender")).toBeFocused();
   const compare = page.getByRole("button", { name: `Compare number for ${long}` });
   await expect(compare).toBeInViewport();
