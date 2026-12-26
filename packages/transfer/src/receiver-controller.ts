@@ -423,7 +423,7 @@ export type ReceiverAttempt = {
   readonly channelOpen: boolean;
   /** The server's `joined` had no relay for this attempt: the sender refused it, it is down, or the pages don't name it. */
   readonly relayRefused: boolean;
-  /** Nothing had connected RELAY_FALLBACK_MS after the answer, or not for long, and the peer had no relay to add. */
+  /** The setup stalled (onSetupStalled in peer.ts), or the connect timeout ran out with our relay up. */
   readonly stalled?: boolean;
   /** Set once the attempt ended. Later events are ignored. */
   readonly ended: boolean;

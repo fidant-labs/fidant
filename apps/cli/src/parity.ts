@@ -48,6 +48,10 @@ export const RECIPIENT_GAPS: Readonly<Record<string, Gap>> = {
  */
 export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
+    issue: "FID-984",
+    why: "The CLI counts a direct route as stalled 3 s after the answer, also a slow one that would connect: as the sender it then asks for the relay, and fidant receive and fidant request say they wait for the sender to allow it. The pages give such a route up to 10 s, except in Firefox (0176). node-datachannel doesn't say that the other side's checks arrive.",
+  },
+  {
     issue: "FID-673",
     why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
   },

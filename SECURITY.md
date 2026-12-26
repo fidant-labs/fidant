@@ -17,7 +17,7 @@ Fidant encrypts files in the sender's browser, or in the CLI on the sender's com
 
 - a key, file content, file name or file metadata reaching the server, the relay or a log
 - text typed after one of our Slack commands reaching a log, a response or anywhere but the memory of the signaling server and its load balancer
-- a post from the send page that goes anywhere but the command's `response_url` on `https://hooks.slack.com`, or carries anything but the recipient's link and its line
+- a post from the send page that goes anywhere but the command's `response_url` on `https://hooks.slack.com`, or carries anything but the recipient's link, its line and a line that mentions the sender
 - a way to open a transfer without its link
 - a changed or damaged file being saved by the recipient
 - XSS, CSP or header weaknesses in the web client
@@ -29,7 +29,7 @@ These are known limits, not vulnerabilities (see the [security page](https://fid
 
 - anyone who has a transfer link can open the file
 - the sender's name is not verified
-- the two browsers, and the relay when it is used, see each other's IP addresses and roughly the file size
+- the two sides, each a browser or the CLI, see each other's IP addresses; our relay sees both, even when the file goes directly, and roughly the file size when it carries the file
 - an already compromised computer can read the file before encryption or after decryption
 
 Fidant has not been independently audited yet.
