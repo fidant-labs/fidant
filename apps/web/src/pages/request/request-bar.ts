@@ -20,7 +20,11 @@ export type BarLink = {
   pages: readonly LinkPage[];
 };
 
-const holdsBack = ({ view, held }: LinkPage) => held && (view.s === "offer" || view.s === "done");
+/** Whether the page holds back a reply: an offer, or a file not saved yet or a text that arrived. */
+export const holdsBack = ({ view, held }: LinkPage): boolean =>
+  held &&
+  (view.s === "offer" ||
+    (view.s === "done" && view.items?.some(({ blob, saved }) => blob && !saved) === true));
 
 /** What a link may need the person for, the most pressing first: each gives the bar's words, or undefined. */
 const NEEDS: readonly ((t: TransferText, link: BarLink) => string | undefined)[] = [

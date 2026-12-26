@@ -26,6 +26,13 @@ const arrived = (saved?: true): View => ({
     },
   ],
 });
+const text: View = {
+  s: "done",
+  offer,
+  blob: undefined,
+  sha256: "",
+  items: [{ label: "", kind: "text", name: "x", type: "", size: 1, blob: new Blob() }],
+};
 const failed: View = { s: "failed", problem: "lost" };
 
 const link = (key: number, views: View[], more: Partial<BarLink> = {}): BarLink => ({
@@ -124,8 +131,15 @@ test("a reply the page holds back is named as held, and waits behind what the pe
   assert.deepEqual(says(links), ["The reply is held", "Person 2", "0 of 3 links done"]);
   assert.deepEqual(says(links, sv), ["Svaret hålls kvar", "Person 2", "0 av 3 länkar klara"]);
   assert.equal(says([...links, link(4, [offered])])?.[1], "Person 4");
-  // Held after it arrived: nothing can be saved, and it isn't done.
-  assert.deepEqual(says([done(1, true), held(2, arrived(true), { done: true })]), [
+  // A file that can still be saved goes first, and nothing is held before a reply comes.
+  assert.deepEqual(says([held(1, arrived(), { done: true }), done(2)])?.slice(0, 2), [
+    "Save file",
+    "Person 2",
+  ]);
+  assert.equal(says([link(1, [waiting]), held(2, waiting)])?.[0], "0 of 2 links done");
+  // A file saved before it was held again is done; a text that is hidden isn't.
+  assert.equal(requestBar(en, [done(1, true), held(2, arrived(true), { done: true })])?.done, true);
+  assert.deepEqual(says([done(1, true), held(2, text, { done: true })]), [
     "The reply is held",
     "Person 2",
     "1 of 2 links done",
