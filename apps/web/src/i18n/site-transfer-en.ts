@@ -206,7 +206,9 @@ const keepOpen = (phone: boolean): string =>
   phone ? "Keep this page on screen" : "Keep the tab open";
 /** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
 const goBack =
-  "What you receive comes straight from the sender, so Fidant has to be running on their side. A phone can pause it while they use another app. Ask them to go back to Fidant, then try again. If that doesn't help, ask for a new link.";
+  "Ask the sender to go back to Fidant, then try again. A phone can pause it while they use another app. If that doesn't help, ask for a new link.";
+/** The same after a lost connection, where trying again often helps by itself. */
+const stillAway = "If that doesn't help, ask the sender to go back to Fidant.";
 /** What ends a request, or only pauses it. */
 const requestEnds =
   "Closing or reloading the tab ends the request. In the background, the browser can pause it until you come back, and sometimes reloads it.";
@@ -507,7 +509,7 @@ export const transfer = {
       problems: {
         lost: {
           title: "The connection to the sender was lost",
-          body: "Nothing was received.",
+          body: `Nothing was received. Try again. ${stillAway}`,
         },
         invalid: {
           title: "Something went wrong with the transfer",
@@ -602,11 +604,11 @@ export const transfer = {
       },
       offlineReceiving: {
         title: "The sender is no longer connected",
-        body: `What they sent may not have been saved. ${goBack}`,
+        body: `The download may be incomplete, and continues where it stopped if it can. ${goBack}`,
       },
       lost: {
         title: "The connection to the sender was lost",
-        body: "Nothing was saved.",
+        body: `Nothing was saved. Try again. ${stillAway}`,
       },
       differed: {
         title: "The numbers didn't match",
@@ -614,7 +616,7 @@ export const transfer = {
       },
       lostReceiving: {
         title: "The connection to the sender was lost",
-        body: "Try again. The download continues where it stopped if it can.",
+        body: `Try again. The download continues where it stopped if it can. ${stillAway}`,
       },
       senderBusy: {
         title: "This link is busy",
@@ -640,7 +642,7 @@ export const transfer = {
       },
       connect: {
         title: "Couldn't connect to the sender's device",
-        body: "Your two devices couldn't reach each other.",
+        body: "Your two devices couldn't reach each other. If the sender is on a phone, ask them to go back to Fidant, then try again. The phone may have paused it.",
       },
       browser: {
         title: "This browser can't connect to the sender",
@@ -669,7 +671,7 @@ export const transfer = {
       /** On a one-person request, whose own page made the link, in place of offlineReceiving; before the file arrives the page waits again by itself. */
       senderLeft: {
         title: "The sender is no longer connected",
-        body: "What they send comes straight from them, so they have to stay connected until you have it. It may not have been saved. Press Wait for a new sender, then ask them to send it again with the same request link.",
+        body: "What they sent may not have been saved. Press Wait for a new sender, then ask them to go back to Fidant, or to send it again with the same request link.",
       },
       /** On a one-person request, whose own page made the link, in place of senderOutdated. */
       requestSenderOutdated: {
@@ -934,11 +936,11 @@ export const transfer = {
       },
       lost: {
         title: "The connection to the sender was lost",
-        body: "The secret wasn't shown.",
+        body: `The secret wasn't shown. Try again. ${stillAway}`,
       },
       lostReceiving: {
         title: "The connection to the sender was lost",
-        body: "The secret wasn't shown. Try again to make sure you get it.",
+        body: `The secret wasn't shown. Try again to make sure you get it. ${stillAway}`,
       },
       checksum: {
         title: "The secret didn't arrive intact",

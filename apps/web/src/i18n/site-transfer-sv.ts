@@ -167,7 +167,8 @@ const traces: TraceTexts = {
 const keepOpen = (phone: boolean): string =>
   phone ? "Ha kvar sidan på skärmen" : "Håll fliken öppen";
 const goBack =
-  "Det du tar emot kommer direkt från avsändaren, som måste ha Fidant igång. En telefon kan pausa Fidant medan en annan app används. Be avsändaren gå tillbaka till Fidant och försök sedan igen. Om det inte hjälper kan du be om en ny länk.";
+  "Be avsändaren gå tillbaka till Fidant och försök sedan igen. En telefon kan pausa Fidant medan en annan app används. Om det inte hjälper kan du be om en ny länk.";
+const stillAway = "Om det inte hjälper kan du be avsändaren gå tillbaka till Fidant.";
 const requestEnds =
   "Om du stänger eller laddar om fliken upphör förfrågan. I bakgrunden kan webbläsaren pausa fliken tills du kommer tillbaka, och ibland laddas den om.";
 
@@ -442,7 +443,7 @@ export const transfer: TransferText = {
       problems: {
         lost: {
           title: "Anslutningen till avsändaren bröts",
-          body: "Ingenting togs emot.",
+          body: `Ingenting togs emot. Försök igen. ${stillAway}`,
         },
         invalid: {
           title: "Något gick fel med överföringen",
@@ -538,11 +539,11 @@ export const transfer: TransferText = {
       },
       offlineReceiving: {
         title: "Avsändaren är inte längre ansluten",
-        body: `Det som skickades kanske inte sparades. ${goBack}`,
+        body: `Nedladdningen kan vara ofullständig och fortsätter där den avbröts om det går. ${goBack}`,
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
-        body: "Ingenting sparades.",
+        body: `Ingenting sparades. Försök igen. ${stillAway}`,
       },
       differed: {
         title: "Numren stämde inte",
@@ -550,7 +551,7 @@ export const transfer: TransferText = {
       },
       lostReceiving: {
         title: "Anslutningen till avsändaren bröts",
-        body: "Försök igen. Nedladdningen fortsätter där den avbröts om det går.",
+        body: `Försök igen. Nedladdningen fortsätter där den avbröts om det går. ${stillAway}`,
       },
       senderBusy: {
         title: "Länken är upptagen",
@@ -577,7 +578,7 @@ export const transfer: TransferText = {
       },
       connect: {
         title: "Det gick inte att ansluta till avsändarens enhet",
-        body: "Era två enheter kunde inte nå varandra.",
+        body: "Era två enheter kunde inte nå varandra. Om avsändaren använder en telefon kan den ha pausat Fidant. Be då avsändaren gå tillbaka dit och försök sedan igen.",
       },
       browser: {
         title: "Den här webbläsaren kan inte ansluta till avsändaren",
@@ -605,7 +606,7 @@ export const transfer: TransferText = {
       },
       senderLeft: {
         title: "Avsändaren är inte längre ansluten",
-        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Tryck på Vänta på en ny avsändare och be sedan avsändaren skicka det igen med samma förfrågningslänk.",
+        body: "Det som skickades kanske inte sparades. Tryck på Vänta på en ny avsändare och be sedan avsändaren gå tillbaka till Fidant, eller skicka det igen med samma förfrågningslänk.",
       },
       requestSenderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
@@ -846,11 +847,11 @@ export const transfer: TransferText = {
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",
-        body: "Hemligheten visades inte.",
+        body: `Hemligheten visades inte. Försök igen. ${stillAway}`,
       },
       lostReceiving: {
         title: "Anslutningen till avsändaren bröts",
-        body: "Hemligheten visades inte. Försök igen för att vara säker på att du får den.",
+        body: `Hemligheten visades inte. Försök igen för att vara säker på att du får den. ${stillAway}`,
       },
       checksum: {
         title: "Hemligheten kom inte fram oskadd",

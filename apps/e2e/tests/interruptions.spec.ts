@@ -314,7 +314,9 @@ test("a link opened while the sender's page is paused works on Try again once th
   const inactive = recipient.getByRole("heading", { name: "This link isn't active" });
   const tryAgain = recipient.getByRole("button", { name: "Try again" });
   await expect(inactive).toBeVisible();
-  await expect(recipient.getByText("Ask them to go back to Fidant, then try again.")).toBeVisible();
+  await expect(
+    recipient.getByText("Ask the sender to go back to Fidant, then try again."),
+  ).toBeVisible();
   const refusals = async () =>
     (await messages(observed, "recipient", "refused", "frame-received")).length;
   await tryAgain.click();
@@ -375,7 +377,7 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   const bo = await join("Bo", true);
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
-  await expect(bo.getByText("What they sent may not have been saved.")).toBeVisible();
+  await expect(bo.getByText("continues where it stopped if it can. Ask the sender")).toBeVisible();
 });
 
 test("a picked file that is deleted leaves the send, or stops the links once there are some", async ({
