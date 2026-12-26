@@ -4,10 +4,13 @@ set -euo pipefail
 
 PROFILES="fidant-mgmt fidant-poc fidant-dns"
 POLICY=FidantRevokeOlderSessions
+DENY_ALL=arn:aws:iam::aws:policy/AWSDenyAll
 me=
+mine=
+cutting=
 
 usage() {
-  echo "usage: bash $0 who | end <username> [everyone] | check <username> | read <username> <since> | lift <username>"
+  echo "usage: bash $0 who | end <username> [gone|everyone] | check <username> | read <since> | lift"
   exit 1
 }
 
@@ -19,15 +22,33 @@ fail() {
 central() { aws "$@" --profile fidant-mgmt --region eu-north-1; }
 admin() { central sso-admin "$@" --instance-arn "$instance"; }
 people() { central identitystore "$@" --identity-store-id "$store"; }
-utc() { jq -nr --argjson s "$1" '$s | todate'; }
+
+# A list ends with a marker, so one that a killed or failed command cut short never reads as a short or empty list.
+rows() {
+  local out filter=$1
+  shift
+  out=$(jq -rn "$@" "($filter), \"end\"") && [ "${out##*$'\n'}" = end ] || return 1
+  printf '%s' "${out%end}"
+}
+
+utc() {
+  local t
+  t=$(jq -nr --argjson s "$1" '$s | todate') && [[ $t =~ ^20[0-9-]+T[0-9:]+Z$ ]] && echo "$t"
+}
+
+clock() { now=$(date +%s) && [[ $now =~ ^[0-9]+$ ]] || fail "could not read this computer's clock"; }
 
 again() {
-  local _
-  for _ in 1 2 3 4; do
-    "$@" && return 0
-    sleep "${PAUSE:-3}"
+  local n out
+  for n in 1 2 3 4 5; do
+    if out=$("$@" 2>&1); then
+      echo "$out"
+      return 0
+    fi
+    [ "$n" = 5 ] || sleep 3
   done
-  "$@"
+  echo "$out" >&2
+  return 1
 }
 
 signin() {
@@ -40,267 +61,520 @@ signin() {
       fail "sign-in: the profile $p is not a maintainer's own sign-in"
     [ "${me:-${arn##*/}}" = "${arn##*/}" ] || fail "sign-in: the profiles sign in as different users"
     me=${arn##*/}
+    arn=${arn%/*}
+    mine="$mine $p=${arn##*/} "
     case $p in
     fidant-mgmt) mgmt=$account ;;
     fidant-poc) poc=$account ;;
     fidant-dns) dns=$account ;;
     esac
   done
-  [ "$(central organizations describe-organization --query Organization.MasterAccountId --output text)" = "$mgmt" ] ||
-    fail "sign-in: the profile fidant-mgmt is not in the management account"
-  out=$(central sso-admin list-instances --output json | jq -r --arg a "$mgmt" '[.Instances[] | select(.OwnerAccountId == $a)] | select(length == 1) | .[0] | [.InstanceArn, .IdentityStoreId] | @tsv') && [ -n "$out" ] ||
+  out=$(central organizations describe-organization --query Organization.MasterAccountId --output text) ||
+    fail "sign-in: AWS refuses you in fidant-mgmt; follow \"If AWS refuses you\" in the runbook"
+  [ "$out" = "$mgmt" ] || fail "sign-in: the profile fidant-mgmt is not in the management account"
+  out=$(central sso-admin list-instances --output json | jq -rn --arg a "$mgmt" 'input | [.Instances[] | select(.OwnerAccountId == $a)] | select(length == 1) | .[0] | [.InstanceArn, .IdentityStoreId] | @tsv') && [ -n "$out" ] ||
     fail "Identity Center: could not find the organization's instance"
   read -r instance store <<<"$out"
+  users=$(people list-users --output json | jq -cn '[input.Users[] | {id: .UserId, name: .UserName, status: (.UserStatus // "unread")}]') &&
+    own=$(user_id "$me") && [ -n "$own" ] || fail "Identity Center: could not list the users, or find you among them"
   echo "signed in as $me"
 }
 
-id_of() {
-  people get-user-id --alternate-identifier "$(jq -nc --arg u "$1" '{UniqueAttribute: {AttributePath: "userName", AttributeValue: $u}}')" --query UserId --output text
-}
+user_id() { rows 'input[] | select(.name == $n) | .id' --arg n "$1" <<<"$users"; }
 
 target() {
-  own=$(id_of "$me") || fail "Identity Center: could not find your own user, $me"
-  id=$(id_of "$1") || fail "Identity Center: found no user $1; who lists them"
-  name=$(people describe-user --user-id "$id" --query UserName --output text) || fail "Identity Center: could not read the user $1"
-  [[ -n $id && $id != "$own" && $name != "$me" ]] || fail "$1 is your own user, so nothing was changed"
-  [[ $name =~ ^[A-Za-z0-9_+=,.@-]+$ ]] || fail "the username $1 has a character that the policy can't take literally"
+  [[ $1 =~ ^[A-Za-z0-9_+=,.@-]+$ ]] || fail "the username $1 has a character that the policy can't take literally"
+  [ "$1" != "$me" ] || fail "$1 is your own user, so nothing was changed"
+  id=$(user_id "$1") || fail "Identity Center: could not look up $1"
+  name=$1
 }
 
-sets() { admin list-permission-sets --query 'PermissionSets[]' --output json | jq -r '.[]'; }
-set_name() { admin describe-permission-set --permission-set-arn "$1" --query PermissionSet.Name --output text; }
+role_of() {
+  local r=${mine#* "$1"=}
+  echo "${r%% *}"
+}
+
+# Prints 2 for the permission set that takes the runner into the management account, 1 for another of theirs, 0 for the rest.
+rank() {
+  if [[ $(role_of fidant-mgmt) == "AWSReservedSSO_$1_"* ]]; then
+    echo 2
+  elif [[ $mine == *"=AWSReservedSSO_$1_"* ]]; then
+    echo 1
+  else
+    echo 0
+  fi
+}
 
 inline() {
   admin get-inline-policy-for-permission-set --permission-set-arn "$1" --output json |
-    jq -c '.InlinePolicy // "" | if . == "" then {Version: "2012-10-17", Statement: []} else fromjson | .Statement |= ([.] | flatten) end'
+    jq -cSn 'input | .InlinePolicy // "" | if . == "" then {Version: "2012-10-17", Statement: []} else fromjson | .Statement |= ([.] | flatten) end'
 }
 
-EDIT='
-  def held($sid; $op; $key): [.Statement[] | select(.Sid == $sid) | .Condition[$op][$key]] | flatten;
-  def deny($sid; $op; $key; $values): if $values == [] then [] else [{Sid: $sid, Effect: "Deny", Action: "*", Resource: "*", Condition: {($op): {($key): $values}}}] end;
-  held("FidantDenyExposedId"; "StringEquals"; "identitystore:userId") as $ids
-  | held("FidantDenyExposedName"; "StringLike"; "aws:userid") as $names
-  | held("FidantDenyExposedOlder"; "DateLessThan"; "aws:TokenIssueTime") as $times
-  | ["*:\($name)"] as $n
-  | .Statement |= map(select(.Sid // "" | startswith("FidantDenyExposed") | not))
-  | .Statement += if $add then
-      deny("FidantDenyExposedId"; "StringEquals"; "identitystore:userId"; $ids + [$id] | unique)
-      + deny("FidantDenyExposedName"; "StringLike"; "aws:userid"; $names + $n | unique)
-      + deny("FidantDenyExposedOlder"; "DateLessThan"; "aws:TokenIssueTime"; if $older == "" then $times else [$older] end)
-    else
-      deny("FidantDenyExposedId"; "StringEquals"; "identitystore:userId"; $ids - [$id])
-      + deny("FidantDenyExposedName"; "StringLike"; "aws:userid"; $names - $n)
-    end'
+HELD='
+  def found($sid; $op; $key): [.Statement[] | select(.Sid == $sid) | .Condition? | .[$op]? | .[$key]?] | flatten | map(strings);
+  def deny($sid; $op; $key; $list): if $list == [] then [] else [{Sid: $sid, Effect: "Deny", Action: "*", Resource: "*", Condition: {($op): {($key): ($list | unique)}}}] end;
+  def held: {
+    ids: (found("FidantDenyExposedId"; "StringEquals"; "identitystore:userId") | map(select(test("^[A-Za-z0-9-]+$") and . != $own))),
+    names: (found("FidantDenyExposedName"; "StringLike"; "aws:userid") | map(ltrimstr("*:") | select(test("^[A-Za-z0-9_+=,.@-]+$") and . != $me))),
+    times: (found("FidantDenyExposedOlder"; "DateLessThan"; "aws:TokenIssueTime") | map(select(test("^20[0-9-]+T[0-9:]+Z$") and . <= $cut)))
+  };
+  def with($h): .Statement = [.Statement[] | select(.Sid // "" | startswith("FidantDenyExposed") | not)]
+    + deny("FidantDenyExposedId"; "StringEquals"; "identitystore:userId"; $h.ids)
+    + deny("FidantDenyExposedName"; "StringLike"; "aws:userid"; $h.names | map("*:" + .))
+    + deny("FidantDenyExposedOlder"; "DateLessThan"; "aws:TokenIssueTime"; $h.times);'
+NOBODY='{"ids": [], "names": [], "times": []}'
+
+policy() { jq -cSn --arg me "$me" --arg own "$own" --arg cut "$cut" --argjson h "$held" "$HELD input | $1"; }
+
+# Reads every permission set and whom they deny together, so that one run puts the same denies in all of them.
+load_sets() {
+  local list arn label before next
+  held=$NOBODY sets='' unread=''
+  list=$(admin list-permission-sets --output json | rows 'input.PermissionSets[]') && [ -n "$list" ] || return 1
+  for arn in $list; do
+    label=$(admin describe-permission-set --permission-set-arn "$arn" --query PermissionSet.Name --output text) && [ -n "$label" ] &&
+      before=$(inline "$arn") && next=$(policy 'held as $n | {ids: ($h.ids + $n.ids | unique), names: ($h.names + $n.names | unique), times: ($h.times + $n.times | unique)}' <<<"$before") && [ -n "$next" ] ||
+      { unread="$unread $arn"; continue; }
+    held=$next
+    sets="$sets$arn $label"$'\n'
+  done
+}
+
+deny_too() {
+  local next
+  next=$(jq -cn --arg id "$id" --arg name "$name" 'input | .ids |= (. + ([$id] - [""]) | unique) | .names |= (. + [$name] | unique)' <<<"$held") && [ -n "$next" ] && held=$next
+}
 
 settled() {
-  local status _
-  for _ in $(seq 60); do
-    status=$("$@") || return 1
-    case $status in
-    SUCCEEDED) return 0 ;;
-    FAILED) return 1 ;;
+  local n out
+  for ((n = 0; n < 60; n++)); do
+    out=$(again "$@" --output json | jq -rn 'input | .[] | "\(.Status) \(.FailureReason // "")"') || return 1
+    case $out in
+    SUCCEEDED*) return 0 ;;
+    FAILED*)
+      echo "AWS says: $out"
+      return 1
+      ;;
     esac
-    sleep "${PAUSE:-2}"
+    sleep 2
+  done
+  echo "AWS is still working on it"
+  return 1
+}
+
+requested() { [[ $1 =~ ^[A-Za-z0-9-]+$ && $1 != None ]]; }
+
+push() {
+  local request arn=$1
+  shift
+  request=$(again admin provision-permission-set --permission-set-arn "$arn" "$@" --query PermissionSetProvisioningStatus.RequestId --output text) && requested "$request" || return 1
+  [ -z "$cutting" ] || return 0
+  settled admin describe-permission-set-provisioning-status --provision-permission-set-request-id "$request"
+}
+
+# IAM's policy simulator answers for one role, as if a user ID, a username and a sign-in time were the caller's.
+decision() {
+  local entries out
+  entries=$(jq -cn --arg i "$3" --arg n "AROA:$4" --arg t "$5" '[["identitystore:userId", $i, "string"], ["aws:userid", $n, "string"], ["aws:TokenIssueTime", $t, "date"]] | map({ContextKeyName: .[0], ContextKeyValues: [.[1]], ContextKeyType: .[2]})') && [ -n "$entries" ] || return 1
+  out=$(aws iam simulate-principal-policy --policy-source-arn "$2" --action-names iam:CreateUser --context-entries "$entries" --query 'EvaluationResults[0].EvalDecision' --output text --profile "$1") || return 1
+  [[ $out =~ ^(allowed|explicitDeny|implicitDeny)$ ]] && echo "$out"
+}
+
+sso_roles() { aws iam list-roles --path-prefix /aws-reserved/sso.amazonaws.com/ --output json --profile "$1" | rows 'input.Roles[].Arn'; }
+
+keeps_me() {
+  local list arn role out
+  role=$(role_of "$1")
+  list=$(sso_roles "$1") || return 1
+  for arn in $list; do
+    [ "${arn##*/}" = "$role" ] || continue
+    out=$(decision "$1" "$arn" "$own" "$me" "$soon") || return 1
+    [ "$out" = allowed ]
+    return
   done
   return 1
 }
 
+# A permission set of the runner's own reaches a member account first, so one that would shut the runner out never reaches the management account.
 provision() {
-  local request
-  count=$(admin list-accounts-for-provisioned-permission-set --permission-set-arn "$1" --query 'AccountIds[]' --output json | jq length) || return 1
+  local p account
+  count=$(admin list-accounts-for-provisioned-permission-set --permission-set-arn "$1" --output json | jq -n 'input.AccountIds | length') && [[ $count =~ ^[0-9]+$ ]] || return 1
   [ "$count" != 0 ] || return 0
-  request=$(again admin provision-permission-set --permission-set-arn "$1" --target-type ALL_PROVISIONED_ACCOUNTS --query PermissionSetProvisioningStatus.RequestId --output text) || return 1
-  settled admin describe-permission-set-provisioning-status --provision-permission-set-request-id "$request" --query PermissionSetProvisioningStatus.Status --output text
+  if [ -z "$cutting" ]; then
+    for p in fidant-dns fidant-poc; do
+      [[ $(role_of "$p") == "AWSReservedSSO_$2_"* ]] || continue
+      account=$dns
+      [ "$p" = fidant-dns ] || account=$poc
+      push "$1" --target-type AWS_ACCOUNT --target-id "$account" || return 1
+      again keeps_me "$p" >/dev/null || { echo "the permission set $2 would shut you out too, so it went no further than $p"; return 1; }
+      break
+    done
+  fi
+  push "$1" --target-type ALL_PROVISIONED_ACCOUNTS
 }
 
 # The statements go beside whatever inline policy the permission set already has, because a put replaces all of it.
 edit_set() {
-  local before after
-  before=$(inline "$1") || return 1
-  after=$(jq -c --arg id "$id" --arg name "$name" --arg older "$3" --argjson add "$2" "$EDIT" <<<"$before") || return 1
-  if [ "$(jq '.Statement | length' <<<"$after")" != 0 ]; then
-    again admin put-inline-policy-to-permission-set --permission-set-arn "$1" --inline-policy "$after" || return 1
+  local before after n
+  before=$(inline "$1") && after=$(policy 'with($h)' <<<"$before") && n=$(jq -n 'input.Statement | length' <<<"$after") && [[ $n =~ ^[0-9]+$ ]] || return 1
+  if [ "$n" != 0 ]; then
+    again admin put-inline-policy-to-permission-set --permission-set-arn "$1" --inline-policy "$after" >/dev/null || return 1
   elif [ "$before" != "$after" ]; then
-    again admin delete-inline-policy-from-permission-set --permission-set-arn "$1" || return 1
+    again admin delete-inline-policy-from-permission-set --permission-set-arn "$1" >/dev/null || return 1
   fi
-  provision "$1" && [ "$(inline "$1" | jq -cS .)" = "$(jq -cS . <<<"$after")" ]
+  before=$(inline "$1") && [ "$before" = "$after" ] || return 1
+  provision "$1" "$2"
 }
 
-memberships() {
-  people list-group-memberships-for-member --member-id "UserId=$id" --output json | jq -r '.GroupMemberships[] | [.MembershipId, .GroupId] | @tsv'
-}
+memberships() { people list-group-memberships-for-member --member-id "UserId=$1" --output json | rows 'input.GroupMemberships[] | "\(.MembershipId) \(.GroupId)"'; }
 
 assignments() {
-  admin list-account-assignments-for-principal --principal-id "$id" --principal-type USER --output json |
-    jq -r --arg id "$id" '.AccountAssignments[] | select(.PrincipalType == "USER" and .PrincipalId == $id) | [.AccountId, .PermissionSetArn] | @tsv'
+  admin list-account-assignments-for-principal --principal-id "$1" --principal-type USER --output json |
+    rows 'input.AccountAssignments[] | select(.PrincipalType == "USER" and .PrincipalId == $id) | "\(.AccountId) \(.PermissionSetArn)"' --arg id "$1"
 }
 
 unassign() {
   local request
-  request=$(again admin delete-account-assignment --target-id "$1" --target-type AWS_ACCOUNT --permission-set-arn "$2" --principal-type USER --principal-id "$id" --query AccountAssignmentDeletionStatus.RequestId --output text) || return 1
-  settled admin describe-account-assignment-deletion-status --account-assignment-deletion-request-id "$request" --query AccountAssignmentDeletionStatus.Status --output text
+  request=$(again admin delete-account-assignment --target-id "$1" --target-type AWS_ACCOUNT --permission-set-arn "$2" --principal-type USER --principal-id "$id" --query AccountAssignmentDeletionStatus.RequestId --output text) && requested "$request" || return 1
+  settled admin describe-account-assignment-deletion-status --account-assignment-deletion-request-id "$request"
 }
+
+OUTSIDE='(.Path | startswith("/aws-reserved/") or startswith("/aws-service-role/") | not)'
+LAST='sort_by(. == "OrganizationAccountAccessRole") | .[]'
+
+all_roles() { aws iam list-roles --output json --profile "$1" | rows "[input.Roles[] | select($OUTSIDE) | .RoleName] | $LAST"; }
 
 # Every role that a signed-in principal could assume, so a session chained from the exposed sign-in is one of theirs.
 chained_roles() {
-  aws iam list-roles --output json --profile "$1" | jq -r '
-    [.Roles[]
-    | select(.Path | startswith("/aws-reserved/") or startswith("/aws-service-role/") | not)
-    | select([.AssumeRolePolicyDocument.Statement] | flatten | any(.Effect == "Allow" and (.Principal == "*" or (.Principal | type == "object" and has("AWS")))))
-    | .RoleName] | sort_by(. == "OrganizationAccountAccessRole") | .[]'
+  aws iam list-roles --output json --profile "$1" | rows "[input.Roles[] | select($OUTSIDE)"'
+    | select([.AssumeRolePolicyDocument.Statement] | flatten | any(.Effect == "Allow" and (has("NotPrincipal") or .Principal == "*" or (.Principal | type == "object" and has("AWS")))))
+    | .RoleName] | '"$LAST"
 }
 
-older_than() { jq -nc --arg t "$1" '{Version: "2012-10-17", Statement: [{Effect: "Deny", Action: ["*"], Resource: ["*"], Condition: {DateLessThan: {"aws:TokenIssueTime": $t}}}]}'; }
-cutoff_on() { aws iam get-role-policy --role-name "$2" --policy-name "$POLICY" --query 'PolicyDocument.Statement[0].Condition.DateLessThan."aws:TokenIssueTime"' --output text --profile "$1"; }
+older_than() { jq -cn --arg t "$1" '{Version: "2012-10-17", Statement: [{Effect: "Deny", Action: ["*"], Resource: ["*"], Condition: {DateLessThan: {"aws:TokenIssueTime": $t}}}]}'; }
+
+cutoff_on() {
+  aws iam get-role-policy --role-name "$2" --policy-name "$POLICY" --output json --profile "$1" |
+    jq -ern 'input.PolicyDocument | (try .Statement[0].Condition.DateLessThan["aws:TokenIssueTime"] catch null) as $t
+      | if . == {Version: "2012-10-17", Statement: [{Effect: "Deny", Action: ["*"], Resource: ["*"], Condition: {DateLessThan: {"aws:TokenIssueTime": $t}}}]} then $t else "changed" end'
+}
+
+revoked() {
+  local out
+  out=$(aws iam list-role-policies --role-name "$2" --output json --profile "$1" | jq -n --arg n "$POLICY" 'input.PolicyNames | any(. == $n)') && [[ $out =~ ^(true|false)$ ]] && echo "$out"
+}
 
 revoke() {
-  again aws iam put-role-policy --role-name "$2" --policy-name "$POLICY" --policy-document "$(older_than "$3")" --profile "$1" &&
-    [ "$(cutoff_on "$1" "$2")" = "$3" ]
+  local out
+  again aws iam put-role-policy --role-name "$2" --policy-name "$POLICY" --policy-document "$document" --profile "$1" >/dev/null || return 1
+  out=$(again cutoff_on "$1" "$2") && [ "$out" = "$cut" ]
 }
 
 read_cutoff() {
-  local t
-  t=$(cutoff_on fidant-dns OrganizationAccountAccessRole) && cutoff=$(jq -nr --arg t "$t" '$t | fromdateiso8601') ||
-    fail "cut-off: OrganizationAccountAccessRole in fidant-dns holds no $POLICY; run end first"
+  local has
+  has=$(revoked fidant-dns OrganizationAccountAccessRole) || fail "cut-off unread: run it again"
+  [ "$has" = true ] || fail "no cut-off: end has not finished, or lift has"
+  cut=$(cutoff_on fidant-dns OrganizationAccountAccessRole) && cutoff=$(jq -nr --arg t "$cut" '$t | fromdateiso8601') && [[ $cutoff =~ ^[0-9]+$ ]] ||
+    fail "cut-off unread or changed: run it again, and if it stays, run end again"
 }
 
 end_access() {
-  local bad='' older='' arn label list a b p r n
-  cutoff=$(($(date +%s) + 600))
-  [ "$1" != everyone ] || older=$(utc "$cutoff")
-  list=$(sets) && [ -n "$list" ] || { echo "FAILED to list the permission sets"; bad=1; }
-  for arn in $list; do
-    label=$(set_name "$arn") || label=$arn
-    if edit_set "$arn" true "$older"; then echo "denied $name in the permission set $label, in $count accounts"; else echo "FAILED to deny in the permission set $label"; bad=1; fi
+  local bad='' arn label list a b p r n turn
+  clock
+  cutoff=$((now + 600))
+  cut=$(utc "$cutoff") && soon=$(utc $((cutoff + 60))) && document=$(older_than "$cut") && [ -n "$document" ] || fail "could not work out the cut-off, so nothing was changed: run end again"
+  load_sets || fail "could not list the permission sets, so nothing was changed: run end again"
+  deny_too || fail "could not work out the denies, so nothing was changed: run end again"
+  for arn in $unread; do
+    echo "FAILED to read the permission set $arn"
+    bad=1
   done
-  list=$(memberships) || { echo "FAILED to list the groups"; bad=1; }
-  while IFS=$'\t' read -r a b; do
-    [ -n "$a" ] || continue
-    label=$(people describe-group --group-id "$b" --query DisplayName --output text) || label=$b
-    if people delete-group-membership --membership-id "$a"; then echo "removed $name from the group $label"; else echo "FAILED to remove from the group $label"; bad=1; fi
-  done <<<"$list"
-  list=$(assignments) || { echo "FAILED to list the assignments"; bad=1; }
-  while IFS=$'\t' read -r a b; do
-    [ -n "$a" ] || continue
-    label=$(set_name "$b") || label=$b
-    if unassign "$a" "$b"; then echo "removed $name's own assignment of $label in one account"; else echo "FAILED to remove an assignment of $label"; bad=1; fi
-  done <<<"$list"
+  while read -r arn label; do
+    [ -n "$arn" ] || continue
+    if edit_set "$arn" "$label"; then echo "denied $name in the permission set $label, in $count accounts"; else echo "FAILED to deny in the permission set $label"; bad=1; fi
+  done <<<"$sets"
+  if [ -n "$id" ]; then
+    list=$(memberships "$id") || { echo "FAILED to list the groups"; bad=1; list=; }
+    while read -r a b; do
+      [ -n "$a" ] || continue
+      label=$(people describe-group --group-id "$b" --query DisplayName --output text) && [ -n "$label" ] || label=$b
+      if again people delete-group-membership --membership-id "$a" >/dev/null; then echo "removed $name from the group $label"; else echo "FAILED to remove from the group $label"; bad=1; fi
+    done <<<"$list"
+    list=$(assignments "$id") || { echo "FAILED to list the assignments"; bad=1; list=; }
+    while read -r a b; do
+      [ -n "$a" ] || continue
+      if unassign "$a" "$b"; then echo "removed an assignment of $name"; else echo "FAILED to remove an assignment of $name"; bad=1; fi
+    done <<<"$list"
+    list=$(memberships "$id" && assignments "$id") && [ -z "$list" ] || { echo "FAILED to see $name without a group and an assignment"; bad=1; }
+  fi
   for p in $PROFILES; do
     n=0
-    list=$(chained_roles "$p") || { echo "FAILED to list the roles in $p"; bad=1; }
+    list=$(chained_roles "$p") || { echo "FAILED to list the roles in $p"; bad=1; list=; }
     for r in $list; do
-      if revoke "$p" "$r" "$(utc "$cutoff")"; then n=$((n + 1)); else echo "FAILED to revoke $p $r"; bad=1; fi
+      if revoke "$p" "$r"; then n=$((n + 1)); else echo "FAILED to revoke $p $r"; bad=1; fi
     done
     echo "revoked $n roles in $p"
   done
-  [ "$(date +%s)" -lt $((cutoff - 120)) ] || { echo "FAILED to finish before the cut-off"; bad=1; }
+  clock
+  [ "$now" -lt $((cutoff - 120)) ] || { echo "FAILED to finish before the cut-off"; bad=1; }
   [ -z "$bad" ] || fail "not done: run end again"
-  echo "done, cut-off $(utc "$cutoff")"
+  if [ "$1" = everyone ]; then
+    held=$(jq -cn --arg t "$cut" 'input | .times = [$t]' <<<"$held") && [ -n "$held" ] || fail "not done: run end again"
+    for turn in 0 1 2; do
+      [ "$turn" = 0 ] || cutting=1
+      while read -r arn label; do
+        [ -n "$arn" ] && [ "$(rank "$label")" = "$turn" ] || continue
+        edit_set "$arn" "$label" || fail "FAILED to cut off the permission set $label; not done: run end again"
+        echo "cut off every older session of the permission set $label"
+      done <<<"$sets"
+    done
+    echo "you are cut off too: wait until $cut, then sign in again"
+  fi
+  echo "done, cut-off $cut"
+}
+
+barred() {
+  local out
+  out=$(jq -n --arg d "$DENY_ALL" 'input.AttachedPolicies | any(.PolicyArn == $d)') && [[ $out =~ ^(true|false)$ ]] && echo "$out"
+}
+
+# Ways in that end doesn't close: IAM users, roles that someone outside the three accounts can take, and account access manager.
+strangers() {
+  local p list a b out
+  for p in $PROFILES; do
+    list=$(aws iam list-users --output json --profile "$p" | rows 'input.Users[].UserName') || return 1
+    for a in $list; do
+      out=$(aws iam list-attached-user-policies --user-name "$a" --output json --profile "$p" | barred) || return 1
+      [ "$out" = false ] || continue
+      if [ "$p $a" = "fidant-poc fidant-mail" ]; then
+        out=$(aws iam list-access-keys --user-name "$a" --output json --profile "$p" | rows 'input.AccessKeyMetadata[] | select(.Status != "Inactive") | .Status') || return 1
+        [ -n "$out" ] || continue
+      fi
+      echo "found $p user $a"
+    done
+    list=$(aws iam list-roles --output json --profile "$p" | rows "input.Roles[] | select($OUTSIDE)"'
+      | .RoleName as $r
+      | [[.AssumeRolePolicyDocument.Statement] | flatten | .[] | select(.Effect == "Allow")
+        | if has("NotPrincipal") then "NotPrincipal" elif .Principal | type == "string" then .Principal else (.Principal.AWS, .Principal.Federated | values) end] | flatten
+      | map(select((test("^(arn:aws:(iam|sts)::)?(\($a)|\($b)|\($c))(:(?!oidc-provider/|saml-provider/)|$)")
+          or (test("^arn:aws:iam::(\($a)|\($b)|\($c)):oidc-provider/token.actions.githubusercontent.com$") and ($r | IN("fidant-ci-deploy", "fidant-release")))) | not))
+      | select(length > 0) | "\($r) \(join(","))"' --arg a "$mgmt" --arg b "$dns" --arg c "$poc") || return 1
+    while read -r a b; do
+      [ -n "$a" ] || continue
+      out=$(aws iam list-attached-role-policies --role-name "$a" --output json --profile "$p" | barred) || return 1
+      [ "$out" = true ] || echo "found $p role $a, which trusts $b"
+    done <<<"$list"
+  done
+  out=$(central organizations list-aws-service-access-for-organization --output json | rows 'input.EnabledServicePrincipals[].ServicePrincipal | select(. == "account-access.amazonaws.com")') || return 1
+  [ -z "$out" ] || echo "found fidant-mgmt account access manager, which is on"
+}
+
+who() {
+  local list
+  list=$(rows 'input[] | [.name, .status] + (if .name == $me then ["you"] else [] end) | @tsv' --arg me "$me" <<<"$users") || fail "the users are unread: run who again"
+  echo "$list"
+  list=$(strangers) || fail "the other ways in are unread: run who again"
+  [ -z "$list" ] || fail "$list"
+  echo "no other way in found"
 }
 
 log_group() {
+  local out
   group=$(central cloudformation describe-stacks --stack-name FidantWatch --query "Stacks[0].Outputs[?OutputKey=='LogGroupName'].OutputValue | [0]" --output text) &&
-    [[ -n $group && $group != None ]] || fail "trail: could not read FidantWatch's log group"
+    [[ -n $group && $group != None ]] || fail "trail unread: could not read FidantWatch's log group"
+  out=$(central cloudtrail get-trail-status --name fidant-watch --query IsLogging --output text) || fail "trail unread: could not read its status"
+  [ "$out" = True ] || fail "the trail fidant-watch is off, which is a finding: turn it on"
 }
 
 events() {
-  central logs filter-log-events --log-group-name "$group" --start-time "$(($1 * 1000))" --filter-pattern "$2" --query 'events[].message' --output json | jq -c '.[] | fromjson'
+  central logs filter-log-events --log-group-name "$group" --start-time "$(($1 * 1000))" --filter-pattern "$2" --query 'events[].message' --output json | rows 'input[] | fromjson | tojson'
 }
 
-exposed_pattern() { echo "{ (\$.userIdentity.principalId = \"*:$name\") || (\$.userIdentity.onBehalfOf.userId = \"$id\") }"; }
-CHAINED='{ ($.userIdentity.sessionContext.sessionIssuer.userName = "OrganizationAccountAccessRole") || ($.userIdentity.sessionContext.sessionIssuer.userName = "cdk-*") }'
-CENTRAL='{ ($.userIdentity.type = "Root") || ($.userIdentity.type = "IAMUser") || ($.eventName = "AssumeRoot") || ($.eventName = "AssumeRoleWithWebIdentity") || ($.eventSource = "sso.amazonaws.com") || ($.eventSource = "sso-directory.amazonaws.com") || ($.eventSource = "identitystore.amazonaws.com") || ($.eventSource = "organizations.amazonaws.com") || ($.eventSource = "account.amazonaws.com") }'
+ISSUER='$.userIdentity.sessionContext.sessionIssuer.userName'
+PEOPLE="{ ($ISSUER = \"AWSReservedSSO_*\") || ($ISSUER = \"OrganizationAccountAccessRole\") || ($ISSUER = \"cdk-*\") || (\$.userIdentity.onBehalfOf.userId = \"*\") || (\$.userIdentity.type = \"IAMUser\") || (\$.userIdentity.type = \"FederatedUser\") }"
+CENTRAL='{ ($.userIdentity.type = "Root") || ($.eventName = "AssumeRoot") || ($.eventName = "AssumeRoleWithWebIdentity") || ($.eventSource = "sso.amazonaws.com") || ($.eventSource = "sso-directory.amazonaws.com") || ($.eventSource = "identitystore.amazonaws.com") || ($.eventSource = "organizations.amazonaws.com") || ($.eventSource = "account.amazonaws.com") }'
+
+trail() {
+  local p r list
+  events "$1" "$PEOPLE" || return 1
+  for p in $PROFILES; do
+    list=$(chained_roles "$p") || return 1
+    for r in $list; do
+      [[ $r == cdk-* || $r == OrganizationAccountAccessRole ]] || events "$1" "{ $ISSUER = \"$r\" }" || return 1
+    done
+  done
+  [ -z "$2" ] || events "$1" "$CENTRAL"
+}
+
+# The first line says in how many accounts the trail shows a recent call of the runner's own, so a dead trail can't look like a quiet one.
+TRAIL='
+  def n: . // "" | gsub("[-:]|\\.[0-9]+"; "");
+  def issuer: .userIdentity.sessionContext.sessionIssuer.userName // "";
+  def person:
+    if issuer | startswith("AWSReservedSSO_") then .userIdentity.principalId // "" | split(":")[1:] | join(":")
+    elif .userIdentity.onBehalfOf.userId then .userIdentity.onBehalfOf.userId as $i | [$users[] | select(.id == $i) | .name] | .[0] // $i
+    elif .userIdentity.type | IN("IAMUser", "FederatedUser") then "\(.userIdentity.type) \(.userIdentity.userName // .userIdentity.principalId // "-")"
+    else null end;
+  def seen: "seen \([.[] | select(person == $me and (.eventTime | n) >= ($fresh | todate | n)) | .recipientAccountId] | unique | length)";
+  [inputs] | unique_by(.eventID) | sort_by(.eventTime)'
 
 LIVE='
-  def n: . // "" | gsub("[-:]|\\.[0-9]+"; "");
-  ($cutoff | todate | n) as $c
-  | select(.errorCode == null and (.eventName | IN("GetCallerIdentity", "Logout") | not) and (.eventTime | n) >= $c)
-  | ((.userIdentity.principalId // "" | endswith(":" + $name)) or .userIdentity.onBehalfOf.userId == $id) as $exposed
-  | select($exposed or (.userIdentity.sessionContext.attributes.creationDate | n | (test("^[0-9]{8}T[0-9]{6}Z$") | not) or . < $c))
-  | ["live", .eventTime, .awsRegion, .eventSource, .eventName, (if $exposed then $name else .userIdentity.sessionContext.sessionIssuer.userName end)] | @tsv'
+  | ($cutoff | todate | n) as $c
+  | [$users[] | select((.id | IN($h.ids[])) or (.name | IN($h.names[])) | not) | .name] as $fine
+  | seen, (.[]
+    | select(.errorCode == null and (.eventName | IN("GetCallerIdentity", "Logout") | not) and (.eventTime | n) >= $c)
+    | person as $p
+    | select(if $p == null then .userIdentity.sessionContext.attributes.creationDate | n | (test("^[0-9]{8}T[0-9]{6}Z$") | not) or . < $c else $p | IN($fine[]) | not end)
+    | ["live", .eventTime, .awsRegion, .eventSource, .eventName, $p // issuer] | @tsv)'
 
-decision() {
-  aws iam simulate-principal-policy --policy-source-arn "$2" --action-names iam:CreateUser --context-entries "ContextKeyName=identitystore:userId,ContextKeyValues=$3,ContextKeyType=string" --query 'EvaluationResults[0].EvalDecision' --output text --profile "$1"
+READ='
+  | def account: {($mgmt): "MGMT", ($dns): "DNS", ($poc): "POC"}[. // ""] // "OTHER";
+    def who: person // ([(issuer | select(. != "")), .userIdentity.userName, .userIdentity.invokedBy, .userIdentity.type] | map(values) | .[0]) // "-";
+    def named: .eventName | IN("AssumeRole", "AssumeRoleWithSAML", "AssumeRoleWithWebIdentity", "AssumeRoot", "ConsoleLogin", "GetRoleCredentials", "GetSecretValue", "BatchGetSecretValue", "GetInstanceAccessDetails", "DownloadDefaultKeyPair");
+    def on: .requestParameters | if type == "object" then [.roleArn, .roleName, .userName, .secretId, .stackName, .functionName, .bucketName, .principalId, .name] | map(strings) | .[0] // "-" else "-" end;
+    def cut: person == $me and .eventName == "PutRolePolicy" and .requestParameters.policyName == $policy;
+    seen, ([.[] | select(issuer | test("^cdk-.*-cfn-exec-role-") | not)]
+      | (.[] | select((.readOnly != true or named) and (cut | not)) | [.eventTime, (.recipientAccountId | account), .awsRegion, .eventSource, .eventName, who, on, (.errorCode // "ok")] | @tsv),
+        ([.[] | select(cut)] | group_by(.recipientAccountId)[] | ["your cut-offs", (.[0].recipientAccountId | account), length] | @tsv),
+        ([.[] | select(.readOnly == true and (named | not) and person != $me and (person != null or issuer != ""))]
+          | group_by([.recipientAccountId, .eventSource, .eventName])[] | ["reads", (.[0].recipientAccountId | account), .[0].eventSource, .[0].eventName, length] | @tsv))'
+
+report() {
+  jq -rn --arg me "$me" --argjson users "$users" --argjson h "$held" --argjson cutoff "$cutoff" --argjson fresh "$fresh" \
+    --arg mgmt "$mgmt" --arg dns "$dns" --arg poc "$poc" --arg policy "$POLICY" "$TRAIL$1"
+}
+
+LATE="trail late: it doesn't show your own calls of the last 30 minutes in all three accounts; run it again in 5 minutes"
+
+refused() {
+  local out
+  out=$(decision "$1" "$2" "$4" "$5" "$6") || out=unread
+  [ "$out" = explicitDeny ] || { echo "$1 ${2##*/}: $3 $out"; return 1; }
+}
+
+# Every denied user who still exists must be disabled, with no group and no assignment.
+closed() {
+  local list a b c out bad=''
+  list=$(rows 'input[] | select((.id | IN($h.ids[])) or (.name | IN($h.names[]))) | "\(.id) \(.status) \(.name)"' --argjson h "$held" <<<"$users") || { echo "users unread"; return 1; }
+  while read -r a b c; do
+    [ -n "$a" ] || continue
+    [ "$b" = DISABLED ] || { echo "$c is $b, not DISABLED"; bad=1; }
+    if ! out=$(memberships "$a"); then
+      echo "groups of $c unread"
+      bad=1
+    elif [ -n "$out" ]; then
+      echo "$c is in a group"
+      bad=1
+    fi
+    if ! out=$(assignments "$a"); then
+      echo "assignments of $c unread"
+      bad=1
+    elif [ -n "$out" ]; then
+      echo "$c has an assignment"
+      bad=1
+    fi
+  done <<<"$list"
+  [ -z "$bad" ]
 }
 
 check() {
-  local bad='' arn p r list out theirs yours now status n=0
+  local bad='' arn label p r list out n=0 ids names times old
   read_cutoff
-  now=$(date +%s)
+  clock
   [ "$now" -ge $((cutoff + 900)) ] || fail "too early: run it again in $((cutoff + 900 - now)) seconds"
-  list=$(sets) && [ -n "$list" ] || { echo "permission sets unread"; bad=1; }
-  for arn in $list; do
-    inline "$arn" | jq -e --arg id "$id" --arg n "*:$name" '[.Statement[] | select(.Effect == "Deny" and .Action == "*" and .Resource == "*") | .Condition] | any(.StringEquals["identitystore:userId"] // [] | index([$id])) and any(.StringLike["aws:userid"] // [] | index([$n]))' >/dev/null ||
-      { echo "not denied in the permission set $(set_name "$arn")"; bad=1; }
+  soon=$(utc "$now") && old=$(utc $((cutoff - 60))) || fail "could not work out the times: run check again"
+  load_sets || fail "permission sets unread: run check again"
+  for arn in $unread; do
+    echo "permission set unread $arn"
+    bad=1
   done
+  if [ -z "$id" ]; then
+    out=$(jq -n --arg n "$name" 'input.names | any(. == $n)' <<<"$held") && [ "$out" = true ] || fail "found no user $name, and no deny on that name; who lists the users"
+  fi
+  deny_too && ids=$(rows 'input.ids[]' <<<"$held") && names=$(rows 'input.names[]' <<<"$held") && times=$(rows 'input.times[]' <<<"$held") || fail "denies unread: run check again"
+  while read -r arn label; do
+    [ -n "$arn" ] || continue
+    out=$(inline "$arn") && out=$(policy '. == with($h)' <<<"$out") || out=
+    case $out in
+    true) ;;
+    false) echo "not denied in the permission set $label"; bad=1 ;;
+    *) echo "permission set unread $label"; bad=1 ;;
+    esac
+  done <<<"$sets"
   for p in $PROFILES; do
-    list=$(aws iam list-roles --path-prefix /aws-reserved/sso.amazonaws.com/ --query 'Roles[].Arn' --output json --profile "$p" | jq -r '.[]') && [ -n "$list" ] || { echo "Identity Center's roles unread in $p"; bad=1; }
+    list=$(sso_roles "$p") && [ -n "$list" ] || { echo "Identity Center's roles unread in $p"; bad=1; list=; }
     for arn in $list; do
-      theirs=$(decision "$p" "$arn" "$id") || theirs=unread
-      yours=$(decision "$p" "$arn" "$own") || yours=unread
-      [[ $theirs == explicitDeny && $yours =~ ^(allowed|implicitDeny)$ ]] || { echo "$p ${arn##*/}: $name $theirs, $me $yours"; bad=1; }
+      for r in $ids; do refused "$p" "$arn" "user ID $r" "$r" none "$soon" || bad=1; done
+      for r in $names; do refused "$p" "$arn" "$r" none "$r" "$soon" || bad=1; done
+      [ -z "$times" ] || refused "$p" "$arn" "an older session" none none "$old" || bad=1
+      out=$(decision "$p" "$arn" "$own" "$me" "$soon") || out=unread
+      [[ $out =~ ^(allowed|implicitDeny)$ ]] || { echo "$p ${arn##*/}: you $out"; bad=1; }
     done
-    list=$(chained_roles "$p") || { echo "roles unread in $p"; bad=1; }
+    list=$(chained_roles "$p") || { echo "roles unread in $p"; bad=1; list=; }
     for r in $list; do
-      if [ "$(cutoff_on "$p" "$r")" = "$(utc "$cutoff")" ]; then n=$((n + 1)); else echo "not revoked $p $r"; bad=1; fi
+      out=$(revoked "$p" "$r") && { [ "$out" = false ] || out=$(cutoff_on "$p" "$r"); } || out=
+      case $out in
+      "$cut") n=$((n + 1)) ;;
+      '') echo "role unread $p $r"; bad=1 ;;
+      *) echo "not revoked $p $r"; bad=1 ;;
+      esac
     done
   done
-  out=$(memberships) && [ -z "$out" ] || { echo "$name is in a group"; bad=1; }
-  out=$(assignments) && [ -z "$out" ] || { echo "$name has an assignment"; bad=1; }
-  status=$(people describe-user --user-id "$id" --query UserStatus --output text) || status=unread
-  [ "$status" = DISABLED ] || { echo "$name is $status, not DISABLED"; bad=1; }
+  closed || bad=1
+  if ! list=$(strangers); then
+    echo "the other ways in are unread"
+    bad=1
+  elif [ -n "$list" ]; then
+    echo "$list"
+    bad=1
+  fi
   log_group
-  out=$({ events "$cutoff" "$(exposed_pattern)" && events "$cutoff" "$CHAINED"; } | jq -r --arg name "$name" --arg id "$id" --argjson cutoff "$cutoff" "$LIVE") || { echo "trail unread"; bad=1; }
-  [ -z "$out" ] || { sort -u <<<"$out"; bad=1; }
+  fresh=$((now - 1800))
+  [ "$fresh" -ge "$cutoff" ] || fresh=$cutoff
+  if out=$(trail "$cutoff" '' | report "$LIVE") && [[ $out == "seen "* ]]; then
+    [ "${out%%$'\n'*}" = "seen 3" ] || { echo "$LATE"; bad=1; }
+    [[ $out != *$'\n'* ]] || { echo "${out#*$'\n'}"; bad=1; }
+  else
+    echo "trail unread"
+    bad=1
+  fi
   [ -z "$bad" ] || fail "not ended"
   echo "ended, $n roles revoked, $(((now - cutoff) / 60)) minutes after the cut-off"
 }
 
-READ='
-  def account: {($mgmt): "MGMT", ($dns): "DNS", ($poc): "POC"}[. // ""] // "OTHER";
-  def issuer: .userIdentity.sessionContext.sessionIssuer.userName // "";
-  def is($n; $i): (.userIdentity.principalId // "" | endswith(":" + $n)) or .userIdentity.onBehalfOf.userId == $i;
-  def who: if is($name; $id) then $name elif is($me; $own) then $me
-    else [(issuer | select(. != "")), .userIdentity.userName, .userIdentity.invokedBy, .userIdentity.type] | map(values) | .[0] // "-" end;
-  def named: .eventName | IN("AssumeRole", "AssumeRoleWithSAML", "AssumeRoleWithWebIdentity", "AssumeRoot", "ConsoleLogin", "GetRoleCredentials", "GetSecretValue", "BatchGetSecretValue", "GetInstanceAccessDetails", "DownloadDefaultKeyPair");
-  def on: .requestParameters | if type == "object" then [.roleArn, .roleName, .userName, .secretId, .stackName, .functionName, .bucketName, .principalId, .name] | map(strings) | .[0] // "-" else "-" end;
-  [.[] | select(issuer | test("^cdk-.*-cfn-exec-role-") | not)] | unique_by(.eventID) | sort_by(.eventTime)
-  | (.[] | select(.readOnly != true or named) | [.eventTime, (.recipientAccountId | account), .awsRegion, .eventSource, .eventName, who, on, (.errorCode // "ok")] | @tsv),
-    ([.[] | select(.readOnly == true and (named | not) and (is($name; $id) or issuer == "OrganizationAccountAccessRole"))]
-      | group_by([.recipientAccountId, .eventSource, .eventName])[] | ["reads", (.[0].recipientAccountId | account), .[0].eventSource, .[0].eventName, length] | @tsv)'
-
 read_trail() {
-  local since
-  [[ $1 =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && since=$(jq -nr --arg t "$1" '$t | fromdateiso8601') && [ "$since" -le "$(date +%s)" ] ||
+  local since out
+  clock
+  [[ $1 =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && since=$(jq -nr --arg t "$1" '$t | fromdateiso8601') && [[ $since =~ ^[0-9]+$ ]] && [ "$since" -le "$now" ] ||
     fail "since: give a past time such as 2026-12-21T00:00:00Z"
   log_group
-  { events "$since" "$(exposed_pattern)" && events "$since" "$CHAINED" && events "$since" "$CENTRAL"; } |
-    jq -rs --arg name "$name" --arg id "$id" --arg me "$me" --arg own "$own" --arg mgmt "$mgmt" --arg dns "$dns" --arg poc "$poc" "$READ" ||
-    fail "trail unread"
+  held=$NOBODY cutoff=0 fresh=$((now - 1800))
+  out=$(trail "$since" central | report "$READ") && [[ $out == "seen "* ]] || fail "trail unread: run read again"
+  [[ $out != *$'\n'* ]] || echo "${out#*$'\n'}"
+  [ "${out%%$'\n'*}" = "seen 3" ] || fail "$LATE"
   echo "end of the trail since $1"
 }
 
 lift() {
-  local arn label p r list held now left=0
+  local arn label p r list out
   read_cutoff
-  now=$(date +%s)
+  clock
   [ "$now" -ge $((cutoff + 87300)) ] || fail "too early: run it again in $((cutoff + 87300 - now)) seconds"
-  [ "$(people describe-user --user-id "$id" --query UserStatus --output text)" = DISABLED ] || fail "$name is not disabled"
-  list=$(memberships) && [ -z "$list" ] && list=$(assignments) && [ -z "$list" ] || fail "$name still has a group or an assignment"
-  list=$(sets) && [ -n "$list" ] || fail "could not list the permission sets"
-  for arn in $list; do
-    label=$(set_name "$arn") || label=$arn
-    edit_set "$arn" false "" || fail "could not lift in the permission set $label; run lift again"
-    echo "lifted $name in the permission set $label, in $count accounts"
-    held=$(inline "$arn" | jq '[.Statement[] | select(.Sid // "" | startswith("FidantDenyExposed"))] | length') || fail "could not read the permission set $label; run lift again"
-    left=$((left + held))
-  done
-  [ "$left" = 0 ] || fail "another user is still denied, so the roles stay revoked: run lift for that user"
+  soon=$(utc "$now") || fail "could not work out the time: run lift again"
+  load_sets && [ -z "$unread" ] || fail "could not read the permission sets: run lift again"
+  closed || fail "not lifted"
+  held=$NOBODY
+  while read -r arn label; do
+    [ -n "$arn" ] || continue
+    edit_set "$arn" "$label" || fail "could not lift in the permission set $label: run lift again"
+    echo "lifted the permission set $label, in $count accounts"
+  done <<<"$sets"
   for p in $PROFILES; do
-    list=$(chained_roles "$p") || fail "could not list the roles in $p; run lift again"
+    list=$(all_roles "$p") || fail "could not list the roles in $p: run lift again"
     for r in $list; do
-      held=$(aws iam list-role-policies --role-name "$r" --query "contains(PolicyNames, '$POLICY')" --output text --profile "$p") || fail "could not read $p $r; run lift again"
-      [ "$held" = True ] || continue
-      aws iam delete-role-policy --role-name "$r" --policy-name "$POLICY" --profile "$p" || fail "could not lift $p $r; run lift again"
+      out=$(revoked "$p" "$r") || fail "could not read $p $r: run lift again"
+      [ "$out" = true ] || continue
+      again aws iam delete-role-policy --role-name "$r" --policy-name "$POLICY" --profile "$p" >/dev/null && out=$(again revoked "$p" "$r") && [ "$out" = false ] || fail "could not lift $p $r: run lift again"
     done
     echo "lifted the roles in $p"
   done
@@ -309,17 +583,27 @@ lift() {
 
 main() {
   case "${1:-} $#" in
-  "who 1" | "end 2" | "check 2" | "read 3" | "lift 2") ;;
-  "end 3") [ "$3" = everyone ] || usage ;;
+  "who 1" | "end 2" | "check 2" | "read 2" | "lift 1") ;;
+  "end 3") [ "$3" = everyone ] || [ "$3" = gone ] || usage ;;
   *) usage ;;
   esac
   signin
-  [ "$1" = who ] || target "$2"
   case $1 in
-  who) people list-users --query 'Users[].[UserName, UserStatus]' --output json | jq -r --arg me "$me" '.[] | . + (if .[0] == $me then ["you"] else [] end) | @tsv' ;;
-  end) end_access "${3:-}" ;;
-  check) check ;;
-  read) read_trail "$3" ;;
+  who) who ;;
+  end)
+    target "$2"
+    if [ "${3:-}" = gone ]; then
+      [ -z "$id" ] || fail "$name is still a user, so nothing was changed: leave out gone"
+    else
+      [ -n "$id" ] || fail "Identity Center: found no user $name, so nothing was changed; who lists them"
+    fi
+    end_access "${3:-}"
+    ;;
+  check)
+    target "$2"
+    check
+    ;;
+  read) read_trail "$2" ;;
   lift) lift ;;
   esac
 }
