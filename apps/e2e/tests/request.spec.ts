@@ -1964,7 +1964,7 @@ test("two finished transfers each ask before Clear it and hide no control in a s
   // 400 % zoom, where the rows end the page, and a phone on its side, where they stay in view.
   for (const [width, height, floats] of [
     [320, 256, false],
-    [660, 300, true],
+    [660, 320, true],
   ] as const) {
     await page.setViewportSize({ width, height });
     await page.locator("main:visible h1").focus();

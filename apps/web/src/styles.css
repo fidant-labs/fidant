@@ -140,7 +140,7 @@
   html:has([data-pill] > :nth-child(2)) {
     --pill-room: calc(var(--pill-max) + 2.375rem);
   }
-  /* A row is one line here, so less room does, which a phone on its side needs. */
+  /* A row is one or two short lines here, so less room does, which a phone on its side needs. */
   @media (min-width: 40rem) {
     html:has([data-pill] > :nth-child(2)) {
       --pill-room: min(11.5rem, 48dvh);
@@ -187,7 +187,7 @@
 }
 
 /* At 400 % zoom App's pill would hide the page, so it ends the page. Unlayered, to win over the utilities. */
-@media (max-height: 24rem) and (max-width: 39.99rem), (max-height: 18rem) {
+@media (max-height: 24rem) and (max-width: 39.99rem), (max-height: 19.99rem) {
   html {
     --pill-max: none;
     --pill-room: 2rem;
