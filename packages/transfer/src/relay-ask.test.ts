@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
-import { RELAY_FALLBACK_MS } from "./peer.ts";
+import { RELAY_FALLBACK_MS, SLOW_DIRECT_MS } from "./peer.ts";
 import {
   ALL_CAPABILITIES,
   createReceiverController,
@@ -9,6 +9,7 @@ import {
   type ReceiverEvent,
 } from "./receiver-controller.ts";
 import { createSenderController } from "./sender-controller.ts";
+import { SETUP_TIMEOUT_MS } from "./sender-state.ts";
 import type { SignalingClient } from "./signaling-client.ts";
 
 const STUN = [{ urls: ["stun:turn.example:3478"] }];
@@ -27,6 +28,8 @@ class FakeConnection {
   localDescription: { sdp: string } | null = null;
   remoteDescription: { sdp: string } | null = null;
   onconnectionstatechange: (() => void) | null = null;
+  /** The other side's checks that arrived; undefined where the stats don't say, as in the CLI and Firefox. */
+  requestsReceived: number | undefined;
   constructor(config: {
     certificates: Awaited<ReturnType<typeof FakeConnection.generateCertificate>>[];
   }) {
@@ -44,7 +47,7 @@ class FakeConnection {
     this.remoteDescription = description;
   }
   async getStats() {
-    return new Map();
+    return new Map([["P1", { type: "candidate-pair", requestsReceived: this.requestsReceived }]]);
   }
   close() {
     this.connectionState = "closed";
@@ -98,7 +101,10 @@ async function until(done: () => boolean, what: string): Promise<void> {
  * The real sender and receiver controllers and peers, paired by a fake server with the relay not
  * allowed, up to the answer both ends applied. Needs mocked timers.
  */
-async function answered(t: TestContext, { turnUp = true, asks = true } = {}) {
+async function answered(
+  t: TestContext,
+  { turnUp = true, asks = true, setupTimeoutMs = SETUP_TIMEOUT_MS } = {},
+) {
   const connections: Record<"sender" | "recipient", FakeConnection[]> = {
     sender: [],
     recipient: [],
@@ -126,6 +132,7 @@ async function answered(t: TestContext, { turnUp = true, asks = true } = {}) {
     payload: () => undefined,
     relay: "refused",
     asks,
+    setupTimeoutMs,
     capabilities: [],
     rtc: rtc("sender"),
   });
@@ -171,6 +178,7 @@ async function answered(t: TestContext, { turnUp = true, asks = true } = {}) {
     sender: connections.sender[0] as FakeConnection,
     recipient: connections.recipient[0] as FakeConnection,
     asked: () => sender.state().recipients[0]?.ask !== undefined,
+    noRelay: () => sender.state().recipients[0]?.noRelay === true,
     waits: () => ends.length === 0 && events.some((event) => event.type === "relay-wait"),
     ends,
   };
@@ -208,6 +216,7 @@ test("a recipient whose connection never says the sender closed it waits at its 
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await answered(t);
   h.recipient.report("connected", "connecting");
+  await pass(t, RELAY_FALLBACK_MS);
   await pass(t, 60_000);
   assert.deepEqual(h.ends, []);
   assert.ok(h.waits() && h.asked());
@@ -282,4 +291,104 @@ test("no recipient waits for a sender who won't be asked", async (t) => {
     assert.ok(!h.asked(), label);
     t.mock.timers.reset();
   }
+});
+
+test("a slow route whose checks arrive at both ends connects with no question and no wait", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await answered(t);
+  for (const side of ["sender", "recipient"] as const) {
+    h[side].requestsReceived = 1;
+    h[side].report("checking", "connecting");
+  }
+  await pass(t, RELAY_FALLBACK_MS);
+  await pass(t, SLOW_DIRECT_MS - RELAY_FALLBACK_MS - 1);
+  assert.deepEqual([h.ends, h.asked(), h.waits()], [[], false, false]);
+  h.sender.report("connected", "connecting");
+  h.recipient.report("connected", "connecting");
+  await pass(t, 5_000);
+  assert.deepEqual([h.ends, h.asked(), h.waits()], [[], false, false]);
+});
+
+test("a slow route that uses up the sender's setup time still ends in the question", async (t) => {
+  for (const [label, connects, options] of [
+    ["ICE connects but the channel doesn't open", true, {}],
+    [
+      "the answer came so late that the time is up before the stall",
+      false,
+      { setupTimeoutMs: 8_000 },
+    ],
+  ] as const) {
+    for (const turnUp of [true, false]) {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const h = await answered(t, { ...options, turnUp });
+      for (const side of ["sender", "recipient"] as const) {
+        h[side].requestsReceived = 1;
+        h[side].report("checking", "connecting");
+      }
+      await pass(t, RELAY_FALLBACK_MS);
+      if (connects) {
+        h.sender.report("connected", "connecting");
+        h.recipient.report("connected", "connecting");
+      }
+      const timeout = "setupTimeoutMs" in options ? options.setupTimeoutMs : SETUP_TIMEOUT_MS;
+      await pass(t, timeout - RELAY_FALLBACK_MS - 1);
+      assert.deepEqual([h.ends, h.asked(), h.waits()], [[], false, false], label);
+      await pass(t, 1);
+      assert.equal(h.sender.connectionState, "closed", label);
+      if (turnUp) {
+        h.recipient.report("disconnected");
+        await pass(t, 60_000);
+      }
+      assert.deepEqual(
+        [h.asked(), h.waits(), h.noRelay(), h.ends.length],
+        turnUp ? [true, true, false, 0] : [false, false, true, 1],
+        `${label}, relay ${turnUp ? "up" : "down"}`,
+      );
+      t.mock.timers.reset();
+    }
+  }
+});
+
+// An end from before SLOW_DIRECT_MS, the CLI and Firefox all stall at the 3 s.
+test("when only one end sees the checks, the other's 3 s rule still ends in the question or the connection", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const senderSees = await answered(t);
+  senderSees.sender.requestsReceived = 1;
+  for (const side of ["sender", "recipient"] as const) {
+    senderSees[side].report("checking", "connecting");
+  }
+  await pass(t, RELAY_FALLBACK_MS);
+  assert.deepEqual([senderSees.asked(), senderSees.waits()], [false, true]);
+  assert.equal(senderSees.recipient.connectionState, "connecting", "it can still connect");
+  await pass(t, SLOW_DIRECT_MS - RELAY_FALLBACK_MS);
+  assert.deepEqual([senderSees.ends, senderSees.asked()], [[], true]);
+  t.mock.timers.reset();
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const recipientSees = await answered(t);
+  recipientSees.recipient.requestsReceived = 1;
+  for (const side of ["sender", "recipient"] as const) {
+    recipientSees[side].report("checking", "connecting");
+  }
+  await pass(t, RELAY_FALLBACK_MS);
+  assert.deepEqual([recipientSees.asked(), recipientSees.waits()], [true, false]);
+  await pass(t, SLOW_DIRECT_MS - RELAY_FALLBACK_MS);
+  assert.deepEqual([recipientSees.ends, recipientSees.waits()], [[], true]);
+  t.mock.timers.reset();
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const connects = await answered(t);
+  connects.sender.requestsReceived = 1;
+  for (const side of ["sender", "recipient"] as const) {
+    connects[side].report("checking", "connecting");
+  }
+  await pass(t, RELAY_FALLBACK_MS);
+  assert.deepEqual([connects.asked(), connects.waits()], [false, true]);
+  for (const side of ["sender", "recipient"] as const) {
+    connects[side].report("connected", "connecting");
+  }
+  await pass(t, SLOW_DIRECT_MS - RELAY_FALLBACK_MS);
+  assert.deepEqual([connects.ends, connects.asked()], [[], false]);
+  assert.equal(connects.sender.iceConnectionState, "connected", "neither end closed it");
+  assert.equal(connects.recipient.connectionState, "connecting");
 });
