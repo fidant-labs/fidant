@@ -5,15 +5,17 @@ import { cn as reference } from "cn";
 import { cn } from "./cn.ts";
 
 const src = new URL("../", import.meta.url);
-const sources = globSync("**/*.tsx", { cwd: src }).map((file) => ({
-  file,
-  code: readFileSync(new URL(file, src), "utf8"),
-}));
+const sources = globSync("**/*.{ts,tsx}", { cwd: src })
+  .filter((file) => !file.endsWith(".test.ts") && file !== "lib/cn.ts")
+  .map((file) => ({ file, code: readFileSync(new URL(file, src), "utf8") }));
 
 test("of any two classes in src/, it keeps those the cn package keeps", () => {
   const words = new Set(sources.flatMap(({ code }) => code.match(/[^\s"`]+/g) ?? []));
+  const merges = (join: typeof reference | typeof cn, word: string) =>
+    join(`${word} ${word}`) === word;
+  // Without words from a comment's end and SVG attributes, such as `mt-auto.` and `stroke-width=`.
   const classes = [...words].filter(
-    (word) => reference(`${word} ${word}`) === word && !/=(\{.*)?$/.test(word),
+    (word) => !/[.,;:]$|=(\{.*)?$/.test(word) && (merges(reference, word) || merges(cn, word)),
   );
   assert.ok(classes.length > 700, `found ${classes.length}`);
   const wrong: string[] = [];
@@ -21,11 +23,17 @@ test("of any two classes in src/, it keeps those the cn package keeps", () => {
     for (const b of classes) {
       const pair = `${a} ${b}`;
       if (a !== b && cn(pair) !== reference(pair)) {
-        wrong.push(pair);
+        wrong.push(`cn("${pair}") gives "${cn(pair)}", not "${reference(pair)}"`);
       }
     }
   }
-  assert.deepEqual(wrong, [], "Add what these classes set to src/lib/cn.ts.");
+  assert.deepEqual(
+    wrong.slice(0, 20),
+    [],
+    `src/lib/cn.ts treats ${wrong.length} pairs of classes otherwise than the cn package, so a component's ` +
+      "own class and one added to it could both apply, or the wrong one. Say what these classes set in SETS " +
+      `there, and what else that sets in ALSO:\n${wrong.slice(0, 20).join("\n")}\n`,
+  );
 });
 
 test("a class covered only by one that is itself replaced stays, and falsy inputs add nothing", () => {

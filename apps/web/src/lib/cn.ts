@@ -19,13 +19,16 @@ const SETS: readonly (readonly [RegExp, string])[] = [
   [/^text-(balance|pretty|wrap|nowrap)$/, "text-wrap"],
   [/^text-(xs|sm|base|lg|\d?xl|\[(length:|[\d.]+(rem|em|px)\]).*)(\/.+)?$/, "font-size"],
   [/^font-(normal|medium|semibold|bold)$/, "font-weight"],
-  [/^(border|ring|outline|decoration|stroke)(-\d+|-\[\d+px\])?$/, "$1-width"],
+  [/^(border|ring|outline|decoration)(-\d+|-\[\d+px\])?$/, "$1-width"],
+  [/^stroke-\d+$/, "stroke-width"],
   [/^border-([trbl])(-\d+)?$/, "border-width-$1"],
   [/^bg-(clip|linear)-.+$/, "bg-$1"],
   [/^\[([\w-]+):.+\]$/, "[$1]"],
-  // Named by what it sets and a value.
+  [/^animate-(none|spin|ping|pulse|bounce)$/, "animate"],
+  [/^content-(none|\[.+\])$/, "content"],
+  [/^(rounded(-[trbl])?|shadow|grow|shrink|transition|resize)(-.+)?$/, "$1"],
   [
-    /^-?([pm][xytrblse]?|(min-|max-)?[wh]|size|gap(-[xy])?|inset(-[xy])?|top|right|bottom|left|translate-[xy]|rounded(-[trbl])?|overflow(-[xy])?|flex|basis|grow|shrink|items|justify(-items)?|(col|row)-start|grid-cols|text|leading|tracking|font|bg|fill|border|ring|outline(-offset)?|decoration|shadow|opacity|cursor|select|pointer-events|whitespace|align|animate|content|duration|ease|list|scroll-mt|transition|underline-offset|z)(-.+)?$/,
+    /^-?([pm][xytrblse]?|(min-|max-)?[wh]|size|gap(-[xy])?|inset(-[xy])?|top|right|bottom|left|translate-[xy]|overflow(-[xy])?|flex|basis|items|justify(-items)?|(col|row)-start|grid-cols|text|leading|tracking|font|bg|fill|border|ring|outline(-offset)?|decoration|opacity|cursor|select|pointer-events|whitespace|align|duration|ease|list|scroll-mt|underline-offset|z)-.+$/,
     "$1",
   ],
 ];
