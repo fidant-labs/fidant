@@ -9,6 +9,7 @@ import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import {
   type Capability,
   createSenderController,
+  RECEIPT_PATH_MS,
   type RelayPolicy,
   type SenderController,
   type SenderControllerOptions,
@@ -138,14 +139,13 @@ async function settle(turns = 20): Promise<void> {
  */
 async function dispatched(h: Harness, type: SenderAction["type"]): Promise<void> {
   const until = performance.now() + 5000;
-  while (!h.actions().some((a) => a.type === type) && performance.now() < until) {
+  while (!typed(h, type) && performance.now() < until) {
     await new Promise((resolve) => setImmediate(resolve));
   }
-  assert.ok(
-    h.actions().some((a) => a.type === type),
-    `${type} was dispatched`,
-  );
+  assert.ok(typed(h, type), `${type} was dispatched`);
 }
+
+const typed = (h: Harness, type: SenderAction["type"]) => h.actions().some((a) => a.type === type);
 
 /** Waits until the fakes made `count` peers, for a join the test sends itself. */
 async function peersMade(h: Fakes, count: number): Promise<FakePeer> {
@@ -637,14 +637,16 @@ test("an ACCEPT past the start of the file continues a relayed transfer, and one
   }
 });
 
+/** The payload of a small file, with its real checksum. */
+async function smallFile(): Promise<() => SenderPayload> {
+  const file = bundleOf([new File(["hello"], "file.txt")]);
+  const sum = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+  return () => ({ file, from: "", sha256: Promise.resolve(sum) });
+}
+
 test("a delivery reads its route once more at the receipt", async (t) => {
   for (const now of ["direct", "relay", undefined] as const) {
-    const file = bundleOf([new File(["hello"], "file.txt")]);
-    const sha256 = crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-    const h = start(t, {
-      relay: "allowed",
-      payload: () => ({ file, from: "", sha256: sha256.then((sum) => new Uint8Array(sum)) }),
-    });
+    const h = start(t, { relay: "allowed", payload: await smallFile() });
     h.open();
     const peer = await h.join(added(h), A1);
     peer.now = now;
@@ -653,8 +655,113 @@ test("a delivery reads its route once more at the receipt", async (t) => {
     const recipient = h.recipient();
     assert.equal(recipient?.status, "delivered");
     assert.equal(recipient && wentStraight(recipient), now === "direct", now);
+    assert.equal(recipient?.path, now ?? "direct", "a read that fails keeps the route shown");
     assert.equal(h.events().filter((e) => e.type === "path").length, 1, "no path of its own");
   }
+});
+
+for (const [name, straight, overrides, happen] of [
+  [
+    "the channel closes",
+    true,
+    { capabilities: ["restarts"] },
+    (_h, p) => p.onClose("channel-closed"),
+  ],
+  ["the CLI's channel closes", true, {}, (_h, p) => p.onClose("channel-closed")],
+  [
+    "the recipient of the CLI joins again",
+    true,
+    {},
+    (h, p) =>
+      h.receive({
+        t: "joined",
+        link: p.linkId,
+        attempt: A1,
+        iceServers: SERVERS,
+        turn: false,
+      }),
+  ],
+  ["the recipient leaves", true, {}, (h, p) => h.receive({ t: "left", link: p.linkId })],
+  ["it moves to a relay the sender refused", false, {}, (_h, p) => p.onPath?.("relay")],
+] as [string, boolean, Parameters<typeof start>[1], (h: Harness, peer: FakePeer) => void][]) {
+  test(`a receipt that is in decides the delivery: ${name} while its route is read`, async (t) => {
+    for (const reads of ["the first read", "the last read"]) {
+      const h = start(t, { payload: await smallFile(), ...overrides });
+      h.open();
+      const peer = await h.join(added(h), A1);
+      const read = Promise.withResolvers<OpenPath>();
+      const first = reads === "the first read";
+      peer.now = first ? "direct" : read.promise;
+      const info = openInfo("direct");
+      peer.onOpen?.(
+        receivingChannel(secretOf(h), A1),
+        first ? { ...info, path: read.promise } : info,
+      );
+      await dispatched(h, "receipt-in");
+      await settle();
+      happen(h, peer);
+      await settle();
+      assert.equal(h.recipient()?.status, "receiving", reads);
+      read.resolve("direct");
+      await dispatched(h, "receipt");
+      const recipient = h.recipient();
+      assert.equal(recipient?.status, "delivered", reads);
+      assert.equal(recipient?.error, undefined, reads);
+      assert.equal(recipient && wentStraight(recipient), straight, reads);
+      assert.deepEqual(
+        h.sent.filter((m) => m.t === "refuse"),
+        [],
+        reads,
+      );
+    }
+  });
+}
+
+test("a route that can't be read holds a delivery up for a few seconds at most", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { payload: await smallFile() });
+  h.open();
+  const peer = await h.join(added(h), A1);
+  peer.now = new Promise(() => {});
+  peer.onOpen?.(receivingChannel(secretOf(h), A1), openInfo("direct"));
+  for (const end = Date.now() + 5000; Date.now() < end && !typed(h, "receipt-in"); ) {
+    t.mock.timers.tick(1);
+    await settle(1);
+  }
+  t.mock.timers.tick(RECEIPT_PATH_MS - 1);
+  await settle();
+  assert.equal(h.recipient()?.status, "receiving");
+  t.mock.timers.tick(1);
+  await settle();
+  const recipient = h.recipient();
+  assert.equal(recipient?.status, "delivered");
+  assert.equal(recipient && wentStraight(recipient), false);
+});
+
+test("a receipt whose link was removed and added again doesn't deliver the new attempt", async (t) => {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const answer = await joinRequest(parsed);
+  const h = start(t, { payload: await smallFile() });
+  const add = () => assert.ok(h.controller.add("", { request: answer }));
+  add();
+  h.open();
+  const read = Promise.withResolvers<OpenPath>();
+  const first = await h.join(request.linkId, A1);
+  first.now = read.promise;
+  first.onOpen?.(receivingChannel(answer.link.secret, A1), openInfo("direct"));
+  await dispatched(h, "receipt-in");
+  h.controller.remove(request.linkId);
+  add();
+  const second = await h.join(request.linkId, A2);
+  second.onOpen?.(acceptingChannel(answer.link.secret, A2), openInfo("direct"));
+  for (const end = Date.now() + 5000; Date.now() < end && h.recipient()?.status !== "receiving"; ) {
+    await settle(1);
+  }
+  read.resolve("direct");
+  await settle();
+  assert.equal(h.recipient()?.status, "receiving");
 });
 
 test("a request link removed after a relayed part and added again never says that it went straight", async (t) => {
@@ -664,6 +771,7 @@ test("a request link removed after a relayed part and added again never says tha
   const answer = await joinRequest(parsed);
   for (const [path, expected] of [
     ["relay", true],
+    ["unread", true],
     ["direct", undefined],
   ] as const) {
     const h = start(t, { relay: "allowed", payload });
@@ -671,7 +779,10 @@ test("a request link removed after a relayed part and added again never says tha
     add();
     h.open();
     const peer = await h.join(request.linkId, A1);
-    peer.onOpen?.(acceptingChannel(answer.link.secret, A1), openInfo(path));
+    peer.onOpen?.(
+      acceptingChannel(answer.link.secret, A1),
+      path === "unread" ? { ...openInfo(), path: new Promise(() => {}) } : openInfo(path),
+    );
     await dispatched(h, "accepted");
     h.controller.remove(request.linkId);
     add();

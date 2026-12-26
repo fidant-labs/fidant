@@ -1187,7 +1187,11 @@ test("the route read at the receipt counts for the delivery, and ends no attempt
   };
   assert.deepEqual(after(...taken(A), receipt("direct")), ["delivered", "direct", true]);
   assert.deepEqual(after(...taken(A), receipt("relay")), ["delivered", "relay", false]);
-  assert.deepEqual(after(...taken(A), receipt(undefined)), ["delivered", undefined, false]);
+  assert.deepEqual(after(...taken(A), receipt(undefined)), ["delivered", "direct", false]);
+  assert.deepEqual(
+    after(...taken(A).slice(0, 2), { type: "accepted", linkId }, receipt(undefined)),
+    ["delivered", undefined, false],
+  );
   assert.deepEqual(after(...taken(A, false), receipt("relay")), ["delivered", "relay", false]);
   const damaged = [...taken(A), receipt("relay", false), ...taken(B)];
   assert.deepEqual(after(...damaged, receipt("direct")), ["delivered", "direct", false]);

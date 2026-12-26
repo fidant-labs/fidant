@@ -41,7 +41,7 @@ export { hasTurn } from "./peer.ts";
 export type FakePeer = PeerOptions & {
   closed: boolean;
   rejoins: number;
-  now: OpenPath | undefined;
+  now: OpenPath | undefined | Promise<OpenPath | undefined>;
 };
 
 export type Fakes = {
