@@ -42,7 +42,7 @@ import { base32Token } from "../src/leaks/canary.ts";
 import { cliOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { checkServerLog, serverLogAllowlist } from "../src/leaks/server-log.ts";
 import { coturnLog, serverStdoutLog, signalLog } from "../src/paths.ts";
-import { allocations, peerList, reportedPaths, watchPeers } from "../src/relay.ts";
+import { allocations, peerList, reportedPaths, since, watchPeers } from "../src/relay.ts";
 import {
   albIp,
   applyRelaySecret,
@@ -1502,6 +1502,10 @@ test.describe("the CLI", () => {
             '{"event":"path","path":"relay"}',
           ]);
         expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
+        // The CLI came out of router-a. Left open, its allocation would last 10 minutes.
+        await expect
+          .poll(async () => (await since(coturnLog, coturnStart)).toString())
+          .toMatch(/closed \(2nd stage\).* remote 198\.51\.100\.2:/);
         await expect.poll(() => pathOf(page)).toMatch(/relay/);
         await watchIcePasswords(leaks, "sender", page);
       });
