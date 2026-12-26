@@ -1799,11 +1799,14 @@ test("a part a lost connection kept resumes on the next attempt", async (t) => {
 
 /**
  * A link's recipient that took the offer and has part of the file when its sender leaves: the
- * server says so, and the connection drops. `run` starts an attempt whose sender offers `file`
- * bytes and gives the first `readable`; `refuse` one the server refuses. Each offer the recipient
- * is asked about gets a sink of its own in `sinks`.
+ * server says so, and the connection drops. `serve` pairs the attempt under way with a sender that
+ * offers `file` bytes and gives the first `readable`, and `run` starts it first; `refuse` starts one
+ * the server refuses. Each offer the recipient is asked about gets a sink of its own in `sinks`.
  */
-async function leaveMidFile(t: Parameters<typeof harness>[0]) {
+async function leaveMidFile(
+  t: Parameters<typeof harness>[0],
+  delays?: ReceiverControllerOptions["delays"],
+) {
   const link = createLink("https://fidant.test");
   const size = 200_000;
   const got: number[] = [];
@@ -1825,10 +1828,10 @@ async function leaveMidFile(t: Parameters<typeof harness>[0]) {
         onResume: (_offer, bytes) => resumed.push(bytes),
         onProgress: (bytes) => got.push(bytes),
       }),
+      ...(delays && { delays }),
     },
   );
-  const run = async (readable: number, file = size) => {
-    h.controller.start();
+  const serve = async (readable: number, file = size) => {
     await openSocket(h);
     pair(h);
     void sendBundle(h, {
@@ -1838,6 +1841,10 @@ async function leaveMidFile(t: Parameters<typeof harness>[0]) {
       readable,
       signal: over.signal,
     }).catch(() => {});
+  };
+  const run = (readable: number, file?: number) => {
+    h.controller.start();
+    return serve(readable, file);
   };
   const refuse = async (reason: "unknown" | "used") => {
     h.controller.start();
@@ -1851,7 +1858,7 @@ async function leaveMidFile(t: Parameters<typeof harness>[0]) {
   h.peers.at(-1)?.options.onClose("connection-failed");
   assert.deepEqual(h.ends, [{ type: "error", problem: "left" }]);
   await until(() => h.controller.keeping, "the kept part");
-  return { h, size, got, resumed, sinks, run, refuse };
+  return { h, size, got, resumed, sinks, serve, run, refuse };
 }
 
 test("a file continues where it stopped once its sender is back, after Try again came too early twice", async (t) => {
@@ -1866,6 +1873,29 @@ test("a file continues where it stopped once its sender is back, after Try again
   assert.equal(resumed.length, 1);
   assert.ok((resumed[0] ?? 0) > 0, "not from zero");
   assert.equal(sinks.length, 1, "asked about the offer once");
+});
+
+test("a kept part outlives the wait for a sender that leaves again after Try again", async (t) => {
+  for (const back of [true, false]) {
+    const { h, size, resumed, sinks, serve } = await leaveMidFile(t, {
+      senderBack: back ? 60_000 : 1,
+    });
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    const { length } = h.sockets;
+    h.receive({ t: "host-gone" });
+    await until(() => (back ? h.sockets.length > length : h.ends.length > 1), "what follows");
+    assert.equal(h.controller.keeping, true);
+    if (!back) {
+      assert.deepEqual(h.ends.at(-1), { type: "error", problem: "left" });
+      h.controller.start();
+    }
+    await serve(size);
+    await until(() => h.ends.at(-1)?.type === "received", "the end");
+    assert.equal(resumed.length, 1);
+    assert.equal(sinks.length, 1, "asked about the offer once");
+  }
 });
 
 test("a part kept while the sender is away goes with another file, a used link and the page", async (t) => {

@@ -326,6 +326,7 @@ test("keepsPart keeps a part only on an end whose Try again continues it", () =>
     { type: "failed", reason: "peer-outdated" },
     { type: "error", problem: "browser" },
     { type: "error", problem: "differs" },
+    { type: "error", problem: "no-number" },
     { type: "error", problem: "used" },
     { type: "error", problem: "check" },
     { type: "error", problem: "unbound" },
