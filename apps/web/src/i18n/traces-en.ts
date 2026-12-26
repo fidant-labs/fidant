@@ -98,6 +98,10 @@ export const traces = {
           ],
           [
             "",
+            "A random value your page made, in this tab's memory only, which it sends our server with its links, so it can take them back at once when its connection to our server has dropped. It stays until you close the tab, or move to another page of the site and choose Clear it.",
+          ],
+          [
+            "",
             "Once a recipient's connection has opened and your page can tell its route: a random token from our server for that link, in this tab's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back. It stays until the page's next connection to our server uses it, the link connects again or you close the tab.",
           ],
           [
@@ -159,6 +163,10 @@ export const traces = {
           [
             "",
             "Whether the sender allows our relay, and the links the sender allowed it for one at a time. It never writes them to its log.",
+          ],
+          [
+            "",
+            "A random value the sender's page made. It shows our server that a new connection comes from the same page, so that page gets its links back at once. Our server never writes it to its log and gives it to no one.",
           ],
           [
             "",

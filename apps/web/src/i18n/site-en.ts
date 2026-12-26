@@ -230,6 +230,10 @@ export const en = {
         "Whether the sender allows our relay, for the whole send or for single links, so we only give recipients access to it when the sender does. We forget it within a minute after the sender's page closes, and never write it to our logs.",
       ],
       [
+        "A random value from the sender's page",
+        "The sender's page makes a random value and sends it with its links, so it gets them back at once if its connection to our server drops. It shows us that the new connection, and its IP address, belong to the same page. It can't open a file or a secret. We forget it within a minute after the sender's page closes, and never write it to our logs.",
+      ],
+      [
         "How each connection went",
         "The sender's page tells us whether each connection was direct, went through our relay or failed, if the page can tell. We write it to our logs, to know how often connections need our relay.",
       ],
