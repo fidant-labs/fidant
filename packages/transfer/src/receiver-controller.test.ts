@@ -295,17 +295,16 @@ test("each attempt joins with a fresh attempt ID, and a dropped socket starts at
   assert.deepEqual(h.ends, [{ type: "error", problem: "server" }]);
 });
 
-test("no new attempt follows a dropped socket once the peer answered the offer", async (t) => {
-  const { h } = await sendLink(t);
-  pair(h);
-  const made = h.peers[0];
-  assert.ok(made, "a peer at `joined`");
-  made.peer.answered = true;
-  h.socket().drop();
-  await settle();
-  assert.equal(h.sockets.length, 1, "no new socket");
-  assert.equal(h.joins().length, 1);
-  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+test("a socket dropped after the answer starts a new attempt, except with the safety number on", async (t) => {
+  for (const check of [false, true]) {
+    const { h } = await sendLink(t);
+    pair(h);
+    Object.assign(h.peers[0]?.peer ?? {}, { answered: true, check });
+    h.socket().drop();
+    await settle();
+    assert.equal(h.sockets.length, check ? 1 : 2);
+    assert.deepEqual(h.ends, check ? [{ type: "error", problem: "lost" }] : []);
+  }
 });
 
 test("a late message of an older attempt changes nothing", async (t) => {
@@ -671,6 +670,26 @@ test("a link the server doesn't know is waited for only once it had a sender", a
   assert.deepEqual(h.ends, [gone, gone]);
 });
 
+test("a link still held by the connection that was lost is asked for every 5 s, for 30 s", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h, linkId } = await sendLink(t);
+  pair(h);
+  h.receive({ t: "relay", link: linkId, data: "signal" });
+  h.socket().drop();
+  await openSocket(h);
+  for (let retry = 1; retry <= 5; retry++) {
+    h.receive({ t: "refused", reason: "busy" });
+    assert.deepEqual(h.ends, []);
+    t.mock.timers.tick(5000);
+    assert.equal(h.sockets.length, 2 + retry);
+    await openSocket(h);
+  }
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(5000);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "busy" }]);
+  assert.equal(h.sockets.length, 7);
+});
+
 test("the offer and a safety number are asked again on the new connection", async (t) => {
   const link = createLink("https://fidant.test");
   const numbers: string[] = [];
@@ -754,6 +773,52 @@ test("an offer declined just before the sender's socket drops stays declined", a
   await until(() => h.ends.length > 0, "the end");
   assert.deepEqual(h.ends, [{ type: "declined" }]);
   assert.equal(h.sockets.length, 1);
+});
+
+test("a page that missed the sender's grant starts with the relay once `joined` has it", async (t) => {
+  const { h } = await sendLink(t);
+  pair(h);
+  const { link, attempt } = lastJoin(h);
+  h.receive({ t: "turn-up", link, attempt });
+  Object.assign(h.peers[0]?.peer ?? {}, { answered: true });
+  // The sender's `turn` goes to the socket that died.
+  h.socket().drop();
+  await openSocket(h);
+  pair(h, true);
+  assert.deepEqual(
+    h.peers.map((p) => p.options.relayFromStart),
+    [false, true],
+  );
+  assert.equal(h.grants, 1, "and a reload keeps it");
+});
+
+test("a page starts with the relay after a connection that had it on offer never opened", async (t) => {
+  const { h, linkId } = await sendLink(t);
+  pair(h, true);
+  Object.assign(h.peers[0]?.peer ?? {}, { answered: true });
+  h.receive({ t: "relay", link: linkId, data: "signal" });
+  h.receive({ t: "refused", reason: "drop" });
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+  h.controller.start();
+  await openSocket(h);
+  pair(h, true);
+  assert.deepEqual(
+    h.peers.map((p) => p.options.relayFromStart),
+    [false, true],
+  );
+});
+
+test("a page whose sender allowed the relay up front starts without it, also after its socket dropped", async (t) => {
+  const { h } = await sendLink(t);
+  for (let i = 0; i < 2; i++) {
+    pair(h, true);
+    h.socket().drop();
+    await openSocket(h);
+  }
+  assert.deepEqual(
+    h.peers.map((p) => p.options.relayFromStart),
+    [false, false],
+  );
 });
 
 test("an emailed link asks the gate, sends the code and joins with the token", async (t) => {
@@ -2172,6 +2237,29 @@ test("continue: a link's run waits 15 s for a sender whose socket dropped before
     t.mock.timers.tick(1);
     assert.deepEqual(h.ends, [{ type: "error", problem: "left" }]);
   }
+});
+
+test("continue: a link's busy or unknown join is sent again once it had a sender", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await carryLink(t, { accepted: false });
+  await peerUp(h);
+  h.receive({ t: "host-gone" });
+  h.socket().open();
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(5000);
+  assert.equal(h.sockets.length, 3);
+  h.socket().open();
+  await peerUp(h);
+  h.receive({ t: "refused", reason: "busy" });
+  t.mock.timers.tick(5000);
+  assert.equal(h.sockets.length, 4);
+  h.socket().open();
+  assert.equal(lastJoin(h).wait, undefined);
+  h.receive({ t: "refused", reason: "unknown" });
+  assert.equal(lastJoin(h).wait, true);
+  assert.deepEqual(h.ends, []);
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "left" }]);
 });
 
 test("in `continue` mode the connect timeout starts at `joined`, not while the socket never opens", async (t) => {

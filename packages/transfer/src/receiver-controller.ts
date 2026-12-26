@@ -103,8 +103,8 @@
 //   connection is back, or the peer gives up and the attempt ends as lost.
 // - If the signaling socket drops before the data channel opens, a new
 //   attempt starts (new socket, new attempt ID), unless this page already
-//   answered the sender's offer: the answer gave anyone in the middle this
-//   connection's safety number, so every new connection would be another guess, and only
+//   answered the offer of a sender with the safety number on: the answer gave anyone in the middle
+//   this connection's number, so every new connection would be another guess, and only
 //   the recipient's "Try again" makes one, apart from those that follow `host-gone` and a grant of
 //   the relay, at most MAX_ANSWERS answers in all (decision 0186). A `token` counts only as the
 //   answer to a code this page sent. A socket that never opened is
@@ -114,7 +114,9 @@
 //   the same `join` again on the same socket after 1 s, and each
 //   `join` re-arms the connect timeout, so the server decides when waiting
 //   ends (decision 0018). `refused: unknown` ends the attempt, unless a sender took this page's
-//   join before and the attempt followed by itself: then the page waits for it as after `host-gone` (decision 0186).
+//   join before and the attempt followed by itself: then the page waits for it as after `host-gone`. So does `busy`, unless the page
+//   keeps a part: the server or the sender may still hold the connection that was lost, so the page
+//   joins again every 5 s, for `delays.connect` at most (decision 0186).
 // - Once the connection opened, the server sends `resume` with a token for
 //   this side of the attempt (decision 0033), kept only in memory and replaced
 //   by each new one. While the page holds a token it has not sent, a dropped
@@ -148,7 +150,9 @@
 //   reload keeps it. An attempt after a grant, Try again's and a reload's
 //   included, builds its peer with the relay's TURN servers from the start
 //   (relayFromStart), since the CLI can't add the relay later; a sender that allowed the relay up
-//   front still gets a STUN-first first attempt (decision 0019). `host-gone`,
+//   front still gets a STUN-first first attempt (decision 0019). A `turn` can go to a socket that
+//   died, so a `joined` with TURN after a `turn-up` counts as a grant too, and so does one after an
+//   attempt that had TURN on offer and never opened (decision 0186). `host-gone`,
 //   any other refusal and a dropped socket end the wait as they end an
 //   attempt.
 // - Once the channel is open, `refused` with `turn` means a sender that can't
@@ -696,10 +700,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let paired = false;
   // The sender granted our relay for this link: kept through `start()`, and by `session` through a reload (FID-719).
   let granted = false;
+  // The server said a relay is up that the sender hasn't allowed.
+  let withheld = false;
   // A send link's sender took this run's join, or had its socket drop first: it may be back in a moment.
   let met = false;
-  // What ends the wait for that sender (decision 0186).
-  let seeking: { problem: "left"; stop: () => void } | undefined;
+  // What ends the wait for that sender: it is gone, or its link is busy (decision 0186).
+  let seeking: { problem: "left" | "busy"; stop: () => void } | undefined;
   // The recipient asked for an emailed link's code, so its step says so.
   let codeAsked = false;
   // Ended attempts whose peer or socket hasn't closed yet: a peer that lingers after DECLINE or
@@ -752,7 +758,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     seeking = undefined;
   };
   /** Ends the run with `problem` unless the sender takes a join within `ms`, however many attempts that takes. */
-  const seek = (problem: "left", ms: number) => {
+  const seek = (problem: "left" | "busy", ms: number) => {
     if (seeking?.problem !== problem) {
       stopSeeking();
       seeking = { problem, stop: limit(ms, () => endRun({ type: "error", problem })) };
@@ -1038,6 +1044,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       release(attempt, linger, group !== undefined && letsGo && !attempt.hostGone && held);
       stopSeeking();
       attempt.ending = end;
+      // The direct route had its chance, and the CLI can't add the relay on a connection it has (0186).
+      if (isLost(end) && attempt.peer?.answered && !attempt.channelOpen && !attempt.relayRefused) {
+        granted = true;
+      }
       if (carries) {
         // A group's run ends instead of parking: whoever collects parks a fresh one.
         giveUp?.();
@@ -1281,7 +1291,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       let action = onSocketClose({
         channelOpen: attempt.channelOpen,
         aborted: abort.signal.aborted,
-        answered: attempt.peer?.answered ?? false,
+        // On a page, the answer rules out a new connection only where that is a guess `again`
+        // doesn't count, or one the recipient has to compare (decision 0186).
+        answered:
+          attempt.peer?.answered === true &&
+          (carries || group !== undefined || (!request && attempt.peer.check)),
         hasToken,
         parked: attempt.parked === true,
       });
@@ -1525,6 +1539,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       );
     };
     const pair = (joined: JoinedMessage, key: CryptoKey, made: RTCCertificate | undefined) => {
+      // The sender allowed the relay since, and its `turn` went to a socket that had died (0186).
+      granted ||= restarts && withheld && joined.turn;
       // A peer that can't restart ICE can't add the relay later, so it takes it whenever offered.
       const withRelay = restarts
         ? relayFromStart({
@@ -1649,7 +1665,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     /**
      * Whether a refused link's `join` is sent again once this run met its sender: on `unknown` it may
-     * be back in a moment (decision 0186).
+     * be back in a moment, and on `busy` the server or the sender may still hold the connection that
+     * was lost (decision 0186).
      */
     const seeksAgain = (reason: RefusedReason): boolean => {
       if (!met || accepted()) {
@@ -1661,6 +1678,15 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         attempt.parked = true;
         clearTimeout(connectTimer);
         join(undefined);
+        return true;
+      }
+      // While a part is kept, the page says that the link is busy, with Try again.
+      if (reason === "busy" && kept === undefined) {
+        // With "continue" the caller's own limit ends it.
+        if (!carries) {
+          seek("busy", delays.connect);
+        }
+        again("same", delays.busy);
         return true;
       }
       return false;
@@ -1809,6 +1835,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         case "turn-up":
           if (current() && message.link === linkId && message.attempt === id) {
             attempt.relayUp = true;
+            withheld = true;
           }
           break;
         case "resume": {
