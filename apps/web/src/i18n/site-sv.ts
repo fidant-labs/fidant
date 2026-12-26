@@ -58,7 +58,7 @@ export const sv: BaseMessages = {
       send: "Det du skickade finns kvar i den här fliken.",
       receive: "Det du tog emot finns kvar i den här fliken.",
       request: "Det du bad om finns kvar i den här fliken.",
-      submit: "Det du skickade in finns kvar i den här fliken.",
+      submit: "Ditt svar på förfrågan finns kvar i den här fliken.",
     },
     clear: "Rensa det",
     unsaved: "Det du inte har sparat går förlorat.",
