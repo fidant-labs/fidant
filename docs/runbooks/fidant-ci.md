@@ -42,7 +42,7 @@
      - `(AccessDeniedException) when calling the UpdateService operation`, above `could not start a deployment`: AWS refused the restart. Go to step 5.
      - `live already names sha256:` and a digest: the release restarted nothing and shows nothing about the role. Wait for the next one that does.
      - Anything else isn't about this change: follow `release-failures.md`, then check the next release that restarts the service.
-  5. The way back. A release that AWS refused has moved `live` back, unless its log says `could not move live back`: then first move it back as `release-failures.md` says, but leave out the re-run it ends with. While `live` names the new image, the re-run below would only print `live already names` and restart nothing. Undo only the role's code and its test, not the whole pull request, because this file and `apps/infra/AGENTS.md` name its decision record. With the number of the pull request that changed the role:
+  5. The way back. A release that AWS refused has moved `live` back, unless its log says `could not move live back to sha256:`: then first move it back as `release-failures.md` says, but leave out the re-run it ends with. While `live` names the new image, the re-run below would print `live already names`, restart nothing and still upload the new web client. Undo only the role's code and its test, not the whole pull request, because this file and `apps/infra/AGENTS.md` name its decision record. With the number of the pull request that changed the role:
 
      ```sh
      m=$(gh pr view <number> --repo fidant-labs/fidant --json mergeCommit --jq .mergeCommit.oid) &&
