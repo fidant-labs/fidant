@@ -5,7 +5,7 @@
 - Linear: FID-35
 - Features: hosting, pages
 
-We propose a job on GitHub that compares fidant.se with the public code about every hour and raises an alarm when they differ. Releases would also get a signed list of its files, so that anyone can compare without building our code. On `/security` we would say what this shows, and that the CLI runs no code from fidant.se. This finds a swap that hits everyone if it is still there at the next run, usually within about an hour. It stops none, and it can miss code that is served only briefly, only to some visitors, or by a server that recognises the check. Hashes in the pages, a browser extension and the coming browser standard WAICT wait.
+A job on GitHub will compare fidant.se with the public code about every hour and raise an alarm when they differ. Each release will also get a signed list of its files, so that anyone can compare without building our code. On `/security` we say what this shows, and that the CLI runs no code from fidant.se. This finds a swap that hits everyone if it is still there at the next run, usually within about an hour. It stops none, and it can miss code that is served only briefly, only to some visitors, or by a server that recognises the check. Hashes in the pages, a browser extension and the coming browser standard WAICT wait.
 
 ## Context
 
@@ -53,11 +53,11 @@ What each would do, by where the bad code comes in:
 
 ## Decision
 
-Proposed, for the two maintainers to decide: do options 2 and 3, tell people about the CLI (6), and wait with 4, 5 and 7.
+Do options 2 and 3, tell people about the CLI (6), and wait with 4, 5 and 7. The maintainers accepted this on 2026-12-26, with the recommended answer to each question below. The status stays Proposed until step 5 merges.
 
 ### Steps
 
-Each step is one pull request, and an agent can write all of them. All but step 1 touch files that need a maintainer's approval.
+The steps come in three pull requests: FID-999 (step 1), FID-1000 (steps 2 and 3) and FID-1001 (steps 4 and 5). An agent can write all of them. All but step 1 touch files that need a maintainer's approval.
 
 1. **Say on `/security` that the CLI runs no code from fidant.se.** Name `send`, `submit`, `receive` and `request`, and leave out `fidant browser`. True today.
 2. **Make the check fit to run alone.** On a difference it waits for a release in progress, at most 30 minutes, and then raises the alarm. It also compares the security headers. The comparison moves to `.github/scripts/`, because a change in `apps/web/scripts/` needs no maintainer's approval.
@@ -82,6 +82,8 @@ The sentence "browsers can't yet check that what they got matches it" stays afte
 
 ### Questions for the maintainers
 
+Each was answered as recommended.
+
 1. **Is it enough to find a swap afterwards, and to say plainly that one aimed at a single person goes unseen?** Recommended: yes. Nothing available today does better for people who install nothing.
 2. **Where does the check run?** On GitHub alone it is simple, but a break-in at GitHub can fool both the build and the check, and its requests are easy to recognise. Running it from several networks as well, with requests like a browser's, narrows both gaps but is more to run. Recommended: GitHub first, then decide on a second place once it has run for a month.
 3. **Is the alarm public?** Recommended: yes, a public issue, since the run's log is public anyway. `SECURITY.md` asks others to report privately, so this is an exception for our own job.
@@ -93,7 +95,7 @@ The sentence "browsers can't yet check that what they got matches it" stays afte
 
 ## Consequences
 
-- If the maintainers accept this, steps 1 to 5 become issues, and the record turns Accepted when step 5 merges. If they want only some of it, the record changes first.
+- The record turns Accepted when step 5 merges.
 - A visitor can get bad code for an hour or more before the alarm, because the check waits for releases and GitHub can delay or drop a scheduled run. A browser can keep a bad `/assets/` file for up to a year.
 - A server that recognises the check can give it the right files.
 - Files that older releases left in the bucket, and the signaling server's image, are still not checked.
