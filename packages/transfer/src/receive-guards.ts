@@ -118,7 +118,8 @@ export function joinedAction(attempt: {
  * What the page does when its signaling socket closes: take the attempt back on the next socket
  * while it holds an unsent token, otherwise as before 0033. Once the channel is open, signaling
  * is closed for good, or the attempt ends if its peer already dropped; before it opens, a peer
- * that answered the sender's offer ends the attempt, and otherwise a new attempt starts.
+ * that answered the sender's offer ends the attempt where a new one would be a guess (0186), and
+ * otherwise a new attempt starts.
  */
 export function onSocketClose(attempt: {
   channelOpen: boolean;

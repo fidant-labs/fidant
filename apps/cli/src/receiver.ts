@@ -54,8 +54,9 @@
 //
 // - The link holds the secret. So the peer is made at `joined`, and there is no sender's key, no pin
 //   and no form.
-// - The `join` has `wait` only after the accept, so before it a dead link is answered at once.
-//   `unknown`, `used`, a first `busy` and the sender's `host-gone` then end the run.
+// - The first `join` has no `wait`, so a dead link is answered at once: `unknown`, `used` and a first
+//   `busy` end the run. After the sender's `host-gone` before the accept, a `join` with `wait` gives
+//   it 15 s to come back (0186), and after the accept every `join` has it.
 // - The bundle may hold any 1 to 10 items. A secret among them is saved, or with `showSecret` handed
 //   over from memory, and no event says its name or size: totals and progress count only the files.
 // - The safety number is the sender's choice (0017): the offer of a connection says whether it is on.
@@ -63,7 +64,8 @@
 //   the sender in a CHECK frame. Without `confirm` the run ends as `check`.
 // - With the number on, each connection is one more guess for someone in the middle, who knows this
 //   side's number once it has answered (`guessable`). From then on every loss ends the run, also
-//   after the accept; only a `refused` with `turn` before the channel opens starts another (0146 point 8).
+//   after the accept; only a `refused` with `turn` before the channel opens and a `host-gone` before
+//   the accept start another (0146 point 8, 0186).
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
 // each item's name and size and the offer's `from`, which the command prints through printable().
