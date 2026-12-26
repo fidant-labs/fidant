@@ -813,7 +813,7 @@ export const transfer: TransferText = {
       },
       usedUp: (times: number) =>
         `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Ladda om den och skicka in på nytt.`,
-      ask: "Det gick inte att ansluta direkt till sidan hos den som bad om det. Den väntar på ditt svar: vill du tillåta vårt relä?",
+      ask: "Det gick inte att ansluta direkt till sidan hos den som bad om det, så inget har levererats än. Vill du tillåta vårt relä?",
       noRelay:
         "Det gick inte att ansluta direkt till sidan hos den som bad om det, och vårt relä är inte tillgängligt just nu. Ett nytt försök görs när deras sida ansluter igen.",
       noConnect:

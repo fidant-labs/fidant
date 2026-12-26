@@ -944,7 +944,8 @@ test("the submit page asks for the relay before the requester's form can arrive"
   const allow = sender.getByRole("button", { name: "Allow our relay", exact: true });
   await expect(allow).toBeVisible({ timeout: 15_000 });
   const ask = sender.locator("p[aria-live]", {
-    hasText: "Couldn't connect directly to the requester's page.",
+    hasText:
+      "Couldn't connect directly to the requester's page, so nothing has been delivered yet.",
   });
   await expect(ask).toBeVisible();
   await expect(ask).not.toHaveClass(/text-destructive/);

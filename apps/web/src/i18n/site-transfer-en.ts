@@ -895,7 +895,7 @@ export const transfer = {
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>
         `The connection to the requester's page ended ${times} times, so this page won't connect again. Reload it, then submit again.`,
-      ask: "Couldn't connect directly to the requester's page. It is waiting for your answer: allow our relay?",
+      ask: "Couldn't connect directly to the requester's page, so nothing has been delivered yet. Allow our relay?",
       noRelay:
         "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",
       noConnect:
