@@ -115,7 +115,8 @@ export type HostMessage = { t: "host"; links: string[]; turn: boolean; turnLinks
  * not secret, but the server never logs it. `token`, the answer to a right code, is never logged.
  * A bound recipient sends the same message again, on the same socket, to get fresh ICE servers
  * when its open connection dropped (decision 0031). `wait`, sent only by a request page,
- * `fidant request` or `fidant receive` (on a send link, once it has accepted an offer, 0146) and
+ * `fidant request` or a send link's recipient (`fidant receive` once it has accepted an offer, 0146,
+ * and it or the receive page once its sender left before that, 0186) and
  * never with `token`, asks the server to hold the join until a sender hosts
  * the link, instead of answering `unknown` or `starting` (decision 0074). It is not secret.
  * `group`, sent only with `wait` and only by a group link's card or `fidant request --group`, lets
