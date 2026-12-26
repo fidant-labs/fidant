@@ -17,7 +17,7 @@ type Lighthouserc = {
 
 type PageScripts = { path: string; bytes: number; budget: number };
 
-/** Lighthouse's script size for each page lighthouserc.json budgets, from the built files, keyed by file name. */
+/** Lighthouse's size for the scripts named in the HTML of each page lighthouserc.json budgets, from the built files, keyed by file name. */
 export function pageScripts(
   rc: Lighthouserc,
   files: ReadonlyMap<string, string | Uint8Array>,
