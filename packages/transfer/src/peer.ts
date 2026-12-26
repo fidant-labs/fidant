@@ -48,7 +48,7 @@
 // connection with the TURN servers already, so it counts as having added the
 // relay, and a later restart-offer adds nothing. No ICE agent contacts a TURN
 // server before its first local description, so nothing is reserved until the
-// offer came. When it says the sender didn't allow the relay, the recipient goes
+// offer came. Unless it says the sender allowed the relay, the recipient goes
 // on as if `joined` had no TURN URL: a connection built with one is replaced
 // first by one without, on the same certificate, since the CLI's can't change (0167).
 // The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
@@ -775,7 +775,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         await checkVersion();
         gotOffer = true;
-        mayRelay = !payload.sdp.includes(relayLine(false));
+        mayRelay = payload.sdp.includes(relayLine(true));
         if (withTurn && !mayRelay) {
           withTurn = false;
           await dropRelay?.();
