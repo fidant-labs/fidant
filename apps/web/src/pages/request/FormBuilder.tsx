@@ -270,8 +270,9 @@ export function FormBuilder({
                   const error = locked ? "" : optionProblem(item.options, j);
                   return (
                     <div key={option.key} class="mb-2">
-                      <div class="flex items-center gap-1">
+                      <div class="flex flex-wrap items-center justify-end gap-1">
                         <Input
+                          className="w-24 grow"
                           id={`${id}-option-${option.key}`}
                           type="text"
                           autoComplete="off"
