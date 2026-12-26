@@ -705,6 +705,25 @@ test("the lost and reconnected lines are logged once per outage", async () => {
   assert.deepEqual(h.logs, [lost, back, lost, back]);
 });
 
+test("a first connection that hangs is logged after 10 s, and so is the one that opens", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await start(false);
+  t.mock.timers.tick(9999);
+  assert.deepEqual(h.logs, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(h.logs, ["Lost the server. Reconnecting…"]);
+  h.open();
+  assert.deepEqual(h.logs, ["Lost the server. Reconnecting…", "Reconnected to the server."]);
+});
+
+test("a sender closed before its first connection opened logs nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await start(false);
+  void h.sender.close();
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(h.logs, []);
+});
+
 // Decision 0033: resume tokens. Made-up values; the fakes parse nothing.
 const TOKEN = "TTTTTTTTTTTTTTTTTTTTTA";
 const TOKEN_2 = "TTTTTTTTTTTTTTTTTTTTTB";

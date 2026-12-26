@@ -1,10 +1,10 @@
 // The sender wiring that the send page and the submit page share. The page makes the controller
 // (@fidant/transfer/sender-controller) and this hook runs it: it connects the socket, keeps the
 // controller's state for render, feeds the trace log, says when the server has been gone for
-// 10 s (server-watch.ts), runs the ask alerts (ask-alerts.ts) and keeps the screen on while files
-// move (wake-lock.ts). On pagehide it closes every connection, and, unless the page may come back
-// from the back-forward cache, the socket. The page asks before the tab closes on something
-// unfinished (use-leave-warning.ts).
+// 10 s (@fidant/transfer/server-watch), runs the ask alerts (ask-alerts.ts) and keeps the screen
+// on while files move (wake-lock.ts). On pagehide it closes every connection, and, unless the page
+// may come back from the back-forward cache, the socket. The page asks before the tab closes on
+// something unfinished (use-leave-warning.ts).
 //
 // It sends no message and runs no sender action itself (apps/cli/src/parity.test.ts checks).
 
@@ -18,11 +18,11 @@ import {
   type SenderAction,
   type SenderState,
 } from "@fidant/transfer/sender-state";
+import { serverWatch } from "@fidant/transfer/server-watch";
 import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { beep, notify } from "./notify.ts";
-import { serverWatch } from "./server-watch.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "./signaling-list.ts";
 import { type TraceEvent, type TraceLog, useTraceLog } from "./trace-log.ts";
 import { keepScreenOn } from "./wake-lock.ts";
@@ -86,6 +86,8 @@ export function useSender(page: {
       return;
     }
     const server = serverWatch(setLostServer);
+    // The first socket can hang without closing.
+    server.lost();
 
     const controller = page.connect({
       signaling: connectSignaling({
