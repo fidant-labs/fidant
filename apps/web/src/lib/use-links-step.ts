@@ -33,7 +33,9 @@ export function useLinksStep(
       if (!heading?.height) {
         return;
       }
-      if (heading.bottom <= innerHeight) {
+      // The room that a bar or pill fixed over the end of the screen takes (styles.css).
+      const room = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+      if (heading.bottom <= innerHeight - room) {
         setSeenLinks(true);
       }
       const margin = parseFloat(getComputedStyle(step).scrollMarginTop) || 0;

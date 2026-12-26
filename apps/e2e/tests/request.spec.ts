@@ -41,6 +41,7 @@ import {
   expect,
   expectStepAtTop,
   fakeSavePicker,
+  focusSettled,
   goBackTo,
   test as harness,
   type Leaks,
@@ -3943,6 +3944,48 @@ harness(
     await links.scrollIntoViewIfNeeded();
     await expect(liveDot).toHaveCount(1);
     await followMenu(links);
+  },
+);
+
+harness(
+  "the request page's links don't count as seen behind the pill about another transfer",
+  async ({ actor, leaks, canary }) => {
+    const { page } = await actor("recipient");
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto("/send");
+    await chooseFile(page, {
+      name: "a.bin",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.alloc(8),
+    });
+    await continueToLinks(page);
+    await page.getByLabel("Who is it for?").fill(makeName(leaks, canary, "Anna"));
+    await page.getByRole("button", { name: "Add recipient", exact: true }).click();
+    const nav = page.locator("header nav");
+    await nav.getByRole("link", { name: "Request", exact: true }).click();
+    await addField(page, "text", makeLabel(leaks, canary, "API key"));
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Add link" }).click();
+    const links = page.getByRole("heading", { name: "Your request links" });
+    await expect(links).toBeAttached();
+    await expect(pill(page)).toBeVisible();
+    // Puts the heading's bottom edge level with the middle of the pill, then well above it.
+    const scrollHeading = async (to: number) => {
+      await links.evaluate((el, y) => scrollBy(0, el.getBoundingClientRect().bottom - y), to);
+      // The page hears the scroll within two frames.
+      await focusSettled(page);
+    };
+    const box = await pill(page).boundingBox();
+    if (!box) {
+      throw new Error("the pill has no box");
+    }
+    const liveDot = nav
+      .getByRole("link", { name: "Request", exact: true })
+      .locator(".animate-ping");
+    await scrollHeading(box.y + box.height / 2);
+    await expect(liveDot).toHaveCount(0);
+    await scrollHeading(700 / 2);
+    await expect(liveDot).toHaveCount(1);
   },
 );
 
