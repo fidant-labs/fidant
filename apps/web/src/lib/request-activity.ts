@@ -2,8 +2,14 @@
 
 import type { OpenPath } from "@fidant/transfer/peer";
 import type { ReceiverEnd, ReceiverEvent } from "@fidant/transfer/receiver-controller";
-import type { ActivityEvent } from "../i18n/activity.ts";
-import { type ActivityLine, type ActivityLog, append, relabel, route } from "./activity.ts";
+import {
+  type ActivityEvent,
+  type ActivityLine,
+  type ActivityLog,
+  append,
+  relabel,
+  route,
+} from "./activity.ts";
 
 /** What a receive page reports of its request, one connection after another. */
 export type RequestReport =

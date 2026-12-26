@@ -1,7 +1,7 @@
 // The activity log on a link's card (decision 0177): its button adds no height to the card, its
 // dialog keeps a failed try after the one that worked, and focus comes back to the button, also when
 // the safety number's dialog opened on top of it. A group request's log has each sender's
-// connections in order, and the pages ask for the log's script by themselves.
+// connections in order, and neither Continue nor Activity fetches a script.
 
 import type { Locator, Page } from "@playwright/test";
 import {
@@ -152,7 +152,7 @@ function scriptsOf(page: Page): string[] {
   return seen;
 }
 
-test("the send page asks for the log's script as it opens, and for none on Continue or Activity", async ({
+test("the send page asks for no script on Continue or Activity", async ({
   demo,
   leaks,
   canary,
@@ -162,10 +162,10 @@ test("the send page asks for the log's script as it opens, and for none on Conti
   const page = await demo.open("sender");
   const scripts = scriptsOf(page);
   await page.goto("/send");
-  await expect.poll(() => scripts).toContain("ActivityLog");
   await appReady(page);
   await page.waitForLoadState("networkidle");
   const before = [...scripts];
+  expect(before).toContain("activity");
   await chooseFile(page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
   await continueToLinks(page);
   await addRecipient(leaks, page, name);
@@ -190,10 +190,10 @@ test("a group request's log has a sender's two connections in order, and what St
   await page.clock.install();
   const scripts = scriptsOf(page);
   await page.goto("/request");
-  await expect.poll(() => scripts).toContain("ActivityLog");
   await appReady(page);
   await page.waitForLoadState("networkidle");
   const before = [...scripts];
+  expect(before).toContain("activity");
   await page.getByRole("button", { name: "Add a text field" }).click();
   await page.getByLabel("Label", { exact: true }).fill(label);
   await page.getByRole("button", { name: "Continue" }).click();

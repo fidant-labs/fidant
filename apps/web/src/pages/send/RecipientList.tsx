@@ -30,6 +30,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
+import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
 import { AllowButton } from "../../components/AllowButton.tsx";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
@@ -38,7 +39,6 @@ import { SentLine, LinkSteps as Steps } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import type { useActivityView } from "../../lib/activity.ts";
 import { formatPercent, share } from "../../lib/format.ts";
 import type { ActivityLogs } from "../../lib/send-activity.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
@@ -64,7 +64,6 @@ export type CheckView = { number: string; said?: boolean; later?: boolean };
 
 type Props = {
   recipients: readonly Recipient[];
-  activity: ReturnType<typeof useActivityView>;
   logs: ActivityLogs;
   /** The files' bytes, without any text sent with them; 0 shows no progress (FID-781). */
   fileSize: number;
@@ -90,7 +89,6 @@ type Props = {
 
 export function RecipientList({
   recipients,
-  activity,
   logs,
   fileSize,
   onRemove,
@@ -127,9 +125,8 @@ export function RecipientList({
               key={recipient.name}
               recipient={recipient}
               logButton={
-                activity &&
                 log && (
-                  <activity.ActivityButton
+                  <ActivityButton
                     name={recipient.name}
                     log={log}
                     onOpen={() => setLogOf(recipient.name)}
@@ -154,13 +151,11 @@ export function RecipientList({
         })}
       </ul>
       {/* Outside the cards: a delivered card moves in the list, which would close its own. */}
-      {activity && (
-        <activity.ActivityDialog
-          name={logOf}
-          log={visible && logOf !== undefined ? logs.get(logOf) : undefined}
-          onClose={() => setLogOf(undefined)}
-        />
-      )}
+      <ActivityDialog
+        name={logOf}
+        log={visible && logOf !== undefined ? logs.get(logOf) : undefined}
+        onClose={() => setLogOf(undefined)}
+      />
       <CheckDialog
         items={recipients.filter(unanswered).map((r) => ({
           id: r.linkId,

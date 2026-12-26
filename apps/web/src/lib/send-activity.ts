@@ -6,8 +6,7 @@ import {
   type SenderAction,
   type SenderState,
 } from "@fidant/transfer/sender-state";
-import type { ActivityEvent } from "../i18n/activity.ts";
-import { type ActivityLog, append, relabel, route } from "./activity.ts";
+import { type ActivityEvent, type ActivityLog, append, relabel, route } from "./activity.ts";
 
 /** By recipient name, which is unique and survives a link swap. */
 export type ActivityLogs = ReadonlyMap<string, ActivityLog>;

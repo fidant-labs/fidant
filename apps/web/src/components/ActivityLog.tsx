@@ -3,11 +3,11 @@
 
 import { useEffect, useId, useRef } from "preact/hooks";
 import { Button, dropRepeat } from "#components/ui/button";
-import { ACTIVITY } from "../i18n/activity.ts";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Lang } from "../i18n/language.ts";
 import type { ActivityLog } from "../lib/activity.ts";
 import { formatClock } from "../lib/format.ts";
+import { DIALOG } from "./CheckDialog.tsx";
 import { Hint } from "./text.tsx";
 
 export function ActivityButton({
@@ -19,7 +19,7 @@ export function ActivityButton({
   log: ActivityLog;
   onOpen(): void;
 }) {
-  const texts = ACTIVITY[useI18n().lang];
+  const texts = useI18n().t.activity;
   return (
     <Button
       variant="ghost"
@@ -58,7 +58,7 @@ export function ActivityDialog({
   onClose(): void;
 }) {
   const { t, lang } = useI18n();
-  const texts = ACTIVITY[lang];
+  const texts = t.activity;
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const open = name !== undefined && log !== undefined;
@@ -83,24 +83,19 @@ export function ActivityDialog({
     height.current = el.scrollHeight;
   }, [open, log]);
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      class="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-border bg-popover p-0 text-popover-foreground shadow-xl backdrop:bg-black/50"
-      onClose={onClose}
-    >
+    <dialog ref={dialog} aria-labelledby={titleId} class={`${DIALOG} p-0`} onClose={onClose}>
       {open && (
         <>
           <h3
             id={titleId}
             tabIndex={-1}
             autofocus
-            class="top-0 m-0 bg-popover px-6 pt-6 pb-4 text-[1.25rem] font-bold wrap-anywhere outline-none [@media(min-height:36rem)]:sticky"
+            class="top-0 m-0 bg-popover px-6 pt-6 pb-4 text-[1.25rem] font-bold wrap-anywhere outline-none tall:sticky"
           >
             {texts.title(name)}
           </h3>
           <div role="log" aria-labelledby={titleId}>
-            <ol class="m-0 list-none [@media(min-height:36rem)]:min-h-42 px-6 py-0 text-[0.9rem] leading-5">
+            <ol class="m-0 list-none tall:min-h-42 px-6 py-0 text-[0.9rem] leading-5">
               {log.map(({ at, event, sender }, i) => {
                 const day = newDay(log, i, lang);
                 return (
@@ -122,7 +117,7 @@ export function ActivityDialog({
               })}
             </ol>
           </div>
-          <div class="bottom-0 [@media(min-height:36rem)]:sticky flex items-center justify-between gap-4 bg-popover px-6 pt-4 pb-6">
+          <div class="bottom-0 tall:sticky flex items-center justify-between gap-4 bg-popover px-6 pt-4 pb-6">
             <Hint class="m-0">{texts.note}</Hint>
             <Button variant="outline" onKeyDown={dropRepeat} onClick={onClose}>
               {t.common.close}

@@ -22,7 +22,6 @@ import { Page, StepSection, useLinksStep } from "../../components/layout.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { useActivityView } from "../../lib/activity.ts";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { glideTo } from "../../lib/navigate.ts";
@@ -122,7 +121,6 @@ export function RequestPage({
   const [items, setItems] = useState<Item[]>([]);
   const draft = draftOf(items);
   const [continued, setContinued] = useState(false);
-  const activity = useActivityView();
   const [linkFields, setLinkFields] = useState(START_LINK);
   const changeLink = (patch: Partial<LinkFields>) => setLinkFields((all) => ({ ...all, ...patch }));
   const madeCount = useRef({ person: 0, group: 0 });
@@ -480,7 +478,6 @@ export function RequestPage({
                 key={link.key}
                 linkKey={link.key}
                 name={link.name}
-                activity={activity}
                 group={link.group}
                 max={link.max}
                 check={link.check}

@@ -22,14 +22,14 @@ import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
-import type { ActivityEvent } from "../../i18n/activity.ts";
 import { useI18n } from "../../i18n/I18n.tsx";
-import { type ActivityLog, append, type useActivityView } from "../../lib/activity.ts";
+import { type ActivityEvent, type ActivityLog, append } from "../../lib/activity.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { type RequestReport, requestReporter } from "../../lib/request-activity.ts";
@@ -53,7 +53,6 @@ export const checkId = (key: number) => `request-${key}`;
 export function RequestLink({
   linkKey,
   name,
-  activity,
   group,
   max,
   check,
@@ -75,7 +74,6 @@ export function RequestLink({
   linkKey: number;
   /** The link's name, only ever on this page. */
   name: string;
-  activity: ReturnType<typeof useActivityView>;
   group: boolean;
   /** A group link stops collecting at this many submissions (decision 0138). */
   max: number;
@@ -405,10 +403,7 @@ export function RequestLink({
           </>
         }
         aside={
-          activity &&
-          log.length > 0 && (
-            <activity.ActivityButton name={name} log={log} onOpen={() => setLogOpen(true)} />
-          )
+          log.length > 0 && <ActivityButton name={name} log={log} onOpen={() => setLogOpen(true)} />
         }
         asideOver={!done && note !== "failed"}
         actions={
@@ -542,13 +537,11 @@ export function RequestLink({
           />
         )}
       </ItemCard>
-      {activity && (
-        <activity.ActivityDialog
-          name={name}
-          log={logOpen && shown ? log : undefined}
-          onClose={() => setLogOpen(false)}
-        />
-      )}
+      <ActivityDialog
+        name={name}
+        log={logOpen && shown ? log : undefined}
+        onClose={() => setLogOpen(false)}
+      />
     </li>
   );
 }

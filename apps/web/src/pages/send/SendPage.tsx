@@ -37,7 +37,6 @@ import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { FieldError, Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
-import { useActivityView } from "../../lib/activity.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes, refusedName, share } from "../../lib/format.ts";
@@ -197,7 +196,6 @@ export function SendPage({
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
   const [continued, setContinued] = useState(false);
   const [logs, setLogs] = useState<ActivityLogs>(new Map());
-  const activity = useActivityView();
   // Screen readers hear it; focus moves on, so nothing else would say what happened.
   const [cue, setCue] = useState<Cue>(null);
 
@@ -1009,7 +1007,6 @@ export function SendPage({
           />
           <RecipientList
             recipients={sender.recipients}
-            activity={activity}
             logs={logs}
             fileSize={fileSize}
             onRemove={onRemove}

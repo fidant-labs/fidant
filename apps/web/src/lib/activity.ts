@@ -3,8 +3,9 @@
 // state. Only event names, times and a group's sender numbers: no name, address, link or file.
 
 import type { OpenPath } from "@fidant/transfer/peer";
-import { useEffect, useState } from "preact/hooks";
-import type { ActivityEvent } from "../i18n/activity.ts";
+import type { TransferText } from "../i18n/site-transfer-en.ts";
+
+export type ActivityEvent = keyof TransferText["activity"]["events"];
 
 /** `sender`: which of a group request's senders, from 1. */
 export type ActivityLine = { at: number; event: ActivityEvent; sender?: number | undefined };
@@ -24,15 +25,3 @@ export const relabel = (log: ActivityLog, line: ActivityLine, event: ActivityEve
 
 /** A direct connection over a public address is direct, as on the card. */
 export const route = (path: OpenPath) => (path === "relay" ? "relay" : "direct");
-
-/**
- * The log's button and dialog, loaded with every page that has cards, so the request for them says
- * nothing of what its user does. Undefined until then, and if they can't load: a card then shows no button.
- */
-export function useActivityView() {
-  const [view, setView] = useState<typeof import("../components/ActivityLog.tsx")>();
-  useEffect(() => {
-    import("../components/ActivityLog.tsx").then(setView, () => {});
-  }, []);
-  return view;
-}
