@@ -25,7 +25,7 @@ import { initialSenderState, type SenderState } from "@fidant/transfer/sender-st
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
-import { AddIcon, addBox, addFace, FileDrop } from "../../components/FileDrop.tsx";
+import { AddButton, FileDrop } from "../../components/FileDrop.tsx";
 import { StepTitle } from "../../components/headings.tsx";
 import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
@@ -930,18 +930,17 @@ export function SendPage({
             Add file is off too once the items are full, and Add secret once they are and hold none. */}
         <div class="mt-8 mb-6 grid gap-4 sm:grid-cols-2">
           {addFileBox}
-          <button
-            type="button"
+          <AddButton
             id="add-secret"
+            icon="key"
+            compact={compact}
             aria-expanded={secretOpen}
             aria-controls={secretOpen ? "text" : undefined}
             disabled={hasRecipients || (itemsFull && !secretOpen)}
             onClick={openSecret}
-            class={`${addFace(compact)} ${addBox(compact)} border-dashed not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 disabled:cursor-not-allowed disabled:opacity-50`}
           >
-            <AddIcon name="key" compact={compact} />
-            <strong class="text-foreground">{t.send.addSecret}</strong>
-          </button>
+            {t.send.addSecret}
+          </AddButton>
         </div>
         {fileError && (
           <FieldError id="file-error" role="alert">
