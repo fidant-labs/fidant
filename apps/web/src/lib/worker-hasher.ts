@@ -8,10 +8,15 @@ const openWorker = (): HashWorker =>
   new Worker(new URL("./hash-worker.ts", import.meta.url), { type: "module" });
 
 /**
- * Hashes one file in hash-worker.ts. Resolves once the worker runs, and rejects when it doesn't
- * within WORKER_START_MS. The digest, a failure or `signal` ends the worker.
+ * Runs `hash` with a hasher in hash-worker.ts. Rejects when the worker doesn't run within
+ * WORKER_START_MS or fails later. However it ends, the worker ends too. `hash` is passed in because
+ * importing hashFile here would split it from the page's script, which then grows.
  */
-export async function workerHasher(signal: AbortSignal, open = openWorker): Promise<FileHasher> {
+export async function hashInWorker(
+  hash: (hasher: FileHasher) => Promise<Uint8Array>,
+  signal: AbortSignal,
+  open = openWorker,
+): Promise<Uint8Array> {
   signal.throwIfAborted();
   const worker = open();
   let fail = (_reason: unknown) => {};
@@ -38,15 +43,13 @@ export async function workerHasher(signal: AbortSignal, open = openWorker): Prom
   const timer = setTimeout(end, WORKER_START_MS, new Error("the hash worker didn't start"));
   try {
     await ask(new ArrayBuffer(0));
+    clearTimeout(timer);
+    return await hash({
+      update: ({ buffer }) => ask(buffer),
+      digest: () => ask(),
+    });
   } finally {
     clearTimeout(timer);
+    end();
   }
-  return {
-    update: ({ buffer }) => ask(buffer),
-    async digest() {
-      const digest = await ask();
-      end();
-      return digest;
-    },
-  };
 }

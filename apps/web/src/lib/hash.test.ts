@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { HASH_SLICE_BYTES } from "@fidant/transfer/send-file";
+import { type FileHasher, HASH_SLICE_BYTES, hashFile } from "@fidant/transfer/send-file";
 import { hashOffPage } from "./hash.ts";
-import { type HashWorker, WORKER_START_MS, workerHasher } from "./worker-hasher.ts";
+import { type HashWorker, hashInWorker, WORKER_START_MS } from "./worker-hasher.ts";
 
 const bytes = new Uint8Array(randomBytes(2 * HASH_SLICE_BYTES + 7));
 const file = new File([bytes], "a.bin");
@@ -16,7 +16,8 @@ type Fake = HashWorker & { posted: number; stopped: boolean };
 /** Loads worker-hasher.ts with `worker` in place of the browser's. */
 const loads = (open: () => HashWorker) => async () => ({
   WORKER_START_MS,
-  workerHasher: (stop: AbortSignal) => workerHasher(stop, open),
+  hashInWorker: (hash: (hasher: FileHasher) => Promise<Uint8Array>, stop: AbortSignal) =>
+    hashInWorker(hash, stop, open),
 });
 
 function fakeWorker(): Fake {
@@ -91,7 +92,11 @@ test("the page hashes when the worker's files are gone", async () => {
 test("a worker that doesn't start in time is ended and refused", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const silent = fakeWorker();
-  const starting = workerHasher(signal, () => silent);
+  const starting = hashInWorker(
+    (hasher) => hashFile(file, signal, hasher),
+    signal,
+    () => silent,
+  );
   t.mock.timers.tick(WORKER_START_MS - 1);
   assert.ok(!silent.stopped);
   t.mock.timers.tick(1);
@@ -143,20 +148,39 @@ test("another choice during a read ends the hash", async () => {
   assert.ok(worker.stopped);
 });
 
-test("a worker that fails halfway fails the hash instead of leaving it open", async () => {
+test("the page hashes when the worker fails halfway", async () => {
   const worker = await realWorker((posted) => {
     if (posted === 3) {
       worker.postMessage = () => {};
       setImmediate(fire, worker, "onerror");
     }
   });
-  await assert.rejects(
-    hashOffPage(
+  assert.deepEqual(
+    await hashOffPage(
       file,
       signal,
       loads(() => worker),
     ),
-    /hash worker failed/,
+    sha256(bytes),
+  );
+  assert.ok(worker.stopped);
+});
+
+test("a file that can't be read ends the worker and fails the hash", async () => {
+  const worker = await realWorker();
+  const source = {
+    name: file.name,
+    type: file.type,
+    size: file.size,
+    slice: () => ({ arrayBuffer: () => Promise.reject(new Error("unreadable")) }),
+  };
+  await assert.rejects(
+    hashOffPage(
+      source,
+      signal,
+      loads(() => worker),
+    ),
+    /unreadable/,
   );
   assert.ok(worker.stopped);
 });
