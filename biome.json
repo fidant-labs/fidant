@@ -70,7 +70,7 @@
   },
   "overrides": [
     {
-      "includes": ["docs/how-fidant-works.md", "docs/features.md"],
+      "includes": ["docs/how-fidant-works.md", "docs/how-fidant-works/**", "docs/features.md"],
       "markdown": {
         "formatter": {
           "enabled": false

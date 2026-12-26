@@ -1,0 +1,14 @@
+# The link
+
+`packages/transfer/src/link.ts`, `apps/web/src/lib/chat.ts`
+
+For each recipient the sender's browser creates a link:
+
+```
+https://fidant.se/r/<link ID>#<secret>
+```
+
+- **Link ID**: 16 random bytes, base64url (22 characters). The CDN sees it in the receive page's path, which `fidant receive` never asks for, and the server sees it in signaling, uses it to pair the two browsers and logs its first six characters (see "Every server log line").
+- **Secret**: 32 random bytes, base64url (43 characters), in the URL fragment. Browsers don't send the fragment to servers when they open a link, and the site sets `Referrer-Policy: no-referrer`. The app sends the secret nowhere except in the one message that asks our server to email that link (see "Emailed links") and in the post that "Post in #channel" sends Slack, from a page opened from a Slack command (see "Starting from Slack"); apart from that it only derives keys from it. The router reads the fragment on `/how`, where it is a section anchor, and on the receive page, where it keeps the page's first address, fragment included, in memory only. That lets the "Go back to it" bar return to a transfer, until "Clear it" drops the address with a finished one (0171): the link it shows carries only the path, and following it puts the secret back in the address bar and the session history. On the send page the router reads the fragment once, when the page loads, and keeps in memory only the marker of a page opened from Slack or Mattermost: `#chat`, or `#chat.` followed by a target, alone or after `#file.` or `#secret.`, which the page reads only to check it and, when it is a valid Slack target, to post there (`docs/decisions/0032-slack-and-mattermost-commands.md`, `docs/decisions/0110-one-send-page.md`, and "Starting from Slack"). It also reads the item at the start of the fragment, `#file` or `#secret`, when the page loads and on each move to it, and `#secret` opens the secret box (`sendFragment` in `apps/web/src/lib/chat.ts`). When "Send a new file or secret" opens the send page from another page, the page puts the marker back after the path. Other links into the send page, such as the header's "Send", leave it out of the address, and the page keeps it in memory, until "Clear it" drops it with a finished send. The app never puts a key in the send page's address. On other pages, switching language (and back or forward after a switch) and the pre-paint script carry the fragment unchanged into the new address in the same tab; on a receive link or a request link neither changes the address or reads the fragment. Nothing more reaches the server.
+
+Both come from `crypto.getRandomValues`. Every recipient gets their own link ID and secret. A link Fidant emails carries a marked fragment, `#e.<value>.<secret>` (see "Emailed links").

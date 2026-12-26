@@ -132,8 +132,8 @@ test("the public pages don't mention emailed links", () => {
   }
 });
 
-// /how/cli is where the CLI's requests and options are described (docs/how-fidant-works.md,
-// "Sending from the CLI"), in both languages.
+// /how/cli is where the CLI's requests and options are described
+// (docs/how-fidant-works/sending-from-the-cli.md), in both languages.
 test("the /how/cli text gives the link to fidant receive only on stdin or at a prompt", () => {
   for (const [cli, page] of [
     [enCli, enInfo.cli],
