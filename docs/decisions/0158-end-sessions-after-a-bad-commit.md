@@ -42,7 +42,7 @@ In this record, a bad commit is a merge to `main` that no maintainer can explain
 - `GetCallerIdentity` works under an explicit deny (https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html, read 2026-12-15), so a revoked session can still make that one call.
 - CloudTrail records, for a call made with temporary credentials, the role that issued the session in `userIdentity.sessionContext.sessionIssuer.userName` and when the credentials were issued in `userIdentity.sessionContext.attributes.creationDate`, which the page calls "ISO 8601 basic notation" while its examples show both forms (https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-user-identity.html, read 2026-12-15). The organization trail logs the three accounts' management events, reads included, to a log group kept three months (`watch.ts:345–353`), and IAM's events are in us-east-1 (0087, "Finding the calls behind an alarm").
 - As far as the repository shows, a maintainer's own sign-in may call `iam:PutRolePolicy` on these roles: `fidant-deploy-boundary` caps only the roles that carry it, which the maintainers' roles don't (0060, step 4), and `FidantOrg`'s resource control policy names no IAM action (`apps/infra/src/org.ts:27–38`). No file in the repository says what the organization's service control policies allow (0091 says only that they are on), so a try must show it.
-- No alarm fires on such a put. No watch names `PutRolePolicy` except on the role `relay-cap` (`watch.ts:174–182`, 0087, Consequences), and `iam` is in `usedServices` (`watch.ts:22–45`). The trail logs each one.
+- "Fidant AWS write to IAM" fires on such a put, from the `FidantWatch` deploy after 0195's merge. No other watch names `PutRolePolicy` except on the role `relay-cap` (0087, Consequences). The trail logs each one.
 
 ### Planted assets
 
@@ -122,7 +122,7 @@ Not run yet. A trial that a later commit records carries counts and forms only, 
 
 ## Consequences
 
-- No alarm fires on the revoke or the lift: no watch names `PutRolePolicy` or `DeleteRolePolicy` except on `relay-cap` (`watch.ts:181`, 0087). The trail logs each call, and step 2 counts the puts.
+- "Fidant AWS write to IAM" fires on the revoke and the lift, from the `FidantWatch` deploy after 0195's merge. While they keep it in ALARM, another IAM write emails nothing. The trail logs each call, and step 2 counts the puts.
 - Every run that holds a session of the eleven roles at the cut-off fails from then on, a legitimate deploy or release included, and is re-run only as `AGENTS.md` (Merging) allows. A stack operation that such a deploy started goes on as CloudFormation's, since step 1 leaves `cfn-exec`.
 - 0060's step 6 check fails from step 1 until step 5, at least 12 hours 15 minutes, because `have` then holds a policy that `want` lacks.
 - A maintainer replaces Slack's secrets and the relay master by hand: two secrets regenerated in Slack's settings, a new target key with its pull request, a hand `FidantSignal` deploy as 0023's "New secrets for every relay" says, and 0038's steps on the relay box, as root in Lightsail's browser SSH. `/fidant` fails from the regeneration until the new task starts, which drops every signaling socket. The relay is offered again about 150 seconds after that, and the page offers only copying for a Slack target until the pull request with the new public key is promoted.
