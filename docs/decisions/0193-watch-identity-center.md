@@ -1,0 +1,72 @@
+# 0193: A sixteenth watch counts changes in IAM Identity Center
+
+- Status: Accepted
+- Date: 2026-12-26
+- Linear: FID-1002
+- Features: hosting
+
+This record amends 0087 (`0087-detect-ways-back-in.md`), which stays Accepted. Read it with the rows under "Replacements" from the `FidantWatch` deploy that follows this record's merge. The same deploy brings 0191's change.
+
+## Context
+
+- Maintainers sign in to all three accounts through IAM Identity Center. Someone with a maintainer's session can add a user there, put it in the group that has access, or assign it to an account. That user can then sign in on its own. 0087's watches name no call of Identity Center. "Fidant AWS identity changed" goes off only when the change also makes Identity Center create a role in an account.
+- **Where the events are.** The organization's instance "must always reside in the management account" (https://docs.aws.amazon.com/singlesignon/latest/userguide/delegated-admin.html), and events are "emitted and logged in the Region where the action takes place" (https://docs.aws.amazon.com/singlesignon/latest/userguide/cloudtrail-events.html). Our sign-in is configured for eu-north-1. `fidant-watch` logs every management event of the three accounts in every Region to the log group that the watches read (0087), so it already gets them, also from another Region or from a member account that is made delegated administrator. The trail needs no change. That these events are in the log group has not been looked up: the check in `docs/runbooks/fidant-watch.md` does.
+- **Which names and sources.** The public API logs from `sso.amazonaws.com` (assignments, permission sets) and `identitystore.amazonaws.com` (users, groups). The console also uses calls of its own, which AWS says you "might find" from `sso-directory.amazonaws.com`, and for "adding member to a group" AWS recommends to "consider both public and console API operations" (https://docs.aws.amazon.com/singlesignon/latest/userguide/sso-info-in-cloudtrail.html). So a new group member is `CreateGroupMembership` from one source and `AddMemberToGroup` from the other. Provisioning from an identity provider logs from `identitystore-scim.amazonaws.com` (https://docs.aws.amazon.com/singlesignon/latest/userguide/scim-logging-using-cloudtrail.html).
+- **The console's names** are in AWS's lists of IAM actions, not in the CloudTrail pages: https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsiamidentitycenter.html (`AssociateProfile`, `PutPermissionsPolicy`, `AssociateDirectory`, `PutMfaDeviceManagementForDirectory`) and https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsiamidentitycenterdirectory.html (`EnableUser`, `UpdatePassword`, `DeleteMfaDeviceForUser`, `CreateExternalIdPConfigurationForDirectory`, `CreateBearerToken`). No page read lists which of them the console logs today.
+- **The list has moved.** AWS's archived user guide of 2023 listed `CreateUser` and `AddMemberToGroup` among the events, with no `CreateGroupMembership` (https://github.com/awsdocs/aws-single-sign-on-user-guide/blob/main/doc_source/sso-info-in-cloudtrail.md). A security blog post names both `sso-directory.amazonaws.com` and `identitystore.amazonaws.com` as the source of the same group and MFA events (https://aws.amazon.com/blogs/security/modifications-to-aws-cloudtrail-event-data-of-iam-identity-center/).
+- **A second way to give access.** IAM's account access manager assigns existing IAM roles to Identity Center's users and groups, without a permission set. It has its own API, `account-access`, which "logs API calls through CloudTrail" (https://docs.aws.amazon.com/IAM/latest/UserGuide/account-access-manager.html, https://docs.aws.amazon.com/IAM/latest/UserGuide/aam-security.html). Its calls are `CreateApplication`, which turns it on, and `CreateEntitlement`, which assigns. The source `account-access.amazonaws.com` is inferred from its service principal.
+- **What a sign-in logs.** `Authenticate`, `Federate`, `Logout`, `GetRoleCredentials`, `ListAccounts`, `ListAccountRoles` and `ListApplications` from `sso.amazonaws.com`; `CreateToken` from the same source, with `readOnly` false (https://docs.aws.amazon.com/singlesignon/latest/userguide/understanding-sso-entries.html); and `CredentialChallenge`, `CredentialVerification` and `UserAuthentication` from `signin.amazonaws.com` (https://docs.aws.amazon.com/singlesignon/latest/userguide/understanding-sign-in-events.html). The archived guide adds `RegisterClient` and `StartDeviceAuthorization`.
+- A pattern takes at most 1,024 characters (0087). "Fidant AWS identity changed" is 960 long. The write actions of the three Identity Center services, named one by one, take about 5,000.
+
+All pages read 2026-12-26.
+
+## Options considered
+
+| Option                                                              | For                                                                                           | Against                                                                                                                        |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| A new watch on the sources, by the verb a name starts with (chosen) | Fits one filter. Counts a console name that no page lists, if it starts with one of the verbs | Counts changes that give no access too, such as a removed user. $0.10 a month                                                  |
+| A new watch that lists each name                                    | Counts exactly what it lists                                                                  | Doesn't fit one filter, so it would leave names out, and an unlisted console name goes unseen                                  |
+| More names in "Fidant AWS identity changed"                         | No new alarm                                                                                  | 64 characters are left, and that alarm goes off at some of Fidant's own deploys, which can hide a change here (0087)           |
+| Every event of the sources with `readOnly` false                    | Shortest pattern                                                                              | Each CLI sign-in would set it off, by `CreateToken`, and an event without `readOnly`, which is allowed (0087), would go unseen |
+| Every event of the sources except the names of reads and sign-ins   | Counts a new name whatever it is called                                                       | A sign-in event that AWS adds or renames sets it off at every sign-in, and an alarm that goes off every day is ignored         |
+
+## Decision
+
+- "Fidant AWS Identity Center changed", metric `IdentityCenterChanged`, is a sixteenth watch in `apps/infra/src/watch.ts`. It emails the same topic as the others. Its pattern is 641 characters.
+- It counts an event whose source starts with `sso`, `identity` or `account-access` and whose name starts with `Add`, `Associate`, `Attach`, `Complete`, `Create`, `Delete`, `Detach`, `Disable`, `Disassociate`, `Enable`, `Import`, `Patch`, `Provision`, `Put`, `Remove` or `Update`, or is `StartSSO`. It leaves out names that start with `CreateToken`, which are sign-ins.
+- What that covers:
+
+| Change                                   | Event names                                                                                                                                                                                                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A new, changed or enabled user           | `CreateUser`, `UpdateUser`, `UpdateUserName`, `EnableUser`, `PutUser`, `PatchUser`                                                                                                                                                                                          |
+| A group member                           | `CreateGroupMembership`, `AddMemberToGroup`, `PatchGroup`                                                                                                                                                                                                                   |
+| An assignment                            | `CreateAccountAssignment`, `AssociateProfile`, `CreateApplicationAssignment`, `CreateEntitlement`                                                                                                                                                                           |
+| A permission set, its policy or boundary | `CreatePermissionSet`, `UpdatePermissionSet`, `PutInlinePolicyToPermissionSet`, `PutPermissionsPolicy`, `AttachManagedPolicyToPermissionSet`, `AttachCustomerManagedPolicyReferenceToPermissionSet`, `DeletePermissionsBoundaryFromPermissionSet`, `ProvisionPermissionSet` |
+| The identity source                      | `AssociateDirectory`, `DisassociateDirectory`, `CreateExternalIdPConfigurationForDirectory` and its `Update`, `Enable`, `Disable` and `Delete` forms, `ImportExternalIdPCertificate`, `CreateProvisioningTenant`, `CreateBearerToken`                                       |
+| A password or MFA                        | `UpdatePassword`, `DeleteMfaDeviceForUser`, `UpdateMfaDeviceForUser`, `CompleteVirtualMfaDeviceRegistration`, `CompleteWebAuthnDeviceRegistration`, `PutMfaDeviceManagementForDirectory`                                                                                    |
+
+- Removals count too. Taking away a policy can take away its deny, and removing the other maintainer is how someone would keep them from answering.
+- Of the 120 write actions that AWS's service reference (https://servicereference.us-east-1.amazonaws.com/) gave for `sso`, `sso-directory`, `identitystore` and `account-access` in total on 2026-12-26, besides tagging the pattern leaves out only the start of an MFA registration, whose end it counts, `VerifyEmail` and `ReserveUser`. None of their read actions matches it.
+
+### Replacements
+
+| Where it says                                                                       | Read                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0087, The alarms, the table                                                         | One more row. Fidant AWS Identity Center changed: what this record's Decision says. Set off by Fidant's own work: a maintainer's change of a user, group, assignment or permission set, their own password or MFA device, and the check in `docs/runbooks/fidant-watch.md`. No deploy, release or documented sign-in sets it off (0193). |
+| 0087, Cost: "15 alarms" and "$1.50", "15 metrics", and the total "about $2.20–2.40" | 16 alarms and $1.60, 16 metrics, and about $2.30–2.50 (0193).                                                                                                                                                                                                                                                                            |
+| 0087, Runbook, steps 7 and 10: "must print 15 lines"                                | must print 16 lines (0193).                                                                                                                                                                                                                                                                                                              |
+
+## Consequences
+
+- A maintainer deploys `FidantWatch` by hand after the merge. Until then nobody gets an email for these changes. Then they run "Checking the Identity Center alarm" in `docs/runbooks/fidant-watch.md`.
+- Nothing here has run against AWS. The names and sources come from the pages above, and the runbook's check reads our own logged events before it trusts them. If a sign-in turns out to match, a pull request leaves its name out.
+- A new permission set in an account sets off this alarm and "Fidant AWS identity changed".
+- What someone with an administrator's session can still do without an email from this watch:
+  - Silence the alarms first. No watch names the calls that delete or mute an alarm, delete or change a metric filter, or unsubscribe an address, and a `FidantWatch` stack update counts as its own. The trail still logs those calls, and "Fidant AWS trail changed" counts the calls that stop or change it.
+  - Change something while the alarm is in ALARM. The first change emails, and later ones only show in the list of calls (0087).
+  - Use what exists: sign in as a user that is there, or take a role that trusts them.
+  - Give a role more rights in IAM. No watch names `PutRolePolicy` or `AttachRolePolicy` on a role other than `relay-cap` (0087).
+  - Add people in an outside identity provider, if one is ever connected. Connecting it sets the alarm off, and so does each user that it provisions, but not a change to an existing user's sign-in there.
+  - Act as the root user of an account, whose password and MFA are not in Identity Center.
+  - Anything AWS logs under another source, or under a name that starts with another word.
+- A user added before the deploy sets nothing off. The users, groups and assignments that exist are looked through once by hand.
