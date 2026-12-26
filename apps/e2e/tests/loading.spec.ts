@@ -94,13 +94,24 @@ test("a /how page's own text loads only on that page, in the page's language", a
   expect(scripts.filter((name) => /^(cli|glossary|protect)-/.test(name))).toEqual([]);
 });
 
+/** How often the page asked for the hash worker's script since the last `clearResourceTimings`. */
+const workerRequests = (page: Page) =>
+  page.evaluate(
+    () =>
+      performance
+        .getEntriesByType("resource")
+        .filter(({ name }) => /\/hash-worker-[\w-]{8}\.js$/.test(name)).length,
+  );
+
 test("each page's script loads when the visitor first opens that page", async ({ page }) => {
   const scripts = ownScripts(page);
   await page.goto("/");
   await started(page);
+  expect(await workerRequests(page)).toBe(0);
   await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
   await expect(shown(page)).toHaveText("Send something securely");
   expect([...scripts].sort()).toEqual(["SendPage", "site-en", "site-transfer-en"]);
+  await expect.poll(() => workerRequests(page)).toBe(1);
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
   await expect(shown(page)).toHaveText("What Fidant is");
   expect([...scripts].sort()).toEqual(["HowPage", "SendPage", "en", "site-en", "site-transfer-en"]);
@@ -113,34 +124,18 @@ test("each page's script loads when the visitor first opens that page", async ({
   expect(scripts.slice(5).sort()).toEqual(["site-sv", "site-transfer-sv", "sv"]);
 });
 
-/** The hashing scripts the page asked for since the last `clearResourceTimings`, by module. */
-const hashing = (page: Page) =>
-  page.evaluate(() =>
-    performance
-      .getEntriesByType("resource")
-      .flatMap(({ name }) => /(worker-hasher|hash-worker)-[\w-]{8}\.js$/.exec(name)?.[1] ?? []),
-  );
-
-for (const path of ["/send", "/sv/skicka", "/send#secret", "/", `/s/${"A".repeat(22)}`]) {
-  test(`the hashing scripts load as ${path === "/" ? "a move inside the app opens the send page" : `${path} opens`}, whatever it sends`, async ({
-    page,
-  }) => {
+for (const path of ["/send", "/sv/skicka", "/send#secret", `/s/${"A".repeat(22)}`]) {
+  test(`the hash worker's script loads as ${path} opens, whatever it sends`, async ({ page }) => {
     await page.goto(path);
     await started(page);
-    if (path === "/") {
-      expect(await hashing(page)).toEqual([]);
-      await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
-    }
-    await expect.poll(() => hashing(page)).toEqual(["worker-hasher", "hash-worker"]);
+    await expect.poll(() => workerRequests(page)).toBe(1);
   });
 }
 
-test("adding more than 4 MiB asks only for the worker the browser already holds", async ({
-  page,
-}) => {
+test("adding more than 4 MiB starts the worker and asks for no other script", async ({ page }) => {
   await page.goto("/send");
   await started(page);
-  await expect.poll(() => hashing(page)).toEqual(["worker-hasher", "hash-worker"]);
+  await expect.poll(() => workerRequests(page)).toBe(1);
   await page.evaluate(() => performance.clearResourceTimings());
   await chooseFile(page, {
     name: "large.bin",
@@ -148,7 +143,13 @@ test("adding more than 4 MiB asks only for the worker the browser already holds"
     buffer: Buffer.alloc(9 * 1024 * 1024),
   });
   // The recorder turns the browser's cache off, so whether this one reaches the network can't be seen here.
-  await expect.poll(() => hashing(page)).toEqual(["hash-worker"]);
+  const scripts = () =>
+    page.evaluate(() =>
+      performance
+        .getEntriesByType("resource")
+        .flatMap(({ name }) => /\/([\w-]+)-[\w-]{8}\.js$/.exec(name)?.[1] ?? []),
+    );
+  await expect.poll(scripts).toEqual(["hash-worker"]);
 });
 
 test("a switch loads each site text part opened so far in the other language", async ({ page }) => {
