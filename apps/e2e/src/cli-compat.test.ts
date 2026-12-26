@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { load } from "js-yaml";
-import { cliCompatSpecs } from "./groups.ts";
+import { cliCompatGrep, cliCompatSpecs } from "./groups.ts";
 import { formatBlocked, formatLeakReport, leakFailed } from "./leaks/report.ts";
 import { bash, withDir } from "./release-harness.ts";
 
@@ -166,11 +166,12 @@ test("each installed release runs exactly cliCompatSpecs, named by the loop's ve
   const lines = run.split("\n").filter((line) => /\bpnpm --filter @fidant\/e2e e2e\b/.test(line));
   assert.equal(lines.length, 1);
   const match =
-    /^\s*if ! PLAYWRIGHT_JSON_OUTPUT_FILE="\$report" FIDANT_E2E_CLI="\$path" FIDANT_E2E_CLI_RELEASE="\$v" pnpm --filter @fidant\/e2e e2e (.+) --retries=1 --reporter=list,json; then$/.exec(
+    /^\s*if ! PLAYWRIGHT_JSON_OUTPUT_FILE="\$report" FIDANT_E2E_CLI="\$path" FIDANT_E2E_CLI_RELEASE="\$v" pnpm --filter @fidant\/e2e e2e (.+) --grep '(.+)' --retries=1 --reporter=list,json; then$/.exec(
       lines[0] ?? "",
     );
   assert.ok(match, lines[0]);
   assert.deepEqual(match[1]?.split(" "), [...cliCompatSpecs]);
+  assert.equal(match[2], cliCompatGrep);
   assert.match(run, /read -r v path\b/);
   assert.match(
     run,

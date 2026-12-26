@@ -45,7 +45,7 @@ export type Group = keyof typeof groups;
 
 /**
  * The specs that ci.yml's cli-compat job runs with each supported release of the CLI
- * (decision 0076). All are in the `transfer` group, which src/groups.test.ts checks.
+ * (decisions 0076 and 0180). All are in the `transfer` group, which src/groups.test.ts checks.
  * tests/cli-floor.spec.ts is left out: it answers `/cli.json` itself and checks the
  * checkout's version.
  */
@@ -53,7 +53,15 @@ export const cliCompatSpecs = [
   "cli-send.spec.ts",
   "cli-handoff.spec.ts",
   "cli-relay.spec.ts",
+  "request.spec.ts",
 ] as const;
+
+/**
+ * The job's `--grep` over them, which Playwright matches, in any case, against each test's file
+ * name and titles: every test of a `cli-*` spec, and request.spec.ts's describe with the CLI, not
+ * its page-only tests.
+ */
+export const cliCompatGrep = "\\bCLI\\b";
 
 /** The group `FIDANT_E2E_GROUP` names, or undefined when it is unset or empty. Throws on any other name. */
 export const pickGroup = (name: string | undefined): Group | undefined => {

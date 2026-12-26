@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { cliCompatSpecs, groups, pickGroup } from "./groups.ts";
+import { cliCompatGrep, cliCompatSpecs, groups, pickGroup } from "./groups.ts";
 
 const specs = readdirSync(new URL("../tests/", import.meta.url)).filter((name) =>
   name.endsWith(".spec.ts"),
@@ -36,5 +36,21 @@ test("the CLI compat specs exist and are in the transfer group", () => {
   for (const name of cliCompatSpecs) {
     assert.ok(specs.includes(name), `${name} is in tests/`);
     assert.ok((groups.transfer as readonly string[]).includes(name), `${name} is in transfer`);
+  }
+});
+
+test("the CLI compat grep takes every top-level test and describe that starts a CLI", () => {
+  const grep = new RegExp(cliCompatGrep, "i");
+  for (const name of cliCompatSpecs) {
+    const source = readFileSync(new URL(`../tests/${name}`, import.meta.url), "utf8");
+    const starting = source
+      .split(/^(?=test(?:\.describe)?\(|for \()/m)
+      .slice(1)
+      .filter((block) => /\b(?:startCli|startMenu|startHandoff|needsCliAfter)\(/.test(block));
+    assert.ok(starting.length > 0, `${name} starts a CLI`);
+    for (const block of starting) {
+      const title = block.split("\n", 1)[0];
+      assert.match(`${name} ${title}`, grep, "name the CLI in the title, or cli-compat skips it");
+    }
   }
 });
