@@ -174,7 +174,7 @@ export const traces = {
           ],
           [
             "",
-            "If you started from one of our Slack commands: Slack's whole request, whatever was typed after the command included, while it answers, at most 10 seconds. It reads only the command, the channel and workspace names, your Slack user ID and Slack's address for replying. Until it has answered, it also counts the request by the network address it came from, which is Slack's, not yours.",
+            "If you started from one of our Slack commands: Slack's whole request, whatever was typed after the command included, while it answers, at most 10 seconds. It reads only the command, the channel and workspace names, your Slack user ID and Slack's address for replying. Until it has answered, it also holds the IP address the request came from, which is Slack's, not yours, to count requests. The address is never logged.",
           ],
           [
             "",

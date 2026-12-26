@@ -44,7 +44,7 @@ export const HEARTBEAT_MS = 30_000;
 /** How long the server holds a side of an armed attempt after its socket closed (decision 0033). */
 export const TAKEOVER_MS = 30_000;
 
-/** Caps on open sockets, incoming messages, bytes queued to a socket and to all of them, and notices and codes emailed. Tests lower them through the `limits` option. */
+/** Caps on open sockets (`socketsPerAddress` also on waiting HTTP bodies, decision 0210), incoming messages, bytes queued to a socket and to all of them, and notices and codes emailed. Tests lower them through the `limits` option. */
 export const LIMITS = {
   sockets: 1000,
   socketsPerAddress: 32,

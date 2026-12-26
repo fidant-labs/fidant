@@ -5,13 +5,13 @@
 - Linear: FID-1015
 - Features: signaling
 
-This record amends 0206 (`0206-limit-http-requests-and-connections.md`), which stays Accepted. Read it with the rows under "Replacements". Like 0206, it adds a case to 0139 (`0139-relay-proves-its-name.md`, "What the server answers") and 0032 (`0032-slack-and-mattermost-commands.md`): `/relay-secret/<id>` and `/slack/command` also answer 400 to a request that a trusted proxy passes on with more than one `X-Forwarded-For` line.
+This record amends 0206 (`0206-limit-http-requests-and-connections.md`), which stays Accepted. Read it with the rows under "Replacements". Like 0206, it adds a case to 0139 (`0139-relay-proves-its-name.md`, "What the server answers") and 0032 (`0032-slack-and-mattermost-commands.md`): `/relay-secret/<id>` and `/slack/command` also answer 400 to a request with a body that a trusted proxy passes on with more than one `X-Forwarded-For` line.
 
 ## Context
 
 - 0206 lets at most 200 requests with a body wait for their answer at once, and left out a limit for each client address. All clients share the same 200.
 - Two features need a place: a Slack command, and a relay box that asks for its secret. Both send a small body at once, and the server answers as soon as it has it.
-- Signaling already limits its sockets to 32 for each client address (0006), and has the rule for what a client address is (0023): the connection's own address or, from a trusted proxy, the last entry of `X-Forwarded-For`, with an IPv6 address counted by its /64.
+- Signaling already limits its sockets to 32 for each client address (0006), and has the rule for what a client address is (0006, amended by 0023): the connection's own address or, from a trusted proxy, the last entry of `X-Forwarded-For`, with an IPv6 address counted by its /64.
 
 ## Options considered
 
