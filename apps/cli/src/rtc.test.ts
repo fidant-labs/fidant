@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
-import { createSocket } from "node:dgram";
+import { createSocket, Socket } from "node:dgram";
 import { once } from "node:events";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { commitFingerprint, sdpFingerprint } from "@fidant/transfer/check";
 import { deriveSignalKey, openSignal } from "@fidant/transfer/keys";
@@ -303,7 +303,7 @@ test("a closed connection releases its relay address, and a silent relay holds n
   const relay = await fakeRelay("c");
   /** Resolves once the connection has its relay address. */
   const connect = async () => {
-    const pc = new NodeRTC({ iceServers: turn(relay.at) });
+    const pc = new NodeRTC({ iceServers: turn(relay.at.replace("127.0.0.1", "localhost")) });
     const relayed = new Promise<void>((resolve) => {
       pc.onicecandidate = ({ candidate }) => {
         if (candidate?.candidate.includes(" typ relay ")) {
@@ -318,9 +318,16 @@ test("a closed connection releases its relay address, and a silent relay holds n
   };
   const pc = await connect();
   assert.equal(relay.held.size, 1);
+  const send = mock.method(Socket.prototype, "send");
   pc.close();
   await relaysReleased();
   assert.equal(relay.held.size, 0);
+  // Never the relay's name: a lookup in flight would hold up the exit.
+  const hosts = send.mock.calls.map(({ arguments: args }) =>
+    args.find((a) => typeof a === "string"),
+  );
+  assert.deepEqual([...new Set(hosts)], ["127.0.0.1"]);
+  send.mock.restore();
 
   const late = await connect();
   relay.silence();

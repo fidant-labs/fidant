@@ -55,9 +55,9 @@ function refreshOf(attributes: Buffer[], key?: Buffer): Buffer {
 }
 
 /** The answer to `request`, or nothing by `deadline`. */
-function ask(socket: Socket, request: Buffer, port: number, host: string, deadline: number) {
+function ask(socket: Socket, request: Buffer, port: number, address: string, deadline: number) {
   return new Promise<Buffer | undefined>((resolve) => {
-    const send = () => socket.send(request, port, host, () => {});
+    const send = () => socket.send(request, port, address, () => {});
     send();
     const resend = setInterval(send, RESEND_MS);
     const end = (answer?: Buffer) => {
@@ -93,19 +93,20 @@ async function bound(port: number, deadline: number): Promise<Socket | undefined
   return undefined;
 }
 
-async function release(port: number, servers: RTCIceServer[]): Promise<void> {
+async function release(port: number, relays: string[], servers: RTCIceServer[]): Promise<void> {
   const deadline = performance.now() + RELEASE_MS;
   const socket = await bound(port, deadline);
   if (!socket) {
     return;
   }
-  const one = async (url: string, username: string, credential: string) => {
+  const one = async (relay: string, url: string, username: string, credential: string) => {
     // The library takes only UDP, and our relays have no IPv6 address.
-    const [, host, at = "3478"] = /^turn:([^:?[]+)(?::(\d+))?(?:\?transport=udp)?$/.exec(url) ?? [];
-    if (!host) {
+    const udp = /^turn:[^:?[]+(?::(\d+))?(?:\?transport=udp)?$/.exec(url);
+    if (!udp) {
       return;
     }
-    const refused = await ask(socket, refreshOf([]), Number(at), host, deadline);
+    const at = Number(udp[1] ?? 3478);
+    const refused = await ask(socket, refreshOf([]), at, relay, deadline);
     const realm = refused && attributeOf(refused, REALM);
     const nonce = refused && attributeOf(refused, NONCE);
     if (realm && nonce) {
@@ -118,13 +119,15 @@ async function release(port: number, servers: RTCIceServer[]): Promise<void> {
         ],
         key,
       );
-      await ask(socket, signed, Number(at), host, deadline);
+      await ask(socket, signed, at, relay, deadline);
     }
   };
   // Not all(): one that throws must not close the socket under the others, whose resend would then crash.
   await Promise.allSettled(
-    servers.flatMap(({ urls, username = "", credential = "" }) =>
-      [urls].flat().map((url) => one(url, username, credential)),
+    relays.flatMap((relay) =>
+      servers.flatMap(({ urls, username = "", credential = "" }) =>
+        [urls].flat().map((url) => one(relay, url, username, credential)),
+      ),
     ),
   );
   socket.close();
@@ -132,9 +135,12 @@ async function release(port: number, servers: RTCIceServer[]): Promise<void> {
 
 const releasing = new Set<Promise<void>>();
 
-/** Releases what the closed connection on the local `port` holds on `servers`. */
-export function releaseRelay(port: number, servers: RTCIceServer[]): void {
-  const one = release(port, servers)
+/**
+ * Releases what the closed connection on the local `port` holds on the relays at the IP addresses
+ * `relays`. Never by name: process.exit() waits for a lookup in flight, 5 s for a name nobody answers.
+ */
+export function releaseRelay(port: number, relays: string[], servers: RTCIceServer[]): void {
+  const one = release(port, relays, servers)
     .catch(() => {})
     .finally(() => releasing.delete(one));
   releasing.add(one);

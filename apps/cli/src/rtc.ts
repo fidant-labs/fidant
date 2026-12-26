@@ -29,6 +29,7 @@
 //   that differs from the remote SDP's fingerprint.
 
 import { generateKeyPairSync, randomInt, sign, X509Certificate } from "node:crypto";
+import { relayAddress } from "@fidant/transfer/peer";
 import { RTCPeerConnection as Polyfill } from "node-datachannel/polyfill";
 import { releaseRelay } from "./relay-release.ts";
 
@@ -39,7 +40,7 @@ const pems = new WeakMap<RTCCertificate, { certificatePemFile: string; keyPemFil
 
 class NodeRTCPeerConnection extends Polyfill {
   /** The servers it may hold a relay address on, until it is closed. */
-  #relays: RTCIceServer[] | undefined;
+  #servers: RTCIceServer[] | undefined;
 
   constructor(config: RTCConfiguration = {}) {
     const { certificates, iceServers, ...rest } = config;
@@ -54,7 +55,7 @@ class NodeRTCPeerConnection extends Polyfill {
       ...pem,
       disableFingerprintVerification: false,
     } as RTCConfiguration);
-    this.#relays = iceServers;
+    this.#servers = iceServers;
   }
 
   /** libdatachannel writes candidates as SDP lines, "a=candidate:…"; browsers expect "candidate:…". */
@@ -76,12 +77,14 @@ class NodeRTCPeerConnection extends Polyfill {
 
   override close(): void {
     super.close();
-    const own = this.ext_localCandidates.map(({ candidate }) => candidate).join("\n");
-    const port = / (\d+) typ host/.exec(own)?.[1];
-    if (this.#relays && port && own.includes(" typ relay ")) {
-      releaseRelay(Number(port), this.#relays);
+    const own = this.ext_localCandidates.map(({ candidate }) => candidate);
+    const port = / (\d+) typ host/.exec(own.join("\n"))?.[1];
+    // Our relays relay from the address they answer on, so a relay address names its relay's.
+    const relays = own.flatMap((line) => relayAddress(line)?.split(" ")[0] ?? []);
+    if (this.#servers && port && relays.length > 0) {
+      releaseRelay(Number(port), relays, this.#servers);
     }
-    this.#relays = undefined;
+    this.#servers = undefined;
   }
 
   override get remoteDescription(): RTCSessionDescription {
