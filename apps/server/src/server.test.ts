@@ -411,7 +411,8 @@ test("serves over https with a generated certificate", async () => {
     const cert = new X509Certificate(ca);
     assert.match(cert.subjectAltName ?? "", /DNS:localhost/);
     assert.match(cert.subjectAltName ?? "", /IP Address:127\.0\.0\.1/);
-    assert.deepEqual(cert.publicKey.asymmetricKeyDetails, { namedCurve: "prime256v1" });
+    // 91 bytes name P-256; LibreSSL's default spells the curve out in 335, which browsers refuse.
+    assert.equal(cert.publicKey.export({ type: "spki", format: "der" }).length, 91);
   } finally {
     server.close();
   }
