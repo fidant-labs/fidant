@@ -10,7 +10,6 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test",
-    "check-served": "node scripts/check-served.ts",
     "lighthouse": "node scripts/lighthouse-runs.ts"
   },
   "dependencies": {

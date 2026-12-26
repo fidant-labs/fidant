@@ -165,7 +165,12 @@ case "$*" in
 esac
 `;
 
-const runReport = (workflow: string, issues: object[], jobs: object[] = []) => {
+const runReport = (
+  workflow: string,
+  issues: object[],
+  jobs: object[] = [],
+  env: Record<string, string> = {},
+) => {
   const steps =
     (parse(workflow).jobs as Record<string, { steps?: { run?: string }[] }>).report?.steps ?? [];
   assert.equal(steps.length, 1);
@@ -183,6 +188,7 @@ const runReport = (workflow: string, issues: object[], jobs: object[] = []) => {
       GITHUB_RUN_ID: "1",
       GITHUB_REF_NAME: "main",
       GITHUB_SHA: "a".repeat(40),
+      ...env,
     });
     assert.equal(stderr, "");
     const call = join(dir, "issue");
@@ -267,6 +273,86 @@ for (const [workflow, job, title, unless] of [
   });
 }
 
+test("served-code.yml runs on each push to production and on a schedule, and no such run cancels one in progress", () => {
+  const { on, concurrency } = parse("served-code.yml") as Record<string, Record<string, unknown>>;
+  assert.deepEqual(on?.push, { branches: ["production"] });
+  assert.deepEqual(on?.schedule, [{ cron: "17 * * * *" }]);
+  assert.match(String(concurrency?.group), /^served-code-\$\{\{ github\.ref \}\}$/);
+  assert.match(
+    String(concurrency?.["cancel-in-progress"]),
+    /^\$\{\{ github\.event_name == 'pull_request' \}\}$/,
+  );
+});
+
+test("served-code.yml's build and compare hold no secret and no write, and compare installs nothing", () => {
+  type Scoped = {
+    needs?: unknown;
+    if?: string;
+    environment?: unknown;
+    permissions?: unknown;
+    steps?: { id?: string; uses?: string; run?: string; with?: Record<string, unknown> }[];
+  };
+  const workflow = parse("served-code.yml");
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  const jobs = workflow.jobs as Record<string, Scoped>;
+  assert.deepEqual(Object.keys(jobs), ["build", "compare", "report"]);
+  const { build, compare, report } = jobs;
+  assert.equal(build?.permissions, undefined);
+  assert.deepEqual(compare?.permissions, { contents: "read", actions: "read" });
+  for (const job of [build, compare]) {
+    assert.equal(job?.environment, undefined);
+    assert.doesNotMatch(JSON.stringify(job), /\bsecrets\b|\bcache\b/);
+  }
+  assert.equal(build?.steps?.[0]?.with?.ref, "production");
+  assert.equal(build?.steps?.[1]?.id, "commit", "the commit is read before any package runs");
+  assert.deepEqual(
+    compare?.steps?.flatMap((step) => step.run ?? []),
+    ['node .github/scripts/check-served.ts "$RUNNER_TEMP/web" "$COMMIT"'],
+  );
+  assert.match(
+    String(compare?.steps?.[0]?.with?.ref),
+    /^\$\{\{ github\.event_name == 'pull_request' && github\.sha \|\| 'main' \}\}$/,
+  );
+  assert.deepEqual(report?.needs, ["build", "compare"]);
+  const ended = (job: string) =>
+    `needs.${job}.result == 'failure' || needs.${job}.result == 'cancelled'`;
+  assert.equal(
+    report?.if,
+    `always() && github.event_name != 'pull_request' && (${ended("build")} || ${ended("compare")}) && needs.compare.outputs.result != 'superseded'`,
+  );
+});
+
+test("served-code.yml reports a difference apart from a check that didn't compare everything, on the Actions bot's open issue or a new one", () => {
+  const title = "Served code check failed";
+  const body = (said: string) =>
+    `https://github.com/fidant-labs/fidant/actions/runs/1\n\n${said}\n\nWhat to do next: https://github.com/fidant-labs/fidant/blob/main/docs/runbooks/served-code.md`;
+  const others = [
+    { number: 4, title, user: { login: "someone" } },
+    { number: 6, title: "Nightly failed", user: { login: "github-actions[bot]" } },
+  ];
+  assert.deepEqual(runReport("served-code.yml", others, [], { RESULT: "different" }).issue, [
+    "issue",
+    "create",
+    "--title",
+    title,
+    "--body",
+    body(
+      "fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs.",
+    ),
+  ]);
+  const open = { number: 7, title, user: { login: "github-actions[bot]" } };
+  assert.deepEqual(runReport("served-code.yml", [...others, open], [], { RESULT: "" }).issue, [
+    "issue",
+    "comment",
+    "7",
+    "--body",
+    body(
+      "The check did not finish or did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why.",
+    ),
+  ]);
+  assert.ok(existsSync(new URL("../../../docs/runbooks/served-code.md", import.meta.url)));
+});
+
 test("only the report jobs may write issues, and they hold no secret, environment, other write or action", () => {
   const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
   type Scoped = { permissions?: unknown; environment?: unknown; uses?: unknown; steps?: object[] };
@@ -296,6 +382,7 @@ test("only the report jobs may write issues, and they hold no secret, environmen
     "nightly.yml report": { actions: "read", issues: "write" },
     "promote.yml report": { issues: "write" },
     "release.yml report": { issues: "write" },
+    "served-code.yml report": { issues: "write" },
   });
 });
 
