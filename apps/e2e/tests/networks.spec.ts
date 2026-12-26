@@ -31,7 +31,12 @@ import {
   submitted,
   test,
 } from "../src/fixtures.ts";
-import { readPeerConnections, recordPeerConnections, selectedPair } from "../src/ice.ts";
+import {
+  readIceProgress,
+  readPeerConnections,
+  recordPeerConnections,
+  selectedPair,
+} from "../src/ice.ts";
 import { type Signal, tamperSignal } from "../src/interpose.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { cliOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
@@ -104,6 +109,11 @@ interface Scenario {
   secret?: true;
   /** Leave the relay unticked: the pages ask, the sender allows, and the recipient joins again alone. */
   ask?: true;
+  /**
+   * Both pages run on Chrome's "Slow 4G", with the relay unticked: ICE is still checking when the
+   * 3 s are over, and the file must arrive without the ask (decision 0176).
+   */
+  slow?: true;
   /** Both browsers are in site A: check that only signaling and STUN crossed its edge. */
   staysInSite?: true;
   /** Tag the row `@recovery`, which CI runs in its own job. */
@@ -125,6 +135,14 @@ const scenarios: Scenario[] = [
     recipient: "b1",
     routerB: "cone",
     path: /^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/,
+  },
+  {
+    title: "home routers (cone) on Slow 4G, relay off",
+    sender: "a1",
+    recipient: "b1",
+    routerB: "cone",
+    path: /^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/,
+    slow: true,
   },
   {
     title: "symmetric NAT",
@@ -181,6 +199,40 @@ const scenarios: Scenario[] = [
     recovery: true,
   },
 ];
+
+/** Chrome's "Slow 4G", which slows WebRTC too: each packet waits 562.5 ms on its way out and in. */
+async function slow4g(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 562.5,
+    downloadThroughput: 180_000,
+    uploadThroughput: 84_375,
+  });
+}
+
+/** Stops the page's clock a little ahead of now, so its timers fire only when the test moves it. */
+async function holdClock(page: Page): Promise<void> {
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 2_000);
+}
+
+/**
+ * Moves a held page past RELAY_FALLBACK_MS once the other side's first check has arrived and
+ * before ICE connects, as on a slow route, however fast this machine is. Then its clock runs on.
+ */
+async function passFallbackWhileChecking(page: Page, who: string): Promise<void> {
+  await expect
+    .poll(async () => (await readIceProgress(page)).checks, {
+      message: `${who} received a check`,
+      timeout: 30_000,
+      intervals: [50],
+    })
+    .toBeGreaterThan(0);
+  await page.clock.fastForward(RELAY_FALLBACK_MS);
+  expect((await readIceProgress(page)).ice, `${who}'s ICE once the 3 s passed`).toBe("checking");
+  await page.clock.resume();
+}
 
 const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
@@ -296,7 +348,7 @@ async function expectHonestProgress(
 /** SETUP_TIMEOUT_MS in packages/transfer/src/sender-state.ts: the sender ends an attempt whose connection hasn't opened by then. */
 const SETUP_TIMEOUT_MS = 20_000;
 
-/** RELAY_FALLBACK_MS in packages/transfer/src/peer.ts: how long after the answer a peer with no relay counts as stalled. */
+/** RELAY_FALLBACK_MS in packages/transfer/src/peer.ts: when a peer with no relay stalls, or gets SLOW_DIRECT_MS (see onSetupStalled there). */
 const RELAY_FALLBACK_MS = 3_000;
 
 const sizeOf = async (file: string) => (await readFile(file).catch(() => Buffer.alloc(0))).length;
@@ -443,12 +495,15 @@ for (const row of scenarios) {
         throw new Error(`${row.title}: a secret has no progress`);
       }
       // ponytail: 512 KiB: SCTP over this link moves about 50 KB/s, and it still shows 10 steps.
-      const size = row.progress ? 512 * 1024 + 1 : 300_001;
+      const size = row.progress ? 512 * 1024 + 1 : row.slow ? 4_001 : 300_001;
       const name = makeName(leaks, canary, "Anna");
       const edge = row.staysInSite ? await captureEdge("router-a") : undefined;
 
       await withUndo([() => edge?.stop()], async () => {
         const sender = await actor("sender");
+        if (row.slow) {
+          await sender.page.clock.install();
+        }
         await recordPeerConnections(sender.context);
         // The secret's text, or the file's SHA-256.
         let sent: string;
@@ -468,7 +523,9 @@ for (const row of scenarios) {
           });
         }
         await continueToLinks(sender.page);
-        if (!row.ask) {
+        if (row.slow) {
+          await slow4g(sender.page);
+        } else if (!row.ask) {
           await allowRelay(sender.page);
         }
         await sender.page.getByLabel("Who is it for?").fill(name);
@@ -479,14 +536,38 @@ for (const row of scenarios) {
 
         const recipient = await actor("recipient");
         await recordPeerConnections(recipient.context);
+        const relayWait = recipient.page.getByText(
+          "Couldn't connect directly. Waiting for the sender to allow our relay.",
+        );
+        let waited = false;
+        if (row.slow) {
+          await slow4g(recipient.page);
+          await recipient.page.clock.install();
+          await holdClock(sender.page);
+        }
         await recipient.page.goto(link);
+        if (row.slow) {
+          relayWait.waitFor({ timeout: 0 }).then(
+            () => {
+              waited = true;
+            },
+            () => {},
+          );
+          await expect
+            .poll(async () => (await readPeerConnections(recipient.page)).length, {
+              timeout: 30_000,
+              intervals: [50],
+            })
+            .toBe(1);
+          await holdClock(recipient.page);
+          await Promise.all([
+            passFallbackWhileChecking(sender.page, "sender"),
+            passFallbackWhileChecking(recipient.page, "recipient"),
+          ]);
+        }
         if (row.ask) {
           // Real timers: both pages give up on a direct path 3 s after the answer.
-          await expect(
-            recipient.page.getByText(
-              "Couldn't connect directly. Waiting for the sender to allow our relay.",
-            ),
-          ).toBeVisible({ timeout: 30_000 });
+          await expect(relayWait).toBeVisible({ timeout: 30_000 });
           await expect(recipient.page.getByRole("button", { name: "Try again" })).toHaveCount(0);
           await sender.page
             .getByRole("button", { name: `Allow our relay for ${name}`, exact: true })
@@ -515,6 +596,7 @@ for (const row of scenarios) {
           expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(sent);
         }
 
+        expect(waited, "the recipient said it waits for the relay").toBe(false);
         await expect
           .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
           .toMatch(path);

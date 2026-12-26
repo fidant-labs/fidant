@@ -5,8 +5,8 @@ import type { RefuseReason } from "@fidant/protocol";
  * never opened in time. A data channel that never opened means the browsers never reached each
  * other (for example, no direct path and no relay), so that is a failed connection, not a lost
  * one, and when the attempt had no relay (refused, down, or not named by this page) and stalled
- * (nothing had connected RELAY_FALLBACK_MS after the answer) that is the likely reason. An attempt that
- * resumes a kept part still holds it before the file arrives again, so Try again can continue it.
+ * (onSetupStalled in peer.ts) that is the likely reason. An attempt that resumes a kept part still
+ * holds it before the file arrives again, so Try again can continue it.
  * Once the recipient said the numbers differ, that is what ended the attempt.
  */
 export function peerLostProblem(attempt: {

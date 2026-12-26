@@ -195,8 +195,8 @@
 //   and an honest server gives the recipient none either.
 // - The ask (decision 0036). `turn-up` records that the server said a relay is
 //   up for the current attempt. `stalled` means the sender's peer, which has no
-//   relay, had nothing connected RELAY_FALLBACK_MS after the answer, or lost
-//   ICE after that with its channel not open yet (decision 0166). With
+//   relay, stalled (onSetupStalled in peer.ts), or that the setup timeout came
+//   before a slow route had stalled (decision 0176). With
 //   `turn-up`, the attempt ends: the recipient returns to "waiting" with `ask`,
 //   the attempt's ID, and the connection is closed. No refusal is sent, so the
 //   server keeps the recipient bound while the sender is asked. It counts as a
@@ -328,7 +328,7 @@ export type Recipient = {
   readonly turn?: boolean;
   /** The server said a relay is up for the current attempt. */
   readonly turnUp?: true;
-  /** The current attempt had nothing connected RELAY_FALLBACK_MS after the answer. */
+  /** The current attempt stalled (onSetupStalled in peer.ts). */
   readonly stalled?: true;
   /** The sender is asked to allow our relay: the attempt ID of the recipient waiting for the answer. */
   readonly ask?: string;
