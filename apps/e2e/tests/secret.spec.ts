@@ -553,6 +553,31 @@ for (const check of [false, true]) {
   });
 }
 
+test("a sender whose first connection to the server hangs is told so after 10 s", async ({
+  actor,
+}) => {
+  const { page: sender } = await actor("sender");
+  const setDown = await serverSwitch(sender, "hangs");
+  await sender.clock.install();
+  const socket = sender.waitForEvent("websocket");
+  await sender.goto("/send");
+  await socket;
+  const alert = sender.getByRole("alert");
+  // The page waits LOST_AFTER_MS (10 s) before it says so.
+  await sender.clock.pauseAt((await sender.evaluate(() => Date.now())) + 3_000);
+  await sender.clock.fastForward(2000);
+  await expect(alert).toHaveCount(0);
+  await sender.clock.fastForward(8000);
+  await expect(alert).toHaveText(
+    "Lost the connection to the server. Trying to reconnect… Anything already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
+  );
+  await sender.clock.resume();
+  await setDown(false);
+  // A retry waits up to 30 s (retryDelay).
+  await sender.clock.fastForward(30_000);
+  await expect(alert).toHaveCount(0);
+});
+
 test("a sender who loses the server sees the text wording", async ({ actor }) => {
   const { page: sender } = await actor("sender");
   const setDown = await serverSwitch(sender);
