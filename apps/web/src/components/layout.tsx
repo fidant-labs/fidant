@@ -1,4 +1,4 @@
-// The page's column, and the sections set off in it: a step's, and a text page's.
+// The page's column, and a text page's sections in it.
 
 import type { ComponentChildren } from "preact";
 import { join, type Props } from "./props.ts";
@@ -30,30 +30,6 @@ export function Page({
         {children}
       </main>
     </>
-  );
-}
-
-/**
- * A step after the first on the send, request and submit pages, set off by a line. `last`: the
- * last step shown, tall enough to the page's end that a glide always brings its top to its scroll margin.
- * `active`: the open step, where the menu's link to the send or request page scrolls (App). The
- * request page's step 3 opens once the requester has seen it, so a new link doesn't pull them past step 2.
- */
-export function StepSection({
-  last,
-  active,
-  class: extra,
-  ...props
-}: Props<"section"> & { last?: boolean; active?: boolean }) {
-  return (
-    <section
-      {...props}
-      data-step={active ? "" : undefined}
-      class={join(
-        `mt-12 scroll-mt-16 border-t border-border pt-8 ${last ? "min-h-[calc(100dvh-4rem)]" : ""}`,
-        extra,
-      )}
-    />
   );
 }
 

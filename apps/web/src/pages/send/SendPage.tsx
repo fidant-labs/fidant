@@ -26,16 +26,15 @@ import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { AddButton, FileDrop } from "../../components/FileDrop.tsx";
-import { StepTitle } from "../../components/headings.tsx";
 import type { LinkKind } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
-import { Page, StepSection } from "../../components/layout.tsx";
+import { Page } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { BarShell, fileFacts } from "../../components/PageBar.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
-import { StepActions } from "../../components/step.tsx";
-import { FieldError, Hint, Lede, StepLabel } from "../../components/text.tsx";
+import { Step, StepActions } from "../../components/step.tsx";
+import { FieldError, Hint, Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { nextChannelCard } from "../../lib/chat.ts";
@@ -870,11 +869,7 @@ export function SendPage({
 
   return (
     <Page full banner={lostServer && <LostServer>{t.send.lostServer}</LostServer>}>
-      <section id="choose" aria-labelledby="send-title">
-        <StepLabel>{t.send.step(1, 2)}</StepLabel>
-        <h1 id="send-title" class="mt-0">
-          {title}
-        </h1>
+      <Step id="choose" n={1} of={2} heading={title} headingId="send-title">
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
         <Lede>{t.send.lede}</Lede>
 
@@ -990,13 +985,19 @@ export function SendPage({
             )}
           </Hint>
         )}
-      </section>
+      </Step>
 
       {continued && (
-        <StepSection id="recipients" last active aria-labelledby="recipients-heading">
-          <StepLabel>{t.send.step(2, 2)}</StepLabel>
-          <StepTitle id="recipients-heading">{peopleHeading}</StepTitle>
-          <Lede>{forChat ? t.send.chat.lede(forChat) : t.send.peopleLede}</Lede>
+        <Step
+          id="recipients"
+          n={2}
+          of={2}
+          heading={peopleHeading}
+          headingId="recipients-heading"
+          lede={forChat ? t.send.chat.lede(forChat) : t.send.peopleLede}
+          last
+          active
+        >
           {post && !forChat && <Lede>{t.send.chat.closed}</Lede>}
           <RecipientForm
             fields={fields}
@@ -1031,7 +1032,7 @@ export function SendPage({
             }}
             text={text}
           />
-        </StepSection>
+        </Step>
       )}
 
       <p class="sr-only" role="status">
