@@ -3944,6 +3944,23 @@ harness(
     await links.scrollIntoViewIfNeeded();
     await expect(liveDot).toHaveCount(1);
     await followMenu(links);
+
+    // Back keeps the place, and focuses the last step whose heading isn't below the screen.
+    const step2 = page.getByRole("heading", { name: "Create the links" });
+    await step2.evaluate((el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 40));
+    await expect(step2).toBeInViewport({ ratio: 1 });
+    await expect(links).not.toBeInViewport();
+    const place = await page.evaluate(() => scrollY);
+    const box = await nav.getByRole("link", { name: "Privacy" }).boundingBox();
+    if (!box) {
+      throw new Error("the Privacy link has no box");
+    }
+    // By the mouse, since link.click() may scroll first.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+    await page.goBack();
+    await expect(step2).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(place);
   },
 );
 

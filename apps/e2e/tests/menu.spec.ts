@@ -136,6 +136,17 @@ test("the menu's Send leads to the open step, and Back to where the page was", a
   await page.goBack();
   await expect(step2).toBeFocused();
   expect(await scrolled(page)).toBe(150);
+
+  // With step 2 below the screen, focus goes to the title, so the first Tab keeps the place.
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(step2).not.toBeInViewport();
+  await follow(page, "Privacy");
+  await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+  await page.goBack();
+  await expect(page.locator("main:visible h1")).toBeFocused();
+  await expect(page.locator("main:visible h1")).not.toHaveText("Privacy");
+  expect(await scrolled(page)).toBe(0);
 });
 
 test.describe("with motion", () => {

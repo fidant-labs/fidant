@@ -555,7 +555,14 @@ function Layout({
       firstRoute.current = false;
       return;
     }
-    focusHeading(target?.querySelector<HTMLElement>("h2"));
+    // On Back and Forward, the last step that isn't below the screen, so Tab goes on from there.
+    focusHeading(
+      step && lastTrusted.current
+        ? [
+            ...document.querySelectorAll<HTMLElement>("main:not([hidden] *) :is(h1, section > h2)"),
+          ].findLast((heading) => heading.getBoundingClientRect().top < innerHeight)
+        : target?.querySelector<HTMLElement>("h2"),
+    );
   }, [place]);
 
   if (holdsTransfer) {
