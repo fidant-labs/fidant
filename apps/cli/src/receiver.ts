@@ -194,6 +194,10 @@ export type ReceiverEvent =
     }
   /** The files' bytes so far, all together, the bundle's header and any secret left out. Never said without a file. */
   | { type: "progress"; bytes: number }
+  /** The run can't reach the server, which it needs, and tries again. Said for each try. */
+  | { type: "server-lost" }
+  /** It reached the server, the first time too. */
+  | { type: "server-back" }
   /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0133). */
   | { type: "dropped" }
   /** New bytes of the same file, or its end, came after `dropped`. Another file gets an `offer` instead. */
@@ -502,6 +506,14 @@ function receive(
         case "relay-wait-long":
         case "dropped":
           onEvent({ type: event.type });
+          break;
+        case "socket-open":
+          onEvent({ type: "server-back" });
+          break;
+        case "socket-closed":
+          if (event.retries) {
+            onEvent({ type: "server-lost" });
+          }
           break;
         default:
           break;

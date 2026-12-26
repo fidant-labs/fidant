@@ -30,6 +30,7 @@ class FakeConnection {
   onconnectionstatechange: (() => void) | null = null;
   /** The other side's checks that arrived; undefined where the stats don't say, as in the CLI and Firefox. */
   requestsReceived: number | undefined;
+  readonly channel = { close() {}, onclose: null as (() => void) | null };
   constructor(config: {
     certificates: Awaited<ReturnType<typeof FakeConnection.generateCertificate>>[];
   }) {
@@ -38,7 +39,7 @@ class FakeConnection {
     this.sdp = ["v=0", "s=-", media, `a=fingerprint:sha-256 ${value}`, ""].join("\r\n");
   }
   createDataChannel() {
-    return { close() {} };
+    return this.channel;
   }
   async setLocalDescription() {
     this.localDescription = { sdp: this.sdp };
@@ -236,6 +237,19 @@ test("an ICE that fails within 3 s of the answer, on either end or both, still a
     assert.deepEqual([h.ends, h.asked(), h.waits()], [[], true, true], `${failing}`);
     t.mock.timers.reset();
   }
+});
+
+// As in a Firefox that may use only relay candidates (FID-1016).
+test("a sender whose browser closes the unopened channel with the failed ICE is still asked", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await answered(t);
+  h.sender.report("failed");
+  h.sender.channel.onclose?.();
+  await pass(t, RELAY_FALLBACK_MS - 1);
+  assert.deepEqual([h.ends, h.asked(), h.waits()], [[], false, false]);
+  await pass(t, 1);
+  await pass(t, 60_000);
+  assert.deepEqual([h.ends, h.asked(), h.waits()], [[], true, true]);
 });
 
 // node-datachannel, the CLI's library, reports a lost connection as "closed" on both states.
