@@ -118,6 +118,19 @@ export function LostLine() {
   );
 }
 
+/** The bar's text above the step's cards, in a small window where the bar itself waits at the page's end. Hidden from screen readers, which hear it elsewhere on the page. */
+export function SmallWindowStatus({ children }: { children: ComponentChildren }) {
+  return (
+    <div
+      data-bar-text
+      aria-hidden="true"
+      class="max-h-[clamp(0rem,-1*var(--bars-fit),99rem)] overflow-hidden text-[0.9rem] font-medium"
+    >
+      <p class="m-0 py-3">{children}</p>
+    </div>
+  );
+}
+
 export function PageBar({
   main,
   sub,
