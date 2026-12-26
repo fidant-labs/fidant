@@ -1015,7 +1015,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         giveUp?.();
         giveUp = undefined;
         options.onEnd(end, attempt);
-        if (attempt.saidDiffers || !keepsPart(end)) {
+        if (attempt.saidDiffers || !keepsPart(end, oneToOne !== undefined)) {
           discard();
         }
         return;
@@ -1035,7 +1035,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         group.onFailed();
       }
       options.onEnd(end, attempt);
-      if (attempt.saidDiffers || !keepsPart(end)) {
+      if (attempt.saidDiffers || !keepsPart(end, oneToOne !== undefined)) {
         discard();
       }
     };
@@ -1463,7 +1463,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             : latest === attempt &&
               !group &&
               !attempt.saidDiffers &&
-              (!attempt.ended || (attempt.ending !== undefined && keepsPart(attempt.ending)));
+              (!attempt.ended ||
+                (attempt.ending !== undefined &&
+                  keepsPart(attempt.ending, oneToOne !== undefined)));
           if (part && keeps && (carries || !isText(part.sink))) {
             kept = part;
           } else {
