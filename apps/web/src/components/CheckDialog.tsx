@@ -5,30 +5,9 @@
 // answer the new one. When nothing is left to ask, focus goes to the status line of the card answered
 // or put off, the element marked `data-status` with the check's ID.
 
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef } from "preact/hooks";
 import { Button, dropRepeat } from "#components/ui/button";
-import { CheckNumber } from "./CheckNumber.tsx";
-
-// How long a dialog shows a check before its answer buttons work: a click or tap already on its way
-// to the previous check's button must not answer this one.
-const ARM_MS = 500;
-
-/**
- * Whether the answer buttons work for `showing`, what they answer: ARM_MS after it was shown. Another
- * value starts the delay again. Naming it keeps the buttons dead in the render that swaps it in.
- */
-export function useArmed(showing: string | undefined): boolean {
-  const [armedFor, setArmedFor] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    if (showing === undefined) {
-      setArmedFor(undefined);
-      return;
-    }
-    const timer = setTimeout(() => setArmedFor(showing), ARM_MS);
-    return () => clearTimeout(timer);
-  }, [showing]);
-  return showing !== undefined && armedFor === showing;
-}
+import { CheckNumber, useArmed } from "./CheckNumber.tsx";
 
 /** How this dialog and the activity log's look, apart from their padding. */
 export const DIALOG =

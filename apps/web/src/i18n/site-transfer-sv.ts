@@ -541,7 +541,7 @@ export const transfer: TransferText = {
       },
       noNumber: {
         title: "Kontrollnumret saknas",
-        body: "En tidigare anslutning på länken hade ett kontrollnummer men inte den här, så ingenting togs emot från den. Någon kan vara emellan. Försök igen, eller be avsändaren om en ny länk.",
+        body: "Länken hade ett tidigare, så ingenting togs emot. Någon kan vara emellan. Försök igen, eller be avsändaren om en ny länk.",
       },
       lostReceiving: {
         title: "Anslutningen till avsändaren bröts",
