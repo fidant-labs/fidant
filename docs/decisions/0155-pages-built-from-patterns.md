@@ -1,7 +1,7 @@
 # 0155: Pages built from shared patterns
 
-- Status: Proposed
-- Date: 2026-12-15
+- Status: Accepted
+- Date: 2026-12-26
 - Linear: FID-945
 - Features: pages
 
@@ -22,16 +22,23 @@ When FID-944 began, the Remove × sat in four places: centred on the send page's
 Option 3. The web client has three layers:
 
 1. **Theme values**, in the Tailwind theme (`apps/web/src/styles.css`).
-2. **Primitives**, in `apps/web/src/components/ui/`, with a fixed set of variants. Pages don't restyle them with `className`. A primitive's `className` is for the patterns built on it, and for layout (margins, width) on a page.
-3. **Patterns**, in `apps/web/src/components/`, built from primitives. The first is `ItemCard` (FID-945): every card for a file, the secret, a request form's field or a link has its title row at the top and its buttons, Remove last, at the upper right, level with the title, and those buttons come last in the markup. FID-944's other sub-issues add `StepActions`, `AddButton` and `Step`, and put `PageBar`, the bottom bar that already exists, on every transfer page. Shared pieces that are already in `apps/web/src/components/`, such as `PageBar` and `RemoveButton`, count as patterns, and a sub-issue extends them rather than adding a second.
+2. **Primitives**, in `apps/web/src/components/ui/`, with a fixed set of variants. Pages don't restyle them with `className`. A primitive's `className` is for the patterns built on it, and for layout (where it sits and how wide it is) on a page.
+3. **Patterns**, in `apps/web/src/components/`, built from primitives. They are:
+   - `ItemCard` (FID-945): every card for a file, the secret, a request form's field or a link has its title row at the top and its buttons, Remove last, at the upper right, level with the title, and those buttons come last in the markup.
+   - `StepActions` (FID-946): a step's main button and any second ones, 36 px high, with 24 px above them. A button in a card's own row, such as Copy, isn't one of them.
+   - `AddButton` (FID-948): the dashed button that adds a field or the secret. `FileDrop`, which takes a file, has the same look.
+   - `Step` (FID-948): "Step 1 of 3", the heading and the line under it, on the send, request and submit pages.
+   - `PageBar`, the bottom bar. The request page had none of its own when this record was accepted; FID-947 adds it.
+   - `Band`: the dark section that ends the landing page and `/apps/slack`.
+
+   Shared pieces that were already in `apps/web/src/components/`, such as `PageBar` and `RemoveButton`, count as patterns, and a change extends them rather than adding a second.
 
 A page that needs something no pattern offers extends a pattern rather than copying one.
 
 ## Consequences
 
 - The × sits in the same place on every card, and a change to where it sits is one change in `ItemCard`.
-- Cards with a Remove now use `Card`'s radius and ring. The file drop boxes and the other hand-made cards keep the larger radius until FID-948 moves them onto one radius.
+- Every card has one radius, `rounded-xl`, dashed boxes, dialogs and the text pages' cards included. The cards on the transfer pages use `Card`, with its thin ring, except the receive page's grey one about how the file travels, which stays without an edge so it doesn't look like more to do. The text pages' cards stay hand-made, because `Card`'s text is smaller than theirs. The pill about a transfer on another page (`App.tsx`) isn't a card and keeps its own radius.
 - On a request form's field and on a request link's card, the keyboard now reaches the field's Move up, Move down and Remove, or the card's Remove, after everything else in the card, as on the other cards, instead of right after the label field or Copy.
-- Their text now takes `Card`'s smaller size, as the link cards' did already.
-- Pages on `main` still restyle primitives in places, for example the dashed add buttons on the request page, the bottom bar's button on the send page and buttons in the link cards. FID-944's sub-issues remove them as they add the patterns that replace them, and the record stays Proposed until then: FID-949, the last of them, sets it to Accepted.
-- FID-949 adds a test that fails when a page restyles a primitive, so the layers hold without anyone having to remember them.
+- Text in a card takes `Card`'s smaller size, as the link cards' did already, so the receive page's box and the question about a file from the CLI have smaller text than before.
+- `apps/web/src/pages/primitives.test.ts` (FID-949) fails when a page passes a primitive, or a link that looks like a button, a class that isn't layout, so the layers hold without anyone having to remember them. It reads the classes where they are written, so a page can't pass them in a variable either. It doesn't see a card, a button or a field that a page builds by hand from plain elements.
