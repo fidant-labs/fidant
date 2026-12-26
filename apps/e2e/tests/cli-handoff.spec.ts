@@ -25,6 +25,7 @@ import {
   type Observed,
   openSendPage,
 } from "../src/fixtures.ts";
+import { leakFailed } from "../src/leaks/report.ts";
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
 // The CLI (`fidant browser <file>`, apps/cli) serves one file on 127.0.0.1 and opens the
@@ -75,7 +76,10 @@ async function checkTokenScope(
   // The token goes only to the CLI: in the trade's Authorization header, never elsewhere.
   for (const { actor, record } of await all()) {
     if (!record.url.startsWith(local)) {
-      expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(token);
+      expect(
+        JSON.stringify(record),
+        leakFailed(`a token in ${actor} ${record.type} ${record.url}`),
+      ).not.toContain(token);
     }
   }
   // The page trades the address's token once, opens one hold with the session token and reads
@@ -97,12 +101,13 @@ async function checkTokenScope(
     const auth = record.headers.authorization ?? "";
     const pathname = new URL(record.url).pathname;
     if (record.method !== "OPTIONS") {
-      expect(auth === `Bearer ${token}`, `${record.method} ${pathname}`).toBe(
-        pathname === HANDOFF_SESSION,
-      );
+      expect(
+        auth === `Bearer ${token}`,
+        leakFailed(`the address's token is not in the trade alone: ${record.method} ${pathname}`),
+      ).toBe(pathname === HANDOFF_SESSION);
     }
-    expect(record.headers.referer).toBeFalsy();
-    expect(record.headers.cookie).toBeFalsy();
+    expect(record.headers.referer, leakFailed("a referer to the CLI")).toBeFalsy();
+    expect(record.headers.cookie, leakFailed("a cookie to the CLI")).toBeFalsy();
   }
   // The session token, too, goes only to the CLI.
   const hold = asked.find(
@@ -110,23 +115,25 @@ async function checkTokenScope(
   );
   const session = hold?.headers.authorization?.replace(/^Bearer /, "") ?? "";
   expect(session).toMatch(HANDOFF_TOKEN_PATTERN);
-  expect(session).not.toBe(token);
+  expect(session, leakFailed("the address's token as the session token")).not.toBe(token);
   // Every other request to the CLI, each range and the drop, carries that same session
   // token, and none has a body the scan could miss.
   for (const record of asked) {
     const pathname = new URL(record.url).pathname;
     if (record.method !== "OPTIONS" && pathname !== HANDOFF_SESSION) {
-      expect(record.headers.authorization, `${record.method} ${pathname}`).toBe(
-        `Bearer ${session}`,
-      );
-      expect(record).not.toHaveProperty("bodyMissing");
+      expect(
+        record.headers.authorization,
+        leakFailed(`not the session token in ${record.method} ${pathname}`),
+      ).toBe(`Bearer ${session}`);
+      expect(record, leakFailed("a body the scan missed")).not.toHaveProperty("bodyMissing");
     }
   }
   for (const { actor, record } of await all()) {
     if (!record.url.startsWith(local)) {
-      expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(
-        session,
-      );
+      expect(
+        JSON.stringify(record),
+        leakFailed(`a token in ${actor} ${record.type} ${record.url}`),
+      ).not.toContain(session);
     }
   }
   return { asked };
@@ -293,7 +300,10 @@ test("in WebKit the send page says Safari can't take the file, and the CLI keeps
     // The token goes nowhere but the CLI, also when WebKit blocks the fetch.
     for (const record of await observed("sender").records()) {
       if (!record.url.startsWith(`http://127.0.0.1:${port}/`)) {
-        expect(JSON.stringify(record), `${record.type} ${record.url}`).not.toContain(token);
+        expect(
+          JSON.stringify(record),
+          leakFailed(`the token in ${record.type} ${record.url}`),
+        ).not.toContain(token);
       }
     }
     // No page traded the token (a CORS preflight would not count), so it still trades, once.

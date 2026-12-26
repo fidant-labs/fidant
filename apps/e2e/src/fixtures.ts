@@ -14,6 +14,7 @@ import {
 import { parseStackOrigins } from "./hosts.ts";
 import { failOnLeaks, type Leaks, LeakWatch } from "./leak-watch.ts";
 import { base32Token, runSeed, SeededRandom } from "./leaks/canary.ts";
+import { formatBlocked } from "./leaks/report.ts";
 import { deleteSavedMail } from "./mail.ts";
 import {
   assertActorName,
@@ -173,10 +174,7 @@ export const test = base.extend<Fixtures>({
         recorder.blocked.map(({ kind, url }) => `  ${recorder.actor} (${kind}): ${url}`),
       );
       if (blocked.length > 0) {
-        throw new Error(
-          `The browser tried to reach ${blocked.length} URL(s) outside the local stack. ` +
-            `They were aborted:\n${blocked.join("\n")}`,
-        );
+        throw new Error(formatBlocked(blocked));
       }
     },
     { auto: true },

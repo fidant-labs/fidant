@@ -17,6 +17,7 @@ import {
 } from "./fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "./leaks/canary.ts";
 import type { Allowed } from "./leaks/needles.ts";
+import { leakFailed } from "./leaks/report.ts";
 import { type Message, mailTo } from "./mail.ts";
 
 export const MiB = 1024 * 1024;
@@ -172,7 +173,7 @@ export const test = harness.extend<{ demo: RecordedDemo }>({
     const sdp = frames.flatMap(({ type, text }) =>
       sdpMarkers.filter((marker) => text.includes(marker)).map((m) => `${m} in ${type}`),
     );
-    expect(sdp, "plaintext SDP over signaling").toEqual([]);
+    expect(sdp, leakFailed("plaintext SDP over signaling")).toEqual([]);
     if (closedSend && browserName === "webkit") {
       pageErrors = pageErrors.filter((error) => !error.endsWith(`: ${closedSendError}`));
     }
