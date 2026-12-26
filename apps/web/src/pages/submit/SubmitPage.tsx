@@ -402,7 +402,7 @@ export function SubmitPage({
         {!form && !blocked && !troubled && (
           // Where the form will be, shaped like the drop box. Nothing to read.
           <div
-            class="mt-6 h-64 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
+            class="mt-6 h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
             aria-hidden="true"
           />
         )}

@@ -99,7 +99,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         <SectionTitle id="how-heading">{s.stepsHeading}</SectionTitle>
         <ol class="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
           {s.steps.map(([title, body], i) => (
-            <li key={title} class="rounded-2xl border border-border p-6">
+            <li key={title} class="rounded-xl border border-border p-6">
               <span class="font-mono text-muted-foreground tabular-nums">0{i + 1}</span>
               <h3 class="mt-3 mb-0 text-[1.1rem] font-semibold">{title}</h3>
               <p class="mb-0 text-muted-foreground">{body}</p>
@@ -122,7 +122,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         <SectionTitle id="admin-heading">{s.adminHeading}</SectionTitle>
         <ul class="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
           {s.admin.map(([title, body], i) => (
-            <li key={title} class="rounded-2xl border border-border p-6">
+            <li key={title} class="rounded-xl border border-border p-6">
               <Icon name={ADMIN_ICONS[i] ?? "check"} class="size-6" />
               <h3 class="mt-4 mb-0 text-[1.1rem] font-semibold">{title}</h3>
               <p class="mb-0 text-muted-foreground">{body}</p>
@@ -139,7 +139,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       </section>
 
       <section
-        class="mt-20 rounded-3xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14"
+        class="mt-20 rounded-xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14"
         aria-labelledby="add-heading"
       >
         <h2
@@ -172,7 +172,7 @@ function Side({
   class: string;
 }) {
   return (
-    <div class={cn("rounded-2xl p-6 sm:p-8", cls)}>
+    <div class={cn("rounded-xl p-6 sm:p-8", cls)}>
       <h3 class="m-0 text-[1.25rem] font-semibold">{heading}</h3>
       <ul class="m-0 mt-5 list-none space-y-4 p-0">
         {items.map((item) => (

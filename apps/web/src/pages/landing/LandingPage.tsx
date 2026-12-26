@@ -164,7 +164,7 @@ export function LandingPage() {
       <p class="mt-16 max-w-2xl border-l-2 border-foreground pl-4 text-[1.05rem]">{l.caveat}</p>
 
       <section
-        class="mt-20 rounded-3xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14"
+        class="mt-20 rounded-xl bg-foreground px-6 py-10 text-background sm:px-12 sm:py-14"
         aria-labelledby="try-heading"
       >
         <div class="flex items-center gap-3" aria-hidden="true">

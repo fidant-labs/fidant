@@ -88,7 +88,7 @@ export function ConnectingStep({
             <span class="flex h-6 items-center">
               <span class="h-4 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
             </span>
-            <span class="flex h-6 items-center">
+            <span class="flex h-5 items-center">
               <span class="h-4 w-1/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
             </span>
           </span>
@@ -167,22 +167,24 @@ export function CheckStep({
   return (
     <>
       <Heading level={heading}>{check.heading}</Heading>
-      <ReceiveBox class="min-h-24 justify-center">
-        <CheckNumber number={view.number} />
-        {view.number && view.said === undefined && (
-          <div>
-            <p class="m-0">{check.read}</p>
-            <StepActions stack>
-              <Button onClick={() => onCheck(true)}>{check.matches}</Button>
-              <Button variant="outline" onClick={() => onCheck(false)}>
-                {check.differs}
-              </Button>
-            </StepActions>
-          </div>
-        )}
-        <Hint class="m-0 empty:sr-only" role="status">
-          {view.said && check.waiting}
-        </Hint>
+      <ReceiveBox>
+        <div class="flex min-h-16 flex-col justify-center gap-4">
+          <CheckNumber number={view.number} />
+          {view.number && view.said === undefined && (
+            <div>
+              <p class="m-0">{check.read}</p>
+              <StepActions stack>
+                <Button onClick={() => onCheck(true)}>{check.matches}</Button>
+                <Button variant="outline" onClick={() => onCheck(false)}>
+                  {check.differs}
+                </Button>
+              </StepActions>
+            </div>
+          )}
+          <Hint class="m-0 empty:sr-only" role="status">
+            {view.said && check.waiting}
+          </Hint>
+        </div>
       </ReceiveBox>
       <Hint>{check.why}</Hint>
       <Hint>{check.expires}</Hint>

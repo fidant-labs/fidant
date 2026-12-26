@@ -176,7 +176,7 @@ function OfferBox({
  * Set apart from the step's action so it reads as reassurance, not as more to do.
  */
 function Trust({ children }: { children: ComponentChildren }) {
-  return <div class="mt-8 rounded-2xl bg-muted/50 p-4">{children}</div>;
+  return <div class="mt-8 rounded-xl bg-muted/50 p-4">{children}</div>;
 }
 
 /** How the file is encrypted, on the trust card above the connection line, and once it has arrived its checked SHA-256. */
