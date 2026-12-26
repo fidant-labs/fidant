@@ -329,7 +329,10 @@ export function ReceivePage({
             // A one-to-one request's link is this page's own, so there is no new one to ask the sender for.
             return oneToOne
               ? { s: "refused", problem: "senderLeft" }
-              : { s: "failed", problem: attempt.receiving ? "offlineReceiving" : "offline" };
+              : {
+                  s: "failed",
+                  problem: attempt.receiving || attempt.resuming ? "offlineReceiving" : "offline",
+                };
           case "unbound":
             return { s: "refused", problem: "unbound" };
           case "old-server":
