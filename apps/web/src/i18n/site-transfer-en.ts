@@ -370,7 +370,7 @@ export const transfer = {
         `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
     },
     noConnect: (name: string, channel?: string) =>
-      `${LinkOf(name, channel)} was opened but couldn't connect to your computer. The link still works if they try again.`,
+      `${LinkOf(name, channel)} was opened but couldn't connect to your device. The link still works if they try again.`,
     noRelay: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
     /** `to` is the masked address, like a***@example.se. */
@@ -506,7 +506,7 @@ export const transfer = {
     },
     decline: "Decline",
     offerCaption: (from: string) =>
-      `Sent from ${from ? `${from}'s` : "the sender's"} computer to yours. Encrypted, and never stored along the way.`,
+      `Sent from ${from ? `${from}'s` : "the sender's"} device to yours. Encrypted, and never stored along the way.`,
     receivingTitle: "Downloading…",
     progressLabel: "Download progress",
     receivingCaption: "Receiving from the sender. Keep this tab open until it's done.",
@@ -518,7 +518,7 @@ export const transfer = {
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",
     saveFile: "Save file",
-    doneCaption: "Sent from the sender's computer to yours. Encrypted the whole way.",
+    doneCaption: "Sent from the sender's device to yours. Encrypted the whole way.",
     declinedBody:
       "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
     tryAgain: "Try again",
@@ -626,8 +626,8 @@ export const transfer = {
         body: "Nothing was saved, and the sender sees that it didn't arrive.",
       },
       connect: {
-        title: "Couldn't connect to the sender's computer",
-        body: "Your two computers couldn't reach each other.",
+        title: "Couldn't connect to the sender's device",
+        body: "Your two devices couldn't reach each other.",
       },
       browser: {
         title: "This browser can't connect to the sender",
@@ -680,7 +680,7 @@ export const transfer = {
   /** The Request a file page, which makes a request link and waits on it for a sender (decision 0063). */
   request: {
     title: "Request a file",
-    lede: "Make a link that asks someone for files or texts. What they send comes straight from their computer to this tab, encrypted the whole way and never stored along the way. A script can submit with fidant submit.",
+    lede: "Make a link that asks someone for files or texts. What they send comes straight from their device to this tab, encrypted the whole way and never stored along the way. A script can submit with fidant submit.",
     /** Step 3's heading: the cards of the links made in step 2 (decision 0112). */
     linksHeading: "Your request links",
     /** A card's link, by the link's name. */

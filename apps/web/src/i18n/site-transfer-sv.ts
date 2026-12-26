@@ -329,7 +329,7 @@ export const transfer: TransferText = {
         `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
     },
     noConnect: (name: string) =>
-      `Länken till ${name} öppnades men kunde inte ansluta till din dator. Länken fungerar fortfarande om de försöker igen.`,
+      `Länken till ${name} öppnades men kunde inte ansluta till din enhet. Länken fungerar fortfarande om de försöker igen.`,
     noRelay: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt, och vårt relä är inte tillgängligt just nu. Länken fungerar fortfarande om de försöker igen.`,
     mail: {
@@ -446,7 +446,7 @@ export const transfer: TransferText = {
     },
     decline: "Tacka nej",
     offerCaption: (from: string) =>
-      `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterat, och sparas aldrig på vägen.`,
+      `Skickas från ${from ? `enheten hos ${from}` : "avsändarens enhet"} till din. Krypterat, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
     receivingCaption: "Tar emot från avsändaren. Ha fliken öppen tills det är klart.",
@@ -457,7 +457,7 @@ export const transfer: TransferText = {
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
     saveFile: "Spara filen",
-    doneCaption: "Skickat från avsändarens dator till din. Krypterat hela vägen.",
+    doneCaption: "Skickat från avsändarens enhet till din. Krypterat hela vägen.",
     declinedBody:
       "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändaren är ansluten.",
     tryAgain: "Försök igen",
@@ -567,8 +567,8 @@ export const transfer: TransferText = {
         body: "Inget sparades, och avsändaren ser att det inte kom fram.",
       },
       connect: {
-        title: "Det gick inte att ansluta till avsändarens dator",
-        body: "Era två datorer kunde inte nå varandra.",
+        title: "Det gick inte att ansluta till avsändarens enhet",
+        body: "Era två enheter kunde inte nå varandra.",
       },
       browser: {
         title: "Den här webbläsaren kan inte ansluta till avsändaren",
@@ -619,7 +619,7 @@ export const transfer: TransferText = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   request: {
     title: "Be om en fil",
-    lede: "Gör en länk som ber någon om filer eller texter. Det de skickar går direkt från deras dator till den här fliken, krypterat hela vägen och utan att sparas på vägen. Ett skript kan skicka in med fidant submit.",
+    lede: "Gör en länk som ber någon om filer eller texter. Det de skickar går direkt från deras enhet till den här fliken, krypterat hela vägen och utan att sparas på vägen. Ett skript kan skicka in med fidant submit.",
     linksHeading: "Dina förfrågningslänkar",
     linkFor: (name: string) => `Förfrågningslänk för ${name}`,
     copy: "Kopiera länk",

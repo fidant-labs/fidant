@@ -132,7 +132,7 @@ for (const variant of ["a=Fingerprint:sha-256", "a=fingerprint sha-256"]) {
     await expect
       .poll(warnings, { timeout: 10_000 })
       .toContain("fidant-e2e: error built: no single sha-256 fingerprint");
-    await expect(recipient.getByText("Couldn't connect to the sender's computer")).toBeVisible({
+    await expect(recipient.getByText("Couldn't connect to the sender's device")).toBeVisible({
       timeout: 10_000,
     });
     await expect(takeButton(recipient)).toHaveCount(0);

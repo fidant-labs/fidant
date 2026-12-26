@@ -75,7 +75,7 @@ test("a sender whose connection setup fails logs why and lets the recipient try 
     });
   await expect.poll(refusals).toEqual(["drop"]);
   await expect(
-    recipient.getByRole("heading", { name: "Couldn't connect to the sender's computer" }),
+    recipient.getByRole("heading", { name: "Couldn't connect to the sender's device" }),
   ).toBeVisible();
   await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(recipient.getByText("This link is busy")).toHaveCount(0);
@@ -143,7 +143,7 @@ harness("a recipient gives up connecting after 30 seconds", async ({ actor, leak
   await recipient.clock.fastForward(29_000);
   await expect(recipient.getByRole("heading", { name: "Connecting to the sender…" })).toBeVisible();
   await recipient.clock.fastForward(1_000);
-  await expect(recipient.getByText("Couldn't connect to the sender's computer")).toBeVisible();
+  await expect(recipient.getByText("Couldn't connect to the sender's device")).toBeVisible();
   await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 

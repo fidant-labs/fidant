@@ -92,7 +92,7 @@ function expectNoConnection(page: Page) {
   let downloads = 0;
   page.on("download", () => downloads++);
   return async (sender: Page, name: string) => {
-    await expect(page.getByText("Couldn't connect to the sender's computer")).toBeVisible({
+    await expect(page.getByText("Couldn't connect to the sender's device")).toBeVisible({
       timeout: 10_000,
     });
     await expect(takeButton(page)).toHaveCount(0);
