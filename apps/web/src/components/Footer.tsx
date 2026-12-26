@@ -205,7 +205,7 @@ function FooterLink(props: Parameters<typeof Link>[0]) {
   return (
     <Link
       {...props}
-      class="rounded-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+      class="rounded-sm text-muted-foreground underline-offset-4 wrap-anywhere hover:text-foreground hover:underline"
     />
   );
 }
@@ -244,9 +244,9 @@ export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme):
           </ul>
         </nav>
       </div>
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 pb-8">
-        <p class="m-0 text-[0.85rem] text-muted-foreground">{t.footer.license}</p>
-        <div class="flex flex-none items-center gap-1">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 pb-8">
+        <p class="m-0 flex-[1_1_5rem] text-[0.85rem] text-muted-foreground">{t.footer.license}</p>
+        <div class="flex max-w-full flex-none flex-wrap items-center gap-1">
           <Choice
             label={t.menu.language}
             icon="languages"

@@ -70,7 +70,8 @@ export function Header({
           </svg>
           <span class="max-sm:sr-only">{t.product}</span>
         </Link>
-        <nav aria-label={t.menu.label}>
+        {/* With large text on a phone the menu scrolls by itself, not the page. The padding keeps the focus rings whole. */}
+        <nav aria-label={t.menu.label} class="-m-2 min-w-0 overflow-x-auto p-2">
           <ul class="flex items-center gap-0.5 sm:gap-1">
             {MENU.map(([section, href]) => {
               const here = section === current;
