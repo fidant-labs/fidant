@@ -148,6 +148,24 @@ export class BoxStack extends Stack {
       targets: [new targets.LambdaFunction(fn, { retryAttempts: 0 })],
     });
 
+    const servedCode = new lambda.Function(this, "ServedCode", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(fileURLToPath(new URL("./served-code/", import.meta.url)), {
+        exclude: ["*.test.ts"],
+      }),
+      timeout: Duration.seconds(30),
+      retryAttempts: 0,
+      logGroup: new logs.LogGroup(this, "ServedCodeLogs", {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    });
+    new events.Rule(this, "ServedCodeSchedule", {
+      schedule: events.Schedule.rate(Duration.minutes(10)),
+      targets: [new targets.LambdaFunction(servedCode, { retryAttempts: 0 })],
+    });
+
     const configurationSet = new ses.ConfigurationSet(this, "MailConfig", {
       configurationSetName: "fidant-mail",
       tlsPolicy: ses.ConfigurationSetTlsPolicy.REQUIRE,
@@ -382,6 +400,18 @@ export class BoxStack extends Stack {
         evaluationPeriods: 3,
         datapointsToAlarm: 3,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
+      new cloudwatch.Alarm(this, "ServedCodeUnchecked", {
+        alarmName: "Fidant served code not checked for 3 hours",
+        metric: servedCode.metricErrors({
+          statistic: cloudwatch.Stats.MINIMUM,
+          period: Duration.minutes(10),
+        }),
+        threshold: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 6,
+        datapointsToAlarm: 6,
+        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
       }),
       new cloudwatch.Alarm(this, "RelayKeyWentBack", {
         alarmName: "Fidant relay key went back",
