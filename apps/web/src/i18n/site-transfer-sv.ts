@@ -539,6 +539,10 @@ export const transfer: TransferText = {
         title: "Numren stämde inte",
         body: "Så ingenting togs emot. Någon kan ha varit emellan. Försök igen för att få ett nytt nummer.",
       },
+      noNumber: {
+        title: "Kontrollnumret saknas",
+        body: "En tidigare anslutning på länken hade ett kontrollnummer men inte den här, så ingenting togs emot från den. Någon kan vara emellan. Försök igen, eller be avsändaren om en ny länk.",
+      },
       lostReceiving: {
         title: "Anslutningen till avsändaren bröts",
         body: "Försök igen. Nedladdningen fortsätter där den avbröts om det går.",

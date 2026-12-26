@@ -599,6 +599,10 @@ export const transfer = {
         title: "The numbers didn't match",
         body: "So nothing was received. Someone may have been in between. Try again for a new number.",
       },
+      noNumber: {
+        title: "The safety number is missing",
+        body: "An earlier connection on this link had a safety number and this one didn't, so nothing was received from it. Someone may be in between. Try again, or ask the sender for a new link.",
+      },
       lostReceiving: {
         title: "The connection to the sender was lost",
         body: "Try again. The download continues where it stopped if it can.",

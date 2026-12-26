@@ -65,7 +65,7 @@
 // - With the number on, each connection is one more guess for someone in the middle, who knows this
 //   side's number once it has answered (`guessable`). From then on every loss ends the run, also
 //   after the accept; only a `refused` with `turn` before the channel opens and a `host-gone` before
-//   the accept start another (0146 point 8, 0186).
+//   the accept start another (0146 point 8, 0186). One without the number then ends as `no-number`.
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
 // each item's name and size and the offer's `from`, which the command prints through printable().
@@ -106,6 +106,8 @@ export type ReceiverProblem =
   | "taken"
   /** The requester said the safety numbers differ (0126), or with a send link either side did. */
   | "differs"
+  /** The sender's offer had no safety number, though an earlier one in this run did (0186). */
+  | "no-number"
   /** The sender had its own safety number on (0017): for a send link with no `confirm`, and any request. */
   | "check"
   /** The connection failed or dropped, and after the accept nothing new came in time (0133). */

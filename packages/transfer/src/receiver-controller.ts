@@ -178,7 +178,9 @@
 //   until the recipient said it matches and the sender's page said so too.
 //   Either side saying it differs ends the attempt as "differed"; "Try again"
 //   makes a new connection with a new number. The recipient saying it
-//   differs discards any part a lost connection kept.
+//   differs discards any part a lost connection kept. Once an offer on a link had the number on, a
+//   later connection without it ends as "no-number" before anything about the file shows, also after
+//   Try again: the sender can't turn it off on a link it made (decision 0186).
 // - When the data channel opens, receiveFile runs the transfer. The offer
 //   screen resolves its decision with a Sink (Receive) or undefined (Decline);
 //   a one-to-one request's page resolves it itself for an answer under the cap.
@@ -359,6 +361,8 @@ export type ReceiverProblem =
   | "taken"
   /** The recipient said the safety numbers differ. */
   | "differs"
+  /** The sender's offer had no safety number, though an earlier one on this link did (decision 0186). */
+  | "no-number"
   /** The connection failed, dropped or never opened. */
   | "lost"
   /** This attempt's certificate couldn't be made, for a reason Try again may get past. */
@@ -704,6 +708,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let withheld = false;
   // A send link's sender took this run's join, or had its socket drop first: it may be back in a moment.
   let met = false;
+  // An offer on this link had the safety number on. The sender sets that when it makes the link, so a
+  // later offer without it is someone else's: kept through `start()` (decision 0186).
+  let numbered = false;
   // What ends the wait for that sender: it is gone, or its link is busy (decision 0186).
   let seeking: { problem: "left" | "busy"; stop: () => void } | undefined;
   // The recipient asked for an emailed link's code, so its step says so.
@@ -791,6 +798,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   const release = (attempt: Attempt, linger: boolean | Promise<void> = false, hold = false) => {
     const { signaling } = attempt;
     attempt.ended = true;
+    numbered ||= attempt.peer?.check === true;
     attempt.abort.abort(new Error("attempt ended"));
     for (const timer of attempt.timers) {
       clearTimeout(timer);
@@ -1363,6 +1371,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       attempt.channelOpen = true;
       armSteady();
       attempt.check = info.check;
+      if (options.link && numbered && !info.check) {
+        finish({ type: "error", problem: "no-number" }, false, true);
+        return;
+      }
       if (attempt.asking) {
         // ICE connected after the waiting view went up: drop the waiting text.
         emit({ type: "connecting" });

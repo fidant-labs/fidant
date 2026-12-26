@@ -3153,6 +3153,20 @@ for (const [what, lose] of [
   });
 }
 
+test("a send link whose number was on takes nothing from a later connection without one", async () => {
+  // Without `ask`, as fidant receive -y, an offer is taken unasked.
+  const { h, questions } = await startChecked();
+  const { paired } = await pairChecked(h);
+  send(paired, [report()]).sending.catch(() => {});
+  await until(() => questions.length === 1, "the question");
+  questions[0]?.answer(true);
+  await leave(h);
+  send(await pairLink(h), [report()]).sending.catch(() => {});
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "no-number" });
+  await joinsNoMore(h, 2);
+  assert.deepEqual(await readdir(dir), []);
+});
+
 test("a send link with the safety number off asks about none", async () => {
   const { h, questions } = await startChecked();
   send(await pairLink(h), [report()], undefined, "482 913");

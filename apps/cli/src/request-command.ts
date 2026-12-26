@@ -496,6 +496,8 @@ export const LINK_PROBLEMS = {
   busy: "This link is busy: it is open somewhere else, or was opened too often in a short time.",
   connect: "Couldn't connect to the sender.",
   left: "The sender is no longer connected. Ask them for a new link.",
+  "no-number":
+    "An earlier connection on this link had a safety number and this one didn't, so nothing was received. Someone may be in between. Ask the sender for a new link.",
 };
 
 const errorMessages = ({
