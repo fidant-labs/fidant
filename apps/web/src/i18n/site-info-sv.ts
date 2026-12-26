@@ -198,6 +198,7 @@ export const info: InfoText = {
         heading: "CLI:t",
         body: [
           "Den här sidan gäller webbappen. CLI:t skickar och tar emot i en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
+          "fidant send, submit, receive och request kör kod som är installerad på din dator, inte kod från vår webbplats. Om ni båda använder dem beror krypteringen inte på vad fidant.se levererar. Om du behöver det starkaste skyddet rekommenderar vi att ni båda använder dem. Koden är fortfarande vår, och den når dig via GitHub, Homebrew och npm.",
         ],
         link: ["CLI:t", "/how/cli"],
       },
