@@ -187,11 +187,21 @@ export const info: InfoText = {
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
           "Fidant har ännu inte granskats av någon oberoende part.",
-          "Du kan köra ett kommando på din egen dator som bygger koden i grenen production på GitHub, som fidant.se byggs från, och ber fidant.se om samma filer. Det visar att fidant.se, på de adresser kommandot frågade efter och just då, svarade med samma filinnehåll. Det visar inte vad andra besökare eller webbläsare får, andra adresser, HTTP-huvudena som skickas med filerna eller vår server, och inte att koden är säker. Kommandot kör koden på din dator och litar på GitHubs svar om vilken version fidant.se kör.",
+          "Du kan köra ett kommando på din egen dator som bygger koden i grenen production på GitHub, som fidant.se byggs från, och ber fidant.se om samma filer. Det visar att fidant.se, på de adresser kommandot frågade efter och just då, svarade med samma filinnehåll och säkerhetshuvuden. Det visar inte vad andra besökare eller webbläsare får, andra adresser, andra HTTP-huvuden eller vår server, och inte att koden är säker. Kommandot kör koden på din dator och litar på GitHubs svar om vilken version fidant.se kör.",
         ],
         link: [
           "Så kontrollerar du vad fidant.se levererar",
           "https://github.com/fidant-labs/fidant/blob/main/docs/how-fidant-works.md#checking-what-fidantse-serves",
+        ],
+      },
+      {
+        heading: "Så kontrolleras koden som levereras",
+        body: [
+          "Ungefär varje timme jämför ett jobb på GitHub det som fidant.se levererar med ett bygge av den offentliga koden, och öppnar ett offentligt ärende om de skiljer sig åt. Det kan missa kod som levereras bara en kort stund mellan två körningar, bara till vissa besökare eller av en server som känner igen kontrollen.",
+        ],
+        link: [
+          "Se när det senast gick igenom",
+          "https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml?query=event%3Aschedule",
         ],
       },
       {
