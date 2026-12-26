@@ -573,8 +573,9 @@ test("already-hosted hosts again after the delay, while the server keeps answeri
 });
 
 const LINK_BUSY =
-  "This CLI lost its connection, and the server most likely hasn't let go of it yet, so one of your links can't be used right now. That should pass by itself within about a minute: keep the CLI running.";
-const REQUEST_BUSY = LINK_BUSY.replace("one of your links", "this request");
+  "This CLI lost its connection, and the server most likely hasn't let go of it yet, so your links may not work right now. That should pass by itself within about a minute: keep the CLI running. If it doesn't, stop the CLI and send again with a new link.";
+const REQUEST_BUSY =
+  "This CLI lost its connection, and the server most likely hasn't let go of it yet, so this request can't be used right now. That should pass by itself within about a minute: keep the CLI running.";
 const REQUEST_TAKEN =
   "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…";
 

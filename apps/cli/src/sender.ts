@@ -551,9 +551,13 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     const other = options.onRefused && Date.now() - lostAt > OLD_SOCKET_MS;
     // No answer to the next `host` means the server took it.
     heldFrom = Date.now() + REHOST_AFTER_MS;
+    const lost = (effect: string) =>
+      `This CLI lost its connection, and the server most likely hasn't let go of it yet, so ${effect} right now. That should pass by itself within about a minute: keep the CLI running.`;
     const line = other
       ? "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…"
-      : `This CLI lost its connection, and the server most likely hasn't let go of it yet, so ${options.onRefused ? "this request" : "one of your links"} can't be used right now. That should pass by itself within about a minute: keep the CLI running.`;
+      : options.onRefused
+        ? lost("this request can't be used")
+        : `${lost("your links may not work")} If it doesn't, stop the CLI and send again with a new link.`;
     if (line !== refusalSaid) {
       refusalSaid = line;
       log(line);
