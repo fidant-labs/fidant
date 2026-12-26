@@ -393,7 +393,7 @@ test("without a sign-in or a full list of Regions nothing is searched", () => {
 
 test("a step of the script's own that is killed is never none", () => {
   const nothing = /^Result: NOT KNOWN\. Nothing was searched: /m;
-  const cases: [dies: string, line: RegExp, fake?: string][] = [
+  const cases: [dies: string, line: RegExp][] = [
     ["mktemp*", /^$/],
     ['jq*type == "object"*', nothing],
     ["jq*.Account*", nothing],
@@ -401,7 +401,7 @@ test("a step of the script's own that is killed is never none", () => {
     ['jq*== "not-opted-in"*', nothing],
     ["jq*.regions*", nothing],
     ["grep*", nothing],
-    ["jq*DefaultVersionId*", /^boundary: UNKNOWN$/m, refuse('*"--version-id  --"*', "empty")],
+    ["jq*DefaultVersionId*", /^boundary: UNKNOWN$/m],
     ["jq*PolicyVersion*", /^boundary: UNKNOWN$/m],
     ["jq*staticIp*", /^relay box: the static IP/m],
     ["jq*StackResources*", /^relay box: the static IP/m],
@@ -410,8 +410,8 @@ test("a step of the script's own that is killed is never none", () => {
     ["xargs*", /^images: UNKNOWN, 3 of 3 calls failed/m],
     ["cat*", /^images: UNKNOWN, 3 of 3 calls failed/m],
   ];
-  for (const [dies, line, fake] of cases) {
-    const { status, stdout } = run(fake, dies);
+  for (const [dies, line] of cases) {
+    const { status, stdout } = run("", dies);
     assert.equal(status, 2, `${dies}\n${stdout}`);
     assert.match(stdout, line, dies);
   }

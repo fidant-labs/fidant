@@ -115,7 +115,7 @@ done
 
 boundary=UNKNOWN
 arn="arn:aws:iam::$account:policy/fidant-deploy-boundary"
-if ask "$dir/policy" iam get-policy --policy-arn "$arn" --profile fidant-poc && ask "$dir/version" iam get-policy-version --policy-arn "$arn" --version-id "$(jq -r .Policy.DefaultVersionId "$dir/policy")" --profile fidant-poc; then
+if ask "$dir/policy" iam get-policy --policy-arn "$arn" --profile fidant-poc && version=$(jq -er .Policy.DefaultVersionId "$dir/policy") && ask "$dir/version" iam get-policy-version --policy-arn "$arn" --version-id "$version" --profile fidant-poc; then
   boundary=$(jq -r '
     ["GetInstanceAccessDetails", "DownloadDefaultKeyPair", "CreateInstanceSnapshot", "CreateDiskSnapshot", "CreateInstancesFromSnapshot", "CreateDiskFromSnapshot", "CopySnapshot", "ExportSnapshot"] as $calls
     | [.PolicyVersion.Document.Statement[]? | select(.Effect == "Deny" and .Resource == "*" and .Condition == null) | .Action | if type == "array" then .[] else . end] as $denied
