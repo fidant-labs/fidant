@@ -411,6 +411,7 @@ test("serves over https with a generated certificate", async () => {
     const cert = new X509Certificate(ca);
     assert.match(cert.subjectAltName ?? "", /DNS:localhost/);
     assert.match(cert.subjectAltName ?? "", /IP Address:127\.0\.0\.1/);
+    assert.deepEqual(cert.publicKey.asymmetricKeyDetails, { namedCurve: "prime256v1" });
   } finally {
     server.close();
   }
