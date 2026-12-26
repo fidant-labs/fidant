@@ -2,7 +2,9 @@
 
 const GLIDE_MS = 450;
 
-/** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls, jumps if they prefer less motion. */
+let stopGlide = () => {};
+
+/** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls or leaves the page, jumps if they prefer less motion. */
 export function glideTo(el: HTMLElement) {
   const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
   const goal = () => el.getBoundingClientRect().top + scrollY - offset;
@@ -16,7 +18,8 @@ export function glideTo(el: HTMLElement) {
   const stop = () => {
     stopped = true;
   };
-  const events = ["wheel", "touchstart", "keydown"] as const;
+  stopGlide = stop;
+  const events = ["wheel", "touchstart", "keydown", "popstate"] as const;
   for (const name of events) {
     addEventListener(name, stop, { once: true, passive: true });
   }
@@ -52,6 +55,7 @@ export function routeWith(to: (url: string) => void) {
  * popstate moves Layout's place, and preact-iso reads it as no push, so the scroll to the top is here.
  */
 export function navigate(href: string) {
+  stopGlide();
   const url = new URL(href, location.href);
   if (route && url.pathname !== location.pathname) {
     route(url.pathname + url.search + url.hash);
