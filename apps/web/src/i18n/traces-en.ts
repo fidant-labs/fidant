@@ -386,7 +386,7 @@ export const traces = {
           ],
           [
             "file",
-            "If the connection drops while the file arrives: the part that arrived, in the page's memory or in the file or folder they chose to save to, so that Try again, or a new connection the page makes by itself after the drop, can continue it. The page discards it if the transfer ends some other way. When the tab closes or reloads, what was in memory is gone; what the browser does with an unfinished file from the save dialog hasn't been tested yet.",
+            "If the connection drops while the file arrives: the part that arrived, in the page's memory or in the file or folder they chose to save to, so that Try again, or a new connection the page makes by itself after the drop, can continue it. The page also keeps it while the sender is away or the link isn't active, and discards it on endings such as a failed check or a used link. When the tab closes or reloads, what was in memory is gone; what the browser does with an unfinished file from the save dialog hasn't been tested yet.",
           ],
           [
             "secret",
