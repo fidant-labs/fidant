@@ -9,8 +9,8 @@
 // an older build may serve no floor. So the floor is no kill switch for a release with a security
 // hole: an origin, a proxy or a network that drops the file lets every CLI go on.
 //
-// The same file names the relays the pages know. The CLI then takes no other from the signaling
-// server (0167), and any when the file names none.
+// The same file names the relays the pages know, STUN too. The CLI then takes no other from the
+// signaling server (0167, 0185), and any when the file has no list.
 //
 // Nothing from the body or from an error reaches the output, since text from the network can
 // carry terminal escapes. Only fixed texts, the CLI's own version, the origin and versions

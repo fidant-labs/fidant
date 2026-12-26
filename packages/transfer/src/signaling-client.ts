@@ -78,7 +78,7 @@ export type SignalingOptions = {
    */
   onMessage?: (...args: SignalMessage) => void;
   /**
-   * The only turn: and turns: URLs taken from `joined`, exactly as the pages name them (0167).
+   * The only relay and STUN URLs taken from `joined`, exactly as the pages name them (0167, 0185).
    * Without a list, as on a local stack, every one is taken.
    */
   relayUrls: readonly string[] | undefined;
@@ -86,12 +86,13 @@ export type SignalingOptions = {
 
 const isStun = (url: string) => url.startsWith("stun:");
 
-/** `joined` without the relays the pages don't name, as if the server had never offered them. */
+/** `joined` without the servers the pages don't name. A list with no stun: URL takes any (0185). */
 function onlyNamed(joined: JoinedMessage, named: readonly string[]): JoinedMessage {
+  const anyStun = !named.some(isStun);
   const iceServers = joined.iceServers
     .map((server) => ({
       ...server,
-      urls: server.urls.filter((url) => isStun(url) || named.includes(url)),
+      urls: server.urls.filter((url) => named.includes(url) || (anyStun && isStun(url))),
     }))
     .filter((server) => server.urls.length > 0);
   const turn = joined.turn && iceServers.some(({ urls }) => !urls.every(isStun));

@@ -175,11 +175,9 @@ test.describe("with motion", () => {
     });
     await page.goBack();
     await expect(page.locator("main:visible h1")).toHaveText("Privacy");
-    // At least: Firefox restores it further down, by as much as Privacy is taller than the send page.
-    await expect.poll(() => scrolled(page)).toBeGreaterThanOrEqual(1000);
-    const restored = await scrolled(page);
+    await expect.poll(() => scrolled(page)).toBe(1000);
     await page.clock.runFor(1_000);
-    expect(await scrolled(page)).toBe(restored);
+    expect(await scrolled(page)).toBe(1000);
   });
 
   test("a link followed during a glide to a step stops it", async ({ page }) => {

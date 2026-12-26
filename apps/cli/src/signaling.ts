@@ -18,7 +18,7 @@ type Signaling = { url: string } | { problem: string };
 export type SignalingServer = {
   /** Like wss://fidant.se/signal: the one the origin's pages use, unless --signaling names another. */
   signalingUrl: string;
-  /** The only relay URLs taken from it, or undefined to take any (0167). */
+  /** The only relay and STUN URLs taken from it, or undefined to take any (0167, 0185). */
   relayUrls: readonly string[] | undefined;
 };
 
