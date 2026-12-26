@@ -43,7 +43,8 @@
 // controller keeps each link's resume token for its attempt in memory only, and
 // never logs or prints it. `server-lost` leaves an armed recipient as it is,
 // and the new socket sends `resume` for each before `host`, which waits for
-// the answers. After the takeover the server may send `joined` for the same
+// the answers. It does so for an attempt that ended meanwhile too, and then
+// refuses it, so the server lets the link go (0214). After the takeover the server may send `joined` for the same
 // attempt, which the page answers with an ICE restart. Here, as for any join
 // again once the channel opened, it ends the attempt with "turn", and the
 // recipient's page joins again as a new attempt (FID-718).
@@ -541,24 +542,23 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const server = serverLines(log);
   // The first socket can hang without closing.
   server.waiting();
-  let open = false;
+  // When a socket that held a link was last lost, and since when the open one holds its links.
   let lostAt = Number.NEGATIVE_INFINITY;
-  let refusedAt = Number.NEGATIVE_INFINITY;
+  let heldFrom = Number.POSITIVE_INFINITY;
   let refusalSaid = "";
-  /** Says who most likely holds a refused link, once per answer. The server can't tell (0074). */
+  /** Says why a link is refused, once per lost connection. Only a request's may have another sender. */
   const refused = () => {
-    refusedAt = Date.now();
-    const own = refusedAt - lostAt <= OLD_SOCKET_MS;
-    const line = own
-      ? `The server still holds ${options.onRefused ? "this request" : "a link"}, most likely for the connection this CLI just lost. The CLI takes it back by itself within about a minute: keep it running.`
-      : options.onRefused
-        ? "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…"
-        : "The server holds a link for another connection, so recipients can't reach this CLI on it. If that doesn't pass, stop the CLI, run fidant send again and share the new link.";
+    const other = options.onRefused && Date.now() - lostAt > OLD_SOCKET_MS;
+    // No answer to the next `host` means the server took it.
+    heldFrom = Date.now() + REHOST_AFTER_MS;
+    const line = other
+      ? "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…"
+      : `This CLI lost its connection, and the server most likely hasn't let go of it yet, so ${options.onRefused ? "this request" : "one of your links"} is busy. That should pass by itself within about a minute: keep the CLI running.`;
     if (line !== refusalSaid) {
       refusalSaid = line;
       log(line);
     }
-    if (!own) {
+    if (other) {
       options.onRefused?.();
     }
   };
@@ -584,22 +584,17 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         options.onCheckNumber?.(event.linkId, event.number);
         break;
       case "socket-open":
-        open = true;
+        heldFrom = Date.now();
         server.back();
         break;
       case "socket-closed":
         if (!event.byClient) {
           server.lost();
-          // A socket that was refused the link, or that hosted none, leaves nothing behind.
-          if (
-            open &&
-            Date.now() - refusedAt > 2 * REHOST_AFTER_MS &&
-            controller.state().recipients.length > 0
-          ) {
+          if (Date.now() >= heldFrom && controller.state().recipients.length > 0) {
             lostAt = Date.now();
             refusalSaid = "";
           }
-          open = false;
+          heldFrom = Number.POSITIVE_INFINITY;
         }
         break;
       default:

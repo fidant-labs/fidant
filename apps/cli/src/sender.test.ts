@@ -74,6 +74,7 @@ async function start(
   from?: string,
   asks?: boolean,
   closeWaitMs?: number,
+  onRefused?: () => void,
 ): Promise<Harness> {
   const f = fakes();
   const logs: string[] = [];
@@ -90,6 +91,7 @@ async function start(
     ...(from !== undefined && { from }),
     ...(asks !== undefined && { asks }),
     ...(closeWaitMs !== undefined && { closeWaitMs }),
+    ...(onRefused && { onRefused }),
   });
   harness = { ...f, sender, logs };
   return harness;
@@ -570,32 +572,68 @@ test("already-hosted hosts again after the delay, while the server keeps answeri
   assert.equal(hosts(), before + 2);
 });
 
-const STILL_HELD =
-  "The server still holds a link, most likely for the connection this CLI just lost. The CLI takes it back by itself within about a minute: keep it running.";
-const HELD_BY_OTHER =
-  "The server holds a link for another connection, so recipients can't reach this CLI on it. If that doesn't pass, stop the CLI, run fidant send again and share the new link.";
+const LINK_BUSY =
+  "This CLI lost its connection, and the server most likely hasn't let go of it yet, so one of your links is busy. That should pass by itself within about a minute: keep the CLI running.";
+const REQUEST_BUSY = LINK_BUSY.replace("one of your links", "this request");
+const REQUEST_TAKEN =
+  "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…";
 
-test("already-hosted after a drop is said once in plain words, as the CLI's own for about a minute", async (t) => {
+test("already-hosted is said once per lost connection, and always as the CLI's own for its own links", async (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
   const h = await start(false);
   h.open();
   h.sender.add("Anna");
-  const refused = () => h.receive({ t: "error", code: "already-hosted" });
   h.drop();
   h.open();
   h.logs.length = 0;
-  refused();
-  t.mock.timers.tick(60_000);
-  refused();
-  assert.deepEqual(h.logs, [STILL_HELD]);
-  // The new socket hosted nothing, so losing it too explains no later refusal.
-  h.drop();
+  for (let s = 0; s <= 120; s += 5) {
+    h.receive({ t: "error", code: "already-hosted" });
+    t.mock.timers.tick(5000);
+  }
+  assert.deepEqual(h.logs, [LINK_BUSY]);
+});
+
+test("a refused request is put down to another sender unless a socket that held it was just lost", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let taken = 0;
+  const h = await start(
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => taken++,
+  );
   h.open();
-  h.logs.length = 0;
+  h.sender.add("Anna");
+  const refuse = (times: number) => {
+    for (let i = 0; i < times; i++) {
+      h.receive({ t: "error", code: "already-hosted" });
+      t.mock.timers.tick(5000);
+    }
+  };
+  const reconnect = () => {
+    h.drop();
+    h.open();
+    h.logs.length = 0;
+  };
+  reconnect();
+  refuse(9);
+  assert.deepEqual(h.logs, [REQUEST_BUSY]);
+  // The host at 45 s was taken, and 3 s later its socket is lost too.
+  t.mock.timers.tick(3000);
+  reconnect();
+  refuse(13);
+  assert.deepEqual(h.logs, [REQUEST_BUSY]);
+  assert.equal(taken, 0);
+  // This socket was refused each time, so losing it explains nothing.
+  h.receive({ t: "error", code: "already-hosted" });
+  reconnect();
   t.mock.timers.tick(6000);
-  refused();
-  refused();
-  assert.deepEqual(h.logs, [HELD_BY_OTHER]);
+  refuse(2);
+  assert.deepEqual(h.logs, [REQUEST_TAKEN]);
+  assert.equal(taken, 2);
 });
 
 test("close clears a pending re-host", async () => {
