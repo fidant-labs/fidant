@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { keepScreenOn } from "./wake-lock.ts";
+import { askAtTap, keepScreenOn } from "./wake-lock.ts";
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 /** As a browser: refuses while hidden, and drops what it granted once the page hides. */
-let page: { onvisibilitychange?: () => void };
+let page: EventTarget & { onvisibilitychange?: () => void };
 let hidden: boolean;
 let refuses: boolean;
 let asked: number;
@@ -20,12 +20,13 @@ const show = (visible: boolean) => {
   }
   page.onvisibilitychange?.();
 };
+const tap = () => page.dispatchEvent(new Event("click"));
 const setWakeLock = (wakeLock: unknown) =>
   Object.defineProperty(navigator, "wakeLock", { value: wakeLock, configurable: true });
 
 beforeEach(() => {
   mock.timers.enable({ apis: ["setTimeout"] });
-  page = {};
+  page = new EventTarget();
   hidden = false;
   refuses = false;
   asked = 0;
@@ -136,8 +137,36 @@ test("a refusal is not asked again while bytes keep moving, only once they move 
   assert.equal(held.size, 1);
 });
 
+test("each tap asks until one is granted, and that lock is let go at once", async () => {
+  askAtTap();
+  askAtTap();
+  assert.equal(asked, 0);
+  refuses = true;
+  tap();
+  await settled();
+  assert.equal(asked, 1);
+  refuses = false;
+  tap();
+  await settled();
+  tap();
+  await settled();
+  assert.equal(asked, 2);
+  assert.equal(held.size, 0);
+});
+
+test("a tap while files move leaves their lock", async () => {
+  askAtTap();
+  keepScreenOn();
+  tap();
+  await settled();
+  assert.equal(asked, 2);
+  assert.equal(held.size, 1);
+});
+
 test("a browser without the API changes nothing", async () => {
   setWakeLock(undefined);
+  askAtTap();
+  tap();
   keepScreenOn();
   show(false);
   show(true);

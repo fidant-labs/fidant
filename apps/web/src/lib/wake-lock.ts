@@ -4,6 +4,24 @@
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lock: Promise<WakeLockSentinel | undefined> | undefined;
 
+const ask = () => {
+  navigator.wakeLock
+    ?.request("screen")
+    .then((held) => {
+      document.removeEventListener("click", ask, true);
+      return held.release();
+    })
+    .catch(() => undefined);
+};
+
+/**
+ * Asks at each tap until the browser grants a lock, and lets go of it at once: a page that sends, or
+ * waits for an answer to its request, gets its last tap long before the first bytes move.
+ */
+export function askAtTap(): void {
+  document.addEventListener("click", ask, true);
+}
+
 /** Lets go of the lock, also one not granted yet, and asks for a new one while the timer runs. */
 const renew = () => {
   lock?.then((held) => held?.release());

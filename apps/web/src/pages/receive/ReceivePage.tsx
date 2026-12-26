@@ -62,7 +62,7 @@ import {
 } from "../../lib/sink.ts";
 import { type TraceLog as Log, useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
-import { keepScreenOn } from "../../lib/wake-lock.ts";
+import { askAtTap, keepScreenOn } from "../../lib/wake-lock.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
@@ -717,6 +717,10 @@ export function ReceivePage({
     }
     if (link) {
       controllerRef.current ??= makeController(link);
+    }
+    // An answer can arrive and be taken without a tap.
+    if (request) {
+      askAtTap();
     }
     start();
     // Once the page is really going, close the peer so the sender hears it now, not when ICE
