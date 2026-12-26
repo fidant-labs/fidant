@@ -32,7 +32,7 @@ Each release puts its list in two places, GitHub's attestation store and `https:
 1. The log of the run's `attested` job has a line `no list from <place>: <why>` for each place without one, and a line `refused a list from <place>: <why>` for a list that didn't pass. A refusal by `gh attestation verify` that doesn't say what didn't match can also mean that `gh` couldn't reach Sigstore: re-run the failed jobs.
 2. With `sha` set to the commit in those lines, `gh run list --repo fidant-labs/fidant --workflow release.yml --branch production --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId'` prints the release's run ID. With it, `gh run view <run id> --repo fidant-labs/fidant --json jobs --jq '.jobs[] | [.databaseId, .name, .conclusion] | @tsv'` prints each job's ID, name and conclusion.
 3. If `release / attest` or `release / copy` did not end in `success`, its log says why. Re-run it: `gh run rerun --repo fidant-labs/fidant --job <job id>`. After `attest`, `copy` runs again too. GitHub keeps the files they need for 30 days. If it fails again, the next release makes a list of its own.
-4. If both ended in `success`, a list that was there is gone or was replaced. Find out who did it. At GitHub, someone with the right to can delete it under Attestations in the Actions tab. In the bucket, the release's role can't delete, but a maintainer signed in to AWS and an infra deploy job can, and the bucket keeps the versions of a deleted file. A list in the other place is still good: step 4 of "Check after the first merge: the first signed list" checks one by hand. Re-running `attest` as in step 3 makes a new list.
+4. If both ended in `success`, a list that was there is gone or was replaced. After a clean of the bucket (`malicious-release.md`) that is expected for the copy on fidant.se: re-run `release / copy` as in step 3. Otherwise find out who did it. At GitHub, someone with the right to can delete it under Attestations in the Actions tab. In the bucket, the release's role can't delete, but a maintainer signed in to AWS and an infra deploy job can, and the bucket keeps the versions of a deleted file. A list in the other place is still good: step 4 of "Check after the first merge: the first signed list" checks one by hand. Re-running `attest` as in step 3 makes a new list.
 5. When the run has ended, start the check with `gh workflow run served-code.yml`, and close the issue once it has passed.
 
 ## When the issue says that a comparison did not finish or did not compare everything
@@ -86,8 +86,16 @@ The check counts as working only after this.
    ```
 
    The first `check` must print the number of page files, 212 on 2026-12-26. The second must fail with `expected SourceRepositoryRef to be refs/heads/main, got refs/heads/production`.
-5. See a missing list reported. On a branch, make the check ask for a copy that doesn't exist: `git switch -c test-missing-list && perl -pi -e 's|ref: main$|ref: test-missing-list|' .github/workflows/served-code.yml && perl -pi -e 's|/attestations/\$\{commit\}|/no-list/\${commit}|' .github/scripts/check-served.ts && git diff --shortstat` must print ` 2 files changed, 2 insertions(+), 2 deletions(-)`. Then `git commit -qam "test: ask for a signed list that does not exist" && git push -u origin test-missing-list && gh workflow run served-code.yml --ref test-missing-list`. Open no pull request from it.
-6. After about 5 minutes, `gh run list --workflow served-code.yml --branch test-missing-list --limit 1 --json databaseId,conclusion --jq '.[0] | [.databaseId,.conclusion] | @tsv'` must print the run's ID and `failure`. The issue "Served code check failed" by `github-actions[bot]` must then hold, for that run, `fidant.se answered with a build of the newest commit on production.` and `The signed list of the newest release's files is missing from one of its two places or both, or could not be verified.`
+5. See a missing list reported. On a branch, make the workflow hide the copy on fidant.se from the check, which itself stays `main`'s:
+
+   ```
+   git switch -c test-missing-list
+   perl -0pi -e 's|(  attested:\n.*?        env:\n)|$1          NODE_OPTIONS: --import=data:text/javascript,globalThis.fetch=((f)=>(u,o)=>f(u.replace(/se.attestations/,`se/none`),o))(fetch)\n|s' .github/workflows/served-code.yml
+   git diff --shortstat
+   ```
+
+   The last command must print ` 1 file changed, 1 insertion(+)`. Then `git commit -qam "test: hide the copy of the signed list from the check" && git push -u origin test-missing-list && gh workflow run served-code.yml --ref test-missing-list`. Open no pull request from it.
+6. After about 5 minutes, `gh run list --workflow served-code.yml --branch test-missing-list --limit 1 --json databaseId,conclusion --jq '.[0] | [.databaseId,.conclusion] | @tsv'` must print the run's ID and `failure`. The issue "Served code check failed" by `github-actions[bot]` must then hold, for that run, `fidant.se answered with a build of the newest commit on production.` and `fidant.se answered with the files on the signed list of the newest release, but only one of the list's two places has it.`
 7. Clean up: `gh issue close <number> --comment "This was a test of the check. The signed list was not missing."`, then `git switch --detach origin/main && git push origin --delete test-missing-list`.
 
 When all of it holds, a pull request sets 0183 to Accepted.
