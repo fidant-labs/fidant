@@ -537,7 +537,8 @@ function Layout({
     // `place` holds a fragment only on /how, or `#secret` on the send page (where()).
     const named =
       route === "how" && place.hash ? document.getElementById(place.hash.slice(1)) : null;
-    // The send and request pages glide to their open step, so their menu link leads back to the work.
+    // The send and request pages glide to their open step, so their menu link leads back to the work;
+    // on Back and Forward the scroll position the browser restored stays.
     // A fragment such as #secret can make the page take focus itself, so the glide stays out of its way.
     const steps =
       (route === "send" || route === "request") && !place.hash
@@ -545,16 +546,23 @@ function Layout({
         : [];
     const step = named ? undefined : steps[steps.length - 1];
     const target = named?.closest<HTMLElement>("main:not([hidden] *) section") ?? step ?? null;
-    if (step) {
-      glideTo(step);
-    } else {
+    if (!step) {
       target?.scrollIntoView();
+    } else if (!lastTrusted.current) {
+      glideTo(step);
     }
     if (firstRoute.current) {
       firstRoute.current = false;
       return;
     }
-    focusHeading(target?.querySelector<HTMLElement>("h2"));
+    // On Back and Forward, the last step that isn't below the screen, so Tab goes on from there.
+    focusHeading(
+      step && lastTrusted.current
+        ? [
+            ...document.querySelectorAll<HTMLElement>("main:not([hidden] *) :is(h1, section > h2)"),
+          ].findLast((heading) => heading.getBoundingClientRect().top < innerHeight)
+        : target?.querySelector<HTMLElement>("h2"),
+    );
   }, [place]);
 
   if (holdsTransfer) {
