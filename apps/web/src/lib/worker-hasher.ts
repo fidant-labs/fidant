@@ -9,8 +9,7 @@ const openWorker = (): HashWorker =>
 
 /**
  * Runs `hash` with a hasher in hash-worker.ts. Rejects when the worker doesn't run within
- * WORKER_START_MS or fails later. However it ends, the worker ends too. `hash` is passed in because
- * importing hashFile here would split it from the page's script, which then grows.
+ * WORKER_START_MS or fails later. However it ends, the worker ends too.
  */
 export async function hashInWorker(
   hash: (hasher: FileHasher) => Promise<Uint8Array>,
