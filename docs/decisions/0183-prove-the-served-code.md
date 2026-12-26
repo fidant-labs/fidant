@@ -77,6 +77,18 @@ The steps come in three pull requests: FID-999 (step 1), FID-1000 (steps 2 and 3
 - **A correction to step 3 and the table above.** A bad npm package can't change the script that compares. But it runs in the build, so it can make a build that matches whatever fidant.se serves, for example by copying the live site, and the check then passes. Wherever the table says that the hourly check finds a change, that holds only without such a package.
 - **When `production` moves on during a run** and its build no longer matches, the run ends red but opens no issue, as a refused release does in 0169. The push that moved it starts a new run.
 
+### Note, 2026-12-26: what FID-1001 built, and what is still open
+
+- **Built:** steps 4 and 5, and the sentence of the "Step 5" row on `/security`. The jobs `attest` and `copy` are in `.github/workflows/release-jobs.yml`, the check is `node .github/scripts/check-served.ts --attested`, and the job `attested` in `served-code.yml` runs it beside the build.
+- **The release doesn't need either job.** No job of the release waits for them, and a failure in one doesn't turn the run red. But the next release waits until the whole run has ended, so `attest` stops after 12 minutes at most and `copy` after 10.
+- **The copy is at `https://fidant.se/attestations/<commit>.json`**, in the pages' bucket. It needed no new right and no stored secret: the job `copy` signs in as `fidant-release`, which can already write there and can delete nothing, and the bucket keeps every version. Someone who can only delete at GitHub can't reach it. An AWS administrator or an infra deploy job can still delete both the file and its versions. A bad release can overwrite a list, which leaves the old version.
+- **What else was looked at for the copy.** A branch, a tag or a GitHub Release here needs `contents: write`, which also lets a job push code, and stays with GitHub. An issue or a workflow artifact stays with GitHub too, and an artifact ends after 90 days at most. Sigstore's log keeps only the fingerprint. A bucket of its own with S3 Object Lock, which not even an AWS administrator could empty before a set date, is the strongest, and needs a new bucket and role that a maintainer deploys.
+- **The check wants the list in both places**, so that a deletion in one is seen while that release is the newest. It says that a list is missing apart from a difference.
+- **Nobody needs a GitHub account to check.** GitHub answers a search by a file's hash without a sign-in, 60 requests an hour from one address, and `gh attestation verify --bundle` checks a saved list without one. Both were tried on 2026-12-26 with the attestation of CLI 0.27.0. `gh` and the script each refuse a wrong branch, commit, workflow or a self-hosted runner. Its refusal of a self-hosted runner was tried with another project's attestation of 990 files.
+- **It amends 0023:** where 0023 says that the release job signs in as `fidant-release`, read that the job `copy` does too. **And 0154:** clean and check leave `attestations/<commit>.json` in the bucket.
+- **Merge it while `production` is at `main`'s tip.** `release.yml` runs as the promoted commit has it, but `release-jobs.yml` as `main` has it. A commit without the new `attestations: write` in `release.yml` that is promoted after this merge can't start its release, and no issue says so. The release of this merge or a later one then puts it right.
+- **Still open:** no release has run with these jobs yet. A person follows "Check after the first merge: the first signed list" in `docs/runbooks/served-code.md`, and then a pull request sets this record Accepted. The open points of FID-1000's note above stay open.
+
 ### What we could say on `/security`
 
 | After  | True to say                                                                                                                                                                                                                                                                                           | Still not true                                                                          |
@@ -103,7 +115,7 @@ Each was answered as recommended.
 
 ## Consequences
 
-- The record stays Proposed until step 5 merges, and then turns Accepted.
+- The record stays Proposed until a person has seen the first signed list checked (see the note on FID-1001), and then turns Accepted.
 - A visitor can get bad code for an hour or more before the alarm, because the check waits for releases and GitHub can delay or drop a scheduled run. A browser can keep a bad `/assets/` file for up to a year.
 - A server that recognises the check can give it the right files.
 - Files that older releases left in the bucket, and the signaling server's image, are still not checked.
