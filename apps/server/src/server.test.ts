@@ -1258,8 +1258,9 @@ test("startServer lets 32 requests with a body wait for one address and serves t
   timeout: 10_000,
 }, async (t) => {
   const { ask, hold } = await rawServer(t);
-  for (let i = 0; i < 32; i++) {
-    await hold();
+  const held = [];
+  while (held.length < 32) {
+    held.push(await hold());
   }
   const post = (from: string) =>
     ask(
@@ -1267,6 +1268,7 @@ test("startServer lets 32 requests with a body wait for one address and serves t
     );
   assert.match((await post("192.0.2.1")).state.answer, /^HTTP\/1.1 503 /);
   assert.match((await post("192.0.2.2")).state.answer, /^HTTP\/1.1 405 /);
+  assert.ok(held.every(({ state }) => state.answer === "" && !state.closed));
 });
 
 test("a body's forwarded address counts only from a configured proxy", {
