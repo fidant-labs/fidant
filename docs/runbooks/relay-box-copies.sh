@@ -8,7 +8,8 @@ ATONCE=12
 HOME_REGION=eu-north-1
 LIGHTSAIL="instance-snapshots disk-snapshots instances disks export-records"
 EC2="images image-bin ebs-snapshots ebs-snapshot-bin volumes volume-bin ec2-instances"
-PLACES="instance-snapshots disk-snapshots auto-snapshots instances disks export-records $EC2 region-switches"
+PLACES="$LIGHTSAIL auto-snapshots $EC2 copy-calls region-switches"
+COPY_CALLS="CreateInstanceSnapshot CreateDiskSnapshot EnableAddOn CopySnapshot ExportSnapshot CreateInstancesFromSnapshot CreateDiskFromSnapshot CreateCloudFormationStack RunInstances CreateImage CopyImage CreateSnapshot CreateSnapshots CreateVolume CreateStoreImageTask ExportImage CreateInstanceExportTask ModifySnapshotAttribute ModifyImageAttribute"
 
 [ $# = 0 ] || { echo "usage: bash $0" >&2; exit 2; }
 for tool in aws jq xargs; do
@@ -32,9 +33,9 @@ ask() {
   aws "$@" --output json --cli-connect-timeout 5 --cli-read-timeout 20 >"$out" 2>"$out.err" </dev/null && jq -e 'type == "object"' "$out" >/dev/null 2>"$out.err"
 }
 
-# Writes <job>.ok with one line per item only after every page was read; a job without it counts as failed.
+# Writes <job>.ok, one line per item and a last line "end", only after every page was read; a job without that line counts as failed.
 search() {
-  local region=$1 place=$2 name=${3:-} profile=fidant-poc key each=. row next="" token
+  local region=$1 place=$2 name=${3:-} profile=fidant-poc key each=. row next="" token page rows="" nl=$'\n'
   local job=$dir/$1.$2.${3:-}
   set --
   case $place in
@@ -48,10 +49,11 @@ search() {
   image-bin) key=Images row='.ImageId, .Name, .RecycleBinEnterTime'; set -- ec2 list-images-in-recycle-bin ;;
   ebs-snapshots) key=Snapshots row='.SnapshotId, .VolumeId, .StartTime'; set -- ec2 describe-snapshots --owner-ids self ;;
   ebs-snapshot-bin) key=Snapshots row='.SnapshotId, .VolumeId, .RecycleBinEnterTime'; set -- ec2 list-snapshots-in-recycle-bin ;;
-  volumes) key=Volumes row='.VolumeId, .SnapshotId, .CreateTime'; set -- ec2 describe-volumes ;;
+  volumes) key=Volumes row='.VolumeId, .SnapshotId, .CreateTime'; set -- ec2 describe-volumes --include-managed-resources ;;
   volume-bin) key=Volumes row='.VolumeId, .SnapshotId, .RecycleBinEnterTime'; set -- ec2 list-volumes-in-recycle-bin ;;
-  ec2-instances) key=Reservations each='.Instances[]' row='.InstanceId, .ImageId, .LaunchTime'; set -- ec2 describe-instances ;;
-  region-switches) key=Events profile=$name row='.EventName, $name, .EventTime'; set -- cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=DisableRegion ;;
+  ec2-instances) key=Reservations each='.Instances[]' row='.InstanceId, .ImageId, .LaunchTime'; set -- ec2 describe-instances --include-managed-resources ;;
+  copy-calls) key=Events each='.CloudTrailEvent | fromjson | select(.errorCode == null)' row='.eventName, (.userIdentity.sessionContext.sessionIssuer.userName // .userIdentity.invokedBy // .userIdentity.type // "-" | gsub("[0-9]{12}"; "ACCOUNT")), .eventTime'; set -- cloudtrail lookup-events --lookup-attributes "AttributeKey=EventName,AttributeValue=$name" ;;
+  region-switches) key=Events profile=$name each='.CloudTrailEvent | fromjson | select(.errorCode == null)' row='(.requestParameters | .RegionName? // .regionName? // "-"), $name, .eventTime'; set -- cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=DisableRegion ;;
   *) return ;;
   esac
   while :; do
@@ -59,15 +61,20 @@ search() {
       reason "$job.json.err" >"$job.why"
       return
     fi
-    # The live relay box and its own system disk are the only things expected here.
-    if ! jq -r --arg key "$key" --arg region "$region" --arg place "$place" --arg name "$name" --arg live "$live" --arg home "$HOME_REGION" '
-      if (.[$key] | type) != "array" then error("no list") else .[$key][] end | '"$each"'
+    # The live relay box and its own system disk are the only things expected here. The last line, "next", shows that jq got to the end.
+    page=$(jq -r --arg key "$key" --arg region "$region" --arg place "$place" --arg name "$name" --arg live "$live" --arg home "$HOME_REGION" '
+      . as $page
+      | (if (.[$key] | type) != "array" then error("no list") else .[$key][] end | '"$each"'
       | select(($live != "" and $region == $home and (($place == "instances" and .name == $live) or ($place == "disks" and .isSystemDisk == true and .attachedTo == $live))) | not)
-      | [$region, '"$row"'] | map(. // "-" | tostring | gsub("[[:cntrl:]]"; " ")) | "found   \($place)  " + join("  ")' "$job.json" >>"$job.rows" 2>/dev/null; then
+      | [$region, '"$row"'] | map(. // "-" | tostring | gsub("[[:cntrl:]]"; " ")) | "found   \($place)  " + join("  ")),
+      "next \($page | .NextToken // .nextToken // .nextPageToken // "")"' "$job.json" 2>/dev/null) || page=""
+    token=${page##*"$nl"}
+    if [ "${token#next }" = "$token" ]; then
       echo "unreadable answer" >"$job.why"
       return
     fi
-    token=$(jq -r '.NextToken // .nextToken // .nextPageToken // empty' "$job.json")
+    rows=$rows${page%"$token"}
+    token=${token#next }
     [ -n "$token" ] || break
     if [ "$place" != volume-bin ] || [ "$token" = "$next" ]; then
       echo "not every page was read" >"$job.why"
@@ -75,12 +82,12 @@ search() {
     fi
     next=$token
   done
-  mv "$job.rows" "$job.ok"
+  printf '%send\n' "$rows" >"$job.ok"
 }
 
+# What xargs or a job in it fails to do leaves no <job>.ok, so its exit status adds nothing.
 run_jobs() {
-  [ ! -s "$1" ] || xargs -P "$ATONCE" -L 1 bash -c 'search "$@"' _ <"$1"
-  cat "$1" >>"$dir/jobs"
+  printf '%s\n' "$@" | xargs -P "$ATONCE" -L 1 "$BASH" -c 'search "$@"' _
 }
 
 clean_up() {
@@ -95,13 +102,13 @@ stop() {
 }
 
 ask "$dir/me" sts get-caller-identity --profile fidant-poc --region "$HOME_REGION" || stop "the sign-in to fidant-poc failed ($(reason "$dir/me.err")). Run: aws sso login --sso-session fidant"
-account=$(jq -r '.Account // empty' "$dir/me")
+account=$(jq -er .Account "$dir/me") || stop "the sign-in's answer is unreadable"
 
 ask "$dir/ec2" ec2 describe-regions --all-regions --profile fidant-poc --region "$HOME_REGION" || stop "the list of Regions failed ($(reason "$dir/ec2.err"))"
 ask "$dir/ls" lightsail get-regions --profile fidant-poc --region "$HOME_REGION" || stop "the list of Lightsail Regions failed ($(reason "$dir/ls.err"))"
-on=$(jq -r '.Regions[]? | select(.OptInStatus != "not-opted-in") | .RegionName' "$dir/ec2")
-off=$(jq -r '.Regions[]? | select(.OptInStatus == "not-opted-in") | .RegionName' "$dir/ec2")
-boxes=$(jq -r '.regions[]?.name' "$dir/ls" | grep -vxF -e "${off:-none}")
+on=$(jq -r '.Regions[] | select(.OptInStatus != "not-opted-in") | .RegionName' "$dir/ec2") &&
+  off=$(jq -r '.Regions[] | select(.OptInStatus == "not-opted-in") | .RegionName' "$dir/ec2") &&
+  boxes=$(jq -r --arg off "$off" '($off | split("\n")) as $off | .regions[].name | select(. as $name | $off | index([$name]) | not)' "$dir/ls") || stop "the lists of Regions are unreadable"
 for region in "$HOME_REGION" us-east-1; do
   grep -qxF "$region" <<<"$on" && grep -qxF "$region" <<<"$boxes" || stop "the lists of Regions lack $region"
 done
@@ -126,64 +133,78 @@ fi
 export live HOME_REGION
 export -f ask reason search
 
-echo "Searching $(grep -c . <<<"$on") Regions, $(grep -c . <<<"$boxes") of them with Lightsail, $ATONCE calls at a time."
-echo "Regions that are off, not searched: $(tr '\n' ' ' <<<"${off:-none}")"
+jobs=()
+for place in $LIGHTSAIL; do for region in $boxes; do jobs+=("$region $place"); done; done
+for place in $EC2; do for region in $on; do jobs+=("$region $place"); done; done
+for call in $COPY_CALLS; do for region in $on; do jobs+=("$region copy-calls $call"); done; done
+for profile in fidant-poc fidant-mgmt; do jobs+=("us-east-1 region-switches $profile"); done
 
-: >"$dir/jobs"
-{
-  for region in $boxes; do for place in $LIGHTSAIL; do echo "$region $place"; done; done
-  for region in $on; do for place in $EC2; do echo "$region $place"; done; done
-  for profile in fidant-poc fidant-mgmt; do echo "us-east-1 region-switches $profile"; done
-} >"$dir/first"
-run_jobs "$dir/first"
+echo "Searching every Region that is on:" $on
+echo "Regions that are off, not searched:" ${off:-none}
+echo "Regions without Lightsail are searched for the rest. $ATONCE calls at a time."
+run_jobs "${jobs[@]}"
 
 # Automatic snapshots are listed per box and disk, so a Region whose boxes or disks are unread stays unread here too.
-: >"$dir/second"
+second=()
 for region in $boxes; do
-  if [ -e "$dir/$region.instances..ok" ] && [ -e "$dir/$region.disks..ok" ]; then
-    jq -r --arg region "$region" '(.instances // .disks)[] | "\($region) auto-snapshots \(.name)"' "$dir/$region.instances..json" "$dir/$region.disks..json" >>"$dir/second"
+  if [ -e "$dir/$region.instances..ok" ] && [ -e "$dir/$region.disks..ok" ] &&
+    names=$(jq -rs 'if length == 2 then .[] else error("not two lists") end | (.instances // .disks)[].name' "$dir/$region.instances..json" "$dir/$region.disks..json" 2>/dev/null); then
+    for name in $names; do second+=("$region auto-snapshots $name"); done
   else
-    echo "$region auto-snapshots" >>"$dir/jobs"
+    jobs+=("$region auto-snapshots")
     echo "its boxes or disks are unread" >"$dir/$region.auto-snapshots..why"
   fi
 done
-run_jobs "$dir/second"
+if [ ${#second[@]} -gt 0 ]; then
+  jobs+=("${second[@]}")
+  run_jobs "${second[@]}"
+fi
 
 if [ -n "$live" ]; then
-  echo "The relay box is $live, made $(jq -r --arg live "$live" '.instances[]? | select(.name == $live) | .createdAt' "$dir/$HOME_REGION.instances..json" 2>/dev/null)."
+  if made=$(jq -er --arg live "$live" '.instances[] | select(.name == $live) | .createdAt' "$dir/$HOME_REGION.instances..json" 2>/dev/null); then
+    echo "The relay box is $live, made $made."
+  else
+    why="when the relay box was made could not be read"
+  fi
 fi
 echo
-: >"$dir/summary"
-copies=0 failures=0
-while read -r place; do
-  jobs=0 failed=0 found=0
-  while read -r region _ name; do
-    job=$dir/$region.$place.${name:-}
-    jobs=$((jobs + 1))
-    if [ -e "$job.ok" ]; then
-      cat "$job.ok"
-      found=$((found + $(grep -c . "$job.ok")))
+summary="" copies=0 failures=0
+for place in $PLACES; do
+  count=0 failed=0 found=0
+  for job in "${jobs[@]}"; do
+    region=${job%% *} name=${job#* }
+    [ "${name%% *}" = "$place" ] || continue
+    name=${name#"$place"} name=${name# }
+    count=$((count + 1))
+    rows=$(cat "$dir/$region.$place.$name.ok" 2>/dev/null) || rows=""
+    if [ "${rows##*$'\n'}" = end ]; then
+      lines=${rows//[!$'\n']/}
+      found=$((found + ${#lines}))
+      printf '%s' "${rows%end}"
     else
-      echo "failed  $place  $region  ${name:+$name  }$(cat "$job.why" 2>/dev/null || echo "no answer")"
+      echo "failed  $place  $region  ${name:+$name  }$(cat "$dir/$region.$place.$name.why" 2>/dev/null || echo "no answer")"
       failed=$((failed + 1))
     fi
-  done < <(grep -E "^[^ ]+ $place( |$)" "$dir/jobs")
-  copies=$((copies + found)) failures=$((failures + failed))
-  if [ "$failed" -gt 0 ]; then
-    echo "$place: UNKNOWN, $failed of $jobs calls failed, $found found" >>"$dir/summary"
+  done
+  copies=$((copies + found))
+  if [ "$count" = 0 ]; then
+    failures=$((failures + 1))
+    summary+="$place: UNKNOWN, nothing was asked"$'\n'
+  elif [ "$failed" -gt 0 ]; then
+    failures=$((failures + failed))
+    summary+="$place: UNKNOWN, $failed of $count calls failed, $found found"$'\n'
   elif [ "$found" -gt 0 ]; then
-    echo "$place: FOUND $found" >>"$dir/summary"
+    summary+="$place: FOUND $found"$'\n'
   else
-    echo "$place: none" >>"$dir/summary"
+    summary+="$place: none"$'\n'
   fi
-done < <(tr ' ' '\n' <<<"$PLACES")
+done
 
 echo
 echo "boundary: $boundary"
 echo "relay box: ${why:-known}"
-cat "$dir/summary"
-echo
-echo "$(grep -c . "$dir/jobs") searches in $SECONDS seconds."
+echo "$summary"
+echo "${#jobs[@]} searches in $SECONDS seconds."
 clean_up
 if [ "$failures" -gt 0 ] || [ "$boundary" = UNKNOWN ] || [ -n "$why" ]; then
   echo "Result: NOT KNOWN. Something above could not be read, so run it again. $copies found so far."

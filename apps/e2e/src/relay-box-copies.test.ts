@@ -66,8 +66,8 @@ case "$*" in
 *get-export-snapshot-records*) echo '{"exportSnapshotRecords":[]}' ;;
 *describe-images*|*list-images*) echo '{"Images":[]}' ;;
 *describe-snapshots*|*list-snapshots*) echo '{"Snapshots":[]}' ;;
-*describe-volumes*|*list-volumes*) echo '{"Volumes":[]}' ;;
-*describe-instances*) echo '{"Reservations":[]}' ;;
+*describe-volumes*--include-managed-resources*|*list-volumes*) echo '{"Volumes":[]}' ;;
+*describe-instances*--include-managed-resources*) echo '{"Reservations":[]}' ;;
 *lookup-events*) echo '{"Events":[]}' ;;
 *) echo "unknown call" >&2; exit 252 ;;
 esac
@@ -75,19 +75,38 @@ esac
 );
 chmodSync(join(bin, "aws"), 0o755);
 
-const run = (fake = "") => {
+// DIES is a pattern on "<tool> <arguments>": a call that matches it is killed.
+for (const tool of ["jq", "xargs", "grep", "cat", "mktemp"]) {
+  const real = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(
+    join(bin, tool),
+    `#!/bin/sh
+case "${tool} $*" in $DIES) kill -9 $$ ;; esac
+exec '${real}' "$@"
+`,
+  );
+  chmodSync(join(bin, tool), 0o755);
+}
+
+const run = (fake = "", dies = "") => {
   rmSync(log, { force: true });
   rmSync(temp, { recursive: true, force: true });
   spawnSync("mkdir", [temp]);
   const { status, stdout } = spawnSync("bash", [script], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: temp, AWS_FAKE: fake },
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      TMPDIR: temp,
+      AWS_FAKE: fake,
+      DIES: dies,
+    },
     encoding: "utf8",
   });
   assert.deepEqual(readdirSync(temp), [], "the raw answers are deleted");
   return { status, stdout, result: stdout.trimEnd().split("\n").at(-1) };
 };
 const answer = (pattern: string, body: unknown) =>
-  `\n${pattern}) echo '${JSON.stringify(body)}'; exit 0 ;;`;
+  `\n${pattern}) printf '%s\\n' '${JSON.stringify(body)}'; exit 0 ;;`;
 const refuse = (pattern: string, text: string, status = 254) =>
   `\n${pattern}) echo '${text}' >&2; exit ${status} ;;`;
 
@@ -97,10 +116,10 @@ const summary = [
   ...[
     "instance-snapshots",
     "disk-snapshots",
-    "auto-snapshots",
     "instances",
     "disks",
     "export-records",
+    "auto-snapshots",
     "images",
     "image-bin",
     "ebs-snapshots",
@@ -108,6 +127,7 @@ const summary = [
     "volumes",
     "volume-bin",
     "ec2-instances",
+    "copy-calls",
     "region-switches",
   ].map((place) => `${place}: none`),
 ].join("\n");
@@ -118,11 +138,16 @@ test("an account without copies prints the lines the runbook gives, after a sear
   assert.equal(result, "Result: clean");
   assert.ok(stdout.includes(summary), stdout);
   assert.ok(runbook.replace(/^ +/gm, "").includes(summary));
-  assert.match(stdout, /^Regions that are off, not searched: ap-east-1 $/m);
+  assert.match(stdout, /^Regions that are off, not searched: ap-east-1$/m);
   const asked = readFileSync(log, "utf8");
   assert.doesNotMatch(asked, /--region ap-east-1/);
   assert.match(asked, /list-volumes-in-recycle-bin .*--region eu-south-1/);
   assert.doesNotMatch(asked, /lightsail .*--region eu-south-1/);
+  for (const call of ["ExportSnapshot", "CreateStoreImageTask", "ModifyImageAttribute"]) {
+    for (const region of ["eu-north-1", "us-east-1", "eu-south-1"]) {
+      assert.match(asked, new RegExp(`AttributeValue=${call} .*--region ${region}`));
+    }
+  }
   assert.match(asked, new RegExp(`get-auto-snapshots --resource-name ${live} `));
 });
 
@@ -141,6 +166,9 @@ test("the script calls nothing that writes", () => {
 
 test("a copy in each place is listed and counted, and the relay box and its own system disk are not", () => {
   const at = "2026-12-01T00:00:00Z";
+  const event = (body: object) => ({
+    CloudTrailEvent: JSON.stringify({ eventTime: at, ...body }),
+  });
   const found: [place: string, pattern: string, body: unknown][] = [
     [
       "instance-snapshots",
@@ -192,7 +220,22 @@ test("a copy in each place is listed and counted, and the relay box and its own 
     [
       "region-switches",
       "*lookup-events*fidant-mgmt*",
-      { Events: [{ EventName: "DisableRegion" }] },
+      { Events: [event({ requestParameters: { RegionName: "ap-east-1" } })] },
+    ],
+    [
+      "copy-calls",
+      "*lookup-events*=CopySnapshot*eu-south-1*",
+      {
+        Events: [
+          event({
+            eventName: "CopySnapshot",
+            userIdentity: {
+              sessionContext: { sessionIssuer: { userName: "cdk-role-123456789012-eu" } },
+            },
+          }),
+          event({ eventName: "CopySnapshot", errorCode: "AccessDenied" }),
+        ],
+      },
     ],
   ];
   const { status, stdout, result } = run(
@@ -205,6 +248,10 @@ test("a copy in each place is listed and counted, and the relay box and its own 
     const count = found.filter(([name]) => name === place).length;
     assert.match(stdout, new RegExp(`^${place}: FOUND ${count}$`, "m"));
   }
+  assert.ok(
+    stdout.includes(`found   copy-calls  eu-south-1  CopySnapshot  cdk-role-ACCOUNT-eu  ${at}\n`),
+  );
+  assert.ok(stdout.includes(`found   region-switches  us-east-1  ap-east-1  fidant-mgmt  ${at}\n`));
 });
 
 test("a call that is refused, throttled, cut off, empty, unreadable or without its list is never none", () => {
@@ -257,6 +304,18 @@ test("a call that is refused, throttled, cut off, empty, unreadable or without i
       (call) => answer(call, { exportSnapshotRecords: [], nextPageToken: "t" }),
       "not every page was read",
     ],
+    [
+      "instance-snapshots",
+      "get-instance-snapshots",
+      (call) => `\n${call}) printf '{"instanceSnapshots":[]}'; kill -9 $$ ;;`,
+      "no answer",
+    ],
+    [
+      "copy-calls",
+      "=ExportSnapshot",
+      (call) => answer(call, { Events: [{ CloudTrailEvent: "{" }] }),
+      "ExportSnapshot  unreadable answer",
+    ],
   ];
   const { status, stdout, result } = run(
     cases.map(([, call, fake]) => fake(`*${call}*us-east-1*`)).join(""),
@@ -264,7 +323,7 @@ test("a call that is refused, throttled, cut off, empty, unreadable or without i
   assert.equal(status, 2, stdout);
   assert.match(result ?? "", /^Result: NOT KNOWN\./);
   for (const [place, , , why] of cases) {
-    assert.match(stdout, new RegExp(`^${place}: UNKNOWN, 1 of [23] calls failed, 0 found$`, "m"));
+    assert.match(stdout, new RegExp(`^${place}: UNKNOWN, 1 of \\d+ calls failed, 0 found$`, "m"));
     assert.ok(stdout.includes(`failed  ${place}  us-east-1  ${why}`), stdout);
   }
   assert.doesNotMatch(stdout, /123456789012|someone@/);
@@ -329,5 +388,82 @@ test("without a sign-in or a full list of Regions nothing is searched", () => {
     assert.equal(status, 2, stdout);
     assert.match(result ?? "", /^Result: NOT KNOWN\. Nothing was searched: /);
     assert.doesNotMatch(stdout, /: none$/m);
+  }
+});
+
+test("a step of the script's own that is killed is never none", () => {
+  const nothing = /^Result: NOT KNOWN\. Nothing was searched: /m;
+  const cases: [dies: string, line: RegExp, fake?: string][] = [
+    ["mktemp*", /^$/],
+    ['jq*type == "object"*', nothing],
+    ["jq*.Account*", nothing],
+    ['jq*!= "not-opted-in"*', nothing],
+    ['jq*== "not-opted-in"*', nothing],
+    ["jq*.regions*", nothing],
+    ["grep*", nothing],
+    ["jq*DefaultVersionId*", /^boundary: UNKNOWN$/m, refuse('*"--version-id  --"*', "empty")],
+    ["jq*PolicyVersion*", /^boundary: UNKNOWN$/m],
+    ["jq*staticIp*", /^relay box: the static IP/m],
+    ["jq*StackResources*", /^relay box: the static IP/m],
+    ["jq*.name == $live) | .createdAt*", /^relay box: when the relay box was made/m],
+    ["jq*length == 2*", /^auto-snapshots: UNKNOWN, 2 of 2 calls failed/m],
+    ["xargs*", /^images: UNKNOWN, 3 of 3 calls failed/m],
+    ["cat*", /^images: UNKNOWN, 3 of 3 calls failed/m],
+  ];
+  for (const [dies, line, fake] of cases) {
+    const { status, stdout } = run(fake, dies);
+    assert.equal(status, 2, `${dies}\n${stdout}`);
+    assert.match(stdout, line, dies);
+  }
+  for (const region of ["eu-north-1", "us-east-1"]) {
+    const { stdout } = run("", `jq*--arg region ${region} *`);
+    const other = region === "us-east-1" ? "auto-snapshots" : "region-switches";
+    for (const place of summary
+      .split("\n")
+      .slice(2)
+      .map((line) => line.split(":")[0])) {
+      if (place !== other) {
+        assert.match(stdout, new RegExp(`^${place}: UNKNOWN, `, "m"));
+      }
+    }
+  }
+});
+
+test("a place that nothing was asked about is not known", () => {
+  const { status, stdout } = run(answer("*get-instances*", { instances: [] }));
+  assert.equal(status, 2);
+  assert.match(stdout, /^auto-snapshots: UNKNOWN, nothing was asked$/m);
+});
+
+test("the runbook deletes a box only when the relay box is known and it is another one", () => {
+  const block = runbook.match(/```sh\n(live=[\s\S]*?)```/)?.[1] ?? "";
+  assert.match(block, /delete-instance/);
+  const old = "fidant-relay-sto-old";
+  const cases: [region: string, name: string, attached: string, made: string, says: string][] = [
+    ["eu-north-1", old, live, live, "Succeeded"],
+    ["us-east-1", live, live, live, "Succeeded"],
+    ["eu-north-1", live, live, live, "live box, not deleted"],
+    ["eu-north-1", live, old, live, "relay box not known, not deleted"],
+    ["eu-north-1", old, live, "", "relay box not known, not deleted"],
+    ["eu-north-1", old, "", "", "relay box not known, not deleted"],
+    ["eu-north-1", old, "None", "None", "relay box not known, not deleted"],
+  ];
+  for (const [region, name, attached, made, says] of cases) {
+    const fake = `
+*get-static-ip*) echo '${attached}'; exit 0 ;;
+*describe-stack-resources*) echo '${made}'; exit 0 ;;
+*"delete-instance --instance-name ${name} "*"--region ${region}"*) echo Succeeded; exit 0 ;;`;
+    const { stdout } = spawnSync("bash", ["-c", block], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        AWS_FAKE: fake,
+        DIES: "",
+        R: region,
+        n: name,
+      },
+      encoding: "utf8",
+    });
+    assert.equal(stdout, `${says}\n`, `${region} ${name}`);
   }
 });
