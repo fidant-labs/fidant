@@ -77,7 +77,7 @@ export const en = {
         items: [
           "Each browser asks our STUN service for its public address.",
           "The file then goes straight between the browsers over the internet.",
-          "Your page shows which route each connection took.",
+          "Your page shows which route a connection takes, if your browser says.",
         ],
         body: [],
       },
@@ -397,7 +397,7 @@ export const en = {
       travel: {
         heading: "How the file travels",
         body: [
-          "Both browsers start with only our STUN service, so WebRTC tries the direct routes first, without the relay. The direct routes go over the local network, or through each side's public address, which the browser learns from our STUN service. The file then goes straight between the browsers. The sender's page shows which route each connection took.",
+          "Both browsers start with only our STUN service, so WebRTC tries the direct routes first, without the relay. The direct routes go over the local network, or through each side's public address, which the browser learns from our STUN service. The file then goes straight between the browsers. Both pages show whether the connection is direct or goes through our relay, or nothing if the browser doesn't say. If the relay carried any part of a transfer, they keep saying so until it is done and after.",
           "On both direct routes, each browser's request shows our STUN service its public IP address. The two browsers ask at about the same time, so our STUN service can usually tell which two addresses belong together. The browsers add the relay if you allow it, the relay is available and nothing has connected 3 seconds after the recipient answers. The relay can then learn that the two addresses belong together.",
           "On every route, each browser sees the other's IP address, like on a video call.",
         ],

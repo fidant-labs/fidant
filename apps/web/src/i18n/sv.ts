@@ -75,7 +75,7 @@ export const sv: { technical: Technical } = {
         items: [
           "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress.",
           "Filen går sedan direkt mellan webbläsarna över internet.",
-          "Din sida visar vilken väg varje anslutning tog.",
+          "Din sida visar vilken väg en anslutning tar, om din webbläsare berättar det.",
         ],
         body: [],
       },
@@ -395,7 +395,7 @@ export const sv: { technical: Technical } = {
       travel: {
         heading: "Så färdas filen",
         body: [
-          "Båda webbläsarna börjar med bara vår STUN-tjänst, så WebRTC provar de direkta vägarna först, utan reläet. De direkta vägarna går över det lokala nätverket, eller via varje sidas offentliga adress, som webbläsaren får veta från vår STUN-tjänst. Filen går då direkt mellan webbläsarna. Avsändarens sida visar vilken väg varje anslutning tog.",
+          "Båda webbläsarna börjar med bara vår STUN-tjänst, så WebRTC provar de direkta vägarna först, utan reläet. De direkta vägarna går över det lokala nätverket, eller via varje sidas offentliga adress, som webbläsaren får veta från vår STUN-tjänst. Filen går då direkt mellan webbläsarna. Båda sidorna visar om anslutningen är direkt eller går via vårt relä, eller ingenting om webbläsaren inte berättar det. Om reläet bar någon del av en överföring fortsätter de att säga det tills den är klar och efteråt.",
           "På båda de direkta vägarna visar varje webbläsares fråga vår STUN-tjänst dess offentliga IP-adress. De två webbläsarna frågar ungefär samtidigt, så vår STUN-tjänst kan oftast se vilka två adresser som hör ihop. Webbläsarna lägger till reläet om du tillåter det, reläet är tillgängligt och ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat. Reläet kan då få veta att de två adresserna hör ihop.",
           "På alla vägar ser varje webbläsare den andras IP-adress, precis som i ett videosamtal.",
         ],
