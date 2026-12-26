@@ -49,7 +49,7 @@ Run every command from the root of a clone of the repository, in your own termin
      extras: <n> workers: <m>
      ```
 
-   - The list holds the files the bad release added and the assets of every earlier release. It needs no judgment: step 4 deletes every key on it, except that it puts the worker at each `.js` key outside `assets/`, which a bad page could have registered as a service worker for every page. Keep the output, `check.txt`, as the list for step 4's undo.
+   - The list holds the files the bad release added, the assets of every earlier release and the releases' signed lists (`attestations/<commit>.json`). It needs no judgment: step 4 deletes every key on it, except that it puts the worker at each `.js` key outside `assets/`, which a bad page could have registered as a service worker for every page. Keep the output, `check.txt`, as the list for step 4's undo.
    - When it prints `release run: could not download run <run id>'s web build, which GitHub keeps 30 days; re-run that release as the runbook says, then this`, the build was deleted, its download failed or the run is over 30 days old. When `gh run view <run id> --repo fidant-labs/fidant --json createdAt --jq .createdAt` is over 30 days ago, GitHub refuses a re-run: merge a pull request that changes only Markdown outside `apps/infra/`, and once step 2's checks pass for its release run, run check again with that run's ID. Otherwise, re-run all jobs of the run with `gh run rerun <run id> --repo fidant-labs/fidant`. The re-run builds the same commit again, uploads that build and invalidates `/*`, behind the stop. Once `gh run view <run id> --repo fidant-labs/fidant --json status,conclusion --jq '.status + " " + .conclusion'` prints `completed success`, run check again.
    - When it refuses with any other `release run:` line, run step 2's checks again.
 4. Clean the bucket: `bash docs/runbooks/malicious-release.sh clean <run id> <revert sha>`. While it runs, merge nothing to `main` and start no release run or re-run: a release that uploads after clean has listed the bucket can lose the new keys it uploaded, because clean deletes every key the run's build lacks.
@@ -96,6 +96,7 @@ Run every command from the root of a clone of the repository, in your own termin
      `served` is the last check of `promote-by-hand.md`, against the edge nearest you. When the distribution had already deployed, the `distribution` line reads `fidant.se distribution already Deployed, so deployed after is not measured` and no `deployed after` line follows.
    - Then `curl -s -o /dev/null -w '%{http_code}\n' https://fidant.se/signals.json` must print `200`.
    - `main`'s `site.js` answers every update check with the unregistering worker before the bucket, at any path, so a browser that still has a bad worker gets it at its next update check, unless the browser answers that check from its HTTP cache (see "What stays exposed"). The workers that step 4 put stay in the bucket too, for a function without that answer, where a 404 would keep the bad worker.
+   - Clean also deleted the copy of this release's signed list on fidant.se, so `served-code.yml` reports it missing until the next release. To put it back now, re-run the job `release / copy` of `<run id>`, as steps 2 and 3 of "When the issue says that a signed list is missing" in `served-code.md` say.
 
 ## What stays exposed
 

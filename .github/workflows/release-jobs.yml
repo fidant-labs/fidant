@@ -79,6 +79,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      list: ${{ steps.list.outputs.list }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,6 +94,20 @@ jobs:
         env:
           SIGNALS_FILE: signals.json
         run: pnpm --filter @fidant/web build
+      # A failure here leaves the release without a signed list and doesn't stop it.
+      - name: Hash the list of page files
+        id: list
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          cd apps/web/dist
+          odd=$(find . -mindepth 1 | LC_ALL=C grep -cvE '^\./[A-Za-z0-9._/-]+$' || true)
+          if [ "$odd" != 0 ] || [ -n "$(find . ! -type f ! -type d)" ]; then
+            echo "::error::the web client holds a name with an unexpected character, a link or a special file, so its files are not listed"
+            exit 1
+          fi
+          list=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's|  \./|  |' | sha256sum | cut -c1-64)
+          echo "list=$list" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web
@@ -354,3 +370,108 @@ jobs:
             exit 1
           fi
           echo "invalidated every path of the fidant.se distribution"
+
+  # Signs one list with the path and SHA-256 of every page file (0183). It checks out nothing, installs nothing and runs nothing the web job made. It names no environment, so the release role refuses its token.
+  # No job of the release needs it, and its failure doesn't fail the run: served-code.yml reports a missing list. Its steps' limits add up to less than the job's, because running into the job's limit cancels it.
+  attest:
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    continue-on-error: true
+    permissions:
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.save.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 2
+        with:
+          name: web
+          path: ${{ runner.temp }}/web
+      - name: Check the files are the ones the web job built
+        timeout-minutes: 1
+        env:
+          LIST_SHA256: ${{ needs.web.outputs.list }}
+        run: |
+          set -euo pipefail
+          [[ $LIST_SHA256 =~ ^[0-9a-f]{64}$ ]] || { echo "::error::the web job gave no list, so nothing is signed"; exit 1; }
+          cd "$RUNNER_TEMP/web"
+          odd=$(find . -mindepth 1 | LC_ALL=C grep -cvE '^\./[A-Za-z0-9._/-]+$' || true)
+          if [ "$odd" != 0 ] || [ -n "$(find . ! -type f ! -type d)" ]; then
+            echo "::error::the web artifact holds a name with an unexpected character, a link or a special file, so nothing is signed"
+            exit 1
+          fi
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's|  \./|  |' >"$RUNNER_TEMP/list"
+          [ "$(sha256sum "$RUNNER_TEMP/list" | cut -c1-64)" = "$LIST_SHA256" ] || { echo "::error::the web artifact is not the one the web job built, so nothing is signed"; exit 1; }
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest
+        timeout-minutes: 4
+        with:
+          subject-checksums: ${{ runner.temp }}/list
+      - name: Save the signed list
+        id: save
+        timeout-minutes: 1
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/signed"
+          cp "$BUNDLE" "$RUNNER_TEMP/signed/list.json"
+          digest=$(sha256sum "$RUNNER_TEMP/signed/list.json" | cut -c1-64)
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 2
+        with:
+          name: signed-list
+          path: ${{ runner.temp }}/signed
+          retention-days: 30
+          if-no-files-found: error
+
+  # Publishes the signed list at https://fidant.se/attestations/<commit>.json. The release role can write to the pages' bucket and delete nothing there, and the bucket keeps every version of a file.
+  # Holds AWS credentials, so it checks out nothing and runs only pinned actions and the aws CLI.
+  copy:
+    needs: attest
+    if: needs.attest.outputs.digest != ''
+    runs-on: ubuntu-latest
+    environment: app
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 2
+        with:
+          name: signed-list
+          path: ${{ runner.temp }}/signed
+      - name: Check the list is the one the attest job signed
+        timeout-minutes: 1
+        env:
+          ACCOUNT: ${{ secrets.FIDANT_POC_ACCOUNT }}
+          LIST_SHA256: ${{ needs.attest.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ $ACCOUNT =~ ^[0-9]{12}$ ]] || { echo "::error::FIDANT_POC_ACCOUNT is empty or not 12 digits, so the copy job does not sign in"; exit 1; }
+          [ "$(sha256sum "$RUNNER_TEMP/signed/list.json" | cut -c1-64)" = "$LIST_SHA256" ] || { echo "::error::the artifact is not the list the attest job signed"; exit 1; }
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        timeout-minutes: 2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.FIDANT_POC_ACCOUNT }}:role/fidant-release
+          role-duration-seconds: 900
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Publish the signed list
+        timeout-minutes: 2
+        env:
+          ACCOUNT: ${{ secrets.FIDANT_POC_ACCOUNT }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ $ACCOUNT =~ ^[0-9]{12}$ && $SHA =~ ^[0-9a-f]{40}$ ]] || { echo "::error::unexpected input"; exit 1; }
+          # An access error names the account, so its stderr goes nowhere.
+          if ! aws s3 cp "$RUNNER_TEMP/signed/list.json" "s3://fidant-pages-$ACCOUNT-eu-north-1/attestations/$SHA.json" --cache-control "max-age=0, s-maxage=86400" --region eu-north-1 --only-show-errors 2>/dev/null; then
+            echo "::error::could not publish the signed list"
+            exit 1
+          fi
+          echo "published https://fidant.se/attestations/$SHA.json"

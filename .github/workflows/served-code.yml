@@ -1,6 +1,6 @@
 name: Served code
 
-# Compares fidant.se with a build of the public code after each push to production and on a schedule, which GitHub can start hours late (0183). No alarm tells when it has stopped.
+# Compares fidant.se with a build of the public code, and with the signed list of the newest release's files, after each push to production and on a schedule, which GitHub can start hours late (0183). No alarm tells when it has stopped.
 on:
   push:
     branches: [production]
@@ -11,6 +11,7 @@ on:
     paths:
       - .github/workflows/served-code.yml
       - .github/scripts/check-served.ts
+      - .github/scripts/signed-list.ts
 
 permissions:
   contents: read
@@ -78,10 +79,37 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/scripts/check-served.ts "$RUNNER_TEMP/web" "$COMMIT"
 
-  # Quiet when production moved on during the run, because the push that moved it starts a run of its own.
+  # Builds and installs nothing: it compares with the list that the release signed. Not on a pull request, whose result would depend on the last release and not on its diff.
+  attested:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    outputs:
+      result: ${{ steps.compare.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - id: compare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/check-served.ts --attested
+
+  # Quiet about a comparison during which production moved on, because the push that moved it starts a run of its own.
   report:
-    needs: [build, compare]
-    if: always() && github.event_name != 'pull_request' && (needs.build.result == 'failure' || needs.build.result == 'cancelled' || needs.compare.result == 'failure' || needs.compare.result == 'cancelled') && needs.compare.outputs.result != 'superseded'
+    needs: [build, compare, attested]
+    if: >-
+      always() && github.event_name != 'pull_request' &&
+      (((needs.build.result == 'failure' || needs.build.result == 'cancelled' || needs.compare.result == 'failure' || needs.compare.result == 'cancelled') && needs.compare.outputs.result != 'superseded') ||
+      ((needs.attested.result == 'failure' || needs.attested.result == 'cancelled') && needs.attested.outputs.result != 'superseded'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -94,10 +122,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          COMPARED: ${{ needs.compare.result }}
           RESULT: ${{ needs.compare.outputs.result }}
+          ATTESTED: ${{ needs.attested.result }}
+          LISTED: ${{ needs.attested.outputs.result }}
         run: |
-          said="The check did not finish or did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why."
-          [ "$RESULT" != different ] || said="fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs."
+          case "$COMPARED $RESULT" in
+          "success "*) said="fidant.se answered with a build of the newest commit on production." ;;
+          *" different") said="fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs." ;;
+          *" superseded") said="Production moved on during the comparison with a build, so that one says nothing." ;;
+          *) said="The comparison with a build did not finish or did not compare everything, so it can't tell what fidant.se serves. A swapped site can look like this too. The run's log says why." ;;
+          esac
+          case "$ATTESTED $LISTED" in
+          "success "*) said+=$'\n\n'"fidant.se answered with the files on the signed list of the newest release." ;;
+          *" different") said+=$'\n\n'"fidant.se answered with something else than the files on the signed list of the newest release. A failed release can cause this. The log of the attested job lists what differs." ;;
+          *" one-list") said+=$'\n\n'"fidant.se answered with the files on the signed list of the newest release, but only one of the list's two places has it. The log of the attested job says which one lacks it." ;;
+          *" no-list") said+=$'\n\n'"No signed list of the newest release's files could be verified, so this comparison can't tell what fidant.se serves. The release may have made none, but a swapped site can look like this too. The log of the attested job says why." ;;
+          *" superseded") said+=$'\n\n'"Production moved on during the comparison with the signed list, so that one says nothing." ;;
+          *) said+=$'\n\n'"The comparison with the signed list of the newest release did not finish or did not compare everything, so it can't tell what fidant.se serves. A swapped site can look like this too. The log of the attested job says why." ;;
+          esac
           body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"$'\n\n'"$said"$'\n\n'"What to do next: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/served-code.md"
           # Anyone can open an issue with this title, so only one the Actions bot opened counts.
           issue=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
