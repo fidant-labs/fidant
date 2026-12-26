@@ -385,12 +385,11 @@ const say = (lines: string[]) => {
   }
 };
 
-/** Files whose content changes with most builds, so that few releases share one. GitHub finds a list by a file it names. */
-const ASKED = ["pages/index.html", "index.receive.en.html", "pages/send/index.html"];
+const own = (file: string) => readFileSync(join(PUBLIC, file));
 
 type Judged = Compared & { files: Files; faults: string[] };
 /** `trouble` is why the lists alone can't make the check pass, whatever fidant.se answered. */
-type Listed = Found & { trouble?: { result: "" | "unlisted"; text: string } };
+type Listed = Found & { trouble?: { result: "" | "one-list" | "no-list"; text: string } };
 
 /** The first of a place's lists that passes every check, or else the first that a release of `commit` signed. Prints why each other was refused. */
 async function judge(
@@ -403,12 +402,16 @@ async function judge(
   const signed: Judged[] = [];
   for (const claim of claims) {
     const compared = await against(claim.files);
-    const file = [...compared.bodies].find(
-      ([name, body]) => sha256(body) === claim.files.get(name),
-    )?.[1];
+    // Files of this checkout too, so that a site that changed every file can't keep gh from checking the list.
+    const file = [
+      ...compared.bodies,
+      ...publicFiles.map((name) => [name, own(name)] as const),
+    ].find(([name, body]) => sha256(body) === claim.files.get(name))?.[1];
     try {
       if (!file) {
-        throw new Error("fidant.se answered with no file it names, so gh can't check it");
+        throw new Error(
+          "neither fidant.se nor this checkout has a file it names, so gh can't check it",
+        );
       }
       verify(claim, commit, file, gh);
     } catch (error) {
@@ -440,10 +443,9 @@ export async function compareListed(commit: string, gh: Gh): Promise<Listed> {
   const store = "GitHub's attestation store";
   const copy = await published(url, commit);
   const copied = await judge(url, copy, commit, against, gh);
-  const asked = copied
-    ? ASKED.flatMap((file) => copied.files.get(file) ?? [])
-    : [...(await compare(new Map(ASKED.map((file) => [file, ""])))).bodies.values()].map(sha256);
-  const kept = await stored(asked, commit);
+  // Never by what fidant.se answered, which a swapped site chooses. Few releases share a front page, and nearly all robots.txt.
+  const digest = copied?.files.get("pages/index.html") ?? sha256(own("robots.txt"));
+  const kept = await stored(digest, commit);
   const places = [
     { where: url, lookup: copy, judged: copied },
     { where: store, lookup: kept, judged: await judge(store, kept, commit, against, gh) },
@@ -465,11 +467,11 @@ export async function compareListed(commit: string, gh: Gh): Promise<Listed> {
       trouble: silent
         ? {
             result: "",
-            text: `no signed list of ${commit} was found, but a place that may hold one gave no answer that tells (listed above), so nothing was compared. Run it again.`,
+            text: `no signed list of ${commit} was found, and a place that may hold one gave no usable answer (listed above), so this can't tell what fidant.se serves: a swapped site can look like this. Run it again.`,
           }
         : {
-            result: "unlisted",
-            text: `no signed list of ${commit}'s files that passes every check was found (listed above). Its release may have made none. This doesn't tell whether fidant.se serves the published code: this script without --attested compares it with a build.`,
+            result: "no-list",
+            text: `no signed list of ${commit}'s files that passes every check was found (listed above), so this can't tell what fidant.se serves. Its release may have made none, but a swapped site can look like this too. This script without --attested compares fidant.se with a build.`,
           },
     };
   }
@@ -495,8 +497,8 @@ export async function compareListed(commit: string, gh: Gh): Promise<Listed> {
     ...(whole(judged) && missing
       ? {
           trouble: {
-            result: "unlisted" as const,
-            text: `fidant.se answered with the files on the signed list from ${where} at every address checked, but ${missing.where} doesn't have that list (listed above). A release puts it in both places, so one copy was never made or was deleted.`,
+            result: "one-list" as const,
+            text: `fidant.se answered with the files on the signed list from ${where} at every address checked, but ${missing.where} has no list that passes (listed above). A release puts its list in both places, so that one was never made, or was deleted or replaced.`,
           },
         }
       : {}),

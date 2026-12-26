@@ -334,7 +334,7 @@ test("served-code.yml's build and comparisons hold no secret and no write, and t
   );
 });
 
-test("served-code.yml reports each comparison by itself, a missing list apart from a difference, on the Actions bot's open issue or a new one", () => {
+test("served-code.yml reports each comparison by itself, a list missing in one place apart from none at all, on the Actions bot's open issue or a new one", () => {
   const title = "Served code check failed";
   const others = [
     { number: 4, title, user: { login: "someone" } },
@@ -368,20 +368,30 @@ test("served-code.yml reports each comparison by itself, a missing list apart fr
     ),
   ]);
   const open = { number: 7, title, user: { login: "github-actions[bot]" } };
-  assert.deepEqual(report({ ATTESTED: "failure", LISTED: "unlisted" }, [...others, open]), [
+  assert.deepEqual(report({ ATTESTED: "failure", LISTED: "one-list" }, [...others, open]), [
     "issue",
     "comment",
     "7",
     "--body",
     body(
       built,
-      "The signed list of the newest release's files is missing from one of its two places or both, or could not be verified. This is no sign that fidant.se serves something else. The log of the attested job says what is missing.",
+      "fidant.se answered with the files on the signed list of the newest release, but only one of the list's two places has it. The log of the attested job says which one lacks it.",
     ),
   ]);
   const said = (env: Record<string, string>) => report(env).at(-1)?.split("\n\n").slice(1, -1);
   const [unbuilt, unlisted] = said({ COMPARED: "skipped", ATTESTED: "cancelled" }) ?? [];
   assert.match(unbuilt ?? "", /with a build did not finish or did not compare everything/);
   assert.match(unlisted ?? "", /with the signed list of the newest release did not finish/);
+  for (const untold of [unbuilt, unlisted]) {
+    assert.match(
+      untold ?? "",
+      /can't tell what fidant\.se serves\. A swapped site can look like this/,
+    );
+  }
+  assert.equal(
+    said({ ATTESTED: "failure", LISTED: "no-list" })?.[1],
+    "No signed list of the newest release's files could be verified, so this comparison can't tell what fidant.se serves. The release may have made none, but a swapped site can look like this too. The log of the attested job says why.",
+  );
   assert.match(
     said({ ATTESTED: "failure", LISTED: "different" })?.[1] ?? "",
     /^fidant\.se answered with something else than the files on the signed list/,

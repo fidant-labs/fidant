@@ -97,9 +97,9 @@ export async function published(url: string, commit: string): Promise<Lookup> {
   }
 }
 
-/** The lists of `commit` in GitHub's attestation store that name a file with one of `digests`. GitHub answers without a sign-in. */
+/** The lists of `commit` in GitHub's attestation store that name a file with `digest`. GitHub answers without a sign-in, and gives the newest first. */
 export async function stored(
-  digests: string[],
+  digest: string,
   commit: string,
   token = process.env.GITHUB_TOKEN,
 ): Promise<Lookup> {
@@ -109,41 +109,37 @@ export async function stored(
   };
   let unread = "";
   try {
-    for (const digest of new Set(digests)) {
-      let next: string | undefined = `${STORE}/sha256:${digest}?per_page=100`;
-      for (let page = 0; next; page++) {
-        if (page === PAGES_READ) {
-          unread = `it holds more than ${PAGES_READ * 100} attestations of one file`;
-          break;
-        }
-        const response: Response = await get(next, headers);
-        if (response.status === 404) {
-          break;
-        }
-        if (!response.ok) {
-          throw new Error(`it answered ${response.status}`);
-        }
-        const { attestations } = (await response.json()) as {
-          attestations: { bundle: unknown }[];
-        };
-        // ponytail: GitHub can answer with only a link to a Snappy file, as it does for cli/cli. Read those too if it starts to do so here.
-        if (attestations.some(({ bundle }) => !bundle)) {
-          unread = "it gave an attestation without its content";
-        }
-        const claims = attestations.flatMap(({ bundle }) => claimOf(bundle, commit) ?? []);
-        if (claims.length > 0) {
-          return { claims, why: "", silent: false };
-        }
-        const link = response.headers.get("link")?.match(/<([^>]+)>; rel="next"/)?.[1];
-        next = link?.startsWith("https://api.github.com/") ? link : undefined;
+    let next: string | undefined = `${STORE}/sha256:${digest}?per_page=100`;
+    for (let page = 0; next && page < PAGES_READ; page++) {
+      const response: Response = await get(next, headers);
+      if (response.status === 404) {
+        break;
       }
+      if (!response.ok) {
+        throw new Error(`it answered ${response.status}`);
+      }
+      const { attestations } = (await response.json()) as {
+        attestations: { bundle: unknown }[];
+      };
+      // ponytail: GitHub can answer with only a link to a Snappy file, as it does for cli/cli. Read those too if it starts to do so here.
+      if (attestations.some(({ bundle }) => !bundle)) {
+        unread = "it gave an attestation without its content";
+      }
+      const claims = attestations.flatMap(({ bundle }) => claimOf(bundle, commit) ?? []);
+      if (claims.length > 0) {
+        return { claims, why: "", silent: false };
+      }
+      const link = response.headers.get("link")?.match(/<([^>]+)>; rel="next"/)?.[1];
+      next = link?.startsWith("https://api.github.com/") ? link : undefined;
     }
   } catch (error) {
     unread = `it gave no answer: ${quoted(error)}`;
   }
   return {
     claims: [],
-    why: unread || "it holds no usable list of this commit for the files asked about",
+    why:
+      unread ||
+      `it has no usable list of this commit among its newest ${PAGES_READ * 100} attestations of the file asked about`,
     silent: unread !== "",
   };
 }

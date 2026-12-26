@@ -214,7 +214,7 @@ const WORKER = "hash-worker-B6Yfnp-n.js";
 /** Writes a whole small build into `dir`: every page names the script, and only the script names the worker. */
 function writeBuild(dir: string): void {
   const page = `<script type="module" src="/assets/${SCRIPT}"></script>`;
-  const files: Record<string, string> = {
+  const files: Record<string, string | Buffer> = {
     "index.html": page,
     "pages/404.html": page,
     "pages/sv/404.html": page,
@@ -228,7 +228,7 @@ function writeBuild(dir: string): void {
     [`assets/${WORKER}`]: "postMessage(1)",
   };
   for (const file of publicFiles) {
-    files[file] = "";
+    files[file] = readFileSync(new URL(`../../web/public/${file}`, import.meta.url));
   }
   for (const kind of ["receive", "submit"]) {
     files[`index.${kind}.en.html`] = `${page}${kind} en`;
@@ -481,7 +481,11 @@ const listOf = (dist: string): List => [...readBuild(dist).files];
 /** A bundle as actions/attest makes one, with what gh would find in its certificate where its signature would be. */
 const bundleOf = (
   list: List,
-  { commit = TIP, ...certificate }: { commit?: string } & Certificate = {},
+  {
+    commit = TIP,
+    says = TIP,
+    ...certificate
+  }: { commit?: string; says?: string } & Certificate = {},
 ) => ({
   signedBy: {
     subjectAlternativeName:
@@ -499,7 +503,7 @@ const bundleOf = (
         subject: list.map(([name, digest]) => ({ name, digest: { sha256: digest } })),
         predicate: {
           // What a list says of itself: anyone who can run a workflow here can claim the newest commit.
-          buildDefinition: { resolvedDependencies: [{ digest: { gitCommit: TIP } }] },
+          buildDefinition: { resolvedDependencies: [{ digest: { gitCommit: says } }] },
         },
       }),
     ).toString("base64"),
@@ -664,14 +668,14 @@ for (const [what, certificate, field] of [
     const { said, result, log } = await attest(t, (list) => only(bundleOf(list, certificate)));
     assert.match(said, /no signed list of a{40}'s files that passes every check was found/);
     assert.doesNotMatch(said, /differs/);
-    assert.equal(result, "result=unlisted\n");
+    assert.equal(result, "result=no-list\n");
     assert.match(log, new RegExp(`its certificate's ${field} is `));
   });
 }
 
 test("a list that Sigstore's public log doesn't hold, or that gh refuses, is refused", async (t) => {
   const unlogged = await attest(t, () => ({}), { gh: signing([], false) });
-  assert.equal(unlogged.result, "result=unlisted\n");
+  assert.equal(unlogged.result, "result=no-list\n");
   assert.match(unlogged.log, /public log doesn't hold it/);
   const refused = await attest(t, () => ({}), {
     gh: (args) => {
@@ -681,7 +685,7 @@ test("a list that Sigstore's public log doesn't hold, or that gh refuses, is ref
       return "";
     },
   });
-  assert.equal(refused.result, "result=unlisted\n");
+  assert.equal(refused.result, "result=no-list\n");
   assert.doesNotMatch(refused.log, /^::/m, "no answer from outside starts a line of the log");
 });
 
@@ -718,14 +722,14 @@ test("a site that mixes files of several releases differs from the newest list, 
 test("two lists of the newest commit that cover the site only together don't pass", async (t) => {
   const { said, result, log } = await attest(t, (list) => ({
     store: [
-      bundleOf(list.filter(([name]) => name !== "robots.txt")),
+      bundleOf(list.filter(([name]) => name !== "llms.txt")),
       bundleOf(list.filter(([name]) => name !== "cli.json")),
     ],
     copy: 404,
   }));
   assert.match(said, /the signed list of a{40} is incomplete/);
   assert.equal(result, "");
-  assert.match(log, /^robots\.txt is missing$/m);
+  assert.match(log, /^llms\.txt is missing$/m);
 });
 
 test("a list without a file the site needs, a script that only another script names included, doesn't pass", async (t) => {
@@ -772,29 +776,94 @@ test("a list with other paths doesn't pass: a page the site has no address for, 
   ] as List) {
     const { said, result, log } = await attest(t, (list) => only(bundleOf([...list, extra])));
     assert.match(said, /no signed list of a{40}'s files that passes/, extra[0]);
-    assert.equal(result, "result=unlisted\n");
+    assert.equal(result, "result=no-list\n");
     assert.doesNotMatch(log, /::error/);
   }
   const long: List = Array.from({ length: 1024 }, (_, i) => [`${i}.js`, sha256("")]);
   const flood = await attest(t, (list) => only(bundleOf([...list, ...long])));
-  assert.equal(flood.result, "result=unlisted\n");
+  assert.equal(flood.result, "result=no-list\n");
   assert.doesNotMatch(flood.log, /1023\.js/);
 });
 
-test("a release without a list, or with one in only one place, is reported without saying that fidant.se differs", async (t) => {
-  const none = await attest(t, () => ({ store: [], copy: 404 }));
-  assert.match(none.said, /no signed list of a{40}'s files that passes every check was found/);
-  assert.match(none.said, /This doesn't tell whether fidant\.se serves the published code/);
-  assert.equal(none.result, "result=unlisted\n");
-  for (const [world, place] of [
-    [{ store: [] }, "GitHub's attestation store"],
-    [{ copy: 404 }, COPY],
-    [{ copy: "<html>" }, COPY],
-  ] as [Partial<World>, string][]) {
-    const { said, result } = await attest(t, () => world);
-    assert.ok(said.includes(`${place} doesn't have that list`), said);
-    assert.match(said, /fidant\.se answered with the files on the signed list/);
-    assert.equal(result, "result=unlisted\n");
+const CANT_TELL =
+  /no signed list of a{40}'s files that passes every check was found .*can't tell what fidant\.se serves.*a swapped site can look like this/;
+const changed: Fetch = (path, init) =>
+  new Response("bad", {
+    headers: edge(path, new Headers(init.headers).get("accept-language") ?? "").headers,
+  });
+/** The front page, the send page and the receive pages. */
+const three: Fetch = (path, init) =>
+  /^\/(send|r\/.+)?$/.test(path) ? changed(path, init) : undefined;
+/** The list of an older release, whose pages all differ. */
+const older = (list: List): List =>
+  list.map(([name, digest]) =>
+    name.startsWith("pages/") ? [name, sha256("bad")] : [name, digest],
+  );
+
+test("a changed fidant.se is reported as different while either place has the list, whatever the site answers for the copy", async (t) => {
+  const pagesOnly: Fetch = (path, init) => (pages.includes(path) ? changed(path, init) : undefined);
+  for (const [what, answer, make] of [
+    ["three pages, copy gone", three, () => ({ copy: 404 })],
+    ["three pages, no answer for the copy", three, () => ({ copy: 503 })],
+    ["every page, both lists there", changed, () => ({})],
+    ["every page, copy gone", changed, () => ({ copy: 404 })],
+    ["every page, GitHub's list gone", changed, () => ({ store: [] })],
+    [
+      "an older release with its own list",
+      pagesOnly,
+      (list) => {
+        const old = bundleOf(older(list), { commit: "b".repeat(40), says: "b".repeat(40) });
+        return { copy: old, store: [bundleOf(list), old] };
+      },
+    ],
+  ] as [string, Fetch, (list: List) => Partial<World>][]) {
+    const { said, result, log } = await attest(t, make, { answer });
+    assert.match(
+      said,
+      /fidant\.se differs from the signed list of a{40}/,
+      `${what}: ${said}\n${log}`,
+    );
+    assert.equal(result, "result=different\n", what);
+    assert.match(log, /^different \/ \(pages\/index\.html\): status 200, body differs$/m, what);
+  }
+});
+
+test("with no list in either place, a swapped fidant.se and an untouched one get the same words, which rule nothing out", async (t) => {
+  const old = (list: List) =>
+    bundleOf(older(list), { commit: "b".repeat(40), says: "b".repeat(40) });
+  const answers = [undefined, three, changed];
+  const saids = new Set<string>();
+  for (const answer of answers) {
+    for (const make of [
+      () => ({ store: [], copy: 404 }),
+      (list: List) => ({ store: [old(list)], copy: old(list) }),
+    ]) {
+      const { said, result } = await attest(t, make, answer && { answer });
+      assert.match(said, CANT_TELL);
+      assert.equal(result, "result=no-list\n");
+      saids.add(said);
+    }
+  }
+  assert.equal(saids.size, 1);
+});
+
+test("a list in only one place is reported with what the other place's list showed", async (t) => {
+  for (const [make, place] of [
+    [() => ({ store: [] }), "GitHub's attestation store"],
+    [() => ({ copy: 404 }), COPY],
+    [() => ({ copy: "<html>" }), COPY],
+    [
+      (list) => ({ copy: bundleOf(older(list), { commit: "b".repeat(40), says: "b".repeat(40) }) }),
+      COPY,
+    ],
+  ] as [(list: List) => Partial<World>, string][]) {
+    const { said, result } = await attest(t, make);
+    assert.match(
+      said,
+      /fidant\.se answered with the files on the signed list from .* at every address checked, but/,
+    );
+    assert.ok(said.includes(`${place} has no list that passes`), said);
+    assert.equal(result, "result=one-list\n");
   }
 });
 
@@ -805,7 +874,7 @@ test("a place that gives no answer isn't taken for one without the list", async 
     assert.match(passed.log, /^no list from .*: it .*answered (403|503)/m);
   }
   const { said, result } = await attest(t, () => ({ store: 403, copy: 404 }));
-  assert.match(said, /gave no answer that tells/);
+  assert.match(said, /can't tell what fidant\.se serves.*a swapped site can look like this/);
   assert.equal(result, "");
 });
 
@@ -843,7 +912,7 @@ test("GitHub's store is read page by page, only at GitHub, until a list of the c
           )
         : Response.json({ attestations: [{ bundle: bundleOf(list) }] });
     });
-    const { claims } = await stored([digest], TIP, token);
+    const { claims } = await stored(digest, TIP, token);
     mock.mock.restore();
     return { asked, found: claims.map(({ files }) => [...files]) };
   };
@@ -855,6 +924,21 @@ test("GitHub's store is read page by page, only at GitHub, until a list of the c
     found: [list],
   });
   assert.deepEqual(await read("https://example.com/", ""), { asked: [[first, null]], found: [] });
+});
+
+test("GitHub's store counts as without a list of the commit after its newest 1,000 attestations of a file", async (t) => {
+  let asked = 0;
+  const mock = t.mock.method(globalThis, "fetch", async () => {
+    asked++;
+    return Response.json(
+      { attestations: [{ bundle: { dsseEnvelope: { payload: "e30=" } } }] },
+      { headers: { link: '<https://api.github.com/x>; rel="next"' } },
+    );
+  });
+  const { claims, why, silent } = await stored("c".repeat(64), TIP, "");
+  mock.mock.restore();
+  assert.deepEqual([asked, claims.length, silent], [10, 0, false]);
+  assert.match(why, /newest 1000 attestations/);
 });
 
 test("the build env drops what the release does not set and keeps the rest", () => {

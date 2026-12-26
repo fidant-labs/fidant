@@ -131,14 +131,15 @@ jobs:
           "success "*) said="fidant.se answered with a build of the newest commit on production." ;;
           *" different") said="fidant.se answered with something else than a build of the newest commit on production. A failed release can cause this. The log of the compare job lists what differs." ;;
           *" superseded") said="Production moved on during the comparison with a build, so that one says nothing." ;;
-          *) said="The comparison with a build did not finish or did not compare everything, so it can't say whether fidant.se serves a build of the public code. The run's log says why." ;;
+          *) said="The comparison with a build did not finish or did not compare everything, so it can't tell what fidant.se serves. A swapped site can look like this too. The run's log says why." ;;
           esac
           case "$ATTESTED $LISTED" in
           "success "*) said+=$'\n\n'"fidant.se answered with the files on the signed list of the newest release." ;;
           *" different") said+=$'\n\n'"fidant.se answered with something else than the files on the signed list of the newest release. A failed release can cause this. The log of the attested job lists what differs." ;;
-          *" unlisted") said+=$'\n\n'"The signed list of the newest release's files is missing from one of its two places or both, or could not be verified. This is no sign that fidant.se serves something else. The log of the attested job says what is missing." ;;
+          *" one-list") said+=$'\n\n'"fidant.se answered with the files on the signed list of the newest release, but only one of the list's two places has it. The log of the attested job says which one lacks it." ;;
+          *" no-list") said+=$'\n\n'"No signed list of the newest release's files could be verified, so this comparison can't tell what fidant.se serves. The release may have made none, but a swapped site can look like this too. The log of the attested job says why." ;;
           *" superseded") said+=$'\n\n'"Production moved on during the comparison with the signed list, so that one says nothing." ;;
-          *) said+=$'\n\n'"The comparison with the signed list of the newest release did not finish or did not compare everything. The log of the attested job says why." ;;
+          *) said+=$'\n\n'"The comparison with the signed list of the newest release did not finish or did not compare everything, so it can't tell what fidant.se serves. A swapped site can look like this too. The log of the attested job says why." ;;
           esac
           body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"$'\n\n'"$said"$'\n\n'"What to do next: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/served-code.md"
           # Anyone can open an issue with this title, so only one the Actions bot opened counts.
