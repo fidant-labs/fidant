@@ -423,7 +423,7 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: a log for each request link, under Activity on its card: when it was opened, connected, failed or received something and, on a group request, which sender it was, as a number, with the public key of each sender that connected, so the number stays the same. Never a name, link, file name or IP address. Only in the tab's memory and never sent, until they remove the link, make a new request, close the tab or reload it.",
+            "If they requested the file on the Request a file page: a log for each request link, under Activity on its card: when it was opened, connected, failed or received something and, on a group request, which sender it was, as a number, with the public key of each sender that opened the link, whether or not it then connected, so the number stays the same. Never a name, link, file name or IP address. Only in the tab's memory and never sent, until they remove the link, make a new request, close the tab or reload it.",
           ],
           [
             "",
