@@ -68,3 +68,51 @@ Someone who checks out a bad merge and runs `pnpm install`, a git hook, `cdk` or
 ### Pasted commands or a script
 
 The steps change three accounts, must keep what a permission set's policy already holds and must refuse the runner's own user. 0154 keeps such steps in a script beside its runbook, with a test that runs it against a stub `aws`. Pasted blocks can't be tested that way, and one of these would be longer than a screen.
+
+## Decision
+
+Option D, with B and A after it and E held back for when the check shows that D didn't hold, and the cut-off on every role that a sign-in can take. `docs/runbooks/maintainer-computer.md` holds the steps and `docs/runbooks/maintainer-computer.sh` the commands. They change there without a new record.
+
+1. **Deny first, in every permission set.** `end` adds two statements to each permission set's inline policy, beside what is there: a deny of everything on the user's ID, and the same on `*:<username>` in `aws:userid`. Then it provisions the set to every account that has it, and waits. The management session can undo every other step, so it ends first. The deny has no time condition, so it also covers a console session made later from old credentials.
+2. **Then close the ways to a new session.** `end` removes the user from every group and deletes their own assignments. The runner then ends the portal sessions and disables the user in the console, in that order, because once a user is disabled the console can no longer end their sessions (the revoke page). That order also settles the disagreement between AWS's pages. No page read gives an API call for either, so `check` reads the user's status (https://docs.aws.amazon.com/singlesignon/latest/IdentityStoreAPIReference/API_DescribeUser.html), and the runner reads the sessions in the console.
+3. **One cut-off for the chained sessions.** `end` puts a deny on `aws:TokenIssueTime` before a time 10 minutes ahead on every role, outside AWS's own paths, whose trust names an AWS principal, in all three accounts. The 10 minutes are 0158's: a chained session made before the deny has propagated is still before the cut-off. The policy is named `FidantRevokeOlderSessions`, not 0158's `AWSRevokeOlderSessions`, so neither runbook counts or lifts the other's.
+4. **The runner can't end themself.** `end` stops before its first change when the three profiles aren't one user's own sign-in, when the username is the runner's, or when it has a character that the policy would read as a wildcard. Both statements name one user, so the runner's sessions, of the same permission set or not, don't match. After `end`, the runner signs in anew while a console session of theirs is still open, which can undo the change. `check` asks IAM's policy simulator, for each permission set's role in each account, that the exposed user is refused and the runner isn't.
+5. **Either maintainer can be the runner.** The script needs the three profiles, `jq` and a clone, and reads the accounts from AWS, not from `apps/infra/.env`. A runner who can't sign in gets access back with the management account's root user. When both computers ran the code, one maintainer makes a new Identity Center user from a clean device and ends both old ones as that user, because nobody can end the user they are signed in as.
+6. **The check needs a policy, a state and the trail to agree.** `check` prints `ended` only when every permission set and role holds its deny, the simulator says so, the user is `DISABLED` with no group or assignment, and the trail shows no call after the cut-off that succeeded from the exposed user or from a chained session issued before it. It runs at 15 minutes, for the trail's delay (0158), and at 75 minutes, when the longest chained session has expired anyway.
+7. **`everyone` when the check lists a live call of the user.** `end <username> everyone` adds option E. Until then it isn't worth interrupting the runner.
+8. **Read everything a sign-in could have done.** `read` lists the user's writes, sign-ins and secret reads, the same for `OrganizationAccountAccessRole` and the bootstrap roles, and what root users, IAM users, GitHub's jobs and anyone in Identity Center or Organizations did. It lists the runner's calls too, because a session with those rights can act as a user it made or reset. The runner then reads GitHub, before `malicious-commit.md` goes on, because a widened deployment branch gives a session after every cut-off.
+9. **Lift after 24 hours and 15 minutes.** AWS says 12 hours. A console session can be made from a role session just before that expires, and last 12 hours more, so `lift` waits for both. It takes the statements and the policies off and leaves what the permission set held before. The exposed maintainer then gets a new user, not the old one back: the old one's password and second factor could have been changed, and a new user has a new ID.
+10. **The server's secrets wait for the access to have ended and for the reads to be clean.** They are replaced after `check` has printed `ended` at 75 minutes, `read` and the GitHub reads leave no line unexplained, and every finding is undone. They don't wait for the lift, because the deny holds until then. After a bad commit, step 4 of `malicious-commit.md` has conditions of its own that come on top. Without one, this runbook has them replaced anyway: the sign-in could read all four.
+
+### What is documented and what is assumed
+
+Documented, on the pages above: how long each session lives, that a service control policy leaves the management account alone, that a deny in a role's policy ends its older sessions, that a permission set's inline policy can hold AWS's deny, and that chaining caps a session at one hour.
+
+Assumed, and not shown by any page or run:
+
+- Our permission set sessions carry `identitystore:userId`, or their session name is the username exactly as Identity Center stores it. `end` needs one of the two.
+- Provisioning changes the policy of the role that is there, so it reaches live sessions, and does so within the 10 minutes.
+- The runner's sign-in may make every call, and no service control policy refuses one.
+- The simulator takes `identitystore:userId` as a context key. It takes "values for all other condition keys" than the ones it fills in (https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html), and a live call can still differ.
+- In the trail, `userIdentity.principalId` of a permission set's session ends in `:<username>`.
+- CloudFormation, which acts with "a temporary session that it generates from your user credentials" when a stack has no role of its own (https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-iam-servicerole.html), as in the management account, is refused once those credentials are. `read` lists the call that started such an operation.
+- Ending a portal session in the console stops `aws sso login`'s token at once.
+
+### Trial against AWS
+
+Not run yet. A trial that a later commit records carries counts and forms only, never addresses, names or account IDs. A maintainer runs it at a quiet time, when no deploy or release runs, because `end` cuts off the bootstrap roles' sessions:
+
+1. Read only: `who`, and `read` of the other maintainer since an hour ago. They show whether the sign-in may read all this, whether the log patterns are accepted and what form `principalId` has.
+2. Make a user `trial` in Identity Center in the group that gives account access. On a second computer or user account, sign in as `trial`, keep a CLI session in each account and one of `OrganizationAccountAccessRole` taken from `fidant-mgmt`, and open the console.
+3. Run `end trial` and the runbook's steps 2 to 4. Every session of `trial` must be refused, a new `aws sts get-caller-identity` with its old portal token must fail once the role credentials are gone, and the runner must stay signed in. Repeat with only one of the two statements left in the policy, to show which key works.
+4. 24 hours and 15 minutes after the cut-off, run `lift trial`, and compare the permission set's inline policy with the one before.
+
+## Consequences
+
+- For 24 hours and 15 minutes the maintainers' permission set carries a deny that names one user, and the roles a sign-in can take carry a cut-off. Later sessions of those roles work, so deploys go on. A `cdk bootstrap` in that time updates the stacks that own some of these roles, so nobody runs one until the lift.
+- `end` fails every session that those roles issued before the cut-off, a running deploy's included.
+- No alarm fires on the deny or the cut-off: no watch names an Identity Center call, or `PutRolePolicy` on these roles (0087). The trail logs each one. So a user, a group member or a deny that someone else adds in Identity Center emails nobody either, unless it makes Identity Center create a role in an account, which "Fidant AWS identity changed" counts.
+- Someone with the exposed sign-in can still race the runner until the deny has propagated: undo it, deny the runner or make another user. `check` and `read` show the first and the last. The root user of the management account, whose permissions no Identity Center policy can change, is the way back from the second.
+- With two maintainers, a runner needs the other one to be free of the same code, or a new user (Decision, 5). If neither can reach the management account's root user, a maintainer who is denied has no way back but AWS Support.
+- The script's test runs it against a stub `aws` in `pnpm check`. It proves the logic and the quoting, not what AWS answers.
+- What stays exposed is in "What stays exposed" in the runbook.
