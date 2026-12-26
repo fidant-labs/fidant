@@ -871,7 +871,7 @@ test("trusts X-Forwarded-For from a configured range and from no other peer", ()
  */
 async function limitedServer(
   t: { after(fn: () => void): void },
-  limits: { sockets?: number; socketsPerAddress?: number },
+  limits: Partial<typeof LIMITS>,
   extra: { host?: string; proxies?: BlockList; siteOrigin?: string } = {},
 ): Promise<{ host: string; port: number; server: Server }> {
   const host = extra.host ?? "127.0.0.1";
@@ -2179,38 +2179,190 @@ async function starve(relay: Awaited<ReturnType<typeof bufferedRelay>>): Promise
   );
 }
 
-// Guards the ws library's own limit (maxPendingAutoPongs), so a ws upgrade that drops it fails here.
-test("closes a client that floods pings and never reads the pongs", async (t) => {
-  const quiet = createServer();
-  const accepted: Socket[] = [];
-  quiet.on("connection", (socket) => accepted.push(socket));
-  const quietSignaling = attachSignaling(quiet, { log: () => {} });
-  await new Promise<void>((done) => quiet.listen(0, "127.0.0.1", done));
-  const client = tcpConnect((quiet.address() as AddressInfo).port, "127.0.0.1");
+test("answers one ping at a time, and closes a client that sends the next one before the pong is out", async (t) => {
+  const limited = await limitedServer(t, {});
+  const connected = once(limited.server, "connection");
+  const client = tcpConnect(limited.port, "127.0.0.1");
+  t.after(() => client.destroy());
   client.on("error", () => {});
-  t.after(() => {
-    client.destroy();
-    quietSignaling.close();
-    quiet.close();
-  });
+  const [accepted] = (await connected) as [Socket];
+  const received: Buffer[] = [];
+  client.on("data", (chunk: Buffer) => received.push(chunk));
+  const pongs = () => Buffer.concat(received).toString("latin1").split("\x8a\x02hi").length - 1;
   client.write(rawUpgrade("/signal"));
-  client.pause();
-  // A masked ping frame with the largest payload a control frame may carry.
-  const mask = randomBytes(4);
-  const ping = Buffer.concat([
-    Buffer.from([0x89, 0x80 | 125]),
-    mask,
-    Buffer.from(Array.from({ length: 125 }, (_, i) => 0x41 ^ (mask[i % 4] as number))),
-  ]);
-  const batch = Buffer.concat(Array.from({ length: 2000 }, () => ping));
-  const deadline = Date.now() + 60_000;
-  while (!accepted[0]?.destroyed && Date.now() < deadline) {
-    if (!client.destroyed) {
-      client.write(batch);
-    }
-    await new Promise((done) => setTimeout(done, 5));
+  // A masked ping frame that carries "hi", with a mask of zeros.
+  const ping = Buffer.from([0x89, 0x82, 0, 0, 0, 0, 0x68, 0x69]);
+  for (const count of [1, 2]) {
+    client.write(ping);
+    await until(() => pongs() === count, `pong ${count}`);
   }
-  assert.ok(accepted[0]?.destroyed, "the server kept queueing pongs");
+  client.write(Buffer.concat([ping, ping]));
+  await until(() => accepted.destroyed, "the end of the socket");
+});
+
+// The tests below bound what is queued to all sockets together (decision 0204).
+
+/** What a message counts for while it is queued. */
+const counted = (message: unknown) => JSON.stringify(message).length + 300;
+
+test("ends sockets that don't read once all queues pass their total, and keeps those that read (0204)", async (t) => {
+  const limited = await limitedServer(t, {
+    messagesPerWindow: 10_000_000,
+    queuedBytes: 512 * 1024,
+  });
+  const url = `ws://127.0.0.1:${limited.port}/signal`;
+  const reading = await pairAndReport(t, url, "failed");
+  const stuck = await Promise.all(Array.from({ length: 6 }, () => pairAndReport(t, url, "failed")));
+  // A host hears `left` once its guest's socket ended.
+  let left = 0;
+  for (const { host, guest } of stuck) {
+    guest.socket.pause();
+    host.socket.on("message", (text) => {
+      left += parseServerMessage(String(text))?.t === "left" ? 1 : 0;
+    });
+  }
+  const data = "A".repeat(MAX_RELAY_DATA);
+  const deadline = Date.now() + 60_000;
+  // Relays to a socket stop at 256 KiB queued, so the total has room for two of the six.
+  while (left < 4 && Date.now() < deadline) {
+    for (const { host, link } of stuck) {
+      for (let i = 0; i < 10; i += 1) {
+        host.send({ t: "relay", link, data });
+      }
+    }
+    const hi = { t: "relay", link: reading.link, data: "hi" };
+    reading.host.send(hi);
+    assert.deepEqual(await reading.guest.next(), hi);
+  }
+  assert.ok(left >= 4, `only ${left} of the 6 sockets that never read were ended`);
+  assert.equal(reading.host.socket.readyState, WsClient.OPEN);
+});
+
+test("ends a socket of the address that counts for the most, and not the largest socket (0204)", async (t) => {
+  const limited = await limitedServer(t, { queuedBytes: 30_000 });
+  const url = `ws://127.0.0.1:${limited.port}/signal`;
+  const relay = async (pair: Awaited<ReturnType<typeof pairAndReport>>, length: number) => {
+    const message = { t: "relay", link: pair.link, data: "A".repeat(length) };
+    pair.host.send(message);
+    assert.deepEqual(await pair.guest.next(), message);
+  };
+  const pairFrom = (address: string) =>
+    pairAndReport(t, url, "failed", { headers: { "x-forwarded-for": address } });
+  const largest = await pairFrom("192.0.2.1");
+  const others = [];
+  for (let i = 0; i < 4; i += 1) {
+    const pair = await pairFrom("192.0.2.2");
+    await relay(pair, 4000 + i);
+    others.push(pair);
+  }
+  // Every guest read its message, and still counts for it. This one takes the total past the limit.
+  await relay(largest, 12_000);
+  const ended = others.pop();
+  assert.deepEqual(await ended?.host.next(), { t: "left", link: ended?.link });
+  for (const pair of [largest, ...others]) {
+    await silent(pair.host);
+    await silent(pair.guest);
+  }
+});
+
+test("ends no socket within its share, whatever its address counts for (0204)", async (t) => {
+  // A share is 454 bytes, and a socket that got only `hello` and `joined` counts for less.
+  const limited = await limitedServer(t, { sockets: 22, queuedBytes: 10_000 });
+  const url = `ws://127.0.0.1:${limited.port}/signal`;
+  const headers = { "x-forwarded-for": "192.0.2.1" };
+  const small: WsSide[] = [];
+  for (let i = 0; i < 20; i += 1) {
+    small.push(await wsClient(t, url, { headers }));
+  }
+  const { link, host } = await pairAndReport(t, url, "failed");
+  host.send({ t: "relay", link, data: "A".repeat(4000) });
+  assert.deepEqual(await host.next(), { t: "left", link });
+  for (const side of small) {
+    await silent(side);
+  }
+});
+
+test("counts nothing for a message that went out or a socket that closed (0204)", async (t) => {
+  const limited = await limitedServer(t, { queuedBytes: 8 * 1024 });
+  const url = `ws://127.0.0.1:${limited.port}/signal`;
+  const kept = await wsClient(t, url);
+  for (let i = 0; i < 100; i += 1) {
+    const side = await wsClient(t, url);
+    await silent(side);
+    side.close();
+    await once(side.socket, "close");
+    await silent(kept);
+  }
+});
+
+test("stops counting a socket before the answer to the takeover that replaces it (0033, 0204)", async (t) => {
+  const [first, second] = [linkId(), linkId()];
+  const token = "A".repeat(22);
+  const relay = { t: "relay", link: second, data: "A".repeat(9000) };
+  const resume = { t: "resume", link: first, attempt: first, token };
+  // Room for all four sockets below, but not for the takeover's answer as well.
+  const queuedBytes =
+    counted(relay) + 2 * counted(resume) + counted({ t: "hello", mail: false }) + 40;
+  const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS, limits: { queuedBytes } });
+  const old = await wsClient(t, url);
+  old.send({ t: "host", links: [first, second], turn: false });
+  const tokens: (string | undefined)[] = [];
+  const guests: WsSide[] = [];
+  for (const link of [first, second]) {
+    const guest = await wsClient(t, url);
+    guest.send({ t: "join", link, attempt: link });
+    assert.equal((await guest.next()).t, "joined");
+    assert.equal((await old.next()).t, "joined");
+    old.send({ t: "path", link, path: "direct" });
+    const answer = await old.next();
+    assert.ok(answer.t === "resume");
+    tokens.push(answer.token);
+    assert.equal((await guest.next()).t, "resume");
+    guests.push(guest);
+  }
+  guests[1]?.send(relay);
+  assert.deepEqual(await old.next(), relay);
+  const back = await wsClient(t, url);
+  await resumeWith(back, first, first, tokens[0]);
+  await once(old.socket, "close");
+  // The old socket's other attempt is held, as after a lost network, and not let go.
+  await resumeWith(back, second, second, tokens[1]);
+});
+
+test("closes a socket whose unfinished message is in more parts than allowed (0204)", async (t) => {
+  const limited = await limitedServer(t, { messageParts: 8 });
+  const url = `ws://127.0.0.1:${limited.port}/signal`;
+  const text = JSON.stringify({ t: "relay", link: linkId(), data: "parts" });
+  const sendIn = (socket: WsClient, frames: number) => {
+    for (let i = 0; i < frames; i += 1) {
+      const fin = i === frames - 1;
+      socket.send(fin ? text.slice(i) : text.charAt(i), { fin });
+    }
+  };
+  const whole = await wsClient(t, url);
+  sendIn(whole.socket, 8);
+  assert.deepEqual(await whole.next(), { t: "error", code: "not-on-link" });
+  sendIn(whole.socket, 9);
+  await once(whole.socket, "close", { signal: AbortSignal.timeout(5000) });
+
+  const connected = once(limited.server, "connection");
+  const slow = tcpConnect(limited.port, "127.0.0.1");
+  t.after(() => slow.destroy());
+  slow.on("error", () => {});
+  const [accepted] = (await connected) as [Socket];
+  slow.write(rawUpgrade("/signal"));
+  await once(slow, "data");
+  let pieces = 0;
+  accepted.on("data", () => {
+    pieces += 1;
+  });
+  // One frame of 100 bytes, its header and then its payload a byte at a time.
+  slow.write(Buffer.from([0x81, 0x80 | 100, 1, 2, 3, 4]));
+  for (let sent = 1; sent <= 9; sent += 1) {
+    await until(() => pieces === sent, `piece ${sent}`);
+    slow.write("A");
+  }
+  await until(() => accepted.destroyed, "the end of the socket");
 });
 
 /** Opens a ws socket, with its options, checks its hello and queues the messages after it. */
@@ -2432,13 +2584,14 @@ async function pairAndReport(
   t: { after(fn: () => void): void },
   url: string,
   path: "direct" | "stun" | "relay" | "failed" = "direct",
-  options: { hostPong?: boolean; turn?: boolean } = {},
+  options: { hostPong?: boolean; turn?: boolean; headers?: Record<string, string> } = {},
 ) {
   const link = linkId();
   const turn = options.turn ?? false;
-  const host = await wsClient(t, url, { autoPong: options.hostPong ?? true });
+  const { headers = {} } = options;
+  const host = await wsClient(t, url, { autoPong: options.hostPong ?? true, headers });
   host.send({ t: "host", links: [link], turn });
-  const guest = await wsClient(t, url);
+  const guest = await wsClient(t, url, { headers });
   const attempt = linkId();
   guest.send({ t: "join", link, attempt });
   const joined = { t: "joined", link, attempt, iceServers: [], turn };
