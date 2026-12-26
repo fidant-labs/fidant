@@ -86,6 +86,8 @@ export function useSender(page: {
       return;
     }
     const server = serverWatch(setLostServer);
+    // The first socket can hang without closing.
+    server.lost();
 
     const controller = page.connect({
       signaling: connectSignaling({
