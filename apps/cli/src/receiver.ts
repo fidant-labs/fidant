@@ -194,10 +194,14 @@ export type ReceiverEvent =
     }
   /** The files' bytes so far, all together, the bundle's header and any secret left out. Never said without a file. */
   | { type: "progress"; bytes: number }
+  /** The run opens a socket to the server, which can hang without closing. */
+  | { type: "server-connecting" }
   /** The run can't reach the server, which it needs, and tries again. Said for each try. */
   | { type: "server-lost" }
   /** It reached the server, the first time too. */
   | { type: "server-back" }
+  /** The run needs the server no more: the sender's connection opened, which may drop again, or the run ended. */
+  | { type: "server-done" }
   /** The accepted sender's connection dropped: the run tries to continue the file for 2 minutes (0133). */
   | { type: "dropped" }
   /** New bytes of the same file, or its end, came after `dropped`. Another file gets an `offer` instead. */
@@ -426,6 +430,7 @@ function receive(
     }
     result = end.type === "error" && saidDiffers ? { type: "error", problem: "differs" } : end;
     const settled = result;
+    onEvent({ type: "server-done" });
     void Promise.all([controller.close(), ...settling])
       .then(() =>
         settled.type === "saved"
@@ -507,6 +512,9 @@ function receive(
         case "dropped":
           onEvent({ type: event.type });
           break;
+        case "socket-connecting":
+          onEvent({ type: "server-connecting" });
+          break;
         case "socket-open":
           onEvent({ type: "server-back" });
           break;
@@ -527,6 +535,7 @@ function receive(
 
   const receiveOn = (attempt: ReceiverAttempt, senderKey: string | undefined): ReceiverHooks => {
     const { signal } = attempt;
+    onEvent({ type: "server-done" });
     const fingerprint = senderKey
       ? (fingerprints.get(senderKey) ?? keyFingerprint(senderKey))
       : Promise.resolve("");
