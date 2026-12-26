@@ -28,6 +28,7 @@ type Job = {
   permissions?: unknown;
   "runs-on"?: string;
   "timeout-minutes"?: unknown;
+  strategy?: { "fail-fast"?: unknown; matrix?: { part?: unknown } };
   env?: unknown;
   steps: Step[];
 };
@@ -98,7 +99,7 @@ test("the plan runs right after installing dependencies, and every later step bu
 test("the upload leaves out saved mail under its own artifact name", () => {
   const uploads = steps().filter(isUpload);
   assert.equal(uploads.length, 1);
-  assert.equal(uploads[0]?.with?.name, "e2e-observations-cli-compat");
+  assert.equal(uploads[0]?.with?.name, `e2e-observations-cli-compat-\${{ matrix.part }}`);
   assert.deepEqual(String(uploads[0]?.with?.path).trim().split("\n"), [
     "apps/e2e/observations",
     "apps/e2e/observations-retried",
@@ -119,11 +120,22 @@ test("only the plan and install steps get the run's token", () => {
   assert.equal(job?.env, undefined, "no job-level env");
 });
 
+test("the legs count from 1 with none left out, so each release runs in one of them", () => {
+  const parts = job?.strategy?.matrix?.part;
+  assert.ok(Array.isArray(parts) && parts.length > 0);
+  assert.deepEqual(
+    parts,
+    parts.map((_, i) => i + 1),
+  );
+  assert.equal(job?.strategy?.["fail-fast"], false);
+  assert.equal(steps()[planIndex()]?.env?.PART, `\${{ matrix.part }}/\${{ strategy.job-total }}`);
+});
+
 test("the plan and install steps run cli-compat.ts's plan and install", () => {
   const plan = steps()[planIndex()]?.run ?? "";
   assert.match(
     plan,
-    /\nnode apps\/cli\/scripts\/cli-compat\.ts plan "\$RUNNER_TEMP\/compat" --output "\$GITHUB_OUTPUT"\n/,
+    /\nnode apps\/cli\/scripts\/cli-compat\.ts plan "\$RUNNER_TEMP\/compat" "\$PART" --output "\$GITHUB_OUTPUT"\n/,
   );
   assert.match(
     named("Install releases").run ?? "",

@@ -21,7 +21,9 @@ import {
   installedLine,
   installRelease,
   nextPage,
+  parsePart,
   parseReleases,
+  partOf,
   planCompat,
   publishedReleases,
   type Release,
@@ -186,6 +188,28 @@ test("compatPlan follows 0076's rules", () => {
     compatPlan({ releases: published("0.1.0", "0.2.0"), floor: "0.2.0", own: "0.2.0" }),
     { kind: "run", releases: published("0.2.0") },
   );
+});
+
+test("the legs share the releases, each release in exactly one", () => {
+  const releases = published("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0");
+  for (const parts of [1, 2, 3, 6]) {
+    const legs = Array.from({ length: parts }, (_, i) => partOf(releases, { part: i + 1, parts }));
+    assert.deepEqual(
+      legs.flat().sort((a, b) => a.version.localeCompare(b.version)),
+      releases,
+      `${parts} legs`,
+    );
+  }
+  assert.deepEqual(partOf(releases, { part: 2, parts: 2 }), published("0.2.0", "0.4.0"));
+  assert.deepEqual(partOf(releases, { part: 6, parts: 6 }), []);
+});
+
+test("parsePart takes <part>/<parts> counted from 1", () => {
+  assert.deepEqual(parsePart("1/1"), { part: 1, parts: 1 });
+  assert.deepEqual(parsePart("2/10"), { part: 2, parts: 10 });
+  for (const bad of ["", "1", "0/2", "3/2", "1/0", "/2", "1/", "1/2/3", " 1/2", "1/2\n", "-1/2"]) {
+    assert.equal(parsePart(bad), undefined, JSON.stringify(bad));
+  }
 });
 
 test("nextPage follows rel=next only on api.github.com", () => {
@@ -400,10 +424,14 @@ test("the command refuses wrong usage without reading the tap", () => {
     ["verify", "x"],
     ["install"],
     ["install", "d", "extra"],
+    ["install", "d", "1/2"],
     ["install", "d", "--output", "f"],
     ["plan"],
-    ["plan", "d", "--output"],
-    ["plan", "d", "-o", "f"],
+    ["plan", "d"],
+    ["plan", "d", "--output", "f"],
+    ["plan", "d", "3/2"],
+    ["plan", "d", "1/2", "--output"],
+    ["plan", "d", "1/2", "-o", "f"],
   ]) {
     const run = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
     assert.equal(run.status, 2, args.join(" "));

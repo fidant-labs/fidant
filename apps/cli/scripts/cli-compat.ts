@@ -1,7 +1,7 @@
 // Plans ci.yml's cli-compat job, which runs every published fidant release at or above the
 // version floor through the CLI's e2e specs against a pull request's stack
-// (docs/decisions/0076-run-released-commands-against-pull-requests.md, read with 0055, 0068, 0092
-// and 0160).
+// (docs/decisions/0076-run-released-commands-against-pull-requests.md, read with 0055, 0068, 0092,
+// 0160 and 0180).
 // It reads the releases of fidant-labs/homebrew-tap and the history of its Formula/fidant.rb
 // through GitHub's REST API, the floor from MINIMUM_CLI through cliFile, exactly what the
 // pages publish at /cli.json, and the pull request's own version from apps/cli/package.json.
@@ -22,7 +22,8 @@
 // The formula's history is read only then, newest first, and only until every such release is
 // found, to keep API calls low.
 //
-//   node apps/cli/scripts/cli-compat.ts plan <dir> [--output <file>]
+//   node apps/cli/scripts/cli-compat.ts plan <dir> <part>/<parts> [--output <file>]
+//     Plans one of the job's <parts> legs, counted from 1, which share the releases that run (0180).
 //     Appends `run=true|false` and `floor=<X.Y.Z>` to <file> (the workflow passes "$GITHUB_OUTPUT"),
 //     or prints them on stdout without --output. On a run it writes <dir>/releases.json,
 //     [{"version": "X.Y.Z", "sha256": "<64 hex>"}] oldest first. Annotations (`::notice::`,
@@ -200,6 +201,16 @@ export function compatPlan<T extends Release>(input: {
     .sort((a, b) => compareVersions(a.version, b.version));
   return supported.length === 0 ? { kind: "none-supported" } : { kind: "run", releases: supported };
 }
+
+/** Which of how many legs `text`, `<part>/<parts>`, names, counted from 1, or undefined when it names none. */
+export function parsePart(text: string): { part: number; parts: number } | undefined {
+  const [, part, parts] = (/^([1-9][0-9]?)\/([1-9][0-9]?)$/.exec(text) ?? []).map(Number);
+  return part && parts && part <= parts ? { part, parts } : undefined;
+}
+
+/** The releases one leg runs: every `parts`th one, so each leg gets old and new releases alike. */
+export const partOf = <T>(releases: T[], { part, parts }: { part: number; parts: number }) =>
+  releases.filter((_, index) => index % parts === part - 1);
 
 /** The next page's URL in a Link header, or null; a next page off api.github.com throws. */
 export function nextPage(link: string | null): string | null {
@@ -701,13 +712,13 @@ function floorAndOwn() {
 
 function usage(): never {
   console.error(
-    "usage: node apps/cli/scripts/cli-compat.ts plan <dir> [--output <file>]\n" +
+    "usage: node apps/cli/scripts/cli-compat.ts plan <dir> <part>/<parts> [--output <file>]\n" +
       "       node apps/cli/scripts/cli-compat.ts install <dir>",
   );
   process.exit(2);
 }
 
-async function plan(dir: string, output: string | undefined) {
+async function plan(dir: string, leg: { part: number; parts: number }, output: string | undefined) {
   const emit = (lines: string[]) => {
     const text = lines.map((line) => `${line}\n`).join("");
     if (output) {
@@ -718,7 +729,7 @@ async function plan(dir: string, output: string | undefined) {
   };
   const { floor, own } = floorAndOwn();
   const outcome = await planCompat({ get: fetchGet, floor, own });
-  const releases = outcome.kind === "run" ? outcome.releases : [];
+  const releases = outcome.kind === "run" ? partOf(outcome.releases, leg) : [];
   for (const version of outcome.kind === "run" ? outcome.waiting : []) {
     console.log(
       `::notice::${escapeData(`fidant ${version} was published under ${FORMULA_WAIT_MS / 60_000} minutes ago and no formula commit on ${TAP}'s main names its file yet; it runs once one does`)}`,
@@ -735,23 +746,29 @@ async function plan(dir: string, output: string | undefined) {
     console.log(
       `::notice::${escapeData(`no published release of ${TAP} is at or above the floor ${floor}; nothing to run`)}`,
     );
+  } else {
+    console.log(
+      `::notice::cli-compat has fewer releases than legs; leg ${leg.part} of ${leg.parts} runs none`,
+    );
   }
   emit([`run=${releases.length > 0}`, `floor=${floor}`]);
 }
 
 if (import.meta.main) {
-  const [command, dir, flag, output, ...rest] = process.argv.slice(2);
+  const [command, dir, part, flag, output, ...rest] = process.argv.slice(2);
+  const leg = parsePart(part ?? "");
   const planUsage =
     command === "plan" &&
+    leg !== undefined &&
     rest.length === 0 &&
     (flag === undefined || (flag === "--output" && Boolean(output)));
-  const installUsage = command === "install" && flag === undefined;
+  const installUsage = command === "install" && part === undefined;
   if (!dir || !(planUsage || installUsage)) {
     usage();
   }
   try {
-    if (command === "plan") {
-      await plan(dir, output);
+    if (leg) {
+      await plan(dir, leg, output);
     } else {
       const releases = await installAll(dir, realInstallDeps);
       const versions = releases.map((release) => release.version).join(", ");
