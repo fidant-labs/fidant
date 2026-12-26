@@ -446,8 +446,8 @@ export type ReceiverEvent =
   | { type: "socket-open" }
   /**
    * The attempt's socket closed or couldn't open. `retries`: the attempt still needed the server,
-   * so it, or one that follows by itself, connects again. Never once the channel is open, nor when
-   * the close ends the run.
+   * so it, or one that follows by itself, connects again. Never once the channel is open, nor, with
+   * afterLoss "continue", when the close ends the run.
    */
   | { type: "socket-closed"; code: number; retries: boolean }
   | { type: "peer-closed" };
@@ -1384,11 +1384,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     signaling.onClose(({ code, byClient }) => {
       const hasToken = resumeToken !== undefined;
-      const ends =
-        opened &&
-        !attempt.rejoining &&
-        closeAction(hasToken) === "lost" &&
-        (!carries || lostEnd() !== undefined);
+      const ends = carries && opened && closeAction(hasToken) === "lost" && lostEnd() !== undefined;
       emit({
         type: "socket-closed",
         code,

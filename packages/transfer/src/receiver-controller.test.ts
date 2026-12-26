@@ -2702,6 +2702,19 @@ for (const group of [false, true]) {
   });
 }
 
+test("continue: a paired group that joins again after `turn` needs a server it can't reach", async (t) => {
+  const { request, sender } = await requestAndSender();
+  const group = { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} };
+  const h = harness(t, { request: { ...oneToOne(request), group } }, carrying({ accepted: false }));
+  h.controller.start();
+  await pairRequest(h, request.linkId, sender.jobKey);
+  h.receive({ t: "refused", reason: "turn" });
+  assert.equal(h.sockets.length, 2);
+  h.socket().drop();
+  assert.deepEqual(retriesOf(h), [true]);
+  assert.deepEqual(h.ends, []);
+});
+
 test("continue: a dropped socket needs the server while the run goes on after its first drop", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { request, sender } = await requestAndSender();
