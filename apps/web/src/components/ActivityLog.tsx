@@ -100,7 +100,7 @@ export function ActivityDialog({
             {texts.title(name)}
           </h3>
           <div role="log" aria-labelledby={titleId}>
-            <ol class="m-0 min-h-42 list-none px-6 py-0 text-[0.9rem] leading-5">
+            <ol class="m-0 list-none [@media(min-height:36rem)]:min-h-42 px-6 py-0 text-[0.9rem] leading-5">
               {log.map(({ at, event, sender }, i) => {
                 const day = newDay(log, i, lang);
                 return (
