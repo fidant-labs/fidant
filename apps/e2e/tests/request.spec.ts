@@ -39,6 +39,7 @@ import {
   continueToLinks,
   delivered,
   expect,
+  expectStepAtTop,
   fakeSavePicker,
   goBackTo,
   test as harness,
@@ -3926,8 +3927,22 @@ harness(
       .getByRole("link", { name: "Request", exact: true })
       .locator(".animate-ping");
     await expect(liveDot).toHaveCount(0);
+
+    // The menu's link leads to step 2 until the requester has seen step 3, then to step 3.
+    const nav = page.locator("header nav");
+    const followMenu = async (heading: Locator) => {
+      await nav.getByRole("link", { name: "Privacy" }).click();
+      await expect(page.locator("main:visible h1")).toHaveText("Privacy");
+      await nav.getByRole("link", { name: "Request", exact: true }).click();
+      await expect(heading).toBeFocused();
+      await expectStepAtTop(heading);
+    };
+    await followMenu(page.getByRole("heading", { name: "Create the links" }));
+    await expect(links).not.toBeInViewport();
+    await expect(liveDot).toHaveCount(0);
     await links.scrollIntoViewIfNeeded();
     await expect(liveDot).toHaveCount(1);
+    await followMenu(links);
   },
 );
 
