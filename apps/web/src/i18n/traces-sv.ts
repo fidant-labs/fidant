@@ -283,7 +283,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När vår server startar eller vårt reläs certifikat får en annan nyckel: en rad med reläets ID, en kontrollsumma av den publika nyckeln och, om vår server hade sett nyckeln där tidigare sedan den startade, en markering om att den kom tillbaka. Den innehåller inga spår av din överföring.",
+            "När vår server startar eller vårt reläs certifikat får en annan nyckel: en rad med reläets ID, en kontrollsumma av den publika nyckeln och, om vår server hade sett nyckeln där tidigare sedan den startade, en markering om att den kom tillbaka. Ungefär en gång om dagen: en rad med reläets ID och hur många dagar dess certifikat har kvar. De innehåller inga spår av din överföring.",
           ],
           [
             "",
@@ -392,7 +392,7 @@ export const traces: TracesText = {
           ],
           [
             "file",
-            "Om anslutningen bryts medan filen kommer fram: det som hann komma fram, i sidans minne eller i filen eller mappen de valde att spara till, så att Försök igen, eller en ny anslutning som sidan själv gör efter avbrottet, kan fortsätta därifrån. Sidan kastar det om överföringen slutar på något annat sätt. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
+            "Om anslutningen bryts medan filen kommer fram: det som hann komma fram, i sidans minne eller i filen eller mappen de valde att spara till, så att Försök igen, eller en ny anslutning som sidan själv gör efter avbrottet, kan fortsätta därifrån. Sidan behåller det också medan avsändaren är borta eller länken inte är aktiv, och kastar det till exempel om en kontroll inte går igenom eller länken redan har använts. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
           ],
           [
             "secret",

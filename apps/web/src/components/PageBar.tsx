@@ -2,7 +2,8 @@
 // Notify me and the traces. BarShell is what all three share. PageBar is the receive page's and the
 // submit page's; the send page fills the shell itself, with what several links need.
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, ComponentProps } from "preact";
+import { Button } from "#components/ui/button";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TraceLog } from "../lib/trace-log.ts";
 import type { Hash } from "../lib/use-prepared.ts";
@@ -86,6 +87,19 @@ export function BarShell({
         </div>
       </div>
     </div>
+  );
+}
+
+/** A button on the bar once it is green, in NotifyMe's cell. */
+export function DoneButton(props: Pick<ComponentProps<typeof Button>, "onClick" | "children">) {
+  return (
+    <Button
+      size="sm"
+      // On a phone it wraps to two short rows rather than squeezing the bar's text,
+      // narrow enough that the done text beside it keeps to three rows at 320 px.
+      className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
+      {...props}
+    />
   );
 }
 

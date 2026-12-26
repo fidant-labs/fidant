@@ -50,6 +50,10 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "att vårt reläs certifikat gick tillbaka till en nyckel det hade tidigare",
     "För att varna oss, eftersom någon annan kan ha tagit vårt reläs plats ett tag.",
   ],
+  daysLeft: [
+    "hur många dagar vårt reläs certifikat har kvar, ungefär en gång om dagen",
+    "För att varna oss i tid om det inte förnyas, eftersom reläet slutar fungera när det går ut.",
+  ],
 };
 
 export const info: InfoText = {
@@ -93,7 +97,7 @@ export const info: InfoText = {
       {
         heading: "Dina filer är dina",
         body: [
-          "Filerna går från avsändarens dator till mottagarens enhet, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, och vi sparar den aldrig (utom i ett sådant mejl, tills 30 dagar efter att det kommit, varefter Amazon S3 tar bort det), så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
+          "Filerna går från avsändarens enhet till mottagarens enhet, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, och vi sparar den aldrig (utom i ett sådant mejl, tills 30 dagar efter att det kommit, varefter Amazon S3 tar bort det), så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
           "Använd inte Fidant till något olagligt.",
         ],
       },

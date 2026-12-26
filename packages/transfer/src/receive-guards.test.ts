@@ -307,6 +307,8 @@ test("keepsPart keeps a part only on an end whose Try again continues it", () =>
     { type: "failed", reason: "mismatch" },
     { type: "failed", reason: "too-big" },
     { type: "error", problem: "lost" },
+    { type: "error", problem: "left" },
+    { type: "error", problem: "unknown" },
     { type: "error", problem: "bad-key" },
     { type: "error", problem: "busy" },
     { type: "error", problem: "server" },
@@ -314,7 +316,8 @@ test("keepsPart keeps a part only on an end whose Try again continues it", () =>
     { type: "error", problem: "certificate" },
     { type: "error", problem: "save" },
   ] as const) {
-    assert.equal(keepsPart(end), true, JSON.stringify(end));
+    assert.equal(keepsPart(end, false), true, JSON.stringify(end));
+    assert.equal(keepsPart(end, true), end.type !== "error" || end.problem !== "left");
   }
   for (const end of [
     { type: "received" },
@@ -323,13 +326,13 @@ test("keepsPart keeps a part only on an end whose Try again continues it", () =>
     { type: "failed", reason: "peer-outdated" },
     { type: "error", problem: "browser" },
     { type: "error", problem: "differs" },
-    { type: "error", problem: "left" },
     { type: "error", problem: "used" },
-    { type: "error", problem: "unknown" },
+    { type: "error", problem: "check" },
     { type: "error", problem: "unbound" },
     { type: "error", problem: "old-server" },
     { type: "error", problem: "connect" },
   ] as const) {
-    assert.equal(keepsPart(end), false, JSON.stringify(end));
+    assert.equal(keepsPart(end, false), false, JSON.stringify(end));
+    assert.equal(keepsPart(end, true), false, JSON.stringify(end));
   }
 });

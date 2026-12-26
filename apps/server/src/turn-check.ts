@@ -1,4 +1,4 @@
-import { createHash, createHmac, type KeyObject, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, type X509Certificate } from "node:crypto";
 import { createSocket, type Socket } from "node:dgram";
 import { lookup } from "node:dns/promises";
 import { on, once } from "node:events";
@@ -160,24 +160,28 @@ export async function turnAllocates(
 
 const certCurves = ["prime256v1", "secp384r1"];
 
+export type RelayCert = Pick<X509Certificate, "publicKey" | "validToDate">;
+
 /**
- * The public key of the certificate that `host` serves on `port`, when Node's default checks pass
- * (chain, name and dates) and it is an EC key on P-256 or P-384. Sends nothing after the handshake.
+ * The certificate that `host` serves on `port`, when Node's default checks pass (chain, name and
+ * dates) and its key is an EC key on P-256 or P-384. Sends nothing after the handshake.
  */
 // Never throws or logs: any failure, or any other key, is undefined.
 export function readCertKey(
   host: string,
   port: number,
   timeoutMs = 5_000,
-): Promise<KeyObject | undefined> {
+): Promise<RelayCert | undefined> {
   return new Promise((done) => {
     try {
       // Explicit, so NODE_TLS_REJECT_UNAUTHORIZED=0 can't turn the chain check off.
       const socket = connect({ host, port, servername: host, rejectUnauthorized: true }, () => {
-        const key = socket.getPeerX509Certificate()?.publicKey;
+        const cert = socket.getPeerX509Certificate();
+        const key = cert?.publicKey;
         socket.destroy();
         const curve = key?.asymmetricKeyDetails?.namedCurve ?? "";
-        done(key?.asymmetricKeyType === "ec" && certCurves.includes(curve) ? key : undefined);
+        const usable = key?.asymmetricKeyType === "ec" && certCurves.includes(curve);
+        done(usable ? cert : undefined);
       });
       const timer = setTimeout(() => socket.destroy(), timeoutMs);
       socket.on("error", () => undefined);

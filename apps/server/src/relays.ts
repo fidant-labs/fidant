@@ -12,7 +12,7 @@ import { type IceServer, parseIceServers } from "@fidant/protocol";
 import { relaySecret, sealRelaySecret } from "./relay-secret.ts";
 import type { Logger } from "./signaling.ts";
 import { iceServersFor } from "./turn.ts";
-import { readCertKey, turnAllocates } from "./turn-check.ts";
+import { type RelayCert, readCertKey, turnAllocates } from "./turn-check.ts";
 
 export type Relay = {
   id: string;
@@ -225,7 +225,8 @@ const spkiSha256 = (key: KeyObject) =>
 /**
  * Checks each relay now and every `intervalMs`, and offers the first one up in list order. A check
  * reads the relay's certificate key and keeps it, then allocates; a failed read fails the check. A
- * kept key that differs from the last one kept is logged (docs/decisions/0163-certificate-transparency-for-relay-names.md).
+ * kept key that differs from the last one kept is logged (docs/decisions/0163-certificate-transparency-for-relay-names.md),
+ * and so are the certificate's whole days left when they change (docs/decisions/0182-warn-before-a-relay-certificate-expires.md).
  */
 export function startRelays(
   relays: Relay[],
@@ -236,7 +237,7 @@ export function startRelays(
     check = (relay: Relay) => turnAllocates(relay.host, relay.port, relaySecret(master, relay.id)),
     intervalMs = 60_000,
   }: {
-    read?: (relay: Relay) => Promise<KeyObject | undefined>;
+    read?: (relay: Relay) => Promise<RelayCert | undefined>;
     check?: (relay: Relay) => Promise<boolean>;
     intervalMs?: number;
   } = {},
@@ -248,6 +249,7 @@ export function startRelays(
     certKey: undefined as KeyObject | undefined,
     /** The SHA-256 of each key kept since the start, the last one kept last. */
     keptKeys: [] as string[],
+    daysLeft: undefined as number | undefined,
     state: down,
     checking: false,
   }));
@@ -261,6 +263,13 @@ export function startRelays(
     entry.keptKeys = [...earlier, keySha256];
     log("relay-key", { relay: entry.relay.id, keySha256, ...(returned && { returned }) });
   };
+  const logDaysLeft = (entry: (typeof entries)[number], validTo: Date) => {
+    const daysLeft = Math.floor((validTo.getTime() - Date.now()) / 86_400_000);
+    if (daysLeft !== entry.daysLeft) {
+      entry.daysLeft = daysLeft;
+      log("relay-cert", { relay: entry.relay.id, daysLeft });
+    }
+  };
   const checkAll = () => {
     for (const entry of entries) {
       if (entry.checking) {
@@ -271,12 +280,13 @@ export function startRelays(
       void Promise.resolve()
         .then(() => read(entry.relay))
         .catch(() => undefined)
-        .then((key) => {
-          entry.certKey = key;
-          if (key === undefined) {
+        .then((cert) => {
+          entry.certKey = cert?.publicKey;
+          if (cert === undefined) {
             return false;
           }
-          logChange(entry, key);
+          logChange(entry, cert.publicKey);
+          logDaysLeft(entry, cert.validToDate);
           return check(entry.relay);
         })
         .catch(() => false)

@@ -78,6 +78,8 @@ test("delivers a file to two recipients with a verified checksum", async ({
   for (const { bytes } of received) {
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   }
+  const loaded = () => performance.getEntriesByType("resource").map((entry) => entry.name);
+  expect(await sender.evaluate(loaded)).toContainEqual(expect.stringContaining("/hash-worker-"));
 
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
@@ -426,7 +428,7 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
     (await pill(recipient).getByRole("link", { name: "Go back to it" }).boundingBox())?.x;
   const at = await backAt();
   await clear(recipient).dblclick();
-  await expect(pill(recipient)).toContainText("What you haven't saved will be lost.");
+  await expect(pill(recipient)).toContainText("What you received is lost unless saved.");
   await expect(clear(recipient)).toHaveText("Clear anyway");
   expect(await backAt(), "the buttons stay under the pointer").toBe(at);
   await expect(recipient.getByText(file.name)).toHaveCount(1);

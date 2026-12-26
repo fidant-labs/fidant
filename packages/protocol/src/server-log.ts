@@ -39,6 +39,7 @@ export const LOG_EVENTS = [
   "slack-installed",
   "slack-not-installed",
   "relay-key",
+  "relay-cert",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 
@@ -57,4 +58,6 @@ export type LogFields = {
   keySha256?: string;
   /** The server kept this key for the relay before, since it started. */
   returned?: true;
+  /** Whole days until a relay's certificate expires. */
+  daysLeft?: number;
 };

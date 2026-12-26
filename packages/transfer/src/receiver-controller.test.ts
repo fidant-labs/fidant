@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { type TestContext, test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
 import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, maxGroupBundleBytes } from "./bundle.ts";
@@ -238,7 +239,12 @@ function sendBundle(
       }),
     },
     from: "",
-    sha256: Promise.resolve(new Uint8Array(32)),
+    // The real one only for a file that can be read whole.
+    sha256: Promise.resolve(
+      createHash("sha256")
+        .update(new Uint8Array(readable < size ? 0 : size))
+        .digest(),
+    ),
   };
   const { attempt } = lastJoin(h);
   const result = sendFile({
@@ -1789,6 +1795,102 @@ test("a part a lost connection kept resumes on the next attempt", async (t) => {
   await until(() => resumed.length > 0, "the resume");
   assert.deepEqual(resumed, [0]);
   assert.equal(sink.aborts, 0);
+});
+
+/**
+ * A link's recipient that took the offer and has part of the file when its sender leaves: the
+ * server says so, and the connection drops. `run` starts an attempt whose sender offers `file`
+ * bytes and gives the first `readable`; `refuse` one the server refuses. Each offer the recipient
+ * is asked about gets a sink of its own in `sinks`.
+ */
+async function leaveMidFile(t: Parameters<typeof harness>[0]) {
+  const link = createLink("https://fidant.test");
+  const size = 200_000;
+  const got: number[] = [];
+  const resumed: number[] = [];
+  const sinks: ReturnType<typeof countingSink>[] = [];
+  // The reads that never end hold their sendFile open.
+  const over = new AbortController();
+  t.after(() => over.abort());
+  const h = harness(
+    t,
+    { link: { linkId: link.linkId, secret: link.secret } },
+    {
+      receive: () => ({
+        offer: async () => {
+          const sink = countingSink();
+          sinks.push(sink);
+          return sink;
+        },
+        onResume: (_offer, bytes) => resumed.push(bytes),
+        onProgress: (bytes) => got.push(bytes),
+      }),
+    },
+  );
+  const run = async (readable: number, file = size) => {
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    void sendBundle(h, {
+      secret: link.secret,
+      size: file,
+      request: false,
+      readable,
+      signal: over.signal,
+    }).catch(() => {});
+  };
+  const refuse = async (reason: "unknown" | "used") => {
+    h.controller.start();
+    await openSocket(h);
+    h.receive({ t: "refused", reason });
+    assert.deepEqual(h.ends.at(-1), { type: "error", problem: reason });
+  };
+  await run(130_000);
+  await until(() => (got.at(-1) ?? 0) > 0, "bytes of the file");
+  h.receive({ t: "host-gone" });
+  h.peers.at(-1)?.options.onClose("connection-failed");
+  assert.deepEqual(h.ends, [{ type: "error", problem: "left" }]);
+  await until(() => h.controller.keeping, "the kept part");
+  return { h, size, got, resumed, sinks, run, refuse };
+}
+
+test("a file continues where it stopped once its sender is back, after Try again came too early twice", async (t) => {
+  const { h, size, got, resumed, sinks, run, refuse } = await leaveMidFile(t);
+  await refuse("unknown");
+  await refuse("unknown");
+  assert.equal(h.controller.keeping, true);
+  await run(size);
+  await until(() => h.ends.length > 3, "the end");
+  assert.deepEqual(h.ends.at(-1), { type: "received" });
+  assert.equal(got.at(-1), size);
+  assert.equal(resumed.length, 1);
+  assert.ok((resumed[0] ?? 0) > 0, "not from zero");
+  assert.equal(sinks.length, 1, "asked about the offer once");
+});
+
+test("a part kept while the sender is away goes with another file, a used link and the page", async (t) => {
+  await t.test("another file", async (t) => {
+    const { h, size, resumed, sinks, run, refuse } = await leaveMidFile(t);
+    await refuse("unknown");
+    await run(0, size + 1);
+    await until(() => sinks.length === 2, "the new offer");
+    assert.equal(sinks[0]?.aborts, 1);
+    assert.deepEqual(resumed, []);
+    assert.equal(h.controller.keeping, false);
+  });
+  await t.test("a used link", async (t) => {
+    const { h, sinks, refuse } = await leaveMidFile(t);
+    await refuse("used");
+    assert.equal(h.controller.keeping, false);
+    assert.equal(sinks[0]?.aborts, 1);
+  });
+  await t.test("the page", async (t) => {
+    const { h, sinks, refuse } = await leaveMidFile(t);
+    await refuse("unknown");
+    void h.controller.close();
+    assert.equal(h.controller.keeping, false);
+    assert.equal(sinks[0]?.aborts, 1);
+  });
 });
 
 test("a page that keeps a part says at once that its link is busy", async (t) => {

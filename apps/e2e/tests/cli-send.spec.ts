@@ -14,6 +14,7 @@ import {
 import { canaryFile, expect, fakeSavePicker, makeName, type Observed } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
+import { leakFailed } from "../src/leaks/report.ts";
 import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 import {
   download,
@@ -129,7 +130,7 @@ for (const { what, size, cut = false } of cases) {
       expect(ended.stderr).toContain("Delivered");
       // The link goes to stdout once, and nowhere else the CLI writes.
       expect(ended.stdout.trim()).toBe(printed);
-      expect(ended.stderr).not.toContain(secret);
+      expect(ended.stderr, leakFailed("a link's secret on stderr")).not.toContain(secret);
 
       // The proxy sees the socket close a moment after the CLI has exited.
       await expect
@@ -206,9 +207,10 @@ for (const { what, size, cut = false } of cases) {
             link: id ?? "",
             frames: ["received resume", "sent resume"],
           });
-          expect(logs.includes(String(token)), `resume token ${index} in the server log`).toBe(
-            false,
-          );
+          expect(
+            logs.includes(String(token)),
+            leakFailed(`resume token ${index} in the server log`),
+          ).toBe(false);
         }
         // The recipient's page holds its own token for the same attempt, under the same rule.
         const pageTokens = (await recipientFrames("frame-received")).filter(
@@ -270,7 +272,7 @@ test("the CLI drops an offer nobody takes within --wait", async ({
     // 124: --wait ran out (docs/decisions/0057-command-exit-codes.md).
     expect(ended.code, ended.stderr).toBe(124);
     expect(ended.stderr).toContain("Nobody took the file in time.");
-    expect(ended.stderr).not.toContain(secret);
+    expect(ended.stderr, leakFailed("a link's secret on stderr")).not.toContain(secret);
     await expect(
       recipient.getByRole("heading", { name: "Connecting to the sender…" }),
     ).toBeVisible();
@@ -371,7 +373,7 @@ test("the CLI sends to two named recipients and combines how they end", async ({
     expect(ended.stderr).toContain(`${annaName}: delivered`);
     expect(ended.stderr).toContain(`${boxName}: declined the file.`);
     for (const { secret } of [anna, box]) {
-      expect(ended.stderr).not.toContain(secret);
+      expect(ended.stderr, leakFailed("a link's secret on stderr")).not.toContain(secret);
     }
 
     await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
@@ -392,7 +394,7 @@ test("the CLI sends to two named recipients and combines how they end", async ({
     for (const direction of ["frame-sent", "frame-received"] as const) {
       const frames = JSON.stringify(framesOf(records, proxy.origin, direction));
       for (const name of names) {
-        expect(frames, `no ${direction} frame carries a --to name`).not.toContain(name);
+        expect(frames, leakFailed(`a --to name in a ${direction} frame`)).not.toContain(name);
       }
     }
   } finally {
@@ -462,9 +464,9 @@ test("the CLI sends a secret text from stdin to the receive page", async ({
     expect(ended.stderr).toContain("Delivered");
     // The link goes to stdout once, and nothing else does; the text goes nowhere on screen.
     expect(ended.stdout.trim()).toBe(printed);
-    expect(ended.stderr).not.toContain(secret);
-    expect(ended.stdout).not.toContain(text);
-    expect(ended.stderr).not.toContain(text);
+    expect(ended.stderr, leakFailed("a link's secret on stderr")).not.toContain(secret);
+    expect(ended.stdout, leakFailed("the text on stdout")).not.toContain(text);
+    expect(ended.stderr, leakFailed("the text on stderr")).not.toContain(text);
 
     // The proxy sees the socket close a moment after the CLI has exited.
     await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
@@ -547,9 +549,9 @@ test("the CLI sends two files and a secret on one link", async ({
     // The link goes to stdout once, and nothing else does; the text goes nowhere on screen, and
     // with a secret in the transfer the CLI shows no progress.
     expect(ended.stdout.trim()).toBe(printed);
-    expect(ended.stderr).not.toContain(secret);
-    expect(ended.stdout).not.toContain(text);
-    expect(ended.stderr).not.toContain(text);
+    expect(ended.stderr, leakFailed("a link's secret on stderr")).not.toContain(secret);
+    expect(ended.stdout, leakFailed("the text on stdout")).not.toContain(text);
+    expect(ended.stderr, leakFailed("the text on stderr")).not.toContain(text);
     expect(ended.stderr).not.toMatch(/\d+%/);
     expectRecorded(await observed("cli").records(), proxy.origin);
   } finally {

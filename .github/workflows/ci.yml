@@ -72,12 +72,13 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      # Without --with-deps: the runner image's Chrome brings every library Chromium needs, and the rest is
+      # about 20 MB of fonts from Ubuntu's mirror, which has taken 14 minutes (FID-624).
       - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter @fidant/e2e exec playwright install --with-deps chromium
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @fidant/e2e exec playwright install-deps chromium
+        run: pnpm --filter @fidant/e2e exec playwright install chromium
       # The stack runs its own coturn on a free port, so the system service the package starts does not get in the way.
-      - run: sudo apt-get update && sudo apt-get install -y coturn
+      # The image has package lists. They are fetched again, up to 35 MB, only when they are too old to install from.
+      - run: sudo apt-get install -y coturn || { sudo apt-get update && sudo apt-get install -y coturn; }
       # Mailpit catches the server's mail. It is not in apt: a pinned release, checked against its hash.
       - run: |
           curl -fsSLo "$RUNNER_TEMP/mailpit.tar.gz" https://github.com/axllent/mailpit/releases/download/v1.33.1/mailpit-linux-amd64.tar.gz
@@ -203,16 +204,12 @@ jobs:
       - if: steps.plan.outputs.run == 'true' && steps.pw-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          pnpm --filter @fidant/e2e exec playwright install --with-deps chromium
-      - if: steps.plan.outputs.run == 'true' && steps.pw-cache.outputs.cache-hit == 'true'
-        run: |
-          set -euo pipefail
-          pnpm --filter @fidant/e2e exec playwright install-deps chromium
-      # Same coturn and Mailpit as the e2e-group job.
+          pnpm --filter @fidant/e2e exec playwright install chromium
+      # Same Chromium, coturn and Mailpit as the e2e-group job.
       - if: steps.plan.outputs.run == 'true'
         run: |
           set -euo pipefail
-          sudo apt-get update && sudo apt-get install -y coturn
+          sudo apt-get install -y coturn || { sudo apt-get update && sudo apt-get install -y coturn; }
       - if: steps.plan.outputs.run == 'true'
         run: |
           set -euo pipefail
@@ -238,7 +235,10 @@ jobs:
             echo "::error::cli-compat: the build's cli.json floor is $minimum, the plan's is $FLOOR"
             exit 1
           fi
+      # A released CLI can lose a connection at random (FID-973), so a failed test gets one retry here, and only here.
+      # A retry never clears a failed leak check.
       - name: Run the releases
+        id: releases
         if: steps.plan.outputs.run == 'true'
         run: |
           set -euo pipefail
@@ -254,22 +254,40 @@ jobs:
               echo "::error::cli-compat: fidant $v is not installed where the install step puts it"
               exit 1
             fi
+            report="$RUNNER_TEMP/compat/report-$v.json"
             echo "::group::fidant $v"
-            if ! FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts; then
+            if ! PLAYWRIGHT_JSON_OUTPUT_FILE="$report" FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts --retries=1 --reporter=list,json; then
               echo "::endgroup::"
               echo "::error::cli-compat: fidant $v fails against this pull request. Raise the floor to a version this change releases (0055), or mark a test of something new with needsCliAfter (0076)."
               exit 1
             fi
             echo "::endgroup::"
+            # Only the tests' own errors: the report also holds this pull request's diff, as metadata.
+            leaks=$(jq '[.suites[] | recurse | objects | .results[]?.errors[]?.message | select(contains("Leak check failed"))] | length' "$report")
+            if [ "$leaks" != 0 ]; then
+              echo "::error::cli-compat: a leak check failed with fidant $v, and passed when retried"
+              exit 1
+            fi
+            retried=$(jq -r --arg v "$v" '.. | objects | select(any(.tests[]?; .status == "flaky"))
+              | "fidant \($v) passed only when retried: \(.file):\(.line) \(.title)"' "$report")
+            [ -n "$retried" ] || continue
+            sed 's/^/::warning::cli-compat: /' <<< "$retried"
+            sed 's/^/- /' <<< "$retried" >> "$GITHUB_STEP_SUMMARY"
+            # The next release's run empties observations/.
+            mkdir -p apps/e2e/observations-retried
+            mv apps/e2e/observations "apps/e2e/observations-retried/$v"
+            echo "retried=true" >> "$GITHUB_OUTPUT"
           done 3< "$list"
       # Same rule as the e2e-group job: only the observations are uploaded, without saved mail.
-      - if: failure()
+      - if: failure() || steps.releases.outputs.retried == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-observations-cli-compat
           path: |
             apps/e2e/observations
+            apps/e2e/observations-retried
             !apps/e2e/observations/**/mail/**
+            !apps/e2e/observations-retried/**/mail/**
           retention-days: 7
 
   # The one check that stands for every e2e job: it fails unless each of them succeeded, so a job that

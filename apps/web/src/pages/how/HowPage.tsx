@@ -44,13 +44,10 @@ function IntroPage() {
       </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{intro.lede}</p>
       <p class="mt-8 flex flex-wrap gap-3">
-        <Link href="/send" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
+        <Link href="/send" class={cn(buttonVariants({ size: "lg" }))}>
           {intro.send}
         </Link>
-        <Link
-          href={SECRET_HREF}
-          class={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-12 px-6 text-base")}
-        >
+        <Link href={SECRET_HREF} class={cn(buttonVariants({ variant: "outline", size: "lg" }))}>
           {intro.secret}
         </Link>
       </p>
@@ -100,7 +97,7 @@ function GuidePage({ page }: { page: "send" | "request" }) {
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{guide.lede}</p>
       {"cta" in guide && (
         <p class="mt-8">
-          <Link href="/request" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
+          <Link href="/request" class={cn(buttonVariants({ size: "lg" }))}>
             {guide.cta}
           </Link>
         </p>

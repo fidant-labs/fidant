@@ -1,7 +1,9 @@
 // The receive page's steps for a transfer that ended without a file or a secret: declined, refused
 // and failed.
 
+import type { ComponentChildren } from "preact";
 import { Button } from "#components/ui/button";
+import { StepActions } from "../../components/step.tsx";
 import { Hint, Lede, Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
@@ -22,12 +24,22 @@ function problemText(
   return problems[view.problem];
 }
 
-function WaitAgain({ onClick }: { onClick(): void }) {
-  const { t } = useI18n();
+/** The step's button. The body above it ends with the space, which in a request's card would add up. */
+function EndAction({
+  variant,
+  onClick,
+  children,
+}: {
+  variant?: "outline";
+  onClick(): void;
+  children: ComponentChildren;
+}) {
   return (
-    <Button size="lg" onClick={onClick}>
-      {t.receive.waitAgain}
-    </Button>
+    <StepActions class="mt-0">
+      <Button variant={variant} onClick={onClick}>
+        {children}
+      </Button>
+    </StepActions>
   );
 }
 
@@ -43,9 +55,9 @@ export function DeclinedStep({
     <>
       <Heading level={heading}>{t.receive.sent.declinedTitle}</Heading>
       <Lede>{t.receive.declinedBody}</Lede>
-      <Button size="lg" variant="outline" onClick={onShowAgain}>
+      <EndAction variant="outline" onClick={onShowAgain}>
         {t.receive.sent.showAgain}
-      </Button>
+      </EndAction>
     </>
   );
 }
@@ -64,7 +76,7 @@ export function RefusedStep({
     <>
       <Problem {...problemText(t, view)} heading={heading} />
       {(view.problem === "senderLeft" || view.problem === "requestSenderOutdated") && (
-        <WaitAgain onClick={onWaitAgain} />
+        <EndAction onClick={onWaitAgain}>{t.receive.waitAgain}</EndAction>
       )}
     </>
   );
@@ -88,12 +100,10 @@ export function FailedStep({
       <Problem {...problem} heading={heading} />
       {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
       {view.problem === "taken" ? (
-        <WaitAgain onClick={onWaitAgain} />
+        <EndAction onClick={onWaitAgain}>{t.receive.waitAgain}</EndAction>
       ) : (
         view.problem !== "browser" && (
-          <Button size="lg" onClick={onTryAgain}>
-            {t.receive.tryAgain}
-          </Button>
+          <EndAction onClick={onTryAgain}>{t.receive.tryAgain}</EndAction>
         )
       )}
       {problem.detail && (

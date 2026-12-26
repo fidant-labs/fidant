@@ -301,17 +301,21 @@ export function takesOffer(
  * Whether the part a lost connection kept outlives an attempt that ended so: only on an end whose
  * Try again continues it, as the receive page shows each end on its failed view, never once the
  * recipient said the numbers differ, nor on a page that needs a reload or a browser that can't
- * connect.
+ * connect. A sender that is gone, or whose link isn't known, may only be paused. A one-to-one
+ * request's page offers only a new sender once its own is gone, and that one continues nothing.
  */
-export function keepsPart(end: ReceiverEnd): boolean {
+export function keepsPart(end: ReceiverEnd, oneToOne: boolean): boolean {
   switch (end.type) {
     case "stopped":
       return true;
     case "failed":
       return end.reason !== "outdated" && end.reason !== "peer-outdated";
     case "error":
-      return ["lost", "bad-key", "busy", "server", "taken", "certificate", "save"].includes(
-        end.problem,
+      return (
+        (end.problem === "left" && !oneToOne) ||
+        ["lost", "unknown", "bad-key", "busy", "server", "taken", "certificate", "save"].includes(
+          end.problem,
+        )
       );
     default:
       return false;

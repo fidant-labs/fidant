@@ -367,12 +367,28 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     [{ type: "failed", reason: "outdated" }, EXIT.failed, /^This CLI is older .*; upgrade it\.$/],
     [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /older than this CLI/],
     [{ type: "declined" }, EXIT.declined, /^You declined/],
-    [{ type: "error", problem: "unknown" }, EXIT.error, /isn't active/],
+    [
+      { type: "error", problem: "unknown" },
+      EXIT.error,
+      /isn't active.* go back to Fidant, then run fidant receive again/,
+    ],
     [{ type: "error", problem: "used" }, EXIT.error, /already been used/],
     [{ type: "error", problem: "busy" }, EXIT.error, /is busy/],
-    [{ type: "error", problem: "connect" }, EXIT.error, /^Couldn't connect to the sender/],
-    [{ type: "error", problem: "left" }, EXIT.error, /no longer connected/],
-    [{ type: "error", problem: "lost" }, EXIT.error, /was lost, so nothing was kept/],
+    [
+      { type: "error", problem: "connect" },
+      EXIT.error,
+      /^Couldn't connect to the sender.* go back to Fidant/,
+    ],
+    [
+      { type: "error", problem: "left" },
+      EXIT.error,
+      /no longer connected.* go back to Fidant, then run fidant receive again/,
+    ],
+    [
+      { type: "error", problem: "lost" },
+      EXIT.error,
+      /was lost, so nothing was kept.* go back to Fidant/,
+    ],
     // Either side can have said it.
     [{ type: "error", problem: "differs" }, EXIT.error, /^You or the sender said/],
     [

@@ -46,7 +46,7 @@ export function TraceExplorer() {
           return (
             <li
               key={id}
-              class={`mt-4 rounded-lg border border-border p-5 ${used ? "" : "text-muted-foreground"}`}
+              class={`mt-4 rounded-xl border border-border p-5 ${used ? "" : "text-muted-foreground"}`}
             >
               <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h3 class="m-0 text-[1.05rem] font-bold">{place.name}</h3>

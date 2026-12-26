@@ -14,6 +14,7 @@ import {
 import { parseStackOrigins } from "./hosts.ts";
 import { failOnLeaks, type Leaks, LeakWatch } from "./leak-watch.ts";
 import { base32Token, runSeed, SeededRandom } from "./leaks/canary.ts";
+import { formatBlocked } from "./leaks/report.ts";
 import { deleteSavedMail } from "./mail.ts";
 import {
   assertActorName,
@@ -173,10 +174,7 @@ export const test = base.extend<Fixtures>({
         recorder.blocked.map(({ kind, url }) => `  ${recorder.actor} (${kind}): ${url}`),
       );
       if (blocked.length > 0) {
-        throw new Error(
-          `The browser tried to reach ${blocked.length} URL(s) outside the local stack. ` +
-            `They were aborted:\n${blocked.join("\n")}`,
-        );
+        throw new Error(formatBlocked(blocked));
       }
     },
     { auto: true },
@@ -649,7 +647,7 @@ export async function openSendPage(page: Page, address = "/send"): Promise<void>
   await focusSettled(page);
 }
 
-/** The pill about a transfer on a page other than the one shown. */
+/** The pill about the transfers on pages other than the one shown, a group for each. */
 export const pill = (page: Page) => page.locator("[data-pill]");
 
 /** Goes to the front page and waits for the focus it moves, which would take a key meant for the pill. */
@@ -660,9 +658,10 @@ export async function leave(page: Page): Promise<void> {
 
 /** Follows the pill's link back to `link`'s page. The link shows the path alone, because the fragment holds the key. */
 export async function goBackTo(page: Page, link: string): Promise<void> {
-  const back = pill(page).getByRole("link", { name: "Go back to it" });
-  await expect(back).toHaveAttribute("href", new URL(link).pathname);
-  await back.click();
+  await pill(page)
+    .getByRole("link", { name: "Go back to it" })
+    .and(page.locator(`[href="${new URL(link).pathname}"]`))
+    .click();
   await expect(page).toHaveURL(link);
 }
 

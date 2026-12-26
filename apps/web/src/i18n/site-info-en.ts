@@ -51,6 +51,10 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "that our relay's certificate went back to a key it had before",
     "To warn us, because someone else may have stood in for our relay for a while.",
   ],
+  daysLeft: [
+    "how many days our relay's certificate has left, about once a day",
+    "To warn us in time if it isn't renewed, because the relay stops working when it expires.",
+  ],
 };
 
 export const info = {
@@ -94,7 +98,7 @@ export const info = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go from the sender's computer to the recipient's device, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go from the sender's device to the recipient's device, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },

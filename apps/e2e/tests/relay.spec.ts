@@ -793,7 +793,7 @@ test("a recipient's page restarts at most 4 times on a forged relay refusal, the
     });
   });
   await recipient.goto(`${baseURL}/r/${linkId}#${secret}`);
-  const failed = recipient.getByText("Couldn't connect to the sender's computer");
+  const failed = recipient.getByText("Couldn't connect to the sender's device");
   await expect(failed).toBeVisible();
   // The first attempt and 4 restarts, each a new attempt.
   expect(joins.length, "joins before the click").toBe(5);
@@ -896,7 +896,7 @@ test("a sender whose setup fails with the relay off shows a failed connection", 
   await recipient.goto(link);
   // The attempt ended before it could stall, so the relay isn't blamed and nothing is asked.
   const card = sender.getByRole("list", { name: "Recipients" });
-  await expect(card.getByText("couldn't connect to your computer")).toBeVisible({
+  await expect(card.getByText("couldn't connect to your device")).toBeVisible({
     timeout: 20_000,
   });
   await expect(card.getByText("couldn't connect directly")).toHaveCount(0);
