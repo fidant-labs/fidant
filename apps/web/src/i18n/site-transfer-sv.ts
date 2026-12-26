@@ -429,6 +429,8 @@ export const transfer: TransferText = {
         "Det här svaret är stort. När du trycker på Ta emot frågar webbläsaren efter en mapp att spara filerna i.",
       verified:
         "Vi har kontrollerat det: det här är exakt det som skickades, och det svarar på din förfrågan.",
+      answersTitle: "Här är svaren",
+      answersNotSaved: "Textsvar sparas inte någonstans. Kopiera dem innan du stänger fliken.",
     },
     sent: {
       title: "Du har fått något",

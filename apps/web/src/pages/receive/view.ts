@@ -57,6 +57,9 @@ export const secretsAlone = ({ offer, items }: Extract<View, { s: "done" }>): nu
 /** What the page says once all is in: the heading's hidden status, the bar and the notification. */
 export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): string {
   const secrets = secretsAlone(view);
+  if (secrets > 0 && view.items?.some((item) => item.label)) {
+    return t.receive.bundle.answersTitle;
+  }
   return secrets > 0 ? t.secret.doneTitle(secrets) : t.receive.doneTitle;
 }
 

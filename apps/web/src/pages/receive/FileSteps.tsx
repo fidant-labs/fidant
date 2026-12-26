@@ -356,11 +356,14 @@ export function DoneStep({
   const id = useId();
   const { offer } = view;
   const textBlob = offer.text ? view.blob : undefined;
+  const texts = (view.items ?? []).filter((item) => item.kind === "text");
   // A send has no labels, so several secrets are told apart by number.
-  const texts = file.fields ? [] : (view.items ?? []).filter((item) => item.kind === "text");
   const labelOf = (item: DoneItem) =>
     item.label ||
-    (texts.length > 1 && item.kind === "text" && t.secret.numbered(texts.indexOf(item) + 1)) ||
+    (!file.fields &&
+      texts.length > 1 &&
+      item.kind === "text" &&
+      t.secret.numbered(texts.indexOf(item) + 1)) ||
     "";
   return (
     <FileStep {...file} view={view}>
@@ -385,7 +388,11 @@ export function DoneStep({
                 <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
                 {file.fields ? t.receive.bundle.verified : t.receive.sent.verified}
               </p>
-              {texts.length > 0 && <Hint class="m-0">{t.secret.notSaved(texts.length)}</Hint>}
+              {texts.length > 0 && (
+                <Hint class="m-0">
+                  {file.fields ? t.receive.bundle.answersNotSaved : t.secret.notSaved(texts.length)}
+                </Hint>
+              )}
               {view.items.map((item, i) => {
                 const label = labelOf(item);
                 return (

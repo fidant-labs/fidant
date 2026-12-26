@@ -487,6 +487,9 @@ export const transfer = {
       folderNext:
         "This reply is large. When you press Receive, your browser asks for a folder to save the files in.",
       verified: "We checked it: this is exactly what was sent, and it answers your request.",
+      /** When every answer is a text or a choice. */
+      answersTitle: "Here are the answers",
+      answersNotSaved: "Text answers aren't saved anywhere. Copy them before you close this tab.",
     },
     /**
      * A file or a secret sent as a bundle (decision 0111): the offer says which only after

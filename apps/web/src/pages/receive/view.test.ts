@@ -4,8 +4,8 @@ import { transfer as en } from "../../i18n/site-transfer-en.ts";
 import { transfer as sv } from "../../i18n/site-transfer-sv.ts";
 import { type DoneItem, doneTitle, secretsAlone } from "./view.ts";
 
-const item = (kind: "file" | "text"): DoneItem => ({
-  label: "",
+const item = (kind: "file" | "text", label = ""): DoneItem => ({
+  label,
   kind,
   name: "x",
   type: "",
@@ -26,6 +26,12 @@ test("the page says that something was downloaded only when a file arrived", () 
     [done(false, [item("text")]), 1, "Here's the secret", "Här är hemligheten"],
     [done(false, [item("text"), item("text")]), 2, "Here are the secrets", "Här är hemligheterna"],
     [done(false), 0, "Download complete", "Nedladdningen är klar"],
+    [
+      done(false, [item("text", "Size"), item("text", "Date")]),
+      2,
+      "Here are the answers",
+      "Här är svaren",
+    ],
     [
       done(false, [item("file"), item("text"), item("text")]),
       0,
