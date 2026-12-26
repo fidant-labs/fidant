@@ -165,6 +165,19 @@
     --lost-room: clamp(0rem, var(--lost-fits), max(3.25rem, 9rem - 12vw));
     scroll-padding-top: calc(4rem + 1px + var(--lost-room));
   }
+  /* Where the bar doesn't stick, the bottom bar's text says it too, in place of its second line. */
+  [data-lost-line] {
+    display: none;
+  }
+  html:has([data-banner="lost-server"]:not([hidden] *)) [data-lost-line] {
+    display: block;
+    max-height: clamp(0rem, -1 * var(--lost-fits), 99rem);
+    overflow: hidden;
+    & + * {
+      max-height: clamp(0rem, var(--lost-fits), 99rem);
+      overflow: hidden;
+    }
+  }
   /* Where the bar sticks, it pushes a scrolled page down as it comes, not over what has focus. */
   @media (min-height: 39.9rem) and (min-width: 19.9rem) {
     html:has([data-banner="lost-server"]:not([hidden] *)) {

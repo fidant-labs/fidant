@@ -2444,6 +2444,10 @@ test("the request page says when it can't reach the server, before the link is c
     expect(covered, `under the bar at ${width}x${height}`).toEqual([]);
     await page.getByRole("button", { name: "Copy link for Person 1" }).focus();
     await (sticks ? expect(alert).toBeInViewport() : expect(alert).not.toBeInViewport());
+    // There the bottom bar says it in place of its second line.
+    const bar = page.locator("[data-page-bar]");
+    await expect(bar.getByText("Couldn't reach the server")).toBeVisible({ visible: !sticks });
+    await expect(bar.getByText("Keep the tab open")).toBeVisible({ visible: sticks });
   }
   await setDown(false);
   await expectBack();

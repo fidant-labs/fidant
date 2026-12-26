@@ -4,6 +4,7 @@
 
 import type { ComponentChildren, ComponentProps } from "preact";
 import { Button } from "#components/ui/button";
+import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TraceLog } from "../lib/trace-log.ts";
 import type { Hash } from "../lib/use-prepared.ts";
@@ -107,6 +108,16 @@ export function DoneButton(props: Pick<ComponentProps<typeof Button>, "onClick" 
   );
 }
 
+/** What the bar's text says of a lost server, in place of the line after it, in a window where the LostServer bar has scrolled away (styles.css). */
+export function LostLine() {
+  const { t } = useI18n();
+  return (
+    <span data-lost-line class="font-normal text-muted-foreground">
+      {t.receive.problems.server.title}
+    </span>
+  );
+}
+
 export function PageBar({
   main,
   sub,
@@ -157,6 +168,7 @@ export function PageBar({
         )}
         <span>
           <span class="block">{main}</span>
+          {!done && <LostLine />}
           {sub && (
             <span class={`block font-normal ${done ? "" : "text-muted-foreground"}`}>{sub}</span>
           )}

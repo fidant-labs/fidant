@@ -2,7 +2,7 @@
 
 import { Icon } from "#components/icons";
 import { NotifyMe, type NotifyMeState } from "../../components/NotifyMe.tsx";
-import { DoneButton } from "../../components/PageBar.tsx";
+import { DoneButton, LostLine } from "../../components/PageBar.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
@@ -46,7 +46,10 @@ export function SendBarRow({
           <span class="flex size-4 flex-none items-center justify-center">
             <span class="size-2 rounded-full bg-muted-foreground" />
           </span>
-          <span>{stepText}</span>
+          <span>
+            <span class="block">{stepText}</span>
+            <LostLine />
+          </span>
         </span>
         <span
           class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "" : "invisible"}`}
@@ -57,6 +60,7 @@ export function SendBarRow({
           </span>
           <span>
             <span class="block">{sendingText}</span>
+            <LostLine />
             <span class="block font-normal text-muted-foreground">{keepOpen(t)}</span>
           </span>
         </span>
