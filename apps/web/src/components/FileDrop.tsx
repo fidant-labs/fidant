@@ -53,7 +53,7 @@ export function AddButton({
         addFace(compact),
         addBox,
         dashed,
-        "not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 disabled:cursor-not-allowed disabled:opacity-50",
+        "not-disabled:hover:border-foreground/40 dark:not-disabled:hover:border-foreground/70 not-disabled:hover:bg-muted/40 focus-visible:outline-3 disabled:cursor-not-allowed disabled:opacity-50",
         extra,
       )}
     >
@@ -108,7 +108,7 @@ export function FileDrop({
         input &&
           (input.disabled
             ? "opacity-50"
-            : "focus-within:outline-3 hover:border-foreground/40 hover:bg-muted/40"),
+            : "focus-within:outline-3 hover:border-foreground/40 dark:hover:border-foreground/70 hover:bg-muted/40"),
         className,
       )}
     >
