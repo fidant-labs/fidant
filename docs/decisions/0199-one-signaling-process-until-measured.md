@@ -23,7 +23,7 @@ FID-148 asked four questions about hosting and DDoS. Three were answered in Nove
 
 The rest of the server needs no sharing. Each process would check the relays itself and derive the same relay secrets from the same master, and Slack's commands keep no state.
 
-The service never runs two tasks, not even during a release, because two would split the pairs. So a server release leaves about 2 minutes or more without signaling (0023). Transfers whose connection is open go on. The other clients try again by themselves, each after a random wait of up to 30 s (`retryDelay` in `packages/transfer/src/signaling-client.ts`).
+The service never runs two tasks, not even during a release, because two would split the pairs. So a server release leaves about 2 minutes or more without signaling (0023). Transfers whose connection is open go on. A sender still waiting tries again by itself until the server is back, after random waits of at most 30 s (`retryDelay` in `packages/transfer/src/signaling-client.ts`).
 
 ### What was measured
 
