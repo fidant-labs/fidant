@@ -46,7 +46,7 @@ import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from ".
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
-import { type BarLink, linkTraces, requestBar } from "./request-bar.ts";
+import { type BarLink, holdsBack, linkTraces, requestBar } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -450,14 +450,16 @@ export function RequestPage({
       show.focus();
     }
   }, [asks === undefined]);
-  // Focus goes to the part of the card that needs the person: the safety number's line, the
-  // problem's heading or the reply's, else the link's name.
-  const onShow = ({ key, compare }: BarLink) => {
+  // Focus goes to the part of the card that needs the person: the line that says what holds the
+  // reply, the safety number's line, the problem's heading or the reply's, else the link's name.
+  const onShow = ({ key, compare, pages }: BarLink) => {
     const name = document.getElementById(nameId(key));
     const card = name?.closest("li");
     const find = (part: string) => card?.querySelector<HTMLElement>(part);
+    const held = pages.some(holdsBack);
     const part =
-      (compare && find("[data-status]:not(:empty)")) ||
+      (held && !compare && find("[id$='-result']:not(:empty)")) ||
+      ((held || compare) && find("[data-status]:not(:empty)")) ||
       find("[role=alert] h2") ||
       find("h2, h3") ||
       name;

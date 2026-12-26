@@ -2225,6 +2225,16 @@ test("one bar sums up two request links, names the one that needs the requester 
   await expect(card(long).getByText("Compare the safety number with the sender")).toBeFocused();
   const compare = page.getByRole("button", { name: `Compare number for ${long}` });
   await expect(compare).toBeInViewport();
+  // A held reply: Show goes to what holds it.
+  await compare.click();
+  await page.getByRole("button", { name: `It differs for ${long}` }).click();
+  await expect(bar).toContainText("The reply is held");
+  await show.click();
+  await expect.soft(card(long).getByText(NUMBER_DIFFERS)).toBeFocused();
+  await fingerprint(card(long)).fill("x");
+  await show.click();
+  await expect.soft(result(card(long), NO_MATCH)).toBeFocused();
+  await fingerprint(card(long)).fill("");
   await compare.click();
   await page.getByRole("button", { name: `It matches for ${long}` }).click();
 
