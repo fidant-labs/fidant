@@ -8,7 +8,7 @@
 import type { Section } from "./site-en.ts";
 
 export const en = {
-  // A reader's version of docs/how-fidant-works.md, the source of truth. Change both together.
+  // A reader's version of docs/how-fidant-works/, the source of truth. Change both together.
   technical: {
     sections: {
       request: {

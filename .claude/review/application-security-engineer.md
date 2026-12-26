@@ -15,7 +15,7 @@ The invariants are your core: the `AGENTS.md` Invariants section and the excepti
 - **Static server.** Static routes answer only `GET` and `HEAD`, and no server response carries a stack trace.
 - **Secrets in a public repo.** `.certs/` stays ignored. BankID relying-party certificates and passphrases never go in. gitleaks only knows known secret formats, so read test data yourself.
 - **Supply chain.** A new dependency in `apps/web` runs in the origin that holds plaintext and keys. A new dependency in `apps/server` needs a reason the Node standard library cannot meet. Check `pnpm-lock.yaml` for unexpected packages or install scripts.
-- **The documentation and the traces** belong to the traces lane (`traces.md`): leave `docs/how-fidant-works.md`, "Every path and its traces" and the web text that explains them to it.
+- **The documentation and the traces** belong to the traces lane (`traces.md`): leave `docs/how-fidant-works/`, "Every path and its traces" in it and the web text that explains them to it.
 - **Authorization** (transfer IDs, signaling rooms, receipts, audit entries, DynamoDB items) is judged against the briefing's access model.
 
 ## Reproductions
