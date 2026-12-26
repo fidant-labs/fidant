@@ -69,6 +69,12 @@ export type RequestPreview = ReceivePreview & {
   each?: (RequestPreview & { number?: string })[];
 };
 
+/** `all` with `key` set, or without it once `value` is undefined. */
+function put<T>(all: Record<number, T>, key: number, value: T | undefined): Record<number, T> {
+  const { [key]: _, ...rest } = all;
+  return value === undefined ? rest : { ...rest, [key]: value };
+}
+
 /**
  * Links that may wait at once. The server parks at most LIMITS.parkedPerAddress waiting joins per
  * client address (apps/server/src/signaling.ts), shared by every tab on it; a link past them
@@ -161,15 +167,18 @@ export function RequestPage({
   const linkOf = (checkKey: string) => links.find((link) => checkId(link.key) === checkKey)?.key;
   // Each card's receive pages, by its key and theirs, and whether its group's files wait for Download.
   // ponytail: each progress step (100 ms) draws the whole page again; move these into the bar if that costs too much.
-  const [pages, setPages] = useState<Record<number, Record<number, LinkPage | undefined>>>({});
+  const [pages, setPages] = useState<Record<number, Record<number, LinkPage>>>({});
   const onBar = useCallback(
     (link: number, page: number, bar: LinkPage | undefined) =>
-      setPages((all) => ({ ...all, [link]: { ...all[link], [page]: bar } })),
+      setPages((all) => {
+        const own = put(all[link] ?? {}, page, bar);
+        return put(all, link, Object.keys(own).length > 0 ? own : undefined);
+      }),
     [],
   );
-  const [unsaved, setUnsaved] = useState<Record<number, boolean>>({});
+  const [unsaved, setUnsaved] = useState<Record<number, true>>({});
   const onUnsaved = useCallback(
-    (link: number, value: boolean) => setUnsaved((all) => ({ ...all, [link]: value })),
+    (link: number, value: boolean) => setUnsaved((all) => put(all, link, value || undefined)),
     [],
   );
   const notifyMe = useNotifyMe(useId(), links.length > 0);
@@ -349,8 +358,12 @@ export function RequestPage({
 
   const onRemove = (key: number) => {
     setLinks((list) => list.filter((link) => link.key !== key));
-    setStatuses(({ [key]: _, ...rest }) => rest);
-    setChecks(({ [key]: _, ...rest }) => rest);
+    setStatuses((all) => put(all, key, undefined));
+    setChecks((all) => put(all, key, undefined));
+    setUnsaved((all) => put(all, key, undefined));
+    if (links.length === 1) {
+      notifyMe.clear();
+    }
     focusAfterRemove(
       links.map((link) => link.key),
       key,
@@ -374,6 +387,7 @@ export function RequestPage({
     setLinks([]);
     setStatuses({});
     setChecks({});
+    setUnsaved({});
     notifyMe.clear();
     setCue(false);
     setCount((n) => n + 1);
@@ -404,7 +418,7 @@ export function RequestPage({
       done: statuses[key] === "done",
       compare: check?.number !== undefined && check.said === undefined,
       unsaved: unsaved[key] === true,
-      pages: Object.values(pages[key] ?? {}).filter((page) => page !== undefined),
+      pages: Object.values(pages[key] ?? {}),
     };
   });
   const bar = requestBar(t, barLinks);
