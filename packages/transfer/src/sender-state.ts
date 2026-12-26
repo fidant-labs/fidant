@@ -611,13 +611,14 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
 }
 
 function step(state: SenderState, action: SenderAction): SenderUpdate {
+  const unchanged: SenderUpdate = { state, effects: [] };
   if (action.type === "add") {
     if (
       state.fileLost ||
       state.recipients.length >= MAX_LINKS ||
       findRecipient(state, action.link.linkId)
     ) {
-      return { state, effects: [] };
+      return unchanged;
     }
     const { linkId, secret, url } = action.link;
     const { email, jobKey } = action;
@@ -637,7 +638,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
   }
   if (action.type === "reset") {
     if (state.recipients.length === 0) {
-      return { state, effects: [] };
+      return unchanged;
     }
     const effects: SenderEffect[] = state.recipients
       .filter(isActive)
@@ -655,11 +656,11 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     return { state: changed ? { recipients } : state, effects };
   }
   if (action.type === "file-lost") {
-    return { state, effects: [] };
+    return unchanged;
   }
   if (action.type === "grants-refused") {
     if (!state.recipients.some((r) => r.relay)) {
-      return { state, effects: [] };
+      return unchanged;
     }
     const recipients = state.recipients.map((r) => {
       if (!r.relay) {
@@ -738,7 +739,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "channel-open":
       if (current.status !== "connecting") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(state, { ...current, status: current.check ? "checking" : "offered" }),
@@ -746,12 +747,12 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       };
     case "checked":
       if (current.status !== "checking") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return { state: replace(state, { ...current, status: "offered" }), effects: [] };
     case "check-differs":
       if (current.status !== "checking") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return end(
         state,
@@ -760,7 +761,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       );
     case "accepted": {
       if (current.status !== "offered") {
-        return { state, effects: [] };
+        return unchanged;
       }
       const { relayed, ...rest } = current;
       const taken: Recipient = {
@@ -772,7 +773,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "progress":
       if (current.status !== "receiving") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(state, { ...current, bytesSent: Math.max(0, action.bytesSent) }),
@@ -780,7 +781,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       };
     case "receipt": {
       if (current.status !== "receiving") {
-        return { state, effects: [] };
+        return unchanged;
       }
       const next: Recipient = action.match
         ? { ...current, status: "delivered" }
@@ -797,7 +798,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         );
       }
       if (action.type === "dropped" ? !isActive(current) : current.status !== "connecting") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return interrupt(state, current, action.type === "dropped" && action.rejoin === true);
     case "left": {
@@ -806,7 +807,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         return { state: replace(state, rest), effects: [] };
       }
       if (current.status !== "connecting") {
-        return { state, effects: [] };
+        return unchanged;
       }
       const next = failedCheck(current, waiting(current, true));
       if (next.locked) {
@@ -816,13 +817,13 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "turn-up":
       if (current.status !== "connecting" || current.attempt !== action.attempt) {
-        return { state, effects: [] };
+        return unchanged;
       }
       return { state: replace(state, { ...current, turnUp: true }), effects: [] };
     case "stalled": {
       const { attempt } = current;
       if (current.status !== "connecting" || current.turn !== false || attempt === undefined) {
-        return { state, effects: [] };
+        return unchanged;
       }
       if (!current.turnUp || (action.noAsk && !action.allowRelay)) {
         return { state: replace(state, { ...current, stalled: true }), effects: [] };
@@ -853,7 +854,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
             };
       }
       if (current.status !== "offered") {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(state, reset(current, "declined")),
@@ -864,7 +865,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         !(current.status === "offered" && (current.check || current.jobKey !== undefined)) &&
         !(current.status === "connecting" && !current.check)
       ) {
-        return { state, effects: [] };
+        return unchanged;
       }
       return end(state, current, { ...reset(current, "failed"), error: TOO_SMALL_FOR_TEXT });
     case "outdated":
@@ -872,7 +873,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         current.status !== "connecting" &&
         !(current.status === "offered" && current.jobKey !== undefined)
       ) {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(state, {
@@ -888,7 +889,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         current.status === "delivered" ||
         !current.jobKey
       ) {
-        return { state, effects: [] };
+        return unchanged;
       }
       return {
         state: replace(
@@ -904,7 +905,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "path":
       if (current.attempt !== action.attempt) {
-        return { state, effects: [] };
+        return unchanged;
       }
       if (refusesRelay(current, action.attempt, action.path)) {
         return end(state, current, failedCheck(current, waiting(current, true)));
@@ -912,7 +913,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       return { state: replace(state, routed(current, action.path)), effects: [] };
     case "email": {
       if (current.mail === undefined || current.unbound) {
-        return { state, effects: [] };
+        return unchanged;
       }
       const keep =
         current.mail === "verified" ||
@@ -928,7 +929,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         return swap(state, current, action.fresh, action.status);
       }
       if (mail === current.mail && mark === current.mark) {
-        return { state, effects: [] };
+        return unchanged;
       }
       const marked =
         mark === undefined
