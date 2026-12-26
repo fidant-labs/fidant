@@ -78,6 +78,8 @@ test("delivers a file to two recipients with a verified checksum", async ({
   for (const { bytes } of received) {
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   }
+  const loaded = () => performance.getEntriesByType("resource").map((entry) => entry.name);
+  expect(await sender.evaluate(loaded)).toContainEqual(expect.stringContaining("/hash-worker-"));
 
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
