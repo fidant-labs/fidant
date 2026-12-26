@@ -9,6 +9,7 @@ const ask = () => {
     ?.request("screen")
     .then((held) => {
       document.removeEventListener("click", ask, true);
+      renew();
       return held.release();
     })
     .catch(() => undefined);

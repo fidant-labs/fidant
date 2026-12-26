@@ -154,13 +154,20 @@ test("each tap asks until one is granted, and that lock is let go at once", asyn
   assert.equal(held.size, 0);
 });
 
-test("a tap while files move leaves their lock", async () => {
-  askAtTap();
-  keepScreenOn();
-  tap();
-  await settled();
-  assert.equal(asked, 2);
-  assert.equal(held.size, 1);
+test("a tap while files move leaves one lock, also when the first bytes were refused one", async () => {
+  for (const refused of [false, true]) {
+    refuses = refused;
+    askAtTap();
+    keepScreenOn();
+    await settled();
+    refuses = false;
+    tap();
+    await settled();
+    assert.equal(held.size, 1);
+    mock.timers.tick(60_000);
+    await settled();
+    assert.equal(held.size, 0);
+  }
 });
 
 test("a browser without the API changes nothing", async () => {
