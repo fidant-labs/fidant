@@ -51,6 +51,10 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "that our relay's certificate went back to a key it had before",
     "To warn us, because someone else may have stood in for our relay for a while.",
   ],
+  daysLeft: [
+    "how many days our relay's certificate has left, about once a day",
+    "To warn us in time if it isn't renewed, because the relay stops working when it expires.",
+  ],
 };
 
 export const info = {

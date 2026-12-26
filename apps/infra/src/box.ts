@@ -21,6 +21,7 @@ import {
   mailDomain,
   overageUsdPerGb,
   relayCapRoleName,
+  relayCertDays,
   relayKeyReturns,
   relayOverageBudgetUsd,
   relays,
@@ -395,6 +396,23 @@ export class BoxStack extends Stack {
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       }),
+      ...relays.map(
+        (relay) =>
+          new cloudwatch.Alarm(this, `RelayCertExpiring-${relay.id}`, {
+            alarmName: `Fidant relay ${relay.id} TLS certificate has under 14 days left`,
+            metric: new cloudwatch.Metric({
+              namespace: relayCertDays.metricNamespace,
+              metricName: relayCertDays.metricName,
+              dimensionsMap: { Relay: relay.id },
+              statistic: cloudwatch.Stats.MINIMUM,
+              period: Duration.minutes(1),
+            }),
+            threshold: 14,
+            comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+            evaluationPeriods: 1,
+            treatMissingData: cloudwatch.TreatMissingData.IGNORE,
+          }),
+      ),
       ...relays.map(
         (relay) =>
           new cloudwatch.Alarm(this, `RelayBoxes-${relay.id}`, {

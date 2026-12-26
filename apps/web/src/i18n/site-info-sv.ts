@@ -50,6 +50,10 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "att vårt reläs certifikat gick tillbaka till en nyckel det hade tidigare",
     "För att varna oss, eftersom någon annan kan ha tagit vårt reläs plats ett tag.",
   ],
+  daysLeft: [
+    "hur många dagar vårt reläs certifikat har kvar, ungefär en gång om dagen",
+    "För att varna oss i tid om det inte förnyas, eftersom reläet slutar fungera när det går ut.",
+  ],
 };
 
 export const info: InfoText = {

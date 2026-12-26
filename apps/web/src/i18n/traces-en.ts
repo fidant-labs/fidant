@@ -285,7 +285,7 @@ export const traces = {
           ],
           [
             "",
-            "When our server starts or our relay's certificate gets another key: a line with the relay's ID, a hash of that public key and, if our server had seen that key there earlier since it started, a mark that it came back. It holds no trace of your transfer.",
+            "When our server starts or our relay's certificate gets another key: a line with the relay's ID, a hash of that public key and, if our server had seen that key there earlier since it started, a mark that it came back. About once a day: a line with the relay's ID and how many days its certificate has left. They hold no trace of your transfer.",
           ],
           [
             "",

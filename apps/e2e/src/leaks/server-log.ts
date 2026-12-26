@@ -10,7 +10,7 @@ import {
 
 /**
  * The values server stdout may carry (0001, "Server stdout"). Every field is an enum value, a
- * 6-character link prefix, a count, a relay's ID or the SHA-256 of a relay's certificate key, so no
+ * 6-character link prefix, a count, a relay's ID, its certificate's days left or the SHA-256 of a relay's certificate key, so no
  * free text can reach the log.
  */
 export interface LogAllowlist {
@@ -35,7 +35,8 @@ export type LogRule =
   | "path"
   | "relay"
   | "keySha256"
-  | "returned";
+  | "returned"
+  | "daysLeft";
 
 export interface LogViolation {
   /** 1-based, as editors count. */
@@ -72,7 +73,8 @@ const excerptLength = 120;
 const linkPattern = /^[A-Za-z0-9_-]{6}$/;
 const relayPattern = /^[a-z][a-z0-9]{1,15}$/;
 const sha256Pattern = /^[0-9a-f]{64}$/;
-const counts = ["links", "bytes", "port"] as const;
+const counts = ["links", "bytes", "port", "daysLeft"] as const;
+const relayEvents: unknown[] = ["relay-key", "relay-cert"];
 // Keyed like the /privacy page's field list, so a new LogFields key fails the typecheck here too.
 const allowedKeys = new Set(
   Object.keys({
@@ -87,6 +89,7 @@ const allowedKeys = new Set(
     relay: true,
     keySha256: true,
     returned: true,
+    daysLeft: true,
   } satisfies Record<"event" | keyof LogFields, true>),
 );
 
@@ -144,9 +147,9 @@ export function checkServerLog(lines: string[], allowlist: LogAllowlist): LogVio
     }
     if (
       "relay" in fields &&
-      (event !== "relay-key" || typeof relay !== "string" || !relayPattern.test(relay))
+      (!relayEvents.includes(event) || typeof relay !== "string" || !relayPattern.test(relay))
     ) {
-      report("relay", "relay is not a relay-key line's relay ID");
+      report("relay", "relay is not a relay-key or relay-cert line's relay ID");
     }
     if (
       "keySha256" in fields &&
@@ -156,6 +159,9 @@ export function checkServerLog(lines: string[], allowlist: LogAllowlist): LogVio
     }
     if ("returned" in fields && (event !== "relay-key" || fields.returned !== true)) {
       report("returned", "returned is not a relay-key line's true");
+    }
+    if ("daysLeft" in fields && event !== "relay-cert") {
+      report("daysLeft", "daysLeft is not on a relay-cert line");
     }
   });
   return violations;

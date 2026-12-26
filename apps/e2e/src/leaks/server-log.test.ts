@@ -9,7 +9,7 @@ import {
   REFUSED_REASONS,
   UPGRADE_REJECT_REASONS,
 } from "@fidant/protocol";
-import { relayKeyReturns } from "../../../infra/src/config.ts";
+import { relayCertDays, relayKeyReturns } from "../../../infra/src/config.ts";
 import { canaryKey, SeededRandom } from "./canary.ts";
 import {
   checkServerLog,
@@ -42,6 +42,7 @@ test("passes the lines the server writes", () => {
     line({ event: "email", link: "abcdef", reason: "limit" }),
     line({ event: "relay-key", relay: "sto", keySha256: "0f".repeat(32) }),
     line({ event: "relay-key", relay: "sto", keySha256: "0f".repeat(32), returned: true }),
+    line({ event: "relay-cert", relay: "sto", daysLeft: 13 }),
     "",
     "   ",
   ];
@@ -119,7 +120,7 @@ test("fails an unknown path", () => {
   assert.deepEqual(rules(line({ event: "path", path: 1 })), ["path"]);
 });
 
-test("fails a relay, a key digest or a return that isn't one", () => {
+test("fails a relay, a key digest, a return or days left that isn't one", () => {
   const keySha256 = "0f".repeat(32);
   assert.deepEqual(
     rules(
@@ -129,8 +130,14 @@ test("fails a relay, a key digest or a return that isn't one", () => {
       line({ event: "relay-key", relay: "sto", keySha256, returned: false }),
       line({ event: "joined", link: "abcdef", relay: "sto" }),
       line({ event: "joined", link: "abcdef", returned: true }),
+      line({ event: "relay-cert", relay: "sto.relay.fidant.se", daysLeft: 13 }),
+      line({ event: "relay-cert", relay: "sto", daysLeft: "13" }),
+      line({ event: "relay-key", relay: "sto", keySha256, daysLeft: 13 }),
     ),
-    ["relay", "keySha256", "keySha256", "returned", "relay", "returned"],
+    [
+      ...["relay", "keySha256", "keySha256", "returned", "relay", "returned"],
+      ...["relay", "daysLeft", "daysLeft"],
+    ],
   );
 });
 
@@ -138,6 +145,11 @@ test("FidantSignal's metric filter names the event and the field of a returned r
   const event: LogEvent = "relay-key";
   const field: keyof LogFields = "returned";
   assert.equal(relayKeyReturns.pattern, `{ ($.event = "${event}") && ($.${field} IS TRUE) }`);
+});
+
+test("FidantSignal's metric filter names the event of a relay certificate's days left", () => {
+  const event: LogEvent = "relay-cert";
+  assert.equal(relayCertDays.pattern, `{ $.event = "${event}" }`);
 });
 
 test("reports every broken rule with its line number", () => {

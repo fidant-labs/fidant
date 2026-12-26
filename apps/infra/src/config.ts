@@ -190,6 +190,13 @@ export const relayKeyReturns = {
   metricName: "RelayKeyReturns",
 };
 
+/** FidantSignal's filter reads each relay's days left from these lines, and FidantApp's alarms read the metric. */
+export const relayCertDays = {
+  pattern: '{ $.event = "relay-cert" }',
+  metricNamespace: "Fidant",
+  metricName: "RelayCertDaysLeft",
+};
+
 export const boxAllowanceBytes = 2_000_000_000_000;
 export const overageUsdPerGb = 0.09;
 export const relayOverageBudgetUsd = 20;
