@@ -17,6 +17,7 @@ import {
   type NumberCheck,
   numberMatched,
 } from "@fidant/transfer/request-pin";
+import type { ServerWatch } from "@fidant/transfer/server-watch";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
@@ -33,7 +34,7 @@ import { type ActivityEvent, type ActivityLog, append, lineOf } from "../../lib/
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { type RequestReport, requestReporter } from "../../lib/request-activity.ts";
-import { type ServerWatch, watched } from "../../lib/server-watch.ts";
+import { watched } from "../../lib/server-watch.ts";
 import { writeSession } from "../../lib/session.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
