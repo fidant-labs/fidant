@@ -13,7 +13,7 @@ import {
 } from "@fidant/protocol";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
-import { attachSignaling, LIMITS, type Logger } from "./signaling.ts";
+import { attachSignaling, LIMITS, type Logger, requestAddress } from "./signaling.ts";
 import { finishInstall, type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
 
 const contentTypes: Record<string, string> = {
@@ -351,9 +351,15 @@ export function serveSlackInstall(
 /** Connections beside the WebSockets' `LIMITS.sockets` (decision 0206). */
 const spareConnections = 500;
 
-/** Closes a request's connection after the answer if it has a body, read or not, and answers 503 while `max` such requests wait for theirs. */
-export function limitBodies(next: RequestListener, max = 200): RequestListener {
+/** Closes a request's connection after the answer if it has a body, read or not, and answers 503 while `max` such requests, or `maxPerAddress` of its client address, wait for theirs. */
+export function limitBodies(
+  next: RequestListener,
+  proxies?: BlockList,
+  max = 200,
+  maxPerAddress = LIMITS.socketsPerAddress,
+): RequestListener {
   let open = 0;
+  const perAddress = new Map<string, number>();
   return (req, res) => {
     const length = req.headers["content-length"] ?? "0";
     if (length === "0" && req.headers["transfer-encoding"] === undefined) {
@@ -361,13 +367,28 @@ export function limitBodies(next: RequestListener, max = 200): RequestListener {
       return;
     }
     res.setHeader("connection", "close");
-    if (open >= max) {
-      res.writeHead(503, { "cache-control": "no-store", ...securityHeaders }).end();
+    const refuse = (status: number) =>
+      res.writeHead(status, { "cache-control": "no-store", ...securityHeaders }).end();
+    const address = requestAddress(req, proxies);
+    if (address === undefined) {
+      refuse(400);
+      return;
+    }
+    const waiting = perAddress.get(address) ?? 0;
+    if (open >= max || waiting >= maxPerAddress) {
+      refuse(503);
       return;
     }
     open++;
+    perAddress.set(address, waiting + 1);
     res.once("close", () => {
       open--;
+      const left = (perAddress.get(address) ?? 1) - 1;
+      if (left > 0) {
+        perAddress.set(address, left);
+      } else {
+        perAddress.delete(address);
+      }
     });
     next(req, res);
   };
@@ -443,6 +464,7 @@ export function startServer(options: {
           ),
         ),
       ),
+      options.proxies,
     ),
   );
   server.maxConnections = LIMITS.sockets + spareConnections;
