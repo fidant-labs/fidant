@@ -1958,7 +1958,6 @@ test("two finished transfers each ask before Clear it and hide no control in a s
 
   const rows = pill(page).getByRole("group");
   const last = rows.last().getByRole("link", { name: "Go back to it" });
-  const covered: string[] = [];
   // The send page has the bottom bar too, which leaves the least room.
   await goTo("Send");
   await expect(rows).toHaveCount(2);
@@ -1973,25 +1972,25 @@ test("two finished transfers each ask before Clear it and hide no control in a s
     await (floats ? expect(last).toBeInViewport({ ratio: 1 }) : expect(last).not.toBeInViewport());
     for (let i = 0; i < 60 && !(await last.evaluate((el) => el === document.activeElement)); i++) {
       await page.keyboard.press(tabKey(page));
-      const under = await page.evaluate(() => {
-        const el = document.activeElement;
-        const box = el?.getBoundingClientRect();
-        if (!el || !box) {
-          return;
-        }
-        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-        const over = top?.closest("header, [data-page-bar], [data-pill]");
-        return !top || (over && !over.contains(el))
-          ? `${innerWidth}: ${el.outerHTML.slice(0, 200)}`
-          : undefined;
-      });
-      if (under) {
-        covered.push(under);
-      }
+      const covered = () =>
+        page.evaluate(() => {
+          const el = document.activeElement ?? document.body;
+          const box = el.getBoundingClientRect();
+          const inset = Math.min(10, box.height / 2);
+          // The file field is taller than the room between the header and the pill.
+          const shows = [box.top + inset, box.top + box.height / 2, box.bottom - inset].some(
+            (y) => {
+              const top = document.elementFromPoint(box.x + box.width / 2, y);
+              const over = top?.closest("header, [data-page-bar], [data-pill]");
+              return top && (!over || over.contains(el));
+            },
+          );
+          return shows ? "" : el.outerHTML.slice(0, 200);
+        });
+      await expect.poll(covered, `covered at ${width}x${height}`).toBe("");
     }
     await expect(last, "reached with Tab").toBeFocused();
   }
-  expect(covered, "controls that focus leaves covered").toEqual([]);
 
   const received = rows.first();
   const requested = rows.last();
