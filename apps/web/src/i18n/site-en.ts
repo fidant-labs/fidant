@@ -228,7 +228,7 @@ export const en = {
       ],
       [
         "How each connection went",
-        "The sender's page tells us whether each connection was direct, went through our relay or failed. We write it to our logs, to know how often connections need our relay.",
+        "The sender's page tells us whether each connection was direct, went through our relay or failed, if the page can tell. We write it to our logs, to know how often connections need our relay.",
       ],
       [
         "Why a recipient was turned away",

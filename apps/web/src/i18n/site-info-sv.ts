@@ -31,7 +31,7 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
     "För att hitta fel i webbappen eller servern.",
   ],
   path: [
-    "om varje anslutning gick direkt, via vårt relä eller misslyckades",
+    "om varje anslutning gick direkt, via vårt relä eller misslyckades, om avsändarens sida kan avgöra det",
     "För att veta hur ofta anslutningar behöver vårt relä, vilket visar hur stort det måste vara.",
   ],
   port: [

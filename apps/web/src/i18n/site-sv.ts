@@ -221,7 +221,7 @@ export const sv: BaseMessages = {
       ],
       [
         "Hur varje anslutning gick",
-        "Avsändarens sida berättar för oss om varje anslutning gick direkt, via vårt relä eller misslyckades. Vi skriver in det i våra loggar, för att veta hur ofta anslutningar behöver vårt relä.",
+        "Avsändarens sida berättar för oss om varje anslutning gick direkt, via vårt relä eller misslyckades, om sidan kan avgöra det. Vi skriver in det i våra loggar, för att veta hur ofta anslutningar behöver vårt relä.",
       ],
       [
         "Varför en mottagare nekades",

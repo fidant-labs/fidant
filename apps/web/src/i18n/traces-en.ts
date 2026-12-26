@@ -98,7 +98,7 @@ export const traces = {
           ],
           [
             "",
-            "Once a recipient's connection opens: a random token from our server for that link, in this tab's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back. It stays until the page's next connection to our server uses it, the link connects again or you close the tab.",
+            "Once a recipient's connection has opened and your page can tell its route: a random token from our server for that link, in this tab's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back. It stays until the page's next connection to our server uses it, the link connects again or you close the tab.",
           ],
           [
             "",
@@ -170,7 +170,7 @@ export const traces = {
           ],
           [
             "",
-            "Once the browsers' connection opens: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. When a page takes its place back, our server sees the IP address it comes back from. The tokens are never logged.",
+            "Once the browsers' connection has opened and the sender's page can tell its route: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. When a page takes its place back, our server sees the IP address it comes back from. The tokens are never logged.",
           ],
           [
             "",
@@ -252,7 +252,7 @@ export const traces = {
         lines: [
           [
             "",
-            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, it was busy (it still has another page's connection or one that just dropped, another page is waiting on it, it had too many tries in a short time, or too many links already wait from the same address), your page doesn't have that link, your page ended the attempt, or our server had just started. A link opened again after delivery is refused as used. Your page reports the route as it first opened: direct, STUN, relay or failed. It reports it once more if the connection moves to our relay later, and not at all if your browser doesn't say which route it is. A link shows only by its first 6 characters.",
+            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, it was busy (it still has another page's connection or one that just dropped, another page is waiting on it, it had too many tries in a short time, or too many links already wait from the same address), your page doesn't have that link, your page ended the attempt, or our server had just started. A link opened again after delivery is refused as used. Your page reports the route once per connection, when it opens or as soon as the page can tell: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
           ],
           [
             "",
@@ -402,7 +402,7 @@ export const traces = {
           ],
           [
             "",
-            "Once the connection opens: a random token from our server, in the page's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back; it is gone when the transfer ends or the tab closes.",
+            "Once the connection has opened and the sender's page can tell its route: a random token from our server, in the page's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back; it is gone when the transfer ends or the tab closes.",
           ],
           [
             "",

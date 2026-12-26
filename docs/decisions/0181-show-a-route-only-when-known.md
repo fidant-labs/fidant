@@ -5,14 +5,15 @@
 - Linear: FID-986
 - Features: send, request, relay, recovery, cli
 
-This record amends 0031 (`0031-ice-restart-recovery.md`), 0033 (`0033-signal-socket-takeover.md`) and 0177 (`0177-activity-log-on-link-cards.md`).
+This record amends 0007 (`0007-turn-relay.md`), 0008 (`0008-relay-opt-out.md`), 0031 (`0031-ice-restart-recovery.md`), 0033 (`0033-signal-socket-takeover.md`) and 0177 (`0177-activity-log-on-link-cards.md`).
 
 ## Context
 
-- Both pages and the CLI's menu say "Direct connection" or "Through our relay", from the candidate pair that the browser's statistics name. The service rests on that claim, and it could be untrue in three ways.
+- Both pages and the CLI's menu say "Direct connection" or "Through our relay", from the candidate pair that the browser's statistics name. The service rests on that claim, and it could be untrue in four ways.
 - Statistics that name no selected pair, or that can't be read, counted as direct.
 - Only the newest route was kept, so a transfer that used the relay, dropped and came back directly read as direct.
 - A page read the route only when its connection became `connected`, so it missed a change of route during which the connection stayed `connected`.
+- Each end learns that the other's side of the route is the relay from a sealed message with the relay's address. If the signaling server withholds that message, ICE still connects, and the browser reports the other end as peer-reflexive (`prflx`) at an address that nobody signaled. That read as direct.
 
 ### What was measured
 
@@ -32,42 +33,69 @@ On 2026-12-26, two peer connections in one page on one Mac, in Playwright's Chro
 - In Chromium and WebKit the side that restarted moved at once, and the other side about 3.5 s later.
 - A change from direct to the relay with the connection still `connected` was not reproduced: with both available on one machine, the browsers keep the direct pair.
 
+A second set of runs that day withheld or delayed one side's candidates, and asked what the other side's statistics say about its remote `prflx` candidate. One to three runs per case, on one Mac; node-datachannel only without the relay.
+
+| Question                                  | Chromium                                                                          | Firefox                             | WebKit         | node-datachannel |
+| ----------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------- | -------------- | ---------------- |
+| Address while nothing was signaled for it | empty                                                                             | `null`                              | `null`         | given            |
+| Its port                                  | given                                                                             | given                               | given          | given            |
+| Once a candidate with an IP address came  | the right type                                                                    | still `prflx`, now with its address | the right type | still `prflx`    |
+| Once a candidate with an mDNS name came   | still `prflx` when it couldn't resolve the name (seen with the real pages, below) | still `prflx`, no address           | the right type | not tested       |
+| The relay, its candidate withheld         | `prflx`                                                                           | `prflx`                             | `prflx`        | not tested       |
+
+The real pages, with the relay allowed, both ends on that Mac, and the browsers' own mDNS names for local addresses, five transfers per pair of browsers. All were direct. Firefox with WebKit didn't connect on this Mac in 10 tries, so those two pairs are left out.
+
+| Rule for a remote `prflx` that isn't at a signaled address | Transfers where one page lost its route line                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| No route                                                   | 25 of 35: every one with two different browsers, and every one between two Firefox |
+| No route, unless its port is that of a signaled mDNS name  | 0 of 35                                                                            |
+
 ## Options considered
 
-| Option                                                                 | For                                              | Against                                                                                     |
-| ---------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Show a new value, "unknown route"                                      | Says why the line is missing.                    | A new text that few readers can use, and a new protocol value that released servers refuse. |
-| No claim when unknown (chosen)                                         | Never untrue. No new text and no protocol value. | The server gets no `path`, so it logs no line and makes no resume tokens.                   |
-| Show only the newest route                                             | What the connection does now.                    | Calls a partly relayed transfer direct.                                                     |
-| Keep the relay once it carried a part of the transfer (chosen)         | True of the transfer, during and after.          | The line doesn't show that a route became direct again. The page's Traces list does.        |
-| Read the route every few seconds                                       | Needs no event.                                  | Work for the whole transfer, and it still misses short changes.                             |
-| Read the route when ICE says it moved to another pair (chosen)         | Covers restarts and changes without one.         | The CLI's library doesn't send the event.                                                   |
-| Leave the server's line as the route first opened                      | One line per connection.                         | The log says direct about a connection that the relay carried later.                        |
-| Report `relay` once more when a direct connection moves to it (chosen) | The log says it too, in the same message format. | A connection can have two `path` lines, so counting lines counts it twice.                  |
+| Option                                                         | For                                              | Against                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Show a new value, "unknown route"                              | Says why the line is missing.                    | A new text that few readers can use, and a new protocol value that released servers refuse.    |
+| No claim when unknown (chosen)                                 | Never untrue. No new text and no protocol value. | The server gets no `path`, so it logs no line and makes no resume tokens.                      |
+| Show only the newest route                                     | What the connection does now.                    | Calls a partly relayed transfer direct.                                                        |
+| Keep the relay once it carried a part of the transfer (chosen) | True of the transfer, during and after.          | The line doesn't show that a route became direct again. The page's Traces list does.           |
+| Read the route every few seconds                               | Needs no event.                                  | Work for the whole transfer, and it still misses short changes.                                |
+| Read the route when ICE says it moved to another pair (chosen) | Covers restarts and changes without one.         | The CLI's library doesn't send the event.                                                      |
+| Leave the server's line as the route first opened (chosen)     | One line per connection, and no new trace.       | The log says direct about a connection that the relay carried later.                           |
+| Report `relay` once more when a direct connection moves to it  | The log says it too, in the same message format. | One more trace, and a connection can have two `path` lines, so counting lines counts it twice. |
+| Call an unsignaled `prflx` direct                              | Never loses a line.                              | A signaling server can hide the relay from one page.                                           |
+| No claim for it while the relay is allowed (chosen)            | Closes that.                                     | A direct route through a NAT with a new port per destination loses its line on one page.       |
 
 ## Decision
 
-1. An unknown route is no route. A read that finds no pair, or a pair with a side whose type is missing, is tried once more a second later. If that finds none either, the pages and the CLI show no route line, and the sender sends no `path`. The next read that finds one is shown and sent.
-2. The peer reads the route when the channel opens, when its connection is `connected` again, and 0.1 s after `selectedcandidatepairchange` while connected. The wait is there because the browser can still answer from its cache at the event.
-3. While connected, the route shown is the connection's. Once the relay was the route while the recipient was taking the files, the route shown for that transfer stays the relay. An attempt that continues the transfer keeps that, and one that starts from the beginning clears it. The sender knows which it is from the offset in ACCEPT.
-4. That memory is in the shared core, not in a page: `relayed` in `packages/transfer/src/sender-state.ts`, and in `packages/transfer/src/receiver-controller.ts`, whose `route` event says what to show. The `path` event of both controllers still says how the connection itself runs, for the Traces list.
-5. The sender sends `path` with `relay` once more when a connection that it reported as `direct` or `stun` moves to the relay.
-6. In a link's activity log each connection's line names that connection's own route, so a direct connection that continues a relayed transfer says "Connected directly" under the relayed one. Its line stays "Connected" while the route is unknown. A move to the relay gets a line. A move off it gets one only before the recipient takes the files.
+1. An unknown route is no route. A read that finds no pair, or a pair with a side whose type is missing, is tried once more a second later. If that finds none either, the pages and the CLI show no route line, and the sender sends no `path`. The next read that finds one is shown.
+2. While the sender allows the relay, a remote `prflx` candidate is unknown too, unless it is at a signaled address or has the port of a signaled mDNS name. The sender knows its own choice, and the recipient has it from the sealed offer (0167). An offer without that line counts as allowed. While the relay is refused, such a candidate stays direct.
+3. The peer reads the route when the channel opens, when its connection is `connected` again, and 0.1 s after `selectedcandidatepairchange` while connected. The wait is there because the browser can still answer from its cache at the event.
+4. While connected, the route shown is the connection's. Once the relay was the route while the recipient was taking the files, the route shown for that transfer stays the relay, also on an attempt that continues it. When the sender's side can't be sure, it says relay:
+   - The sender's page can't tell which attempt's part a recipient's tab kept. So once the relay carried a part on any attempt of a link, an attempt that continues a part says relay.
+   - Until the recipient takes the files, the sender doesn't know whether the attempt continues one. So on such a link it says relay until then. The offset in ACCEPT tells: one that starts from the beginning shows its own route from there.
+5. That memory is in the shared core, not in a page: `relayed`, `fresh` and `own` in `packages/transfer/src/sender-state.ts`, and in `packages/transfer/src/receiver-controller.ts`, whose `route` event says what to show. The `path` event of both controllers still says how the connection itself runs, for the Traces list.
+6. The sender reports only the first route it can name, once per connection. It never reports a later move to or from the relay. A connection that opened and then failed isn't reported as `failed`, also when its route was never known.
+7. A link's activity log is a history: each line names that connection's own route, and a move to or from the relay gets a line. A line stays "Connected" while the route is unknown.
 
 ### Replacements
 
-| Record         | Where it says                                                                                                                       | Read                                                                                                                                                          |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0031, The path | "A page whose connection never left `connected` during a recovery reads nothing again."                                             | It reads the route again when its browser says that ICE moved to another pair.                                                                                |
-| 0031, The path | "The sender doesn't report the path to the server again. The server's `path` line still describes how the connection first opened." | It reports it again only when the connection moved to the relay after it opened directly. The first line still describes how the connection first opened.     |
-| 0033           | "The sender reports it once, when its data channel opens (0031)."                                                                   | It reports it when its data channel opens, if the route is known, and otherwise once a read names one. A later report still changes nothing about the arming. |
-| 0177, 3        | "The "Connected" line comes when the channel opens and names the route once the browser says which it is, up to a second later"     | The same, and it stays "Connected" if the browser doesn't say. A route that changes later gets a line as point 6 says.                                        |
+| Record                                    | Where it says                                                                                                                   | Read                                                                                                                                                          |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0007, Path shares                         | "How often connections went direct, through a STUN-found address, through the relay, or failed"                                 | The same, one line per connection, without the connections whose route the sender could never name. The command 0023 puts in its place counts the same lines. |
+| 0008, Consequences                        | "`connectionPath` returns `direct` when it finds no selected pair, and `readPath` does the same when `getStats` fails"          | Both give no route then. The backstop still fails open: it ends nothing.                                                                                      |
+| 0031, The path                            | "A page whose connection never left `connected` during a recovery reads nothing again."                                         | It reads the route again when its browser says that ICE moved to another pair.                                                                                |
+| 0031, The path                            | "The server's `path` line still describes how the connection first opened."                                                     | It describes the first route the sender could name, which can be one from after a recovery.                                                                   |
+| 0031, Replacements, the row on 0019; 0033 | "once, when its data channel opens"                                                                                             | Once, when its data channel opens if the route is known then, and otherwise when a read names one.                                                            |
+| 0177, 3                                   | "The "Connected" line comes when the channel opens and names the route once the browser says which it is, up to a second later" | The same, and it stays "Connected" while the page can't tell. A route that changes later gets a line as point 7 says.                                         |
 
 ## Consequences
 
-- A transfer whose route the sender's browser can't name has no resume token, so it isn't taken back when a signaling socket drops. Every measured browser named a pair when the channel opened.
+- A transfer whose route the sender can't name has no resume token, so it isn't taken back when a signaling socket drops. Every measured browser named a pair when the channel opened. With the relay allowed, this now also covers a direct route to a recipient behind a NAT that gives each destination another port, unless that NAT kept the port. How common that is was not measured. The relay is off unless the sender allows it, and such a sender's transfer goes on as before.
+- If the sender can't name the route until after a recovery, its first `path` tells the server that a route came back.
+- The port rule could be fooled by a withheld relay address whose port happens to be that of a signaled mDNS name, about 1 in 16,000 per name. A signaling server can't choose it: the relay picks the port, and the browsers use only the relays that the page names.
+- This doesn't cover servers of ours that work together. A STUN server that answers with the address of a forwarder makes a relayed route look direct to every browser.
 - A page misses a route used for less than 0.1 s. It can also show a direct route for the part of a transfer that ran on one it couldn't name.
-- A sender's card shows the connection's own route from the moment an attempt connects until the recipient accepts, also when the attempt then turns out to continue a relayed transfer. The recipient's page and the CLI continue at once, so that is short.
+- The sender's card can call a direct transfer relayed: until the recipient takes it, up to 5 minutes with the safety number on, and when a tab continues a direct part on a link where another tab's attempt was relayed.
 - The CLI's library reports no change of pair. Its menu follows a change only when the connection was down in between, and the CLI can't restart ICE.
 - The two ends can name different routes for a few seconds, because each browser moves at its own time.
 - The relay backstop (0008) also runs when ICE moves to another pair, so it can end a refused relay earlier.
