@@ -59,7 +59,7 @@ export type Fakes = {
    * Drops the signaling socket as the network would (`byClient` false). Until the next `open`,
    * `send` returns false and records nothing, as the real client does on a closed socket.
    */
-  drop(code?: number): void;
+  drop(code?: number, byClient?: boolean): void;
   /** What a server with 0036 would answer: `turn` for the link from the last `host`. */
   join(linkId: string, attempt: string): Promise<FakePeer>;
   /** How often the sender closed the signaling client. */
@@ -172,10 +172,10 @@ export function fakes(): Fakes {
         listener();
       }
     },
-    drop(code = 1006) {
+    drop(code = 1006, byClient = false) {
       dropped = true;
       for (const listener of closes) {
-        listener({ code, byClient: false });
+        listener({ code, byClient });
       }
     },
     async join(linkId, attempt) {

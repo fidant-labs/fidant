@@ -444,8 +444,15 @@ export type ReceiverEvent =
   | { type: "paired" }
   /** With afterLoss "continue": a connection dropped after the accept, and new attempts follow for `delays.giveUp`. */
   | { type: "dropped" }
+  /** An attempt began and opens its own socket. */
+  | { type: "socket-connecting" }
   | { type: "socket-open" }
-  | { type: "socket-closed"; code: number }
+  /**
+   * The attempt's socket closed or couldn't open. `retries`: the attempt still needed the server,
+   * so it, or one that follows by itself, connects again. Never once the channel is open, nor, with
+   * afterLoss "continue", when the close ends the run.
+   */
+  | { type: "socket-closed"; code: number; retries: boolean }
   | { type: "peer-closed" };
 
 /** One attempt, as the caller sees it. The controller sets every field. */
@@ -916,6 +923,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     latest = attempt;
     /** The message whose handling began this attempt, if any. */
     const bornDuring = handling;
+    emit({ type: "socket-connecting" });
     emit({ type: request ? "waiting" : "connecting" });
 
     const current = () => latest === attempt && !attempt.ended;
@@ -957,6 +965,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
     const restart = createRestartWatch();
 
+    /** The answered connections MAX_ANSWERS counts, this attempt's included. */
+    const spent = () => {
+      const guess = oneToOne ? !trusted : options.link && attempt.peer?.check;
+      return answers + (guess && attempt.peer?.answered ? 1 : 0);
+    };
+
     /**
      * Starts the next attempt by itself. Every new attempt but start()'s comes through here.
      * `rejoin` counts towards MAX_REJOINS and `turn` towards MAX_TURN_RESTARTS, and past either
@@ -972,13 +986,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       ) {
         return false;
       }
-      const guess = oneToOne ? !trusted : options.link && attempt.peer?.check;
-      const spent = answers + (guess && attempt.peer?.answered ? 1 : 0);
-      if (spent >= MAX_ANSWERS) {
+      if (spent() >= MAX_ANSWERS) {
         finish(LOST, false, true);
         return true;
       }
-      answers = spent;
+      answers = spent();
       const next = () =>
         why === "park"
           ? begin()
@@ -996,20 +1008,25 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       return true;
     };
 
-    /** With "continue": what follows a lost connection. */
-    const carryOn = () => {
+    /** With "continue": what a lost connection ends the run as, or undefined when it goes on. */
+    const lostEnd = (): ReceiverEnd | undefined => {
       const took = accepted();
       const neverOpened = !took && !attempt.channelOpen && rejoins === 0;
       // Our answer gave anyone in the middle this connection's safety number: a new connection
       // would be another guess, which only the recipient starts (0017, 0146 point 8).
       const guessable = !request && attempt.peer?.answered === true && attempt.peer.check === true;
-      if (group || guessable || neverOpened || (!took && rejoins >= MAX_REJOINS)) {
-        finish(
-          options.link && neverOpened ? { type: "error", problem: "connect" } : LOST,
-          false,
-          true,
-        );
-      } else if (!took) {
+      if (options.link && neverOpened) {
+        return { type: "error", problem: "connect" };
+      }
+      const spentAll = !took && (rejoins >= MAX_REJOINS || spent() >= MAX_ANSWERS);
+      return group || guessable || neverOpened || spentAll ? LOST : undefined;
+    };
+    /** With "continue": what follows a lost connection. */
+    const carryOn = () => {
+      const end = lostEnd();
+      if (end) {
+        finish(end, false, true);
+      } else if (!accepted()) {
         // Nothing has arrived, so the run waits for a sender again (0131).
         again("rejoin");
       } else if (kept === undefined) {
@@ -1317,13 +1334,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         ask();
       }
     });
-    /** Goes on without a socket that can take the attempt back, as before decision 0033. */
-    const without = (hasToken: boolean) => {
-      // Joining again: the rejection starts the new attempt, which opens its own socket.
-      if (!endsAttempt(attempt)) {
-        return;
-      }
-      let action = onSocketClose({
+    /** What a socket that closed after it opened leaves to do. */
+    const closeAction = (hasToken: boolean) => {
+      const action = onSocketClose({
         channelOpen: attempt.channelOpen,
         aborted: abort.signal.aborted,
         // On a page, the answer rules out a new connection only where that is a guess `again`
@@ -1337,9 +1350,17 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       // With "continue", a socket that dropped before the channel opened is a lost connection
       // after the accept or a group's pairing, and otherwise waits again, however far it got.
       if (carries && (action === "restart" || action === "repark")) {
-        action = accepted() || paired ? "lost" : "repark";
+        return accepted() || paired ? "lost" : "repark";
       }
-      switch (action) {
+      return action;
+    };
+    /** Goes on without a socket that can take the attempt back, as before decision 0033. */
+    const without = (hasToken: boolean) => {
+      // Joining again: the rejection starts the new attempt, which opens its own socket.
+      if (!endsAttempt(attempt)) {
+        return;
+      }
+      switch (closeAction(hasToken)) {
         case "resume":
           // The signaling client opens a new socket, and onOpen sends `resume` on it.
           waiting = true;
@@ -1380,7 +1401,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       }
     };
     signaling.onClose(({ code, byClient }) => {
-      emit({ type: "socket-closed", code });
+      const hasToken = resumeToken !== undefined;
+      const ends = carries && opened && closeAction(hasToken) === "lost" && lostEnd() !== undefined;
+      emit({
+        type: "socket-closed",
+        code,
+        retries: !byClient && current() && !attempt.channelOpen && !ends,
+      });
       // While joining again the new attempt opens its own socket.
       if (byClient || !current() || attempt.rejoining) {
         return;
@@ -1389,7 +1416,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         // The client retries; the connect timeout bounds the wait (with "continue", the caller's own limit does).
         return;
       }
-      without(resumeToken !== undefined);
+      without(hasToken);
     });
     const channelOpened = (channel: RTCDataChannel, info: PeerOpenInfo) => {
       if (!current()) {

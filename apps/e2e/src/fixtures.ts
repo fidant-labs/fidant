@@ -723,13 +723,15 @@ export async function continueToLinks(page: Page): Promise<void> {
   await expect(heading).toBeInViewport({ ratio: 1 });
 }
 
-/** Expects the glide to the step that `heading` heads to have ended with the step's top at its scroll margin, and the heading just under the header. */
+/** Expects the glide to the step that `heading` heads to have ended with the step's top at its scroll margin, and the heading just under the header, or under the lost-server bar while it shows. */
 export async function expectStepAtTop(heading: Locator): Promise<void> {
   await expect
     .poll(() =>
       heading.evaluate((element) => {
         const step = element.closest("section");
-        const header = document.querySelector("header");
+        const header =
+          document.querySelector('[data-banner="lost-server"]:not([hidden] *)') ??
+          document.querySelector("header");
         if (!step || !header) {
           return "no step or no header";
         }
@@ -742,6 +744,70 @@ export async function expectStepAtTop(heading: Locator): Promise<void> {
       }),
     )
     .toBe("at the top");
+}
+
+/**
+ * Lets a test take the server away from `page` and give it back, from the start with `down`. While
+ * it is down, each socket closes before it opens, and the open ones drop: call the result with true,
+ * which waits for a socket to have opened, unless the server is down already, and then for a close,
+ * or false.
+ */
+export async function serverSwitch(
+  page: Page,
+  down = false,
+): Promise<(down: boolean) => Promise<void>> {
+  type Switch = { down: boolean; opens: number; closes: number; set(down: boolean): void };
+  await page.addInitScript((initial) => {
+    const sockets = new Set<WebSocket>();
+    const server: Switch = {
+      down: initial,
+      opens: 0,
+      closes: 0,
+      set(next) {
+        if (next !== server.down) {
+          server.opens = 0;
+          server.closes = 0;
+        }
+        server.down = next;
+        for (const socket of next ? sockets : []) {
+          socket.close();
+        }
+      },
+    };
+    (globalThis as unknown as { server: Switch }).server = server;
+    globalThis.WebSocket = class extends globalThis.WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        sockets.add(this);
+        this.addEventListener("open", () => {
+          server.opens++;
+        });
+        this.addEventListener("close", () => {
+          server.closes++;
+        });
+        if (server.down) {
+          this.close();
+        }
+      }
+    };
+  }, down);
+  return async (next) => {
+    if (next) {
+      await page.waitForFunction(() => {
+        const { server } = globalThis as unknown as { server: Switch };
+        return server.down || server.opens > 0;
+      });
+    }
+    await page.evaluate(
+      (value) => (globalThis as unknown as { server: Switch }).server.set(value),
+      next,
+    );
+    if (next) {
+      await page.waitForFunction(
+        () => (globalThis as unknown as { server: Switch }).server.closes > 0,
+      );
+    }
+  };
 }
 
 /** Ticks "Use our relay if needed" on step 2 of the send page, so after `continueToLinks`; a no-op when it is already ticked. A test that needs a relayed path calls it. */
