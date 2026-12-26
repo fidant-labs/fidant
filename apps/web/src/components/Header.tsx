@@ -1,5 +1,6 @@
 // The top of every page: the localhost bar and the header with the menu.
 
+import { useEffect, useRef } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Route } from "../lib/routes.ts";
@@ -44,6 +45,17 @@ export function Header({
   live: { send: boolean; request: boolean };
 }) {
   const { t } = useI18n();
+  const menu = useRef<HTMLElement>(null);
+  // Not scrollIntoView, which would scroll the page too: the header lies in the page's scroll padding.
+  const centre = (link: HTMLElement | null | undefined) => {
+    if (menu.current && link) {
+      menu.current.scrollLeft =
+        link.offsetLeft -
+        menu.current.offsetLeft -
+        (menu.current.clientWidth - link.offsetWidth) / 2;
+    }
+  };
+  useEffect(() => centre(menu.current?.querySelector<HTMLElement>("[aria-current]")), [current]);
   return (
     // Sticky with its height taken back, so it lies over the page like a fixed header but starts
     // below the localhost bar.
@@ -71,7 +83,14 @@ export function Header({
           <span class="max-sm:sr-only">{t.product}</span>
         </Link>
         {/* With large text on a phone the menu scrolls by itself, not the page. The padding keeps the focus rings whole. */}
-        <nav aria-label={t.menu.label} class="-m-2 min-w-0 overflow-x-auto p-2">
+        <nav
+          ref={menu}
+          aria-label={t.menu.label}
+          class="-m-2 min-w-0 overflow-x-auto p-2"
+          onFocusIn={({ target }) =>
+            target instanceof HTMLElement && target.matches(":focus-visible") && centre(target)
+          }
+        >
           <ul class="flex items-center gap-0.5 sm:gap-1">
             {MENU.map(([section, href]) => {
               const here = section === current;
