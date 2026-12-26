@@ -20,6 +20,7 @@ export const groups = {
     "takeover.spec.ts",
   ],
   trust: [
+    "activity.spec.ts",
     "chat.spec.ts",
     "fingerprint.spec.ts",
     "hostile-path.spec.ts",
