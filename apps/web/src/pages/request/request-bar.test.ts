@@ -145,6 +145,8 @@ test("a reply the page holds back is named as held, and waits behind what the pe
     "1 of 2 links done",
   ]);
   assert.equal(says([held(2, offered)])?.[0], "Ready when you are");
+  const large: View = { s: "done", offer, blob: new Blob(), sha256: "" };
+  assert.equal(requestBar(en, [done(1, true), held(2, large, { done: true })])?.done, false);
 });
 
 test("the bar is green once every link is done and no file is left to save", () => {

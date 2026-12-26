@@ -450,8 +450,7 @@ export function RequestPage({
       show.focus();
     }
   }, [asks === undefined]);
-  // Focus goes to the part of the card that needs the person: the line that says what holds the
-  // reply, the safety number's line, the problem's heading or the reply's, else the link's name.
+  // Never a button, so a held Enter accepts nothing.
   const onShow = ({ key, compare, pages }: BarLink) => {
     const name = document.getElementById(nameId(key));
     const card = name?.closest("li");
