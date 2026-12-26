@@ -91,7 +91,7 @@ export function RecipientForm({
         {mail && !forChat && (
           <FormField class="basis-full">
             {/* Off by default: the safe way is to pass the link on yourself. */}
-            <label class="flex items-start gap-2 text-sm leading-snug select-none">
+            <Label wrap>
               <input
                 type="checkbox"
                 class="mt-0.5 size-4 flex-none accent-primary"
@@ -107,8 +107,8 @@ export function RecipientForm({
                   });
                 }}
               />
-              {t.send.emailChoice}
-            </label>
+              <span class="font-normal">{t.send.emailChoice}</span>
+            </Label>
             {fields.useEmail && (
               <>
                 <Alert role="note" id="email-notice">
@@ -189,9 +189,9 @@ export function ConnectionOptions({
           onChange={(event) => onChange(event.currentTarget.checked)}
         />
         <div class="flex flex-col gap-1">
-          <label for="allow-relay" class="text-sm leading-snug font-medium select-none">
+          <Label htmlFor="allow-relay" wrap>
             {t.send.allowRelay}
-          </label>
+          </Label>
           <Hint id="allow-relay-description" class="m-0 leading-snug">
             {t.send.allowRelayHint(!text)}
           </Hint>
