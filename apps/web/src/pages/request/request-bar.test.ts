@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { transfer as en, type TransferText } from "../../i18n/site-transfer-en.ts";
+import { transfer as sv } from "../../i18n/site-transfer-sv.ts";
+import { createTraceLog, record } from "../../lib/trace-log.ts";
+import type { View } from "../receive/view.ts";
+import { type BarLink, linkTraces, requestBar } from "./request-bar.ts";
+
+const offer = { from: "", name: "x", type: "", size: 100, text: false };
+const waiting: View = { s: "connecting", waiting: true };
+const receiving: View = { s: "receiving", offer, bytes: 50 };
+const arrived = (saved?: true): View => ({
+  s: "done",
+  offer,
+  blob: undefined,
+  sha256: "",
+  items: [
+    {
+      label: "",
+      kind: "file",
+      name: "x",
+      type: "",
+      size: 1,
+      blob: new Blob(),
+      ...(saved && { saved }),
+    },
+  ],
+});
+const failed: View = { s: "failed", problem: "lost" };
+
+const link = (key: number, views: View[], more: Partial<BarLink> = {}): BarLink => ({
+  key,
+  name: `Person ${key}`,
+  group: false,
+  done: false,
+  compare: false,
+  unsaved: false,
+  pages: views.map((view) => ({ view, traces: createTraceLog("recipient") })),
+  ...more,
+});
+const done = (key: number, saved?: true) => link(key, [arrived(saved)], { done: true });
+const plain = (text: string | undefined) => text?.replaceAll("\u00a0", " ");
+const says = (links: BarLink[], t: TransferText = en) => {
+  const bar = requestBar(t, links);
+  return bar && [plain(bar.main), bar.link?.name, plain(bar.sub)];
+};
+
+test("one link's bar says what its receive page does, a file not saved yet included", () => {
+  assert.deepEqual(says([link(1, [waiting])]), [
+    "Waiting for the sender",
+    undefined,
+    "Keep the tab open",
+  ]);
+  assert.deepEqual(says([link(1, [{ s: "offer", offer }], { compare: true })]), [
+    "Ready when you are",
+    undefined,
+    undefined,
+  ]);
+  assert.equal(requestBar(en, [done(1)])?.done, true);
+  // A group's page that receives goes before the one parked for the next sender.
+  assert.equal(says([link(1, [waiting, receiving], { group: true })])?.[0], "Downloading…");
+  assert.equal(requestBar(en, [link(1, [], { group: true, done: true })]), undefined);
+});
+
+test("several links' bar counts the links that are done", () => {
+  assert.deepEqual(says([link(1, [waiting]), link(2, [])]), [
+    "0 of 2 links done",
+    undefined,
+    "Keep the tab open",
+  ]);
+  assert.deepEqual(says([link(1, [waiting]), done(2, true)], sv), [
+    "1 av 2 länkar klara",
+    undefined,
+    "Håll fliken öppen",
+  ]);
+  assert.deepEqual(says([done(1, true), done(2, true)]), [
+    "All links done",
+    undefined,
+    "Checked, exactly as sent",
+  ]);
+  // A group may have stopped with nothing received, so nothing says it was checked.
+  const stopped = link(2, [], { group: true, done: true });
+  assert.deepEqual(says([done(1, true), stopped], sv), ["Alla länkar klara", undefined, undefined]);
+});
+
+test("the first link in the list that needs the person is named, with what it needs", () => {
+  const cases: [BarLink, string, string][] = [
+    [link(2, [waiting], { compare: true }), "Compare the safety number", "Jämför kontrollnumret"],
+    [link(2, [{ s: "offer", offer }]), "Ready when you are", "Redo när du är"],
+    [link(2, [{ s: "save", offer }]), "Choose where to save", "Välj var du vill spara"],
+    [link(2, [failed]), "Not received", "Inte mottaget"],
+    [link(2, [{ s: "refused", problem: "senderLeft" }]), "Not received", "Inte mottaget"],
+  ];
+  for (const [needs, english, swedish] of cases) {
+    const links: BarLink[] = [link(1, [waiting]), needs, link(3, [failed])];
+    assert.deepEqual(says(links), [english, "Person 2", "0 of 3 links done"]);
+    assert.deepEqual(says(links, sv), [swedish, "Person 2", "0 av 3 länkar klara"]);
+    assert.equal(requestBar(en, links)?.waiting, false);
+  }
+  // The person declined it, so nothing asks for them.
+  assert.equal(says([link(1, [waiting]), link(2, [{ s: "declined" }])])?.[1], undefined);
+});
+
+test("the bar is green once every link is done and no file is left to save", () => {
+  const green = (...links: BarLink[]) => requestBar(en, links)?.done;
+  assert.equal(green(done(1, true), link(2, [waiting])), false);
+  assert.equal(green(done(1, true), done(2)), false);
+  assert.deepEqual(says([done(1, true), done(2)]), ["Save file", "Person 2", "2 of 2 links done"]);
+  assert.equal(
+    green(done(1, true), link(2, [], { group: true, done: true, unsaved: true })),
+    false,
+  );
+  assert.equal(green(done(1, true), done(2, true)), true);
+});
+
+test("the bar's progress is the mean of its links'", () => {
+  const progress = (...links: BarLink[]) => requestBar(en, links)?.progress;
+  assert.equal(progress(link(1, [waiting]), link(2, [receiving])), 0.25);
+  assert.equal(progress(done(1, true), link(2, [receiving])), 0.75);
+  assert.equal(progress(link(1, [receiving])), 0.5);
+});
+
+test("the traces are each link's under its name, a group's in one list by time", () => {
+  const at = (now: number) => record(createTraceLog("recipient"), { t: "socket-open" }, now);
+  const group = link(2, [], {
+    group: true,
+    pages: [
+      { view: waiting, traces: at(3) },
+      { view: receiving, traces: at(1) },
+    ],
+  });
+  const stopped = link(3, [], { group: true, done: true });
+  const listed = linkTraces([link(1, [waiting]), group, stopped]);
+  assert.deepEqual(
+    listed.map(({ name, log }) => [name, log.entries.map((entry) => entry.at)]),
+    [
+      ["Person 1", []],
+      ["Person 2", [1, 3]],
+    ],
+  );
+  assert.deepEqual(
+    linkTraces([link(1, [waiting])]).map(({ name }) => name),
+    [undefined],
+  );
+});

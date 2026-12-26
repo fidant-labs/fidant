@@ -140,9 +140,10 @@ export function PageBar({
   facts,
   visible,
   notifyMe,
+  action,
 }: {
   main: string;
-  sub: string | undefined;
+  sub: ComponentChildren;
   /** Everything has arrived: the bar turns green. */
   done: boolean;
   /** Something is on its way, so Notify me is worth offering. */
@@ -154,6 +155,8 @@ export function PageBar({
   facts: Facts;
   visible: boolean;
   notifyMe: NotifyMeState;
+  /** A button in Notify me's place. */
+  action?: ComponentChildren;
 }) {
   return (
     <BarShell
@@ -186,8 +189,10 @@ export function PageBar({
           )}
         </span>
       </p>
-      {(notifyMe.canAsk || notifyMe.answer) && (
-        <NotifyMe notifyMe={notifyMe} waiting={waiting} done={done} />
+      {(notifyMe.canAsk || notifyMe.answer || action) && (
+        <NotifyMe notifyMe={notifyMe} waiting={waiting} done={done || !!action}>
+          {action}
+        </NotifyMe>
       )}
     </BarShell>
   );

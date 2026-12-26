@@ -12,7 +12,7 @@ import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-cap
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { serverWatch } from "@fidant/transfer/server-watch";
-import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
@@ -20,6 +20,8 @@ import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { FormField } from "../../components/form.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
 import { Page } from "../../components/layout.tsx";
+import { useNotifyMe } from "../../components/NotifyMe.tsx";
+import { PageBar, SmallWindowStatus } from "../../components/PageBar.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { Step, StepActions } from "../../components/step.tsx";
 import { FieldError, Hint, Problem } from "../../components/text.tsx";
@@ -34,7 +36,8 @@ import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
-import { checkId, RequestLink } from "./RequestLink.tsx";
+import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
+import { type LinkPage, linkTraces, requestBar } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -61,6 +64,8 @@ export type RequestPreview = ReceivePreview & {
   /** How many links of the same kind, each in this state; 1 when left out. */
   links?: number;
   lostServer?: boolean;
+  /** Each link in a state of its own, with the safety number it asks to compare, in place of `links`. */
+  each?: (ReceivePreview & { number?: string })[];
 };
 
 /**
@@ -151,7 +156,22 @@ export function RequestPage({
       const check = all[link];
       return check ? { ...all, [link]: { ...check, ...change } } : all;
     });
+  const each = useMemo(() => preview?.each?.map((own) => ({ ...preview, ...own })), [preview]);
   const linkOf = (checkKey: string) => links.find((link) => checkId(link.key) === checkKey)?.key;
+  // Each card's receive pages, by its key and theirs, and whether its group's files wait for Download.
+  // ponytail: each progress step (100 ms) draws the whole page again; move these into the bar if that costs too much.
+  const [pages, setPages] = useState<Record<number, Record<number, LinkPage | undefined>>>({});
+  const onBar = useCallback(
+    (link: number, page: number, bar: LinkPage | undefined) =>
+      setPages((all) => ({ ...all, [link]: { ...all[link], [page]: bar } })),
+    [],
+  );
+  const [unsaved, setUnsaved] = useState<Record<number, boolean>>({});
+  const onUnsaved = useCallback(
+    (link: number, value: boolean) => setUnsaved((all) => ({ ...all, [link]: value })),
+    [],
+  );
+  const notifyMe = useNotifyMe(useId(), links.length > 0);
   const [lostServer, setLostServer] = useState(false);
   const [server] = useState(() => serverWatch(setLostServer));
   const [blocked, setBlocked] = useState(false);
@@ -228,13 +248,21 @@ export function RequestPage({
     setLinks(
       preview.building
         ? []
-        : Array.from({ length: preview.links ?? 1 }, (_, i) => ({
+        : Array.from({ length: preview.each?.length ?? preview.links ?? 1 }, (_, i) => ({
             key: i,
             name: a.form.defaultName(group, i + 1),
             group,
             max: preview.max ?? MAX_SUBMISSIONS,
-            check: false,
+            check: preview.each?.[i]?.number !== undefined,
           })),
+    );
+    setChecks(
+      Object.fromEntries(
+        (preview.each ?? []).map(({ number }, i) => [
+          i,
+          number ? { key: "preview", number, said: undefined, later: true } : undefined,
+        ]),
+      ),
     );
   }, [preview]);
 
@@ -345,6 +373,7 @@ export function RequestPage({
     setLinks([]);
     setStatuses({});
     setChecks({});
+    notifyMe.clear();
     setCue(false);
     setCount((n) => n + 1);
   };
@@ -362,6 +391,39 @@ export function RequestPage({
       glideTo(heading.parentElement ?? heading);
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
+    }
+  };
+
+  const barLinks = links.map(({ key, name, group }) => {
+    const check = checks[key];
+    return {
+      key,
+      name,
+      group,
+      done: statuses[key] === "done",
+      compare: check?.number !== undefined && check.said === undefined,
+      unsaved: unsaved[key] === true,
+      pages: Object.values(pages[key] ?? {}).filter((page) => page !== undefined),
+    };
+  });
+  const bar = requestBar(t, barLinks);
+  const asks = bar?.link;
+  const barSub = asks ? (
+    <>
+      <span class="inline-block max-w-full truncate align-bottom" translate={false}>
+        {asks.name}
+      </span>
+      {` · ${bar.sub}`}
+    </>
+  ) : (
+    bar?.sub
+  );
+  const onShow = (key: number) => {
+    const name = document.getElementById(nameId(key));
+    const card = name?.closest("li");
+    if (name && card) {
+      name.tabIndex = -1;
+      glideTo(card, name);
     }
   };
 
@@ -477,6 +539,11 @@ export function RequestPage({
           last
           active={seenLinks}
         >
+          {bar && links.length > 1 && (
+            <SmallWindowStatus>
+              {bar.main}. {barSub && <>{barSub}.</>}
+            </SmallWindowStatus>
+          )}
           <ul class="m-0 mt-4 grid list-none gap-3 p-0" aria-labelledby={`${id}-links`}>
             {links.map((link) => (
               <RequestLink
@@ -490,7 +557,7 @@ export function RequestPage({
                 fields={form}
                 from={from.trim()}
                 shown={shown}
-                preview={preview}
+                preview={each?.[link.key] ?? preview}
                 tab={tab}
                 tabFiles={tabFiles}
                 onTab={onTab}
@@ -498,6 +565,8 @@ export function RequestPage({
                 onNumber={onNumber}
                 onCompare={(key) => changeCheck(key, { said: undefined, later: false })}
                 onStatus={report}
+                onBar={onBar}
+                onUnsaved={onUnsaved}
                 onBlocked={block}
                 onRemove={onRemove}
               />
@@ -547,6 +616,28 @@ export function RequestPage({
       <p class="sr-only" role="status">
         {cue && links.length > 0 && `${t.send.step(3, 3)}: ${a.linksHeading}`}
       </p>
+      {bar && (
+        <PageBar
+          {...bar}
+          sub={barSub}
+          traces={linkTraces(barLinks)}
+          facts={[]}
+          visible={shown}
+          notifyMe={notifyMe}
+          action={
+            asks && (
+              <Button
+                size="sm"
+                className="col-start-1 row-start-1"
+                aria-label={a.bar.showFor(asks.name)}
+                onClick={() => onShow(asks.key)}
+              >
+                {a.bar.show}
+              </Button>
+            )
+          }
+        />
+      )}
     </Page>
   );
 }

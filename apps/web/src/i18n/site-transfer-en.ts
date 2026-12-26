@@ -237,7 +237,7 @@ export const transfer = {
     },
     share: "Share",
     shareFor: (name: string) => `Share link for ${name}`,
-    // No-break spaces keep the count on one line.
+    // No-break spaces keep the two numbers on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
     keepOpen: "Keep the tab open",
@@ -744,6 +744,13 @@ export const transfer = {
     },
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",
+    /** The bottom bar with two or more links. No-break spaces keep the two numbers on one line. */
+    bar: {
+      count: (done: number, total: number) => `${done}\u00a0of\u00a0${total} links done`,
+      done: "All links done",
+      show: "Show",
+      showFor: (name: string) => `Show ${name}`,
+    },
     /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
     reply: {
       offer: (name: string) => `A reply from ${name} is waiting.`,

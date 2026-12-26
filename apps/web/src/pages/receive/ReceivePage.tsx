@@ -59,9 +59,10 @@ import {
   isPickerLapsed,
   savedAs,
 } from "../../lib/sink.ts";
-import { type TraceLog as Log, useTraceLog } from "../../lib/trace-log.ts";
+import { useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { keepScreenOn } from "../../lib/wake-lock.ts";
+import type { LinkPage } from "../request/request-bar.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
@@ -157,12 +158,13 @@ type GroupRequest = {
 /**
  * A group request's submission: the sender's typed name, unverified, and each item under its
  * field's label, a text decoded, a file in memory with its untrusted name (decision 0116).
+ * `saved`: its Download was pressed.
  */
 export type Submission = {
   from: string;
   items: (
     | { label: string; text: string }
-    | { label: string; name: string; size: number; blob: Blob }
+    | { label: string; name: string; size: number; blob: Blob; saved?: true }
   )[];
 };
 
@@ -186,6 +188,7 @@ export function ReceivePage({
   pin,
   matched = false,
   onReport,
+  onBar,
 }: {
   /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
   onStatus(status: TransferStatus): void;
@@ -206,6 +209,8 @@ export function ReceivePage({
   matched?: boolean;
   /** Told what happens on a request, until it unmounts, for its card's activity log. The first render's is kept. */
   onReport?: (report: RequestReport) => void;
+  /** Told what this page adds to the request page's one bottom bar, and undefined once it goes. Without it, the page draws its own. */
+  onBar?: (page: LinkPage | undefined) => void;
 }) {
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
@@ -252,6 +257,8 @@ export function ReceivePage({
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const { traces, trace, onMessage } = useTraceLog("recipient");
+  useEffect(() => onBar?.({ view, traces }), [view, traces]);
+  useEffect(() => () => onBar?.(undefined), []);
   const [path, setPath] = useState<OpenPath | undefined>(undefined);
   const controllerRef = useRef<ReceiverController | undefined>(undefined);
   const attemptOf = () => controllerRef.current?.attempt;
@@ -987,7 +994,7 @@ export function ReceivePage({
             )}
         </p>
       )}
-      <ReceiveBar view={view} traces={traces} visible={shown} />
+      {!onBar && <ReceiveBar view={view} traces={traces} visible={shown} />}
     </>
   );
   // The request's own page holds this one in its column.
@@ -998,7 +1005,7 @@ export function ReceivePage({
  * The page's bottom bar, like the send page's: what is happening now, Notify me while the
  * recipient waits, and the Traces button. Green once the file or secret has arrived.
  */
-function ReceiveBar({ view, traces, visible }: { view: View; traces: Log; visible: boolean }) {
+function ReceiveBar({ view, traces, visible }: LinkPage & { visible: boolean }) {
   const { t } = useI18n();
   const notifyMe = useNotifyMe(useId(), true);
   return (
