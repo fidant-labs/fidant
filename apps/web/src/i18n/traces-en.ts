@@ -197,7 +197,7 @@ export const traces = {
           ],
           [
             "",
-            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the CLI, the traces, the word list or what protects you, or one of the privacy, about, terms, security and apps pages or the page about Slack inside the app, when either of you switches language, and which language the recipient's page shows. Those privacy, about, terms, security, apps and Slack pages share one text, so it sees that you opened one of them, not which. The pages that send, request and receive a file share one text too, so that text doesn't show which of them you opened, though each page's own script does. Neither its script requests nor the send page's address show whether you send a file or a secret: one page with one script sends both.",
+            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, the Request a file page, How it works, one of its pages about the CLI, the traces, the word list or what protects you, or one of the privacy, about, terms, security and apps pages or the page about Slack inside the app, when either of you switches language, and which language the recipient's page or a request link's page shows. Those privacy, about, terms, security, apps and Slack pages share one text, so it sees that you opened one of them, not which. The pages that send, request and receive a file share one text too, so that text doesn't show which of them you opened, though each page's own script does. Neither its script requests nor the send page's address show whether you send a file or a secret: one page with one script sends both.",
           ],
           [
             "",
@@ -252,7 +252,7 @@ export const traces = {
         lines: [
           [
             "",
-            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, another page is connected to it, your page doesn't have that link, or your page ended the attempt. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
+            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, it was busy (it still has another page's connection or one that just dropped, another page is waiting on it, it had too many tries in a short time, or too many links already wait from the same address), your page doesn't have that link, your page ended the attempt, or our server had just started. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
           ],
           [
             "",
@@ -273,7 +273,7 @@ export const traces = {
           ],
           [
             "",
-            "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line each time it asks, once or twice per drop, that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
+            "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line each time it asks, once or twice per drop, that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute or our server still held the sender's dropped connection, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
           ],
           [
             "",
@@ -295,7 +295,7 @@ export const traces = {
       },
       relay: {
         name: "Our relay",
-        kept: "Nothing once the traffic has passed. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
+        kept: "Nothing once the traffic has passed, except both IP addresses in memory if a browser reserved a relay address and didn't release it, for example because it crashed or lost its network: up to an hour. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
         never: "The key, the file or the secret. It can't decrypt what it carries.",
         lines: [
           [
@@ -319,7 +319,10 @@ export const traces = {
             "If the route drops after the browsers added the relay, and our relay is still available, they get new credentials and may reserve relay addresses again. Browsers that never added the relay don't add it then either.",
           ],
           ["relay file", "The file's size, only roughly."],
-          ["relay secret", "Not the secret's length: every secret is the same size on the wire."],
+          [
+            "relay secret",
+            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with files, or in a form with more fields, only adds to the rounded total size.",
+          ],
           [
             "",
             "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes.",
@@ -439,7 +442,10 @@ export const traces = {
         lines: [
           ["", "Both IP addresses and the timing."],
           ["file", "The file's size, only roughly."],
-          ["secret", "Not the secret's length: every secret is the same size on the wire."],
+          [
+            "secret",
+            "Not the length of a secret sent alone: those are all the same size on the wire. The length of one sent with files, or in a form with more fields, only adds to the rounded total size.",
+          ],
           [
             "",
             "If the recipient requested the file on the Request a file page: one encrypted message of a fixed size from their page each time a sender connects, which shows that it is a request and nothing of its labels or options or whether they gave a name.",

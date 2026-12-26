@@ -191,7 +191,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig, eller någon av sidorna Integritet, Om Fidant, Villkor, Säkerhet och Appar eller sidan om Slack inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Sidorna Integritet, Om Fidant, Villkor, Säkerhet, Appar och Slack delar en text, så den ser att du öppnade någon av dem, inte vilken. Sidorna som skickar, ber om och tar emot en fil delar också en text, så den texten visar inte vilken av dem du öppnade, men varje sidas eget skript gör det. Varken skriptförfrågningarna eller Skicka-sidans adress visar om du skickar en fil eller en hemlighet: en sida med ett skript skickar båda.",
+            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, sidan Be om en fil, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig, eller någon av sidorna Integritet, Om Fidant, Villkor, Säkerhet och Appar eller sidan om Slack inne i appen, när någon av er byter språk och vilket språk mottagarens sida eller en förfrågningslänks sida visar. Sidorna Integritet, Om Fidant, Villkor, Säkerhet, Appar och Slack delar en text, så den ser att du öppnade någon av dem, inte vilken. Sidorna som skickar, ber om och tar emot en fil delar också en text, så den texten visar inte vilken av dem du öppnade, men varje sidas eget skript gör det. Varken skriptförfrågningarna eller Skicka-sidans adress visar om du skickar en fil eller en hemlighet: en sida med ett skript skickar båda.",
           ],
           [
             "",
@@ -246,7 +246,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, en annan sida är ansluten till den, din sida har inte länken eller din sida avbröt försöket. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
+            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, den var upptagen (den har kvar en annan sidas anslutning eller en som nyss bröts, en annan sida väntar på den, den har fått för många försök på kort tid eller så väntar redan för många länkar från samma adress), din sida har inte länken, din sida avbröt försöket eller vår server hade precis startat. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
           ],
           [
             "",
@@ -267,7 +267,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om vägen mellan webbläsarna bryts under överföringen och mottagarens sida frågar vår server igen: ytterligare en rad varje gång den frågar, en eller två gånger per avbrott, om att en mottagare anslöt, eller om att den nekades som upptagen om länken hade haft 10 anslutningsförsök under den halvminuten, eller, om avsändaren just hade gett upp, en om att den anslöt och en om att avsändaren nekade den, och rader för de nya uppkopplingsmeddelandena. Tillsammans visar de att den här länkens anslutning bröts, och när. De visar inte varför, på vems sida eller om den kom tillbaka.",
+            "Om vägen mellan webbläsarna bryts under överföringen och mottagarens sida frågar vår server igen: ytterligare en rad varje gång den frågar, en eller två gånger per avbrott, om att en mottagare anslöt, eller om att den nekades som upptagen om länken hade haft 10 anslutningsförsök under den halvminuten eller vår server fortfarande höll kvar avsändarens brutna anslutning, eller, om avsändaren just hade gett upp, en om att den anslöt och en om att avsändaren nekade den, och rader för de nya uppkopplingsmeddelandena. Tillsammans visar de att den här länkens anslutning bröts, och när. De visar inte varför, på vems sida eller om den kom tillbaka.",
           ],
           [
             "",
@@ -289,7 +289,7 @@ export const traces: TracesText = {
       },
       relay: {
         name: "Vårt relä",
-        kept: "Inget när trafiken har passerat. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
+        kept: "Inget när trafiken har passerat, utom båda IP-adresserna i minnet om en webbläsare reserverade en reläadress och inte släppte den, till exempel för att den kraschade eller tappade nätverket: upp till en timme. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
         never:
           "Nyckeln, filen eller hemligheten. Reläet kan inte låsa upp något av det som passerar.",
         lines: [
@@ -314,7 +314,10 @@ export const traces: TracesText = {
             "Om vägen bryts efter att webbläsarna har lagt till reläet, och vårt relä fortfarande är tillgängligt, får de nya inloggningsuppgifter och kan reservera reläadresser igen. Webbläsare som aldrig lade till reläet lägger inte till det då heller.",
           ],
           ["relay file", "Filens storlek, bara ungefär."],
-          ["relay secret", "Inte hemlighetens längd: varje hemlighet är lika stor på nätet."],
+          [
+            "relay secret",
+            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med filer, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
+          ],
           [
             "",
             "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, i högst 7 dagar, med anslutningstider, IP-adresser och datamängder.",
@@ -437,7 +440,10 @@ export const traces: TracesText = {
         lines: [
           ["", "Båda IP-adresserna och tidpunkterna."],
           ["file", "Filens storlek, bara ungefär."],
-          ["secret", "Inte hemlighetens längd: varje hemlighet är lika stor på nätet."],
+          [
+            "secret",
+            "Inte längden på en hemlighet som skickas ensam: de är alla lika stora på nätet. Längden på en som skickas med filer, eller i ett formulär med fler fält, ingår bara i den avrundade totalstorleken.",
+          ],
           [
             "",
             "Om mottagaren bad om filen på sidan Be om en fil: ett krypterat meddelande av fast storlek från deras sida varje gång en avsändare ansluter, som visar att det är en förfrågan men inget om dess etiketter eller alternativ eller om mottagaren har angett ett namn.",

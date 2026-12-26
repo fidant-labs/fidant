@@ -202,6 +202,19 @@ export const DOCS = {
   details: DETAILS.map((page) => `/how/${page.slug}`),
 } as const;
 
+const MOVED =
+  /^#(?:(stays|encryption|open|relay|never|protection)|(transfer|verification|masking))$/;
+
+/**
+ * Where a section that /how had before the introduction took its address is now, or undefined.
+ * `#link` and `#direct` stay on /how: the introduction has its own sections with those names.
+ * `#tech` stays too: its page loads the glossary's text, which only that page's address may ask for.
+ */
+export function movedSection(path: string, hash: string): string | undefined {
+  const [, step, detail] = (/^\/how\/?$/.test(path) && MOVED.exec(hash)) || [];
+  return step ? `/how/overview#${step}` : detail && `/how/${detail}`;
+}
+
 /** The docs pages under /how that are no step: the Send and Request guides, the Slack app's and the CLI's pages, the steps' overview and the Details pages. */
 export const DOC_PAGE = new RegExp(
   `^/how/(send|request|slack|cli|overview|${DETAILS.map((page) => page.slug).join("|")})/?$`,

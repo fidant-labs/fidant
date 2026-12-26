@@ -181,7 +181,7 @@ const traces: TraceTexts = {
   stays: "until deleted",
   refused: {
     used: "the link was already used",
-    busy: "the sender was busy with another recipient",
+    busy: "the link was in use or had too many tries in a short time, or too many links already waited from the same address",
     unknown: "the link isn't open",
     drop: "the sender gave up on that attempt",
     starting: "our server had just started",
