@@ -73,6 +73,30 @@ test("the Claude review run fails after posting a review that is not an approval
   assert.match(last?.run ?? "", /\bexit 1\b/);
 });
 
+test("the Claude review logs why a call was refused, and no text the model wrote", () => {
+  const jobs = parse("claude-review.yml").jobs as Record<
+    string,
+    { steps?: { name?: string; run?: string }[] }
+  >;
+  const run = jobs.review?.steps?.find((s) => s.name === "Review")?.run ?? "";
+  const filter = /jq -c '([^']+)' "\$RUNNER_TEMP\/result\.json"/.exec(run)?.[1] ?? "";
+  const logged = (output_tokens: number) =>
+    JSON.parse(
+      execFileSync("jq", ["-c", filter], {
+        encoding: "utf8",
+        input: JSON.stringify({
+          is_error: true,
+          api_error_status: 400,
+          result: "Credit balance is too low",
+          usage: { output_tokens },
+        }),
+      }),
+    ) as { api_error_status: unknown; error: unknown };
+  assert.equal(logged(0).api_error_status, 400);
+  assert.equal(logged(0).error, "Credit balance is too low");
+  assert.equal(logged(7).error, null);
+});
+
 test("every nightly leg runs the suite with FIDANT_E2E_LEAK_FULL=1 passed through env -i, and ci.yml never sets it", () => {
   const jobs = Object.entries(
     parse("nightly.yml").jobs as Record<
