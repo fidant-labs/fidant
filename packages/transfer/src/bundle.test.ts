@@ -303,12 +303,13 @@ test("BundleSink refuses a malformed bundle as invalid, before opening or by abo
   await assert.rejects(over.sink.write(new Uint8Array([...whole, 0])), isInvalid);
 });
 
-test("BundleSink takes up to MAX_ITEMS items, at most one of them a text", async () => {
+test("BundleSink takes up to MAX_ITEMS items, any of them a text", async () => {
   const file = ["a.pdf", "application/pdf", 3];
   const text = [TEXT_NAME, TEXT_TYPE, 2];
   const accepted: [string, Blob, number][] = [
     ["MAX_ITEMS files", raw(Array(MAX_ITEMS).fill(file), Array(MAX_ITEMS).fill("abc")), MAX_ITEMS],
-    ["one text and files", raw([file, file, text], ["abc", "abc", "hi"]), 3],
+    ["texts among files", raw([text, file, text], ["hi", "abc", "hi"]), 3],
+    ["MAX_ITEMS texts", raw(Array(MAX_ITEMS).fill(text), Array(MAX_ITEMS).fill("hi")), MAX_ITEMS],
   ];
   for (const [name, blob, count] of accepted) {
     const { sink, opened } = sinkFor(blob.size, MAX_ITEMS);
@@ -323,7 +324,7 @@ test("BundleSink takes up to MAX_ITEMS items, at most one of them a text", async
   }
   const refused: [string, Blob][] = [
     ["MAX_ITEMS + 1 files", raw(Array(MAX_ITEMS + 1).fill(file), Array(MAX_ITEMS + 1).fill("abc"))],
-    ["two texts", raw([text, file, text], ["hi", "abc", "hi"])],
+    ["MAX_ITEMS + 1 texts", raw(Array(MAX_ITEMS + 1).fill(text), Array(MAX_ITEMS + 1).fill("hi"))],
   ];
   for (const [name, blob] of refused) {
     const { sink, opened } = sinkFor(blob.size, MAX_ITEMS);

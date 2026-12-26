@@ -72,7 +72,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
     linked = resolve;
   });
   const results = send({
-    ...(options.text === undefined && { paths: [join(dir, "file.txt")] }),
+    ...(options.texts === undefined && { paths: [join(dir, "file.txt")] }),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     relayUrls: undefined,
@@ -313,7 +313,7 @@ test("send returns only once the signaling socket has closed", async (t) => {
 
 test("a secret text on a connection too small for it ends unsendable, nothing sent", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const r = await run({ text: "hunter2" });
+  const r = await run({ texts: ["hunter2"] });
   const peer = await r.f.join(r.linkId, ATTEMPT);
   const sent: unknown[] = [];
   const channel = Object.assign(silentChannel(), {
@@ -328,7 +328,7 @@ test("a secret text on a connection too small for it ends unsendable, nothing se
 
 test("a secret text the recipient declines ends declined", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const r = await run({ text: "hunter2" });
+  const r = await run({ texts: ["hunter2"] });
   const peer = await r.f.join(r.linkId, ATTEMPT);
   const secret = new URL(r.links[0] as string).hash.slice(1);
   peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 0, "decline"), openInfo());

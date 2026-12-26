@@ -66,7 +66,14 @@ import { keepScreenOn } from "../../lib/wake-lock.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
-import type { DoneItem, HeadingTag, Offer, View } from "./view.ts";
+import {
+  type DoneItem,
+  doneTitle,
+  type HeadingTag,
+  type Offer,
+  secretsAlone,
+  type View,
+} from "./view.ts";
 
 /**
  * What the page keeps for one of the controller's attempts while receiveFile runs, in a map keyed
@@ -773,7 +780,7 @@ export function ReceivePage({
       const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
       const files = kinds.filter((item) => item.kind === "file").length;
       trace({ t: "received", files, secrets: kinds.length - files });
-      notify((view.offer.text ? t.secret : t.receive).doneTitle, words.doneBody(view.offer.text));
+      notify(doneTitle(t, view), words.doneBody(secretsAlone(view)));
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
     } else if (view.s === "save") {
@@ -1028,7 +1035,7 @@ function ReceiveBar({
       case "receiving":
         return [words.receivingTitle, stayOpen];
       case "done":
-        return [words.doneTitle, bar.checked];
+        return [doneTitle(t, view), bar.checked];
       case "declined":
         return [t.receive.sent.declinedTitle, undefined];
       case "refused":

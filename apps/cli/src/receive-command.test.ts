@@ -181,7 +181,7 @@ test("a shown secret goes to stdout alone, after the files that came with it", a
     assert.equal(h.options.showSecret, true);
     h.emit({ type: "accepted" });
     h.emit({ type: "offer", files: [], size: 0, from: "" });
-    h.finish({ type: "saved", secret: bytes, ...(paths.length > 0 && { paths }) });
+    h.finish({ type: "saved", secrets: [bytes], ...(paths.length > 0 && { paths }) });
     assert.equal(await h.code, EXIT.delivered);
     assert.deepEqual(h.out, [...paths, "hunter2"]);
     assert.equal(
@@ -191,9 +191,19 @@ test("a shown secret goes to stdout alone, after the files that came with it", a
   }
 });
 
+test("several shown secrets each go under their number, and only one that can't be shown is named", async () => {
+  const h = harness();
+  const encoder = new TextEncoder();
+  h.finish({ type: "saved", secrets: [encoder.encode("hunter2"), encoder.encode("a\x1bb")] });
+  assert.equal(await h.code, EXIT.delivered);
+  assert.deepEqual(h.out, ["Secret 1:\nhunter2", "Secret 2:\na?b"]);
+  assert.match(h.err(), /Some characters of Secret 2 can't be shown\./);
+  assert.doesNotMatch(h.err(), /Secret 1|hunter2/);
+});
+
 test("a secret that can't be shown exactly names the way to save it, which takes a new link", async () => {
   const h = harness();
-  h.finish({ type: "saved", secret: new TextEncoder().encode("a\x1bb") });
+  h.finish({ type: "saved", secrets: [new TextEncoder().encode("a\x1bb")] });
   assert.equal(await h.code, EXIT.delivered);
   assert.deepEqual(h.out, ["a?b"]);
   assert.match(

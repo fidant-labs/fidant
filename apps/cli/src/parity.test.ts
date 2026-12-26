@@ -174,11 +174,11 @@ test("a gap the CLI has closed leaves the list", () => {
   assert.deepEqual(closed, [], "The CLI does this now: remove it from GAPS.");
 });
 
-test("every gap names its issue or why the CLI never needs it", () => {
+test("every gap names its issue or why none will close it", () => {
   for (const gap of [...Object.values(GAPS), ...Object.values(RECIPIENT_GAPS), ...OTHER_GAPS]) {
     assert.ok(
       gap.issue === null || /^FID-\d+$/.test(gap.issue),
-      `A gap's issue is its Linear key (FID-<n>), or null when the CLI never needs it: ${gap.issue}`,
+      `A gap's issue is its Linear key (FID-<n>), or null when no issue will close it: ${gap.issue}`,
     );
     assert.ok(gap.why.length > 10, `A gap says why in more than ten characters: ${gap.why}`);
   }

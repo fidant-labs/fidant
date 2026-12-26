@@ -216,6 +216,19 @@ test("a piped secret that can be sent goes on to the floor check, never shown", 
   assert.equal(result.stdout, "");
 });
 
+test("several --secret take no pipe, and count as items", async () => {
+  const args = ["--secret", "--secret", "--print-links", ...UNREACHABLE];
+  const piped = await run(args, "hunter2\n");
+  assert.equal(piped.code, EXIT.usage);
+  assert.equal(
+    piped.stderr,
+    "fidant: a pipe holds one secret: give --secret once, or type each secret at its prompt.\n",
+  );
+  const many = await run([...Array<string>(11).fill("--secret"), ...args], "hunter2\n");
+  assert.equal(many.code, EXIT.usage);
+  assert.match(many.stderr, /send at most 10 items at once, each --secret included\./);
+});
+
 test("--from is checked beside a piped secret before the server is checked", async () => {
   const result = await run(
     ["--secret", "--print-links", "--from", "x".repeat(101), ...UNREACHABLE],

@@ -818,6 +818,9 @@ async function answeredSender(servers = relayServers, onRelayAdded?: () => void)
   return { ...h, pc: lastPc() };
 }
 
+/** An offer's SDP from a sender that allows the relay. */
+const allowingSdp = sdpWith(SENDER_FP, "s1") + relayLine(true);
+
 /** A recipient that answered an offer with ICE username fragment "s1". */
 async function answeredRecipient(servers = relayServers, onRelayAdded?: () => void) {
   resetFake(RECIPIENT_FP);
@@ -829,7 +832,7 @@ async function answeredRecipient(servers = relayServers, onRelayAdded?: () => vo
     true,
     onRelayAdded ? { onRelayAdded } : {},
   );
-  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await h.relay({ kind: "offer", sdp: allowingSdp, check: false });
   await h.signals(2);
   return { ...h, pc: lastPc() };
 }
@@ -960,8 +963,11 @@ test("a recipient that hadn't added a relay the sender didn't allow goes on with
   assert.deepEqual(h.stalls, [1], "it stalls as without TURN, so the sender can be asked");
 });
 
-test("a recipient starts with the relay when the offer allows it, and when an older sender says nothing", async () => {
-  for (const line of [relayLine(true), ""]) {
+test("a recipient starts with the relay only when the offer allows it, not when it says nothing", async () => {
+  for (const [sdp, takes] of [
+    [allowingSdp, true],
+    [sdpWith(SENDER_FP, "s1"), false],
+  ] as const) {
     resetFake(RECIPIENT_FP);
     let adds = 0;
     const h = await harness("r", undefined, relayServers, true, true, {
@@ -969,10 +975,10 @@ test("a recipient starts with the relay when the offer allows it, and when an ol
       onRelayAdded: () => adds++,
     });
     assert.equal(adds, 0, "not before the offer allowed it");
-    await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1") + line, check: false });
+    await h.relay({ kind: "offer", sdp, check: false });
     assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
-    assert.equal(adds, 1);
-    assert.deepEqual(lastPc().config.iceServers, relayServers);
+    assert.equal(adds, takes ? 1 : 0);
+    assert.deepEqual(lastPc().config.iceServers, takes ? relayServers : stunServers);
     assert.deepEqual(h.closes, []);
   }
 });
@@ -984,7 +990,7 @@ test("a recipient that started with the relay answers a restart-offer without ad
     relayFromStart: true,
     onRelayAdded: () => adds++,
   });
-  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await h.relay({ kind: "offer", sdp: allowingSdp, check: false });
   await h.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
   assert.deepEqual(await kinds(h, 3), ["commit", "answer", "restart-answer"]);
   assert.equal(lastPc().remoteDescription?.sdp, sdpWith(SENDER_FP, "s2"));
@@ -1364,7 +1370,7 @@ test("a peer given a shorter relay fallback delay stalls or falls back that much
       await h.signals(1);
       await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
     } else {
-      await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+      await h.relay({ kind: "offer", sdp: allowingSdp, check: false });
       await h.signals(2);
     }
     t.mock.timers.tick(99);
@@ -1410,7 +1416,7 @@ test("the recipient ignores a restart-offer once its channel is open or ICE conn
     await recipient.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
     assert.deepEqual(recipient.closes, [], how);
     assert.deepEqual(recipient.pc.configured, [], how);
-    assert.equal(recipient.pc.remoteDescription?.sdp, sdpWith(SENDER_FP, "s1"), how);
+    assert.equal(recipient.pc.remoteDescription?.sdp, allowingSdp, how);
     assert.deepEqual(await kinds(recipient, 2), ["commit", "answer"], how);
   }
 });
@@ -1481,7 +1487,7 @@ test("a restart must name the same two certificates as the safety number", async
   assert.deepEqual(recipient.closes, [
     { reason: "bad-signal", detail: "the restart names another certificate" },
   ]);
-  assert.equal(recipient.pc.remoteDescription?.sdp, sdpWith(SENDER_FP, "s1"));
+  assert.equal(recipient.pc.remoteDescription?.sdp, allowingSdp);
   assert.deepEqual(recipient.pc.configured, []);
 
   const sender = await restartedSender(t);
@@ -1507,7 +1513,7 @@ test("drops candidates for another ICE username fragment, queued ones too", asyn
   const recipient = await harness("r", undefined, relayServers);
   await recipient.relay(ice("s0"));
   await recipient.relay(ice("s1"));
-  await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await recipient.relay({ kind: "offer", sdp: allowingSdp, check: false });
   await recipient.relay(ice(null));
   await recipient.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
   await recipient.relay(ice("s1"));
@@ -1541,7 +1547,7 @@ test("a marker for this version still connects", async () => {
   resetFake(RECIPIENT_FP);
   const recipient = await harness("r", undefined, [], true, false);
   await recipient.relay(marker);
-  await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await recipient.relay({ kind: "offer", sdp: allowingSdp, check: false });
   assert.deepEqual(await kinds(recipient, 2), ["commit", "answer"]);
   assert.deepEqual(recipient.closes, []);
   assert.deepEqual(lastPc().added, []);
@@ -1561,7 +1567,7 @@ test("a page without a marker counts as older, so neither side connects to it", 
 
   resetFake(RECIPIENT_FP);
   const recipient = await harness("r", undefined, [], true, false);
-  await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await recipient.relay({ kind: "offer", sdp: allowingSdp, check: false });
   assert.deepEqual(
     recipient.closes.map((c) => c.reason),
     ["peer-outdated"],
@@ -1594,7 +1600,7 @@ test("a second marker, or one after the commit or the offer, reaches no addIceCa
       for (const payload of before) {
         await recipient.relay(payload);
       }
-      await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+      await recipient.relay({ kind: "offer", sdp: allowingSdp, check: false });
       await recipient.relay(late);
       assert.deepEqual(recipient.closes, []);
       assert.deepEqual(lastPc().added, []);
@@ -1656,7 +1662,7 @@ test("a recipient makes no answer for a sender of another version, once its mark
       recipient.closes.map((c) => c.reason),
       [reason],
     );
-    await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+    await recipient.relay({ kind: "offer", sdp: allowingSdp, check: false });
     assert.equal(recipient.peer.answered, false);
     assert.equal(lastPc().remoteDescription, null);
     assert.deepEqual(await recipient.signals(1), [await recipientCommit()]);
@@ -1720,7 +1726,7 @@ async function openPeer(
     await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
     await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
   } else {
-    const sdp = sdpWith(SENDER_FP, "s1") + (allowed ? "" : relayLine(false));
+    const sdp = sdpWith(SENDER_FP, "s1") + relayLine(allowed);
     await h.relay({ kind: "offer", sdp, check: false });
   }
   const pc = lastPc();
@@ -1830,7 +1836,7 @@ test("the recipient asks on each drop after its channel opened, and the sender n
       stalled++;
     },
   });
-  await before.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await before.relay({ kind: "offer", sdp: allowingSdp, check: false });
   setState(lastPc(), "disconnected");
   assert.equal(stalled, 0);
 
@@ -1879,7 +1885,7 @@ test("the sender says when its open connection goes disconnected, and only then"
   const recipient = await harness("r", undefined, [], true, true, {
     onDisconnected: () => disconnected++,
   });
-  await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await recipient.relay({ kind: "offer", sdp: allowingSdp, check: false });
   setState(lastPc(), "connected");
   openChannel(lastPc());
   setState(lastPc(), "disconnected");
@@ -1894,7 +1900,7 @@ test("a recipient that has asked answers every restart-offer, with the new STUN 
   await recipient.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
   await rejoin(recipient);
   await recipient.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
-  assert.equal(recipient.pc.remoteDescription?.sdp, sdpWith(SENDER_FP, "s1"));
+  assert.equal(recipient.pc.remoteDescription?.sdp, allowingSdp);
   assert.deepEqual(recipient.pc.configured, []);
   assert.deepEqual(await kinds(recipient, 2), ["commit", "answer"]);
 
@@ -1932,7 +1938,7 @@ test("a recipient that took the fallback's restart-offer still answers a recover
       stalled++;
     },
   });
-  await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await recipient.relay({ kind: "offer", sdp: allowingSdp, check: false });
   await recipient.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
   const pc = lastPc();
   setState(pc, "connected");
@@ -1949,7 +1955,7 @@ test("a recipient that took the fallback's restart-offer still answers a recover
       stalled++;
     },
   });
-  await again.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await again.relay({ kind: "offer", sdp: allowingSdp, check: false });
   await again.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
   const next = lastPc();
   setState(next, "connected");
@@ -1973,7 +1979,7 @@ test("a recovery on a recipient that started with the relay keeps TURN", async (
     relayFromStart: true,
     onStalled: () => true,
   });
-  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await h.relay({ kind: "offer", sdp: allowingSdp, check: false });
   const pc = lastPc();
   setState(pc, "connected");
   openChannel(pc);
@@ -2132,6 +2138,20 @@ test("an unsignaled peer-reflexive remote is direct only when the sealed offer r
       }
     }
   }
+});
+
+test("an offer that says nothing on the relay leaves an unsignaled peer-reflexive remote unnamed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetFake(RECIPIENT_FP);
+  FakePeerConnection.stats = prflxAt({ address: "" });
+  const h = await harness("r", undefined, relayServers);
+  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  setState(lastPc(), "connected");
+  openChannel(lastPc());
+  await pass(t, 0);
+  await pass(t, 1000);
+  assert.equal(await h.opens[0]?.path, undefined);
+  h.peer.close();
 });
 
 test("a signaled route that turns unsignaled within a second is unknown, unless the relay is refused", async (t) => {
@@ -2307,7 +2327,7 @@ test("a recipient that goes straight to failed before its channel opened closes 
       stalled++;
     },
   });
-  await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await recipient.relay({ kind: "offer", sdp: allowingSdp, check: false });
   setState(lastPc(), "connected");
   setState(lastPc(), "failed");
   await pass(t, RELAY_FALLBACK_MS);

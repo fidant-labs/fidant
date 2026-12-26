@@ -24,7 +24,7 @@ import { upgradeHow } from "./install.ts";
 import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
 import { drawLine, ERASE_LINE } from "./name-line.ts";
 import { type ChoiceField, pickList, pickPrompt } from "./pick.ts";
-import { eraseDrawn, fieldPrompt, QUIET_MS } from "./secret-input.ts";
+import { DROPPED, eraseDrawn, fieldPrompt, QUIET_MS } from "./secret-input.ts";
 import type { SendOutcome } from "./send.ts";
 import { combinedExitCode, exitCodeFor, runSend, TAKEN, UNSENDABLE } from "./send-command.ts";
 import { FORM_CHANGED, type SenderInput } from "./sender.ts";
@@ -145,7 +145,7 @@ function assertNoSecret(err: string) {
 for (const isTTY of [false, true]) {
   test(`a secret on a connection too small for it exits 21 with the unsendable message${isTTY ? " (a terminal)" : ""}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    const run = await joined({ text: SECRET }, isTTY);
+    const run = await joined({ texts: [SECRET] }, isTTY);
     run.peer.onOpen?.(silentChannel(), openInfo("direct", 16384));
     assert.equal(await run.code, EXIT.failed);
     assert.equal(
@@ -159,7 +159,7 @@ for (const isTTY of [false, true]) {
 
   test(`a declined secret says the secret, with no progress${isTTY ? " (a terminal)" : ""}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    const run = await joined({ text: SECRET }, isTTY);
+    const run = await joined({ texts: [SECRET] }, isTTY);
     run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, 0, 0, "decline"), openInfo());
     assert.equal(await run.code, EXIT.declined);
     assert.match(run.err.text, /The recipient declined the secret\.\n$/);
@@ -177,7 +177,7 @@ test("a declined file still says the file", async (t) => {
 
 test("a secret nobody takes says the secret", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const run = await joined({ text: SECRET }, true);
+  const run = await joined({ texts: [SECRET] }, true);
   run.peer.onClose?.("channel-closed");
   t.mock.timers.tick(WAIT_MS);
   assert.equal(await run.code, EXIT.timeout);
@@ -217,7 +217,7 @@ for (const isTTY of [false, true]) {
       /Sent \d.*\(100%\)/,
       "files alone show progress",
     );
-    const err = await sent({ paths: [file, file], text: SECRET });
+    const err = await sent({ paths: [file, file], texts: [SECRET] });
     assertNoSecret(err);
     assert.doesNotMatch(err, /\d+%|\/s/, "no percentage and no speed");
     assert.match(err, /Nobody took the transfer in time\.\n$/);
@@ -430,7 +430,7 @@ test("one --to name prints one name<TAB>link line and ends with its own code", a
 
 test("a secret to two names shows neither the secret nor its length, nor a link", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const run = await named({ text: SECRET }, ["Anna", "Bo"], true);
+  const run = await named({ texts: [SECRET] }, ["Anna", "Bo"], true);
   assert.equal(run.out.length, 2);
   const bo = await run.join(1, `${"B".repeat(21)}A`);
   bo.peer.onOpen?.(acceptingChannel(bo.secret, `${"B".repeat(21)}A`, 0, 0, "decline"), openInfo());
@@ -1111,7 +1111,7 @@ test("fidant submit prints no safety number when the form doesn't ask", async (t
 });
 
 test("fidant submit --secret fills a one-text form", async (t) => {
-  const run = await submitting(t, { text: SECRET }, true);
+  const run = await submitting(t, { texts: [SECRET] }, true);
   await offerForm(run, encodeFields([{ kind: "text", label: "Personnummer" }]));
   assert.equal(await run.code, EXIT.declined);
   assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Personnummer (text)\n"));
@@ -1119,7 +1119,7 @@ test("fidant submit --secret fills a one-text form", async (t) => {
 });
 
 test("fidant submit --secret fills a group form of one text field like any other", async (t) => {
-  const run = await submitting(t, { text: SECRET }, true);
+  const run = await submitting(t, { texts: [SECRET] }, true);
   await offerForm(run, encodeFields([{ kind: "text", label: "Lunch order" }], true));
   assert.equal(await run.code, EXIT.declined);
   assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Lunch order (text)\n"));
@@ -1154,7 +1154,7 @@ for (const [input, field, said] of [
     /asks for a text\. Run fidant submit with --secret/,
   ],
   [
-    { text: SECRET },
+    { texts: [SECRET] },
     { kind: "file", label: "Signed contract" },
     /asks for a file\. Run fidant submit with the file/,
   ],
@@ -1164,7 +1164,7 @@ for (const [input, field, said] of [
     /a pick from a list/,
   ],
   [
-    { text: "M" },
+    { texts: ["M"] },
     { kind: "choice", label: "Size", multi: true, options: ["S", "M"] },
     /a pick from a list/,
   ],
@@ -1180,7 +1180,7 @@ for (const [input, field, said] of [
 }
 
 test("fidant submit ends with 21 and says why when the page stops the submission after accepting it (0125)", async (t) => {
-  for (const input of [undefined, { text: SECRET }]) {
+  for (const input of [undefined, { texts: [SECRET] }]) {
     const run = await submitting(t, input);
     const peer = await run.f.join(run.linkId, ATTEMPT);
     const form = encodeFields([{ kind: input ? "text" : "file", label: "Photo" }], true);
@@ -1257,7 +1257,7 @@ const SEVERAL = encodeFields([
 
 test("fidant submit fills a form of several fields and prints every label once, in order", async (t) => {
   const paths = [join(dir, "file.txt"), join(dir, "file.txt")];
-  const run = await submitting(t, { paths, text: SECRET }, true);
+  const run = await submitting(t, { paths, texts: [SECRET] }, true);
   await offerForm(run, SEVERAL);
   assert.equal(await run.code, EXIT.declined);
   const labels = ["Code (text)", "Contract (file)", "Photo (file)"];
@@ -1719,7 +1719,9 @@ test("a status line before a question's prompt parts it from nothing, and keys t
   assert.ok(run.err.text.endsWith(`Lunch (choice)\n${CLOSED}\n`));
   t.mock.timers.tick(QUIET_MS);
   await until(() =>
-    run.err.text.endsWith(`${CLOSED}\n${pickList(LUNCH)}${PASTE_ON}${pickPrompt(LUNCH)}`),
+    run.err.text.endsWith(
+      `${CLOSED}\n${pickList(LUNCH)}${DROPPED}\r\n${PASTE_ON}${pickPrompt(LUNCH)}`,
+    ),
   );
   await run.type("\x03");
   assert.equal(await run.code, 130);
