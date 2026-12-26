@@ -13,7 +13,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `dnssec-ds-records.md` | Signing the zones and setting the DS records at the registrar                                                                         |
 | `production-branch.md` | Creating the `production` branch                                                                                                      |
 | `relay-box.md`         | The Stockholm relay box, its secrets, replacing it and three of its alarms                                                            |
-| `relay-box-copies.md`  | Finding copies of the relay box in every Region with `relay-box-copies.sh`, and removing them                                         |
+| `relay-box-copies.md`  | Searching for copies of the relay box in every Region that is on, and removing what is found                                          |
 | `signaling.md`         | `FidantSignal`, the relay master and checking the running image                                                                       |
 | `pages.md`             | `FidantPages`, `FidantPagesBucket` and the edge function                                                                              |
 | `mail-sending.md`      | SES sending: turning mail on, pausing, checking and resuming                                                                          |
