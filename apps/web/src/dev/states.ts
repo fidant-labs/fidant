@@ -644,6 +644,7 @@ export const STATES: readonly DevState[] = [
     fromError: "tooLong",
   }),
   ask(3, "Waiting for a sender", { view: WAITING }),
+  ask(3, "Server unreachable", { view: WAITING, lostServer: true }),
   ask(3, "Two links", { view: WAITING, links: 2 }),
   ask(3, "Link cap reached", { view: WAITING, links: MAX_REQUEST_LINKS }),
   ask(3, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),

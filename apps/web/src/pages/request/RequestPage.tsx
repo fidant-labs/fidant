@@ -11,12 +11,14 @@ import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
+import { serverWatch } from "@fidant/transfer/server-watch";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { FormField } from "../../components/form.tsx";
+import { LostServer } from "../../components/LostServer.tsx";
 import { Page } from "../../components/layout.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { Step, StepActions } from "../../components/step.tsx";
@@ -27,6 +29,7 @@ import { formatBytes } from "../../lib/format.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
+import { askAtTap } from "../../lib/wake-lock.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
@@ -58,6 +61,7 @@ export type RequestPreview = ReceivePreview & {
   sender?: string;
   /** How many links of the same kind, each in this state; 1 when left out. */
   links?: number;
+  lostServer?: boolean;
 };
 
 /**
@@ -149,6 +153,8 @@ export function RequestPage({
       return check ? { ...all, [link]: { ...check, ...change } } : all;
     });
   const linkOf = (checkKey: string) => links.find((link) => checkId(link.key) === checkKey)?.key;
+  const [lostServer, setLostServer] = useState(false);
+  const [server] = useState(() => serverWatch(setLostServer));
   const [blocked, setBlocked] = useState(false);
   const block = useCallback(() => setBlocked(true), []);
   // Each group card's bytes by key, which the cards write as they render (RequestLink), and the
@@ -188,6 +194,7 @@ export function RequestPage({
       setBlocked(true);
     }
     if (!preview) {
+      askAtTap();
       const read = parseTemplate(location.hash);
       setTemplate(read);
       if (read !== "invalid" && read) {
@@ -215,6 +222,7 @@ export function RequestPage({
     setItems(toItems(preview.building?.fields ?? fields, preview.building?.touched));
     setFrom(preview.requester ?? "");
     setFromError(preview.fromError ?? "");
+    setLostServer(preview.lostServer ?? false);
     setContinued(preview.building?.continued ?? !preview.building);
     setAtLinks(!preview.building);
     setSeenLinks(!preview.building);
@@ -371,7 +379,7 @@ export function RequestPage({
   // Three steps (FID-775): what to ask for, create the links, then the links'
   // cards, which hold what arrives on each.
   return (
-    <Page tall>
+    <Page tall banner={lostServer && <LostServer>{t.send.lostServer}</LostServer>}>
       <Step n={1} of={3} heading={a.title} headingId={`${id}-title`} lede={a.lede}>
         {/* Not components/NameField.tsx: with this page too, that would be one more script for each of
             the three pages to load. */}
@@ -488,6 +496,7 @@ export function RequestPage({
                 tab={tab}
                 tabFiles={tabFiles}
                 onTab={onTab}
+                server={server}
                 onNumber={onNumber}
                 onCompare={(key) => changeCheck(key, { said: undefined, later: false })}
                 onStatus={report}

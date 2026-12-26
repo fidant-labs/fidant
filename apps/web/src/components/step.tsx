@@ -46,7 +46,7 @@ export function Step({
       class={
         first
           ? undefined
-          : `mt-12 scroll-mt-16 border-t border-border pt-8 ${last ? "min-h-[calc(100dvh-4rem)]" : ""}`
+          : `mt-12 scroll-mt-[calc(4rem+var(--lost-room,0rem))] border-t border-border pt-8 ${last ? "min-h-[calc(100dvh-4rem)]" : ""}`
       }
       aria-labelledby={headingId}
     >
@@ -54,7 +54,7 @@ export function Step({
       <Heading
         {...headingProps}
         id={headingId}
-        class={first ? undefined : "m-0 text-[1.75rem] font-bold"}
+        class={first ? undefined : "m-0 text-[1.75rem] font-bold wrap-anywhere"}
       >
         {heading}
       </Heading>

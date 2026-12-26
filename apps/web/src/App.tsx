@@ -644,7 +644,7 @@ function Layout({
         role="status"
         // Only what changed is announced, not every transfer again.
         aria-atomic="false"
-        class="pointer-events-none fixed inset-x-0 bottom-(--pill-bottom) z-40 flex justify-center px-4"
+        class="pointer-events-none z-40 flex justify-center px-4"
       >
         {/* Keyed, so a second clear in a row is announced too. */}
         {pressed?.cleared && (
@@ -666,10 +666,13 @@ function Layout({
                 <fieldset
                   key={page}
                   aria-labelledby={`away-${page}`}
-                  class={`${active ? "" : "flex-wrap justify-end"} flex items-center gap-3 py-1.5 pr-1.5 pl-4`}
+                  class="flex flex-wrap items-center justify-end gap-3 py-1.5 pr-1.5 pl-4"
                 >
                   {active && <LiveDot />}
-                  <span id={`away-${page}`} class="grow max-sm:basis-full">
+                  <span
+                    id={`away-${page}`}
+                    class={`grow ${active ? "min-w-0 basis-20" : "max-sm:basis-full"}`}
+                  >
                     {active
                       ? t.openTransfer[page]
                       : asked

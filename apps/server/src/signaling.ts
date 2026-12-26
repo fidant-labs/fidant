@@ -44,7 +44,7 @@ export const HEARTBEAT_MS = 30_000;
 /** How long the server holds a side of an armed attempt after its socket closed (decision 0033). */
 export const TAKEOVER_MS = 30_000;
 
-/** Caps on open sockets, incoming messages, bytes queued to a socket, and notices and codes emailed. Tests lower them through the `limits` option. */
+/** Caps on open sockets (`socketsPerAddress` also on waiting HTTP bodies, decision 0210), incoming messages, bytes queued to a socket and to all of them, and notices and codes emailed. Tests lower them through the `limits` option. */
 export const LIMITS = {
   sockets: 1000,
   socketsPerAddress: 32,
@@ -87,6 +87,14 @@ export const LIMITS = {
    */
   bufferedBytes: 256 * 1024,
   /**
+   * Bytes of messages queued to all sockets together, each socket counted at the most it has had
+   * queued. Past it, sockets that count for more than their share, this divided by `sockets`, are
+   * ended (decision 0204).
+   */
+  queuedBytes: 32 * 1024 * 1024,
+  /** Frames one message may have, and pieces one unfinished frame may arrive in (decision 0204). */
+  messageParts: 64,
+  /**
    * Notices per hour from one socket, from one client (an IPv6 client by its /48 here, since a
    * /48 is a site's usual allocation and holds 65,536 /64s), to one destination address, and
    * from the whole server, which keeps the total well under the mail service's daily quota.
@@ -104,6 +112,9 @@ export const LIMITS = {
   codesPerClient: 5,
   codesTotal: 500,
 };
+
+/** What a queued message takes in memory beside its text (decision 0204). */
+const MESSAGE_OVERHEAD = 300;
 
 /** How long a code works, the least time between two codes for one link, and wrong tries per code. */
 const CODE_MS = 10 * 60 * 1000;
@@ -148,6 +159,10 @@ type Peer = {
   address: string;
   /** When this socket's notices went out, for the hourly cap. */
   notices: number[];
+  /** Bytes queued to this socket now, with `MESSAGE_OVERHEAD` for each message. */
+  queued: number;
+  /** The most `queued` has been. TLS keeps buffers of about that size until the socket closes. */
+  mostQueued: number;
 };
 
 /** A side of an armed attempt whose socket closed, kept for a takeover (decision 0033). */
@@ -267,7 +282,7 @@ function trustsForwarding(remote: string | undefined, proxies: BlockList | undef
 }
 
 /**
- * The address a socket counts against for the per-address cap. X-Forwarded-For is trusted only
+ * The address a client counts against for the per-address caps. X-Forwarded-For is trusted only
  * from a peer `trustsForwarding` accepts, and only its rightmost entry, which that proxy wrote.
  * IPv6 clients are keyed by their /64, since one host usually owns a whole /64. The result is used
  * only as a map key and is never logged.
@@ -286,6 +301,21 @@ export function clientAddress(
     }
   }
   return isIP(ip) === 6 ? prefix64(ip) : ip;
+}
+
+/** `clientAddress` of a request, or undefined when a trusted proxy passed on more than one X-Forwarded-For line. */
+export function requestAddress(
+  req: IncomingMessage,
+  proxies: BlockList | undefined,
+): string | undefined {
+  // Counted from rawHeaders, because req.headers joins repeated lines into one.
+  const forwardedLines = req.rawHeaders.filter(
+    (name, i) => i % 2 === 0 && name.toLowerCase() === "x-forwarded-for",
+  ).length;
+  if (forwardedLines > 1 && trustsForwarding(req.socket.remoteAddress, proxies)) {
+    return undefined;
+  }
+  return clientAddress(req.socket.remoteAddress, req.headers["x-forwarded-for"], proxies);
 }
 
 /** True with no Origin header, an Origin whose host matches Host, or one equal to `siteOrigin`. */
@@ -332,12 +362,24 @@ export function attachSignaling(
   const ended = new WeakSet<WebSocket>();
   /** Set once close() runs: the server's memory goes with it, so nothing is held. */
   let stopping = false;
+  /** The sum of every peer's `mostQueued`. */
+  let queuedTotal = 0;
+
+  /** Stops counting what is queued to a socket that is gone. */
+  function release(peer: Peer): void {
+    queuedTotal -= peer.mostQueued;
+    peer.mostQueued = 0;
+  }
 
   /** Ends a socket the server gives no second chance: none of its armed attempts is held. */
   function end(socket: WebSocket, code?: number): void {
     ended.add(socket);
     if (code === undefined) {
       socket.terminate();
+      const peer = peers.get(socket);
+      if (peer) {
+        release(peer);
+      }
     } else {
       socket.close(code);
     }
@@ -346,19 +388,67 @@ export function attachSignaling(
   /**
    * Sends a message, unless the socket has stopped reading: once more than twice the relay limit
    * waits to go out to it, it is ended instead, so replies it provokes can't pile up in memory.
+   * A message that takes all sockets together past `queuedBytes` ends sockets until they fit.
    */
   function send(socket: WebSocket, message: ServerMessage): void {
-    if (socket.readyState !== WebSocket.OPEN) {
+    const peer = peers.get(socket);
+    if (!peer || socket.readyState !== WebSocket.OPEN) {
       return;
     }
     if (socket.bufferedAmount > 2 * limits.bufferedBytes) {
       end(socket);
       return;
     }
-    socket.send(JSON.stringify(message));
+    const text = JSON.stringify(message);
+    const bytes = text.length + MESSAGE_OVERHEAD;
+    peer.queued += bytes;
+    if (peer.queued > peer.mostQueued) {
+      queuedTotal += peer.queued - peer.mostQueued;
+      peer.mostQueued = peer.queued;
+    }
+    socket.send(text, () => {
+      peer.queued -= bytes;
+    });
+    while (queuedTotal > limits.queuedBytes) {
+      const next = nextToEnd();
+      if (!next) {
+        return;
+      }
+      end(next);
+    }
   }
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+  /**
+   * Of the sockets that count for more than their share, the largest one at the client address
+   * that counts for the most in all (decision 0204).
+   */
+  function nextToEnd(): WebSocket | undefined {
+    const byAddress = new Map<string, number>();
+    for (const { address, mostQueued } of peers.values()) {
+      byAddress.set(address, (byAddress.get(address) ?? 0) + mostQueued);
+    }
+    let next: WebSocket | undefined;
+    let [most, largest] = [0, 0];
+    for (const [socket, { address, mostQueued }] of peers) {
+      const all = byAddress.get(address) ?? 0;
+      if (
+        mostQueued > limits.queuedBytes / limits.sockets &&
+        (all > most || (all === most && mostQueued > largest))
+      ) {
+        [next, most, largest] = [socket, all, mostQueued];
+      }
+    }
+    return next;
+  }
+
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 64 * 1024,
+    maxFragments: limits.messageParts,
+    maxBufferedChunks: limits.messageParts,
+    // @ts-expect-error @types/ws lacks it. Pongs aren't in `queuedTotal`; of our clients only Firefox pings.
+    maxPendingAutoPongs: 1,
+  });
   const peers = new Map<WebSocket, Peer>();
   const hosts = new Map<string, WebSocket>();
   const guests = new Map<string, WebSocket>();
@@ -410,20 +500,12 @@ export function attachSignaling(
       rejectUpgrade(socket, 503);
       return;
     }
-    // Counted from rawHeaders, because req.headers joins repeated lines into one.
-    const forwardedLines = req.rawHeaders.filter(
-      (name, i) => i % 2 === 0 && name.toLowerCase() === "x-forwarded-for",
-    ).length;
-    if (forwardedLines > 1 && trustsForwarding(req.socket.remoteAddress, options.proxies)) {
+    const address = requestAddress(req, options.proxies);
+    if (address === undefined) {
       log("upgrade-rejected", { reason: "forwarded" });
       rejectUpgrade(socket, 400);
       return;
     }
-    const address = clientAddress(
-      req.socket.remoteAddress,
-      req.headers["x-forwarded-for"],
-      options.proxies,
-    );
     if ((perAddress.get(address) ?? 0) >= limits.socketsPerAddress) {
       log("upgrade-rejected", { reason: "address" });
       rejectUpgrade(socket, 429);
@@ -447,6 +529,8 @@ export function attachSignaling(
       messages: 0,
       address,
       notices: [],
+      queued: 0,
+      mostQueued: 0,
     };
     peers.set(socket, peer);
     perAddress.set(address, (perAddress.get(address) ?? 0) + 1);
@@ -895,6 +979,10 @@ export function attachSignaling(
       record.guestToken = fresh;
     }
     log("resumed", { link: short(link) });
+    // Before the answer, which could otherwise end the old socket for the total and free its holds.
+    if (oldPeer) {
+      release(oldPeer);
+    }
     send(socket, { t: "resume", link, attempt, token: fresh });
     // The old socket is still open on the server: it is ended as a close with no frame (1006), so
     // its idle links are unhosted and its other armed attempts held, not as one the server ended.
@@ -1264,6 +1352,7 @@ export function attachSignaling(
 
   function disconnect(socket: WebSocket, peer: Peer, code: number): void {
     peers.delete(socket);
+    release(peer);
     const count = (perAddress.get(peer.address) ?? 1) - 1;
     if (count > 0) {
       perAddress.set(peer.address, count);

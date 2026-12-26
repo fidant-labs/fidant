@@ -17,6 +17,7 @@ import {
   type NumberCheck,
   numberMatched,
 } from "@fidant/transfer/request-pin";
+import type { ServerWatch } from "@fidant/transfer/server-watch";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
@@ -33,6 +34,7 @@ import { type ActivityEvent, type ActivityLog, append, lineOf } from "../../lib/
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { type RequestReport, requestReporter } from "../../lib/request-activity.ts";
+import { watched } from "../../lib/server-watch.ts";
 import { writeSession } from "../../lib/session.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
@@ -64,6 +66,7 @@ export function RequestLink({
   tab,
   tabFiles,
   onTab,
+  server,
   onNumber,
   onCompare,
   onStatus,
@@ -95,6 +98,8 @@ export function RequestLink({
   tabFiles: number;
   /** This card's entry in `tab` changed or went. */
   onTab(): void;
+  /** Told while a receive page here waits without the server. */
+  server: ServerWatch;
   /** A Safety-number link's connection reports its number, or undefined once it ended. */
   onNumber(link: number, key: string, number: string | undefined): void;
   /** Compare number: asks again in the page's dialog. */
@@ -139,7 +144,7 @@ export function RequestLink({
     const line = lineOf(event, Date.now());
     setLog((lines) => append(lines, line));
   };
-  const [onReport] = useState(() => requestReporter(setLog));
+  const [onReport] = useState(() => watched(server, requestReporter(setLog)));
   // A group's senders by public key, numbered in the order they first sent it, only for its log.
   const senders = useRef(new Map<string, number>());
   const numberOf = (key: string) => {
@@ -215,7 +220,7 @@ export function RequestLink({
     }
     let own = groupRequests.current.get(key);
     if (!own) {
-      const onReport = requestReporter(setLog, numberOf);
+      const onReport = watched(server, requestReporter(setLog, numberOf));
       const request: ReceiveRequest = {
         linkId: made.linkId,
         keys: made.keys,
@@ -379,6 +384,8 @@ export function RequestLink({
     <li class="min-w-0" aria-labelledby={`${id}-name`}>
       {/* The kind as an icon; screen readers get its text after the name. */}
       <ItemCard
+        // Not a scroll container, which the bottom bar in it would stick to.
+        class="overflow-clip"
         icon={
           <Icon name={group ? "users" : "user"} class="size-5 flex-none text-muted-foreground" />
         }

@@ -8,8 +8,8 @@
 - The watches don't see what those four roles do in the services of the site, compute and data alarms, unless another watch names the call, reads other than the few that a watch names, data events such as S3 object writes, which the trail doesn't log, a way made before the trail logged, or what is done inside the relay box (0195, "Not seen"; 0087, Consequences).
 - The new stack watches know each account's stacks by name and Region, from `ownStacks` in `apps/infra/src/watch.ts`, which `apps/infra/src/watch.test.ts` keeps equal to the stacks `apps/infra/src/app.ts` makes, so each deploy of a stack that a merge adds sets one of them off until `FidantWatch` is deployed from that merge.
 - The deploy of a merge that changes `relayCapRoleName` sets "Fidant AWS box ports or relay cap role changed" off, since it deletes the role of the old name, and that watch and "Fidant AWS write to a compute service" count the cap's calls under the new name until `FidantWatch` is deployed from that merge.
-- "Fidant AWS box access opened" counts `CreateInstancesFromSnapshot`, `CreateDiskFromSnapshot` and `CopySnapshot` (`docs/decisions/0191-watch-snapshot-copies.md`) only from a `FidantWatch` deploy after FID-960's merge, which a maintainer makes by hand with the command below. After it, step 7 of 0087's runbook, run from the same checkout, must print 21 lines that each start with `ok`.
-- "Fidant AWS Identity Center changed" exists only from a `FidantWatch` deploy after FID-1002's merge. Run "Checking the Identity Center alarm" below after it.
+- "Fidant AWS box access opened" counts `CreateInstancesFromSnapshot`, `CreateDiskFromSnapshot` and `CopySnapshot` too (`docs/decisions/0191-watch-snapshot-copies.md`), since the deploy of 2026-12-26. After each deploy, step 7 of 0087's runbook, run from the same checkout, must print 21 lines that each start with `ok`.
+- "Fidant AWS Identity Center changed" exists since the same deploy, and "Checking the Identity Center alarm" below passed after it.
 - The deploy of a merge that changes `releaseRoleName` makes each release set three of the five service alarms off until `FidantWatch` is deployed from that merge.
 - The five service alarms exist only from a `FidantWatch` deploy after FID-711's merge. Run "Checking the service watches" below, whose first step comes before that deploy.
 - An alarm emails only when its state changes, so a second matching call while it is in ALARM sends nothing, and 0087's Runbook says how to find the calls behind an alarm. Fidant's own deploys and releases set some alarms off, and 0087's and 0195's Consequences list which.
@@ -20,7 +20,7 @@
 
 ## Checking the Identity Center alarm
 
-A maintainer runs this after the `FidantWatch` deploy that adds "Fidant AWS Identity Center changed", and again after a change to its pattern. An agent runs none of it. It has not been run yet: an output that differs from the one given stops it until a maintainer knows why.
+A maintainer runs this after the `FidantWatch` deploy that adds "Fidant AWS Identity Center changed", and again after a change to its pattern. An agent runs none of it. It passed on 2026-12-26. An output that differs from the one given stops it until a maintainer knows why.
 
 Run the set-up of 0087's runbook and the last check of its step 3, which sets `g`, in one bash or zsh shell at the root of a checkout of `main`. Then:
 
@@ -46,9 +46,9 @@ The last line must print `1` twice: the watch is deployed, and Identity Center's
    - `since=$(date -u +%Y-%m-%dT%H:%M:%SZ); s=$(( $(date +%s) * 1000 )); n=$(aws identitystore create-group --identity-store-id "$i" --display-name fidant-watch-probe --query GroupId --output text --profile "$M" --region eu-north-1) && aws identitystore delete-group --identity-store-id "$i" --group-id "$n" --profile "$M" --region eu-north-1 && echo deleted` must print `deleted`.
    - Within 20 minutes, `calls "$s" "$p"` must print `CreateGroup` and `DeleteGroup`, each with `MGMT`, `eu-north-1`, `identitystore.amazonaws.com` and `ok`.
    - Then `aws cloudwatch describe-alarm-history --alarm-name "$f" --history-item-type StateUpdate --start-date "$since" --query "length(AlarmHistoryItems[?contains(HistorySummary, 'to ALARM')])" --output text --profile "$M" --region eu-north-1` must print `1`, and both mailboxes must have the alarm's email.
-3. **The console's calls set it off.** Once `aws cloudwatch describe-alarms --alarm-names "$f" --query 'MetricAlarms[0].StateValue' --output text --profile "$M" --region eu-north-1` prints `OK`:
+3. **The console's calls set it off.** Once `aws cloudwatch describe-alarms --alarm-names "$f" --query 'MetricAlarms[0].StateValue' --output text --profile "$M" --region eu-north-1` prints `OK`, which took about 17 minutes after step 2 on 2026-12-26:
    - Run `s=$(( $(date +%s) * 1000 ))`. In the console of `fidant-mgmt`, in eu-north-1, open IAM Identity Center, Groups, and create the group `fidant-watch-probe` with no user. Then delete it.
-   - Within 20 minutes, `calls "$s" "$p"` must print a line for the creation and one for the deletion. AWS's pages say that the source is `sso-directory.amazonaws.com` or `identitystore.amazonaws.com`. If it prints nothing, the first command of step 1 with `"$s"` in place of `"$old"` shows the names that the console used.
+   - Within 20 minutes, `calls "$s" "$p"` must print a line for the creation and one for the deletion. On 2026-12-26 it printed `CreateGroup` and `DeleteGroup` from `sso-directory.amazonaws.com`, and `DisassociateProfile` from `sso.amazonaws.com`. AWS's pages say that the first two can come from `identitystore.amazonaws.com` too. If it prints nothing, the first command of step 1 with `"$s"` in place of `"$old"` shows the names that the console used.
 4. **Nothing is left.** `aws identitystore list-groups --identity-store-id "$i" --query 'Groups[].DisplayName' --output json --profile "$M" --region eu-north-1 | jq '[.[] | select(. == "fidant-watch-probe")] | length'` must print `0`.
 5. **Everyone who has access is known.** A user or an assignment from before the deploy set nothing off, so look once at what exists:
 
