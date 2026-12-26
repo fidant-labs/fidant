@@ -1647,7 +1647,6 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
     "no-tcp-relay",
     "no-stdout-log",
     "simple-log",
-    "log-file=/dev/null",
     ...denials,
   ];
   const siteSpecific =
@@ -1655,6 +1654,28 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
   const shared = relay.filter((line) => !siteSpecific.test(line));
   assert.deepEqual([...shared].sort(), [...hardening].sort());
   assert.ok(!relay.some((line) => line.startsWith("static-auth-secret")));
+});
+
+test("the relay's coturn logs to /dev/null unless fidant-relay-log, which ends within 7 days, runs", () => {
+  const script = readFileSync(new URL("../relay/install.sh", import.meta.url), "utf8");
+  const file = (path: string) => {
+    const start = script.indexOf(`\ncat >${path} <<'EOF'\n`);
+    assert.ok(start > 0, path);
+    return script.slice(start, script.indexOf("\nEOF\n", start)).split("\n").slice(2);
+  };
+  assert.deepEqual(file("/etc/systemd/system/coturn.service.d/log.conf"), [
+    "[Service]",
+    "Environment=RELAY_LOG=--log-file=/dev/null",
+    "EnvironmentFile=-/run/fidant-relay-log/on",
+    "ExecStart=",
+    "ExecStart=/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= $RELAY_LOG",
+  ]);
+  const unit = file("/etc/systemd/system/fidant-relay-log.service");
+  assert.deepEqual(
+    unit.filter((line) => /^(ExecStart|Restart|RuntimeMaxSec)=/.test(line)),
+    ["ExecStart=/usr/bin/sleep 6d"],
+  );
+  assert.ok(!unit.includes("[Install]"));
 });
 
 test("the relay's writers name their temp files with mktemp, never a fixed name", () => {
@@ -1704,7 +1725,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-7f7b8033");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-a9db289c");
 });
 
 test("the relay box waits for its key pair, which FidantApp's key pair function makes under fidant-relay-sto-key", () => {

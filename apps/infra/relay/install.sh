@@ -103,7 +103,6 @@ no-multicast-peers
 no-tcp-relay
 no-stdout-log
 simple-log
-log-file=/dev/null
 # Never deny the box's own public address: relay-to-relay transfers go through it.
 denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
@@ -145,6 +144,31 @@ cat >/etc/systemd/system/coturn.service.d/bind443.conf <<'EOF'
 [Service]
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+EOF
+
+# The log file isn't in turnserver.conf: coturn 4.6.1 keeps the config's over the command line's.
+cat >/etc/systemd/system/coturn.service.d/log.conf <<'EOF'
+[Service]
+Environment=RELAY_LOG=--log-file=/dev/null
+EnvironmentFile=-/run/fidant-relay-log/on
+ExecStart=
+ExecStart=/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= $RELAY_LOG
+EOF
+# In memory, so a reboot deletes the log. The last line stops a restart from starting 6 new days.
+cat >/etc/systemd/system/fidant-relay-log.service <<'EOF'
+[Unit]
+Description=Log the relay's traffic for 6 days, then delete the log
+
+[Service]
+TimeoutSec=5min
+ExecStartPre=/usr/bin/mount -t tmpfs -o X-mount.mkdir,size=64m,mode=1770,gid=turnserver tmpfs /run/fidant-relay-log
+ExecStartPre=/bin/sh -c 'echo "RELAY_LOG=--verbose --new-log-timestamp --log-file=/run/fidant-relay-log/turn.log" >/run/fidant-relay-log/on'
+ExecStartPre=-/usr/bin/systemctl try-restart coturn
+ExecStart=/usr/bin/sleep 6d
+ExecStopPost=-/usr/bin/truncate -c -s 0 /run/fidant-relay-log/turn.log
+ExecStopPost=-/usr/bin/umount -l /run/fidant-relay-log
+ExecStopPost=-/usr/bin/systemctl try-restart coturn
+ExecStopPost=-/usr/bin/systemctl --no-block stop fidant-relay-log
 EOF
 
 # Reads a hand-out on stdin and gives coturn its secret and the previous one. No set -x: it holds them.

@@ -2403,6 +2403,85 @@ test.describe("the relay box", () => {
       });
     });
 
+    test("logs its traffic only while fidant-relay-log runs, and deletes the log by itself", async ({
+      actor,
+    }) => {
+      const dir = "/run/fidant-relay-log";
+      const override = "/run/systemd/system/fidant-relay-log.service.d";
+      const command = () =>
+        inRelay(
+          "sh",
+          "-c",
+          `tr '\\0' ' ' </proc/$(systemctl show -p MainPID --value coturn)/cmdline`,
+        );
+      const unit = (property: string) =>
+        inRelay("systemctl", "show", "-p", property, "--value", "fidant-relay-log");
+      const size = async () => Number(await inRelay("sh", "-c", `wc -c <${dir}/turn.log`));
+      const start = () => inRelay("systemctl", "start", "fidant-relay-log");
+      const off = "/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= --log-file=/dev/null ";
+      const on = `/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= --verbose --new-log-timestamp --log-file=${dir}/turn.log `;
+      const expectOff = async () => {
+        expect(await command()).toBe(off);
+        expect(await inRelay("sh", "-c", `grep -c ${dir} /proc/mounts; ls -A ${dir}`)).toBe("0\n");
+        expect(await inRelay("find", "/tmp", "/var/tmp", "/var/log", "-name", "turn*log")).toBe("");
+        expect(await inRelay("systemctl", "is-active", "coturn")).toBe("active\n");
+      };
+      const turnOff = () =>
+        inRelay(
+          "sh",
+          "-c",
+          `rm -rf ${override}; systemctl daemon-reload; systemctl stop fidant-relay-log`,
+        );
+      expect(await command()).toBe(off);
+      await withUndo([turnOff], async () => {
+        await start();
+        expect(await command()).toBe(on);
+        // In memory, so a reboot deletes it, and the unit isn't enabled, so a reboot doesn't start it.
+        expect(await inRelay("findmnt", "-no", "FSTYPE,SIZE", dir)).toMatch(/^tmpfs\s+64M\n$/);
+        expect(await inRelay("stat", "-c", "%a %U:%G", dir)).toBe("1770 root:turnserver\n");
+        expect(await unit("UnitFileState")).toBe("static\n");
+        const [sender, recipient] = await relayPeers(actor);
+        const { echoed } = await relayedChannel(sender, recipient, relayIce("udp", secret));
+        expect(echoed).toBe(true);
+        // coturn writes a client's address when its session closes.
+        const addresses = (await clientAddresses()).map(addressPattern);
+        await expect
+          .poll(
+            async () => {
+              const log = await inRelay("cat", `${dir}/turn.log`);
+              return addresses.some((address) => address.test(log));
+            },
+            { timeout: 20_000 },
+          )
+          .toBe(true);
+
+        // A second start keeps the first one's end, and coturn's restart keeps the log going.
+        const sleeper = await unit("MainPID");
+        await start();
+        expect(await unit("MainPID")).toBe(sleeper);
+        const before = await size();
+        await inRelay("systemctl", "restart", "coturn");
+        expect(await command()).toBe(on);
+        expect(await size()).toBeGreaterThan(before);
+
+        // A restart, such as one a package upgrade makes, turns it off instead of starting over.
+        await inRelay("sh", "-c", "systemctl restart fidant-relay-log 2>/dev/null || true");
+        await expectOff();
+        expect(await unit("ActiveState")).toBe("inactive\n");
+
+        await inRelay(
+          "sh",
+          "-c",
+          `mkdir -p ${override} && printf '[Service]\\nExecStart=\\nExecStart=/usr/bin/sleep 5\\n' \
+            >${override}/short.conf && systemctl daemon-reload`,
+        );
+        await start();
+        expect(await command()).toBe(on);
+        await expect.poll(() => unit("ActiveState"), { timeout: 20_000 }).toBe("inactive\n");
+        await expectOff();
+      });
+    });
+
     test("keeps secrets and client addresses out of its journal", async () => {
       // A hand-out of the current secret, sealed on the relay, so argv holds only file names.
       await inRelay(
