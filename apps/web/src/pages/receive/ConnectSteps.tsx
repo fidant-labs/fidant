@@ -9,6 +9,7 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckNumber } from "../../components/CheckNumber.tsx";
 import { FormField, FormRows } from "../../components/form.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
@@ -118,9 +119,11 @@ export function VerifyStep({
     <>
       <Heading level={heading}>{verify.title}</Heading>
       <Lede>{verify.body(view.to)}</Lede>
-      <Button size="lg" variant={view.asked ? "outline" : "default"} onClick={onSendCode}>
-        {verify.send}
-      </Button>
+      <StepActions>
+        <Button variant={view.asked ? "outline" : "default"} onClick={onSendCode}>
+          {verify.send}
+        </Button>
+      </StepActions>
       {view.asked && (
         <FormRows class="mt-6" onSubmit={onCode} noValidate>
           <FormField>
@@ -138,9 +141,9 @@ export function VerifyStep({
               aria-describedby="code-note"
             />
           </FormField>
-          <Button type="submit" size="lg">
-            {verify.submit}
-          </Button>
+          <StepActions class="mt-0">
+            <Button type="submit">{verify.submit}</Button>
+          </StepActions>
         </FormRows>
       )}
       <Hint id="code-note" class="mt-3" error={isError} aria-live="polite">
@@ -167,17 +170,15 @@ export function CheckStep({
       <ReceiveBox class="min-h-24 justify-center">
         <CheckNumber number={view.number} />
         {view.number && view.said === undefined && (
-          <>
+          <div>
             <p class="m-0">{check.read}</p>
-            <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <Button size="lg" onClick={() => onCheck(true)}>
-                {check.matches}
-              </Button>
-              <Button size="lg" variant="outline" onClick={() => onCheck(false)}>
+            <StepActions stack>
+              <Button onClick={() => onCheck(true)}>{check.matches}</Button>
+              <Button variant="outline" onClick={() => onCheck(false)}>
                 {check.differs}
               </Button>
-            </div>
-          </>
+            </StepActions>
+          </div>
         )}
         <Hint class="m-0 empty:sr-only" role="status">
           {view.said && check.waiting}

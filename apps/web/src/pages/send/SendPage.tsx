@@ -34,6 +34,7 @@ import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { BarShell, fileFacts } from "../../components/PageBar.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { FieldError, Hint, Lede, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
@@ -927,7 +928,7 @@ export function SendPage({
         {/* Below the added items, side by side, or stacked on a narrow screen. Off while the list
             locks the items, and still there, so step 1 keeps its height and nothing below it moves.
             Add file is off too once the items are full, and Add secret once they are and hold none. */}
-        <div class="my-8 grid gap-4 sm:grid-cols-2">
+        <div class="mt-8 mb-6 grid gap-4 sm:grid-cols-2">
           {addFileBox}
           <button
             type="button"
@@ -959,9 +960,11 @@ export function SendPage({
             )}
           </FieldError>
         )}
-        <Button id="continue" className="mt-4" disabled={!canContinue} onClick={goToRecipients}>
-          {t.send.continue}
-        </Button>
+        <StepActions>
+          <Button id="continue" disabled={!canContinue} onClick={goToRecipients}>
+            {t.send.continue}
+          </Button>
+        </StepActions>
         {(file || text || hasRecipients) && (
           // Always there: the file's status, then the lock's hint. All share a grid cell and the
           // hidden ones keep their space, so none moves the page (see SwapLabel). While only some links

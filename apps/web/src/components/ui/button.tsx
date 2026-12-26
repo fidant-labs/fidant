@@ -22,6 +22,10 @@ const buttonVariants = cva(
         lg: "h-9 gap-1.5 px-2.5",
         icon: "size-8",
       },
+      /** A label that may be long, as with a name in it, takes more lines. */
+      wrap: {
+        true: "h-auto min-h-8 max-w-full py-1 whitespace-normal wrap-anywhere",
+      },
     },
     defaultVariants: {
       variant: "default",
@@ -34,11 +38,16 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  wrap,
   type = "button",
   ...props
 }: ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
   return (
-    <button type={type} className={cn(buttonVariants({ variant, size, className }))} {...props} />
+    <button
+      type={type}
+      className={cn(buttonVariants({ variant, size, wrap, className }))}
+      {...props}
+    />
   );
 }
 

@@ -9,6 +9,7 @@ import { Label } from "#components/ui/label";
 import { FormField, FormRows } from "../../components/form.tsx";
 import { TextLink } from "../../components/Link.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
@@ -133,7 +134,8 @@ export function RecipientForm({
             )}
           </FormField>
         )}
-        <div class="flex basis-full flex-wrap gap-2">
+        {/* The form's row gap is the rest of the space above it. */}
+        <StepActions class="mt-2 basis-full">
           <Button
             type="submit"
             id="add"
@@ -150,7 +152,7 @@ export function RecipientForm({
                   ? t.send.addCheck
                   : t.send.add}
           </Button>
-        </div>
+        </StepActions>
       </FormRows>
       {!off && fields.linkKind === "check" && (
         <Hint id="check-hint" class="mb-0">

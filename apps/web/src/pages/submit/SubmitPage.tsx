@@ -38,6 +38,7 @@ import { Page, StepSection } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { fileFacts, PageBar } from "../../components/PageBar.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
@@ -448,13 +449,14 @@ export function SubmitPage({
                 setFromError("");
               }}
             />
-            <Button
-              className="mt-4"
-              disabled={!file || submitted || outdated || formChanged || recipient?.locked}
-              onClick={onSubmit}
-            >
-              {t.submit.submit}
-            </Button>
+            <StepActions>
+              <Button
+                disabled={!file || submitted || outdated || formChanged || recipient?.locked}
+                onClick={onSubmit}
+              >
+                {t.submit.submit}
+              </Button>
+            </StepActions>
             {/* One line that is always there, so its text doesn't move the page. */}
             <Hint class="mt-2 mb-0 min-h-[1lh]">
               {fileStatus === "failed" ? (

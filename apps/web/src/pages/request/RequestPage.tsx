@@ -20,6 +20,7 @@ import { FormField } from "../../components/form.tsx";
 import { StepTitle } from "../../components/headings.tsx";
 import { Page, StepSection } from "../../components/layout.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { FieldError, Hint, Lede, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
@@ -456,15 +457,15 @@ export function RequestPage({
                   : addWhy && a.form[addWhy]
             }
           />
-          <Button
-            size="lg"
-            className="mt-6"
-            id={`${id}-next`}
-            disabled={links.length === 0}
-            onClick={() => goTo(linksHeading.current)}
-          >
-            {t.send.continue}
-          </Button>
+          <StepActions>
+            <Button
+              id={`${id}-next`}
+              disabled={links.length === 0}
+              onClick={() => goTo(linksHeading.current)}
+            >
+              {t.send.continue}
+            </Button>
+          </StepActions>
         </StepSection>
       )}
       {links.length > 0 && form && (
@@ -499,9 +500,11 @@ export function RequestPage({
             ))}
           </ul>
           {allDone ? (
-            <Button className="mt-4" onClick={askAgain}>
-              {links.every((link) => link.group) ? a.group.again : a.askAgain}
-            </Button>
+            <StepActions>
+              <Button onClick={askAgain}>
+                {links.every((link) => link.group) ? a.group.again : a.askAgain}
+              </Button>
+            </StepActions>
           ) : (
             <Hint class="mt-3 mb-0">
               {open.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}

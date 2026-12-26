@@ -8,6 +8,7 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { FormField } from "../../components/form.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 
@@ -141,14 +142,15 @@ export function LinkForm({
           {a.nameHint}
         </Hint>
       </FormField>
-      <Button
-        type="submit"
-        className="mt-6"
-        disabled={why !== ""}
-        aria-describedby={why ? `${id}-create-why` : undefined}
-      >
-        {a.addLink}
-      </Button>
+      <StepActions>
+        <Button
+          type="submit"
+          disabled={why !== ""}
+          aria-describedby={why ? `${id}-create-why` : undefined}
+        >
+          {a.addLink}
+        </Button>
+      </StepActions>
       {/* Always there, so a screen reader announces why Add link turned off. */}
       <Hint id={`${id}-create-why`} class="mt-2 empty:sr-only" role="status">
         {why}

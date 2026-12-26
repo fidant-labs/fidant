@@ -10,6 +10,7 @@ import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { Direct, type DirectState } from "../../components/Direct.tsx";
 import { PathLine } from "../../components/path.tsx";
+import { StepActions } from "../../components/step.tsx";
 import { Hint, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
@@ -226,26 +227,18 @@ export function OfferStep({
     <FileStep {...file} view={view}>
       <OfferBox view={view} fields={fields} group={file.group}>
         <div class="flex flex-col gap-3">
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <StepActions stack>
             <Button
-              size="lg"
-              className="w-full sm:w-auto"
               onClick={onReceive}
               disabled={holdFile}
               aria-describedby={folder ? `${id}-folder` : undefined}
             >
               <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
             </Button>
-            <Button
-              variant="ghost"
-              size="lg"
-              className="w-full sm:w-auto"
-              onClick={onDecline}
-              disabled={picking}
-            >
+            <Button variant="ghost" onClick={onDecline} disabled={picking}>
               {t.receive.decline}
             </Button>
-          </div>
+          </StepActions>
           {offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
             <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
           )}
@@ -279,29 +272,17 @@ export function SaveStep({
     <FileStep {...file} view={view}>
       <OfferBox view={view} fields={file.fields} group={file.group}>
         <div class="flex flex-col gap-3">
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Button
-              size="lg"
-              className="h-auto min-h-9 w-full py-1.5 whitespace-normal wrap-anywhere sm:w-auto"
-              onClick={onSave}
-              disabled={picking}
-              aria-describedby={`${id}-where`}
-            >
+          <StepActions stack>
+            <Button wrap onClick={onSave} disabled={picking} aria-describedby={`${id}-where`}>
               <Icon name="download" class="size-4" />{" "}
               {view.folder
                 ? t.receive.sent.chooseFolder
                 : t.receive.sent.save(view.file ?? view.offer.name)}
             </Button>
-            <Button
-              variant="ghost"
-              size="lg"
-              className="w-full sm:w-auto"
-              onClick={onStop}
-              disabled={picking}
-            >
+            <Button variant="ghost" onClick={onStop} disabled={picking}>
               {t.receive.sent.stop}
             </Button>
-          </div>
+          </StepActions>
           <p id={`${id}-where`} class="m-0 text-muted-foreground">
             {view.folder ? t.receive.sent.folderBody : t.receive.sent.saveBody}
           </p>
