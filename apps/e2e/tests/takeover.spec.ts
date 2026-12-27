@@ -261,6 +261,13 @@ for (const { lost, stallFirst } of variants) {
       });
       expect(logs.includes(token), `resume token ${index} in the server log`).toBe(false);
     }
+    // The sender's own secret goes only in its `host` messages, the same in each (0215).
+    const owners = new Set(ofType(sent.sender, "host").map((message) => message.owner));
+    expect(owners.size, "the sender's secrets").toBe(1);
+    const owner = String([...owners][0]);
+    expect(owner).toMatch(/^[\w-]{22}$/);
+    leaks.watchKey("sender's owner", owner, "K", { frames: ["sent host"] });
+    expect(logs.includes(owner), "the sender's owner in the server log").toBe(false);
   });
 }
 

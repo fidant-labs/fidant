@@ -148,7 +148,8 @@ test("a dropped connection gets the stated hold; a clean close is seen", () => {
     link: "abc123",
     later: false,
   });
-  assert.deepEqual(dropped.entries.at(-2)?.what, { kind: "logHostClosed", links: 2 });
+  // The server may give the links to the page's next connection before it notices (0215).
+  assert.deepEqual(dropped.entries.at(-2)?.what, { kind: "logHostClosed", links: undefined });
   for (const entry of dropped.entries.filter(inServerMemory)) {
     assert.deepEqual(entry.until, { kind: "stated", how: "dropped" });
     assert.equal(entry.open, undefined);

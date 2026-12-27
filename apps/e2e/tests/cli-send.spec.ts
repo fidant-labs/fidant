@@ -214,6 +214,16 @@ for (const { what, size, cut = false } of cases) {
             leakFailed(`resume token ${index} in the server log`),
           ).toBe(false);
         }
+        // The CLI's own secret goes only in its `host` messages, the same in each (0215).
+        if (hasCliAfter("0.28.0")) {
+          const hosts = (sent as Message[]).filter((message) => message.t === "host");
+          const owners = new Set(hosts.map((message) => message.owner));
+          expect(owners.size, "the CLI's secrets").toBe(1);
+          const owner = String([...owners][0]);
+          expect(owner).toMatch(/^[\w-]{22}$/);
+          leaks.watchKey("the CLI's owner", owner, "K", { frames: ["sent host"] });
+          expect(logs.includes(owner), leakFailed("the CLI's owner in the server log")).toBe(false);
+        }
         // The recipient's page holds its own token for the same attempt, under the same rule.
         const pageTokens = (await recipientFrames("frame-received")).filter(
           (message) => message.t === "resume" && typeof message.token === "string",

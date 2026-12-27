@@ -440,8 +440,11 @@ test("a bad-message after a host with turnLinks drops the grants", async () => {
   const first = await h.join(linkId, "a1");
   h.receive({ t: "turn-up", link: linkId, attempt: "a1" });
   first.onSetupStalled?.();
-  h.receive({ t: "error", code: "bad-message" } as ServerMessage);
-  h.open();
+  // The first refusal is put down to `owner`, which an older server doesn't know either (0215).
+  for (let refusals = 0; refusals < 2; refusals++) {
+    h.receive({ t: "error", code: "bad-message" } as ServerMessage);
+    h.open();
+  }
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
 });
 
@@ -573,13 +576,13 @@ test("already-hosted hosts again after the delay, while the server keeps answeri
 });
 
 const LINK_BUSY =
-  "This CLI lost its connection, and the server most likely hasn't let go of it yet, so your links may not work right now. That should pass by itself within about a minute: keep the CLI running. If it doesn't, stop the CLI and send again with a new link.";
+  "The server holds at least one of your links for another connection: the one this CLI lost, or someone else who has the link. If it doesn't pass within about a minute, stop the CLI and send again with a new link.";
 const REQUEST_BUSY =
-  "This CLI lost its connection, and the server most likely hasn't let go of it yet, so this request can't be used right now. That should pass by itself within about a minute: keep the CLI running.";
+  "The server holds this request for another connection: the one this CLI lost, or another sender. If it's the one this CLI lost, that should pass by itself within about a minute: keep the CLI running.";
 const REQUEST_TAKEN =
   "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…";
 
-test("already-hosted is said once per lost connection, and always as the CLI's own for its own links", async (t) => {
+test("already-hosted is said once per lost connection, and in the same words for as long as it lasts", async (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
   const h = await start(false);
   h.open();
@@ -594,7 +597,7 @@ test("already-hosted is said once per lost connection, and always as the CLI's o
   assert.deepEqual(h.logs, [LINK_BUSY]);
 });
 
-test("a refused request is put down to another sender unless a socket that held it was just lost", async (t) => {
+test("a refused request counts as another sender's unless a socket that held it was just lost", async (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
   let taken = 0;
   const h = await start(
@@ -1330,8 +1333,10 @@ test("a bad-message after a grant the sender allowed drops it", async () => {
   assert.ok(linkId);
   await stall(h, linkId, "a1");
   h.sender.allow(linkId);
-  h.receive({ t: "error", code: "bad-message" } as ServerMessage);
-  h.open();
+  for (let refusals = 0; refusals < 2; refusals++) {
+    h.receive({ t: "error", code: "bad-message" } as ServerMessage);
+    h.open();
+  }
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
 });
 
