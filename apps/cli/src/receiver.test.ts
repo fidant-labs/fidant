@@ -2840,12 +2840,17 @@ test("maxSize holds for a send link's files together, and none is made over it",
 });
 
 test("a send link's secrets never count against maxSize, whatever their length", async () => {
-  const secrets = Array.from({ length: 9 }, () => text("x".repeat(MAX_TEXT_BYTES)));
-  const h = await startLink({ maxSize: 5, showSecret: true });
-  send(await pairLink(h), [new File(["files"], "a.txt"), ...secrets]);
-  const end = await h.receiver.done;
-  assert.ok(end.type === "saved" && "secrets" in end);
-  assert.equal(end.secrets.length, 9);
+  for (const { files, count } of [
+    { files: [], count: 10 },
+    { files: [new File(["files"], "a.txt")], count: 9 },
+  ]) {
+    const secrets = Array.from({ length: count }, () => text("x".repeat(MAX_TEXT_BYTES)));
+    const h = await startLink({ maxSize: 5, showSecret: true });
+    send(await pairLink(h), [...files, ...secrets]);
+    const end = await h.receiver.done;
+    assert.ok(end.type === "saved" && "secrets" in end);
+    assert.equal(end.secrets.length, count);
+  }
   assert.deepEqual(await readdir(dir), ["a.txt"]);
 });
 

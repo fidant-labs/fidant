@@ -389,10 +389,7 @@ function receive(
   } = options;
   const asksText = fields[0]?.kind === "text";
   const linkId = link ? link.linkId : request.linkId;
-  /**
-   * The largest bundle to accept: the files' own sizes come only with the manifest. A send link's
-   * leaves room for every secret it can hold, so a refusal never tells a secret's length (0219).
-   */
+  /** The files' sizes come with the manifest; a link leaves room for every secret, so a refusal tells no length (0219). */
   const maxOffer = maxSize + maxTextBundleBytes(link ? MAX_ITEMS : 0);
 
   /** An offer was accepted: from here on a lost connection doesn't end a one-person run (0133). */
