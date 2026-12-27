@@ -181,7 +181,7 @@ export type SenderOptions = SenderInput & {
   onChange?(state: SenderState): void;
   /**
    * Submitting to a request: called on each `already-hosted`, the server's refusal to host a link
-   * another socket holds, unless that is most likely the CLI's own lost one.
+   * another socket holds, unless that may be the CLI's own lost one.
    */
   onRefused?(): void;
   /** For tests: the signaling client, the peer and the peer connection class. */
@@ -546,18 +546,16 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   let lostAt = Number.NEGATIVE_INFINITY;
   let heldFrom = Number.POSITIVE_INFINITY;
   let refusalSaid = "";
-  /** Says why a link is refused, once per lost connection. Only a request's may have another sender. */
+  /** Says who may hold a refused link, once per lost connection: the server doesn't say which (0215). */
   const refused = () => {
     const other = options.onRefused && Date.now() - lostAt > OLD_SOCKET_MS;
     // No answer to the next `host` means the server took it.
     heldFrom = Date.now() + REHOST_AFTER_MS;
-    const lost = (effect: string) =>
-      `This CLI lost its connection, and the server most likely hasn't let go of it yet, so ${effect} right now. That should pass by itself within about a minute: keep the CLI running.`;
     const line = other
       ? "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…"
       : options.onRefused
-        ? lost("this request can't be used")
-        : `${lost("your links may not work")} If it doesn't, stop the CLI and send again with a new link.`;
+        ? "The server holds this request for another connection: the one this CLI lost, or another sender. If it's the one this CLI lost, that should pass by itself within about a minute: keep the CLI running."
+        : "The server holds at least one of your links for another connection: the one this CLI lost, or someone else who has the link. If it doesn't pass within about a minute, stop the CLI and send again with a new link.";
     if (line !== refusalSaid) {
       refusalSaid = line;
       log(line);

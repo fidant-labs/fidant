@@ -199,6 +199,22 @@ test("an address is allowed in any plain-text mail to it alone, and its token in
   ]);
 });
 
+test("a rule with no link allows a secret in a message that names no single link, and nowhere else", () => {
+  const owner = random.fork("owner").bytes(16).toString("base64url");
+  const secrets = tagged(keySecrets("owner", owner), { frames: ["sent host"] });
+  const captures = [
+    frame("o/t/sender.jsonl#3 frame-sent.payload", { t: "host", links: [link], owner }),
+    frame("o/t/sender.jsonl#4 frame-received.payload", { t: "host", links: [link], owner }),
+    frame("o/t/sender.jsonl#5 frame-sent.payload", { t: "relay", link, data: owner }),
+    { point: "o/run/server.stdout.log:7", bytes: Buffer.from(owner) },
+  ];
+  assert.deepEqual(kept(captures, secrets), [
+    "owner @ o/run/server.stdout.log:7",
+    "owner @ o/t/sender.jsonl#4 frame-received.payload",
+    "owner @ o/t/sender.jsonl#5 frame-sent.payload",
+  ]);
+});
+
 test("a posted link's secret is allowed only in the body of the request to its Slack response_url", () => {
   const post = "https://hooks.slack.com/commands/T0001/1/x";
   const request = (at: string, to: string, body: string) => [
