@@ -1,9 +1,9 @@
 // The dashed boxes that add something: FileDrop takes a file, by a click or a drop, on the send and
 // submit pages, and AddButton is a button, on the send and request pages.
 
-import { cn } from "cn";
 import type { ComponentChildren, ComponentProps } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
+import { cn } from "../lib/cn.ts";
 import { Icon } from "./icons.tsx";
 
 /** The icon and words of a box: a large one, or `compact`, with the icon beside the words. */

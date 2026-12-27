@@ -39,6 +39,7 @@ import { formatBytes } from "../../lib/format.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
+import { askAtTap } from "../../lib/wake-lock.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import type { LinkPage } from "../receive/view.ts";
 import { FormActions } from "./FormActions.tsx";
@@ -231,6 +232,7 @@ export function RequestPage({
       setBlocked(true);
     }
     if (!preview) {
+      askAtTap();
       const read = parseTemplate(location.hash);
       setTemplate(read);
       if (read !== "invalid" && read) {
