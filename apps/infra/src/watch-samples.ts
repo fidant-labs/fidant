@@ -713,12 +713,8 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         calledBy(relayCapRoleName, "ssm.amazonaws.com", "PutParameter"),
         calledBy(relayCapRoleName, "lightsail.amazonaws.com", "PutInstancePublicPorts"),
         calledBy(ecsRole, "ec2.amazonaws.com", "CreateNetworkInterfacePermission"),
-        event("ecs.amazonaws.com", "TaskCreated", {
-          userIdentity: { invokedBy: "ecs.amazonaws.com" },
-        }),
-        event("ec2.amazonaws.com", "NetworkInterfaceAttachmentCompleted", {
-          userIdentity: { invokedBy: "ec2.amazonaws.com" },
-        }),
+        event("ecs.amazonaws.com", "TaskCreated"),
+        event("ec2.amazonaws.com", "NetworkInterfaceAttachmentCompleted"),
         event("ec2.amazonaws.com", "DescribeInstances", { readOnly: true }),
         event("ec2-instance-connect.amazonaws.com", "SendSSHPublicKey"),
       ],
