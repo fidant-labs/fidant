@@ -1,9 +1,11 @@
 # 0196: An alarm when the check of fidant.se has stopped
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 - Linear: FID-1000
 - Features: hosting
+
+This record amends 0183 (`0183-prove-the-served-code.md`), which stays Accepted. Read it with the rows under "Replacements".
 
 ## Context
 
@@ -39,3 +41,37 @@ Which runs count:
 | ----------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
 | **Scheduled runs only** | Sees a schedule that has died | A good run after a release doesn't count                                                   |
 | **Every run**           | Fewer false alarms            | Releases hide a dead schedule until a quiet day, which is when nothing else runs the check |
+
+## Decision
+
+A, with scheduled runs only. David chose A on 2026-12-28.
+
+- **The look.** A small function in `FidantApp`, `apps/infra/src/site-check/index.mjs`, asks GitHub every hour for the newest scheduled run that passed. It fails when that run started 24 hours ago or more, when there is none, and when GitHub gives no usable answer. It holds no token and has no rights in AWS but to write its log.
+- **The alarm.** "Fidant site check has stopped" goes off after three failed looks in a row, so one failed request emails nobody. A look that didn't happen counts as failed. It emails the topic of the relay's alarms, budget-alert@fidant.se, and again when the check is back.
+- **So the email comes 26 to 27 hours after the last good run started.**
+- **The time comes from the event.** The function counts from the `time` of the event that starts it, or from its clock when that is later. A maintainer can so give it a time two days ahead and see it fail, without turning the check off for a day. A missing or unreadable time makes it fail, and an earlier one changes nothing.
+- **What we say.** `/security` says that the check runs several times a day and after new releases, that hours can pass between two runs, and what it can miss.
+
+### Replacements
+
+This record amends 0183. Read it with these:
+
+| Where 0183 says                                                                                                          | Read                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The summary and step 3: the check runs "about every hour". The table under Options and step 5: "hourly"                  | The schedule asks for every hour. GitHub starts it several times a day. It also runs on each push to `production`                                                                     |
+| The summary: a swap is found "usually within about an hour"                                                              | Within hours: at the next run                                                                                                                                                         |
+| Step 3: an alarm "goes off after 3 hours without a good run"                                                             | After 24 hours without a good scheduled run, plus the three looks                                                                                                                     |
+| Step 3: "a build changed on purpose and a disabled workflow must each raise their alarm"                                 | The changed build did, on 2026-12-26. Instead of disabling the workflow, a maintainer gives the function a later time and sets the alarm off by hand (`docs/runbooks/served-code.md`) |
+| The notes of 2026-12-26: the alarm for a stopped check and the text on `/security` are not built, and what is still open | Both are built, and this record settles the rest                                                                                                                                      |
+| "What we could say on `/security`", the row "Step 3"                                                                     | The text under "How the code we serve is checked" on `/security`                                                                                                                      |
+| Consequences: "A visitor can get bad code for an hour or more before the alarm"                                          | For several hours or more                                                                                                                                                             |
+| Consequences: "The alarm outside GitHub was not priced"                                                                  | About $0.10 a month                                                                                                                                                                   |
+
+## Consequences
+
+- A swap that hits everyone can last for hours before a scheduled run finds it, and a check that has stopped can go unnoticed for more than a day.
+- If GitHub gets slower and leaves 24 hours between two runs, the alarm goes off though nobody stopped anything. The limit is `maxAgeMs` in the function.
+- **Not tried yet:** the function has not run in AWS. Its requests leave from addresses that AWS's other customers use too, and they may use up GitHub's 60 requests an hour. Then a look fails, and three in a row send a false alarm. The runbook counts the failed looks a day after the deploy. If they are common, the alarm needs more looks in a row.
+- The look trusts GitHub's answer. Someone who controls GitHub, or who can change the workflow on `main` so that it passes without comparing, isn't noticed. Nor is someone who can change the function or the alarm in our AWS account.
+- When the function itself stops, the alarm goes off too, a few hours later. The first email can come right after the deploy, before the first look has run.
+- It costs about $0.10 a month, for the alarm ([CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/)). About 730 short runs a month are far below [Lambda's free million](https://aws.amazon.com/lambda/pricing/).
