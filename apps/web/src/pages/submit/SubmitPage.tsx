@@ -550,7 +550,7 @@ export function SubmitPage({
               ? share(recipient.bytesSent, fileSize)
               : 0
         }
-        traces={traces}
+        traces={[{ log: traces }]}
         facts={
           file && single?.kind !== "text"
             ? fileFacts(t, file, sentFiles.length === going.length, hash)

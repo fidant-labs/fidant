@@ -22,6 +22,7 @@ import {
   addEmailed,
   addRecipient,
   addressFor,
+  cardHeights,
   download,
   enterCode,
   FILE_OFFER,
@@ -128,9 +129,7 @@ test.describe("emailed links", () => {
     await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible();
     await expect(recipient.getByText(`From ${from}`, { exact: true })).toBeVisible();
     const token = await watchToken(leaks, recipient, emailed, name);
-    const verified = recipientRow(sender, name).getByText(
-      `Verified with the code sent to ${masked}`,
-    );
+    const verified = recipientRow(sender, name).getByText(`Code entered: ${masked}`);
     await expect(verified).toBeVisible();
 
     // The token is this tab's: another tab gets the code step. The link without its marker
@@ -270,13 +269,47 @@ test.describe("emailed links", () => {
     const links = (await hosted()).at(-1);
     expect(links).toContain(plain);
     expect(links).not.toContain(emailed.linkId);
+    const row = recipientRow(sender, name);
     await expect(
-      recipientRow(sender, name).getByText(
-        `The link emailed to ${maskAddress(to)} stopped working`,
-      ),
+      row.getByText(`The link emailed to ${maskAddress(to)} stopped working`),
     ).toBeVisible();
-    await expect(sender.getByRole("button", { name: `Copy link for ${name}` })).toHaveCount(0);
+    // Nothing is held for it either: no link's row, empty or not, and no hidden button.
+    await expect(row.locator("output")).toHaveCount(0);
+    await expect(row.locator("p").filter({ hasNotText: /\S/ })).toHaveCount(0);
+    await expect(row.locator("button[aria-label*='link for']")).toHaveCount(0);
     await expect(sender.getByRole("button", { name: `Copy link for ${plainName}` })).toBeVisible();
+  });
+
+  test("a file taken on through a server restart is delivered from a card that keeps its height and holds no link", async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const file = makeFile(leaks, canary, 100_001);
+    const sender = await openSender(demo, file);
+    const name = makeName(leaks, canary, "Anna");
+    const to = addressFor(canary, "Anna");
+    const emailed = await addEmailed(leaks, sender, name, to);
+    const recipient = await demo.open("recipient");
+    await recipient.goto(emailed.link);
+    await enterCode(recipient, await requestCode(recipient, to));
+    await expect(takeButton(recipient)).toBeVisible();
+    await watchToken(leaks, recipient, emailed, name);
+    const heights = await cardHeights(sender);
+    const row = recipientRow(sender, name);
+    const share = row.locator("button[aria-label*='link for']");
+    await expect(row.locator("output")).toHaveCount(1);
+
+    await restartServer();
+    await expect(row.locator("output")).toHaveCount(0, { timeout: 30_000 });
+    expect(await row.innerHTML()).not.toContain("/r/");
+    expect(await cardHeights(sender), "the server lost the link").toEqual(heights);
+    await expect(share.first()).toBeHidden();
+    await expect(share.and(row.locator(":enabled"))).toHaveCount(0);
+
+    expect(sha256Hex(await download(recipient, file))).toBe(sha256Hex(file.bytes));
+    await expect(delivered(sender, name)).toBeAttached();
+    expect(await cardHeights(sender), "delivered").toEqual(heights);
   });
 
   test("a text from /send#secret can be emailed and shows after the code", async ({

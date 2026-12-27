@@ -343,14 +343,14 @@ export const transfer: TransferText = {
     noRelay: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt, och vårt relä är inte tillgängligt just nu. Länken fungerar fortfarande om de försöker igen.`,
     mail: {
-      sending: (to: string) => `Skickar mejl till ${to}…`,
+      sending: (to: string) => `Mejlar ${to}`,
       sent: (to: string) => `Mejl skickat till ${to}`,
       failed: (to: string) =>
         `Mejlet till ${to} skickades inte. Ta bort mottagaren och lägg till den igen för att försöka på nytt, eller lägg till den utan mejladress och dela länken själv.`,
       limit: (to: string) =>
         `Mejlet till ${to} skickades inte: för många mejl just nu. Kopiera länken nedan och dela den själv. Det är en ny länk, eftersom vår server hade sett den första länkens hemlighet.`,
-      verifying: (to: string) => `Kod skickad till ${to}`,
-      verified: (to: string) => `Verifierad med koden som skickades till ${to}`,
+      verifying: (to: string) => `Kod mejlad till ${to}`,
+      verified: (to: string) => `Kod angiven: ${to}`,
       lost: (to: string) =>
         `Länken som mejlades till ${to} slutade fungera när anslutningen till vår server bröts. Ta bort mottagaren och lägg till den igen för att skicka den på nytt.`,
     },
@@ -673,6 +673,13 @@ export const transfer: TransferText = {
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",
+    bar: {
+      count: (done: number, total: number) => `${done}\u00a0av\u00a0${total} länkar klara`,
+      done: "Alla länkar klara",
+      held: "Svaret hålls kvar",
+      show: "Visa",
+      showFor: (name: string) => `Visa ${name}`,
+    },
     /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
     reply: {
       offer: (name: string) => `Ett svar från ${name} väntar.`,
