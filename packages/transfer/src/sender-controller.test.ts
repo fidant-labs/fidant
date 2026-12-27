@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emailedFragment, type ServerMessage } from "@fidant/protocol";
+import { emailedFragment, LINK_ID_PATTERN, type ServerMessage } from "@fidant/protocol";
 import { bundleOf } from "./bundle.ts";
 import { encodeFields, type Field } from "./form.ts";
 import { FORM_PADDED_BYTES, MAX_CHUNK_BYTES, padJson } from "./frames.ts";
@@ -1032,6 +1032,46 @@ test("a link removed and added again while the socket was down never starts its 
   assert.deepEqual(h.sent.at(-1), refusal);
 });
 
+test("every host carries the controller's own owner, the same on each socket and in no event or state (0215)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { rehostAfterMs: 20 });
+  h.open();
+  await h.join(added(h), A1);
+  h.receive({ t: "error", code: "already-hosted" });
+  t.mock.timers.tick(20);
+  assert.equal(h.owners.length, 3);
+  h.drop();
+  h.open();
+  assert.equal(h.owners.length, 4);
+  const [owner = ""] = h.owners;
+  assert.match(owner, LINK_ID_PATTERN);
+  assert.deepEqual(new Set(h.owners), new Set([owner]));
+  assert.ok(!JSON.stringify([h.log, h.controller.state()]).includes(owner));
+
+  const other = start(t);
+  other.open();
+  assert.notEqual(other.owners[0], owner);
+});
+
+test("a server that refuses owner gets each later host without it, and keeps the grants (0215)", async (t) => {
+  const h = start(t, { relay: "on-stall" });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  h.receive({ t: "turn-up", link: linkId, attempt: A1 });
+  peer.onSetupStalled?.();
+  const granted = { t: "host", links: [linkId], turn: false, turnLinks: [linkId] };
+  h.receive({ t: "error", code: "bad-message" });
+  h.drop(1008);
+  h.open();
+  assert.deepEqual(h.sent.at(-1), granted);
+  h.receive({ t: "error", code: "bad-message" });
+  h.drop(1008);
+  h.open();
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
+  assert.deepEqual(h.owners.slice(-2), [undefined, undefined]);
+});
+
 test("server-error comes before a bad-message drops the grants", async (t) => {
   const h = start(t, { relay: "on-stall" });
   h.open();
@@ -1039,6 +1079,10 @@ test("server-error comes before a bad-message drops the grants", async (t) => {
   const peer = await h.join(linkId, A1);
   h.receive({ t: "turn-up", link: linkId, attempt: A1 });
   peer.onSetupStalled?.();
+  h.receive({ t: "error", code: "bad-message" } as ServerMessage);
+  h.drop(1008);
+  h.log.length = 0;
+  h.open();
   h.receive({ t: "error", code: "bad-message" } as ServerMessage);
   const index = h.log.findIndex((e) => e.kind === "event" && e.event.type === "server-error");
   const entry = h.log[index];

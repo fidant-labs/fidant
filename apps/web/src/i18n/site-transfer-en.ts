@@ -126,7 +126,7 @@ const traces: TraceTexts = {
         : `A line that the sender was gone on link ID ${id(link)}.`,
     logHostClosed: ({ links }) =>
       links === undefined
-        ? "A line that this page's connection closed, with how many links it held, if it held any, and without their IDs."
+        ? "A line that this page's connection closed, with how many links it still held then, without their IDs. No line if it held none."
         : `A line that this page's connection closed while it held ${plural(links, "link", "links")}, without their IDs.`,
     logPath: ({ path }) =>
       `A line with how the connection went: ${traces.paths[path]}. No link ID.`,
