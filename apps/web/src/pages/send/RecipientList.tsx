@@ -180,6 +180,10 @@ export function RecipientList({
   );
 }
 
+/** The line's `data-waiting`, the text it has while the link waits, holds its space, invisible. */
+const HOLDS_WAITING =
+  "grid after:invisible after:[grid-area:1/1] after:content-[attr(data-waiting)]";
+
 type RowProps = {
   recipient: Recipient;
   logButton: ComponentChildren;
@@ -217,14 +221,16 @@ function RecipientRow({
   const { note, copy } = useCopyNote();
 
   const open = status === "waiting" || status === "declined" || status === "failed";
+  const asked = ask !== undefined;
   // A link the server may still email, or whose email binding died, is not to be shared.
   const passable = !unmarked(recipient) && !unbound && !recipient.locked;
+  const lost = open && unbound;
+  // While its email goes out, or its transfer outlives the link, the link's row and buttons hold their space, hidden.
+  const placed = passable || !(recipient.locked || asked || lost);
   const shareable = open && passable;
   const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
-  const asked = ask !== undefined;
   const failed =
     !asked && (status === "failed" || noRelay || noConnect || checkFailed || error === INTERRUPTED);
-  const lost = open && unbound;
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
   // Keyed to the link, so a link swapped in after a refused email starts unposted.
   const [posting, setPosting] = useState<{
@@ -237,23 +243,28 @@ function RecipientRow({
     post !== undefined &&
     shareable &&
     (postState === "sending" || (postState === undefined && post.open));
-  const postNote =
-    !post || !shareable
-      ? ""
-      : postState === "posted"
-        ? t.send.chat.posted(
-            post.channel,
-            new Intl.DateTimeFormat(lang, {
-              hour: "2-digit",
-              minute: "2-digit",
-              hourCycle: "h23",
-            }).format(posting?.at),
-          )
-        : postState === "failed"
-          ? t.send.post.failed(post.where)
-          : postState === undefined && !post.open
-            ? t.send.post.over
-            : "";
+  const noteState = postState ?? (post && !post.open ? "over" : undefined);
+  // Kept from when the link was opened: the note still holds its space then, hidden.
+  const heldNote = useRef(noteState);
+  if (open) {
+    heldNote.current = noteState;
+  }
+  const postNote = !post
+    ? ""
+    : heldNote.current === "posted"
+      ? t.send.chat.posted(
+          post.channel,
+          new Intl.DateTimeFormat(lang, {
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }).format(posting?.at),
+        )
+      : heldNote.current === "failed"
+        ? t.send.post.failed(post.where)
+        : heldNote.current === "over"
+          ? t.send.post.over
+          : "";
   const chatStatus = !channel
     ? undefined
     : status === "waiting"
@@ -304,13 +315,13 @@ function RecipientRow({
   return (
     <li class="min-w-0">
       {/* The card keeps the height it has while the link waits: its status line and its bottom row
-          hold the waiting ones' space, so the cards below never move. Only a long error, the relay's
-          ask and an emailed link's own lines make a card taller (decision 0168). A delivered link is
-          used up, so there is nothing left to take back. */}
+          hold the waiting ones' space, and an emailed link's own lines hold theirs, so the cards below
+          don't move. Only a long error, the relay's ask and, while the link waits, the note over the
+          post button make a card taller (decisions 0168 and 0201). A delivered link is used up, so there is nothing left to take back. */}
       <ItemCard
         title={name}
         aside={logButton}
-        asideOver={passable && !chat && note !== "failed"}
+        asideOver={placed && !chat && note !== "failed"}
         actions={
           status === "delivered" ? (
             // Remove's width, so a long name keeps its lines.
@@ -326,21 +337,26 @@ function RecipientRow({
           )
         }
       >
-        {/* Always under the name, so the card keeps its shape. Not for a link that must not be
-              passed on: one the server may still email, one whose email binding died, a locked one. */}
-        {passable && (
+        {/* Under the name, so the card keeps its shape. A held link's row is empty; a locked or lost link has none. */}
+        {placed && (
           <>
             {chat && (
-              <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
+              <p
+                class={`mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground ${passable ? "" : "invisible"}`}
+              >
                 {t.send.chatLine}
               </p>
             )}
-            <output
-              class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-              aria-label={t.send.linkFor(name)}
-            >
-              {url}
-            </output>
+            {passable ? (
+              <output
+                class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+                aria-label={t.send.linkFor(name)}
+              >
+                {url}
+              </output>
+            ) : (
+              <p class="invisible mt-0.5 mb-0 font-mono text-[0.7rem]">&nbsp;</p>
+            )}
           </>
         )}
         <Steps
@@ -364,9 +380,8 @@ function RecipientRow({
           ref={statusRef}
           data-status={linkId}
           tabIndex={-1}
-          // The waiting line's text, invisible, holds its space.
           data-waiting={channel ? t.send.chat.waiting(channel) : t.send.status.waiting(name)}
-          class={`mt-2 mb-0 grid text-[0.9rem] wrap-anywhere outline-none after:invisible after:[grid-area:1/1] after:content-[attr(data-waiting)] ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
+          class={`mt-2 mb-0 text-[0.9rem] wrap-anywhere outline-none ${HOLDS_WAITING} ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
           aria-live="polite"
         >
           <span class="flex items-center gap-1.5 self-start [grid-area:1/1]">
@@ -406,10 +421,15 @@ function RecipientRow({
         </p>
         {email && mail && (
           <p
-            class={`mt-1 mb-0 text-[0.9rem] wrap-anywhere ${lost || mail === "failed" || mail === "limit" ? "text-destructive" : "text-muted-foreground"}`}
+            data-waiting={t.send.mail.sent(maskAddress(email))}
+            // Held too: wider than the waiting text in English.
+            data-verified={t.send.mail.verified(maskAddress(email))}
+            class={`mt-1 mb-0 text-[0.9rem] wrap-anywhere ${HOLDS_WAITING} before:invisible before:[grid-area:1/1] before:content-[attr(data-verified)] ${lost || mail === "failed" || mail === "limit" ? "text-destructive" : "text-muted-foreground"}`}
             aria-live="polite"
           >
-            {t.send.mail[lost ? "lost" : mail](maskAddress(email))}
+            <span class="[grid-area:1/1]">
+              {t.send.mail[lost ? "lost" : mail](maskAddress(email))}
+            </span>
           </p>
         )}
         {/* The share buttons while the link can be opened, its connection while it moves. The hidden
@@ -437,10 +457,10 @@ function RecipientRow({
             </div>
           )}
           {/* Reversed, so the main button stays first for the keyboard and sits outermost for the thumb. */}
-          {(passable || asked) && (
+          {(placed || asked) && (
             <div
               ref={shareRef}
-              class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${open ? "" : "invisible"}`}
+              class={`flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 [grid-area:1/1] ${shareable || asked ? "" : "invisible"}`}
             >
               {asked && (
                 <AllowButton
@@ -450,7 +470,7 @@ function RecipientRow({
                   {t.send.allowRelayFor(name)}
                 </AllowButton>
               )}
-              {passable && post && (
+              {placed && post && (
                 <div class="grid max-w-full items-center">
                   <Button
                     variant={asked ? "outline" : "default"}
@@ -458,6 +478,7 @@ function RecipientRow({
                     className={`[grid-area:1/1] ${postable ? "" : "invisible"}`}
                     aria-label={t.send.post.toFor(post.where, name)}
                     aria-disabled={postState === "sending"}
+                    disabled={!shareable}
                     onClick={onPost}
                   >
                     {t.send.post.to(post.where)}
@@ -472,11 +493,12 @@ function RecipientRow({
                   </p>
                 </div>
               )}
-              {passable && (
+              {placed && (
                 <Button
                   // One main button per card: while the sender is asked, that is the answer, and while a post is offered or after it, the post.
                   variant={asked || postable || postState === "posted" ? "outline" : "default"}
                   aria-label={t.send.copyFor(name)}
+                  disabled={!shareable}
                   onClick={() => copy(passed)}
                 >
                   <SwapLabel
@@ -486,10 +508,11 @@ function RecipientRow({
                   />
                 </Button>
               )}
-              {passable && canShare && (
+              {placed && canShare && (
                 <Button
                   variant="outline"
                   aria-label={t.send.shareFor(name)}
+                  disabled={!shareable}
                   // One text, not text and url: some share targets keep only the url.
                   onClick={() => navigator.share(chat ? { text: passed } : { url }).catch(() => {})}
                 >
