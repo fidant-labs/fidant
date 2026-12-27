@@ -42,13 +42,19 @@ const serviceWatches: {
     name: "Fidant AWS write to a compute service",
     metric: "WriteToComputeService",
     services: ["cloudformation", "ec2", "ecs", "lambda", "lightsail", "ssm"],
-    routineCalls: ["CreateChangeSet", "ExecuteChangeSet", "DeleteChangeSet"],
+    routineCalls: [
+      "CreateChangeSet",
+      "ExecuteChangeSet",
+      "DeleteChangeSet",
+      "TaskCreated",
+      "NetworkInterfaceAttachmentCompleted",
+    ],
   },
   {
     name: "Fidant AWS write to a data service",
     metric: "WriteToDataService",
     services: ["ecr", "kms", "s3", "secretsmanager"],
-    routineCalls: ["GetAuthorizationToken"],
+    routineCalls: ["GetAuthorizationToken", "SynchronizeMultiRegionKey"],
   },
   {
     name: "Fidant AWS write to an alarm, log or mail service",

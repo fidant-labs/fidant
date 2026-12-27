@@ -686,12 +686,14 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
       match: [
         ...calls("cloudformation.amazonaws.com", ["UpdateStack", "SetStackPolicy"]),
         ...calls("ec2.amazonaws.com", [
+          "AttachNetworkInterface",
           "AuthorizeSecurityGroupIngress",
+          "CreateNetworkInterface",
           "CreateNetworkInterfacePermission",
           "CreateVpcEndpoint",
           "ModifySnapshotAttribute",
         ]),
-        event("ecs.amazonaws.com", "UpdateService"),
+        ...calls("ecs.amazonaws.com", ["RunTask", "UpdateService"]),
         calledBy("fidant-new", "ecs.amazonaws.com", "UpdateService"),
         ...calls("lambda.amazonaws.com", [
           "PublishLayerVersion20181031",
@@ -711,6 +713,12 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         calledBy(relayCapRoleName, "ssm.amazonaws.com", "PutParameter"),
         calledBy(relayCapRoleName, "lightsail.amazonaws.com", "PutInstancePublicPorts"),
         calledBy(ecsRole, "ec2.amazonaws.com", "CreateNetworkInterfacePermission"),
+        event("ecs.amazonaws.com", "TaskCreated", {
+          userIdentity: { invokedBy: "ecs.amazonaws.com" },
+        }),
+        event("ec2.amazonaws.com", "NetworkInterfaceAttachmentCompleted", {
+          userIdentity: { invokedBy: "ec2.amazonaws.com" },
+        }),
         event("ec2.amazonaws.com", "DescribeInstances", { readOnly: true }),
         event("ec2-instance-connect.amazonaws.com", "SendSSHPublicKey"),
       ],
@@ -719,7 +727,7 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
     "Fidant AWS write to a data service": {
       match: [
         ...calls("ecr.amazonaws.com", ["PutImage", "PutRegistryPolicy"]),
-        ...calls("kms.amazonaws.com", ["CreateGrant", "PutKeyPolicy"]),
+        ...calls("kms.amazonaws.com", ["CreateGrant", "CreateKey", "PutKeyPolicy", "ReplicateKey"]),
         ...calls("s3.amazonaws.com", [
           "DeleteBucketPolicy",
           "PutAccessPointPolicy",
@@ -737,6 +745,7 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         ),
         event("ecr.amazonaws.com", "GetAuthorizationToken"),
         event("ecr.amazonaws.com", "PolicyExecutionEvent", { readOnly: true }),
+        event("kms.amazonaws.com", "SynchronizeMultiRegionKey"),
         event("kms.amazonaws.com", "Decrypt", { readOnly: true }),
         event("secretsmanager.amazonaws.com", "GetSecretValue", { readOnly: true }),
         event("s3express.amazonaws.com", "CreateBucket"),
