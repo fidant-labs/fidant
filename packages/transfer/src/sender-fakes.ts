@@ -48,8 +48,10 @@ export type FakePeer = PeerOptions & {
 export type Fakes = {
   /** What createSender takes as `connect`, `createPeer` and `rtc`. */
   seams: FakeSeams;
-  /** Every message the sender sent to the server. */
+  /** Every message the sender sent to the server, each `host` without its random `owner`. */
   sent: ClientMessage[];
+  /** The `owner` of each `host` in `sent`, in order (decision 0215). */
+  owners: (string | undefined)[];
   peers: FakePeer[];
   /** The configuration each peer connection was made with. */
   configs: RTCConfiguration[];
@@ -86,6 +88,7 @@ function fakeRtc(configs: RTCConfiguration[]): typeof RTCPeerConnection {
 
 export function fakes(): Fakes {
   const sent: ClientMessage[] = [];
+  const owners: (string | undefined)[] = [];
   const peers: FakePeer[] = [];
   // Wakes a join waiting for its peer, which comes after the signal key's WebCrypto derivation.
   let peerMade: (() => void) | undefined;
@@ -101,7 +104,13 @@ export function fakes(): Fakes {
       if (dropped) {
         return false;
       }
-      sent.push(message);
+      if (message.t === "host") {
+        const { owner, ...host } = message;
+        owners.push(owner);
+        sent.push(host);
+      } else {
+        sent.push(message);
+      }
       return true;
     },
     subscribe(listener) {
@@ -156,6 +165,7 @@ export function fakes(): Fakes {
       },
     },
     sent,
+    owners,
     peers,
     configs,
     receive,
