@@ -2416,7 +2416,7 @@ test("relay traffic past 80 %, the cap, and a failing cap email the alert addres
   }
 });
 
-test("an hourly look at the site check's runs emails the alert address after three failed or missing looks in a row", () => {
+test("six failed hourly looks in a row at the site check's runs email the alert address, and so do looks that stop, once the alarm's evaluation range holds no good one", () => {
   const box = appBox();
   const fn = onlyId(box, "AWS::Lambda::Function", /^SiteCheck/);
   const properties = box.findResources("AWS::Lambda::Function")[fn]?.Properties;
@@ -2431,6 +2431,10 @@ test("an hourly look at the site check's runs emails the alert address after thr
     [],
     "it calls nothing in AWS",
   );
+  box.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+    FunctionName: { Ref: fn },
+    MaximumRetryAttempts: 0,
+  });
   const [rule] = Object.values(box.findResources("AWS::Events::Rule")).filter((found) =>
     JSON.stringify(found.Properties.Targets).includes(fn),
   );
@@ -2449,8 +2453,8 @@ test("an hourly look at the site check's runs emails the alert address after thr
   assert.equal(alarm.Period, 3600);
   assert.equal(alarm.Threshold, 1);
   assert.equal(alarm.ComparisonOperator, "GreaterThanOrEqualToThreshold");
-  assert.equal(alarm.EvaluationPeriods, 3);
-  assert.equal(alarm.DatapointsToAlarm, 3);
+  assert.equal(alarm.EvaluationPeriods, 6);
+  assert.equal(alarm.DatapointsToAlarm, 6);
   assert.equal(alarm.TreatMissingData, "breaching");
   assert.deepEqual(alarm.AlarmActions, [alertTopic(box)]);
   assert.deepEqual(alarm.OKActions, [alertTopic(box)]);

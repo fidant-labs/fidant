@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { type TestContext, test } from "node:test";
 
 const { handler } = await import(new URL("./index.mjs", import.meta.url).href);
@@ -24,10 +23,6 @@ test("a good scheduled run that started under 24 hours ago passes, and the look 
       "https://api.github.com/repos/fidant-labs/fidant/actions/workflows/served-code.yml/runs?event=schedule&status=success&per_page=1",
     ],
   );
-  assert.ok(
-    existsSync(new URL("../../../../.github/workflows/served-code.yml", import.meta.url)),
-    "the workflow the address names",
-  );
 });
 
 test("a run that started 24 hours ago, none, a bad date or a refusal from GitHub throws", async (t) => {
@@ -39,6 +34,15 @@ test("a run that started 24 hours ago, none, a bad date or a refusal from GitHub
   await assert.rejects(look(t, { time }, []).answer, /last one started never/);
   await assert.rejects(look(t, { time }, [{ created_at: "soon" }]).answer, /last one started soon/);
   await assert.rejects(look(t, { time }, [{ created_at: time }], 403).answer, /answered 403/);
+});
+
+test("a request that fails and an answer without a list of runs throw", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("fetch failed");
+  });
+  await assert.rejects(handler({ time }), /fetch failed/);
+  t.mock.method(globalThis, "fetch", async () => Response.json({}));
+  await assert.rejects(handler({ time }), TypeError);
 });
 
 test("a later time in the event makes a recent run too old, and a missing, bad or earlier time can't make an old one pass", async (t) => {

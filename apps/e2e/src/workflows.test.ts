@@ -284,6 +284,16 @@ test("served-code.yml runs on each push to production and on a schedule, and no 
   );
 });
 
+test("the workflow whose runs FidantApp's site check asks for exists and runs on a schedule", () => {
+  const code = readFileSync(
+    new URL("../../infra/src/site-check/index.mjs", import.meta.url),
+    "utf8",
+  );
+  const name = /\/actions\/workflows\/([^/]+)\/runs\?event=schedule&/.exec(code)?.[1];
+  assert.ok(name, "the address in index.mjs names a workflow");
+  assert.ok((parse(name).on as Record<string, unknown>).schedule, name);
+});
+
 test("served-code.yml's build and comparisons hold no secret and no write, and the comparisons install nothing", () => {
   type Scoped = {
     needs?: unknown;

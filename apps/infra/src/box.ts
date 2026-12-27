@@ -413,8 +413,8 @@ export class BoxStack extends Stack {
         }),
         threshold: 1,
         comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-        evaluationPeriods: 3,
-        datapointsToAlarm: 3,
+        evaluationPeriods: 6,
+        datapointsToAlarm: 6,
         treatMissingData: cloudwatch.TreatMissingData.BREACHING,
       }),
       new cloudwatch.Alarm(this, "RelayKeyWentBack", {
