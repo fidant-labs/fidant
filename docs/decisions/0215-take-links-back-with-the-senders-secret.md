@@ -1,11 +1,11 @@
 # 0215: A sender takes its links back with a secret of its own
 
-- Status: Proposed
-- Date: 2026-12-26
+- Status: Accepted
+- Date: 2026-12-28
 - Linear: FID-1023
 - Features: signaling, recovery
 
-This record amends 0033 (`0033-signal-socket-takeover.md`), 0036 (`0036-relay-off-by-default.md`), 0063 (`0063-send-from-ci.md`), 0074 (`0074-held-join-for-request-pages.md`), 0118 (`0118-concurrent-group-senders.md`) and 0214 (`0214-free-an-ended-attempt-after-a-lost-connection.md`), which stay Accepted. Read them with the rows under "Replacements". It is Proposed until the owners accept it.
+This record amends 0033 (`0033-signal-socket-takeover.md`), 0036 (`0036-relay-off-by-default.md`), 0063 (`0063-send-from-ci.md`), 0074 (`0074-held-join-for-request-pages.md`), 0118 (`0118-concurrent-group-senders.md`) and 0214 (`0214-free-an-ended-attempt-after-a-lost-connection.md`), which stay Accepted. Read them with the rows under "Replacements".
 
 ## Context
 
