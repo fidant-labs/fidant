@@ -67,16 +67,16 @@ region-switches: none
 
 ## 2. Find out who made it
 
-The `copy-calls` lines say who made each copy of the last 90 days: `AWSReservedSSO_...` is a maintainer, so ask both. Match every other find with one, by Region and time. A `copy-calls` line that matches nothing else is a copy that was deleted or used up, and needs an explanation just the same.
+The `copy-calls` lines say who made each copy of the last 90 days, by the role's ARN, which holds its path, with `ACCOUNT` for each account number. A caller without a role shows as the user or root account that issued its session, as an AWS service's name or as its kind, such as `IAMUser` or `Root`. A maintainer is `arn:aws:iam::ACCOUNT:role/aws-reserved/sso.amazonaws.com/...AWSReservedSSO_...`, so ask both. A role with such a name under another path isn't one. Match every other find with one, by Region and time. A `copy-calls` line that matches nothing else is a copy that was deleted or used up, and needs an explanation just the same.
 
 Releases make boxes with `CreateInstances`, so the search leaves that call out. For a find under `instances` or `disks` without a match, set `R` to its Region and read it by hand:
 
 ```sh
 R=<region>
-for n in CreateInstances CreateDisk; do aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=$n --query 'Events[].CloudTrailEvent' --output json --profile fidant-poc --region "$R" | jq -r '.[] | fromjson | [.eventTime, .eventName, (.userIdentity.sessionContext.sessionIssuer.userName // .userIdentity.invokedBy // .userIdentity.type | gsub("[0-9]{12}"; "ACCOUNT")), (.errorCode // "ok")] | @tsv' || echo "failed $n"; done; echo read
+for n in CreateInstances CreateDisk; do aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=$n --query 'Events[].CloudTrailEvent' --output json --profile fidant-poc --region "$R" | jq -r '.[] | fromjson | [.eventTime, .eventName, (.userIdentity.sessionContext.sessionIssuer.arn // .userIdentity.invokedBy // .userIdentity.type | gsub("[0-9]{12}"; "ACCOUNT")), (.errorCode // "ok")] | @tsv' || echo "failed $n"; done; echo read
 ```
 
-It prints each call's time, name, caller and error code, or `ok`, and must end with `read` and hold no `failed` line and no CLI error. A box that `cdk-hnb659fds-cfn-exec-role-...` made during a `deploy-infra.yml` run of an explained commit is a replaced relay box that CloudFormation couldn't delete (0044).
+It prints each call's time, name, caller and error code, or `ok`, and must end with `read` and hold no `failed` line and no CLI error. A box that `arn:aws:iam::ACCOUNT:role/cdk-hnb659fds-cfn-exec-role-ACCOUNT-<region>` made during a `deploy-infra.yml` run of an explained commit is a replaced relay box that CloudFormation couldn't delete (0044).
 
 Any other caller, or an item without a line, is unexplained.
 
