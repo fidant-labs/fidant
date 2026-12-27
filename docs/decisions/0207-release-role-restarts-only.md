@@ -1,11 +1,11 @@
 # 0207: The release role restarts the service, without a new task definition or network
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Linear: FID-1012
 - Features: hosting
 
-This record merges as Proposed with FID-1012's pull request, which holds the policy, and amends 0023 (`0023-hosting-off-the-box.md`), which stays Accepted, from that merge: read it with the rows under "Replacements to 0023". AWS applies the policy only once a maintainer has deployed `FidantCi` by hand. After a release has restarted the service under it (`docs/runbooks/fidant-ci.md`), a maintainer sets this record Accepted in the pull request that records that run. It changes no invariant and nothing in what counts as a leak.
+This record merged as Proposed with FID-1012's pull request, which holds the policy, and amends 0023 (`0023-hosting-off-the-box.md`), which stays Accepted, from that merge: read it with the rows under "Replacements to 0023". It was accepted on 2026-12-27, after a release had restarted the service under the policy. "Trial against AWS" has the result and what is still untried. It changes no invariant and nothing in what counts as a leak.
 
 ## Context
 
@@ -60,10 +60,18 @@ This record merges as Proposed with FID-1012's pull request, which holds the pol
 | "`ecs:DescribeServices` and `ecs:UpdateService` on the service `fidant-signal` in the cluster `fidant`."                                    | `ecs:DescribeServices` on the service `fidant-signal` in the cluster `fidant`, and `ecs:UpdateService` on it only under the conditions in 0207's Decision.                                                                     |
 | "IAM cannot hold the release role to one task. `ecs:UpdateService` has no condition key for the desired count, so the role could raise it." | IAM cannot hold the release role to one task. `ecs:UpdateService` has no condition key for the desired count, so the role could raise it or set it to 0. Nor has it one for the other settings that 0207's Consequences lists. |
 
+## Trial against AWS
+
+On 2026-12-27 a maintainer deployed `FidantCi` in `fidant-poc` from `09356c59`, as `docs/runbooks/fidant-ci.md` says. IAM's simulator gave the runbook's six answers for the policy before the deploy and for the role after it. The release of `74947451` ([run 52143187116](https://github.com/fidant-labs/fidant/actions/runs/52143187116)) then restarted the service: its log has "and the service runs it" once, at 17:16:51 UTC.
+
+So ECS sent neither `ecs:task-definition` nor `ecs:subnet` for a call that left both fields out, because the policy allows the call only without them.
+
+Still untried: whether AWS refuses a real call that names a task definition or a subnet, or turns on Service Connect. The simulator says that the policy refuses those keys, not that ECS sends them.
+
 ## Consequences
 
 - AWS can't limit these UpdateService fields, because no key covers them: the desired count, so the role can still stop the server, the load balancers, where "You can remove existing `loadBalancers` by passing an empty list", the service registries, the deployment configuration and controller, the platform version, the health check grace period, placement, Availability Zone rebalancing, gateway connectors and monitoring.
 - The role can still push an image, move `live` to it and restart the service, because a release does just that. So this doesn't stop someone who took over the release job from running code of their own as the server. If ECS sends the keys as its pages describe, it keeps them to the current task definition, with its roles and secrets, and to the current network.
 - The role can still turn managed tags and tag propagation on or off.
-- If ECS fills in `ecs:task-definition` or `ecs:subnet` when a call leaves them out, AWS refuses every restart. A release that needs one then ends red with `could not start a deployment`, moves `live` back and doesn't upload the web client, while the old task keeps running. Later releases end the same way until the role is put back. IAM's simulator can't show this, because the person who runs it chooses the keys, so only a release that restarts the service does. `docs/runbooks/fidant-ci.md` has the checks before and after the deploy, and the way back.
+- If ECS ever fills in `ecs:task-definition` or `ecs:subnet` when a call leaves them out, which it didn't in the trial, AWS refuses every restart. A release that needs one then ends red with `could not start a deployment`, moves `live` back and doesn't upload the web client, while the old task keeps running. Later releases end the same way until the role is put back. IAM's simulator can't show this, because the person who runs it chooses the keys, so only a release that restarts the service does. `docs/runbooks/fidant-ci.md` has the checks before and after the deploy, and the way back.
 - A release that needs another UpdateService argument can need the role changed and `FidantCi` deployed by hand first.
