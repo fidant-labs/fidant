@@ -91,7 +91,7 @@ test("a recipient that can use only the relay gets the file from the CLI", async
     expect(ended.stderr.includes(secret), leakFailed("the secret on stderr")).toBe(false);
     expect(ended.stdout.trim() === printed, "stdout is the printed link alone").toBe(true);
     expect(ended.code, ended.stderr).toBe(0);
-    expect(ended.stderr).toContain("Delivered");
+    expect(ended.stderr).toContain("Delivered: ");
 
     // The page's granted attempt ran over its own relay address, which coturn allocated. The
     // CLI reported the stalled attempts as failed, then the one that connected as `relay`,

@@ -577,13 +577,15 @@ export const recipientRow = (sender: Page, name: string) =>
   sender.getByRole("list", { name: "Recipients" }).getByRole("listitem").filter({ hasText: name });
 
 export const delivered = (sender: Page, name: string) =>
-  recipientRow(sender, name).getByText(`Delivered through ${name}'s link`);
+  recipientRow(sender, name).getByText(
+    new RegExp(`^Delivered (straight to their device, )?through ${name}'s link$`),
+  );
 
 /** The submit page's step 2, which comes with Submit (decision 0137). */
 export const submission = (sender: Page) => sender.getByRole("region", { name: "Your submission" });
 
 export const submitted = (sender: Page) =>
-  submission(sender).getByText("Delivered to the requester's page");
+  submission(sender).getByText(/^Delivered (to the requester's page|straight to their device)$/);
 
 /** From now on, keeps every progress total the page shows, in bytes; the returned function reads them (FID-781). */
 export async function recordTotals(page: Page): Promise<() => Promise<number[]>> {

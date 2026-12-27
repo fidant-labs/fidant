@@ -2436,6 +2436,8 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   // It matches takes the file without a click; a wrong pasted fingerprint holds its Download.
   expect(await requesterNumber(page, "Person 1")).toBe(theirs);
   await expect(submitted(sender)).toHaveCount(0);
+  const more = row.getByRole("link", { name: "More about how it works" });
+  await more.focus();
   await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_MATCHED);
@@ -2450,7 +2452,11 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await fingerprint(page).fill("");
   const bytes = await downloadItem(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-  await expect(submitted(sender)).toBeVisible();
+  await expect(row.getByText("Delivered straight to their device", { exact: true })).toBeVisible();
+  await expect(row.getByText("It didn't go through our relay.")).toBeVisible();
+  await expect(more).toBeFocused();
+  await expect(page.getByText("It came straight from the sender's device")).toBeVisible();
+  await expect(page.getByText("It didn't go through our relay.")).toBeVisible();
 });
 
 test("a received text is hidden again while a pasted fingerprint is wrong", async ({

@@ -492,7 +492,9 @@ test("en: a cleared send takes the channel and its posts with it", async ({
   const { page: recipient } = await actor("recipient");
   await recipient.goto(link);
   await showButton(recipient).click();
-  await expect(page.getByText("Delivered through the link for #general")).toBeAttached();
+  await expect(
+    page.getByText("Delivered straight to their device, through the link for #general"),
+  ).toBeAttached();
 
   await clearFinished(page);
   // Back's address still holds the marker, which counts only when a page loads with it.

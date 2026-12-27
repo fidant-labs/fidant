@@ -96,7 +96,9 @@
 //   pairing. The `joined` that answers goes to the peer (rejoined), which
 //   restarts ICE with the sender on the same connection; its ICE servers are
 //   kept nowhere else. The route shown follows the peer (onPath), but stays the
-//   relay once it carried a part of what this page took (decision 0181). Once the
+//   relay once it carried a part of what this page took (decision 0181), and
+//   counts as straight only while no attempt's part ran over it or over an
+//   unknown one, also after the file started over (0203). Once the
 //   channel is open, the answers a repeated `join` can get instead never end
 //   the transfer: `refused` with `busy` (the server's cap, or an older
 //   sender's page), any `refused` after `host-gone`, a `gate`, and an older
@@ -431,9 +433,10 @@ export type ReceiverEvent =
   /**
    * The route to show for the transfer, when it changes; each attempt starts with none. As `path`,
    * but once our relay carried a part of what the caller took it stays "relay", also on an attempt
-   * that continues it.
+   * that continues it. `straight`: the route is direct, and so was every part taken so far,
+   * on every attempt.
    */
-  | { type: "route"; path: OpenPath | undefined }
+  | { type: "route"; path: OpenPath | undefined; straight: boolean }
   /** The peer added the relay's TURN servers. */
   | { type: "relay-added" }
   /** The attempt's first `join` went out. */
@@ -663,6 +666,8 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   offered?: boolean;
   /** The offer was declined so: over a group's cap, or by the caller's `offer`. */
   declinedAs?: ReceiverEnd;
+  /** Until receiveFile rejects: whether this attempt may have taken a part over our relay, or over a route that is unknown or not read. */
+  mayDetour?: () => boolean;
   /** How the attempt ended, once onEnd heard it. */
   ending?: ReceiverEnd;
   signaling: SignalingClient;
@@ -743,6 +748,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let kept: Resumable | undefined;
   /** Our relay carried a part of what the caller took last, which `kept` may hold. */
   let relayed = false;
+  /** Our relay, or a route that was unknown or never read, carried a part on an attempt that ended, also when the file started over since. */
+  let detoured = false;
   const discard = () => {
     void kept?.sink.abort();
     kept = undefined;
@@ -878,6 +885,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     if (previous && !previous.ended) {
       release(previous);
     }
+    // Its last write can still be pending, or never end.
+    detoured ||= previous?.mayDetour?.() === true;
 
     // A fresh ID per attempt, so the sender's refusal can name the attempt it refuses.
     const id = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
@@ -1171,18 +1180,27 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     // A short transfer can end before the path resolves, so this checks the attempt, not current().
     let path: OpenPath | undefined;
+    let read = false;
     let shown: OpenPath | undefined;
+    /** This attempt was taking the file while its route was our relay or unknown. */
+    let detour = false;
+    /** The bytes this attempt continues from. */
+    let from = 0;
+    attempt.mayDetour = () => attempt.receiving && (detour || !read);
     const showRoute = () => {
       relayed ||= attempt.receiving && path === "relay";
+      detour ||= attempt.receiving && read && (!path || path === "relay");
       const route = relayed && (attempt.receiving || attempt.resuming) ? "relay" : path;
       if (route !== shown) {
         shown = route;
-        emit({ type: "route", path: route });
+        const straight = route !== undefined && route !== "relay" && !detour && !detoured;
+        emit({ type: "route", path: route, straight });
       }
     };
     const showPath = (resolved: OpenPath | undefined) => {
       if (latest === attempt) {
         path = resolved;
+        read = true;
         emit({ type: "path", path });
         showRoute();
       }
@@ -1524,6 +1542,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           if (current()) {
             attempt.receiving = true;
             relayed &&= bytes > 0;
+            from = bytes;
             showRoute();
             hooks.onResume(offer, bytes);
           }
@@ -1554,6 +1573,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         },
         (error: unknown) => {
           const part = error instanceof ReceiveError ? error.resumable : undefined;
+          // Only a part that didn't grow shows that this attempt carried nothing.
+          detoured ||= attempt.mayDetour?.() === true && part?.verifier.bytesReceived !== from;
+          delete attempt.mayDetour;
           // With "continue", any part of a file the caller accepted, while the attempt is current.
           // Otherwise not current(): a refusal or the grace timer can end the attempt as failed
           // before this lands. A group's submission is never resumed (decision 0108 point 3), nor a
