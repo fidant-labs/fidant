@@ -29,6 +29,7 @@ The server is `apps/server/src/signaling.ts` and `apps/server/src/server.ts`, th
 | HTTP requests with a body waiting for an answer    | 200, and 32 per address                 | 503 ([0206](../decisions/0206-limit-http-requests-and-connections.md), [0210](../decisions/0210-share-waiting-bodies-between-addresses.md)) |
 | All connections, WebSockets included               | 1,500                                   | The new one and every idle HTTP one are closed ([0206](../decisions/0206-limit-http-requests-and-connections.md))                           |
 
+- Two size limits have no record: 16,384 characters in a relayed payload and 64 KiB in a message. More of either closes the socket.
 - For the 32 MiB, each message counts as its text and 300 bytes, and each socket as the most it has had queued since it opened. Only a socket that counts for more than 33 KB can be ended, first the largest at the address that counts for the most. Whoever raises the socket limit or changes the task's memory does the arithmetic again ([0204](../decisions/0204-bound-the-total-queued-to-sockets.md)).
 - The 1,500 connections are the socket limit plus 500 ([0206](../decisions/0206-limit-http-requests-and-connections.md)). The 32 bodies per address are the same constant as the 32 sockets ([0210](../decisions/0210-share-waiting-bodies-between-addresses.md)).
 - Every request with a body gets `connection: close`. An `Expect` header other than `100-continue` gets 417 ([0206](../decisions/0206-limit-http-requests-and-connections.md)).
