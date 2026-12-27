@@ -1335,7 +1335,11 @@ test("a safety number with no confirm ends the attempt before receiveFile runs; 
 test("a group's offer over its cap is declined before it is taken, and one under it reaches offer", async (t) => {
   const fields = [{ kind: "text" as const, label: "Note" }];
   const cap = maxGroupBundleBytes(fields);
-  for (const size of [cap + 1, cap]) {
+  for (const { size, gone } of [
+    { size: cap + 1, gone: false },
+    { size: cap + 1, gone: true },
+    { size: cap, gone: false },
+  ]) {
     const request = await createRequest("https://fidant.test");
     const parsed = parseRequestLink(request.url);
     assert.ok(parsed);
@@ -1364,6 +1368,17 @@ test("a group's offer over its cap is declined before it is taken, and one under
     pair(h);
     h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
     await until(() => h.peers.length > 0, "the peer after the sender key");
+    if (gone) {
+      // The server says that the sender left while DECLINE is being sent.
+      let declinedAs: ReceiverEnd | undefined;
+      Object.defineProperty(h.controller.attempt, "declinedAs", {
+        get: () => declinedAs,
+        set(end: ReceiverEnd) {
+          declinedAs = end;
+          h.receive({ t: "host-gone" });
+        },
+      });
+    }
     const channels = channelPair();
     const result = sendBundle(h, { secret: sender.link.secret, size, request: true }, channels);
     if (size > cap) {

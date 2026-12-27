@@ -1556,10 +1556,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         (result) => {
           if (result.type === "check-differs") {
             settle({ type: "error", problem: "differs" });
-          } else if (attempt.declinedAs) {
-            settle(attempt.declinedAs, linger);
           } else if (result.type === "declined") {
-            settle({ type: "declined" }, linger);
+            settle(attempt.declinedAs ?? { type: "declined" }, linger);
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
@@ -2105,7 +2103,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               }
               break;
             case "end":
-              finish({ type: "error", problem: attempt.saidDiffers ? "differs" : "left" });
+              // As under "repark".
+              if (!attempt.declinedAs) {
+                finish({ type: "error", problem: attempt.saidDiffers ? "differs" : "left" });
+              }
               break;
           }
           break;
