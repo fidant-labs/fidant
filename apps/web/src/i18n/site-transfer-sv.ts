@@ -338,19 +338,23 @@ export const transfer: TransferText = {
       recipientOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
     },
+    straight: {
+      status: "Levererat direkt till deras enhet",
+      through: (name: string) => `, via länken till ${name}`,
+    },
     noConnect: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta till din enhet. Länken fungerar fortfarande om de försöker igen.`,
     noRelay: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt, och vårt relä är inte tillgängligt just nu. Länken fungerar fortfarande om de försöker igen.`,
     mail: {
-      sending: (to: string) => `Skickar mejl till ${to}…`,
+      sending: (to: string) => `Mejlar ${to}`,
       sent: (to: string) => `Mejl skickat till ${to}`,
       failed: (to: string) =>
         `Mejlet till ${to} skickades inte. Ta bort mottagaren och lägg till den igen för att försöka på nytt, eller lägg till den utan mejladress och dela länken själv.`,
       limit: (to: string) =>
         `Mejlet till ${to} skickades inte: för många mejl just nu. Kopiera länken nedan och dela den själv. Det är en ny länk, eftersom vår server hade sett den första länkens hemlighet.`,
-      verifying: (to: string) => `Kod skickad till ${to}`,
-      verified: (to: string) => `Verifierad med koden som skickades till ${to}`,
+      verifying: (to: string) => `Kod mejlad till ${to}`,
+      verified: (to: string) => `Kod angiven: ${to}`,
       lost: (to: string) =>
         `Länken som mejlades till ${to} slutade fungera när anslutningen till vår server bröts. Ta bort mottagaren och lägg till den igen för att skicka den på nytt.`,
     },
@@ -463,6 +467,7 @@ export const transfer: TransferText = {
       `Skickas från ${from ? `enheten hos ${from}` : "avsändarens enhet"} till din. Krypterat, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
+    stillTrying: "Inget nytt på ett tag. Vi försöker fortfarande.",
     receivingCaption: (keepOpen: string) =>
       `Tar emot från avsändaren. ${keepOpen} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",
@@ -472,6 +477,7 @@ export const transfer: TransferText = {
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
     saveFile: "Spara filen",
+    straight: "Det kom direkt från avsändarens enhet",
     doneCaption: "Skickat från avsändarens enhet till din. Krypterat hela vägen.",
     declinedBody:
       "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändaren är ansluten.",
@@ -601,7 +607,7 @@ export const transfer: TransferText = {
       },
       server: {
         title: "Det gick inte att nå servern",
-        body: "Servern kopplar ihop dig med avsändaren. Kontrollera din internetanslutning.",
+        body: "Det kan bero på vår server eller din internetanslutning. Vänta en stund och försök igen.",
       },
       outdated: {
         title: "Den här sidan är inaktuell",
@@ -673,6 +679,13 @@ export const transfer: TransferText = {
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",
+    bar: {
+      count: (done: number, total: number) => `${done}\u00a0av\u00a0${total} länkar klara`,
+      done: "Alla länkar klara",
+      held: "Svaret hålls kvar",
+      show: "Visa",
+      showFor: (name: string) => `Visa ${name}`,
+    },
     /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
     reply: {
       offer: (name: string) => `Ett svar från ${name} väntar.`,

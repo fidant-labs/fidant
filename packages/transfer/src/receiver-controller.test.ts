@@ -182,6 +182,10 @@ function stuckChannel(): RTCDataChannel {
   return Object.assign(silentChannel(), { readyState: "connecting" });
 }
 
+/** What each closed socket said about needing the server, in order. */
+const retriesOf = (h: Harness) =>
+  h.events.flatMap((event) => (event.type === "socket-closed" ? [event.retries] : []));
+
 const lastJoin = (h: Harness) => {
   const join = h.joins().at(-1);
   assert.ok(join, "a join went out");
@@ -211,15 +215,18 @@ function sendBundle(
     check,
     path = "direct",
     readable = 0,
+    damaged = false,
     signal = new AbortController().signal,
   }: {
     secret: string;
     size: number;
     request: boolean;
     check?: string;
-    path?: string;
+    path?: string | Promise<OpenPath | undefined>;
     /** How many of its first bytes can be read, as zeros. The read after them never ends. */
     readable?: number;
+    /** The sender's checksum isn't the file's. */
+    damaged?: boolean;
     signal?: AbortSignal;
   },
   { sender, recipient } = channelPair(),
@@ -242,7 +249,7 @@ function sendBundle(
     // The real one only for a file that can be read whole.
     sha256: Promise.resolve(
       createHash("sha256")
-        .update(new Uint8Array(readable < size ? 0 : size))
+        .update(new Uint8Array(readable < size || damaged ? 0 : size))
         .digest(),
     ),
   };
@@ -260,7 +267,10 @@ function sendBundle(
   });
   h.peers
     .at(-1)
-    ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo(path, 65536, check));
+    ?.options.onOpen(
+      recipient as unknown as RTCDataChannel,
+      openInfo(path as string, 65536, check),
+    );
   return result;
 }
 
@@ -370,7 +380,12 @@ test("a request's parked join asks again 5 s after `busy`", async (t) => {
   h.controller.start();
   await openSocket(h);
   assert.equal(lastJoin(h).wait, true);
-  assert.deepEqual(h.events, [{ type: "waiting" }, { type: "socket-open" }, { type: "join" }]);
+  assert.deepEqual(h.events, [
+    { type: "socket-connecting" },
+    { type: "waiting" },
+    { type: "socket-open" },
+    { type: "join" },
+  ]);
   h.receive({ t: "refused", reason: "busy" });
   t.mock.timers.tick(4999);
   assert.equal(h.joins().length, 1);
@@ -1705,6 +1720,58 @@ test("a parked join's dropped socket parks again after a backoff that doubles un
   assert.deepEqual(h.ends, []);
 });
 
+test("a closed socket says whether the request still needs the server", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  const retries = () => retriesOf(h);
+  h.controller.start();
+  // A server that was never there, then one that goes while the join waits.
+  h.socket().drop();
+  await openSocket(h);
+  h.socket().drop();
+  assert.deepEqual(retries(), [true, true]);
+  t.mock.timers.tick(1000);
+  await openSocket(h);
+  pair(h);
+  h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
+  await until(() => h.peers.length > 0, "the peer");
+  h.peers.at(-1)?.options.onOpen?.(silentChannel(), openInfo("direct"));
+  h.socket().drop();
+  assert.deepEqual(retries(), [true, true, false], "an open channel goes on without the server");
+});
+
+test("a closed socket of an ended attempt, or one the page closed, needs no server", async (t) => {
+  const { request } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) });
+  h.controller.start();
+  await openSocket(h);
+  h.socket().drop(1000, true);
+  h.controller.attempt?.end({ type: "stopped" });
+  h.socket().drop();
+  assert.deepEqual(retriesOf(h), [false, false]);
+});
+
+test("socket-connecting comes with each new socket, not with the pause before one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) }, { delays: { repark: () => 30_000 } });
+  const connecting = () => h.events.filter((e) => e.type === "socket-connecting").length;
+  h.controller.start();
+  assert.equal(connecting(), 1);
+  // The first host-gone joins again at once, and the second pauses first.
+  await pairRequest(h, request.linkId, sender.jobKey, false);
+  h.receive({ t: "host-gone" });
+  assert.equal(connecting(), 2);
+  await pairRequest(h, request.linkId, sender.jobKey, false);
+  h.receive({ t: "host-gone" });
+  t.mock.timers.tick(29_999);
+  assert.equal(connecting(), 2);
+  t.mock.timers.tick(1);
+  assert.equal(connecting(), 3);
+  assert.equal(h.sockets.length, 3);
+});
+
 test("a paired group's page whose sender sends no offer within 2 minutes ends the pairing", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { request, sender } = await requestAndSender();
@@ -2004,6 +2071,193 @@ test("the route shown stays the relay once it carried a part of the file, until 
   await run("direct", 0, size + 1);
   assert.equal(of("route").at(-1), "direct");
 });
+
+type Taken = {
+  /** The route the attempt opens on, or "unread" when it ends before that is read. */
+  path: OpenPath | "unknown" | "unread";
+  /** The routes it moves to after its bytes arrived. */
+  moves?: (OpenPath | undefined)[];
+  /** How far its sender can read the file; without it, nothing arrives. */
+  to?: number;
+  /** The write after its first one ends once a later attempt runs, or never. */
+  stuck?: "late" | "never";
+  /** It arrives whole, with another checksum than its sender's. */
+  damaged?: boolean;
+  /** Another file than the one before, so it starts over. */
+  over?: true;
+  /** The recipient hasn't answered the offer when it ends. */
+  asked?: boolean;
+  /** Its sender offers nothing before it ends. */
+  silent?: boolean;
+};
+
+const NEVER = new Promise<never>(() => {});
+
+for (const [name, expected, attempts] of [
+  ["direct", true, []],
+  ["direct on the part it continues", true, [{ path: "direct", to: 70_000 }]],
+  ["direct over a public address before it", true, [{ path: "stun", to: 70_000 }]],
+  ["the relay for the part it continues", false, [{ path: "relay", to: 70_000 }]],
+  ["the relay before it started over", false, [{ path: "relay", to: 70_000 }, { over: true }]],
+  [
+    "the relay for a moment before it started over",
+    false,
+    [{ path: "direct", to: 70_000, moves: ["relay", "direct"] }, { over: true }],
+  ],
+  ["unknown for the part it continues", false, [{ path: "unknown", to: 70_000 }]],
+  ["unknown before it started over", false, [{ path: "unknown", to: 70_000 }, { over: true }]],
+  [
+    "unknown for a moment on the part it continues",
+    false,
+    [{ path: "direct", to: 70_000, moves: [undefined, "direct"] }],
+  ],
+  ["unread for the part it continues", false, [{ path: "unread", to: 70_000 }]],
+  ["unread before it started over", false, [{ path: "unread", to: 70_000 }, { over: true }]],
+  [
+    "the relay for a whole copy that arrived damaged",
+    false,
+    [{ path: "relay", to: 200_000, damaged: true }, { over: true }],
+  ],
+  ...(["relay", "unknown", "unread"] as const).flatMap((path) =>
+    (["late", "never"] as const).map((stuck) => [
+      `${path} for an attempt whose last write ends ${stuck}`,
+      false,
+      [{ path, to: 150_000, stuck }, { over: true }],
+    ]),
+  ),
+  [
+    "direct for an attempt whose last write never ends",
+    true,
+    [{ path: "direct", to: 150_000, stuck: "never" }, { over: true }],
+  ],
+  ["the relay for an attempt that carried nothing", true, [{ path: "relay" }]],
+  ["unread for an attempt that carried nothing", true, [{ path: "unread" }, { over: true }]],
+  [
+    "unread for an attempt that added nothing to a direct part",
+    true,
+    [{ path: "direct", to: 70_000 }, { path: "unread" }],
+  ],
+  [
+    "unread for an attempt that got no offer",
+    true,
+    [
+      { path: "direct", to: 70_000 },
+      { path: "unread", silent: true },
+    ],
+  ],
+  [
+    "the relay for an attempt that got no offer",
+    true,
+    [
+      { path: "direct", to: 70_000 },
+      { path: "relay", silent: true },
+    ],
+  ],
+  ["unread for an offer nobody answered", true, [{ path: "unread", asked: true }]],
+  ["the relay for an offer nobody answered", true, [{ path: "relay", asked: true }]],
+] as [string, boolean, (Taken | { over: true })[]][]) {
+  test(`a file came straight (${expected}): ${name}`, async (t) => {
+    const link = createLink("https://fidant.test");
+    let got = 0;
+    let taken = 0;
+    let asks = false;
+    let sink = countingSink();
+    let release = () => {};
+    const over = new AbortController();
+    t.after(() => over.abort());
+    const h = harness(
+      t,
+      { link: { linkId: link.linkId, secret: link.secret } },
+      {
+        receive: () => ({
+          offer: () => {
+            taken++;
+            return asks ? NEVER : Promise.resolve(sink);
+          },
+          onResume: () => taken++,
+          onProgress: (bytes) => {
+            got = bytes;
+          },
+        }),
+      },
+    );
+    let size = 200_000;
+    const run = async (attempt: Taken) => {
+      const { path, to = 0, asked = false, silent = false, stuck, damaged = false } = attempt;
+      const before = { got, taken, ends: h.ends.length };
+      asks = asked;
+      sink = countingSink();
+      let writes = 0;
+      if (stuck) {
+        sink.write = () =>
+          ++writes === 1
+            ? Promise.resolve()
+            : new Promise((resolve) => {
+                release = stuck === "late" ? resolve : release;
+              });
+      }
+      h.events.length = 0;
+      h.controller.start();
+      await openSocket(h);
+      pair(h);
+      const way =
+        path === "unread" ? NEVER : path === "unknown" ? Promise.resolve(undefined) : path;
+      if (silent) {
+        const { recipient } = channelPair();
+        h.peers
+          .at(-1)
+          ?.options.onOpen(recipient as unknown as RTCDataChannel, openInfo(way as string));
+        await settle();
+        return;
+      }
+      void sendBundle(h, {
+        secret: link.secret,
+        size,
+        request: false,
+        path: way,
+        readable: to,
+        damaged,
+        signal: over.signal,
+      }).catch(() => {});
+      await until(() => taken > before.taken, "the offer");
+      if (to > 0) {
+        await until(() => got > before.got, "bytes of the file");
+      }
+      if (stuck) {
+        await until(() => writes > 1, "the write that doesn't end");
+      }
+      if (damaged) {
+        await until(() => h.ends.length > before.ends, "the damaged copy's end");
+      }
+      await settle();
+    };
+    for (const attempt of attempts) {
+      if (!("path" in attempt)) {
+        size++;
+        got = 0;
+        continue;
+      }
+      await run(attempt);
+      for (const path of attempt.moves ?? []) {
+        h.peers.at(-1)?.options.onPath?.(path);
+      }
+      h.peers.at(-1)?.options.onClose("connection-failed");
+      await settle();
+    }
+    await run({ path: "direct", to: 140_000 });
+    release();
+    await settle();
+    const routes = h.events.flatMap((e) => (e.type === "route" ? [e] : []));
+    assert.equal(routes.at(-1)?.straight, expected);
+    assert.ok(routes.every((r) => !r.straight || r.path === "direct"));
+    for (const path of [undefined, "relay"] as const) {
+      h.peers.at(-1)?.options.onPath?.(path);
+      h.peers.at(-1)?.options.onPath?.("direct");
+      const now = h.events.flatMap((e) => (e.type === "route" ? [e.straight] : []));
+      assert.equal(now.at(-1), false, `then ${path}`);
+    }
+  });
+}
 
 test("a relayed attempt that carried no bytes leaves the next one its own route", async (t) => {
   const { h, secret, resumed } = await loseTakenOffer(t, countingSink(), undefined, "relay");
@@ -2619,6 +2873,59 @@ test("continue: a group's paired run ends as lost where the page parks or asks",
   h.receive({ t: "host-gone" });
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
   assert.equal(h.sockets.length, 1);
+});
+
+for (const group of [false, true]) {
+  test(`continue: a dropped socket that ends ${group ? "a group's" : "a one-person"} run needs no server`, async (t) => {
+    const { request, sender } = await requestAndSender();
+    const own = {
+      ...oneToOne(request),
+      group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+    };
+    const h = harness(
+      t,
+      { request: group ? own : oneToOne(request) },
+      carrying({ accepted: false }),
+    );
+    h.controller.start();
+    await pairRequest(h, request.linkId, sender.jobKey);
+    h.socket().drop();
+    assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
+    assert.deepEqual(retriesOf(h), [false]);
+  });
+}
+
+test("continue: a paired group that joins again after `turn` needs a server it can't reach", async (t) => {
+  const { request, sender } = await requestAndSender();
+  const group = { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} };
+  const h = harness(t, { request: { ...oneToOne(request), group } }, carrying({ accepted: false }));
+  h.controller.start();
+  await pairRequest(h, request.linkId, sender.jobKey);
+  h.receive({ t: "refused", reason: "turn" });
+  assert.equal(h.sockets.length, 2);
+  h.socket().drop();
+  assert.deepEqual(retriesOf(h), [true]);
+  assert.deepEqual(h.ends, []);
+});
+
+test("continue: a dropped socket needs the server while the run goes on after its first drop", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { request, sender } = await requestAndSender();
+  const h = harness(t, { request: oneToOne(request) }, carrying({ accepted: false }));
+  h.controller.start();
+  for (let answered = 1; answered <= 5; answered++) {
+    const peer = await pairRequest(h, request.linkId, sender.jobKey);
+    if (answered === 1) {
+      peer.onOpen(silentChannel(), openInfo());
+      lostPeer(peer);
+      t.mock.timers.tick(1000);
+    } else {
+      h.socket().drop();
+    }
+  }
+  // The fifth answered connection is the last (0157).
+  assert.deepEqual(retriesOf(h), [true, true, true, false]);
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
 });
 
 test("continue: an attempt joins on its socket's first open only, and a new attempt skips the message that began it", async (t) => {

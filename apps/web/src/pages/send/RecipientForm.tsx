@@ -160,7 +160,11 @@ export function RecipientForm({
           {t.send.check.hint}
         </Hint>
       )}
-      {problem && <Hint id="recipient-hint">{problem}</Hint>}
+      {problem && (
+        <Hint id="recipient-hint" class="mb-0">
+          {problem}
+        </Hint>
+      )}
     </>
   );
 }

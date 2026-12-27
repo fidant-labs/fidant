@@ -11,13 +11,25 @@ import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
-import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { serverWatch } from "@fidant/transfer/server-watch";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { FormField } from "../../components/form.tsx";
+import { LostServer } from "../../components/LostServer.tsx";
 import { Page } from "../../components/layout.tsx";
+import { useNotifyMe } from "../../components/NotifyMe.tsx";
+import { PageBar, SmallWindowStatus } from "../../components/PageBar.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { Step, StepActions } from "../../components/step.tsx";
 import { FieldError, Hint, Problem } from "../../components/text.tsx";
@@ -27,12 +39,15 @@ import { formatBytes } from "../../lib/format.ts";
 import { glideTo } from "../../lib/navigate.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
+import { askAtTap } from "../../lib/wake-lock.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
+import type { LinkPage } from "../receive/view.ts";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
-import { checkId, RequestLink } from "./RequestLink.tsx";
+import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
+import { type BarLink, holdsBack, linkTraces, requestBar } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -58,7 +73,16 @@ export type RequestPreview = ReceivePreview & {
   sender?: string;
   /** How many links of the same kind, each in this state; 1 when left out. */
   links?: number;
+  lostServer?: boolean;
+  /** Each link in a state of its own, with the safety number it asks to compare, in place of `links`. */
+  each?: (RequestPreview & { number?: string })[];
 };
+
+/** `all` with `key` set, or without it once `value` is undefined. */
+function put<T>(all: Record<number, T>, key: number, value: T | undefined): Record<number, T> {
+  const { [key]: _, ...rest } = all;
+  return value === undefined ? rest : { ...rest, [key]: value };
+}
 
 /**
  * Links that may wait at once. The server parks at most LIMITS.parkedPerAddress waiting joins per
@@ -148,7 +172,27 @@ export function RequestPage({
       const check = all[link];
       return check ? { ...all, [link]: { ...check, ...change } } : all;
     });
+  const each = useMemo(() => preview?.each?.map((own) => ({ ...preview, ...own })), [preview]);
   const linkOf = (checkKey: string) => links.find((link) => checkId(link.key) === checkKey)?.key;
+  // Each card's receive pages, by its key and theirs, and whether its group's files wait for Download.
+  // ponytail: each progress step (100 ms) draws the whole page again; move these into the bar if that costs too much.
+  const [pages, setPages] = useState<Record<number, Record<number, LinkPage>>>({});
+  const onBar = useCallback(
+    (link: number, page: number, bar: LinkPage | undefined) =>
+      setPages((all) => {
+        const own = put(all[link] ?? {}, page, bar);
+        return put(all, link, Object.keys(own).length > 0 ? own : undefined);
+      }),
+    [],
+  );
+  const [unsaved, setUnsaved] = useState<Record<number, true>>({});
+  const onUnsaved = useCallback(
+    (link: number, value: boolean) => setUnsaved((all) => put(all, link, value || undefined)),
+    [],
+  );
+  const notifyMe = useNotifyMe(useId(), links.length > 0);
+  const [lostServer, setLostServer] = useState(false);
+  const [server] = useState(() => serverWatch(setLostServer));
   const [blocked, setBlocked] = useState(false);
   const block = useCallback(() => setBlocked(true), []);
   // Each group card's bytes by key, which the cards write as they render (RequestLink), and the
@@ -188,6 +232,7 @@ export function RequestPage({
       setBlocked(true);
     }
     if (!preview) {
+      askAtTap();
       const read = parseTemplate(location.hash);
       setTemplate(read);
       if (read !== "invalid" && read) {
@@ -215,6 +260,7 @@ export function RequestPage({
     setItems(toItems(preview.building?.fields ?? fields, preview.building?.touched));
     setFrom(preview.requester ?? "");
     setFromError(preview.fromError ?? "");
+    setLostServer(preview.lostServer ?? false);
     setContinued(preview.building?.continued ?? !preview.building);
     setAtLinks(!preview.building);
     setSeenLinks(!preview.building);
@@ -222,13 +268,21 @@ export function RequestPage({
     setLinks(
       preview.building
         ? []
-        : Array.from({ length: preview.links ?? 1 }, (_, i) => ({
+        : Array.from({ length: preview.each?.length ?? preview.links ?? 1 }, (_, i) => ({
             key: i,
             name: a.form.defaultName(group, i + 1),
             group,
             max: preview.max ?? MAX_SUBMISSIONS,
-            check: false,
+            check: preview.each?.[i]?.number !== undefined,
           })),
+    );
+    setChecks(
+      Object.fromEntries(
+        (preview.each ?? []).map(({ number }, i) => [
+          i,
+          number ? { key: "preview", number, said: undefined, later: true } : undefined,
+        ]),
+      ),
     );
   }, [preview]);
 
@@ -308,14 +362,19 @@ export function RequestPage({
   }, [onStatus, links, statuses]);
   // Closing or reloading the tab ends every request, so ask first while any link is not done. The
   // receive page asks too while it waits or receives, or, once done, while it holds a file never
-  // downloaded; this also covers its problem views, from which the same request can still wait again.
-  const holds = open.length > 0 && !preview;
+  // downloaded; this also covers its problem views, from which the same request can still wait again,
+  // and a stopped group's files, which no receive page holds (decision 0216).
+  const holds = (open.length > 0 || Object.keys(unsaved).length > 0) && !preview;
   useLeaveWarning(holds);
 
   const onRemove = (key: number) => {
     setLinks((list) => list.filter((link) => link.key !== key));
-    setStatuses(({ [key]: _, ...rest }) => rest);
-    setChecks(({ [key]: _, ...rest }) => rest);
+    setStatuses((all) => put(all, key, undefined));
+    setChecks((all) => put(all, key, undefined));
+    setUnsaved((all) => put(all, key, undefined));
+    if (links.length === 1) {
+      notifyMe.clear();
+    }
     focusAfterRemove(
       links.map((link) => link.key),
       key,
@@ -339,6 +398,8 @@ export function RequestPage({
     setLinks([]);
     setStatuses({});
     setChecks({});
+    setUnsaved({});
+    notifyMe.clear();
     setCue(false);
     setCount((n) => n + 1);
   };
@@ -359,6 +420,56 @@ export function RequestPage({
     }
   };
 
+  const barLinks = links.map(({ key, name, group }) => {
+    const check = checks[key];
+    return {
+      key,
+      name,
+      group,
+      done: statuses[key] === "done",
+      compare: check?.number !== undefined && check.said === undefined,
+      unsaved: unsaved[key] === true,
+      pages: Object.values(pages[key] ?? {}),
+    };
+  });
+  const bar = requestBar(t, barLinks);
+  const asks = bar?.link;
+  const barSub = asks ? (
+    <>
+      <span class="inline-block max-w-full truncate align-bottom" translate={false}>
+        {asks.name}
+      </span>
+      {` · ${bar.sub}`}
+    </>
+  ) : (
+    bar?.sub
+  );
+  const showButton = useRef<HTMLButtonElement>(null);
+  // Show hides Notify me and its answer, which share its cell, so it takes the focus one of them had.
+  useLayoutEffect(() => {
+    const show = showButton.current;
+    if (show?.parentElement?.contains(document.activeElement)) {
+      show.focus();
+    }
+  }, [asks === undefined]);
+  // Never a button, so a held Enter accepts nothing.
+  const onShow = ({ key, compare, pages }: BarLink) => {
+    const name = document.getElementById(nameId(key));
+    const card = name?.closest("li");
+    const find = (part: string) => card?.querySelector<HTMLElement>(part);
+    const held = pages.some(holdsBack);
+    const part =
+      (held && !compare && find("[id$='-result']:not(:empty)")) ||
+      ((held || compare) && find("[data-status]:not(:empty)")) ||
+      find("[role=alert] h2") ||
+      find("h2, h3") ||
+      name;
+    if (card && part) {
+      part.tabIndex = -1;
+      glideTo(card, part);
+    }
+  };
+
   if (blocked) {
     const problem = t.receive.problems.browser;
     return (
@@ -371,7 +482,7 @@ export function RequestPage({
   // Three steps (FID-775): what to ask for, create the links, then the links'
   // cards, which hold what arrives on each.
   return (
-    <Page tall>
+    <Page tall banner={lostServer && <LostServer>{t.send.lostServer}</LostServer>}>
       <Step n={1} of={3} heading={a.title} headingId={`${id}-title`} lede={a.lede}>
         {/* Not components/NameField.tsx: with this page too, that would be one more script for each of
             the three pages to load. */}
@@ -471,6 +582,11 @@ export function RequestPage({
           last
           active={seenLinks}
         >
+          {bar && links.length > 1 && (
+            <SmallWindowStatus>
+              {bar.main}. {barSub && <>{barSub}.</>}
+            </SmallWindowStatus>
+          )}
           <ul class="m-0 mt-4 grid list-none gap-3 p-0" aria-labelledby={`${id}-links`}>
             {links.map((link) => (
               <RequestLink
@@ -484,13 +600,16 @@ export function RequestPage({
                 fields={form}
                 from={from.trim()}
                 shown={shown}
-                preview={preview}
+                preview={each?.[link.key] ?? preview}
                 tab={tab}
                 tabFiles={tabFiles}
                 onTab={onTab}
+                server={server}
                 onNumber={onNumber}
                 onCompare={(key) => changeCheck(key, { said: undefined, later: false })}
                 onStatus={report}
+                onBar={onBar}
+                onUnsaved={onUnsaved}
                 onBlocked={block}
                 onRemove={onRemove}
               />
@@ -540,6 +659,29 @@ export function RequestPage({
       <p class="sr-only" role="status">
         {cue && links.length > 0 && `${t.send.step(3, 3)}: ${a.linksHeading}`}
       </p>
+      {bar && (
+        <PageBar
+          {...bar}
+          sub={barSub}
+          traces={linkTraces(barLinks)}
+          facts={[]}
+          visible={shown}
+          notifyMe={notifyMe}
+          action={
+            asks && (
+              <Button
+                ref={showButton}
+                size="sm"
+                className="col-start-1 row-start-1"
+                aria-label={a.bar.showFor(asks.name)}
+                onClick={() => onShow(asks)}
+              >
+                {a.bar.show}
+              </Button>
+            )
+          }
+        />
+      )}
     </Page>
   );
 }

@@ -17,6 +17,7 @@ import {
   type NumberCheck,
   numberMatched,
 } from "@fidant/transfer/request-pin";
+import type { ServerWatch } from "@fidant/transfer/server-watch";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
@@ -33,8 +34,10 @@ import { type ActivityEvent, type ActivityLog, append, lineOf } from "../../lib/
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { type RequestReport, requestReporter } from "../../lib/request-activity.ts";
+import { watched } from "../../lib/server-watch.ts";
 import { writeSession } from "../../lib/session.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
+import type { LinkPage } from "../receive/view.ts";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 import { Submissions } from "./Submissions.tsx";
@@ -50,6 +53,9 @@ const PREVIEW_REQUEST: Request = {
 /** The ID of a card's safety-number check in the page's dialog, and of its status line, which takes focus after an answer. */
 export const checkId = (key: number) => `request-${key}`;
 
+/** The ID of a card's name. */
+export const nameId = (key: number) => `request-name-${key}`;
+
 export function RequestLink({
   linkKey,
   name,
@@ -64,9 +70,12 @@ export function RequestLink({
   tab,
   tabFiles,
   onTab,
+  server,
   onNumber,
   onCompare,
   onStatus,
+  onBar,
+  onUnsaved,
   onBlocked,
   onRemove,
 }: {
@@ -95,6 +104,8 @@ export function RequestLink({
   tabFiles: number;
   /** This card's entry in `tab` changed or went. */
   onTab(): void;
+  /** Told while a receive page here waits without the server. */
+  server: ServerWatch;
   /** A Safety-number link's connection reports its number, or undefined once it ended. */
   onNumber(link: number, key: string, number: string | undefined): void;
   /** Compare number: asks again in the page's dialog. */
@@ -104,6 +115,10 @@ export function RequestLink({
    * group's collecting ended, since closing the tab loses the request; "done" after that.
    */
   onStatus(key: number, status: TransferStatus): void;
+  /** What a receive page here adds to the page's one bottom bar, by its key in this card, and undefined once it goes. */
+  onBar(link: number, page: number, bar: LinkPage | undefined): void;
+  /** Whether a group that stopped collecting still has a file to download. */
+  onUnsaved(link: number, unsaved: boolean): void;
   /** Making the request failed: this browser can't. */
   onBlocked(): void;
   /** Remove was pressed: the page drops this card. */
@@ -139,7 +154,7 @@ export function RequestLink({
     const line = lineOf(event, Date.now());
     setLog((lines) => append(lines, line));
   };
-  const [onReport] = useState(() => requestReporter(setLog));
+  const [onReport] = useState(() => watched(server, requestReporter(setLog)));
   // A group's senders by public key, numbered in the order they first sent it, only for its log.
   const senders = useRef(new Map<string, number>());
   const numberOf = (key: string) => {
@@ -215,7 +230,7 @@ export function RequestLink({
     }
     let own = groupRequests.current.get(key);
     if (!own) {
-      const onReport = requestReporter(setLog, numberOf);
+      const onReport = watched(server, requestReporter(setLog, numberOf));
       const request: ReceiveRequest = {
         linkId: made.linkId,
         keys: made.keys,
@@ -346,6 +361,10 @@ export function RequestLink({
     [onStatus, linkKey, done, preview],
   );
 
+  const unsaved =
+    ended && submissions.some(({ items }) => items.some((item) => "blob" in item && !item.saved));
+  useEffect(() => onUnsaved(linkKey, unsaved), [onUnsaved, linkKey, unsaved]);
+
   // Stopping took the receive pages away, and each said how its connection ended as it went.
   useEffect(() => {
     if (ended && !preview) {
@@ -376,7 +395,10 @@ export function RequestLink({
   // Copy, and in it what the receive page shows, field by field, then the fingerprint field or the
   // submissions.
   return (
-    <li class="min-w-0" aria-labelledby={`${id}-name`}>
+    <li
+      class="min-w-0 scroll-mt-[calc(5rem+var(--lost-room,0rem))]"
+      aria-labelledby={nameId(linkKey)}
+    >
       {/* The kind as an icon; screen readers get its text after the name. */}
       <ItemCard
         icon={
@@ -386,7 +408,7 @@ export function RequestLink({
           <>
             <p
               ref={nameRef}
-              id={`${id}-name`}
+              id={nameId(linkKey)}
               class="m-0 min-w-0"
               translate={false}
               aria-describedby={done ? `${id}-ended` : undefined}
@@ -435,6 +457,7 @@ export function RequestLink({
               matched={numbers?.said === true}
               preview={receivePreview}
               onStatus={setStatus}
+              onBar={(bar) => onBar(linkKey, key, bar)}
               shown={shown}
             />
           ))}
@@ -530,6 +553,20 @@ export function RequestLink({
             done={done}
             confirming={confirming}
             onConfirm={confirm}
+            onSaved={(i, j) =>
+              setSubmissions((list) =>
+                list.map((submission, at) =>
+                  at === i
+                    ? {
+                        ...submission,
+                        items: submission.items.map((item, n) =>
+                          n === j && "blob" in item ? { ...item, saved: true } : item,
+                        ),
+                      }
+                    : submission,
+                ),
+              )
+            }
             onStop={() => {
               setStopped(true);
               setConfirming(false);

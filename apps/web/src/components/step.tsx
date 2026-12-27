@@ -1,8 +1,8 @@
 // The pieces of a step on the send, request, submit and receive pages.
 
-import { cn } from "cn";
 import type { ComponentChildren } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
+import { cn } from "../lib/cn.ts";
 import type { Props } from "./props.ts";
 import { Lede, StepLabel } from "./text.tsx";
 
@@ -46,7 +46,7 @@ export function Step({
       class={
         first
           ? undefined
-          : `mt-12 scroll-mt-16 border-t border-border pt-8 ${last ? "min-h-[calc(100dvh-4rem)]" : ""}`
+          : `mt-12 scroll-mt-[calc(4rem+var(--lost-room,0rem))] border-t border-border pt-8 ${last ? "min-h-[calc(100dvh-4rem)]" : ""}`
       }
       aria-labelledby={headingId}
     >
@@ -54,7 +54,7 @@ export function Step({
       <Heading
         {...headingProps}
         id={headingId}
-        class={first ? undefined : "m-0 text-[1.75rem] font-bold"}
+        class={first ? undefined : "m-0 text-[1.75rem] font-bold wrap-anywhere"}
       >
         {heading}
       </Heading>

@@ -39,7 +39,7 @@ How the pill shows several:
 2. **The pill has a row for each transfer on a page that isn't shown** (option A), active or finished, with the text and buttons that 0171 gives it. With one transfer it looks as before.
 3. **The rows keep one order:** send, receive, submit, request. A row that changes state stays where it is, so a press lands on the row it was meant for.
 4. **A screen reader hears only the row that changed,** not the other rows again. Each row is a group named by its text, which tells the "Go back to it" links apart.
-5. **The pill never fills the window.** The page keeps room for it under its footer, and it scrolls from 224 px or 45 % of the window's height, whichever is less. In a small window, as at 400 % zoom, it doesn't float: it ends the page, after the footer, so it covers nothing. That is up to 384 px high when also under 640 px wide, and under 320 px high at any width. A phone on its side is wider and keeps it in view.
+5. **The pill never fills the window.** The page keeps room for it under its footer, and it scrolls from 224 px or 45 % of the window's height, whichever is less, and a little sooner in a window 640 px wide or more. In a small window, as at 400 % zoom or on a phone with text at 200 %, it doesn't float: it ends the page, after the footer, so it covers nothing. That is up to 384 px high when also under 640 px wide, under 320 px high at any width, and under 288 px wide at any height; at a larger text size these lengths grow as much as the text. A phone on its side is wider and keeps it in view. The page's own bottom bar follows the same rule and comes after the pill (FID-1020).
 6. **The question names its transfer.** When "Clear it" asks first, the row says "What you received is lost unless saved." or "What you requested is lost unless saved.", because another row may hold something too.
 7. **No link in the pill shows a key.** Each shows its page's path alone, and only a press goes to the whole address, as before.
 8. **A link that sends and asks for a reply** (option 3) waits until users ask for it.
@@ -56,5 +56,5 @@ How the pill shows several:
 - Closing the tab still ends every transfer in it. The browser asks first while one is open.
 - A finished transfer now shows, with "Clear it", also while another one is active. Before, it waited for the active one to end.
 - At 320 px wide in Swedish, two rows take up to 187 px, and three scroll.
-- In a small window nothing shows the pill until the page is scrolled to its end. A screen reader still hears a row that changes, and Tab reaches the rows after the footer.
-- `request.spec.ts` checks two rows, the way back from each, that each asks and clears alone, and that no control focus reaches is covered at 320 by 256 px and at 660 by 320 px. Not tried with a screen reader.
+- In a small window nothing shows the pill or the page's own bottom bar until the page is scrolled to its end. The send and submit pages show the bar's text above their cards there too. A screen reader still hears a row that changes, and Tab reaches the rows after the footer.
+- `request.spec.ts` checks two rows, the way back from each, that each asks and clears alone, and that no control focus reaches is covered on each side of the limits in point 5, with three rows too, and with text at 150 % and 200 %. Not tried with a screen reader.

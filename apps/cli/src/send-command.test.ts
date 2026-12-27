@@ -18,7 +18,13 @@ import { deriveFileKey } from "@fidant/transfer/keys";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
 import { PROGRESS_INTERVAL_MS } from "@fidant/transfer/send-file";
-import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
+import {
+  acceptingChannel,
+  fakes,
+  openInfo,
+  receivingChannel,
+  silentChannel,
+} from "@fidant/transfer/sender-fakes";
 import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
 import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
@@ -26,7 +32,15 @@ import { drawLine, ERASE_LINE } from "./name-line.ts";
 import { type ChoiceField, pickList, pickPrompt } from "./pick.ts";
 import { DROPPED, eraseDrawn, fieldPrompt, QUIET_MS } from "./secret-input.ts";
 import type { SendOutcome } from "./send.ts";
-import { combinedExitCode, exitCodeFor, runSend, TAKEN, UNSENDABLE } from "./send-command.ts";
+import {
+  combinedExitCode,
+  exitCodeFor,
+  messageFor,
+  namedMessageFor,
+  runSend,
+  TAKEN,
+  UNSENDABLE,
+} from "./send-command.ts";
 import { FORM_CHANGED, type SenderInput } from "./sender.ts";
 
 const WAIT_MS = 60_000;
@@ -300,6 +314,14 @@ test("several recipients exit 0 only when all were delivered, else failed > decl
   }
 });
 
+test("a delivery's end line says that it went straight only when it did", () => {
+  for (const say of [messageFor, namedMessageFor]) {
+    const line = /^delivered straight to their device\b.* It didn't go through our relay\.$/i;
+    assert.match(say("delivered", "file", "", true), line);
+    assert.doesNotMatch(say("delivered", "file", ""), /straight|relay/);
+  }
+});
+
 /** Runs the CLI with --to names on the fakes until every link is out. */
 async function named(input: SenderInput, names: string[], isTTY: boolean, upgrade?: string) {
   const f = fakes();
@@ -391,6 +413,33 @@ for (const isTTY of [false, true]) {
     assertNoLinks(run.err.text, run.links);
   });
 }
+
+test("the end line of one unnamed recipient says that it went straight only when it did", async () => {
+  for (const [now, line] of [
+    [
+      "direct",
+      /^Delivered straight to their device: the recipient's checksum matches\. It didn't go through our relay\.$/m,
+    ],
+    [undefined, /^Delivered: the recipient's checksum matches\.$/m],
+  ] as const) {
+    const run = await joined({ paths: [join(dir, "file.txt")] }, false);
+    run.peer.now = now;
+    run.peer.onOpen?.(receivingChannel(run.secret, ATTEMPT), openInfo("direct"));
+    assert.equal(await run.code, EXIT.delivered);
+    assert.match(run.err.text, line);
+  }
+});
+
+test("a named recipient's end line says that it went straight", async () => {
+  const run = await named({ paths: [join(dir, "file.txt")] }, ["Anna"], false);
+  const anna = await run.join(0, ATTEMPT);
+  anna.peer.onOpen?.(receivingChannel(anna.secret, ATTEMPT), openInfo("direct"));
+  assert.equal(await run.code, EXIT.delivered);
+  assert.match(
+    run.err.text,
+    /^Anna: delivered straight to their device, the checksum matches\. It didn't go through our relay\.$/m,
+  );
+});
 
 test("a frame version mismatch ends a named recipient with the menu's words after its name", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -1001,6 +1050,21 @@ test("fidant submit ends as taken, exit 1, when the wait runs out while the serv
     "said once",
   );
   assert.doesNotMatch(run.err.text, /reported an error/);
+});
+
+test("fidant submit blames its own lost connection first, and ends as timed out while that holds the request", async (t) => {
+  const run = await submitting(t);
+  t.mock.timers.tick(WAIT_MS - 1000);
+  run.f.drop();
+  run.f.open();
+  run.f.receive({ t: "error", code: "already-hosted" });
+  t.mock.timers.tick(1000);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.match(
+    run.err.text,
+    /This CLI lost its connection, and the server most likely hasn't let go of it yet, so this request can't be used right now\. /,
+  );
+  assert.doesNotMatch(run.err.text, /another sender/);
 });
 
 test("fidant submit times out with 124 when the last refusal is long past", async (t) => {

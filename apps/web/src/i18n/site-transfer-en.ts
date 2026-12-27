@@ -384,20 +384,25 @@ export const transfer = {
       recipientOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
     },
+    /** In place of `status.delivered` when all of it is known to have gone directly. The card's title names the link, so only screen readers get `through`. */
+    straight: {
+      status: "Delivered straight to their device",
+      through: (name: string, channel?: string) => `, through ${linkOf(name, channel)}`,
+    },
     noConnect: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect to your device. The link still works if they try again.`,
     noRelay: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
-    /** `to` is the masked address, like a***@example.se. */
+    /** `to` is the masked address, like a***@example.se. The card holds the space of `sent` and `verified`, so `sending` and `verifying` are no wider than `sent`. */
     mail: {
-      sending: (to: string) => `Sending email to ${to}…`,
+      sending: (to: string) => `Emailing ${to}`,
       sent: (to: string) => `Email sent to ${to}`,
       failed: (to: string) =>
         `Email not sent to ${to}. To try again, remove this recipient and add them again, or add them without an email address and share the link yourself.`,
       limit: (to: string) =>
         `Email not sent to ${to}: too many emails right now. Copy the link below and share it yourself. It's a new link, because our server had seen the first link's secret.`,
       verifying: (to: string) => `Code sent to ${to}`,
-      verified: (to: string) => `Verified with the code sent to ${to}`,
+      verified: (to: string) => `Code entered: ${to}`,
       lost: (to: string) =>
         `The link emailed to ${to} stopped working when the connection to our server dropped. To send it again, remove this recipient and add them again.`,
     },
@@ -529,6 +534,7 @@ export const transfer = {
       `Sent from ${from ? `${from}'s` : "the sender's"} device to yours. Encrypted, and never stored along the way.`,
     receivingTitle: "Downloading…",
     progressLabel: "Download progress",
+    stillTrying: "Nothing new for a while. Still trying.",
     receivingCaption: (keepOpen: string) =>
       `Receiving from the sender. ${keepOpen} until it's done.`,
     doneTitle: "Download complete",
@@ -539,6 +545,7 @@ export const transfer = {
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",
     saveFile: "Save file",
+    straight: "It came straight from the sender's device",
     doneCaption: "Sent from the sender's device to yours. Encrypted the whole way.",
     declinedBody:
       "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
@@ -668,7 +675,7 @@ export const transfer = {
       },
       server: {
         title: "Couldn't reach the server",
-        body: "The server connects you to the sender. Check your internet connection.",
+        body: "The problem may be our server or your internet connection. Wait a moment and try again.",
       },
       outdated: {
         title: "This page is out of date",
@@ -744,6 +751,14 @@ export const transfer = {
     },
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",
+    /** The bottom bar with two or more links. No-break spaces keep the two numbers on one line. */
+    bar: {
+      count: (done: number, total: number) => `${done}\u00a0of\u00a0${total} links done`,
+      done: "All links done",
+      held: "The reply is held",
+      show: "Show",
+      showFor: (name: string) => `Show ${name}`,
+    },
     /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
     reply: {
       offer: (name: string) => `A reply from ${name} is waiting.`,

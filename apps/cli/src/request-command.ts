@@ -32,7 +32,7 @@ import {
   SECRET_FORM,
 } from "./receiver.ts";
 import type { SendIO } from "./send-command.ts";
-import { formatBytes, secretNames } from "./send-words.ts";
+import { formatBytes, secretNames, serverLines } from "./send-words.ts";
 import type { SignalingServer } from "./signaling.ts";
 import { terminalRun } from "./terminal-run.ts";
 
@@ -148,6 +148,23 @@ export async function runRequest(options: {
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
   };
 
+  const server = serverLines(log);
+  const onServer = (event: ReceiverEvent, receiver?: object) => {
+    switch (event.type) {
+      case "server-connecting":
+        server.waiting(receiver);
+        break;
+      case "server-lost":
+        server.lost(receiver);
+        break;
+      case "server-back":
+        server.back(receiver);
+        break;
+      case "server-done":
+        server.done(receiver);
+        break;
+    }
+  };
   let waited = false;
   /** Whether the last safety number was confirmed; undefined before the first question. */
   let confirmed: boolean | undefined;
@@ -171,8 +188,10 @@ export async function runRequest(options: {
       let submission = "";
       const say = (line: string) => log(submission + line);
       const print = reporter(say, words, labels);
+      const receiver = {};
       return {
         onEvent(event) {
+          onServer(event, receiver);
           if (event.type === "waiting") {
             waiting(
               "Compare each submission's key fingerprint with the one its sender's fidant submit or request page shows.",
@@ -247,6 +266,7 @@ export async function runRequest(options: {
   const receiver = receive({
     ...common,
     onEvent: (event: ReceiverEvent) => {
+      onServer(event);
       if (event.type === "waiting") {
         if (state.unanswered) {
           // Said here, not when the question closes: only a sender who left or whose connection

@@ -183,6 +183,8 @@ function resetFake(...fingerprints: string[]) {
   FakePeerConnection.stats = statsWith("host", "host");
   FakePeerConnection.statsGate = undefined;
   FakePeerConnection.generated = 0;
+  FakePeerConnection.gathers = undefined;
+  FakePeerConnection.gatheringEnds = true;
 }
 
 function fakeSdp(...lines: string[]): string {
@@ -208,6 +210,9 @@ class FakePeerConnection {
   static statsGate: Promise<void> | undefined;
   /** How many certificates generateCertificate made. */
   static generated = 0;
+  /** The candidates one gathering names; unset, the fake never gathers. */
+  static gathers: ((config: FakeConfiguration) => string[]) | undefined;
+  static gatheringEnds = true;
   static async generateCertificate(): Promise<FakeCert> {
     FakePeerConnection.generated++;
     const value = FakePeerConnection.fingerprints.shift() ?? SENDER_FP;
@@ -221,14 +226,17 @@ class FakePeerConnection {
   restarts = 0;
   added: unknown[] = [];
   iceConnectionState = "checking";
+  iceGatheringState: string | undefined;
   localDescription: { sdp: string } | null = null;
   remoteDescription: { type: string; sdp: string } | null = null;
   connectionState = "new";
   signalingState = "stable";
   readonly ice = new EventTarget();
+  readonly events = new EventTarget();
+  addEventListener = this.events.addEventListener.bind(this.events);
   sctp = { transport: { iceTransport: this.ice } };
-  channel: { onopen: (() => void) | null } | undefined;
-  onicecandidate = null;
+  channel: { onopen: (() => void) | null; onclose?: (() => void) | null } | undefined;
+  onicecandidate: ((event: { candidate: typeof candidate | null }) => void) | null = null;
   onconnectionstatechange = null;
   ondatachannel = null;
   constructor(config: FakeConfiguration & { certificates: FakeCert[] }) {
@@ -264,6 +272,33 @@ class FakePeerConnection {
     this.localDescription = {
       sdp: fakeSdp(`a=fingerprint:sha-256 ${FakePeerConnection.localFingerprint ?? fp?.value}`),
     };
+    const { gathers } = FakePeerConnection;
+    if (gathers) {
+      this.gather("new");
+      setImmediate(() => {
+        this.gather("gathering");
+        setImmediate(() => {
+          for (const line of gathers(this.config)) {
+            this.name(line);
+          }
+          if (FakePeerConnection.gatheringEnds) {
+            this.endGathering();
+          }
+        });
+      });
+    }
+  }
+  gather(state: string) {
+    this.iceGatheringState = state;
+    this.events.dispatchEvent(new Event("icegatheringstatechange"));
+  }
+  name(line: string) {
+    this.onicecandidate?.({ candidate: { ...candidate, candidate: line } });
+    this.events.dispatchEvent(new Event("icecandidate"));
+  }
+  endGathering() {
+    this.gather("complete");
+    this.onicecandidate?.({ candidate: null });
   }
   async setRemoteDescription(description: { type: string; sdp: string }) {
     this.signalingState = description.type === "offer" ? "have-remote-offer" : "stable";
@@ -854,6 +889,144 @@ test("both sides start with the STUN URLs only", async () => {
   }
 });
 
+test("a sender whose browser has no address of its own offers the relay at once, if allowed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const relayOnly = (config: FakeConfiguration) =>
+    config.iceServers === relayServers ? [RELAY_LINE] : [""];
+  const withHost = () => [candidate.candidate, ""];
+  const rtc = FakePeerConnection as unknown as typeof RTCPeerConnection;
+  for (const [label, servers, gathers, given, lines] of [
+    ["relay only, allowed", relayServers, relayOnly, {}, [RELAY_LINE, undefined]],
+    ["relay only, not allowed", stunServers, relayOnly, {}, ["", undefined]],
+    ["the CLI", relayServers, () => [], { rtc }, [undefined]],
+    ["an address of its own", relayServers, withHost, {}, [candidate.candidate, "", undefined]],
+  ] as const) {
+    const relayed = label === "relay only, allowed";
+    resetFake(SENDER_FP);
+    FakePeerConnection.gathers = gathers;
+    let adds = 0;
+    const onRelayAdded = () => adds++;
+    const h = await harness("s", undefined, servers, true, true, { onRelayAdded, ...given });
+    const first = lastPc();
+    await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+    const pc = lastPc();
+    const sent = (await h.signals(1 + lines.length)) as Array<{
+      kind: string;
+      candidate: typeof candidate | null;
+    }>;
+    assert.deepEqual(pc.config.iceServers, relayed ? relayServers : stunServers, label);
+    assert.equal(adds, relayed ? 1 : 0, label);
+    assert.deepEqual(
+      [first.connectionState, first === pc],
+      relayed ? ["closed", false] : ["new", true],
+      label,
+    );
+    assert.equal(first.channel?.onclose === null, relayed, label);
+    assert.equal(pc.certificate, first.certificate, label);
+    assert.deepEqual(
+      sent.map((s) => (s.kind === "ice" ? s.candidate?.candidate : s.kind)),
+      ["offer", ...lines],
+      label,
+    );
+    await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    await h.relay(ice("r1"));
+    assert.equal(adds, servers === relayServers ? 1 : 0, `${label}, after 3 s`);
+    assert.deepEqual(h.closes, [], label);
+  }
+});
+
+async function untilGathering(pc: FakePeerConnection): Promise<void> {
+  while (!pc.localDescription) {
+    await new Promise((resolve) => realSetTimeout(resolve, 5));
+  }
+}
+
+test("a sender whose gathering doesn't end offers as before: at its first address, or after 500 ms", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const names of [true, false]) {
+    resetFake(SENDER_FP);
+    FakePeerConnection.gathers = () => [];
+    FakePeerConnection.gatheringEnds = false;
+    let adds = 0;
+    const h = await harness("s", undefined, relayServers, true, true, {
+      onRelayAdded: () => adds++,
+    });
+    const pc = lastPc();
+    const committed = h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+    await untilGathering(pc);
+    assert.deepEqual(await h.signals(), []);
+    if (names) {
+      pc.name(candidate.candidate);
+      assert.deepEqual(await kinds(h, 2), ["offer", "ice"]);
+    } else {
+      t.mock.timers.tick(499);
+      assert.deepEqual(await h.signals(), []);
+      t.mock.timers.tick(1);
+      assert.deepEqual(await kinds(h, 1), ["offer"]);
+      pc.endGathering();
+      assert.deepEqual(await kinds(h, 2), ["offer", "ice"]);
+    }
+    await committed;
+    assert.equal(lastPc(), pc);
+    assert.deepEqual([pc.config.iceServers, adds], [stunServers, 0]);
+    await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
+    t.mock.timers.tick(RELAY_FALLBACK_MS - 1);
+    await h.relay(ice("r1"));
+    assert.equal(adds, 0);
+    t.mock.timers.tick(1);
+    assert.deepEqual(await kinds(h, 3), ["offer", "ice", "restart-offer"]);
+    assert.deepEqual([lastPc() === pc, adds, h.closes], [true, 1, []]);
+  }
+});
+
+test("a sender closed while it looks for an address makes no offer and no second connection", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetFake(SENDER_FP);
+  FakePeerConnection.gathers = () => [];
+  FakePeerConnection.gatheringEnds = false;
+  let adds = 0;
+  const h = await harness("s", undefined, relayServers, true, true, { onRelayAdded: () => adds++ });
+  const pc = lastPc();
+  const committed = h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await untilGathering(pc);
+  assert.deepEqual(await h.signals(), []);
+  h.peer.close();
+  pc.gather("complete");
+  await committed;
+  assert.deepEqual([await h.signals(), h.closes, adds], [[], [], 0]);
+  assert.deepEqual([lastPc() === pc, pc.connectionState], [true, "closed"]);
+});
+
+test("a channel that closes ends the peer at once, unless its ICE failed with no relay allowed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [label, servers, state, ends, prepare] of [
+    ["relay allowed", relayServers, "failed", true],
+    ["not failed", stunServers, "connecting", true],
+    ["ICE connected", stunServers, "failed", true, (pc) => pathUp(pc, "connected")],
+    [
+      "opened before",
+      stunServers,
+      "failed",
+      true,
+      (pc) => {
+        const drop = pathUp(pc, "open");
+        pc.channel?.onopen?.();
+        drop();
+      },
+    ],
+    ["failed, no relay", stunServers, "failed", false],
+  ] as Array<[string, RTCIceServer[], string, boolean, ((pc: FakePeerConnection) => void)?]>) {
+    const { pc, closes } = await answeredSender(servers);
+    prepare?.(pc);
+    // The channel's event comes first.
+    pc.connectionState = state;
+    pc.channel?.onclose?.();
+    const expected = ends ? [{ reason: "channel-closed", detail: undefined }] : [];
+    assert.deepEqual(closes, expected, label);
+  }
+});
+
 test("a recipient after a grant starts with the relay, and only there", async () => {
   for (const [label, side, servers, relayFromStart, expected] of [
     ["granted recipient", "r", relayServers, true, relayServers],
@@ -954,7 +1127,9 @@ test("a recipient that hadn't added a relay the sender didn't allow goes on with
   const h = await harness("r", undefined, relayServers, true, true, {
     onRelayAdded: () => adds.push(1),
   });
+  const pc = lastPc();
   await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1") + relayLine(false), check: false });
+  assert.equal(lastPc(), pc);
   assert.deepEqual(await kinds(h, 2), ["commit", "answer"]);
   await h.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
   assert.deepEqual(adds, []);
@@ -2204,6 +2379,20 @@ test("a pair that changes while connected reports the new path, on both sides", 
     await pass(t, PAIR_SETTLE_MS);
     assert.deepEqual(h.seen.paths, ["relay"], side);
   }
+});
+
+test("currentPath reads the path at once, and reports nothing", async () => {
+  const h = await openPeer("s");
+  for (const [stats, path] of [
+    [statsWith("host", "relay"), "relay"],
+    [statsWith("srflx", "host"), "stun"],
+    [new Map(), undefined],
+  ] as const) {
+    FakePeerConnection.stats = stats;
+    assert.equal(await h.peer.currentPath(), path);
+  }
+  assert.deepEqual(h.seen.paths, []);
+  h.peer.close();
 });
 
 test("a remote relay candidate, trickled or in the SDP, turns a peer-reflexive pair into relay", async () => {

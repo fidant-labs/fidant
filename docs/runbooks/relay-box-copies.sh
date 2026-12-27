@@ -52,7 +52,7 @@ search() {
   volumes) key=Volumes row='.VolumeId, .SnapshotId, .CreateTime'; set -- ec2 describe-volumes --include-managed-resources ;;
   volume-bin) key=Volumes row='.VolumeId, .SnapshotId, .RecycleBinEnterTime'; set -- ec2 list-volumes-in-recycle-bin ;;
   ec2-instances) key=Reservations each='.Instances[]' row='.InstanceId, .ImageId, .LaunchTime'; set -- ec2 describe-instances --include-managed-resources ;;
-  copy-calls) key=Events each='.CloudTrailEvent | fromjson | select(.errorCode == null)' row='.eventName, (.userIdentity.sessionContext.sessionIssuer.userName // .userIdentity.invokedBy // .userIdentity.type // "-" | gsub("[0-9]{12}"; "ACCOUNT")), .eventTime'; set -- cloudtrail lookup-events --lookup-attributes "AttributeKey=EventName,AttributeValue=$name" ;;
+  copy-calls) key=Events each='.CloudTrailEvent | fromjson | select(.errorCode == null)' row='.eventName, (.userIdentity.sessionContext.sessionIssuer.arn // .userIdentity.invokedBy // .userIdentity.type // "-" | gsub("[0-9]{12}"; "ACCOUNT")), .eventTime'; set -- cloudtrail lookup-events --lookup-attributes "AttributeKey=EventName,AttributeValue=$name" ;;
   region-switches) key=Events profile=$name each='.CloudTrailEvent | fromjson | select(.errorCode == null)' row='(.requestParameters | .RegionName? // .regionName? // "-"), $name, .eventTime'; set -- cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=DisableRegion ;;
   *) return ;;
   esac

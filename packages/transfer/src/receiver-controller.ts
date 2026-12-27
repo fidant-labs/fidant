@@ -96,11 +96,14 @@
 //   pairing. The `joined` that answers goes to the peer (rejoined), which
 //   restarts ICE with the sender on the same connection; its ICE servers are
 //   kept nowhere else. The route shown follows the peer (onPath), but stays the
-//   relay once it carried a part of what this page took (decision 0181). Once the
+//   relay once it carried a part of what this page took (decision 0181), and
+//   counts as straight only while no attempt's part ran over it or over an
+//   unknown one, also after the file started over (0203). Once the
 //   channel is open, the answers a repeated `join` can get instead never end
 //   the transfer: `refused` with `busy` (the server's cap, or an older
 //   sender's page), any `refused` after `host-gone`, a `gate`, and an older
-//   server's `error`. The page shows nothing new; the progress stops until the
+//   server's `error`. The page names no reconnection: the progress stops, and
+//   after 5 s it says that nothing new has arrived (decision 0211), until the
 //   connection is back, or the peer gives up and the attempt ends as lost.
 // - If the signaling socket drops before the data channel opens, a new
 //   attempt starts (new socket, new attempt ID), unless this page already
@@ -430,9 +433,10 @@ export type ReceiverEvent =
   /**
    * The route to show for the transfer, when it changes; each attempt starts with none. As `path`,
    * but once our relay carried a part of what the caller took it stays "relay", also on an attempt
-   * that continues it.
+   * that continues it. `straight`: the route is direct, and so was every part taken so far,
+   * on every attempt.
    */
-  | { type: "route"; path: OpenPath | undefined }
+  | { type: "route"; path: OpenPath | undefined; straight: boolean }
   /** The peer added the relay's TURN servers. */
   | { type: "relay-added" }
   /** The attempt's first `join` went out. */
@@ -441,8 +445,15 @@ export type ReceiverEvent =
   | { type: "paired" }
   /** With afterLoss "continue": a connection dropped after the accept, and new attempts follow for `delays.giveUp`. */
   | { type: "dropped" }
+  /** An attempt began and opens its own socket. */
+  | { type: "socket-connecting" }
   | { type: "socket-open" }
-  | { type: "socket-closed"; code: number }
+  /**
+   * The attempt's socket closed or couldn't open. `retries`: the attempt still needed the server,
+   * so it, or one that follows by itself, connects again. Never once the channel is open, nor, with
+   * afterLoss "continue", when the close ends the run.
+   */
+  | { type: "socket-closed"; code: number; retries: boolean }
   | { type: "peer-closed" };
 
 /** One attempt, as the caller sees it. The controller sets every field. */
@@ -655,6 +666,8 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   offered?: boolean;
   /** The offer was declined so: over a group's cap, or by the caller's `offer`. */
   declinedAs?: ReceiverEnd;
+  /** Until receiveFile rejects: whether this attempt may have taken a part over our relay, or over a route that is unknown or not read. */
+  mayDetour?: () => boolean;
   /** How the attempt ended, once onEnd heard it. */
   ending?: ReceiverEnd;
   signaling: SignalingClient;
@@ -735,6 +748,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   let kept: Resumable | undefined;
   /** Our relay carried a part of what the caller took last, which `kept` may hold. */
   let relayed = false;
+  /** Our relay, or a route that was unknown or never read, carried a part on an attempt that ended, also when the file started over since. */
+  let detoured = false;
   const discard = () => {
     void kept?.sink.abort();
     kept = undefined;
@@ -870,6 +885,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     if (previous && !previous.ended) {
       release(previous);
     }
+    // Its last write can still be pending, or never end.
+    detoured ||= previous?.mayDetour?.() === true;
 
     // A fresh ID per attempt, so the sender's refusal can name the attempt it refuses.
     const id = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
@@ -907,6 +924,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     latest = attempt;
     /** The message whose handling began this attempt, if any. */
     const bornDuring = handling;
+    emit({ type: "socket-connecting" });
     emit({ type: request ? "waiting" : "connecting" });
 
     const current = () => latest === attempt && !attempt.ended;
@@ -948,6 +966,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
     const restart = createRestartWatch();
 
+    /** The answered connections MAX_ANSWERS counts, this attempt's included. */
+    const spent = () => {
+      const guess = oneToOne ? !trusted : options.link && attempt.peer?.check;
+      return answers + (guess && attempt.peer?.answered ? 1 : 0);
+    };
+
     /**
      * Starts the next attempt by itself. Every new attempt but start()'s comes through here.
      * `rejoin` counts towards MAX_REJOINS and `turn` towards MAX_TURN_RESTARTS, and past either
@@ -963,13 +987,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       ) {
         return false;
       }
-      const guess = oneToOne ? !trusted : options.link && attempt.peer?.check;
-      const spent = answers + (guess && attempt.peer?.answered ? 1 : 0);
-      if (spent >= MAX_ANSWERS) {
+      if (spent() >= MAX_ANSWERS) {
         finish(LOST, false, true);
         return true;
       }
-      answers = spent;
+      answers = spent();
       const next = () =>
         why === "park"
           ? begin()
@@ -987,20 +1009,25 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       return true;
     };
 
-    /** With "continue": what follows a lost connection. */
-    const carryOn = () => {
+    /** With "continue": what a lost connection ends the run as, or undefined when it goes on. */
+    const lostEnd = (): ReceiverEnd | undefined => {
       const took = accepted();
       const neverOpened = !took && !attempt.channelOpen && rejoins === 0;
       // Our answer gave anyone in the middle this connection's safety number: a new connection
       // would be another guess, which only the recipient starts (0017, 0146 point 8).
       const guessable = !request && attempt.peer?.answered === true && attempt.peer.check === true;
-      if (group || guessable || neverOpened || (!took && rejoins >= MAX_REJOINS)) {
-        finish(
-          options.link && neverOpened ? { type: "error", problem: "connect" } : LOST,
-          false,
-          true,
-        );
-      } else if (!took) {
+      if (options.link && neverOpened) {
+        return { type: "error", problem: "connect" };
+      }
+      const spentAll = !took && (rejoins >= MAX_REJOINS || spent() >= MAX_ANSWERS);
+      return group || guessable || neverOpened || spentAll ? LOST : undefined;
+    };
+    /** With "continue": what follows a lost connection. */
+    const carryOn = () => {
+      const end = lostEnd();
+      if (end) {
+        finish(end, false, true);
+      } else if (!accepted()) {
         // Nothing has arrived, so the run waits for a sender again (0131).
         again("rejoin");
       } else if (kept === undefined) {
@@ -1153,18 +1180,27 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     };
     // A short transfer can end before the path resolves, so this checks the attempt, not current().
     let path: OpenPath | undefined;
+    let read = false;
     let shown: OpenPath | undefined;
+    /** This attempt was taking the file while its route was our relay or unknown. */
+    let detour = false;
+    /** The bytes this attempt continues from. */
+    let from = 0;
+    attempt.mayDetour = () => attempt.receiving && (detour || !read);
     const showRoute = () => {
       relayed ||= attempt.receiving && path === "relay";
+      detour ||= attempt.receiving && read && (!path || path === "relay");
       const route = relayed && (attempt.receiving || attempt.resuming) ? "relay" : path;
       if (route !== shown) {
         shown = route;
-        emit({ type: "route", path: route });
+        const straight = route !== undefined && route !== "relay" && !detour && !detoured;
+        emit({ type: "route", path: route, straight });
       }
     };
     const showPath = (resolved: OpenPath | undefined) => {
       if (latest === attempt) {
         path = resolved;
+        read = true;
         emit({ type: "path", path });
         showRoute();
       }
@@ -1299,13 +1335,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         ask();
       }
     });
-    /** Goes on without a socket that can take the attempt back, as before decision 0033. */
-    const without = (hasToken: boolean) => {
-      // Joining again: the rejection starts the new attempt, which opens its own socket.
-      if (!endsAttempt(attempt)) {
-        return;
-      }
-      let action = onSocketClose({
+    /** What a socket that closed after it opened leaves to do. */
+    const closeAction = (hasToken: boolean) => {
+      const action = onSocketClose({
         channelOpen: attempt.channelOpen,
         aborted: abort.signal.aborted,
         // On a page, the answer rules out a new connection only where that is a guess `again`
@@ -1319,9 +1351,17 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       // With "continue", a socket that dropped before the channel opened is a lost connection
       // after the accept or a group's pairing, and otherwise waits again, however far it got.
       if (carries && (action === "restart" || action === "repark")) {
-        action = accepted() || paired ? "lost" : "repark";
+        return accepted() || paired ? "lost" : "repark";
       }
-      switch (action) {
+      return action;
+    };
+    /** Goes on without a socket that can take the attempt back, as before decision 0033. */
+    const without = (hasToken: boolean) => {
+      // Joining again: the rejection starts the new attempt, which opens its own socket.
+      if (!endsAttempt(attempt)) {
+        return;
+      }
+      switch (closeAction(hasToken)) {
         case "resume":
           // The signaling client opens a new socket, and onOpen sends `resume` on it.
           waiting = true;
@@ -1362,7 +1402,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       }
     };
     signaling.onClose(({ code, byClient }) => {
-      emit({ type: "socket-closed", code });
+      const hasToken = resumeToken !== undefined;
+      const ends = carries && opened && closeAction(hasToken) === "lost" && lostEnd() !== undefined;
+      emit({
+        type: "socket-closed",
+        code,
+        retries: !byClient && current() && !attempt.channelOpen && !ends,
+      });
       // While joining again the new attempt opens its own socket.
       if (byClient || !current() || attempt.rejoining) {
         return;
@@ -1371,7 +1417,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         // The client retries; the connect timeout bounds the wait (with "continue", the caller's own limit does).
         return;
       }
-      without(resumeToken !== undefined);
+      without(hasToken);
     });
     const channelOpened = (channel: RTCDataChannel, info: PeerOpenInfo) => {
       if (!current()) {
@@ -1496,6 +1542,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           if (current()) {
             attempt.receiving = true;
             relayed &&= bytes > 0;
+            from = bytes;
             showRoute();
             hooks.onResume(offer, bytes);
           }
@@ -1526,6 +1573,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         },
         (error: unknown) => {
           const part = error instanceof ReceiveError ? error.resumable : undefined;
+          // Only a part that didn't grow shows that this attempt carried nothing.
+          detoured ||= attempt.mayDetour?.() === true && part?.verifier.bytesReceived !== from;
+          delete attempt.mayDetour;
           // With "continue", any part of a file the caller accepted, while the attempt is current.
           // Otherwise not current(): a refusal or the grace timer can end the attempt as failed
           // before this lands. A group's submission is never resumed (decision 0108 point 3), nor a

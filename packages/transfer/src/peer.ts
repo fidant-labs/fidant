@@ -46,9 +46,11 @@
 // only if this connection had added the relay; otherwise only their STUN URLs.
 // A recipient given relayFromStart (an attempt after a grant) builds its
 // connection with the TURN servers already, so it counts as having added the
-// relay, and a later restart-offer adds nothing. No ICE agent contacts a TURN
-// server before its first local description, so nothing is reserved until the
-// offer came. Unless it says the sender allowed the relay, the recipient goes
+// relay, and a later restart-offer adds nothing. So does a sender's page with TURN servers whose
+// browser ends its gathering within FIRST_ADDRESS_MS and names no address, as one that may only
+// use a relay does: it makes its offer on a second connection, with them (0209).
+// No ICE agent contacts a TURN server before its first local description, so
+// nothing is reserved until the offer came. Unless it says the sender allowed the relay, the recipient goes
 // on as if `joined` had no TURN URL: a connection built with one is replaced
 // first by one without, on the same certificate, since the CLI's can't change (0167).
 // The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
@@ -66,9 +68,10 @@
 // candidate pair so far, the browser says "failed" within milliseconds, before
 // the sender's restart-offer or the next candidate that would connect (FID-869).
 // A peer without TURN servers holds such a "failed" until its stall (onSetupStalled), so the
-// sender can be asked for the relay, and closes then. If ICE is connected when the stall is due
-// but drops before the channel opens, the peer stalls at that drop. The CLI's library reports that
-// drop as "closed". Before the stall is due, its "closed" can also be a DTLS failure, which the
+// sender can be asked for the relay, and closes then. Firefox also closes the sender's unopened
+// channel with it: that ends nothing here, but it ends a sender with TURN servers at once (0209).
+// If ICE is connected when the stall is due but drops before the channel opens, the peer
+// stalls at that drop. The CLI's library reports that drop as "closed". Before the stall is due, its "closed" can also be a DTLS failure, which the
 // relay can't mend, so the peer closes at once (decision 0166).
 //
 // The version marker (peer-signal.ts) is an `ice` signal whose empty candidate has the username
@@ -136,6 +139,9 @@ export const PAIR_SETTLE_MS = 100;
 
 /** How long ICE gets without the relay: from the sender applying the answer, or the recipient sending it. */
 export const RELAY_FALLBACK_MS = 3000;
+
+/** How long a sender's page that may use the relay waits for its browser's first address before its offer (0209). */
+const FIRST_ADDRESS_MS = 500;
 
 /** The same without TURN, on a slow route that shows progress (0176). DTLS and the channel get what is left of the sender's 20 s, which run from the join. */
 export const SLOW_DIRECT_MS = 10_000;
@@ -265,7 +271,8 @@ export type PeerOptions = {
   onPath?(path: OpenPath | undefined): void;
   /**
    * This side added the relay's TURN servers to the connection: the sender's
-   * fallback, the recipient taking its restart-offer, or a recipient built with
+   * fallback, or its offer when its browser has no address of its own (0209), the
+   * recipient taking its restart-offer, or a recipient built with
    * relayFromStart, once it has an answer to an offer that didn't refuse the
    * relay. Called once per add that the browser accepted, and at most once per
    * connection on the recipient; a recovery never adds it.
@@ -297,6 +304,8 @@ export type Peer = {
    * the sender restarts ICE and sends a restart-offer.
    */
   rejoined(iceServers: RTCIceServer[]): void;
+  /** How the connection runs right now, from one read; undefined if that can't be read. */
+  currentPath(): Promise<OpenPath | undefined>;
   /** Closes the channel and the connection. Safe to call more than once. */
   close(): void;
 };
@@ -508,10 +517,12 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   let stallDue = false;
   let stallHeld = false;
   let stallReported = false;
+  /** The candidates named before the sender's page has made its offer: they follow it. */
+  let held: Array<RTCIceCandidate | null> | undefined;
   /** Whether this connection got the TURN servers; a recovery uses TURN only then. */
   let relayAdded = false;
-  /** Set on a recipient built with the relay: replaces its connection with a STUN-only one. */
-  let dropRelay: (() => Promise<void>) | undefined;
+  /** Builds the connection. Again only before a description went out: the new one replaces it. */
+  let connect: (withRelay: boolean) => void = () => {};
   /** Recipient: it called onStalled. Sender: it got a rejoined. The once-only restart rules end here. */
   let recovers = false;
   /**
@@ -609,6 +620,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     });
   }
 
+  function sendCandidate(candidate: RTCIceCandidate | null): void {
+    sendSignal({ kind: "ice", candidate: candidate ? toCandidate(candidate) : null }, false);
+  }
+
   function attachChannel(next: RTCDataChannel): void {
     channel = next;
     next.binaryType = "arraybuffer";
@@ -632,7 +647,12 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         });
       }
     };
-    next.onclose = () => fail("channel-closed");
+    next.onclose = () => {
+      // Firefox closes an unopened channel with an ICE that failed: the stall decides then, as for the connection.
+      if (withTurn || opened || pathUp() || connection().connectionState !== "failed") {
+        fail("channel-closed");
+      }
+    };
   }
 
   /** The newest read wins: an older one that ends later resolves to the newest one's path. */
@@ -663,15 +683,17 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     }, PAIR_SETTLE_MS);
   }
 
+  function currentPath(): Promise<OpenPath | undefined> {
+    return connection()
+      .getStats()
+      .then(
+        (stats) => connectionPath(stats, signaled, mayRelay),
+        () => undefined,
+      );
+  }
+
   async function readPathOnce(): Promise<OpenPath | undefined> {
-    const read = () =>
-      connection()
-        .getStats()
-        .then(
-          (stats) => connectionPath(stats, signaled, mayRelay),
-          () => undefined,
-        );
-    const first = await read();
+    const first = await currentPath();
     if ((first && first !== "stun") || closed) {
       return first;
     }
@@ -680,7 +702,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     // once the candidate is added, so read again a moment later. A restart leaves
     // Firefox without a selected pair for a moment, so an unknown path gets the same.
     await new Promise((resolve) => setTimeout(resolve, PATH_RECHECK_MS));
-    const second = await read();
+    const second = await currentPath();
     return closed || !(second || mayRelay) ? first : second;
   }
 
@@ -763,10 +785,21 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         await checkVersion();
         commit = payload.hash;
-        const offer = await describe("offer");
+        // Not in the CLI, which has the relay from the start then and holds its candidates until the answer.
+        held = withTurn && !options.rtc ? [] : undefined;
+        let offer = await describe("offer");
+        if (held && (await hasNoAddress())) {
+          held = undefined;
+          connect(true);
+          await certificateReady();
+          offer = await describe("offer");
+          options.onRelayAdded?.();
+        }
         offerFingerprint = offer.fingerprint;
         const sdp = offer.sdp + relayLine(options.relayAllowed === true);
         sendSignal({ kind: "offer", sdp, check }, true, options.onOffer);
+        held?.forEach(sendCandidate);
+        held = undefined;
         return;
       }
       case "offer": {
@@ -779,7 +812,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         mayRelay = !payload.sdp.includes(relayLine(false));
         if (withTurn && !payload.sdp.includes(relayLine(true))) {
           withTurn = false;
-          await dropRelay?.();
+          if (relayAdded) {
+            connect(false);
+            await certificateReady();
+          }
         }
         const theirs = remoteFingerprint(payload.sdp);
         check = payload.check;
@@ -902,6 +938,26 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     }
   }
 
+  /** Whether the gathering ended within FIRST_ADDRESS_MS with no address, as in a browser that may only use a relay. */
+  async function hasNoAddress(): Promise<boolean> {
+    const pc = connection();
+    const named = () => held?.some((candidate) => candidate?.candidate);
+    const settled = () => named() || !["new", "gathering"].includes(pc.iceGatheringState);
+    if (!settled()) {
+      await new Promise<void>((resolve) => {
+        const check = () => {
+          if (settled()) {
+            resolve();
+          }
+        };
+        pc.addEventListener("icecandidate", check);
+        pc.addEventListener("icegatheringstatechange", check);
+        setTimeout(resolve, FIRST_ADDRESS_MS);
+      });
+    }
+    return !closed && !named() && pc.iceGatheringState === "complete";
+  }
+
   /** ICE connected or the channel opened. */
   function pathUp(): boolean {
     return isConnected(connection().iceConnectionState) || channel?.readyState === "open";
@@ -963,7 +1019,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           return;
         }
         try {
-          addRelay();
+          if (!relayAdded) {
+            addRelay();
+          }
           pc.restartIce();
         } catch {
           // An old browser: the connection keeps trying without the relay.
@@ -1041,26 +1099,23 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     if (closed) {
       return;
     }
+    connect = (withRelay) => {
+      if (closed) {
+        return;
+      }
+      if (channel) {
+        channel.onclose = null;
+      }
+      if (pc) {
+        release(pc);
+      }
+      relayAdded = withRelay;
+      const iceServers = withRelay ? options.iceServers : stunOnly;
+      use(new rtc({ iceServers, certificates: [cert] }));
+    };
     // STUN only, so a direct route wins whenever there is one; see fallBackToRelay.
     // A recipient after a grant starts with TURN too: the CLI can't add it later.
-    const withRelay = side === "r" && options.relayFromStart === true && withTurn;
-    const next = new rtc({
-      iceServers: withRelay ? options.iceServers : stunOnly,
-      certificates: [cert],
-    });
-    use(next);
-    if (withRelay) {
-      relayAdded = true;
-      dropRelay = async () => {
-        if (closed) {
-          return;
-        }
-        relayAdded = false;
-        release(next);
-        use(new rtc({ iceServers: stunOnly, certificates: [cert] }));
-        await certificateReady();
-      };
-    }
+    connect(side === "r" && options.relayFromStart === true && withTurn);
     if (side === "r") {
       ownFingerprint = fingerprintOf(cert);
       sendSignal({ kind: "commit", hash: await commitFingerprint(ownFingerprint) }, true);
@@ -1085,10 +1140,11 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   function use(next: RTCPeerConnection): void {
     pc = next;
     next.onicecandidate = (event) => {
-      sendSignal(
-        { kind: "ice", candidate: event.candidate ? toCandidate(event.candidate) : null },
-        false,
-      );
+      if (held) {
+        held.push(event.candidate);
+      } else {
+        sendCandidate(event.candidate);
+      }
     };
 
     next.onconnectionstatechange = () => {
@@ -1207,6 +1263,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       return check;
     },
     rejoined,
+    currentPath,
     close() {
       if (!closed) {
         teardown();

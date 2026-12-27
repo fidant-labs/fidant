@@ -61,8 +61,8 @@ const TOO_SLOW =
 
 /**
  * What the CLI prints when the server still holds the request it submits to for another
- * connection: most likely another sender, but the server can't tell that from the CLI's own old
- * socket after a reconnect (0074).
+ * connection: most likely another sender, since a refusal just after the CLI lost its own
+ * connection doesn't count (sender.ts).
  */
 export const TAKEN =
   "The server still held this request for another connection, most likely another sender, so nothing was sent.";
@@ -376,10 +376,10 @@ export async function runSend(
           log(named ? `${name}: ${line}` : line);
         }
       },
-      onEnd(name, outcome) {
+      onEnd(name, outcome, straight) {
         // A signal's abort ends every recipient as failed; that is no recipient's end to report.
         if (named && stopped === undefined) {
-          log(`${name}: ${namedMessageFor(outcome, what(), upgrade())}`);
+          log(`${name}: ${namedMessageFor(outcome, what(), upgrade(), straight)}`);
         }
         ended += 1;
         // The run ends once every recipient has, even with a Name: line open (0070, 0080).
@@ -417,7 +417,7 @@ export async function runSend(
   }
   // One unnamed link gives exactly one result.
   const outcome = results[0]?.outcome ?? "failed";
-  log(messageFor(outcome, what(), upgrade()));
+  log(messageFor(outcome, what(), upgrade(), results[0]?.straight));
   return exitCodeFor(outcome);
 }
 
@@ -426,11 +426,18 @@ function sentence(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
-/** The stderr line for each outcome; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow. */
-function messageFor(outcome: SendOutcome, what: string, upgrade: string): string {
+/** The stderr line for each outcome; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow, `straight` SendResult's. */
+export function messageFor(
+  outcome: SendOutcome,
+  what: string,
+  upgrade: string,
+  straight = false,
+): string {
   switch (outcome) {
     case "delivered":
-      return "Delivered: the recipient's checksum matches.";
+      return straight
+        ? "Delivered straight to their device: the recipient's checksum matches. It didn't go through our relay."
+        : "Delivered: the recipient's checksum matches.";
     case "declined":
       return `The recipient declined the ${what}.`;
     case "mismatch":
@@ -456,11 +463,18 @@ function messageFor(outcome: SendOutcome, what: string, upgrade: string): string
   }
 }
 
-/** A named recipient's end line, after its name; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow. */
-function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): string {
+/** A named recipient's end line, after its name, from the same as messageFor. */
+export function namedMessageFor(
+  outcome: SendOutcome,
+  what: string,
+  upgrade: string,
+  straight = false,
+): string {
   switch (outcome) {
     case "delivered":
-      return "delivered, the checksum matches.";
+      return straight
+        ? "delivered straight to their device, the checksum matches. It didn't go through our relay."
+        : "delivered, the checksum matches.";
     case "declined":
       return `declined the ${what}.`;
     case "mismatch":

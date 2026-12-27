@@ -14,6 +14,7 @@ import {
   SENDER_OUTDATED,
   TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
+  wentStraight,
 } from "@fidant/transfer/sender-state";
 import { REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
@@ -26,8 +27,8 @@ import type { SignalingServer } from "./signaling.ts";
  * `outdated`: this CLI speaks an older frame version than the recipient's page;
  * `peer-outdated`: the recipient's page speaks an older one than this CLI.
  * `taken`: submitting to a request, the wait ran out while the server still refused the link,
- * because another connection holds it: most likely another sender, or this CLI's own old
- * socket after a reconnect, which the server can't tell apart (0074).
+ * because another connection holds it: most likely another sender. The server can't tell that
+ * from this CLI's own old socket (0074), so a refusal just after a lost connection doesn't count.
  * `unfillable`: submitting to a request, its form asks for something this run doesn't send
  * (sender.ts's formProblem, 0107), so nothing was sent.
  * `used-up`: submitting to a request, its side connected as often as one run allows (0127).
@@ -94,8 +95,8 @@ export type SendOptions = SenderInput & {
   askPick?(field: ChoiceField, signal: AbortSignal): Promise<string>;
   /** With `target`: the connection's safety number, when the request's FORM asks for it (0120). */
   onCheckNumber?(number: string): void;
-  /** Called once per recipient, as it ends, with the outcome the result will carry. */
-  onEnd?(name: string, outcome: SendOutcome): void;
+  /** Called once per recipient, as it ends, with the outcome and `straight` the result will carry. */
+  onEnd?(name: string, outcome: SendOutcome, straight: boolean): void;
   /**
    * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
    * yet to press Receive, starting over once the file is offered; a download under way is
@@ -120,8 +121,8 @@ export type SendOptions = SenderInput & {
  */
 export type AddRecipient = (name: string) => "added" | "full" | "ended";
 
-/** How one recipient ended: `name` is "" for the unnamed link. */
-export type SendResult = { name: string; outcome: SendOutcome };
+/** How one recipient ended: `name` is "" for the unnamed link. `straight`: delivered, and all of it is known to have gone directly. */
+export type SendResult = { name: string; outcome: SendOutcome; straight: boolean };
 
 /** How a recipient's transfer ended, or undefined while it can still change. */
 export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
@@ -160,6 +161,7 @@ type Tracked = {
   sent: number;
   timer?: IdleTimer;
   outcome?: SendOutcome;
+  straight: boolean;
 };
 
 /**
@@ -176,6 +178,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     status: "",
     // Progress from 0 bytes comes before the form, so before it's known whether anything is asked for.
     sent: askText || askPick ? 0 : -1,
+    straight: false,
   }));
   const byLink = new Map<string, Tracked>();
   let done = false;
@@ -183,9 +186,9 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   const finished = new Promise<void>((r) => {
     resolve = r;
   });
-  // Submitting, the last `already-hosted`. The server answers each re-host, every REHOST_AFTER_MS,
-  // with one while another connection holds the request's link, so one within two of them means it
-  // still does when the wait runs out (0063).
+  // Submitting, the last `already-hosted` that isn't put down to a lost connection. The server
+  // answers each re-host, every REHOST_AFTER_MS, with one while another connection holds the
+  // request's link, so one within two of them means it still does when the wait runs out (0063).
   let refusedAt: number | undefined;
   const taken = () => refusedAt !== undefined && Date.now() - refusedAt <= 2 * REHOST_AFTER_MS;
   // Set once the sender exists; nothing below calls it before then.
@@ -220,13 +223,14 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       }
     };
 
-  const end = (t: Tracked, outcome: SendOutcome) => {
+  const end = (t: Tracked, outcome: SendOutcome, straight = false) => {
     if (t.outcome || done) {
       return;
     }
     t.outcome = outcome;
+    t.straight = straight;
     t.timer?.stop();
-    options.onEnd?.(t.name, outcome);
+    options.onEnd?.(t.name, outcome, straight);
     if (tracked.every((other) => other.outcome)) {
       done = true;
       resolve();
@@ -264,12 +268,6 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     log: options.log,
     ...(options.target && {
       onRefused() {
-        if (refusedAt === undefined) {
-          // One line, not one per refusal.
-          options.log(
-            "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…",
-          );
-        }
         refusedAt = Date.now();
       },
       ...(options.onRequester && { onRequester: options.onRequester }),
@@ -321,7 +319,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         }
         const outcome = outcomeOf(recipient);
         if (outcome) {
-          end(t, outcome);
+          end(t, outcome, wentStraight(recipient));
         }
       }
     },
@@ -376,7 +374,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       if (done) {
         return "ended";
       }
-      const t: Tracked = { name, status: "", sent: -1 };
+      const t: Tracked = { name, status: "", sent: -1, straight: false };
       // Tracked before its link goes out, so an abort from within onLink ends it too.
       tracked.push(t);
       if (!host(t)) {
@@ -389,7 +387,11 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       options.onReady?.(add);
     }
     await finished;
-    return tracked.map((t) => ({ name: t.name, outcome: t.outcome ?? "failed" }));
+    return tracked.map((t) => ({
+      name: t.name,
+      outcome: t.outcome ?? "failed",
+      straight: t.straight,
+    }));
   } finally {
     for (const t of tracked) {
       t.timer?.stop();

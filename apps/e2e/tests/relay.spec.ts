@@ -42,9 +42,6 @@ test.skip(!process.env.FIDANT_E2E_RELAYS_FILE, "coturn not found; brew install c
 // The server checks each relay at startup, and again after every restart, so `loc` is up soon.
 test.beforeAll(({ playwright }) => relayUp(playwright));
 
-const loopbackRelay =
-  "Firefox pairs the local coturn's 127.0.0.1 relay candidates with no LAN candidate and ends ICE at once, and adding the sender's relay doesn't bring it back";
-
 const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 /** The signaling messages of type `t` that an actor sent or received so far. */
@@ -153,7 +150,10 @@ for (const transport of ["udp", "tcp"] as const) {
     canary,
     browserName,
   }) => {
-    test.skip(browserName === "firefox", loopbackRelay);
+    test.skip(
+      browserName === "firefox",
+      "Firefox's DTLS sometimes fails when the recipient's side of the relayed route is up first, and the recipient then has to press Try again (0209)",
+    );
     const stdoutStart = await sizeOf(serverStdoutLog);
     const coturnStart = await sizeOf(coturnLog);
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
@@ -194,6 +194,11 @@ for (const transport of ["udp", "tcp"] as const) {
       await expect(log).not.toContainText("Route: direct");
       // The log and the connection line also say "through our relay".
       await expect(page.getByText("Through our relay", { exact: true })).toBeVisible();
+      if (page === sender) {
+        await expect(
+          page.getByText("Delivered through Anna's link", { exact: true }),
+        ).toBeVisible();
+      }
       // The receive page also explains the relay, with nothing to open.
       if (page === recipient) {
         await expect(
@@ -381,7 +386,6 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   canary,
   browserName,
 }) => {
-  test.skip(browserName === "firefox", loopbackRelay);
   const stdoutStart = await sizeOf(serverStdoutLog);
   const coturnStart = await sizeOf(coturnLog);
   const { file, sender, recipient, allow, linkId, hosts } = await asked(
@@ -446,7 +450,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   // fails at once, since the relay refuses the sender's only address, and the page waits for the
   // sender to add its relay, 3 s after the answer on its faked clock (FID-869). WebKit doesn't
   // report that failure.
-  if (browserName === "chromium") {
+  if (browserName !== "webkit") {
     await expect.poll(() => peerList(recipient, "peerStates")).toContain("failed");
   }
   await sender.clock.fastForward(3000);
@@ -471,14 +475,30 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
 });
 
+test("a sender whose browser may use only the relay is asked too, and sends through it", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+  const sender = await relayOnly(actor, "sender", "udp");
+  const link = await hostFor(sender, file, leaks);
+  const recipient = await relayOnly(actor, "recipient", "udp");
+  await recipient.goto(link);
+  await sender
+    .getByRole("button", { name: "Allow our relay for Anna", exact: true })
+    .click({ timeout: 15_000 });
+  await expect(takeButton(recipient)).toBeVisible({ timeout: 30_000 });
+  expect(sha256Hex(await download(recipient, file))).toBe(sha256Hex(file.bytes));
+  await expect(sender.getByText("Through our relay", { exact: true })).toBeVisible();
+});
+
 test("a sender who allows the relay hears no more alerts, even ten minutes on", async ({
   actor,
   observed,
   leaks,
   canary,
-  browserName,
 }) => {
-  test.skip(browserName === "firefox", loopbackRelay);
   // The refusal that ends the waiting attempt is held: the recipient would rejoin within
   // milliseconds of Allow, and the sender's new connection arms its 20 s setup timeout
   // (SETUP_TIMEOUT_MS) on the faked clock, which the ten-minute jump below would fire.
@@ -522,9 +542,7 @@ test("a sender whose grant a rolled-back server refuses hosts its links again wi
   observed,
   leaks,
   canary,
-  browserName,
 }) => {
-  test.skip(browserName === "firefox", loopbackRelay);
   // A server from before 0036, as after a rollback, answers a `host` with `turnLinks` with
   // `bad-message` and closes the socket. This route plays that part and passes the rest on.
   const sockets: Record<string, unknown>[][] = [];
@@ -587,9 +605,7 @@ for (const end of ["leaves", "is removed"] as const) {
     observed,
     leaks,
     canary,
-    browserName,
   }) => {
-    test.skip(browserName === "firefox", loopbackRelay);
     const { sender, recipient, allow } = await asked(actor, observed, leaks, canary);
     await expect.poll(async () => (await alertsOf(sender)).beeps).toEqual([1]);
 
@@ -619,9 +635,7 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
   observed,
   leaks,
   canary,
-  browserName,
 }) => {
-  test.skip(browserName === "firefox", loopbackRelay);
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
 
   const { context, page: sender } = await actor("sender");
@@ -927,9 +941,7 @@ test("the submit page asks for the relay before the requester's form can arrive"
   actor,
   leaks,
   canary,
-  browserName,
 }) => {
-  test.skip(browserName === "firefox", loopbackRelay);
   const label = `Access code ${base32Token(canary.fork("label"), 8)}`;
   leaks.watchText("label", label);
   const text = base32Token(canary.fork("text"), 40);
@@ -977,9 +989,7 @@ test("a group's submit page asks for the relay once, for the form and the answer
   actor,
   leaks,
   canary,
-  browserName,
 }) => {
-  test.skip(browserName === "firefox", loopbackRelay);
   const label = `Lunch order ${base32Token(canary.fork("label"), 8)}`;
   leaks.watchText("label", label);
   const text = base32Token(canary.fork("text"), 40);
@@ -1006,9 +1016,7 @@ test("a yes to the relay on a group's submit page ends with Remove submission", 
   observed,
   leaks,
   canary,
-  browserName,
 }) => {
-  test.skip(browserName === "firefox", loopbackRelay);
   const label = `Lunch order ${base32Token(canary.fork("label"), 8)}`;
   leaks.watchText("label", label);
   const text = base32Token(canary.fork("text"), 40);

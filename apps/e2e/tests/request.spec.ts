@@ -31,6 +31,7 @@ import {
 } from "../src/cli.ts";
 import {
   allowClipboard,
+  askingNotification,
   breakableSender,
   canaryFile,
   choose,
@@ -51,9 +52,11 @@ import {
   openTraces,
   pill,
   recordTotals,
+  serverSwitch,
   submission,
   submitted,
   tabKey,
+  tabTo,
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
@@ -937,6 +940,11 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.code, ended.stderr).toBe(0);
     await expect(submissions).toHaveCount(2);
 
+    // Stopped, the card holds the only copy of the files, so the page asks until each is saved (0216).
+    await page.getByRole("button", { name: "Stop collecting" }).click();
+    await page.getByRole("button", { name: "Stop collecting" }).click();
+    await expect(page.getByRole("status", { name: "Request link for Group 1" })).toHaveCount(0);
+
     // Each card lists the file by name and size; Download saves the bytes that were sent.
     for (const [i, file] of files.entries()) {
       const listed = submissions.nth(i);
@@ -949,6 +957,7 @@ test.describe("submitting to a request with the CLI", () => {
       const saved = await downloading;
       expect(saved.suggestedFilename().normalize()).toBe(file.name);
       expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
+      await expect.poll(() => closing(page), `asks after ${i + 1} of 2 downloads`).toBe(i === 0);
     }
   });
 
@@ -1937,6 +1946,68 @@ test("Clear it takes one transfer at a time and leaves the tab's others working"
   expect(await first?.evaluate((el) => el.isConnected), "a new announcement").toBe(false);
 });
 
+/** Windows on each side of the limits where the bottom bar and the pill stick (`--bars-fit` in styles.css): width, height, text size, and whether they do. */
+const WINDOWS = [
+  [320, 256, "100%", false],
+  [320, 640, "200%", false],
+  [360, 800, "150%", false],
+  [287, 640, "100%", false],
+  [288, 640, "100%", true],
+  [512, 384, "100%", false],
+  [512, 385, "100%", true],
+  [288, 385, "100%", true],
+  [640, 319, "100%", false],
+  [639, 320, "100%", false],
+  [640, 320, "100%", true],
+  [768, 1024, "200%", true],
+] as const;
+
+/** Sets the page's text size and gives what `page` hides from each control as focus goes through them all and back, and where its bottom bar is. */
+const look = (page: Page, size: string) =>
+  page.evaluate((fontSize) => {
+    document.documentElement.style.fontSize = fontSize;
+    // The menu's links grow or shrink over the page until their transition ends.
+    for (const change of document.getAnimations()) {
+      if (change instanceof CSSTransition) {
+        change.finish();
+      }
+    }
+    const box = (selector: string) =>
+      [...document.querySelectorAll(selector)]
+        .find((el) => el.checkVisibility())
+        ?.getBoundingClientRect() ?? new DOMRect();
+    const covers = "header, [data-page-bar], [data-pill]";
+    const stops = [
+      ...document.querySelectorAll<HTMLElement>(
+        "main :is(a, button, input, textarea), :is(footer, [data-page-bar], [data-pill]) :is(a, button)",
+      ),
+    ];
+    scrollTo(0, 0);
+    const hidden = [...stops, ...stops.toReversed()].flatMap((stop) => {
+      stop.focus();
+      const { x, y, width, height } = stop.getBoundingClientRect();
+      // Firefox leaves a control taller than the room where focus finds any part of it on screen.
+      const shows = [0.05, 0.5, 0.95].some((part) => {
+        const top = document.elementFromPoint(x + width / 2, y + height * part);
+        return top && top.closest(covers) === stop.closest(covers);
+      });
+      return shows || document.activeElement !== stop ? [] : [stop.outerHTML.slice(0, 200)];
+    });
+    (document.activeElement as HTMLElement).blur();
+    scrollTo(0, document.documentElement.scrollHeight);
+    const overFooter = box("footer").bottom - box("[data-page-bar]").top;
+    scrollTo(0, 400);
+    const end = Math.min(innerHeight, box("[data-page-bar]").top);
+    return {
+      hidden,
+      overFooter,
+      sticks: end < innerHeight,
+      free: (end - box("header").bottom) / innerHeight,
+      sideways: document.documentElement.scrollWidth - innerWidth,
+      status: box("[data-bar-text]").height > 0,
+    };
+  }, size);
+
 test("two finished transfers each ask before Clear it and hide no control in a small window", async ({
   demo,
   leaks,
@@ -1964,36 +2035,25 @@ test("two finished transfers each ask before Clear it and hide no control in a s
   // The send page has the bottom bar too, which leaves the least room.
   await goTo("Send");
   await expect(rows).toHaveCount(2);
-  // 400 % zoom, where the rows end the page, and a phone on its side, where they stay in view.
-  for (const [width, height, floats] of [
-    [320, 256, false],
-    [660, 320, true],
-  ] as const) {
-    await page.setViewportSize({ width, height });
-    await page.locator("main:visible h1").focus();
-    await page.evaluate(() => scrollTo(0, 0));
-    await (floats ? expect(last).toBeInViewport({ ratio: 1 }) : expect(last).not.toBeInViewport());
-    for (let i = 0; i < 60 && !(await last.evaluate((el) => el === document.activeElement)); i++) {
-      await page.keyboard.press(tabKey(page));
-      const covered = () =>
-        page.evaluate(() => {
-          const el = document.activeElement ?? document.body;
-          const box = el.getBoundingClientRect();
-          const inset = Math.min(10, box.height / 2);
-          // The file field is taller than the room between the header and the pill.
-          const shows = [box.top + inset, box.top + box.height / 2, box.bottom - inset].some(
-            (y) => {
-              const top = document.elementFromPoint(box.x + box.width / 2, y);
-              const over = top?.closest("header, [data-page-bar], [data-pill]");
-              return top && (!over || over.contains(el));
-            },
-          );
-          return shows ? "" : el.outerHTML.slice(0, 200);
-        });
-      await expect.poll(covered, `covered at ${width}x${height}`).toBe("");
+  for (const count of [2, 3]) {
+    if (count === 3) {
+      // A copy of a row stands in for a third transfer.
+      await rows.last().evaluate((row) => row.after(row.cloneNode(true)));
     }
-    await expect(last, "reached with Tab").toBeFocused();
+    for (const [width, height, size, sticks] of WINDOWS) {
+      await page.setViewportSize({ width, height });
+      const at = `${count} rows at ${width}x${height}, ${size}`;
+      const found = await look(page, size);
+      expect.soft(found.hidden, `hidden, ${at}`).toEqual([]);
+      expect.soft(found.sticks, `the bar sticks, ${at}`).toBe(sticks);
+      const shows = expect.soft(pill(page), `the pill sticks, ${at}`);
+      await (sticks ? shows : shows.not).toBeInViewport();
+    }
   }
+  await rows.last().evaluate((row) => row.remove());
+  await look(page, "100%");
+  await page.locator("main:visible h1").focus();
+  await tabTo(page, last);
 
   const received = rows.first();
   const requested = rows.last();
@@ -2006,6 +2066,227 @@ test("two finished transfers each ask before Clear it and hide no control in a s
   await requested.getByRole("button", { name: "Clear anyway" }).press("Enter");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("What you received is still in this tab.");
+});
+
+test("the bars leave the send, request and submit pages room at 400 % zoom, with 200 % text and on a phone on its side", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Access code");
+  const requester = await demo.open("recipient");
+  const link = await ask(requester, "text", label);
+  const submitter = await openSubmit(demo, link, "submitter");
+  await expect(submitter.getByLabel(label)).toBeVisible();
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const [sender, swedish] = [await demo.open("sender"), await demo.open("swedish")];
+  for (const [page, path, next] of [
+    [sender, "/send#secret", "Continue"],
+    [swedish, "/sv/skicka#secret", "Fortsätt"],
+  ] as const) {
+    await page.setViewportSize({ width: 320, height: 256 });
+    await page.goto(path);
+    await page.locator("textarea").fill(text);
+    await page.getByRole("button", { name: next }).click();
+    const name = page.locator("#recipient-name");
+    await expect(name).toBeFocused();
+    await expect(name, "the field Continue focuses").toBeInViewport({ ratio: 0.95 });
+    await name.fill("Anna");
+    await name.press("Enter");
+    await expect(page.locator("[data-page-bar]")).toContainText(/0\s(of|av)\s1/);
+  }
+
+  for (const [name, page] of Object.entries({ sender, swedish, requester, submitter })) {
+    for (const lang of name === "requester" || name === "submitter" ? ["en", "sv"] : [""]) {
+      if (lang === "sv") {
+        await choose(page, "Language", "Svenska");
+      }
+      for (const [width, height, size, sticks] of WINDOWS) {
+        await page.setViewportSize({ width, height });
+        const found = await look(page, size);
+        const at = `${name} ${lang} at ${width}x${height}, ${size}`;
+        expect.soft(found.hidden, `hidden, ${at}`).toEqual([]);
+        expect.soft(found.sticks, `the bar sticks, ${at}`).toBe(sticks);
+        expect.soft(found.overFooter, `over the footer, ${at}`).toBeLessThanOrEqual(0);
+        expect.soft(found.free, `free height, ${at}`).toBeGreaterThan(0.5);
+        expect.soft(found.sideways, `scrolls sideways, ${at}`).toBeLessThanOrEqual(0);
+        // Only a sender's page has something on its way here.
+        const waits = name === "sender" || name === "swedish";
+        expect.soft(found.status, `the bar's text above the cards, ${at}`).toBe(waits && !sticks);
+      }
+    }
+  }
+
+  // Where the bar sticks, focus on its button leaves the page where it was.
+  await sender.setViewportSize({ width: 360, height: 800 });
+  await look(sender, "100%");
+  const moved = await sender.evaluate(() => {
+    scrollTo(0, 200);
+    document.querySelector<HTMLElement>("[data-page-bar] [aria-haspopup]")?.focus();
+    return scrollY - 200;
+  });
+  await expect(sender.getByRole("button", { name: /^Traces/ })).toBeFocused();
+  expect(moved, "scrolled by focus on the bar").toBe(0);
+
+  // With large text on a phone the menu scrolls to the link with focus and to the page's own, and the row about what is still on its way fits.
+  for (const [page, how] of [
+    [sender, "How it works"],
+    [swedish, "Så fungerar det"],
+  ] as const) {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await look(page, "200%");
+    const menu = page.locator("header nav").getByRole("link");
+    await menu.nth(1).focus();
+    await page.keyboard.press(tabKey(page));
+    await expect(menu.nth(2)).toBeFocused();
+    await expect(menu.nth(2), "the link with focus").toBeInViewport({ ratio: 0.9 });
+    await menu.first().focus();
+    await page.locator("footer").getByRole("link", { name: how, exact: true }).click();
+    await expect(menu.nth(2)).toHaveAttribute("aria-current", "page");
+    await expect(menu.nth(2), "the page's own link").toBeInViewport({ ratio: 0.9 });
+    for (const [width, height, size] of [
+      [320, 640, "200%"],
+      [288, 385, "100%"],
+      [576, 769, "200%"],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      // Firefox finds nothing at a row that has just faded in, so this waits until a click would land.
+      await pill(page).getByRole("link").click({ trial: true });
+      const at = `${how} at ${width}x${height}, ${size}`;
+      expect.soft((await look(page, size)).hidden, `hidden, ${at}`).toEqual([]);
+      const cut = await pill(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect.soft(cut, `cut off the row, ${at}`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
+test("one bar sums up two request links, names the one that needs the requester and goes to it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Signed form");
+  const [first, second] = ["first", "second"].map((name) =>
+    makeFile(leaks, canary.fork(name), 1000),
+  ) as [CanaryFile, CanaryFile];
+  const long = "The accounting office in Stockholm, third floor";
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "file", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Add link" }).click();
+  await page.getByRole("radio", { name: "Safety number" }).check();
+  const name = page.getByRole("textbox", { name: /^Name/ });
+  await name.fill(long);
+  await name.press("Enter");
+  const submit = async (link: string, who: string, file: CanaryFile) => {
+    const shown = page.getByRole("status", { name: `Request link for ${link}` });
+    await expect(shown).toHaveText(/#/);
+    const sender = await openSubmit(demo, (await shown.textContent()) ?? "", who);
+    await chooseFor(sender, label, file);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  };
+  const bar = page.locator("[data-page-bar]");
+  const card = (name: string) => page.getByRole("listitem", { name, exact: true });
+
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toContainText("0 of 2 links done");
+  await expect(name, "adding a link leaves focus").toBeFocused();
+  const traces = await openTraces(page);
+  await expect(traces.getByRole("heading", { level: 3 })).toHaveText(["Person 1", long]);
+  await traces.getByRole("button", { name: "Close" }).click();
+
+  await submit(long, "sender", second);
+  await requesterNumber(page, long);
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(bar).toContainText("Compare the safety number");
+  for (const [width, height, size, sticks] of WINDOWS) {
+    await page.setViewportSize({ width, height });
+    const found = await look(page, size);
+    const at = `at ${width}x${height}, ${size}`;
+    expect.soft(found.hidden, `hidden, ${at}`).toEqual([]);
+    expect.soft(found.sticks, `the bar sticks, ${at}`).toBe(sticks);
+    expect.soft(found.free, `free height, ${at}`).toBeGreaterThan(0.5);
+    expect.soft(found.sideways, `scrolls sideways, ${at}`).toBeLessThanOrEqual(0);
+    expect.soft(found.status, `the bar's text above the cards, ${at}`).toBe(!sticks);
+  }
+  const show = bar.getByRole("button", { name: `Show ${long}` });
+  for (const width of [320, 1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await look(page, "100%");
+    const named = await bar.getByText(long, { exact: true }).boundingBox();
+    const button = await show.boundingBox();
+    expect
+      .soft((named?.x ?? 0) + (named?.width ?? 0), `the name ends before Show at ${width}`)
+      .toBeLessThanOrEqual(button?.x ?? 0);
+  }
+  await show.click();
+  await expect(card(long).getByText("Compare the safety number with the sender")).toBeFocused();
+  const compare = page.getByRole("button", { name: `Compare number for ${long}` });
+  await expect(compare).toBeInViewport();
+  // A held reply: Show goes to what holds it.
+  await compare.click();
+  await page.getByRole("button", { name: `It differs for ${long}` }).click();
+  await expect(bar).toContainText("The reply is held");
+  await show.click();
+  await expect.soft(card(long).getByText(NUMBER_DIFFERS)).toBeFocused();
+  await fingerprint(card(long)).fill("x");
+  await show.click();
+  await expect.soft(result(card(long), NO_MATCH)).toBeFocused();
+  await fingerprint(card(long)).fill("");
+  await compare.click();
+  await page.getByRole("button", { name: `It matches for ${long}` }).click();
+
+  await expect(bar).toContainText("Save file");
+  await expect(bar).toContainText("0 of 2 links done");
+  await card(long).getByRole("link", { name: "Download" }).click();
+  await expect(bar).toContainText("1 of 2 links done");
+  await expect(bar.getByRole("button", { name: /^Show/ })).toHaveCount(0);
+  await submit("Person 1", "sender-b", first);
+  await bar.getByRole("button", { name: "Show Person 1" }).click();
+  await expect(card("Person 1").getByRole("heading", { name: label })).toBeFocused();
+  await expect(bar).not.toContainText("All links done");
+  await card("Person 1").getByRole("link", { name: "Download" }).click();
+  await expect(bar).toContainText("All links done");
+});
+
+test("Show takes the focus of what it hides, and the last link takes Notify me's answer with it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Signed form");
+  const page = await demo.open("recipient");
+  await page.addInitScript(askingNotification);
+  await ask(page, "file", label);
+  await page.getByRole("button", { name: "Add link" }).click();
+  const bar = page.locator("[data-page-bar]");
+  const answer = bar.getByText("Notifications on");
+  const submit = async (link: string, who: string) => {
+    const shown = page.getByRole("status", { name: `Request link for ${link}` });
+    await expect(shown).toHaveText(/#/);
+    const sender = await openSubmit(demo, (await shown.textContent()) ?? "", who);
+    await chooseFor(sender, label, makeFile(leaks, canary.fork(link), 1000));
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  };
+
+  await bar.getByRole("button", { name: "Notify me" }).focus();
+  await submit("Person 1", "sender");
+  await expect(bar.getByRole("button", { name: "Show Person 1" })).toBeFocused();
+  await page.getByRole("link", { name: "Download" }).click();
+  await expect(bar).toContainText("1 of 2 links done");
+  await bar.getByRole("button", { name: "Notify me" }).press("Enter");
+  await expect(answer).toBeFocused();
+  await submit("Person 2", "sender-b");
+  await expect(bar.getByRole("button", { name: "Show Person 2" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await page.getByRole("button", { name: "Remove Person 2" }).click();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole("button", { name: "Add link" }).click();
+  await expect(bar).toContainText("Waiting for the sender");
+  await expect(answer).toHaveCount(0);
 });
 
 test("a one-person answer over the cap waits for Receive or Decline", async ({
@@ -2155,6 +2436,8 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   // It matches takes the file without a click; a wrong pasted fingerprint holds its Download.
   expect(await requesterNumber(page, "Person 1")).toBe(theirs);
   await expect(submitted(sender)).toHaveCount(0);
+  const more = row.getByRole("link", { name: "More about how it works" });
+  await more.focus();
   await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_MATCHED);
@@ -2169,7 +2452,11 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await fingerprint(page).fill("");
   const bytes = await downloadItem(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-  await expect(submitted(sender)).toBeVisible();
+  await expect(row.getByText("Delivered straight to their device", { exact: true })).toBeVisible();
+  await expect(row.getByText("It didn't go through our relay.")).toBeVisible();
+  await expect(more).toBeFocused();
+  await expect(page.getByText("It came straight from the sender's device")).toBeVisible();
+  await expect(page.getByText("It didn't go through our relay.")).toBeVisible();
 });
 
 test("a received text is hidden again while a pasted fingerprint is wrong", async ({
@@ -2280,6 +2567,101 @@ test("Remove drops a waiting request link, and the other one still receives", as
   await page.getByRole("button", { name: "Remove Person 2" }).click();
   await expect(page.getByRole("heading", { name: "Your request links" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: /^Name/ })).toBeFocused();
+});
+
+test("the request page says when it can't reach the server, before the link is copied and while it waits", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  const setDown = await serverSwitch(page, true);
+  const alert = page.getByRole("alert");
+  const expectLost = async () => {
+    await expect(alert).toHaveAttribute("data-banner", "lost-server");
+    await expect(alert).toHaveText(
+      "Lost the connection to the server. Trying to reconnect… Anything already on its way can finish. Nobody new can connect until it's back, so keep this page open.",
+    );
+  };
+  const expectBack = async () => {
+    // A retry waits up to 30 s (retryDelay).
+    await page.clock.fastForward(30_000);
+    await expect(alert).toHaveCount(0);
+  };
+  await page.clock.install();
+  // Narrow, so the bar is tall enough to cover a step's heading.
+  await page.setViewportSize({ width: 360, height: 800 });
+  const step3 = page.getByRole("heading", { name: "Your request links" });
+
+  await ask(page, "text", label, "group");
+  await expectStepAtTop(step3);
+  await setDown(true);
+  // The page waits LOST_AFTER_MS (10 s) before it says so.
+  await page.clock.fastForward(10_000);
+  await expectLost();
+  const top = (await step3.boundingBox())?.y ?? 0;
+  const bar = await alert.boundingBox();
+  expect(top, "the bar came over step 3").toBeGreaterThanOrEqual(
+    (bar?.y ?? 0) + (bar?.height ?? 0),
+  );
+  await expect(page.getByRole("button", { name: "Copy link for Group 1" })).toBeEnabled();
+  await setDown(false);
+  await expectBack();
+
+  await setDown(true);
+  // Then only the one-person link can bring the bar.
+  await page.getByRole("button", { name: "Remove Group 1" }).click();
+  await page.getByRole("radio", { name: "One person" }).check();
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: "Request link for Person 1" });
+  await expect(shown).toHaveText(/\/s\//);
+  const link = (await shown.textContent()) ?? "";
+  // Shown once the page began its attempt, which starts the 10 s.
+  await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
+  await page.clock.fastForward(10_000);
+  await expectLost();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  await expectStepAtTop(step3);
+  // The bar sticks where it fits and covers nothing that has focus; at 400 % zoom it scrolls away.
+  for (const [width, height, sticks] of [
+    [360, 800, true],
+    [320, 256, false],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const covered = await page.evaluate(() => {
+      const bar = document.querySelector('[data-banner="lost-server"]');
+      const stops = document.querySelectorAll<HTMLElement>(
+        "main :is(a, button, input):not(:disabled)",
+      );
+      return [...stops].reverse().flatMap((stop) => {
+        stop.focus();
+        const box = stop.getBoundingClientRect();
+        const over = bar?.getBoundingClientRect();
+        const hidden = !over || (box.top >= over.top - 1 && box.bottom <= over.bottom + 1);
+        return hidden && document.activeElement === stop ? [stop.outerHTML.slice(0, 200)] : [];
+      });
+    });
+    expect(covered, `under the bar at ${width}x${height}`).toEqual([]);
+    await page.getByRole("button", { name: "Copy link for Person 1" }).focus();
+    await (sticks ? expect(alert).toBeInViewport() : expect(alert).not.toBeInViewport());
+    // There the bottom bar says it in place of its second line.
+    const bar = page.locator("[data-page-bar]");
+    await expect(bar.getByText("Couldn't reach the server")).toBeVisible({ visible: !sticks });
+    await expect(bar.getByText("Keep the tab open")).toBeVisible({ visible: sticks });
+  }
+  await setDown(false);
+  await expectBack();
+
+  // The link made while the server was gone works.
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(submitted(sender)).toBeVisible();
 });
 
 test("Add link is off while the server's most links wait, and on again after Remove", async ({

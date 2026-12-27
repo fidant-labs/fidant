@@ -168,7 +168,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara.",
+            "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara. Tills den har svarat håller den också kvar IP-adressen som anropet kom från, som är Slacks, inte din, för att räkna anrop. Adressen skrivs aldrig till loggen.",
           ],
           [
             "",
@@ -195,7 +195,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, sidan Be om en fil, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig, eller någon av sidorna Integritet, Om Fidant, Villkor, Säkerhet och Appar eller sidan om Slack inne i appen, när någon av er byter språk och vilket språk mottagarens sida eller en förfrågningslänks sida visar. Sidorna Integritet, Om Fidant, Villkor, Säkerhet, Appar och Slack delar en text, så den ser att du öppnade någon av dem, inte vilken. Sidorna som skickar, ber om och tar emot en fil delar också en text, så den texten visar inte vilken av dem du öppnade, men varje sidas eget skript gör det. Varken skriptförfrågningarna eller Skicka-sidans adress visar om du skickar en fil eller en hemlighet: en sida med ett skript skickar båda.",
+            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, sidan Be om en fil, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig, eller någon av sidorna Integritet, Om Fidant, Villkor, Säkerhet och Appar eller sidan om Slack inne i appen, när någon av er byter språk och vilket språk mottagarens sida eller en förfrågningslänks sida visar. Sidorna Integritet, Om Fidant, Villkor, Säkerhet, Appar och Slack delar en text, så den ser att du öppnade någon av dem, inte vilken. Sidorna som skickar, ber om och tar emot en fil delar också en text, så den texten visar inte vilken av dem du öppnade, men varje sidas eget skript gör det. Varken skriptförfrågningarna eller adressen /sv/skicka visar om du skickar en fil eller en hemlighet: en och samma sida skickar båda, och den hämtar samma skript när den öppnas. Det finns ett undantag. Sidan använder ett litet skript för att kontrollera stora filer, och din webbläsare har det normalt kvar från när sidan öppnades. Om den inte har det hämtar den skriptet igen när du lägger till mer än 4 MiB. Hemligheter är aldrig så stora, så CDN:et ser att du lägger till en fil.",
           ],
           [
             "",
@@ -275,7 +275,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om en sidas anslutning till vår server bryts under överföringen och sidan ansluter igen: en rad om att den tog tillbaka sin plats, eller om att den nekades. Den visar att en sidas anslutning bröts, och när, men inte vems.",
+            "Om en sidas anslutning till vår server bryts under överföringen och sidan ansluter igen: en rad om att den tog tillbaka sin plats, eller om att den nekades. Den visar att en sidas anslutning bröts, och när, men inte vems. Om mottagaren avbröt eller tackade nej innan avsändarens sida var tillbaka kan en rad till följa, om att mottagaren lämnade eller om att avsändaren nekade den, som antyder att det var avsändarens.",
           ],
           [
             "",
@@ -297,7 +297,7 @@ export const traces: TracesText = {
       },
       relay: {
         name: "Vårt relä",
-        kept: "Inget när trafiken har passerat, utom båda IP-adresserna i minnet om en webbläsare reserverade en reläadress och inte släppte den, till exempel för att den kraschade eller tappade nätverket: upp till en timme. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
+        kept: "Inget när trafiken har passerat, utom båda IP-adresserna i minnet om en reläadress som en webbläsare har reserverat inte släpps, till exempel för att webbläsaren kraschade eller tappade nätverket, eller för att reläet nekade begäran om att släppa den: upp till 10 minuter efter det. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
         never:
           "Nyckeln, filen eller hemligheten. Reläet kan inte låsa upp något av det som passerar.",
         lines: [
@@ -307,7 +307,7 @@ export const traces: TracesText = {
           ],
           [
             "direct",
-            "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen. Om du tillät reläet för en länk när din sida frågade reserverar mottagarens webbläsare en reläadress så fort den ansluter igen, så reläet kan få veta båda IP-adresserna även då.",
+            "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen. Om du tillät reläet för en länk när din sida frågade reserverar mottagarens webbläsare en reläadress så fort den ansluter igen, så reläet kan få veta båda IP-adresserna även då. Om du tillät reläet och din webbläsare har letat klart efter egna adresser inom en halv sekund utan att hitta någon, till exempel för att den är inställd på att bara ansluta via ett relä, reserverar den en reläadress direkt, så reläet kan få veta båda IP-adresserna även då, också om en direkt väg vinner.",
           ],
           [
             "relay",
@@ -328,7 +328,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, i högst 7 dagar, med anslutningstider, IP-adresser och datamängder.",
+            "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, med anslutningstider, IP-adresser och datamängder, också för webbläsare som bara frågar efter sin adress. Den stänger av sig själv och raderas inom 7 dagar.",
           ],
           [
             "",

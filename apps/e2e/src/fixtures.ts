@@ -577,13 +577,15 @@ export const recipientRow = (sender: Page, name: string) =>
   sender.getByRole("list", { name: "Recipients" }).getByRole("listitem").filter({ hasText: name });
 
 export const delivered = (sender: Page, name: string) =>
-  recipientRow(sender, name).getByText(`Delivered through ${name}'s link`);
+  recipientRow(sender, name).getByText(
+    new RegExp(`^Delivered (straight to their device, )?through ${name}'s link$`),
+  );
 
 /** The submit page's step 2, which comes with Submit (decision 0137). */
 export const submission = (sender: Page) => sender.getByRole("region", { name: "Your submission" });
 
 export const submitted = (sender: Page) =>
-  submission(sender).getByText("Delivered to the requester's page");
+  submission(sender).getByText(/^Delivered (to the requester's page|straight to their device)$/);
 
 /** From now on, keeps every progress total the page shows, in bytes; the returned function reads them (FID-781). */
 export async function recordTotals(page: Page): Promise<() => Promise<number[]>> {
@@ -721,13 +723,15 @@ export async function continueToLinks(page: Page): Promise<void> {
   await expect(heading).toBeInViewport({ ratio: 1 });
 }
 
-/** Expects the glide to the step that `heading` heads to have ended with the step's top at its scroll margin, and the heading just under the header. */
+/** Expects the glide to the step that `heading` heads to have ended with the step's top at its scroll margin, and the heading just under the header, or under the lost-server bar while it shows. */
 export async function expectStepAtTop(heading: Locator): Promise<void> {
   await expect
     .poll(() =>
       heading.evaluate((element) => {
         const step = element.closest("section");
-        const header = document.querySelector("header");
+        const header =
+          document.querySelector('[data-banner="lost-server"]:not([hidden] *)') ??
+          document.querySelector("header");
         if (!step || !header) {
           return "no step or no header";
         }
@@ -740,6 +744,81 @@ export async function expectStepAtTop(heading: Locator): Promise<void> {
       }),
     )
     .toBe("at the top");
+}
+
+/**
+ * Lets a test take the server away from `page` and give it back, from the start with `down`. While
+ * it is down, each socket closes before it opens, and the open ones drop: call the result with true,
+ * which waits for a socket to have opened, unless the server is down already, and then for a close,
+ * or false. With "hangs" each socket stays connecting until the call with false closes it.
+ */
+export async function serverSwitch(
+  page: Page,
+  down: boolean | "hangs" = false,
+): Promise<(down: boolean) => Promise<void>> {
+  type Switch = {
+    down: boolean | "hangs";
+    opens: number;
+    closes: number;
+    set(down: boolean): void;
+  };
+  await page.addInitScript((initial) => {
+    const sockets = new Set<WebSocket>();
+    const server: Switch = {
+      down: initial,
+      opens: 0,
+      closes: 0,
+      set(next) {
+        if (next !== server.down) {
+          server.opens = 0;
+          server.closes = 0;
+        }
+        const close = next || server.down === "hangs";
+        server.down = next;
+        for (const socket of close ? sockets : []) {
+          socket.close();
+        }
+      },
+    };
+    (globalThis as unknown as { server: Switch }).server = server;
+    globalThis.WebSocket = class extends globalThis.WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        sockets.add(this);
+        if (server.down === "hangs") {
+          Object.defineProperty(this, "readyState", { value: WebSocket.CONNECTING });
+          this.addEventListener("open", (event) => event.stopImmediatePropagation());
+          return;
+        }
+        this.addEventListener("open", () => {
+          server.opens++;
+        });
+        this.addEventListener("close", () => {
+          server.closes++;
+        });
+        if (server.down) {
+          this.close();
+        }
+      }
+    };
+  }, down);
+  return async (next) => {
+    if (next) {
+      await page.waitForFunction(() => {
+        const { server } = globalThis as unknown as { server: Switch };
+        return server.down || server.opens > 0;
+      });
+    }
+    await page.evaluate(
+      (value) => (globalThis as unknown as { server: Switch }).server.set(value),
+      next,
+    );
+    if (next) {
+      await page.waitForFunction(
+        () => (globalThis as unknown as { server: Switch }).server.closes > 0,
+      );
+    }
+  };
 }
 
 /** Ticks "Use our relay if needed" on step 2 of the send page, so after `continueToLinks`; a no-op when it is already ticked. A test that needs a relayed path calls it. */
@@ -757,12 +836,13 @@ export async function allowRelay(page: Page): Promise<void> {
   await options.dispatchEvent("click");
 }
 
-/** Runs in the page through addInitScript, so it may use nothing from this module: `cut()` closes its peers, `stalled` (set after `stallAt` CHUNKs) drops what its channels send, `held` queues it for `release()`, and `sent` counts frames by kind. */
+/** Runs in the page through addInitScript, so it may use nothing from this module: `cut()` closes its peers, `stalled` (set after `stallAt` CHUNKs) drops what its channels send, `held` (set after `holdAt` CHUNKs) queues it for `release()`, and `sent` counts frames by kind. */
 export function breakableSender() {
   const g = globalThis as {
     cut?: () => void;
     stalled?: boolean;
     stallAt?: number;
+    holdAt?: number;
     held?: boolean;
     release?: () => void;
     sent?: Record<number, number>;
@@ -771,11 +851,14 @@ export function breakableSender() {
   const sent: Record<number, number> = {};
   const queue: Array<() => void> = [];
   g.sent = sent;
+  const flush = () => {
+    while (!g.held && queue.length > 0) {
+      queue.shift()?.();
+    }
+  };
   g.release = () => {
     g.held = false;
-    for (const flush of queue.splice(0)) {
-      flush();
-    }
+    flush();
   };
   const peers: RTCPeerConnection[] = [];
   const Native = globalThis.RTCPeerConnection;
@@ -803,12 +886,12 @@ export function breakableSender() {
       if (kind === CHUNK && sent[kind] === g.stallAt) {
         g.stalled = true;
       }
+      if (kind === CHUNK && sent[kind] === g.holdAt) {
+        g.held = true;
+      }
     };
-    if (g.held) {
-      queue.push(out);
-    } else {
-      out();
-    }
+    queue.push(out);
+    flush();
   } as RTCDataChannel["send"];
 }
 
@@ -952,6 +1035,20 @@ export async function cuttableSignal(page: Page): Promise<CuttableSignal> {
     swallowed: () => [...swallowed],
     serverClosedAt: () => closedAt,
   };
+}
+
+/** For addInitScript: a browser that asks about notifications, and allows them on the first ask. */
+export function askingNotification() {
+  class AskingNotification {
+    static permission: NotificationPermission = "default";
+    static requestPermission(answer?: (permission: NotificationPermission) => void) {
+      AskingNotification.permission = "granted";
+      answer?.("granted");
+      return Promise.resolve<NotificationPermission>("granted");
+    }
+    close() {}
+  }
+  Object.assign(window, { Notification: AskingNotification });
 }
 
 /**

@@ -17,17 +17,19 @@ import {
   type IncomingHttpHeaders,
   type IncomingMessage,
   request,
+  type ServerResponse,
 } from "node:http";
 import { get as httpsGet, request as httpsRequest } from "node:https";
-import { type AddressInfo, connect } from "node:net";
-import { tmpdir } from "node:os";
+import { type AddressInfo, BlockList, connect } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, type TestContext, test } from "node:test";
+import { type TLSSocket, connect as tlsConnect } from "node:tls";
 import { HANDOFF_PAGE, HANDOFF_PAGE_SV, parseServerMessage } from "@fidant/protocol";
 import { WebSocket as WsClient } from "ws";
 import { relaySecret } from "./relay-secret.ts";
 import { type Relay, type Relays, startRelays } from "./relays.ts";
-import { ensureCert, serveRelays, serveStatic, startServer } from "./server.ts";
+import { ensureCert, limitBodies, serveRelays, serveStatic, startServer } from "./server.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "fidant-server-"));
 const root = join(dir, "dist");
@@ -411,6 +413,8 @@ test("serves over https with a generated certificate", async () => {
     const cert = new X509Certificate(ca);
     assert.match(cert.subjectAltName ?? "", /DNS:localhost/);
     assert.match(cert.subjectAltName ?? "", /IP Address:127\.0\.0\.1/);
+    // 91 bytes name P-256; LibreSSL's default spells the curve out in 335, which browsers refuse.
+    assert.equal(cert.publicKey.export({ type: "spki", format: "der" }).length, 91);
   } finally {
     server.close();
   }
@@ -1037,4 +1041,285 @@ test("startServer hands siteOrigin to signaling", async (t) => {
     rawSocket(port, ca, opened, "https://other.example"),
     /Unexpected server response: 403/,
   );
+});
+
+/** Starts the whole server and returns a way to write raw requests to it over TLS. */
+async function rawServer(t: TestContext, proxies?: BlockList, host = "localhost") {
+  const { server } = await startServer({
+    port: 0,
+    root,
+    certDir: join(dir, "certs"),
+    hosts: ["localhost"],
+    relays,
+    proxies,
+  });
+  const { port } = server.address() as AddressInfo;
+  const ca = ensureCert(join(dir, "certs"), []).cert;
+  const sockets: TLSSocket[] = [];
+  const webSockets: WsClient[] = [];
+  t.after(() => {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    for (const socket of webSockets) {
+      socket.terminate();
+    }
+    server.close();
+  });
+  const send = (text: string) => {
+    const socket = tlsConnect({ host, servername: "localhost", port, ca });
+    sockets.push(socket);
+    const state = { answer: "", closed: false };
+    socket.on("data", (chunk) => {
+      state.answer += chunk;
+    });
+    socket.on("error", () => {});
+    socket.once("close", () => {
+      state.closed = true;
+    });
+    socket.write(text);
+    return { socket, state };
+  };
+  /** Sends `text` on a new connection and resolves at the first bytes of the answer, or at its close. */
+  const ask = async (text: string) => {
+    const sent = send(text);
+    await new Promise((done) => sent.socket.once("close", done).once("data", done));
+    return sent;
+  };
+  /** Sends a request whose body misses its last byte, and resolves once the server has it. */
+  const hold = async (from = "192.0.2.1") => {
+    const arrived = once(server, "request");
+    const sent = send(
+      `POST /relay-secret/new HTTP/1.1\r\nhost: x\r\nx-forwarded-for: ${from}\r\ncontent-length: 4\r\n\r\nabc`,
+    );
+    await arrived;
+    return sent;
+  };
+  const openWebSocket = () => rawSocket(port, ca, webSockets);
+  return { server, ask, hold, openWebSocket };
+}
+
+test("a request whose body a route doesn't read is answered and its connection closed", {
+  timeout: 10_000,
+}, async (t) => {
+  const { ask } = await rawServer(t);
+  for (const [head, status] of [
+    ["POST /nothing HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\nabc", 405],
+    ["POST /nothing HTTP/1.1\r\nhost: x\r\ntransfer-encoding: chunked\r\n\r\n5\r\nab", 405],
+    ["GET /relay-status HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\nabc", 200],
+    ["GET / HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\n", 200],
+    ["POST / HTTP/1.1\r\nhost: x\r\nexpect: other\r\ncontent-length: 100\r\n\r\nabc", 417],
+  ] as const) {
+    const { socket, state } = await ask(head);
+    if (!state.closed) {
+      await once(socket, "close", { signal: AbortSignal.timeout(3000) });
+    }
+    assert.match(state.answer, new RegExp(`^HTTP/1.1 ${status} `), head);
+    assert.match(state.answer, /\r\nconnection: close\r\n/i, head);
+    assert.match(state.answer, /\r\nx-content-type-options: nosniff\r\n/i, head);
+  }
+});
+
+test("a request without a body keeps its connection open for the next one", {
+  timeout: 10_000,
+}, async (t) => {
+  const { ask } = await rawServer(t);
+  for (const length of ["", "content-length: 0\r\n"]) {
+    const { socket, state } = await ask(`GET /relay-status HTTP/1.1\r\nhost: x\r\n${length}\r\n`);
+    socket.write("GET /relay-status HTTP/1.1\r\nhost: x\r\n\r\n");
+    await once(socket, "data", { signal: AbortSignal.timeout(3000) });
+    assert.equal(state.answer.match(/HTTP\/1.1 200 /g)?.length, 2);
+    assert.equal(state.closed, false);
+  }
+});
+
+test("a body past the limit of bodies gets 503, and room returns when one ends", {
+  timeout: 10_000,
+}, async (t) => {
+  const waiting: ServerResponse[] = [];
+  const limited = createServer(
+    limitBodies(
+      (req, res) => {
+        if (req.method === "POST") {
+          waiting.push(res);
+        } else {
+          res.end("ok");
+        }
+      },
+      undefined,
+      2,
+    ),
+  );
+  await new Promise<void>((done) => limited.listen(0, done));
+  t.after(() => {
+    limited.close();
+    limited.closeAllConnections();
+  });
+  const { port } = limited.address() as AddressInfo;
+  const post = () => {
+    const req = request({ host: "localhost", port, method: "POST" });
+    req.on("error", () => {});
+    req.write("a");
+    return req;
+  };
+  const answer = async (req: ReturnType<typeof post>) =>
+    ((await once(req, "response")) as [IncomingMessage])[0];
+  const finishes = post();
+  await once(limited, "request");
+  const breaksOff = post();
+  await once(limited, "request");
+  const refused = await answer(post());
+  assert.equal(refused.statusCode, 503);
+  assert.equal(refused.headers.connection, "close");
+  assert.equal(refused.headers["cache-control"], "no-store");
+  assert.equal(refused.headers["x-content-type-options"], "nosniff");
+  assert.equal(refused.headers["referrer-policy"], "no-referrer");
+  assert.match(String(refused.headers["content-security-policy"]), /default-src/);
+  assert.equal((await fetch(`http://localhost:${port}/`)).status, 200);
+
+  const ended = Promise.all(waiting.map((res) => once(res, "close")));
+  const first = answer(finishes);
+  waiting[0]?.end();
+  assert.equal((await first).statusCode, 200);
+  breaksOff.destroy();
+  await ended;
+  const again = [post(), post()].map(answer);
+  while (waiting.length < 4) {
+    await once(limited, "request");
+  }
+  waiting[2]?.end();
+  waiting[3]?.end();
+  for (const res of await Promise.all(again)) {
+    assert.equal(res.statusCode, 200);
+  }
+});
+
+test("startServer lets 200 requests with a body wait and still answers one without", {
+  timeout: 10_000,
+}, async (t) => {
+  const { ask, hold } = await rawServer(t);
+  const held = [];
+  while (held.length < 200) {
+    held.push(await hold(`192.0.2.${held.length % 10}`));
+  }
+  const post = "POST /relay-secret/new HTTP/1.1\r\nhost: x\r\ncontent-length: 4\r\n\r\nabcd";
+  assert.match((await ask(post)).state.answer, /^HTTP\/1.1 503 /);
+  const get = "GET /relay-status HTTP/1.1\r\nhost: x\r\n\r\n";
+  assert.match((await ask(get)).state.answer, /^HTTP\/1.1 200 /);
+  assert.ok(held.every(({ state }) => state.answer === "" && !state.closed));
+});
+
+test("an address with its share of waiting bodies gets 503, another is served, and its room returns", {
+  timeout: 10_000,
+}, async (t) => {
+  const waiting: ServerResponse[] = [];
+  const limited = createServer(limitBodies((_req, res) => waiting.push(res), undefined, 9, 2));
+  await new Promise<void>((done) => limited.listen(0, done));
+  t.after(() => {
+    limited.close();
+    limited.closeAllConnections();
+  });
+  const { port } = limited.address() as AddressInfo;
+  const post = (from: string | string[]) => {
+    const req = request({
+      host: "localhost",
+      port,
+      method: "POST",
+      headers: { "x-forwarded-for": from },
+    });
+    req.on("error", () => {});
+    req.write("a");
+    return req;
+  };
+  const status = async (req: ReturnType<typeof post>) =>
+    ((await once(req, "response")) as [IncomingMessage])[0].statusCode;
+  const hold = async (from: string) => {
+    const req = post(from);
+    await once(limited, "request");
+    return req;
+  };
+  const finishes = await hold("198.51.100.1");
+  const breaksOff = await hold("203.0.113.9, 198.51.100.1");
+  assert.equal(await status(post("198.51.100.1")), 503);
+  assert.equal(await status(post(["203.0.113.9", "198.51.100.2"])), 400);
+  await hold("198.51.100.2");
+  assert.equal(waiting.length, 3);
+
+  const ended = Promise.all(waiting.slice(0, 2).map((res) => once(res, "close")));
+  waiting[0]?.end();
+  assert.equal(await status(finishes), 200);
+  breaksOff.destroy();
+  await ended;
+  await hold("198.51.100.1");
+  await hold("198.51.100.1");
+  assert.equal(waiting.length, 5);
+  assert.equal(await status(post("198.51.100.1")), 503);
+});
+
+test("startServer lets 32 requests with a body wait for one address and serves the next address", {
+  timeout: 10_000,
+}, async (t) => {
+  const { ask, hold } = await rawServer(t);
+  const held = [];
+  while (held.length < 32) {
+    held.push(await hold());
+  }
+  const post = (from: string) =>
+    ask(
+      `POST /nothing HTTP/1.1\r\nhost: x\r\nx-forwarded-for: ${from}\r\ncontent-length: 1\r\n\r\na`,
+    );
+  assert.match((await post("192.0.2.1")).state.answer, /^HTTP\/1.1 503 /);
+  assert.match((await post("192.0.2.2")).state.answer, /^HTTP\/1.1 405 /);
+  assert.ok(held.every(({ state }) => state.answer === "" && !state.closed));
+});
+
+test("a body's forwarded address counts only from a configured proxy", {
+  timeout: 10_000,
+}, async (t) => {
+  const lan = Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a?.family === "IPv4" && !a.internal)?.address;
+  if (!lan) {
+    t.skip("no LAN address");
+    return;
+  }
+  const proxies = new BlockList();
+  proxies.addAddress(lan, "ipv4");
+  const trusting = await rawServer(t, proxies, lan);
+  const direct = await rawServer(t, undefined, lan);
+  for (let i = 0; i < 32; i++) {
+    await trusting.hold();
+    await direct.hold();
+  }
+  const post = (forwarded: string) =>
+    `POST /nothing HTTP/1.1\r\nhost: x\r\n${forwarded}content-length: 1\r\n\r\na`;
+  const other = post("x-forwarded-for: 192.0.2.2\r\n");
+  assert.match((await trusting.ask(other)).state.answer, /^HTTP\/1.1 405 /);
+  assert.match((await direct.ask(other)).state.answer, /^HTTP\/1.1 503 /);
+  const twoLines = post("x-forwarded-for: 192.0.2.2\r\nx-forwarded-for: 192.0.2.3\r\n");
+  assert.match((await trusting.ask(twoLines)).state.answer, /^HTTP\/1.1 400 /);
+});
+
+test("at the connection limit a new connection is closed, an idle one makes room, and a WebSocket and an unfinished request stay", {
+  timeout: 10_000,
+}, async (t) => {
+  const { server, ask, hold, openWebSocket } = await rawServer(t);
+  assert.equal(server.maxConnections, 1500);
+  server.maxConnections = 3;
+  const { socket } = await openWebSocket();
+  const held = await hold();
+  const get = "GET /relay-status HTTP/1.1\r\nhost: x\r\n\r\n";
+  const idle = await ask(get);
+  assert.match(idle.state.answer, /^HTTP\/1.1 200 /);
+
+  const refused = await ask(get);
+  assert.equal(refused.state.answer, "");
+  if (!idle.state.closed) {
+    await once(idle.socket, "close", { signal: AbortSignal.timeout(3000) });
+  }
+  assert.match((await ask(get)).state.answer, /^HTTP\/1.1 200 /);
+  assert.equal(socket.readyState, WsClient.OPEN);
+  held.socket.write("d");
+  await once(held.socket, "data", { signal: AbortSignal.timeout(3000) });
+  assert.match(held.state.answer, /^HTTP\/1.1 400 /);
 });
