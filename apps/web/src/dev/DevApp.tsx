@@ -29,7 +29,7 @@ const PLAY_MS = 1500;
  */
 const BESIDE_THE_PAGE = `
 body { padding-right: 16rem !important; }
-[data-page-bar] { right: 16rem !important; }
+[data-page-bar] { margin-right: 16rem !important; }
 @media (max-width: 63.99rem) {
   [data-slot="sheet-content"] { right: 16rem !important; max-width: calc(100vw - 16rem) !important; }
   [data-slot="sheet-overlay"] { right: 16rem !important; }

@@ -893,9 +893,11 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     await expect(delivered(sender, name)).toBeAttached();
   }
   await expect(
-    sender.getByText("Every link has delivered what you sent. You can close this tab.", {
-      exact: true,
-    }),
+    sender
+      .getByRole("status")
+      .getByText("Every link has delivered what you sent. You can close this tab.", {
+        exact: true,
+      }),
   ).toBeAttached();
   // The files and the secret each have a line, with where they are and for how long.
   for (const [page, lines] of [

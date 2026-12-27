@@ -843,13 +843,14 @@ async function countScreenLocks(page: Page): Promise<void> {
   // Headless Chromium refuses without it.
   await page.context().grantPermissions(["screen-wake-lock"]);
   await page.addInitScript(() => {
-    const g = globalThis as { granted?: number };
+    const g = globalThis as { granted?: number; everGranted?: boolean };
     let count = 0;
     g.granted = count;
     const request = WakeLock.prototype.request;
     WakeLock.prototype.request = async function (type) {
       const lock = await request.call(this, type);
       g.granted = ++count;
+      g.everGranted = true;
       lock.addEventListener("release", () => {
         g.granted = --count;
       });
@@ -890,6 +891,12 @@ test("a recipient who leaves mid-download shows the sender's card as interrupted
   await expect(takeButton(first)).toBeVisible();
   await expectScreenLocks(sender, 0);
   await expectScreenLocks(first, 0);
+  if (isChromium(sender)) {
+    // Safari gives the sender's page a lock later only if a tap got one before.
+    expect(await sender.evaluate(() => (globalThis as { everGranted?: boolean }).everGranted)).toBe(
+      true,
+    );
+  }
   await stall(true);
   await takeButton(first).click();
   await expect(first.getByRole("heading", { name: "Downloading…" })).toBeVisible();
@@ -920,7 +927,8 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   canary,
 }) => {
   // Three chunks, so a failure on the second write leaves a partial file to remove.
-  const file = makeFile(leaks, canary, 100_001);
+  const base = makeFile(leaks, canary, 100_001);
+  const file = leaks.watch({ ...base, name: `${"long_name_".repeat(8)}${base.name}` });
   const sender = await openSender(demo, file);
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
@@ -962,6 +970,9 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await pick("cancel");
   await expect(save).toBeEnabled();
   expect(await saved()).toEqual(["pick"]);
+  await recipient.setViewportSize({ width: 320, height: 640 });
+  const cut = await save.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(cut, "the long name past the button").toBeLessThanOrEqual(0);
   await recipient.evaluate(() => Object.assign(globalThis, { pick: "refuse" }));
   await save.click();
   await expect.poll(saved).toEqual(["pick", "pick"]);
