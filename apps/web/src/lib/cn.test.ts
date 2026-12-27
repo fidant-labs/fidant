@@ -10,10 +10,14 @@ const sources = globSync("**/*.{ts,tsx}", { cwd: src })
   .map((file) => ({ file, code: readFileSync(new URL(file, src), "utf8") }));
 
 test("of any two classes in src/, it keeps those the cn package keeps", () => {
-  const words = new Set(sources.flatMap(({ code }) => code.match(/[^\s"`]+/g) ?? []));
+  // Prose isn't classes, though "top-level" looks like one: comments and translations are left out.
+  const code = sources
+    .filter(({ file }) => !file.startsWith("i18n/"))
+    .map((source) => source.code.replace(/\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*$/gm, ""));
+  const words = new Set(code.flatMap((each) => each.match(/[^\s"`]+/g) ?? []));
   const merges = (join: typeof reference | typeof cn, word: string) =>
     join(`${word} ${word}`) === word;
-  // Without words from a comment's end and SVG attributes, such as `mt-auto.` and `stroke-width=`.
+  // Without SVG attributes, such as `stroke-width=`.
   const classes = [...words].filter(
     (word) => !/[.,;:]$|=(\{.*)?$/.test(word) && (merges(reference, word) || merges(cn, word)),
   );
@@ -32,7 +36,7 @@ test("of any two classes in src/, it keeps those the cn package keeps", () => {
     [],
     `src/lib/cn.ts treats ${wrong.length} pairs of classes otherwise than the cn package, so a component's ` +
       "own class and one added to it could both apply, or the wrong one. Say what these classes set in SETS " +
-      `there, and what else that sets in ALSO:\n${wrong.slice(0, 20).join("\n")}\n`,
+      `there, and what else that sets in ALSO, or write the variants in one order:\n${wrong.slice(0, 20).join("\n")}\n`,
   );
 });
 
