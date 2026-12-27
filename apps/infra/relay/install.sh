@@ -96,13 +96,13 @@ cert=/etc/fidant-relay/tls/turn.crt
 pkey=/etc/fidant-relay/tls/turn.key
 relay-ip=$private_ip
 total-quota=200
+max-allocate-lifetime=600
 no-dtls
 no-cli
 no-multicast-peers
 no-tcp-relay
 no-stdout-log
 simple-log
-log-file=/dev/null
 # Never deny the box's own public address: relay-to-relay transfers go through it.
 denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
@@ -144,6 +144,35 @@ cat >/etc/systemd/system/coturn.service.d/bind443.conf <<'EOF'
 [Service]
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+EOF
+
+# coturn 4.6.1 prefers a log-file in turnserver.conf, and a full log makes it try /var/tmp, /tmp, then stdout.
+cat >/etc/systemd/system/coturn.service.d/log.conf <<'EOF'
+[Service]
+Environment=RELAY_LOG=--log-file=/dev/null
+EnvironmentFile=-/run/fidant-relay-log/on
+ExecStart=
+ExecStart=/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= $RELAY_LOG
+ReadOnlyPaths=/tmp /var/tmp
+StandardOutput=null
+EOF
+# Emptied after coturn's restart, else it writes more. The last line keeps a restart from starting 6 new days.
+cat >/etc/systemd/system/fidant-relay-log.service <<'EOF'
+[Unit]
+Description=Log the relay's traffic for 6 days, then delete the log
+
+[Service]
+TimeoutSec=5min
+ExecStartPre=/usr/bin/mount -t tmpfs -o X-mount.mkdir,size=64m,mode=750,gid=turnserver tmpfs /run/fidant-relay-log
+ExecStartPre=/usr/bin/install -m 660 -g turnserver /dev/null /run/fidant-relay-log/turn.log
+ExecStartPre=/bin/sh -c 'echo "RELAY_LOG=--verbose --new-log-timestamp --log-file=/run/fidant-relay-log/turn.log" >/run/fidant-relay-log/on'
+ExecStartPre=-/usr/bin/systemctl try-restart coturn
+ExecStart=/usr/bin/sleep 6d
+ExecStopPost=-/usr/bin/rm -f /run/fidant-relay-log/on
+ExecStopPost=-/usr/bin/systemctl try-restart coturn
+ExecStopPost=-/usr/bin/truncate -c -s 0 /run/fidant-relay-log/turn.log
+ExecStopPost=-/usr/bin/umount -l /run/fidant-relay-log
+ExecStopPost=-/usr/bin/systemctl --no-block stop fidant-relay-log
 EOF
 
 # Reads a hand-out on stdin and gives coturn its secret and the previous one. No set -x: it holds them.

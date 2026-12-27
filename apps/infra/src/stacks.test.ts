@@ -1640,13 +1640,13 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
     "max-port=65535",
     "use-auth-secret",
     "total-quota=200",
+    "max-allocate-lifetime=600",
     "no-dtls",
     "no-cli",
     "no-multicast-peers",
     "no-tcp-relay",
     "no-stdout-log",
     "simple-log",
-    "log-file=/dev/null",
     ...denials,
   ];
   const siteSpecific =
@@ -1654,6 +1654,41 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
   const shared = relay.filter((line) => !siteSpecific.test(line));
   assert.deepEqual([...shared].sort(), [...hardening].sort());
   assert.ok(!relay.some((line) => line.startsWith("static-auth-secret")));
+});
+
+test("the relay's coturn logs to /dev/null unless fidant-relay-log, which ends within 7 days, runs", () => {
+  const script = readFileSync(new URL("../relay/install.sh", import.meta.url), "utf8");
+  const file = (path: string) => {
+    const start = script.indexOf(`\ncat >${path} <<'EOF'\n`);
+    assert.ok(start > 0, path);
+    return script.slice(start, script.indexOf("\nEOF\n", start)).split("\n").slice(2);
+  };
+  assert.deepEqual(file("/etc/systemd/system/coturn.service.d/log.conf"), [
+    "[Service]",
+    "Environment=RELAY_LOG=--log-file=/dev/null",
+    "EnvironmentFile=-/run/fidant-relay-log/on",
+    "ExecStart=",
+    "ExecStart=/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= $RELAY_LOG",
+    "ReadOnlyPaths=/tmp /var/tmp",
+    "StandardOutput=null",
+  ]);
+  assert.deepEqual(file("/etc/systemd/system/fidant-relay-log.service"), [
+    "[Unit]",
+    "Description=Log the relay's traffic for 6 days, then delete the log",
+    "",
+    "[Service]",
+    "TimeoutSec=5min",
+    "ExecStartPre=/usr/bin/mount -t tmpfs -o X-mount.mkdir,size=64m,mode=750,gid=turnserver tmpfs /run/fidant-relay-log",
+    "ExecStartPre=/usr/bin/install -m 660 -g turnserver /dev/null /run/fidant-relay-log/turn.log",
+    `ExecStartPre=/bin/sh -c 'echo "RELAY_LOG=--verbose --new-log-timestamp --log-file=/run/fidant-relay-log/turn.log" >/run/fidant-relay-log/on'`,
+    "ExecStartPre=-/usr/bin/systemctl try-restart coturn",
+    "ExecStart=/usr/bin/sleep 6d",
+    "ExecStopPost=-/usr/bin/rm -f /run/fidant-relay-log/on",
+    "ExecStopPost=-/usr/bin/systemctl try-restart coturn",
+    "ExecStopPost=-/usr/bin/truncate -c -s 0 /run/fidant-relay-log/turn.log",
+    "ExecStopPost=-/usr/bin/umount -l /run/fidant-relay-log",
+    "ExecStopPost=-/usr/bin/systemctl --no-block stop fidant-relay-log",
+  ]);
 });
 
 test("the relay's writers name their temp files with mktemp, never a fixed name", () => {
@@ -1703,7 +1738,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-f989a747");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-d331414a");
 });
 
 test("the relay box waits for its key pair, which FidantApp's key pair function makes under fidant-relay-sto-key", () => {
