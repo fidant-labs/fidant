@@ -1,11 +1,11 @@
 # 0158: End AWS sessions and replace the server's secrets after a bad commit
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 - Linear: FID-878
 - Features: hosting, relay, chat
 
-This record merges as Proposed with FID-878's pull request, which holds the runbook, and amends 0140 (`0140-agent-app-runbook.md`), which stays Accepted, from that merge: read it with the replacement under "Replacements to 0140". Nothing here has run against AWS yet. Once "Trial against AWS" holds the results of a trial on one role, a maintainer sets this record Accepted in the pull request that records them. It changes no invariant and nothing in what counts as a leak.
+This record merges as Proposed with FID-878's pull request, which holds the runbook, and amends 0140 (`0140-agent-app-runbook.md`), which stays Accepted, from that merge: read it with the replacement under "Replacements to 0140". It merged as Proposed and was accepted on 2026-12-27, after a trial on one role ("Trial against AWS"), which says what is still untried. It changes no invariant and nothing in what counts as a leak.
 
 ## Context
 
@@ -110,7 +110,19 @@ Option A for the sessions, and the path rule for the secrets. `docs/runbooks/mal
 
 ### Trial against AWS
 
-Not run yet. A trial that a later commit records carries counts and forms only, never addresses, names or account IDs. Before this record's pull request merges, a maintainer runs the CloudTrail queries of the runbook's steps 2 and 3 in the management account, which only read, and a later commit in that pull request adds their results here: whether `filter-log-events` takes the patterns, and the forms that `creationDate` takes in the trail. The revoke, the check after it and the lift are untried: whether the organization's service control policies let a maintainer's sign-in call `PutRolePolicy` and `DeleteRolePolicy` on these roles, whether IAM takes a cut-off 10 minutes ahead, and whether a session issued before it is refused within the 15 minutes. A trial on one role, at a quiet time when no deploy or release runs, shows them (FID-938), and once its results are here, a maintainer sets this record Accepted. The staging-bucket clean and the lift's time gate are untried too.
+A maintainer tried the revoke, step 2's check and the lift on one role, `fidant-release` in `fidant-poc`, on 2026-12-26 and 2026-12-27 (FID-938). A script ran the runbook's calls for that role, with two differences: the cut-off was 60 seconds ahead, not 10 minutes, and step 2's pattern named this one role.
+
+| Step     | What it showed                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Revoke   | A maintainer's sign-in may call `PutRolePolicy` on the role, and the cut-off read back.                                                |
+| Simulate | IAM's policy simulator answered `explicitDeny` for a session issued a minute before the cut-off, and `allowed` for one issued at it.   |
+| Trail    | `filter-log-events` took the pattern, and the check printed `ended, 1 revokes logged`, about 8 and 19 hours after the cut-off.         |
+| Release  | In about the first 8 hours, sessions issued after the cut-off made 283 calls and none failed. No session issued before it made a call. |
+| Lift     | 19 hours after the cut-off, a maintainer's sign-in may call `DeleteRolePolicy` on the role, and the policy read back as gone.          |
+
+**No real session was seen refused.** No older session made a call after the cut-off, so only the simulator shows the refusal. The maintainers accepted this record knowing that.
+
+Still untried: a real older session, and so how soon after the put one is refused; a console session made from one; a cut-off 10 minutes ahead; the other ten roles; step 3's reads as part of a trial; the staging-bucket clean; and the runbook's own time gate for the lift.
 
 ### Replacements to 0140
 
@@ -128,5 +140,5 @@ Not run yet. A trial that a later commit records carries counts and forms only, 
 - A maintainer replaces Slack's secrets and the relay master by hand: two secrets regenerated in Slack's settings, a new target key with its pull request, a hand `FidantSignal` deploy as 0023's "New secrets for every relay" says, and 0038's steps on the relay box, as root in Lightsail's browser SSH. `/fidant` fails from the regeneration until the new task starts, which drops every signaling socket. The relay is offered again about 150 seconds after that, and the page offers only copying for a Slack target until the pull request with the new public key is promoted.
 - Step 0's path list copies `IMAGE_INPUTS` and `deploy-infra.yml`'s paths, and no test compares them, so a pull request that changes either changes the runbook too.
 - Step 2's last check waits 12 hours 15 minutes, past the longest console session the federation endpoint's page allows, though the same page puts these roles' bound lower: under 1 hour for `fidant-ci-deploy`, under 2 hours for `fidant-release`, and as long as the credentials for a chained role (Context). What a console session made after the cut-off from a session issued before it does is untried: whether `getSigninToken` refuses it, which issue time its calls carry, and from when its duration counts. So the check waits for the page's 12 hours until a trial shows it.
-- Nothing here has run against AWS ("Trial against AWS"). The runbook says so, and whoever runs a step first corrects it where AWS answers otherwise.
+- Only the parts in "Trial against AWS" have run against AWS. Whoever runs another step first corrects the runbook where AWS answers otherwise.
 - What stays exposed after the steps is in "What stays exposed" in `docs/runbooks/malicious-commit.md`.
