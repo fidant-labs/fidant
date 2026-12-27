@@ -6,6 +6,7 @@ import type { Download, Page } from "@playwright/test";
 import {
   appReady,
   canaryFile,
+  choose,
   chooseFile,
   continueToLinks,
   expect,
@@ -435,6 +436,27 @@ export async function watchToken(leaks: Leaks, page: Page, emailed: Emailed, nam
     frames: ["received token", "sent join"],
   });
   return token ?? "";
+}
+
+/** The one card's height at each width, in English and Swedish. Leaves the page in English, 1280 px wide. */
+export async function cardHeights(sender: Page): Promise<Record<string, number>> {
+  const card = sender.locator("#recipients li").filter({ has: sender.locator("[data-status]") });
+  const heights: Record<string, number> = {};
+  for (const [menu, language, lang] of [
+    ["Language", "Svenska", "sv"],
+    ["Språk", "English", "en"],
+  ] as const) {
+    await choose(sender, menu, language);
+    // The menu closes before the language's text has loaded.
+    await expect(sender.locator("html")).toHaveAttribute("lang", lang);
+    for (const width of [320, 360, 768, 1280]) {
+      await sender.setViewportSize({ width, height: 800 });
+      const height = await card.evaluate((el) => el.getBoundingClientRect().height);
+      // Rounded: Firefox's last decimals depend on where the card is on the page.
+      heights[`${language}, ${width} px`] = Number(height.toFixed(2));
+    }
+  }
+  return heights;
 }
 
 /** Parsed `t` messages of type `type` that `actor` sent (or received) on /signal. */

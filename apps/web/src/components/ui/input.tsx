@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import type { ComponentProps } from "preact";
+import { cn } from "../../lib/cn.ts";
 
 function Input({
   className,

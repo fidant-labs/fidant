@@ -155,7 +155,6 @@ const replaced: Record<string, string> = {
   realm: "production's is the relay's name, a shell variable in install.sh",
   "relay-ip": "a test run relays from the address the browsers reach",
   userdb: "production's is under /var, which a test run may not write",
-  "log-file": "tests read coturn's log, and the leak check scans it",
   "tls-listening-port": "a run with TLS sets its own port and certificate",
   cert: "a run with TLS sets its own port and certificate",
   pkey: "a run with TLS sets its own port and certificate",
@@ -201,6 +200,7 @@ export function coturnConfig(options: {
     // The default pid file and user database are under /var, which a test run may not write.
     `pidfile=${join(stateDir, "turnserver.pid")}`,
     `userdb=${join(stateDir, "turndb")}`,
+    // Tests read coturn's log, and the leak check scans it. Production's log file is in its systemd drop-in.
     `log-file=${coturnLog}`,
     // The relay tests read "ALLOCATE processed, success" from the log, which only verbose writes.
     "verbose",

@@ -17,6 +17,18 @@ export function toHex(bytes: Uint8Array): string {
 
 const UNITS = ["KB", "MB", "GB", "TB"];
 
+const numbers = new Map<string, Intl.NumberFormat>();
+
+/** One formatter per language and number of decimals: making one is slow, and the pages format sizes on every progress step. */
+function decimals(lang: Lang, digits: number): Intl.NumberFormat {
+  const key = `${lang}${digits}`;
+  const number =
+    numbers.get(key) ??
+    new Intl.NumberFormat(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  numbers.set(key, number);
+  return number;
+}
+
 /** A human-readable size in decimal units, like Finder shows: "8.4 MB", "512 bytes" ("8,4 MB", "512 byte" in Swedish). */
 export function formatBytes(bytes: number, lang: Lang): string {
   if (bytes < 1000) {
@@ -32,11 +44,7 @@ export function formatBytes(bytes: number, lang: Lang): string {
     unit = next;
   }
   const digits = value < 10 ? 1 : 0;
-  const number = new Intl.NumberFormat(lang, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(value);
-  return `${number} ${unit}`;
+  return `${decimals(lang, digits).format(value)} ${unit}`;
 }
 
 /** A name typed by someone else, trimmed, or "" if it has no letter or digit to show. */
@@ -70,18 +78,24 @@ export function formatProgress(bytes: number, total: number, lang: Lang): string
   );
 }
 
-/** How long a transfer of `total` bytes has left, from the rate over the last `windowMs`; undefined while the connection warms up. */
+/** How long a download stands still before the page says so instead of how long is left. */
+export const STILL_MS = 5000;
+
+/** How long a transfer of `total` bytes has left, from the rate over the last `windowMs`; undefined while the connection warms up, at the start and after a standstill, and once every byte is in. */
 export function etaTracker(total: number, windowMs = 2000, warmupMs = 5000) {
-  const samples: Array<readonly [number, number]> = [];
+  let samples: Array<readonly [number, number]> = [];
   let start: number | undefined;
   return (now: number, bytes: number): number | undefined => {
-    start ??= now;
+    if (start === undefined || now - (samples.at(-1)?.[0] ?? now) >= STILL_MS) {
+      start = now;
+      samples = [];
+    }
     samples.push([now, bytes]);
     while (samples.length > 2 && now - (samples[1]?.[0] ?? now) >= windowMs) {
       samples.shift();
     }
     const [since, from] = samples[0] ?? [now, bytes];
-    if (now - start < warmupMs || bytes <= from) {
+    if (now - start < warmupMs || bytes <= from || bytes >= total) {
       return undefined;
     }
     return ((total - bytes) * (now - since)) / (bytes - from) / 1000;

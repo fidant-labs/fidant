@@ -14,6 +14,7 @@ Procedures a maintainer follows by hand, one file each. The rules every runbook 
 | `production-branch.md`   | Creating the `production` branch                                                                                                                      |
 | `relay-box.md`           | The Stockholm relay box, its secrets, replacing it and three of its alarms                                                                            |
 | `relay-box-copies.md`    | Searching for copies of the relay box in every Region that is on, and removing what is found                                                          |
+| `relay-log.md`           | Turning the relay's temporary log on, reading it and turning it off early; it deletes itself within 7 days                                            |
 | `signaling.md`           | `FidantSignal`, the relay master, checking the running image, and its three alarms: what to do when one goes off and trying each once                 |
 | `pages.md`               | `FidantPages`, `FidantPagesBucket` and the edge function                                                                                              |
 | `mail-sending.md`        | SES sending: turning mail on, pausing, checking and resuming                                                                                          |

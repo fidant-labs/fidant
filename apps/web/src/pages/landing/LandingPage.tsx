@@ -1,7 +1,6 @@
 // The front page: what Fidant does, in plain words through the post first, and the way in to sending.
 // Every claim here must stay true of what the code does today (see PrivacyPage).
 
-import { cn } from "cn";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { appIcon, Icon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
@@ -9,6 +8,7 @@ import { SectionTitle } from "../../components/headings.tsx";
 import { Link, TextLink } from "../../components/Link.tsx";
 import { Band } from "../../components/layout.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
+import { cn } from "../../lib/cn.ts";
 import { SECRET_HREF } from "../../lib/routes.ts";
 
 // Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (`@fidant/transfer/link`).

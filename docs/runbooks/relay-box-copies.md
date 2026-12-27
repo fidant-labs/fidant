@@ -6,7 +6,7 @@ A maintainer runs every step in their own terminal, from a checkout of `main`, a
 
 ## 1. Search
 
-`bash docs/runbooks/relay-box-copies.sh` only reads. It asks for every place below in every Region, 12 calls at a time, which should take one to two minutes (not measured yet). It needs AWS CLI 2.34.35 or later: with an older one, a `failed` line starts with `usage: aws`. It must end with exactly these lines, a line with the number of searches and seconds, and `Result: clean`:
+`bash docs/runbooks/relay-box-copies.sh` only reads. It asks for every place below in every Region, 12 calls at a time, which took 47 seconds on 2026-12-26. It needs AWS CLI 2.34.35 or later: with an older one, a `failed` line starts with `usage: aws`. It must end with exactly these lines, a line with the number of searches and seconds, and `Result: clean`:
 
 ```
 boundary: denied
@@ -67,16 +67,16 @@ region-switches: none
 
 ## 2. Find out who made it
 
-The `copy-calls` lines say who made each copy of the last 90 days: `AWSReservedSSO_...` is a maintainer, so ask both. Match every other find with one, by Region and time. A `copy-calls` line that matches nothing else is a copy that was deleted or used up, and needs an explanation just the same.
+The `copy-calls` lines say who made each copy of the last 90 days, by the role's ARN, which holds its path, with `ACCOUNT` for each account number. A caller without a role shows as the user or root account that issued its session, as an AWS service's name or as its kind, such as `IAMUser` or `Root`. A maintainer is `arn:aws:iam::ACCOUNT:role/aws-reserved/sso.amazonaws.com/...AWSReservedSSO_...`, so ask both. A role with such a name under another path isn't one. Match every other find with one, by Region and time. A `copy-calls` line that matches nothing else is a copy that was deleted or used up, and needs an explanation just the same.
 
 Releases make boxes with `CreateInstances`, so the search leaves that call out. For a find under `instances` or `disks` without a match, set `R` to its Region and read it by hand:
 
 ```sh
 R=<region>
-for n in CreateInstances CreateDisk; do aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=$n --query 'Events[].CloudTrailEvent' --output json --profile fidant-poc --region "$R" | jq -r '.[] | fromjson | [.eventTime, .eventName, (.userIdentity.sessionContext.sessionIssuer.userName // .userIdentity.invokedBy // .userIdentity.type | gsub("[0-9]{12}"; "ACCOUNT")), (.errorCode // "ok")] | @tsv' || echo "failed $n"; done; echo read
+for n in CreateInstances CreateDisk; do aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=$n --query 'Events[].CloudTrailEvent' --output json --profile fidant-poc --region "$R" | jq -r '.[] | fromjson | [.eventTime, .eventName, (.userIdentity.sessionContext.sessionIssuer.arn // .userIdentity.invokedBy // .userIdentity.type | gsub("[0-9]{12}"; "ACCOUNT")), (.errorCode // "ok")] | @tsv' || echo "failed $n"; done; echo read
 ```
 
-It prints each call's time, name, caller and error code, or `ok`, and must end with `read` and hold no `failed` line and no CLI error. A box that `cdk-hnb659fds-cfn-exec-role-...` made during a `deploy-infra.yml` run of an explained commit is a replaced relay box that CloudFormation couldn't delete (0044).
+It prints each call's time, name, caller and error code, or `ok`, and must end with `read` and hold no `failed` line and no CLI error. A box that `arn:aws:iam::ACCOUNT:role/cdk-hnb659fds-cfn-exec-role-ACCOUNT-<region>` made during a `deploy-infra.yml` run of an explained commit is a replaced relay box that CloudFormation couldn't delete (0044).
 
 Any other caller, or an item without a line, is unexplained.
 
@@ -141,18 +141,18 @@ It must print one `read <region>` line for each Region that the search names on 
 
 ## 6. Once: does browser SSH ask for the box's temporary keys?
 
-0164 leaves open whether Lightsail's browser SSH calls `GetInstanceAccessDetails`, which the boundary denies to deploy jobs.
+Answered on 2026-12-26: it does, and the boundary denies that call to deploy jobs (`docs/decisions/0194-browser-ssh-asks-for-the-temporary-keys.md`). Run this again only to see whether AWS has changed it.
 
 1. `s=$(date +%s); echo "$s"` prints a number. Then open the relay box's browser SSH from the Lightsail console and close it once the prompt shows. "Fidant AWS box access opened" may email.
 2. About 15 minutes later, in the same shell: `aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=lightsail.amazonaws.com --start-time "$s" --query 'Events[].CloudTrailEvent' --output json --profile fidant-poc --region eu-north-1 | jq -r '[.[] | fromjson | select((.userIdentity.sessionContext.sessionIssuer.userName // "") | startswith("AWSReservedSSO_")) | .eventName] | if length == 0 then "too early" elif index("GetInstanceAccessDetails") then "asks for them" else "does not: " + (unique | join(" ")) end'` must print one line.
-   - `asks for them`: browser SSH needs the call, so the boundary keeps a deploy job's console session out too. A pull request then removes the "may still reach browser SSH" caveats from the files in `docs/how-fidant-works/` and `relay-box.md`, with a record that amends 0164 and 0090.
-   - `does not:` and the names of the calls: the caveats stay. Run it once more 15 minutes later first, since CloudTrail can deliver late.
+   - `asks for them`: as 0194 says.
+   - `does not:` and the names of the calls: run it once more 15 minutes later, since CloudTrail can deliver late. If it still says so, a new record corrects 0194.
    - `too early`: run it again a few minutes later.
 
 ## Runs
 
 Counts and dates only, never an account ID or an address. An explained find gets its kind, its Region, its date and why it is accepted.
 
-| Date        | Search | Explained finds | Browser SSH |
-| ----------- | ------ | --------------- | ----------- |
-| Not run yet |        |                 |             |
+| Date       | Search                                                                       | Explained finds | Browser SSH   |
+| ---------- | ---------------------------------------------------------------------------- | --------------- | ------------- |
+| 2026-12-26 | clean: 17 Regions on, 18 off, 520 searches in 47 seconds, `boundary: denied` | none            | asks for them |

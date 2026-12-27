@@ -16,6 +16,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile, filesGoTo } from "../../lib/sink.ts";
+import { useStill } from "../../lib/use-still.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import { type DoneItem, doneTitle, type HeadingTag, type Offer, type View } from "./view.ts";
@@ -31,7 +32,9 @@ type FileStepProps = {
   group: boolean;
   /** Opened from a link Fidant emailed. */
   emailed: boolean;
-  path: OpenPath | undefined;
+  path?: OpenPath | undefined;
+  /** The route is direct, and so was every part taken so far. */
+  straight?: boolean;
 };
 
 /** The frame each of the four steps fills with its part: who it comes from, the heading and how it travels. */
@@ -41,6 +44,7 @@ function FileStep({
   fields,
   emailed,
   path,
+  straight,
   children,
 }: FileStepProps & { view: FileView; children: ComponentChildren }) {
   const { t } = useI18n();
@@ -55,6 +59,7 @@ function FileStep({
       : view.s === "done"
         ? doneTitle(t, view)
         : "";
+  const went = view.s === "done" && straight === true;
   return (
     <>
       {/* The sender's typed name stays at the top on every step, as the send page's step label
@@ -73,7 +78,7 @@ function FileStep({
       </Heading>
       {children}
       {fields ? (
-        path && <PathLine path={path} />
+        path && <PathLine path={path} straight={went} />
       ) : (
         <Trust>
           <Direct
@@ -82,18 +87,22 @@ function FileStep({
             state={state}
             via={path === "relay" ? t.connection.relay.place : undefined}
           />
-          <Hint>
-            {view.s === "offer" || view.s === "save"
-              ? t.receive.offerCaption(offer.from)
-              : view.s === "receiving"
-                ? t.receive.receivingCaption(keepOpen(t))
-                : t.receive.doneCaption}
-          </Hint>
+          {path && went ? (
+            <PathLine path={path} straight />
+          ) : (
+            <Hint>
+              {view.s === "offer" || view.s === "save"
+                ? t.receive.offerCaption(offer.from)
+                : view.s === "receiving"
+                  ? t.receive.receivingCaption(keepOpen(t))
+                  : t.receive.doneCaption}
+            </Hint>
+          )}
           <Encryption
             emailed={emailed}
             sha256={view.s === "done" && !offer.text ? view.sha256 : undefined}
           />
-          {path && <PathLine path={path} />}
+          {path && !went && <PathLine path={path} />}
         </Trust>
       )}
     </>
@@ -302,6 +311,7 @@ export function ReceivingStep({
 }: FileStepProps & { view: Extract<View, { s: "receiving" }> }) {
   const { t, lang } = useI18n();
   const { offer } = view;
+  const { still, again } = useStill(view.bytes, offer.size);
   return (
     <FileStep {...file} view={view}>
       <OfferBox view={view} fields={file.fields} group={file.group}>
@@ -317,7 +327,11 @@ export function ReceivingStep({
             />
             <div class="flex flex-wrap justify-between gap-x-4 text-[0.85rem] text-muted-foreground tabular-nums">
               <span>{formatProgress(view.bytes, offer.size, lang)}</span>
-              {view.left !== undefined && <span>{formatTimeLeft(view.left, lang)}</span>}
+              {!still && view.left !== undefined && <span>{formatTimeLeft(view.left, lang)}</span>}
+              {/* On a slow link every piece ends a standstill, so only the first is announced. */}
+              <span class="empty:sr-only" role="status" aria-live={again ? "off" : "polite"}>
+                {still && t.receive.stillTrying}
+              </span>
             </div>
           </div>
         )}

@@ -75,6 +75,7 @@ import {
   startMenu,
   startReceive,
   startRequest,
+  stopLoss,
   turnIp,
   winningJournald,
 } from "../src/stack/networks.ts";
@@ -788,6 +789,7 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
     let stalled = 0;
     await withUndo([restoreRoute], async () => {
       await cutRoute();
+      await stopLoss();
       // The recipient's browser reports the drop and its page joins again. Restored at once: the
       // sender's page must get that `joined` before its own browser reports `failed`.
       await expect
@@ -1587,6 +1589,7 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
     let stalled = 0;
     await withUndo([() => edge.stop(), restoreSiteB], async () => {
       await renumberSiteB();
+      await stopLoss();
       // A new socket from the new address, which took the attempt back.
       await expect
         .poll(async () => (await sockets("recipient")).length, { timeout: 45_000 })
@@ -2400,6 +2403,114 @@ test.describe("the relay box", () => {
         expect(await inRelay("sh", "-c", "grep '^external-ip=' /etc/turnserver.conf || true")).toBe(
           "",
         );
+      });
+    });
+
+    test("logs its traffic only while fidant-relay-log runs, and deletes the log by itself", async ({
+      actor,
+    }) => {
+      const dir = "/run/fidant-relay-log";
+      const override = "/run/systemd/system/fidant-relay-log.service.d";
+      const command = () =>
+        inRelay(
+          "sh",
+          "-c",
+          `tr '\\0' ' ' </proc/$(systemctl show -p MainPID --value coturn)/cmdline`,
+        );
+      const unit = (property: string) =>
+        inRelay("systemctl", "show", "-p", property, "--value", "fidant-relay-log");
+      const size = async () => Number(await inRelay("sh", "-c", `wc -c <${dir}/turn.log`));
+      const start = () => inRelay("systemctl", "start", "fidant-relay-log");
+      const strayLogs = () => inRelay("find", "/tmp", "/var/tmp", "/var/log", "-name", "turn*log");
+      const openFiles = () =>
+        inRelay("sh", "-c", "ls -l /proc/$(systemctl show -p MainPID --value coturn)/fd");
+      const off = "/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= --log-file=/dev/null ";
+      const on = `/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= --verbose --new-log-timestamp --log-file=${dir}/turn.log `;
+      const expectOff = async () => {
+        expect(await command()).toBe(off);
+        expect(await inRelay("sh", "-c", `grep -c ${dir} /proc/mounts; ls -A ${dir}`)).toBe("0\n");
+        expect(await strayLogs()).toBe("");
+        expect(await inRelay("systemctl", "is-active", "coturn")).toBe("active\n");
+      };
+      const turnOff = () =>
+        inRelay(
+          "sh",
+          "-c",
+          `rm -rf ${override}; systemctl daemon-reload; systemctl stop fidant-relay-log`,
+        );
+      expect(await command()).toBe(off);
+      await withUndo([turnOff], async () => {
+        await start();
+        expect(await command()).toBe(on);
+        // In memory, so a reboot deletes it.
+        expect(await inRelay("findmnt", "-no", "FSTYPE,SIZE", dir)).toMatch(/^tmpfs\s+64M\n$/);
+        expect(await inRelay("stat", "-c", "%a %U:%G", dir)).toBe("750 root:turnserver\n");
+        const [sender, recipient] = await relayPeers(actor);
+        const { echoed } = await relayedChannel(sender, recipient, relayIce("udp", secret));
+        expect(echoed).toBe(true);
+        // coturn writes a client's address when its session closes.
+        const addresses = (await clientAddresses()).map(addressPattern);
+        await expect
+          .poll(
+            async () => {
+              const log = await inRelay("cat", `${dir}/turn.log`);
+              return addresses.some((address) => address.test(log));
+            },
+            { timeout: 20_000 },
+          )
+          .toBe(true);
+
+        // A second start keeps the first one's end, and coturn's restart keeps the log going.
+        const sleeper = await unit("MainPID");
+        await start();
+        expect(await unit("MainPID")).toBe(sleeper);
+        const before = await size();
+        await inRelay("systemctl", "restart", "coturn");
+        expect(await command()).toBe(on);
+        expect(await size()).toBeGreaterThan(before);
+
+        // A full log takes no more lines, and coturn then writes them nowhere else and goes on relaying.
+        await inRelay(
+          "sh",
+          "-c",
+          `dd if=/dev/zero of=${dir}/turn.log oflag=append conv=notrunc bs=1M 2>/dev/null || true`,
+        );
+        for (const restart of [false, true]) {
+          if (restart) {
+            await inRelay("systemctl", "restart", "coturn");
+          }
+          expect(
+            (await relayedChannel(sender, recipient, relayIce("udp", secret))).echoed,
+            `restart: ${restart}`,
+          ).toBe(true);
+          expect(await strayLogs()).toBe("");
+          // coturn closes the log when a write to it fails, so it did have lines to write.
+          expect(await openFiles()).not.toContain("turn.log");
+        }
+        await inRelay("journalctl", "--sync");
+        const journal = (await inRelay("journalctl", "-b", "-o", "export", "--no-pager")).split(
+          "\n",
+        );
+        expect(journal).toContain("UNIT=fidant-relay-log.service");
+        expect(journal.filter((line) => line === "_COMM=turnserver")).toEqual([]);
+
+        // A restart, such as one a package upgrade makes, turns it off instead of starting over.
+        await inRelay("sh", "-c", "systemctl restart fidant-relay-log 2>/dev/null || true");
+        await expectOff();
+        expect(await unit("ActiveState")).toBe("inactive\n");
+
+        await inRelay(
+          "sh",
+          "-c",
+          `mkdir -p ${override} && printf '[Service]\\nExecStart=\\nExecStart=/usr/bin/sleep 5\\n' \
+            >${override}/short.conf && systemctl daemon-reload`,
+        );
+        // In one call, so that a slow machine doesn't look after the 5 s have passed.
+        expect(
+          await inRelay("sh", "-c", `systemctl start fidant-relay-log && cat ${dir}/on`),
+        ).toContain("--verbose");
+        await expect.poll(() => unit("ActiveState"), { timeout: 20_000 }).toBe("inactive\n");
+        await expectOff();
       });
     });
 

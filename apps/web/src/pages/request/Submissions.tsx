@@ -17,6 +17,7 @@ export function Submissions({
   done,
   confirming,
   onConfirm,
+  onSaved,
   onStop,
 }: {
   /** The card's, which its elements' IDs start with: the card focuses the buttons by them. */
@@ -31,6 +32,8 @@ export function Submissions({
   confirming: boolean;
   /** Stop collecting was pressed, or with false Keep collecting. */
   onConfirm(shown: boolean): void;
+  /** Download was pressed on a submission's item, by their places in the lists. */
+  onSaved(submission: number, item: number): void;
   onStop(): void;
 }) {
   const { t, lang } = useI18n();
@@ -99,6 +102,7 @@ export function Submissions({
                             name={item.name}
                             label={t.receive.download}
                             auto={false}
+                            onSave={() => onSaved(i, j)}
                           />
                         </dd>
                       ) : (

@@ -16,7 +16,7 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { testTargetKey } from "../src/stack/slack.ts";
-import { makeFile, showButton } from "../src/transfer.ts";
+import { makeFile, showButton, takeButton } from "../src/transfer.ts";
 
 const RESPONSE_URL = "https://hooks.slack.com/commands/T0001/1/x";
 const WHERE = "#general (example.slack.com)";
@@ -361,12 +361,84 @@ test("sv: a secret and then a file share the command's five posts, and the cards
   // Slack takes no more posts, so step 2 asks for a name again.
   await expect(page.getByRole("button", { name: words.create })).toHaveCount(0);
   const last = makeName(leaks, canary, "Fia");
-  links.push(await add(page, "sv", leaks, last, false));
-  await expect(card(page, last).getByText(words.over, { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: "Länk", exact: true }).check();
+  const link = await add(page, "sv", leaks, last, false);
+  links.push(link);
+  const over = card(page, last).getByText(words.over, { exact: true });
+  await expect(over).toBeVisible();
   await expect(page.getByRole("button", { name: words.postFor(last) })).toHaveCount(0);
   await expect(page.getByRole("button", { name: words.copyFor(last) })).toBeVisible();
   expect(posts.map((p) => p.body)).toEqual(links.slice(0, 5).map((link) => postBody("sv", link)));
+
+  // On a phone the note is taller than the post button, and its space stays once the link is opened.
+  await page.setViewportSize({ width: 320, height: 800 });
+  const height = async () => (await card(page, last).boundingBox())?.height;
+  const before = await height();
+  const { page: recipient } = await actor("recipient");
+  await recipient.goto(link);
+  await expect(takeButton(recipient)).toBeVisible();
+  await expect(over).toBeHidden();
+  expect(await card(page, last).ariaSnapshot()).not.toContain(words.over);
+  expect(await height()).toBeCloseTo(before ?? 0);
 });
+
+for (const stop of ["the fifth post", "the target's age"] as const) {
+  test(`sv: a card keeps its height from the moment its link is opened when ${stop} ends the posts`, async ({
+    actor,
+    leaks,
+    canary,
+  }) => {
+    const words = WORDS.sv;
+    const hash = marker(leaks, { ageMs: 20 * 60_000 });
+    const { page } = await openSender(actor, "sv", `${words.path}${sendHash("secret", hash)}`, {
+      clock: true,
+    });
+    await fillAndContinue(page, "sv", "secret", leaks, canary);
+    await page.getByRole("radio", { name: "Länk", exact: true }).check();
+    await page.setViewportSize({ width: 320, height: 800 });
+    const [delivered, opened, waiting] = ["#general", "#general (2)", "#general (3)"] as const;
+    const links = [
+      await create(page, "sv", leaks, delivered, false),
+      await create(page, "sv", leaks, opened, false),
+    ];
+    await create(page, "sv", leaks, waiting, false);
+    const height = async (name: string) =>
+      Number((await card(page, name).boundingBox())?.height.toFixed(2));
+    const before = await height(waiting);
+    const postButton = (name: string) =>
+      card(page, name).locator(`button[aria-label="${words.postFor(name)}"]`);
+    await expect(postButton(opened)).toBeEnabled();
+    for (const [i, link] of links.entries()) {
+      const { page: recipient } = await actor(`recipient-${i}`);
+      await recipient.goto(link);
+      await expect(takeButton(recipient)).toBeVisible();
+      if (i === 0) {
+        await takeButton(recipient).click();
+        await expect(
+          card(page, delivered).getByRole("button", { name: words.removeChannel(delivered) }),
+        ).toHaveCount(0);
+      }
+    }
+    for (const name of [delivered, opened]) {
+      await expect(postButton(name)).toBeDisabled();
+      expect(await height(name), `${name} once opened`).toBe(before);
+    }
+
+    if (stop === "the fifth post") {
+      for (const n of [4, 5, 6, 7, 8]) {
+        await create(page, "sv", leaks, `#general (${n})`, true);
+        await post(page, "sv", `#general (${n})`);
+      }
+    } else {
+      await page.clock.fastForward(10 * 60_000);
+    }
+    await expect(card(page, waiting).getByText(words.over, { exact: true })).toBeVisible();
+    expect(await height(waiting), "the note is taller than the button").toBeGreaterThan(before);
+    for (const name of [delivered, opened]) {
+      expect(await height(name), `${name} once the posts ended`).toBe(before);
+    }
+  });
+}
 
 test("en: a post Slack refuses says so on the card, and copying the link stays the way on", async ({
   actor,
@@ -420,7 +492,9 @@ test("en: a cleared send takes the channel and its posts with it", async ({
   const { page: recipient } = await actor("recipient");
   await recipient.goto(link);
   await showButton(recipient).click();
-  await expect(page.getByText("Delivered through the link for #general")).toBeAttached();
+  await expect(
+    page.getByText("Delivered straight to their device, through the link for #general"),
+  ).toBeAttached();
 
   await clearFinished(page);
   // Back's address still holds the marker, which counts only when a page loads with it.

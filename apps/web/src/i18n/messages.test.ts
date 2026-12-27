@@ -197,3 +197,15 @@ test("every section's subheads has one entry per paragraph", () => {
     }
   }
 });
+
+// The card holds the space of "sent" and "verified". A line wraps by its width, which its length only approximates: measure a new text in the page's font (decision 0201).
+test("the lines an emailed link's card doesn't hold the space of are no longer than the one it waits with", () => {
+  const to = "a***@example.se";
+  for (const { send } of [enTransfer, svTransfer]) {
+    for (const state of ["sending", "sent", "verifying"] as const) {
+      const text = send.mail[state](to);
+      assert.ok(text.endsWith(to), text);
+      assert.ok(text.length <= send.mail.sent(to).length, text);
+    }
+  }
+});

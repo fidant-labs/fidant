@@ -281,7 +281,7 @@ export const traces = {
           ],
           [
             "",
-            "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose.",
+            "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose. If the recipient quit or declined before the sender's page was back, one more line can follow, that the recipient left or that the sender refused it, which hints that it was the sender's.",
           ],
           [
             "",
@@ -307,7 +307,7 @@ export const traces = {
       },
       relay: {
         name: "Our relay",
-        kept: "Nothing once the traffic has passed, except both IP addresses in memory if a browser reserved a relay address and didn't release it, for example because it crashed or lost its network: up to an hour. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
+        kept: "Nothing once the traffic has passed, except both IP addresses in memory if a relay address that a browser reserved isn't released, for example because the browser crashed or lost its network, or because the relay refused the request to release it: up to 10 minutes after that. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
         never: "The key, the file or the secret. It can't decrypt what it carries.",
         lines: [
           [
@@ -337,7 +337,7 @@ export const traces = {
           ],
           [
             "",
-            "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes.",
+            "No log of the traffic. We turn one on only to fix a fault or stop abuse, with connection times, IP addresses and data volumes, also of browsers that only ask for their address. It turns itself off and is deleted within 7 days.",
           ],
           [
             "",

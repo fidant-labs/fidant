@@ -492,6 +492,7 @@ test("the send page holds files and a secret together, with Add file and Add sec
   await expect(fileRow).toBeVisible();
   await page.locator("footer").getByRole("link", { name: "How it works" }).first().click();
   await expect(page).toHaveURL(/\/how/);
+  await expect.poll(scrollPadding, "the left page's bar takes no room").toBe("0px");
   await page.goBack();
   await expect(secret).toHaveCount(0);
   await expect(fileRow).toBeVisible();

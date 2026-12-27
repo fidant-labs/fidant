@@ -36,7 +36,7 @@ import { LostServer } from "../../components/LostServer.tsx";
 import { Page } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
-import { fileFacts, PageBar } from "../../components/PageBar.tsx";
+import { fileFacts, PageBar, SmallWindowStatus } from "../../components/PageBar.tsx";
 import { Step, StepActions } from "../../components/step.tsx";
 import { FieldError, Hint, Problem, StepLabel } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
@@ -368,9 +368,17 @@ export function SubmitPage({
       : "";
   const blocked = outdated || formChanged;
   const troubled = problemOf(recipient, t.submit, usedUp) !== undefined;
+  const barMain = delivered
+    ? t.submit.bar.done
+    : unfinished
+      ? t.submit.bar.sending
+      : submitted
+        ? `${t.send.step(2, 2)}: ${t.submit.statusHeading}`
+        : `${t.send.step(1, 2)}: ${t.submit.title}`;
+  const barSub = delivered ? t.send.closeTab : unfinished ? keepOpen(t) : undefined;
 
   return (
-    <Page full banner={lostServer && <LostServer>{t.submit.lostServer}</LostServer>}>
+    <Page full banner={lostServer && <LostServer shown={shown}>{t.submit.lostServer}</LostServer>}>
       <Step
         n={1}
         of={2}
@@ -517,6 +525,7 @@ export function SubmitPage({
           last
         >
           {recipient?.locked && <div class="h-4" />}
+          {barSub && <SmallWindowStatus>{`${barMain}. ${barSub}.`}</SmallWindowStatus>}
           <SubmissionCard
             recipient={recipient}
             usedUp={usedUp}
@@ -530,16 +539,8 @@ export function SubmitPage({
       )}
 
       <PageBar
-        main={
-          delivered
-            ? t.submit.bar.done
-            : unfinished
-              ? t.submit.bar.sending
-              : submitted
-                ? `${t.send.step(2, 2)}: ${t.submit.statusHeading}`
-                : `${t.send.step(1, 2)}: ${t.submit.title}`
-        }
-        sub={delivered ? t.send.closeTab : unfinished ? keepOpen(t) : undefined}
+        main={barMain}
+        sub={barSub}
         done={delivered}
         waiting={unfinished}
         progress={
@@ -549,7 +550,7 @@ export function SubmitPage({
               ? share(recipient.bytesSent, fileSize)
               : 0
         }
-        traces={traces}
+        traces={[{ log: traces }]}
         facts={
           file && single?.kind !== "text"
             ? fileFacts(t, file, sentFiles.length === going.length, hash)

@@ -275,7 +275,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om en sidas anslutning till vår server bryts under överföringen och sidan ansluter igen: en rad om att den tog tillbaka sin plats, eller om att den nekades. Den visar att en sidas anslutning bröts, och när, men inte vems.",
+            "Om en sidas anslutning till vår server bryts under överföringen och sidan ansluter igen: en rad om att den tog tillbaka sin plats, eller om att den nekades. Den visar att en sidas anslutning bröts, och när, men inte vems. Om mottagaren avbröt eller tackade nej innan avsändarens sida var tillbaka kan en rad till följa, om att mottagaren lämnade eller om att avsändaren nekade den, som antyder att det var avsändarens.",
           ],
           [
             "",
@@ -301,7 +301,7 @@ export const traces: TracesText = {
       },
       relay: {
         name: "Vårt relä",
-        kept: "Inget när trafiken har passerat, utom båda IP-adresserna i minnet om en webbläsare reserverade en reläadress och inte släppte den, till exempel för att den kraschade eller tappade nätverket: upp till en timme. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
+        kept: "Inget när trafiken har passerat, utom båda IP-adresserna i minnet om en reläadress som en webbläsare har reserverat inte släpps, till exempel för att webbläsaren kraschade eller tappade nätverket, eller för att reläet nekade begäran om att släppa den: upp till 10 minuter efter det. En tillfällig logg, bara om vi slår på en: högst 7 dagar. Adresser som når det på port 80 medan det förnyar sitt certifikat: ungefär fem veckor",
         never:
           "Nyckeln, filen eller hemligheten. Reläet kan inte låsa upp något av det som passerar.",
         lines: [
@@ -332,7 +332,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, i högst 7 dagar, med anslutningstider, IP-adresser och datamängder.",
+            "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, med anslutningstider, IP-adresser och datamängder, också för webbläsare som bara frågar efter sin adress. Den stänger av sig själv och raderas inom 7 dagar.",
           ],
           [
             "",

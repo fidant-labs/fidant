@@ -154,6 +154,7 @@ type Node =
   | { op: "&&"; left: Node; right: Node }
   | { op: "||"; left: Node; right: Node }
   | { op: "=" | "!="; path: string[]; value: string }
+  | { op: ">="; path: string[]; value: number }
   | { op: "IS"; path: string[]; value: boolean }
   | { op: "NOT EXISTS"; path: string[] };
 
@@ -162,7 +163,8 @@ const glob = (value: string) =>
 
 // Parses only the subset of CloudWatch Logs' JSON pattern syntax that the watches use.
 function parse(pattern: string): Node {
-  const tokens = pattern.match(/"[^"]*"|\$\.[A-Za-z.]+|&&|\|\||!=|=|[{}()]|[A-Z]+/g) ?? [];
+  const tokens =
+    pattern.match(/"[^"]*"|\$\.[A-Za-z0-9.[\]]+|&&|\|\||!=|>=|=|[{}()]|[A-Z]+|\d+/g) ?? [];
   assert.equal(tokens.join(""), pattern.replace(/\s+(?=([^"]*"[^"]*")*[^"]*$)/g, ""));
   let at = 0;
   const take = (expected?: string) => {
@@ -179,7 +181,10 @@ function parse(pattern: string): Node {
     }
     assert.equal(tokens[at - 1], "(", `a condition outside parentheses in ${pattern}`);
     const leaf = (): Node => {
-      const path = take().slice(2).split(".");
+      const path = take()
+        .slice(2)
+        .split(/[.[\]]+/)
+        .filter(Boolean);
       const op = take();
       if (op === "IS") {
         return { op, path, value: { TRUE: true, FALSE: false }[take()] ?? assert.fail(pattern) };
@@ -187,6 +192,9 @@ function parse(pattern: string): Node {
       if (op === "NOT") {
         take("EXISTS");
         return { op: "NOT EXISTS", path };
+      }
+      if (op === ">=") {
+        return { op, path, value: Number(take()) };
       }
       assert.ok(op === "=" || op === "!=", pattern);
       const value = take();
@@ -237,6 +245,9 @@ function matches(node: Node, event: Record<string, unknown>): boolean {
   }
   if (node.op === "IS") {
     return field === node.value;
+  }
+  if (node.op === ">=") {
+    return typeof field === "number" && field >= node.value;
   }
   // CloudWatch's `!=` misses an absent field, as dev.classmethod.jp observed; step 7 of 0087's runbook checks it.
   if (typeof field !== "string") {

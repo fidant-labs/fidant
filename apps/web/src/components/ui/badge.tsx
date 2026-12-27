@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { cn } from "cn";
 import type { ComponentProps } from "preact";
+import { cn } from "../../lib/cn.ts";
 
 // shadcn's Badge (radix-nova).
 

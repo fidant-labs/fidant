@@ -3,7 +3,6 @@
 // what Slack and we see, under serverFacts.slack in i18n/site-en.ts and i18n/site-sv.ts.
 
 import { SLACK_INSTALL_URL } from "@fidant/protocol";
-import { cn } from "cn";
 import { Icon, SlackLogo } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { SectionTitle } from "../../components/headings.tsx";
@@ -11,6 +10,7 @@ import { SectionLink, TextLink } from "../../components/Link.tsx";
 import { Band, Page } from "../../components/layout.tsx";
 import { Lede } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
+import { cn } from "../../lib/cn.ts";
 import { Facts } from "../privacy/PrivacyPage.tsx";
 
 export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackNotInstalled" }) {
