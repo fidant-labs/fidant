@@ -1364,13 +1364,19 @@ test("a group's offer over its cap is declined before it is taken, and one under
     pair(h);
     h.receive({ t: "relay", link: request.linkId, data: sender.jobKey });
     await until(() => h.peers.length > 0, "the peer after the sender key");
-    const result = sendBundle(h, { secret: sender.link.secret, size, request: true });
+    const channels = channelPair();
+    const result = sendBundle(h, { secret: sender.link.secret, size, request: true }, channels);
     if (size > cap) {
       await until(() => offered.length > 0 || calls.length > 1, "the group's end");
       assert.deepEqual(offered, [], "offer never sees it");
       assert.deepEqual(calls, ["paired", "ended"]);
       assert.deepEqual(await result, { type: "declined" }, "the sender sees DECLINE");
       assert.equal(h.controller.attempt?.ended, true);
+      const fake = h.socket().peers[0];
+      assert.equal(fake?.closed, false, "the peer lingers, so a lost DECLINE is sent again");
+      channels.sender.close();
+      await settle();
+      assert.equal(fake?.closed, true);
     } else {
       await until(() => offered.length > 0, "the offer under the cap");
       assert.equal(offered[0]?.size, cap);

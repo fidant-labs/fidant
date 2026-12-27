@@ -1557,11 +1557,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           if (result.type === "check-differs") {
             settle({ type: "error", problem: "differs" });
           } else if (attempt.declinedAs) {
-            // The page's group closes its peer at once (FID-902).
-            settle(
-              attempt.declinedAs,
-              (carries || attempt.declinedAs.type === "declined") && linger,
-            );
+            settle(attempt.declinedAs, linger);
           } else if (result.type === "declined") {
             settle({ type: "declined" }, linger);
           } else {
