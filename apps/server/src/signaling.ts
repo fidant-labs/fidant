@@ -2,7 +2,8 @@
 // recipients' browsers (guests) over the /signal WebSocket.
 //
 // The server only learns link IDs, whether the sender allows our TURN relay
-// (for the whole send or per link), and opaque base64url blobs, except from `email` (decision 0012). It knows
+// (for the whole send or per link), the sender's own random secret (`owner`, decision 0215), and
+// opaque base64url blobs, except from `email` (decision 0012). It knows
 // which link IDs are hosted and binds at most one guest to each sender of a
 // link (several senders only on a group link, decision 0118), but it keeps
 // no record of used links: the sender decides that and refuses with `refuse`.
@@ -144,6 +145,8 @@ type Peer = {
   turn: boolean;
   /** The hosted links this host allows TURN for even when `turn` is false. Never logged. */
   turnLinks: Set<string>;
+  /** The sender's secret from this host's latest `host` (decision 0215). Never logged. */
+  owner: string | undefined;
   /** The key of the link this socket is bound to as a guest. */
   joined: string | undefined;
   /** The attempt ID the guest joined with, or parked with. Never logged. */
@@ -521,6 +524,7 @@ export function attachSignaling(
       hosted: new Set(),
       turn: false,
       turnLinks: new Set(),
+      owner: undefined,
       joined: undefined,
       attempt: undefined,
       waiting: undefined,
@@ -567,7 +571,7 @@ export function attachSignaling(
   function handle(socket: WebSocket, peer: Peer, message: ClientMessage): void {
     switch (message.t) {
       case "host":
-        host(socket, peer, message.links, message.turn, message.turnLinks ?? []);
+        host(socket, peer, message.links, message.turn, message.turnLinks ?? [], message.owner);
         return;
       case "join":
         join(socket, peer, message);
@@ -610,6 +614,7 @@ export function attachSignaling(
     links: string[],
     turn: boolean,
     turnLinks: string[],
+    owner: string | undefined,
   ): void {
     if (peer.role === "guest") {
       error(socket, "wrong-role");
@@ -618,10 +623,12 @@ export function attachSignaling(
     // A link another socket hosts is left out as if it were not in the list, so one taken link
     // (decisions 0006 and 0012) cannot block the sender's others. The error still tells the
     // page, which retries the whole list until the other socket is gone. A group link with room
-    // takes the socket beside its other senders, under a key of its own (0118).
+    // takes the socket beside its other senders, under a key of its own (0118). The same sender's
+    // old socket gives its links up first (0215).
     const next = new Set<string>();
     for (const link of links) {
-      const key = ownKey(socket, link) ?? (hosts.has(link) ? extraKey(link) : link);
+      const key =
+        ownKey(socket, link) ?? takeBack(link, owner) ?? (hosts.has(link) ? extraKey(link) : link);
       if (key !== undefined) {
         next.add(key);
       }
@@ -635,6 +642,7 @@ export function attachSignaling(
       [...next].some((key) => !peer.hosted.has(key));
     peer.role = "host";
     peer.turn = turn;
+    peer.owner = owner;
     const hostedLinks = new Set([...next].map(linkOf));
     peer.turnLinks = new Set(turnLinks.filter((link) => hostedLinks.has(link)));
     for (const key of peer.hosted) {
@@ -670,6 +678,39 @@ export function attachSignaling(
       return link;
     }
     return [...(extraKeys.get(link) ?? [])].find((key) => hosts.get(key) === socket);
+  }
+
+  /**
+   * Frees the place on `link` that another socket with the same `owner` holds, ends that socket and
+   * returns the place's key (decision 0215). An armed attempt goes only to its resume token (0033),
+   * and an emailed link keeps its binding, so both stay where they are.
+   */
+  function takeBack(link: string, owner: string | undefined): string | undefined {
+    if (owner === undefined) {
+      return undefined;
+    }
+    for (const key of keysOf(link)) {
+      const old = hosts.get(key);
+      const oldPeer = old && peers.get(old);
+      if (
+        oldPeer?.owner === undefined ||
+        !sameToken(owner, oldPeer.owner) ||
+        armed.has(key) ||
+        emailed.has(key)
+      ) {
+        continue;
+      }
+      // Ended first, as in `resume`: a send could otherwise end it for the total and free its holds.
+      release(oldPeer);
+      old?.terminate();
+      oldPeer.hosted.delete(key);
+      unhost(key);
+      if (key !== link) {
+        extraKeys.set(link, (extraKeys.get(link) ?? new Set()).add(key));
+      }
+      return key;
+    }
+    return undefined;
   }
 
   /** The keys a link is hosted under: the link ID while hosted, and a group link's extra keys. */

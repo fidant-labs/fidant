@@ -106,9 +106,17 @@ export type ErrorCode = (typeof ERROR_CODES)[number];
  * The sender announces its full list of link IDs, and in `turn` whether recipients who join from
  * now on may use our TURN relay. `turnLinks` lists the links whose recipients may use it even when
  * `turn` is false (decision 0036); each is also in `links`. Re-sent whenever any of them changes.
- * The server never logs `turn` or `turnLinks`.
+ * `owner` is the sender's own random secret, the same in every `host` it sends: with it a new socket
+ * takes the links back that its old one still holds (decision 0215). The server never logs `turn`,
+ * `turnLinks` or `owner`, and tells no one `owner`.
  */
-export type HostMessage = { t: "host"; links: string[]; turn: boolean; turnLinks?: string[] };
+export type HostMessage = {
+  t: "host";
+  links: string[];
+  turn: boolean;
+  turnLinks?: string[];
+  owner?: string;
+};
 /**
  * A recipient asks to be connected to the sender hosting a link. `attempt` is a fresh random ID
  * (same shape as a link ID) for this attempt, so a refusal can name the attempt it refuses. It is
@@ -455,10 +463,18 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
   }
   switch (value.t) {
     case "host": {
-      const { links, turn, turnLinks } = value;
-      const keys =
-        turnLinks === undefined ? ["t", "links", "turn"] : ["t", "links", "turn", "turnLinks"];
+      const { links, turn, turnLinks, owner } = value;
+      const keys = ["t", "links", "turn"];
+      if (turnLinks !== undefined) {
+        keys.push("turnLinks");
+      }
+      if (owner !== undefined) {
+        keys.push("owner");
+      }
       if (!hasKeys(value, keys) || typeof turn !== "boolean") {
+        return undefined;
+      }
+      if (owner !== undefined && !isLinkId(owner)) {
         return undefined;
       }
       if (!Array.isArray(links) || links.length > MAX_LINKS) {
@@ -470,8 +486,9 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       if (new Set(links).size !== links.length) {
         return undefined;
       }
+      const host: HostMessage = { t: "host", links: [...links], turn, ...(owner && { owner }) };
       if (turnLinks === undefined) {
-        return { t: "host", links: [...links], turn };
+        return host;
       }
       if (!Array.isArray(turnLinks) || new Set(turnLinks).size !== turnLinks.length) {
         return undefined;
@@ -480,7 +497,7 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       if (!turnLinks.every((id) => links.includes(id))) {
         return undefined;
       }
-      return { t: "host", links: [...links], turn, turnLinks: [...turnLinks] };
+      return { ...host, turnLinks: [...turnLinks] };
     }
     case "join": {
       const { link, attempt, token, wait, group } = value;
