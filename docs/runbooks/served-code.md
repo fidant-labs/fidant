@@ -51,7 +51,7 @@ A run that is red with no issue is one during which `production` moved on, so it
 
 ## Check after the first merge: a build changed on purpose opens the issue
 
-The check counts as working only after this.
+This passed on 2026-12-26. Run it again after a change to the workflow's `compare` or `report` job.
 
 1. On a branch, make the workflow change one file after it builds: `git fetch origin && git switch -c test-served-code origin/main && perl -pi -e 's|(run: pnpm --filter \@fidant/web build)$|$1 && echo changed >>apps/web/dist/robots.txt|' .github/workflows/served-code.yml && git diff --shortstat` must print ` 1 file changed, 1 insertion(+), 1 deletion(-)`.
 2. Push it and run it: `git commit -qam "test: change the build that the served code check compares" && git push -u origin test-served-code && gh workflow run served-code.yml --ref test-served-code`. Open no pull request from it.
@@ -68,7 +68,7 @@ The check counts as working only after this.
 
 ## Check after the first merge: the first signed list
 
-0183 turns Accepted only after a person has seen this. Run it in a clone at `main` (`git fetch origin && git switch --detach origin/main`), with the GitHub CLI and Node 26.
+This passed on 2026-12-26, and 0183 is Accepted since. Run it again after a change to the release's `attest` or `copy` job or to the check's `attested` job. Run it in a clone at `main` (`git fetch origin && git switch --detach origin/main`), with the GitHub CLI and Node 26.
 
 1. `sha=$(git ls-remote https://github.com/fidant-labs/fidant refs/heads/production | cut -f1)`, and then `gh run list --repo fidant-labs/fidant --workflow release.yml --branch production --commit "$sha" --limit 1 --json databaseId,conclusion --jq '.[0] | [.databaseId, .conclusion] | @tsv'` must print the run's ID and `success`. While the run is going, nothing follows the tab.
 2. With that ID, `gh run view <run id> --repo fidant-labs/fidant --json jobs --jq '.jobs[] | select(.name | test("attest|copy")) | [.name, .conclusion] | @tsv'` must print `release / attest` and `release / copy`, each with `success`.
@@ -97,5 +97,3 @@ The check counts as working only after this.
    The last command must print ` 1 file changed, 1 insertion(+)`. Then `git commit -qam "test: hide the copy of the signed list from the check" && git push -u origin test-missing-list && gh workflow run served-code.yml --ref test-missing-list`. Open no pull request from it.
 6. After about 5 minutes, `gh run list --workflow served-code.yml --branch test-missing-list --limit 1 --json databaseId,conclusion --jq '.[0] | [.databaseId,.conclusion] | @tsv'` must print the run's ID and `failure`. The issue "Served code check failed" by `github-actions[bot]` must then hold, for that run, `fidant.se answered with a build of the newest commit on production.` and `fidant.se answered with the files on the signed list of the newest release, but only one of the list's two places has it.`
 7. Clean up: `gh issue close <number> --comment "This was a test of the check. The signed list was not missing."`, then `git switch --detach origin/main && git push origin --delete test-missing-list`.
-
-When all of it holds, a pull request sets 0183 to Accepted.

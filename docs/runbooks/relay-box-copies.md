@@ -6,7 +6,7 @@ A maintainer runs every step in their own terminal, from a checkout of `main`, a
 
 ## 1. Search
 
-`bash docs/runbooks/relay-box-copies.sh` only reads. It asks for every place below in every Region, 12 calls at a time, which should take one to two minutes (not measured yet). It needs AWS CLI 2.34.35 or later: with an older one, a `failed` line starts with `usage: aws`. It must end with exactly these lines, a line with the number of searches and seconds, and `Result: clean`:
+`bash docs/runbooks/relay-box-copies.sh` only reads. It asks for every place below in every Region, 12 calls at a time, which took 47 seconds on 2026-12-26. It needs AWS CLI 2.34.35 or later: with an older one, a `failed` line starts with `usage: aws`. It must end with exactly these lines, a line with the number of searches and seconds, and `Result: clean`:
 
 ```
 boundary: denied
@@ -141,18 +141,18 @@ It must print one `read <region>` line for each Region that the search names on 
 
 ## 6. Once: does browser SSH ask for the box's temporary keys?
 
-0164 leaves open whether Lightsail's browser SSH calls `GetInstanceAccessDetails`, which the boundary denies to deploy jobs.
+Answered on 2026-12-26: it does, and the boundary denies that call to deploy jobs (`docs/decisions/0194-browser-ssh-asks-for-the-temporary-keys.md`). Run this again only to see whether AWS has changed it.
 
 1. `s=$(date +%s); echo "$s"` prints a number. Then open the relay box's browser SSH from the Lightsail console and close it once the prompt shows. "Fidant AWS box access opened" may email.
 2. About 15 minutes later, in the same shell: `aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=lightsail.amazonaws.com --start-time "$s" --query 'Events[].CloudTrailEvent' --output json --profile fidant-poc --region eu-north-1 | jq -r '[.[] | fromjson | select((.userIdentity.sessionContext.sessionIssuer.userName // "") | startswith("AWSReservedSSO_")) | .eventName] | if length == 0 then "too early" elif index("GetInstanceAccessDetails") then "asks for them" else "does not: " + (unique | join(" ")) end'` must print one line.
-   - `asks for them`: browser SSH needs the call, so the boundary keeps a deploy job's console session out too. A pull request then removes the "may still reach browser SSH" caveats from the files in `docs/how-fidant-works/` and `relay-box.md`, with a record that amends 0164 and 0090.
-   - `does not:` and the names of the calls: the caveats stay. Run it once more 15 minutes later first, since CloudTrail can deliver late.
+   - `asks for them`: as 0194 says.
+   - `does not:` and the names of the calls: run it once more 15 minutes later, since CloudTrail can deliver late. If it still says so, a new record corrects 0194.
    - `too early`: run it again a few minutes later.
 
 ## Runs
 
 Counts and dates only, never an account ID or an address. An explained find gets its kind, its Region, its date and why it is accepted.
 
-| Date        | Search | Explained finds | Browser SSH |
-| ----------- | ------ | --------------- | ----------- |
-| Not run yet |        |                 |             |
+| Date       | Search                                                                       | Explained finds | Browser SSH   |
+| ---------- | ---------------------------------------------------------------------------- | --------------- | ------------- |
+| 2026-12-26 | clean: 17 Regions on, 18 off, 520 searches in 47 seconds, `boundary: denied` | none            | asks for them |

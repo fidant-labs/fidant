@@ -31,7 +31,7 @@ import { LostServer } from "../../components/LostServer.tsx";
 import { Page } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
 import { useNotifyMe } from "../../components/NotifyMe.tsx";
-import { BarShell, fileFacts } from "../../components/PageBar.tsx";
+import { BarShell, fileFacts, SmallWindowStatus } from "../../components/PageBar.tsx";
 import { focusAfterRemove } from "../../components/RemoveButton.tsx";
 import { Step, StepActions } from "../../components/step.tsx";
 import { FieldError, Hint, Lede } from "../../components/text.tsx";
@@ -716,9 +716,8 @@ export function SendPage({
       setTimeout(() => {
         const top = document.getElementById("choose");
         if (top) {
-          glideTo(top);
+          glideTo(top, document.getElementById("file"));
         }
-        document.getElementById("file")?.focus({ preventScroll: true });
       }),
     );
   };
@@ -837,9 +836,8 @@ export function SendPage({
     requestAnimationFrame(() => {
       const target = document.getElementById("recipients");
       if (target) {
-        glideTo(target);
+        glideTo(target, document.getElementById(forChat ? "add" : "recipient-name"));
       }
-      document.getElementById(forChat ? "add" : "recipient-name")?.focus({ preventScroll: true });
     });
   };
 
@@ -1019,6 +1017,7 @@ export function SendPage({
             off={!file || full}
             problem={recipientHint}
           />
+          {(unfinished || allDone) && <SmallWindowStatus>{barText}</SmallWindowStatus>}
           <RecipientList
             recipients={sender.recipients}
             logs={logs}

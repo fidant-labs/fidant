@@ -275,7 +275,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om en sidas anslutning till vår server bryts under överföringen och sidan ansluter igen: en rad om att den tog tillbaka sin plats, eller om att den nekades. Den visar att en sidas anslutning bröts, och när, men inte vems.",
+            "Om en sidas anslutning till vår server bryts under överföringen och sidan ansluter igen: en rad om att den tog tillbaka sin plats, eller om att den nekades. Den visar att en sidas anslutning bröts, och när, men inte vems. Om mottagaren avbröt eller tackade nej innan avsändarens sida var tillbaka kan en rad till följa, om att mottagaren lämnade eller om att avsändaren nekade den, som antyder att det var avsändarens.",
           ],
           [
             "",

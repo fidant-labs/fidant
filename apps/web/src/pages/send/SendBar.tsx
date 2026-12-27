@@ -2,7 +2,7 @@
 
 import { Icon } from "#components/icons";
 import { NotifyMe, type NotifyMeState } from "../../components/NotifyMe.tsx";
-import { DoneButton } from "../../components/PageBar.tsx";
+import { DoneButton, LostLine } from "../../components/PageBar.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
@@ -37,7 +37,7 @@ export function SendBarRow({
           way on a narrow phone, hyphenating a long word, or breaking it where the browser can't,
           so the buttons beside it stay on the screen. */}
       <p
-        class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
+        class="m-0 grid min-w-0 flex-[1_1_7rem] text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
         aria-hidden="true"
       >
         <span
@@ -46,7 +46,10 @@ export function SendBarRow({
           <span class="flex size-4 flex-none items-center justify-center">
             <span class="size-2 rounded-full bg-muted-foreground" />
           </span>
-          <span>{stepText}</span>
+          <span>
+            <span class="block">{stepText}</span>
+            <LostLine />
+          </span>
         </span>
         <span
           class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "" : "invisible"}`}
@@ -57,6 +60,7 @@ export function SendBarRow({
           </span>
           <span>
             <span class="block">{sendingText}</span>
+            <LostLine />
             <span class="block font-normal text-muted-foreground">{keepOpen(t)}</span>
           </span>
         </span>

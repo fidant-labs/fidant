@@ -25,7 +25,7 @@ import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { beep, notify } from "./notify.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "./signaling-list.ts";
 import { type TraceEvent, type TraceLog, useTraceLog } from "./trace-log.ts";
-import { keepScreenOn } from "./wake-lock.ts";
+import { askAtTap, keepScreenOn } from "./wake-lock.ts";
 
 /** The controller options that are the same on both pages. */
 type Wired = Pick<
@@ -85,6 +85,7 @@ export function useSender(page: {
     if (!page.live) {
       return;
     }
+    askAtTap();
     const server = serverWatch(setLostServer);
     // The first socket can hang without closing.
     server.lost();

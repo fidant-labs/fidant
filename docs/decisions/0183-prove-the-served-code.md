@@ -1,6 +1,6 @@
 # 0183: Prove that fidant.se serves the published code
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Linear: FID-35
 - Features: hosting, pages
@@ -88,7 +88,16 @@ The steps come in three pull requests: FID-999 (step 1), FID-1000 (steps 2 and 3
 - **It amends 0023:** where 0023 says that the release job signs in as `fidant-release`, read that the job `copy` does too.
 - **Clean (0154) deletes the copies with the other leftovers**, because an exception for them would let a bad release leave a file of its own there. The bucket keeps their versions and GitHub its lists, and a re-run of the release's `copy` job puts its copy back.
 - **Merge it alone, while `production` is at `main`'s tip:** `git fetch origin && [ "$(git rev-parse refs/remotes/origin/main)" = "$(git rev-parse refs/remotes/origin/production)" ] && gh pr merge --merge <number>`. When it merges nothing because the two differ, wait for the newest `promote.yml` run and run it again. `release.yml` runs as the promoted commit has it, but `release-jobs.yml` as `main` has it. A commit without the new `attestations: write` in `release.yml` that is promoted after this merge can't start its release, and no issue says so. The release of this merge or a later one then puts it right.
-- **Still open:** no release has run with these jobs yet. A person follows "Check after the first merge: the first signed list" in `docs/runbooks/served-code.md`, and then a pull request sets this record Accepted. The open points of FID-1000's note above stay open.
+- **Still open:** the open points of FID-1000's note above.
+
+### Note, 2026-12-26: the first signed list, and why this is Accepted
+
+A maintainer ran both "Check after the first merge" sections of `docs/runbooks/served-code.md` after the release of commit `3b7cbc5e`, the first with the jobs `attest` and `copy`.
+
+- **The list is good.** It has 212 files. fidant.se answered with 211 of them exactly as signed, and the 212th, the root `index.html`, is served at no address. `gh attestation verify` accepts the list for `production` and refuses it for `main`.
+- **A page that differs raises the alarm.** With `/robots.txt` changed in the build, the check ended red and opened the public issue.
+- **A missing list raises the alarm.** With the copy on fidant.se hidden from the check, it ended red and the issue said that only one of the two places has the list.
+- **What is not built** is the alarm for a check that has stopped, and the text about the check on `/security`. FID-1000 measures how often GitHub starts the schedule first. A new record then settles how often the check runs and the alarm's limit, and amends this one.
 
 ### What we could say on `/security`
 
@@ -116,10 +125,9 @@ Each was answered as recommended.
 
 ## Consequences
 
-- The record stays Proposed until a person has seen the first signed list checked (see the note on FID-1001), and then turns Accepted.
 - A visitor can get bad code for an hour or more before the alarm, because the check waits for releases and GitHub can delay or drop a scheduled run. A browser can keep a bad `/assets/` file for up to a year.
 - A server that recognises the check can give it the right files.
 - Files that older releases left in the bucket, and the signaling server's image, are still not checked.
 - The public log gets an entry for each attested release. It holds nothing about visitors.
 - No monthly cost is expected for the job or the attestations: GitHub's standard runners are [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions). The alarm outside GitHub was not priced.
-- Not tested: an attestation of the pages, and how an import map behaves in Safari itself.
+- Not tested: how an import map behaves in Safari itself.

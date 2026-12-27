@@ -281,7 +281,7 @@ export const traces = {
           ],
           [
             "",
-            "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose.",
+            "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose. If the recipient quit or declined before the sender's page was back, one more line can follow, that the recipient left or that the sender refused it, which hints that it was the sender's.",
           ],
           [
             "",
