@@ -65,3 +65,30 @@ test("docs/features.md names only paths and specs that exist", () => {
   }
   assert.deepEqual(unknown, []);
 });
+
+// Decision 0192: a summary in docs/features/ links each record in force that names its feature.
+test("every summary in docs/features/ links the records in force of its feature", () => {
+  const inForce = records.filter((r) => !r.superseded);
+  const wrong = execFileSync("git", ["ls-files", "docs/features/"], { cwd: root, encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((path) => {
+      const id = path.match(/^docs\/features\/(.+)\.md$/)?.[1];
+      if (!id || !ids.includes(id)) {
+        return [`${path}: not named after an id in docs/features.md`];
+      }
+      const text = readFileSync(new URL(path, root), "utf8");
+      const linked = new Set(
+        [...text.matchAll(/\]\(\.\.\/(decisions\/[^)#]+)/g)].map((match) => `docs/${match[1]}`),
+      );
+      return [
+        ...inForce
+          .filter((r) => r.features?.includes(id) && !linked.has(r.path))
+          .map((r) => `${path}: write the rules of ${r.path} into it and link that record`),
+        ...[...linked]
+          .filter((record) => !inForce.some((r) => r.path === record))
+          .map((record) => `${path}: ${record} is superseded or missing, link what replaced it`),
+      ];
+    });
+  assert.deepEqual(wrong, []);
+});
