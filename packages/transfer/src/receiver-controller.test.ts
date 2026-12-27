@@ -2242,6 +2242,9 @@ for (const [name, expected, attempts] of [
         h.peers.at(-1)?.options.onPath?.(path);
       }
       h.peers.at(-1)?.options.onClose("connection-failed");
+      if (!attempt.asked && !attempt.stuck && !attempt.damaged) {
+        await until(() => h.controller.keeping, "the kept part");
+      }
       await settle();
     }
     await run({ path: "direct", to: 140_000 });
