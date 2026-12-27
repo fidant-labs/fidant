@@ -31,12 +31,10 @@ On 2026-12-26 the server from `main` held 1,000 to 8,000 open sockets on a Mac, 
 
 ### What can be observed today
 
-`FidantSignal`'s own two metrics, `RelayKeyReturns` and `RelayCertDaysLeft`, are about the relays. AWS sends these about the load by itself:
+`FidantSignal` makes three metrics of its own. `RelayKeyReturns` and `RelayCertDaysLeft` are about the relays. `SignalFull` (FID-1005) counts the sockets that the server refuses at the limit, which it logs as `upgrade-rejected` with reason `full`. AWS sends these about the load by itself:
 
 - `ActiveConnectionCount` of the load balancer: "The total number of concurrent TCP connections active from clients to the load balancer and from the load balancer to targets" ([metrics](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-cloudwatch-metrics.html)). An open socket is therefore two. Connections that carry no socket count too, so it reads high.
 - `CPUUtilization` and `MemoryUtilization` of the service, for Fargate too ([ECS metrics](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/available-metrics.html)).
-
-The server also logs each socket it refuses at the limit, as `upgrade-rejected` with reason `full`.
 
 All AWS pages were read on 2026-12-26.
 
@@ -59,7 +57,7 @@ All AWS pages were read on 2026-12-26.
 | Option                                       | For                                                              | Against                                                             |
 | -------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Sockets, read from `ActiveConnectionCount`   | Measured today. Rises before anyone is refused.                  | Reads high, and doesn't tell people from an attack.                 |
-| Refused sockets (`upgrade-rejected`, `full`) | Exact for the limit on sockets.                                  | Too late: people are already refused. Needs a metric filter.        |
+| Refused sockets (`upgrade-rejected`, `full`) | Exact for the limit on sockets. Measured since FID-1005.         | Too late: people are already refused.                               |
 | CPU of the task                              | Measured today. Covers work the socket count doesn't show.       | Says little about how many sockets are open.                        |
 | Releases without dropped sockets             | A release interrupts everyone who still waits for the other end. | More processes don't give it: a socket still ends with its process. |
 
@@ -74,7 +72,7 @@ All AWS pages were read on 2026-12-26.
 
 ## Decision
 
-Option A: signaling stays one process. When one process is no longer enough, option C: the link names its server. No shared store. The load balancer gets no web ACL now. That is the step to take if an alarm shows a real flood.
+Option A: signaling stays one process. When one process is no longer enough, option C: the link names its server. No shared store. The load balancer gets no web ACL now. That is the step to take if an alarm shows a real flood of requests.
 
 ### The trigger
 
@@ -113,21 +111,21 @@ They don't. Each process has a name of its own and an entry in `/signals.json`, 
 - The pages have what CloudFront and its flat-rate plan give, and a flood there costs nothing extra (0023).
 - The relay closes on cost, not on bytes (0021). Its addresses can't be hidden, because browsers need them.
 - Signaling has the server's own limits (0006, 0204, 0206, 0210) and AWS's Shield Standard, which is on for every AWS customer at no charge, against common network and transport layer attacks ([Shield Standard](https://docs.aws.amazon.com/waf/latest/developerguide/ddos-standard-summary.html)).
-- **The load balancer gets no web ACL now.** It would cost about 7 USD a month, and we know of no flood so far. The server's limits and Shield Standard hold today, and the three alarms tell the maintainers when connections, CPU or refusals rise.
-- **If an alarm shows a real flood, the step is a web ACL** with one rate-based rule per source address (FID-1009). It keeps no logs, no sampled requests and no metrics that hold an address, as the pages' web ACLs don't. It sees what the load balancer already sees, at the same company. Its pull request sets the rate, with room for many people behind one address, and tries how the rule treats a WebSocket after its upgrade, which AWS's pages we read don't say. The rule helps against many requests from few addresses. It does little against someone who holds the places: about 32 addresses with 32 sockets each fill the server, with fewer requests than a rule with that room would notice. Against those the web ACL has only AWS's protection against known malicious sources, so whoever takes the step first looks at what the flood does.
+- **The load balancer gets no web ACL now.** It would cost about 7 USD a month whether or not a flood comes. The server's limits and Shield Standard hold today, and the three alarms tell the maintainers when connections or CPU stay high, or when the server is full and refuses sockets.
+- **If an alarm shows a real flood of requests, the step is a web ACL** with one rate-based rule per source address (FID-1009). It keeps no logs, no sampled requests and no metrics that hold an address, as the pages' web ACLs don't. It sees what the load balancer already sees, at the same company. Its pull request sets the rate, with room for many people behind one address, and tries how the rule treats a WebSocket after its upgrade, which AWS's pages we read don't say. The rule helps against many requests from few addresses. It does little against someone who holds the places: about 32 addresses with 32 sockets each fill the server, with fewer requests than a rule with that room would notice. Against those the web ACL has only AWS's protection against known malicious sources, so whoever takes the step first looks at what the flood does.
 - The limits of 1,000 sockets and of 32 per address stay as they are.
 - `/signal` stays off CloudFront.
 
 This record replaces one sentence of 0006:
 
-| Where                                                                                                                                                   | Now                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0006, Consequences, as 0023 replaces it: "The upgrade path is a firewall on the load balancer or more than one signaling process (FID-148 question 4)." | The upgrade path is a higher limit on sockets, and later a second signaling process. Against a flood it is a web ACL on the load balancer (0199). |
+| Where                                                                                                                                                   | Now                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0006, Consequences, as 0023 replaces it: "The upgrade path is a firewall on the load balancer or more than one signaling process (FID-148 question 4)." | The upgrade path is a higher limit on sockets, and later a second signaling process. Against a flood of requests it is a web ACL on the load balancer (0199). |
 
 ## Consequences
 
 - The capacity steps and the web ACL build nothing and cost nothing until a trigger or a flood says so. The alarms are there already.
-- About 32 addresses can fill the 1,000 sockets, and nothing stops them automatically. Until the flood ends or is held back, new transfers may fail and one that loses its connection may not recover. Transfers whose connection is open go on. Attaching the web ACL then takes a pull request and an infra deploy, and its rate and its effect on a WebSocket are untried until then.
+- About 32 addresses can fill the 1,000 sockets, and nothing stops them automatically. Until the flood ends or is held back, new transfers may fail and one that loses its connection may not recover. Transfers whose connection is open go on. A web ACL takes a pull request and an infra deploy, does little against this kind of flood, and its rate and its effect on a WebSocket are untried until then.
 - One process stays one point of failure. If the task or its zone fails, no new transfer starts until ECS has a new task up.
 - FID-1009 stays open for the web ACL. Its pull request also updates the pages that say what the load balancer sees and keeps.
 - The steps rest on measurements from a Mac. The first real reading is `CPUUtilization` and `MemoryUtilization` next to `ActiveConnectionCount` in production. If they disagree with the steps, a new record corrects them.
