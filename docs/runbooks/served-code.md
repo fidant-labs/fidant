@@ -51,11 +51,26 @@ A run that is red with no issue is one during which `production` moved on, so it
 
 ## When "Fidant site check has stopped" goes off
 
-A function in `FidantApp` asks GitHub every hour for the newest scheduled run that passed. The alarm goes off after six looks in a row that found none from the last 24 hours or got no usable answer, so 29 to 30 hours after the last good run started. It also goes off when the looks themselves stop, later than after six failed ones: once no good look is left among the hours that CloudWatch looks back over (0196). Runs after a release, or that you start yourself, don't count. It can also go off right after the deploy that adds it, before the first look, and then goes back to OK within about an hour.
+A function in `FidantApp` asks GitHub every hour for the newest scheduled run that passed. The alarm goes off after six looks in a row that found none from the last 24 hours or got no usable answer. When the check has stopped, that is 29 to 30 hours after the last good run started. Refused looks can set it off sooner, and looks that stop by themselves later (0196). Runs after a release, or that you start yourself, don't count. It can also go off right after the deploy that adds it, before the first look, and then goes back to OK within about an hour.
 
-Until you know why it went off, treat the check as off: a swapped site would open no issue.
+Until you know why it went off, treat the check as off: a swapped site would open no issue. **When neither maintainer can explain what you find, it is a break-in**, also when no step below names it. Then find out whose access was used: `malicious-commit.md` when a commit did it, "If a key leaks" in `agent-app.md` when a change on GitHub did, and the end of "Checking the Identity Center alarm" in `fidant-watch.md` when a change in AWS did. Unless a commit did it, do step 3 at once too.
 
-1. In one bash or zsh shell, after `aws sso login --sso-session fidant`, look now. This adds to the function's log and counts, and a good look also puts the alarm back to OK, which sends that email:
+1. **See whether the check runs.** Four commands show it:
+
+   ```sh
+   gh run list --repo fidant-labs/fidant --workflow served-code.yml --event schedule --limit 10
+   gh api repos/fidant-labs/fidant/actions/workflows/served-code.yml --jq .state
+   gh api repos/fidant-labs/fidant/actions/permissions --jq .enabled
+   git fetch origin && git show origin/main:.github/workflows/served-code.yml | grep -A 1 '^  schedule:'
+   ```
+
+   When nothing is turned off, the last three print `active`, `true`, and `schedule:` with `- cron: "17 * * * *"` under it.
+   - A scheduled run from the last 24 hours passed: the check runs, and the looks are at fault. Go to step 2.
+   - The newest runs failed, and the issue "Served code check failed" is open: it says why. Follow the sections above.
+   - Something is turned off or gone, or the newest runs were skipped, cancelled, or failed without an issue: `git log -p -5 origin/main -- .github/workflows/served-code.yml .github/scripts/check-served.ts` shows the last commits that changed the check. Ask the other maintainer about them and about the rest. Only the state `disabled_inactivity` explains itself: GitHub turns a schedule off after 60 days without activity.
+   - Everything is on, those commits are known to you, and there are no new runs: GitHub isn't starting the schedule. https://www.githubstatus.com may say why. Start the check by hand once a day, as in step 3, until it does.
+
+2. **See what is wrong with the looks.** In one bash or zsh shell, after `aws sso login --sso-session fidant`, look now. A good look also puts the alarm back to OK, which sends that email:
 
    ```sh
    P=(--profile fidant-poc --region eu-north-1)
@@ -67,22 +82,17 @@ Until you know why it went off, treat the check as off: a swapped site would ope
    look "$(jq -nr 'now | floor | todate')"
    ```
 
-   - `The last good scheduled run started <time>.`: the check runs. Step 2 says why the alarm went off all the same.
-   - `No good scheduled run in the 24 hours before <now>. The last one started <time>.`: the check has stopped or keeps failing. Go to step 3.
-   - `GitHub answered 403` or `429`: GitHub refused the request, probably because others behind the same AWS address used up its limit. Go by the list of runs in step 3. If that shows a good scheduled run from the last 24 hours, go to step 2.
-   - `GitHub answered 404`: the workflow is gone or renamed, or the repository is gone, renamed or private. Find out who did it. If neither maintainer did, it is a break-in: find out whose access was used, and follow `malicious-commit.md` when a commit did it.
-   - Anything else: AWS couldn't reach GitHub or didn't understand its answer. Look at https://www.githubstatus.com, and go by step 3.
-
-2. See which looks of the last 24 hours failed, and why:
+   It prints `The last good scheduled run started <time>.` when all is well. Then list the failed looks of the last 24 hours. Take a longer time than `86400` seconds when the alarm's email is older than 18 hours:
 
    ```sh
    g=$(aws lambda get-function-configuration --function-name "$f" --query LoggingConfig.LogGroup --output text "${P[@]}")
    aws logs filter-log-events --log-group-name "$g" --start-time "$(jq -nr '(now - 86400) * 1000 | floor')" --filter-pattern '"Invoke Error"' --query 'events[].message' --output json "${P[@]}" | jq -r '(.[] | rtrimstr("\n")), "end"'
    ```
 
-   It prints a line for each failed look, which starts with its time and has one of the messages above in it, and then `end`. No `end` means that a call failed. Take a longer time than `86400` seconds when the alarm's email is older than 18 hours.
-   - Six or more lines, an hour apart, up to the time of the email: their messages say why it went off. When they say `No good scheduled run`, step 3's list shows whether GitHub started the runs late or they failed. When they say `GitHub answered 403` or `429` and step 3's list shows a good scheduled run from the 24 hours before each, this was a false alarm. If it comes back, the alarm needs more looks in a row.
-   - Fewer than six lines, or only `end`: the looks have stopped, or fail before the function can say why. Check at once what starts them:
+   It prints a line for each failed look, which starts with its time, and then `end`. No `end` means that a call failed.
+   - Six or more lines, an hour apart, up to the time of the email, that say `GitHub answered 403` or `429`: a false alarm. GitHub refused the looks, probably because others behind the same AWS address used up its limit. If it comes back, the alarm needs more looks in a row.
+   - Six or more such lines that say `No good scheduled run`: GitHub started the runs late, or they failed for a while. The list in step 1 shows which.
+   - Anything else, such as fewer lines, another message or an error from `aws`: someone may have changed the looks. Check what starts them:
 
      ```sh
      r=$(aws events list-rules --name-prefix FidantApp-SiteCheckSchedule --query 'Rules[].Name' --output text "${P[@]}")
@@ -90,30 +100,17 @@ Until you know why it went off, treat the check as off: a swapped site would ope
      aws events list-targets-by-rule --rule "$r" --query 'Targets[].Arn' --output text "${P[@]}" | grep -c ":function:$f\$"
      ```
 
-     It must print `ENABLED` and `rate(1 hour)`, separated by a tab, and then `1`. Anything else means that someone changed the rule: "Finding the calls behind an alarm" in `docs/decisions/0087-detect-ways-back-in.md` shows who. Run it in another shell, because it sets `f` too. A change that neither maintainer made is a break-in. If it prints exactly that, look at the function in the Lambda console: its errors, its concurrency and its last change.
+     It must print `ENABLED` and `rate(1 hour)`, separated by a tab, and then `1`. Look at the function in the Lambda console too: its errors, its concurrency and its last change. "Finding the calls behind an alarm" in `docs/decisions/0087-detect-ways-back-in.md` shows who made a change. Run it in another shell, because it sets `f` too, once with `f="Fidant AWS write to an alarm, log or mail service"` for the rule and once with `f="Fidant AWS write to a compute service"` for the function, and with a time in place of `86400` that reaches back before the last good look.
 
-3. `gh api repos/fidant-labs/fidant/actions/workflows/served-code.yml --jq .state` and `gh run list --repo fidant-labs/fidant --workflow served-code.yml --event schedule --limit 10` show which it is:
-   - The state is `deleted`: the workflow's file is gone from `main`. Find the commit as under `active` with no new runs.
-   - The state is `disabled_manually`: someone turned the check off. Ask the other maintainer. If neither of you did it, treat it as a break-in: start the check as in step 4 at once and find out whose access was used.
-   - The state is `disabled_inactivity`: GitHub turned the schedule off after 60 days without activity. Go to step 4.
-   - The state is `active` and the newest runs failed: the issue "Served code check failed" says why. Follow the sections above.
-   - The state is `active` and there are no new runs: first see whether a commit took the schedule away. `git fetch origin && git show origin/main:.github/workflows/served-code.yml | grep -A 1 '^  schedule:'` must print:
-
-     ```
-       schedule:
-         - cron: "17 * * * *"
-     ```
-
-     If it doesn't, `git log -p -5 origin/main -- .github/workflows/served-code.yml .github/scripts/check-served.ts` shows the last five commits that changed the check. One that neither maintainer knows is a break-in: follow `malicious-commit.md`. If the cron is there, GitHub isn't starting the schedule. Look at https://www.githubstatus.com, and start the check by hand once a day until it does.
-4. Turn it on if it was off, `gh workflow enable served-code.yml --repo fidant-labs/fidant`, and start a run now, `gh workflow run served-code.yml --repo fidant-labs/fidant`. That run says what fidant.se serves now, but doesn't count for the alarm, which goes back to OK only after GitHub has started a scheduled run and it has passed.
+3. **Start the check.** Turn it on if it was off, `gh workflow enable served-code.yml --repo fidant-labs/fidant`, and start a run now, `gh workflow run served-code.yml --repo fidant-labs/fidant`. That run says what fidant.se serves now, but doesn't count for the alarm, which goes back to OK only after GitHub has started a scheduled run and it has passed.
 
 ## Check after the deploy: the alarm for a stopped check
 
 **Not run yet.** A maintainer runs this once after the deploy that adds the alarm, and again after a change to the function or the alarm. An agent runs none of it. An output that differs from the one given stops it until a maintainer knows why. Tell the other maintainer first, because step 4 sends emails and sets off "Fidant AWS write to an alarm, log or mail service". So can the deploy itself, with other "Fidant AWS ..." alarms.
 
-1. **AWS reaches GitHub.** Run step 1 of the section above. It must print `The last good scheduled run started <time>.`, with the start of the newest green run that `gh run list --repo fidant-labs/fidant --workflow served-code.yml --event schedule --status success --limit 1 --json createdAt --jq '.[0].createdAt'` prints.
+1. **AWS reaches GitHub.** Run the first block of step 2 of the section above. It must print `The last good scheduled run started <time>.`, with the start of the newest green run that `gh run list --repo fidant-labs/fidant --workflow served-code.yml --event schedule --status success --limit 1 --json createdAt --jq '.[0].createdAt'` prints.
 2. **A check that has stopped makes the look fail.** In the same shell, give it a time two days ahead: `later=$(jq -nr 'now + 172800 | floor | todate') && echo "$later" && look "$later"`. It must print that time, and then `No good scheduled run in the 24 hours before <that time>. The last one started <time>.`, with the start from step 1.
-3. **The alarm is at rest.** An hour or more after the deploy, `aws cloudwatch describe-alarms --alarm-names "Fidant site check has stopped" --query 'MetricAlarms[0].StateValue' --output text "${P[@]}"` must print `OK`. Step 2 can't set it off, because one failed look isn't enough.
+3. **The alarm is at rest.** An hour or more after the deploy, `aws cloudwatch describe-alarms --alarm-names "Fidant site check has stopped" --query 'MetricAlarms[0].StateValue' --output text "${P[@]}"` must print `OK`. Step 2 can't set it off, because the good look of step 1 still counts.
 4. **The alarm emails, and goes back to OK.** Set it off by hand. CloudWatch puts it back at its next look at the numbers:
 
    ```sh
@@ -128,7 +125,7 @@ Until you know why it went off, treat the check as off: a swapped site would ope
    ```
 
    It must print `1 1 2`: once to ALARM, once back to OK, and two emails handed to the topic. budget-alert@fidant.se must have both, one that says ALARM and one that says OK.
-5. **The looks run by themselves, and GitHub answers them.** A day or more after the steps above. In a new shell, first sign in and run the commands of step 1 of the section above again, which set `P` and `f`. Then:
+5. **The looks run by themselves, and GitHub answers them.** A day or more after the steps above. In a new shell, first sign in and run the first block of step 2 of the section above again, which sets `P` and `f`. Then:
 
    ```sh
    since=$(jq -nr 'now - 86400 | floor | todate'); now=$(jq -nr 'now | floor | todate')
