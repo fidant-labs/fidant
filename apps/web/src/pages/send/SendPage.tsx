@@ -882,7 +882,7 @@ export function SendPage({
   );
 
   return (
-    <Page full banner={lostServer && <LostServer>{t.send.lostServer}</LostServer>}>
+    <Page full banner={lostServer && <LostServer shown={shown}>{t.send.lostServer}</LostServer>}>
       <Step id="choose" n={1} of={2} heading={title} headingId="send-title">
         {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
         <Lede>{t.send.lede}</Lede>
