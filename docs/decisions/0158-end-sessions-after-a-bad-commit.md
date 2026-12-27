@@ -5,7 +5,7 @@
 - Linear: FID-878
 - Features: hosting, relay, chat
 
-This record merges as Proposed with FID-878's pull request, which holds the runbook, and amends 0140 (`0140-agent-app-runbook.md`), which stays Accepted, from that merge: read it with the replacement under "Replacements to 0140". It merged as Proposed and was accepted on 2026-12-27, after a trial on one role ("Trial against AWS"), which says what is still untried. It changes no invariant and nothing in what counts as a leak.
+This record merged as Proposed with FID-878's pull request, which holds the runbook, and amends 0140 (`0140-agent-app-runbook.md`), which stays Accepted, from that merge: read it with the replacement under "Replacements to 0140". It was accepted on 2026-12-27, after a trial on one role. "Trial against AWS" has the results and what is still untried. It changes no invariant and nothing in what counts as a leak.
 
 ## Context
 
@@ -120,7 +120,7 @@ A maintainer tried the revoke, step 2's check and the lift on one role, `fidant-
 | Release  | In about the first 8 hours, sessions issued after the cut-off made 283 calls and none failed. No session issued before it made a call. |
 | Lift     | 19 hours after the cut-off, a maintainer's sign-in may call `DeleteRolePolicy` on the role, and the policy read back as gone.          |
 
-**No real session was seen refused.** No older session made a call after the cut-off, so only the simulator shows the refusal. The maintainers accepted this record knowing that.
+**No real session was seen refused.** No older session made a call after the cut-off, so only the simulator shows the refusal. The record was accepted knowing that.
 
 Still untried: a real older session, and so how soon after the put one is refused; a console session made from one; a cut-off 10 minutes ahead; the other ten roles; step 3's reads as part of a trial; the staging-bucket clean; and the runbook's own time gate for the lift.
 
