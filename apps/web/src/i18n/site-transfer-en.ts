@@ -534,6 +534,7 @@ export const transfer = {
       `Sent from ${from ? `${from}'s` : "the sender's"} device to yours. Encrypted, and never stored along the way.`,
     receivingTitle: "Downloading…",
     progressLabel: "Download progress",
+    stillTrying: "Nothing new for a while. Still trying.",
     receivingCaption: (keepOpen: string) =>
       `Receiving from the sender. ${keepOpen} until it's done.`,
     doneTitle: "Download complete",

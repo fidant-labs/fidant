@@ -467,6 +467,7 @@ export const transfer: TransferText = {
       `Skickas från ${from ? `enheten hos ${from}` : "avsändarens enhet"} till din. Krypterat, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
+    stillTrying: "Inget nytt på ett tag. Vi försöker fortfarande.",
     receivingCaption: (keepOpen: string) =>
       `Tar emot från avsändaren. ${keepOpen} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",

@@ -435,7 +435,8 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
           await send(await writer.encrypt(RecipientKind.CREDIT, encodeCredit(granted)));
         }
         const now = Date.now();
-        if (now - reportedAt >= PROGRESS_INTERVAL_MS) {
+        const last = data.length > 0 && verifier.bytesReceived === meta.size;
+        if (last || now - reportedAt >= PROGRESS_INTERVAL_MS) {
           reportedAt = now;
           options.onProgress(verifier.bytesReceived);
         }

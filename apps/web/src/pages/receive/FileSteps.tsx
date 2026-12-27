@@ -16,6 +16,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes, formatProgress, formatTimeLeft } from "../../lib/format.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
 import { BLOB_WARN_BYTES, canPickSaveFile, filesGoTo } from "../../lib/sink.ts";
+import { useStill } from "../../lib/use-still.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
 import { type DoneItem, doneTitle, type HeadingTag, type Offer, type View } from "./view.ts";
@@ -310,6 +311,7 @@ export function ReceivingStep({
 }: FileStepProps & { view: Extract<View, { s: "receiving" }> }) {
   const { t, lang } = useI18n();
   const { offer } = view;
+  const { still, again } = useStill(view.bytes, offer.size);
   return (
     <FileStep {...file} view={view}>
       <OfferBox view={view} fields={file.fields} group={file.group}>
@@ -325,7 +327,11 @@ export function ReceivingStep({
             />
             <div class="flex flex-wrap justify-between gap-x-4 text-[0.85rem] text-muted-foreground tabular-nums">
               <span>{formatProgress(view.bytes, offer.size, lang)}</span>
-              {view.left !== undefined && <span>{formatTimeLeft(view.left, lang)}</span>}
+              {!still && view.left !== undefined && <span>{formatTimeLeft(view.left, lang)}</span>}
+              {/* On a slow link every piece ends a standstill, so only the first is announced. */}
+              <span class="empty:sr-only" role="status" aria-live={again ? "off" : "polite"}>
+                {still && t.receive.stillTrying}
+              </span>
             </div>
           </div>
         )}
