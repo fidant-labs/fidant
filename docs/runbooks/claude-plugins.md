@@ -12,13 +12,13 @@ Outside contributors can't install `fidant-workflow`, and `Claude review` review
 
 ## Moving the ponytail pin
 
-Claude Code caches an installed plugin by its version string, so a pin moved to a commit with the same version keeps running the old code. Move it only in a reviewed pull request, only to a commit whose plugin version changed, and only to a commit on upstream `main`: `gh api repos/DietrichGebert/ponytail/compare/main...<sha> --jq .status` must print `behind` or `identical`. The pull request body carries `claude plugin update ponytail@fidant-tools`, which each machine runs after the merge.
+Claude Code caches an installed plugin by its version string, so a pin moved to a commit with the same version keeps running the old code. Move it only in a reviewed pull request, only to a commit whose plugin version changed, and only to a commit on upstream `main`: `gh api repos/DietrichGebert/ponytail/compare/main...<sha> --jq .status` must print `behind` or `identical`. The pull request body carries `claude plugin update ponytail@fidant-tools`, which each machine runs after the merge and after steps 1 and 2 below.
 
 ## Moving the fidant-workflow pin
 
 The pull request follows Merging in `AGENTS.md`. The plugin's `plugin.json` has no version, so its version is the pinned sha and the ponytail trap above doesn't apply: every pin move is an update. After the merge, each machine runs, in order:
 
 1. `git pull --ff-only` in the main checkout, which holds the pin.
-2. Start one new Claude Code session there and close it with `/exit`. Only the start of a session reads the new pin from `.claude/settings.json`; `claude plugin marketplace update` doesn't (0083).
+2. Start one new Claude Code session there and close it with `/exit`. A session's start reads the new pin from `.claude/settings.json`. On 2026-12-27 `claude plugin marketplace update` left the old pin in place, unlike in 0083's test.
 3. `claude plugin update fidant-workflow@fidant-tools --scope project`. It must print the new sha's first 12 characters. If it says that the old version is the latest, do step 2 again.
 4. Restart each open session, or run `/reload-plugins` in it, before its next `review-gate mark`.
