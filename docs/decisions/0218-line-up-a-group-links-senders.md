@@ -1,0 +1,79 @@
+# 0218: Line up a group link's senders, and pair the one that waited longest
+
+- Status: Proposed
+- Date: 2026-12-28
+- Linear: FID-822, FID-817
+- Features: request, signaling
+
+This record amends 0118 (`0118-concurrent-group-senders.md`), 0124 (`0124-hold-a-delivered-group-pairing.md`), 0125 (`0125-group-pairing-time-limit.md`) and 0128 (`0128-cli-group-request.md`), which stay Accepted. Read them with the rows under "Replacements". It merges as Proposed, with the code it describes, and a later pull request sets it to Accepted once the owner has agreed to it.
+
+## Context
+
+- A group link's card, and `fidant request --group`, keep one `join` waiting beside up to 4 pairings, and park the next one only when a sender's public key arrives (0118 point 4).
+- A sender that pairs and never sends its key holds that one `join` until the 30 s connect timeout. The requester's side joins again 5 s later, and `join()` in `apps/server/src/signaling.ts` took the link's first host with no guest, the same sender again (FID-822).
+- A sender whose user never answers the question about our relay is cut after 120 s and stays hosted (0125 points 1 and 6). Four of them were paired again as soon as they were cut (FID-817).
+- Meanwhile every other sender got `already-hosted`, because the server let a socket host the link beside others only while a group `join` was parked and every host had a guest (0118 point 2). They asked again every 5 s, and the server kept no order among them.
+- So choosing another host is not enough: the server had no other host to choose.
+- The server can't tell a silent sender from one on a slow network, nor a delivery from another ending: it never sees the data channel. It sees only that a pairing ended.
+
+## Options considered
+
+| Option                                                                                                     | For                                                                                                                                                                  | Against                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. The server lines up a group link's senders, and a sender whose pairing ended goes last                  | One rule covers both issues. Senders, the requester's page and released CLIs don't change. Leaving and hosting again also means the last place, so it gains nothing. | A sender that waits is told nothing, where it got `already-hosted` before. More sockets host one link.                                                                                                                  |
+| B. A group `join` parks when every free host has had a turn, and gets one of them only after a few seconds | Senders keep polling, so little changes on the server.                                                                                                               | A sender that leaves and hosts again at once counts as new and wins over the others, which ask only every 5 s. An honest sender that is alone and tries again waits longer for nothing.                                 |
+| C. The requester's side parks its next `join` at `joined`, not at the key                                  | A silent sender holds one of 4 places, as 0118 meant.                                                                                                                | A sender that refuses each `join`, as one that stays hosted after its submission, uses up the link's 10 pairings in a window (0118 point 4). Four silent senders still keep everyone out. Released CLIs keep the fault. |
+| D. The requester's side refuses the key of a sender it cut                                                 | It names the sender that stalled.                                                                                                                                    | A silent sender has no key to refuse, and a new key costs nothing (0125, Consequences).                                                                                                                                 |
+| E. The server drops a sender from the link when its pairing ends                                           | The link is free at once.                                                                                                                                            | An honest sender whose connection failed must host again, and nothing tells it to but `already-hosted`, which then starts B's race.                                                                                     |
+
+## Decision
+
+Option A.
+
+1. **Who may wait.** A socket that hosts a link another socket hosts hosts it beside the others while a `join` with `group` is parked on the link or paired with one of its hosts, a held side (0033) included. It pairs with a parked `join` at once, and otherwise waits, with no answer until its `joined`. It no longer matters whether every other host has a guest.
+2. **The order.** A `join` with `group` takes the host with no guest that has waited longest. A host's wait starts when its socket hosts the link, and starts over each time its guest leaves or is refused, delivered or not. A repeated `host` from the same socket, and a takeover (0033), keep its place.
+3. **After a refusal with `turn`.** The sender that just allowed our relay goes first, so the page's new `join` comes back to it. That holds once per turn: a second refusal with `turn` right after puts it last, or a silent sender could keep its place by refusing each time. The parked `join` still leaves it alone for `takeoverMs` (0118 point 2).
+4. **How many.** `LIMITS.hostsPerLink` goes from 8 to 64, because hosts now include those that wait. It is above `socketsPerAddress` (32), so one network address can't fill a link's line. A sender past it gets `already-hosted` and asks again every 5 s, as before.
+5. **One-person links don't change.** A `join` without `group` pairs only with the link's first host, a second host gets `already-hosted`, and a sender let go is paired again at Try again.
+6. **What the server learns and keeps.** Nothing new to learn: it already got the `host` of every waiting sender every 5 s, on one socket, with the link ID. It now keeps two more things in memory: a number per hosted link and socket, for the order, until the socket lets go of the link; and, on a requester's socket that pairs at once, that its `join` was a group's, which it kept only for a parked one. It logs neither. No message, `ErrorCode`, log event or log field changes. No exception to the leak model is added or widened.
+
+### Who can game the order
+
+- **One silent sender** costs the others at most 35 s each time its turn comes: the 30 s connect timeout and the 5 s pause. Leaving and hosting again, or refusing with `turn`, doesn't shorten its wait.
+- **Several silent senders** wait in the same line. Those that never send a key are paired one at a time, 35 s each. Those that send a key and then nothing hold up to 4 places for 120 s each. A new sender waits for those ahead of it, once.
+- **Someone with many connections** can still make the line long: 32 sockets that never send a key, all one address may open, are about 19 minutes. With 64, from two addresses or more, they fill the line, and a new sender must catch a free place by asking every 5 s. Nothing in a group link tells one person from many, so the server can't do better without learning more. The requester can stop the link and send a new one, or make one-person links.
+
+### Versions
+
+- **A released CLI or an open older page as the sender, with the new server.** It hosts as before, gets no answer while it waits, and then `joined`. Senders already treat no answer as hosted. `fidant submit` no longer says that the server holds the request for another connection while it waits on a group link. When its `--wait` runs out in line it exits 124, "Nobody took the file in time.", where it exited 1 as taken.
+- **A released `fidant request --group` or an open older page as the requester.** Its `join` is the same, so its link gets the line.
+- **A new page or CLI with an older server**, as after a rollback: nothing on the wire changed, so it works as before this record, with the fault.
+- `MINIMUM_CLI`, `apps/cli`'s version and `FRAME_VERSION` stay.
+
+### Replacements
+
+From the merge of FID-822's pull request, read these points with these replacements.
+
+| Record | Where it says                                                                                                                                                                                     | Read                                                                                                                                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0118   | Point 2, "Host": "unless a group join is parked on the link, every host of the link has a guest, a held side (0033) counting as one, and the link has fewer than `LIMITS.hostsPerLink` (8) hosts" | Unless a group join is parked on the link or paired with one of its hosts, and the link has fewer than 64 hosts. The socket pairs with a parked join at once, and otherwise waits in line (0218 points 1 and 4). |
+| 0118   | Point 2, "Park": "When a host of the link has no guest, the join pairs with it at once"                                                                                                           | It pairs at once with the host with no guest that has waited longest (0218 point 2).                                                                                                                             |
+| 0118   | Point 6: "read `already-hosted` as today"                                                                                                                                                         | The same, but they get it only when the link has 64 hosts, or while no group join is parked or paired (0218 point 1).                                                                                            |
+| 0118   | Point 8: "While it stays hosted with no guest, the card's next parked join pairs with it again, so 4 such senders still hold every pairing"                                                       | The card's next join pairs with the sender that has waited longest, so such a sender goes behind those that wait (0218 point 2).                                                                                 |
+| 0118   | "Replacements": its rows for 0033, 0074 and 0108, on a host beside the others and its 8 hosts                                                                                                     | As this record's points 1, 2 and 4.                                                                                                                                                                              |
+| 0124   | "Consequences": a sender that hosts between a new sender's `joined` and its key gets `already-hosted`                                                                                             | It waits in line, and gets the card's next join (0218 point 1).                                                                                                                                                  |
+| 0124   | "Consequences": "a sender whose submission wasn't delivered and that stays hosted still takes the next parked join"                                                                               | It takes it only when no other sender waits (0218 point 2).                                                                                                                                                      |
+| 0124   | "Consequences": after `fidant submit` refuses with `turn`, "new senders get `already-hosted` until then (FID-821)"                                                                                | A new sender gets the parked join at once. The `fidant submit` that refused still waits up to 30 s (0218 point 1).                                                                                               |
+| 0125   | "Context": "a fifth sender gets `already-hosted` and hosts again every 5 s (`REHOST_AFTER_MS`) until a pairing ends"                                                                              | It waits in line (0218 point 1).                                                                                                                                                                                 |
+| 0125   | Point 6: a sender cut before its offer "goes back to waiting and can pair again"                                                                                                                  | The same, last in line (0218 point 2).                                                                                                                                                                           |
+| 0125   | "Consequences": "Up to 3 such senders hold nobody up, and 4 at once can keep a fifth out"                                                                                                         | Four at once keep a fifth waiting until the first of them is cut, at most 120 s (0218 point 2).                                                                                                                  |
+| 0128   | Point 14: "So one such sender keeps everyone out until `--wait` ends", and "FID-822 covers it, for the page and the CLI"                                                                          | One such sender holds the only waiting receiver for up to 35 s, and the next one goes to the sender that has waited longest (0218 point 2).                                                                      |
+
+## Consequences
+
+- A sender that comes while 4 others are paired gets in by its place in line, not by who happens to ask first after a pairing ends.
+- A sender that comes in the 5 s before the requester's side joins again, while a silent one still hosts the link, gets `already-hosted` once or more. It gets into the line within 5 s of the next pairing.
+- An honest sender whose connection failed also goes last. With nobody else waiting it is paired again at once, as before.
+- A sender whose user allowed our relay after the 120 s cut waits for its next turn.
+- FID-821's rare case no longer closes the link to new senders. The sender that lost its receipt still waits up to 30 s, which this record leaves to that issue.
+- A stranger who holds a link ID and joins with `group` can have the server take a second host of a one-person link beside the first, as it already could by parking (0118, "Consequences"). It now also can by pairing. Without the link's key it learns nothing.
