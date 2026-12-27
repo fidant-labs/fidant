@@ -554,9 +554,9 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       // Only a connection that dropped with no close frame is held (decision 0033).
       const held = event.code === 1006;
       if (hosted !== undefined && (hosted.length > 0 || uncertain)) {
-        // After `already-hosted` the server holds only some of the links, and possibly none.
+        // The server may hold fewer: after `already-hosted`, or once the next connection took them (0215).
         add(
-          { kind: "logHostClosed", links: uncertain ? undefined : hosted.length },
+          { kind: "logHostClosed", links: uncertain || held ? undefined : hosted.length },
           stated("log14d"),
         );
       }
