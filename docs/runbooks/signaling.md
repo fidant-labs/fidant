@@ -36,16 +36,16 @@ What to do, in one bash or zsh shell after `aws sso login --sso-session fidant`.
    aws logs filter-log-events --log-group-name "$g" --start-time "$(jq -nr --arg t "$since" '$t | fromdate * 1000')" --filter-pattern '{ $.event = "upgrade-rejected" }' --query 'events[].message' --output json "${P[@]}" | jq -r 'map(fromjson.reason) | (group_by(.)[] | "\(.[0]) \(length)"), "end"'
    ```
 
-   It prints a line for each reason, such as `full 12`, and then `end`. Only `end` means that it refused nobody, and no `end` means that a call failed. `address` means that one network address tried to hold more than its 32 connections. The log holds no address, so it can't show whose.
+   It prints a line for each reason, such as `full 12`, and then `end`. Only `end` means that it refused no WebSocket, and no `end` means that a call failed. It doesn't count the connections closed at the server's limit on all connections (0206) or the refused requests with a body (0210). `address` means that one network address tried to hold more than its 32 connections. The log holds no address, so it can't show whose.
 
 3. Decide which of these it is:
    - **It began with a release or a deploy.** Compare the time in step 1 with the newest `release.yml` and `deploy-infra.yml` runs. A server that uses more CPU or keeps more connections than the one before is a fault. A revert pull request on `main` takes it back (Releasing in the root `AGENTS.md`).
-   - **More people use Fidant.** The numbers rose over days. For connections, a pull request raises `LIMITS.sockets` in `apps/server/src/signaling.ts` and `signalConnectionsWarning` in `apps/infra/src/config.ts` with it, which a test ties together. FID-148 has the measurements. For CPU, a pull request gives the task more in `apps/infra/src/signal.ts`.
+   - **More people use Fidant.** The numbers rose over days. For connections, a pull request raises `LIMITS.sockets` in `apps/server/src/signaling.ts` and `signalConnectionsWarning` in `apps/infra/src/config.ts` with it, which a test ties together. FID-148 has the measurements. First do the memory arithmetic in 0204 again, and check that the task's memory also holds the other connections that 0206 allows. For CPU, a pull request gives the task more in `apps/infra/src/signal.ts`.
    - **Someone holds connections on purpose.** The numbers rose within minutes and not after a release. About 32 addresses can hold all 1,000 places, and nothing in front of the server limits an address. Don't restart the task; tell the other maintainer.
 
 ## Trying each alarm once
 
-A maintainer runs this once after the deploy that adds the alarms, and again after a change to one. An agent runs none of it. It has not been run yet: an output that differs from the one given stops it until a maintainer knows why. It puts no load on the service. Tell the other maintainer first, because it sends emails. Step 4 changes an alarm's state, which no "Fidant AWS ..." alarm counts, until `FidantWatch` counts every write to the services that the stacks use (FID-711). From then on, step 4 sets one off, and so does the deploy that adds the alarms.
+A maintainer runs this once after the deploy that adds the alarms, and again after a change to one. An agent runs none of it. It has not been run yet: an output that differs from the one given stops it until a maintainer knows why. It puts no load on the service. Tell the other maintainer first, because it sends emails. Once `FidantWatch` is deployed with the service watches (0195), step 4 sets off "Fidant AWS write to an alarm, log or mail service", and so does the deploy that adds the alarms. Before that, no "Fidant AWS ..." alarm counts either.
 
 The deploy itself sends up to three emails that say OK, one when each new alarm first gets its state. Use one bash or zsh shell, and run step 1 of "When an alarm goes off" first, for `P`, `since` and `now`.
 
