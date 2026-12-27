@@ -33,11 +33,13 @@ import {
   allowClipboard,
   askingNotification,
   breakableSender,
+  type CuttableSignal,
   canaryFile,
   choose,
   chooseFile,
   clearFinished,
   continueToLinks,
+  cuttableSignal,
   delivered,
   expect,
   expectStepAtTop,
@@ -1225,28 +1227,48 @@ test.describe("submitting to a request with the CLI", () => {
         await expectSaved(await cli.exited, folder, answer);
       });
 
-      test("fidant request --file takes files swapped between fields halfway from the start", async ({
-        demo,
-        leaks,
-        canary,
-        recordingProxy,
-      }) => {
-        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
-        const { cli, folder, answer } = await requestTwo(proxy, leaks, canary, "");
-        const sender = await submitSwapped(demo, await cli.link, answer);
-        await expect
-          .poll(async () => {
-            const parts = await Promise.all(
-              (await readdir(folder)).map((name) => stat(join(folder, name))),
+      for (const lost of [false, true]) {
+        test(`fidant request --file takes files swapped between fields halfway from the start${lost ? ", also from a sender back on a new socket" : ""}`, async ({
+          demo,
+          leaks,
+          canary,
+          observed,
+          recordingProxy,
+        }) => {
+          const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+          const { cli, folder, answer } = await requestTwo(proxy, leaks, canary, "");
+          let signal: CuttableSignal | undefined;
+          const sender = await submitSwapped(demo, await cli.link, answer, async (p) => {
+            if (lost) {
+              signal = await cuttableSignal(p);
+            }
+          });
+          await expect
+            .poll(async () => {
+              const parts = await Promise.all(
+                (await readdir(folder)).map((name) => stat(join(folder, name))),
+              );
+              return Math.max(0, ...parts.map(({ size }) => size));
+            })
+            .toBeGreaterThan(100_000);
+          await signal?.cut();
+          await removeStalled(sender);
+          await submitAnswer(sender, answer);
+          // The CLI joins again 5 s after `host-gone`.
+          await expect(submitted(sender)).toBeVisible({ timeout: 20_000 });
+          await expectSaved(await cli.exited, folder, answer);
+          if (signal) {
+            expect(
+              signal.serverClosedAt(),
+              "the new socket took over from the old one",
+            ).toBeDefined();
+            const hosts = (await pageFrames(observed, "frame-sent", "sender")).filter(
+              ({ t }) => t === "host",
             );
-            return Math.max(0, ...parts.map(({ size }) => size));
-          })
-          .toBeGreaterThan(100_000);
-        await removeStalled(sender);
-        await submitAnswer(sender, answer);
-        await expect(submitted(sender)).toBeVisible();
-        await expectSaved(await cli.exited, folder, answer);
-      });
+            expect(new Set(hosts.map(({ owner }) => owner)).size, "the sender's secrets").toBe(1);
+          }
+        });
+      }
     });
 
     test("fidant request continues a file whose connection drops halfway, sending only the rest", async ({
@@ -3261,8 +3283,12 @@ async function submitSwapped(
   demo: { open(name: string): Promise<Page> },
   link: string,
   [[labelA, fileA], [labelB, fileB]]: [[string, CanaryFile], [string, CanaryFile]],
+  setup?: (page: Page) => Promise<void>,
 ): Promise<Page> {
-  const sender = await openSubmit(demo, link, "sender", (p) => p.addInitScript(breakableSender));
+  const sender = await openSubmit(demo, link, "sender", async (p) => {
+    await p.addInitScript(breakableSender);
+    await setup?.(p);
+  });
   await sender.evaluate(() => Object.assign(globalThis, { stallAt: 4 }));
   await submitAnswer(sender, [
     [labelA, fileB],
