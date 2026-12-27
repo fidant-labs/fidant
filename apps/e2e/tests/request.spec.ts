@@ -2193,7 +2193,9 @@ test("one bar sums up two request links, names the one that needs the requester 
   demo,
   leaks,
   canary,
+  browserName,
 }) => {
+  test.slow(browserName === "webkit", "look waits two frames per control there");
   const label = makeLabel(leaks, canary, "Signed form");
   const [first, second] = ["first", "second"].map((name) =>
     makeFile(leaks, canary.fork(name), 1000),
