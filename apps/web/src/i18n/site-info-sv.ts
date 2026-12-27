@@ -198,12 +198,12 @@ export const info: InfoText = {
       {
         heading: "Så kontrolleras koden vi levererar",
         body: [
-          "Flera gånger om dagen, och efter nya versioner, jämför ett jobb på GitHub det som fidant.se levererar med ett bygge av den offentliga koden, och rapporterar en skillnad i ett offentligt ärende. GitHub avgör när de dagliga körningarna startar, så det kan gå timmar mellan två av dem.",
-          "Kontrollen kan hitta skadlig kod först när den redan har levererats. Den kan missa kod som levereras bara en kort stund mellan två körningar, bara till vissa besökare eller av en server som känner igen kontrollen. Ett intrång hos GitHub skulle kunna lura den, eftersom GitHub också bygger koden som den jämför med.",
+          "Flera gånger om dagen, och efter nya versioner, jämför ett jobb på GitHub det som fidant.se levererar med ett bygge av den offentliga koden, och rapporterar en skillnad i ett offentligt ärende. GitHub avgör när de schemalagda körningarna startar, så det kan gå timmar mellan två av dem.",
+          "Kontrollen hittar bara kod som skiljer sig från den offentliga koden, och först när den redan har levererats. Den visar inte att den offentliga koden och paketen som den byggs med är säkra. Den kan missa kod som levereras bara en kort stund mellan två körningar, bara till vissa besökare eller av en server som känner igen kontrollen. Vi styr också över kontrollen, och skulle kunna ändra den eller stänga av den. Ett intrång hos GitHub skulle kunna lura den, eftersom GitHub också bygger koden som den jämför med.",
         ],
         link: [
-          "Se när den senast gick igenom",
-          "https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml",
+          "Se kontrollens körningar på GitHub",
+          "https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml?query=event%3Aschedule",
         ],
       },
       {
