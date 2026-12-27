@@ -45,7 +45,7 @@ What to do, in one bash or zsh shell after `aws sso login --sso-session fidant`.
 
 ## Trying each alarm once
 
-A maintainer runs this once after the deploy that adds the alarms, and again after a change to one. An agent runs none of it. It has not been run yet: an output that differs from the one given stops it until a maintainer knows why. It puts no load on the service. Tell the other maintainer first, because it sends emails. Once `FidantWatch` is deployed with the service watches (0195), step 4 sets off "Fidant AWS write to an alarm, log or mail service", and so does the deploy that adds the alarms. Before that, no "Fidant AWS ..." alarm counts either.
+A maintainer runs this once after the deploy that adds the alarms, and again after a change to one. An agent runs none of it. It passed on 2026-12-27, and each alarm sent its two emails: an output that differs from the one given stops it until a maintainer knows why. It puts no load on the service. Tell the other maintainer first, because it sends emails. Once `FidantWatch` is deployed with the service watches (0195), step 4 sets off "Fidant AWS write to an alarm, log or mail service", and so does the deploy that adds the alarms. Before that, no "Fidant AWS ..." alarm counts either.
 
 The deploy itself sends up to three emails that say OK, one when each new alarm first gets its state. Use one bash or zsh shell, and run step 1 of "When an alarm goes off" first, for `P`, `since` and `now`.
 
