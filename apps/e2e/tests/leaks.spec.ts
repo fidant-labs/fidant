@@ -280,6 +280,10 @@ test.describe("the detector stays quiet on", () => {
     const other = canaryFile(canary.fork("other"), { size: file.size + 7 });
     const otherKey = canaryKey(canary.fork("other key"));
     const link = canary.fork("link").bytes(16).toString("base64url");
+    let posts = 0;
+    page.on("request", (request) => {
+      posts += request.method() === "POST" ? 1 : 0;
+    });
     await open(page);
     await page.evaluate(
       async ({ key, name, data, hex, hash, size, window, lookup }) => {
@@ -307,6 +311,7 @@ test.describe("the detector stays quiet on", () => {
     );
     await relay(page, link, otherKey.text);
     await postGzip(page, other.bytes.toString("base64"));
+    expect(posts).toBe(3);
     expect(await leaks.scan()).toEqual([]);
     expect(await leaks.check()).toBeUndefined();
   });

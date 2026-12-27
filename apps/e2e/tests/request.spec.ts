@@ -1965,9 +1965,9 @@ const WINDOWS = [
 /** Sets the page's text size and gives what `page` hides from each control as focus goes through them all and back, and where its bottom bar is. */
 const look = (page: Page, size: string) => {
   // WebKit counts a rem on <html> itself as 16 px at every text size, so the room there doesn't grow with it.
-  const skip = size !== "100%" && page.context().browser()?.browserType().name() === "webkit";
+  const webkit = page.context().browser()?.browserType().name() === "webkit";
   return page.evaluate(
-    async ([fontSize, fixedRoom]) => {
+    async ([fontSize, webkit]) => {
       document.documentElement.style.fontSize = fontSize;
       // The menu's links grow or shrink over the page until their transition ends.
       for (const change of document.getAnimations()) {
@@ -1980,29 +1980,35 @@ const look = (page: Page, size: string) => {
           .find((el) => el.checkVisibility())
           ?.getBoundingClientRect() ?? new DOMRect();
       const covers = "header, [data-page-bar], [data-pill]";
-      const stops = [
-        ...document.querySelectorAll<HTMLElement>(
-          "main :is(a, button, input, textarea), :is(footer, [data-page-bar], [data-pill]) :is(a, button)",
-        ),
-      ];
+      const stops =
+        webkit && fontSize !== "100%"
+          ? []
+          : [
+              ...document.querySelectorAll<HTMLElement>(
+                "main :is(a, button, input, textarea), :is(footer, [data-page-bar], [data-pill]) :is(a, button)",
+              ),
+            ];
       scrollTo(0, 0);
       const hidden: string[] = [];
       for (const stop of [...stops, ...stops.toReversed()]) {
         stop.focus();
-        const covered = () => {
+        if (document.activeElement !== stop) {
+          continue;
+        }
+        const shows = () => {
           const { x, y, width, height } = stop.getBoundingClientRect();
-          // Firefox leaves a control taller than the room where focus finds any part of it on screen.
-          const shows = [0.05, 0.5, 0.95].some((part) => {
+          return [0.05, 0.5, 0.95].map((part) => {
             const top = document.elementFromPoint(x + width / 2, y + height * part);
-            return top && top.closest(covers) === stop.closest(covers);
+            return top !== null && top.closest(covers) === stop.closest(covers);
           });
-          return !fixedRoom && document.activeElement === stop && !shows;
         };
-        // WebKit scrolls to what gets focus up to two frames later.
-        for (let frame = 0; frame < 2 && covered(); frame++) {
+        if (webkit && shows().includes(false)) {
+          // It scrolls to what gets focus up to two frames later.
+          await new Promise(requestAnimationFrame);
           await new Promise(requestAnimationFrame);
         }
-        if (covered()) {
+        // Firefox leaves a control taller than the room where focus finds any part of it on screen.
+        if (!shows().includes(true)) {
           hidden.push(stop.outerHTML.slice(0, 200));
         }
       }
@@ -2020,7 +2026,7 @@ const look = (page: Page, size: string) => {
         status: box("[data-bar-text]").height > 0,
       };
     },
-    [size, skip] as const,
+    [size, webkit] as const,
   );
 };
 
@@ -2028,7 +2034,9 @@ test("two finished transfers each ask before Clear it and hide no control in a s
   demo,
   leaks,
   canary,
+  browserName,
 }) => {
+  test.slow(browserName === "webkit", "look waits two frames per control there");
   const label = makeLabel(leaks, canary, "Access code");
   const text = base32Token(canary.fork("text"), 40);
   leaks.watchContent("text", text);
@@ -2088,9 +2096,9 @@ test("the bars leave the send, request and submit pages room at 400 % zoom, with
   demo,
   leaks,
   canary,
+  browserName,
 }) => {
-  // WebKit waits for up to two frames per control.
-  test.slow();
+  test.slow(browserName === "webkit", "look waits two frames per control there");
   const label = makeLabel(leaks, canary, "Access code");
   const requester = await demo.open("recipient");
   const link = await ask(requester, "text", label);
@@ -2139,9 +2147,11 @@ test("the bars leave the send, request and submit pages room at 400 % zoom, with
   // Where the bar sticks, focus on its button leaves the page where it was.
   await sender.setViewportSize({ width: 360, height: 800 });
   await look(sender, "100%");
-  const moved = await sender.evaluate(() => {
+  const moved = await sender.evaluate(async () => {
     scrollTo(0, 200);
     document.querySelector<HTMLElement>("[data-page-bar] [aria-haspopup]")?.focus();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
     return scrollY - 200;
   });
   await expect(sender.getByRole("button", { name: /^Traces/ })).toBeFocused();
@@ -2651,13 +2661,17 @@ test("the request page says when it can't reach the server, before the link is c
       const under: string[] = [];
       for (const stop of [...stops].reverse()) {
         stop.focus();
-        // WebKit scrolls to what gets focus up to two frames later.
-        await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
-        const box = stop.getBoundingClientRect();
-        const over = bar?.getBoundingClientRect();
-        const hidden = !over || (box.top >= over.top - 1 && box.bottom <= over.bottom + 1);
-        if (hidden && document.activeElement === stop) {
+        const hidden = () => {
+          const box = stop.getBoundingClientRect();
+          const over = bar?.getBoundingClientRect();
+          const away = box.bottom <= 0 || box.top >= innerHeight;
+          return !over || away || (box.top >= over.top - 1 && box.bottom <= over.bottom + 1);
+        };
+        // WebKit scrolls to what gets focus a moment later.
+        for (let wait = 0; wait < 10 && document.activeElement === stop && hidden(); wait++) {
+          await new Promise(requestAnimationFrame);
+        }
+        if (document.activeElement === stop && hidden()) {
           under.push(stop.outerHTML.slice(0, 200));
         }
       }
