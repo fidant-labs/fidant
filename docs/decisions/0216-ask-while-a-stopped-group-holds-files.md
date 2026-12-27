@@ -23,7 +23,7 @@ This record amends 0108 (`0108-group-requests.md`) and 0112 (`0112-several-reque
 
 ## Decision
 
-Option B. While a group link that collects no more holds a file whose Download hasn't been pressed, the page asks before the tab closes or reloads. That covers a link its user stopped and one that is full. It stops asking once each file's Download has been pressed, the card is removed or a new request is made. The page can't tell whether the browser has finished saving, so the press is the stop, as in 0121 point 6. A text doesn't keep the page asking.
+Option B. While a group link that collects no more holds a file whose Download hasn't been pressed, the page asks before the tab closes or reloads. That covers a link its user stopped and one that is full. It stops asking once each file's Download has been pressed, the card is removed, a new request is made or the page is cleared (0171). The page can't tell whether the browser has finished saving, so the press is the stop, as in 0121 point 6. A text doesn't keep the page asking.
 
 ### Replacements
 
