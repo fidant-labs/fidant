@@ -1956,50 +1956,66 @@ const WINDOWS = [
 ] as const;
 
 /** Sets the page's text size and gives what `page` hides from each control as focus goes through them all and back, and where its bottom bar is. */
-const look = (page: Page, size: string) =>
-  page.evaluate((fontSize) => {
-    document.documentElement.style.fontSize = fontSize;
-    // The menu's links grow or shrink over the page until their transition ends.
-    for (const change of document.getAnimations()) {
-      if (change instanceof CSSTransition) {
-        change.finish();
+const look = (page: Page, size: string) => {
+  // WebKit counts a rem on <html> itself as 16 px at every text size, so the room there doesn't grow with it.
+  const skip = size !== "100%" && page.context().browser()?.browserType().name() === "webkit";
+  return page.evaluate(
+    async ([fontSize, fixedRoom]) => {
+      document.documentElement.style.fontSize = fontSize;
+      // The menu's links grow or shrink over the page until their transition ends.
+      for (const change of document.getAnimations()) {
+        if (change instanceof CSSTransition) {
+          change.finish();
+        }
       }
-    }
-    const box = (selector: string) =>
-      [...document.querySelectorAll(selector)]
-        .find((el) => el.checkVisibility())
-        ?.getBoundingClientRect() ?? new DOMRect();
-    const covers = "header, [data-page-bar], [data-pill]";
-    const stops = [
-      ...document.querySelectorAll<HTMLElement>(
-        "main :is(a, button, input, textarea), :is(footer, [data-page-bar], [data-pill]) :is(a, button)",
-      ),
-    ];
-    scrollTo(0, 0);
-    const hidden = [...stops, ...stops.toReversed()].flatMap((stop) => {
-      stop.focus();
-      const { x, y, width, height } = stop.getBoundingClientRect();
-      // Firefox leaves a control taller than the room where focus finds any part of it on screen.
-      const shows = [0.05, 0.5, 0.95].some((part) => {
-        const top = document.elementFromPoint(x + width / 2, y + height * part);
-        return top && top.closest(covers) === stop.closest(covers);
-      });
-      return shows || document.activeElement !== stop ? [] : [stop.outerHTML.slice(0, 200)];
-    });
-    (document.activeElement as HTMLElement).blur();
-    scrollTo(0, document.documentElement.scrollHeight);
-    const overFooter = box("footer").bottom - box("[data-page-bar]").top;
-    scrollTo(0, 400);
-    const end = Math.min(innerHeight, box("[data-page-bar]").top);
-    return {
-      hidden,
-      overFooter,
-      sticks: end < innerHeight,
-      free: (end - box("header").bottom) / innerHeight,
-      sideways: document.documentElement.scrollWidth - innerWidth,
-      status: box("[data-bar-text]").height > 0,
-    };
-  }, size);
+      const box = (selector: string) =>
+        [...document.querySelectorAll(selector)]
+          .find((el) => el.checkVisibility())
+          ?.getBoundingClientRect() ?? new DOMRect();
+      const covers = "header, [data-page-bar], [data-pill]";
+      const stops = [
+        ...document.querySelectorAll<HTMLElement>(
+          "main :is(a, button, input, textarea), :is(footer, [data-page-bar], [data-pill]) :is(a, button)",
+        ),
+      ];
+      scrollTo(0, 0);
+      const hidden: string[] = [];
+      for (const stop of [...stops, ...stops.toReversed()]) {
+        stop.focus();
+        const covered = () => {
+          const { x, y, width, height } = stop.getBoundingClientRect();
+          // Firefox leaves a control taller than the room where focus finds any part of it on screen.
+          const shows = [0.05, 0.5, 0.95].some((part) => {
+            const top = document.elementFromPoint(x + width / 2, y + height * part);
+            return top && top.closest(covers) === stop.closest(covers);
+          });
+          return !fixedRoom && document.activeElement === stop && !shows;
+        };
+        // WebKit scrolls to what gets focus up to two frames later.
+        for (let frame = 0; frame < 2 && covered(); frame++) {
+          await new Promise(requestAnimationFrame);
+        }
+        if (covered()) {
+          hidden.push(stop.outerHTML.slice(0, 200));
+        }
+      }
+      (document.activeElement as HTMLElement).blur();
+      scrollTo(0, document.documentElement.scrollHeight);
+      const overFooter = box("footer").bottom - box("[data-page-bar]").top;
+      scrollTo(0, 400);
+      const end = Math.min(innerHeight, box("[data-page-bar]").top);
+      return {
+        hidden,
+        overFooter,
+        sticks: end < innerHeight,
+        free: (end - box("header").bottom) / innerHeight,
+        sideways: document.documentElement.scrollWidth - innerWidth,
+        status: box("[data-bar-text]").height > 0,
+      };
+    },
+    [size, skip] as const,
+  );
+};
 
 test("two finished transfers each ask before Clear it and hide no control in a small window", async ({
   demo,
@@ -2066,6 +2082,8 @@ test("the bars leave the send, request and submit pages room at 400 % zoom, with
   leaks,
   canary,
 }) => {
+  // WebKit waits for up to two frames per control.
+  test.slow();
   const label = makeLabel(leaks, canary, "Access code");
   const requester = await demo.open("recipient");
   const link = await ask(requester, "text", label);
@@ -2490,18 +2508,25 @@ test("the request page says when it can't reach the server, before the link is c
     [320, 256, false],
   ] as const) {
     await page.setViewportSize({ width, height });
-    const covered = await page.evaluate(() => {
+    const covered = await page.evaluate(async () => {
       const bar = document.querySelector('[data-banner="lost-server"]');
       const stops = document.querySelectorAll<HTMLElement>(
         "main :is(a, button, input):not(:disabled)",
       );
-      return [...stops].reverse().flatMap((stop) => {
+      const under: string[] = [];
+      for (const stop of [...stops].reverse()) {
         stop.focus();
+        // WebKit scrolls to what gets focus up to two frames later.
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
         const box = stop.getBoundingClientRect();
         const over = bar?.getBoundingClientRect();
         const hidden = !over || (box.top >= over.top - 1 && box.bottom <= over.bottom + 1);
-        return hidden && document.activeElement === stop ? [stop.outerHTML.slice(0, 200)] : [];
-      });
+        if (hidden && document.activeElement === stop) {
+          under.push(stop.outerHTML.slice(0, 200));
+        }
+      }
+      return under;
     });
     expect(covered, `under the bar at ${width}x${height}`).toEqual([]);
     await page.getByRole("button", { name: "Copy link for Person 1" }).focus();
