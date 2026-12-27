@@ -3826,9 +3826,9 @@ test("a sender that leaves mid-download leaves the requester a way to wait for a
 
 /**
  * Runs in the page through addInitScript, so it may use nothing from this module: seals the page's
- * version marker as the release before `version` sends it, so the other side reads an older sender.
+ * version marker `version` as `sent`, so the other side reads a sender of another release.
  */
-function olderMarker(version: number) {
+function otherMarker([version, sent]: number[]) {
   const encrypt = SubtleCrypto.prototype.encrypt;
   const marker = `"usernameFragment":"fidant-v${version}"`;
   SubtleCrypto.prototype.encrypt = function (
@@ -3840,9 +3840,7 @@ function olderMarker(version: number) {
       : new Uint8Array(data);
     const text = new TextDecoder().decode(bytes);
     const plain = text.includes(marker)
-      ? new TextEncoder().encode(
-          text.replace(marker, `"usernameFragment":"fidant-v${version - 1}"`),
-        )
+      ? new TextEncoder().encode(text.replace(marker, `"usernameFragment":"fidant-v${sent}"`))
       : data;
     return Reflect.apply(encrypt, this, [algorithm, key, plain]);
   } as SubtleCrypto["encrypt"];
@@ -3859,7 +3857,7 @@ test("a sender with an older Fidant leaves the requester a way to wait for a new
   const link = await ask(page, "file", label);
 
   const a = await openSubmit(demo, link, "sender", (p) =>
-    p.context().addInitScript(olderMarker, FRAME_VERSION),
+    p.context().addInitScript(otherMarker, [FRAME_VERSION, FRAME_VERSION - 1]),
   );
   // The requester made the link, so the page never says to ask for a new one.
   await expect(
@@ -3878,6 +3876,33 @@ test("a sender with an older Fidant leaves the requester a way to wait for a new
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(submitted(b)).toBeVisible();
 });
+
+for (const kind of ["person", "group"] as const) {
+  test(`an outdated request page says that a reload ends its request for a ${kind}`, async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const page = await demo.open("recipient");
+    const link = await ask(page, "text", makeLabel(leaks, canary, "Door code"), kind);
+    await openSubmit(demo, link, "sender", (p) =>
+      p.context().addInitScript(otherMarker, [FRAME_VERSION, FRAME_VERSION + 1]),
+    );
+    await expect(page.getByRole("heading", { name: "This page is out of date" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      page.getByText("Reloading ends this request and any others on this page"),
+    ).toBeVisible();
+    await expect(page.getByText("Reload the page to receive what was sent.")).toHaveCount(0);
+
+    // It says so because it is true: nothing of the request is left after a reload.
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Add a text field" })).toBeVisible();
+    await expect(page.getByText(link)).toHaveCount(0);
+  });
+}
 
 test("a request link's own page offers one key again after Remove", async ({
   demo,
