@@ -678,6 +678,13 @@ export const transfer: TransferText = {
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",
+    bar: {
+      count: (done: number, total: number) => `${done}\u00a0av\u00a0${total} länkar klara`,
+      done: "Alla länkar klara",
+      held: "Svaret hålls kvar",
+      show: "Visa",
+      showFor: (name: string) => `Visa ${name}`,
+    },
     /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
     reply: {
       offer: (name: string) => `Ett svar från ${name} väntar.`,

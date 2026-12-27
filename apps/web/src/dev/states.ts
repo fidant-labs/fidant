@@ -249,6 +249,17 @@ const verify = (more: Partial<Extract<View, { s: "verify" }>>): ReceivePreview =
   emailed: true,
 });
 
+function arrivedFile(saved?: true): View {
+  const { name, type, size } = FILE_OFFER;
+  const file = { label: "", kind: "file" as const, name, type, size, blob: new Blob([]) };
+  return {
+    s: "done",
+    offer: FILE_OFFER,
+    blob: undefined,
+    sha256: SHA256,
+    items: [{ ...file, ...(saved && { saved }) }],
+  };
+}
 const WAITING = { s: "connecting", waiting: true } as const;
 const submit = (name: string, preview: () => SubmitPreview): DevState => ({
   group: "Submit to a request",
@@ -273,6 +284,20 @@ const SEVERAL: Field[] = [
   { kind: "choice", label: "Plan", multi: false, options: ["Small", "Medium", "Large"] },
 ];
 const BUNDLE_OFFER = { ...FILE_OFFER, name: "", size: SIZE + 64 };
+/** A link's state among others. */
+const ONE = {
+  waiting: { view: WAITING },
+  receiving: { view: { s: "receiving", offer: BUNDLE_OFFER, bytes: SIZE * 0.4, left: 12 } },
+  number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER },
+  unsaved: { view: arrivedFile() },
+  done: { view: arrivedFile(true) },
+  failed: { view: { s: "refused", problem: "senderLeft" } },
+  held: {
+    view: { s: "offer", offer: SENT_OFFER },
+    typed: `X${FINGERPRINT.slice(1)}`,
+    sender: FINGERPRINT,
+  },
+} satisfies Record<string, NonNullable<RequestPreview["each"]>[number]>;
 const LUNCH: Field[] = [
   { kind: "text", label: "Main course" },
   { kind: "text", label: "Allergies" },
@@ -657,6 +682,12 @@ export const STATES: readonly DevState[] = [
   ask(3, "Waiting for a sender", { view: WAITING }),
   ask(3, "Server unreachable", { view: WAITING, lostServer: true }),
   ask(3, "Two links", { view: WAITING, links: 2 }),
+  ask(3, "Two links, one receiving", { each: [ONE.waiting, ONE.receiving] }),
+  ask(3, "Two links, a safety number to compare", { each: [ONE.waiting, ONE.number] }),
+  ask(3, "Two links, a file to save", { each: [ONE.waiting, ONE.unsaved] }),
+  ask(3, "Two links, one failed", { each: [ONE.waiting, ONE.failed] }),
+  ask(3, "Two links, a reply held back", { each: [ONE.waiting, ONE.held] }),
+  ask(3, "Two links, both done", { each: [ONE.done, ONE.done] }),
   ask(3, "Link cap reached", { view: WAITING, links: MAX_REQUEST_LINKS }),
   ask(3, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
   ask(3, "Fingerprint, part of it", {

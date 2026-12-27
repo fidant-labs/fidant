@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import {
   allowRelay,
   appReady,
+  askingNotification,
   barText,
   canaryFile,
   canaryKey,
@@ -160,18 +161,7 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const from = makeName(leaks, canary, "David");
   // A browser that asks, and allows on the first ask, so "Notify me" gets an answer to clear.
   const sender = await openSender(demo, first, from, (page) =>
-    page.addInitScript(() => {
-      class AskingNotification {
-        static permission: NotificationPermission = "default";
-        static requestPermission(answer?: (permission: NotificationPermission) => void) {
-          AskingNotification.permission = "granted";
-          answer?.("granted");
-          return Promise.resolve<NotificationPermission>("granted");
-        }
-        close() {}
-      }
-      Object.assign(window, { Notification: AskingNotification });
-    }),
+    page.addInitScript(askingNotification),
   );
   const hosts = async () => await messages(observed, "sender", "host");
   const addSecret = sender.getByRole("button", { name: "Add secret" });

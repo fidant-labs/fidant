@@ -39,13 +39,12 @@ import { Fragment, type VNode } from "preact";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { LinkSteps } from "../../components/LinkSteps.tsx";
 import { Page } from "../../components/layout.tsx";
-import { type NotifyMeState, useNotifyMe } from "../../components/NotifyMe.tsx";
+import { useNotifyMe } from "../../components/NotifyMe.tsx";
 import { PageBar } from "../../components/PageBar.tsx";
 import { Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { TransferStatus } from "../../lib/favicon.ts";
 import { displayName, etaTracker, share, toHex } from "../../lib/format.ts";
-import { keepOpen } from "../../lib/keep-open.ts";
 import { notify } from "../../lib/notify.ts";
 import { peerLostProblem, refusedProblem } from "../../lib/receive-problem.ts";
 import type { RequestReport } from "../../lib/request-activity.ts";
@@ -60,16 +59,19 @@ import {
   isPickerLapsed,
   savedAs,
 } from "../../lib/sink.ts";
-import { type TraceLog as Log, useTraceLog } from "../../lib/trace-log.ts";
+import { useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { keepScreenOn } from "../../lib/wake-lock.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
 import {
+  barOf,
   type DoneItem,
   doneTitle,
   type HeadingTag,
+  holdsUnsaved,
+  type LinkPage,
   type Offer,
   secretsAlone,
   type View,
@@ -156,12 +158,13 @@ type GroupRequest = {
 /**
  * A group request's submission: the sender's typed name, unverified, and each item under its
  * field's label, a text decoded, a file in memory with its untrusted name (decision 0116).
+ * `saved`: its Download was pressed.
  */
 export type Submission = {
   from: string;
   items: (
     | { label: string; text: string }
-    | { label: string; name: string; size: number; blob: Blob }
+    | { label: string; name: string; size: number; blob: Blob; saved?: true }
   )[];
 };
 
@@ -185,6 +188,7 @@ export function ReceivePage({
   pin,
   matched = false,
   onReport,
+  onBar,
 }: {
   /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
   onStatus(status: TransferStatus): void;
@@ -205,6 +209,8 @@ export function ReceivePage({
   matched?: boolean;
   /** Told what happens on a request, until it unmounts, for its card's activity log. The first render's is kept. */
   onReport?: (report: RequestReport) => void;
+  /** Told what this page adds to the request page's one bottom bar, and undefined once it goes. Without it, the page draws its own. */
+  onBar?: (page: LinkPage | undefined) => void;
 }) {
   const { t } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
@@ -246,14 +252,13 @@ export function ReceivePage({
         (view.s === "connecting" ||
           view.s === "check" ||
           view.s === "offer" ||
-          (view.s === "done" &&
-            view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) ===
-              true))));
+          holdsUnsaved(view))));
   useLeaveWarning(downloading);
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const { traces, trace, onMessage } = useTraceLog("recipient");
-  const notifyMe = useNotifyMe(useId(), true);
+  useEffect(() => onBar?.({ view, traces, held: holdFile }), [view, traces, holdFile]);
+  useEffect(() => () => onBar?.(undefined), []);
   const [route, setRoute] = useState<{ path: OpenPath | undefined; straight: boolean }>();
   const controllerRef = useRef<ReceiverController | undefined>(undefined);
   const attemptOf = () => controllerRef.current?.attempt;
@@ -989,7 +994,7 @@ export function ReceivePage({
             )}
         </p>
       )}
-      <ReceiveBar view={view} traces={traces} visible={shown} notifyMe={notifyMe} />
+      {!onBar && <ReceiveBar view={view} traces={traces} visible={shown} />}
     </>
   );
   // The request's own page holds this one in its column.
@@ -1000,59 +1005,13 @@ export function ReceivePage({
  * The page's bottom bar, like the send page's: what is happening now, Notify me while the
  * recipient waits, and the Traces button. Green once the file or secret has arrived.
  */
-function ReceiveBar({
-  view,
-  traces,
-  visible,
-  notifyMe,
-}: {
-  view: View;
-  traces: Log;
-  visible: boolean;
-  notifyMe: NotifyMeState;
-}) {
+function ReceiveBar({ view, traces, visible }: Omit<LinkPage, "held"> & { visible: boolean }) {
   const { t } = useI18n();
-  const { bar } = t.receive;
-  const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
-  const words = secret ? t.secret : t.receive;
-  const stayOpen = keepOpen(t);
-  const done = view.s === "done";
-  // While the recipient waits for the sender or for the file, Notify me is worth offering.
-  const waiting =
-    view.s === "connecting" || view.s === "receiving" || (view.s === "check" && view.said === true);
-  const [main, sub] = ((): [string, string | undefined] => {
-    switch (view.s) {
-      case "connecting":
-        return [view.waiting ? bar.waiting : bar.connecting, stayOpen];
-      case "verify":
-        return [bar.verify, stayOpen];
-      case "check":
-        return [view.said ? bar.checkWaiting : bar.check, stayOpen];
-      case "offer":
-        return [bar.offer, undefined];
-      case "save":
-        return [bar.save, stayOpen];
-      case "receiving":
-        return [words.receivingTitle, stayOpen];
-      case "done":
-        return [doneTitle(t, view), bar.checked];
-      case "declined":
-        return [t.receive.sent.declinedTitle, undefined];
-      case "refused":
-      case "failed":
-        return [bar.stopped, undefined];
-    }
-  })();
-  const progress =
-    view.s === "done" ? 1 : view.s === "receiving" ? share(view.bytes, view.offer.size) : 0;
+  const notifyMe = useNotifyMe(useId(), true);
   return (
     <PageBar
-      main={main}
-      sub={sub}
-      done={done}
-      waiting={waiting}
-      progress={progress}
-      traces={traces}
+      {...barOf(t, view)}
+      traces={[{ log: traces }]}
       // Its size and type are on the page already.
       facts={[]}
       visible={visible}
