@@ -5,6 +5,8 @@
 - Linear: FID-768
 - Features: send, request, recovery
 
+This record amends 0174 (`0174-stream-a-form-into-a-folder.md`), which stays Accepted. Read it with the row under "Replacements". It merges as Proposed, with the code it describes, and a later pull request sets it to Accepted once the owner has agreed to it.
+
 ## Context
 
 - The recipient checks END's checksum over the whole bundle, finishes the files (`sink.close()`) and only then sends RECEIPT, so a sender never hears "delivered" of a file that couldn't be saved (`packages/transfer/src/receive-file.ts`).
@@ -33,3 +35,28 @@
 | C. Keep it, and show it as received with a line that the sender wasn't told | True on both sides. Nothing is sent twice.                                                      | The sender's page still says it was interrupted, and its link stays usable until the sender removes it. The recipient has to tell them.                                            |
 | D. C, and the page connects again only to send RECEIPT                      | The sender hears it too. The frames allow it: ACCEPT with an offset at the end brings only END. | A new kind of attempt that keeps a finished verifier, for a short window, and it works only while the sender's page is still there. C's line is needed anyway until it has worked. |
 | E. Send RECEIPT before finishing the files                                  | The window closes.                                                                              | The sender hears "delivered" of a file that a full disk can still lose.                                                                                                            |
+
+## Decision
+
+Option C.
+
+1. **What counts as received.** Once END's checksum has matched and the files are finished, the receive page and a one-person request show what arrived as received, whether or not RECEIPT went out. That holds for a file in the save dialog's place, files in a folder, files in memory with their Download, and secrets.
+2. **What the page says.** When RECEIPT couldn't go out, a line under what arrived says that the sender hasn't been told, that their page may say that the transfer was interrupted, and that the recipient should let them know. There is no Try again.
+3. **While a file is being finished.** A connection that is lost in that time ends nothing. The page goes on showing the transfer until the file is finished, and only then says how it went. A file that can't be finished then ends as a lost connection with Try again, as before.
+4. **A group request doesn't change.** A submission whose RECEIPT couldn't go out isn't listed. Its sender is asked to submit again, so listing it could show the same answer twice, and it would count towards the link's limit (0138). It loses no file that anyone chose to save.
+5. **The CLI doesn't change.** It removes the files and says so with its exit code. A person at the page can read a line and call the sender. A script reads an exit code, and "saved" there means that the sender was told too.
+6. **Not now: D.** Connecting again only for RECEIPT is worth an issue if people meet this line in practice.
+
+### Replacements
+
+| Record | Where it says                                                                                                                                                                                                                                                  | Read                                                                                                                   |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 0174   | Consequences: "When the connection drops after the files are finished but before RECEIPT is sent, the files stay in the folder and the sender hears that the transfer was interrupted, as on `/r/` before. A new try into the same folder saves "(1)" copies." | The files stay, the page shows them as received and says that the sender wasn't told, and it offers no new try (0223). |
+
+## Consequences
+
+- The recipient has what was sent while the sender's page says that it was interrupted. The sender's link stays usable until they remove it or close their page, so anyone else with the link could still open it. That was so before, and the new line asks the recipient to tell them.
+- A modified recipient's page could always take a file and send no RECEIPT, so the sender's side promises nothing new and nothing less.
+- When RECEIPT went out but was lost on its way, the page can't know, and shows no line.
+- A person who wants the file once more, such as after closing the tab, can open the link again while the sender's page is there.
+- Nothing new is sent, stored or logged, so the leak model doesn't change.
