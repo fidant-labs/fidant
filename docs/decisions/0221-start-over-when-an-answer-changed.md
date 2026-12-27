@@ -10,7 +10,7 @@ This record amends 0109 (`0109-request-bundles.md`) and 0134 (`0134-cli-request-
 ## Context
 
 - After a lost connection the recipient continues what it kept when the new META equals the old one in every field: `name`, `size`, `type`, `chunkSize` and `from` (`sameMeta` in `packages/transfer/src/receive-file.ts`).
-- Every answer is a bundle, so `name` and `type` are constants, and only the bundle's size tells one answer from another.
+- Every answer is a bundle, so `name` and `type` are constants, and apart from the sender's name only the bundle's size tells one answer from another.
 - Swapping two files between fields keeps the manifest's length and the items' total. So does any other change that keeps both, such as another file of the same size with a name and type of the same length. The recipient then continued the old answer with the new one's bytes, and the checksum failed at the end. Nothing wrong was saved.
 - The submit page's Remove lets its user change the answer and submit again with the same key, which the requester's pin accepts. `fidant submit` sends one answer per run, and a new run has a new key. The send page locks what it sends while a link is listed, and a new link has a new secret. So only the submit page can send a changed answer to a recipient that kept a part.
 - The two sides can be different releases: a released `fidant request`, or a requester's page opened before a release, meets today's submit page.
@@ -44,5 +44,6 @@ Option E.
 ## Consequences
 
 - Swapping the files after a drop starts the answer over, in `fidant request` and on the request page, also in releases from before this one.
-- A user who changes a field and then picks the first file again starts over too: the page doesn't compare files.
-- The spaces are inside the encrypted bundle. One space can move the padded size to the next step, as one more byte of a file can. Nothing new is stored, sent in clear or logged, so the leak model doesn't change.
+- A user who picks the same file again, or changes a field and changes it back, starts over too: the page doesn't compare answers.
+- The spaces are inside the encrypted bundle. One space can move the padded size to the next step, as one more byte of a file can. The sizes are written nowhere, and nothing new is sent in clear or logged, so the leak model doesn't change.
+- Accepted limit: the spaces show the recipient that another answer of the same size was submitted before this one, also when that one never reached them. They say nothing of what it was.

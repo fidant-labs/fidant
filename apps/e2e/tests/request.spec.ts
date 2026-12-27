@@ -1254,7 +1254,7 @@ test.describe("submitting to a request with the CLI", () => {
           await signal?.cut();
           await removeStalled(sender);
           await submitAnswer(sender, answer);
-          // The CLI joins again 5 s after `host-gone`.
+          // The CLI joins again 5 s after `host-gone`, and a page whose socket was cut first connects again.
           await expect(submitted(sender)).toBeVisible({ timeout: 20_000 });
           await expectSaved(await cli.exited, folder, answer);
           if (signal) {
