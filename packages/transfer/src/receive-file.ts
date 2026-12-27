@@ -182,6 +182,8 @@ export type ReceiveFileOptions = {
    * receive fails with "mismatch".
    */
   check?(blob: Blob): Promise<boolean>;
+  /** END's checksum matched: the sink closes next, and the receive settles once it has. */
+  onVerified?(): void;
   /** Arms a group's GROUP_STALL_MS and returns what stops it. For tests. */
   limit?: typeof startLimit;
 };
@@ -207,26 +209,32 @@ export class ReceiveError extends Error {
   readonly reason: ReceiveFailure;
   /** Set only on a lost connection that kept what arrived; whoever catches it owns it. */
   readonly resumable: Resumable | undefined;
+  /** Set only on a connection lost after the sink closed: all of it arrived, but RECEIPT didn't go out (0223). */
+  readonly arrived: Arrived | undefined;
 
   constructor(
     reason: ReceiveFailure,
     message: string,
-    options?: { cause: unknown; resumable?: Resumable },
+    options?: { cause: unknown; resumable?: Resumable; arrived?: Arrived },
   ) {
     super(message, options);
     this.name = "ReceiveError";
     this.reason = reason;
     this.resumable = options?.resumable;
+    this.arrived = options?.arrived;
   }
 }
+
+/** What arrived whole and checked. `blob` is set for a sink that holds it in memory. */
+export type Arrived = { sha256: Uint8Array; blob: Blob | undefined };
 
 export type ReceiveResult =
   /** Someone said the safety numbers differ, so nothing about the file arrived. */
   | { type: "check-differs"; by: "sender" | "recipient" }
   /** The recipient declined, or a group's sender stalled after ACCEPT (0125); DECLINE was sent. */
   | { type: "declined" }
-  /** The file arrived intact and RECEIPT was sent. `blob` is set for a BlobSink. */
-  | { type: "received"; sha256: Uint8Array; blob: Blob | undefined };
+  /** The file arrived intact and RECEIPT was sent. */
+  | ({ type: "received" } & Arrived);
 
 /**
  * Receives one file. Resolves after sending DECLINE or RECEIPT; the sender
@@ -253,6 +261,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
   inbox.failed.catch((error: unknown) => inboxFailed.abort(error));
   const writeSignal = anySignal([signal, inboxFailed.signal]);
   let part = options.resumable;
+  let arrived: Arrived | undefined;
   let saidDiffers = false;
   let lastWrite: Promise<void> = Promise.resolve();
   const limit = options.limit ?? startLimit;
@@ -461,16 +470,21 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
       }
     }
     options.onProgress(verifier.bytesReceived);
+    options.onVerified?.();
 
     const blob = await saving(sink.close());
     part = undefined;
     if (options.check && !(blob && (await options.check(blob)))) {
       throw new ReceiveError("mismatch", "the file doesn't match what was asked for");
     }
+    arrived = { sha256, blob };
     await send(await writer.encrypt(RecipientKind.RECEIPT, sha256));
-    return { type: "received", sha256, blob };
+    return { type: "received", ...arrived };
   } catch (error) {
     const failure = classify(error, signal);
+    if (arrived && failure.reason === "connection") {
+      throw new ReceiveError("connection", failure.message, { cause: failure.cause, arrived });
+    }
     // A write still pending may yet fail and leave a hole the checksum can't show, so wait for it.
     if (
       part?.verifier.canContinue &&

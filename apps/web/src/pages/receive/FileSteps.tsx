@@ -489,6 +489,7 @@ export function DoneStep({
           )}
         </OfferBox>
       )}
+      {view.untold && <Hint>{t.receive.untold}</Hint>}
     </FileStep>
   );
 }

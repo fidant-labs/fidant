@@ -195,6 +195,7 @@ type RunOptions = {
   /** The sender's name. Defaults to "Anna". */
   from?: string;
   resumable?: Resumable;
+  onVerified?(): void;
   onResume?: ReceiveFileOptions["onResume"];
   /** A request's form: the recipient sends it, and the sender waits for it (0107). */
   fields?: Field[];
@@ -269,6 +270,7 @@ function run(options: RunOptions) {
     ...(options.recipientConfirm ? { confirm: options.recipientConfirm } : {}),
     ...(options.resumable ? { resumable: options.resumable } : {}),
     ...(options.onResume ? { onResume: options.onResume } : {}),
+    ...(options.onVerified ? { onVerified: options.onVerified } : {}),
     ...(options.fields ? { fields: options.fields } : {}),
     ...(options.group !== undefined ? { group: options.group } : {}),
     ...(options.number !== undefined ? { number: options.number } : {}),
@@ -785,6 +787,29 @@ function heardPair(t: TestContext) {
   };
   return { pair, heard };
 }
+
+test("a connection lost while the sink closes says what arrived, with nothing to resume", async () => {
+  const bytes = new Uint8Array(randomBytes(1000));
+  const pair = channelPair();
+  const order: string[] = [];
+  const sink = new RecordingSink();
+  const close = sink.close.bind(sink);
+  sink.close = async () => {
+    order.push("close");
+    pair.close();
+    return close();
+  };
+  const r = run({ bytes, sink, pair, onVerified: () => order.push("verified") });
+  const error = await outcome(r.receiving);
+  assert.ok(failedWith("connection")(error), String(error));
+  const { arrived, resumable } = error as ReceiveError;
+  assert.deepEqual(arrived?.sha256, sha256(bytes));
+  assert.deepEqual(await arrived?.blob?.bytes(), bytes);
+  assert.equal(resumable, undefined);
+  assert.equal(sink.aborted, false);
+  assert.deepEqual(order, ["verified", "close"]);
+  await assert.rejects(r.sending);
+});
 
 test("a file that can't be closed is discarded and gets no receipt", async (t) => {
   const sink = new RecordingSink();

@@ -476,6 +476,8 @@ export const transfer: TransferText = {
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
+    untold:
+      "Avsändaren har inte fått veta att det kom fram, för anslutningen bröts precis innan. På deras sida kan det stå att överföringen avbröts, så hör av dig till dem. Du behöver inte försöka igen.",
     saveFile: "Spara filen",
     straight: "Det kom direkt från avsändarens enhet",
     doneCaption: "Skickat från avsändarens enhet till din. Krypterat hela vägen.",

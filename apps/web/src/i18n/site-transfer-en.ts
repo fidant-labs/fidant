@@ -544,6 +544,9 @@ export const transfer = {
     savedWhereChosen: "It's saved where you chose.",
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",
+    /** Under what arrived, when the connection was lost before the page could send its receipt. */
+    untold:
+      "The sender hasn't been told that this arrived: the connection was lost just before. Their page may say that it was interrupted, so let them know. You don't need to try again.",
     saveFile: "Save file",
     straight: "It came straight from the sender's device",
     doneCaption: "Sent from the sender's device to yours. Encrypted the whole way.",

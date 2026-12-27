@@ -39,6 +39,8 @@ export type View =
       savedAs?: string | undefined;
       /** A sent bundle's files without a blob went into the folder the recipient picked. */
       folder?: true;
+      /** The connection was lost before RECEIPT went out, so the sender wasn't told (decision 0223). */
+      untold?: true;
     }
   | { s: "declined" }
   | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };

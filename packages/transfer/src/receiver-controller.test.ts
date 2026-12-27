@@ -6,7 +6,7 @@ import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, maxGroupBundleBytes } from "./bundl
 import { BundleSink } from "./bundle-sink.ts";
 import { createLink } from "./link.ts";
 import type { OpenPath, Peer } from "./peer.ts";
-import { GROUP_OFFER_MS, type Sink } from "./receive-file.ts";
+import { type Arrived, GROUP_OFFER_MS, type Sink } from "./receive-file.ts";
 import {
   ALL_CAPABILITIES,
   createReceiverController,
@@ -1863,6 +1863,66 @@ test("a part a lost connection kept resumes on the next attempt", async (t) => {
   assert.deepEqual(resumed, [0]);
   assert.equal(sink.aborts, 0);
 });
+
+for (const [name, keeps] of [
+  ["ends as received with the `arrived` hook, however long the sink takes to close", true],
+  ["ends as lost without it", false],
+] as const) {
+  test(`a connection lost while the sink closes ${name}`, async (t) => {
+    const link = createLink("https://fidant.test");
+    let closed: () => void = () => {};
+    let closing = false;
+    const arrived: Arrived[] = [];
+    const received: Arrived[] = [];
+    const h = harness(
+      t,
+      { link: { linkId: link.linkId, secret: link.secret } },
+      {
+        delays: { hostGoneGrace: 5 },
+        receive: () => ({
+          offer: async () => ({
+            ...countingSink(),
+            close: () =>
+              new Promise<undefined>((resolve) => {
+                closing = true;
+                closed = () => resolve(undefined);
+              }),
+          }),
+          onResume: () => {},
+          onProgress: () => {},
+          received: (result) => received.push(result),
+          ...(keeps && { arrived: (result) => arrived.push(result) }),
+        }),
+      },
+    );
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    const channels = channelPair();
+    const size = 100;
+    void sendBundle(
+      h,
+      { secret: link.secret, size, request: false, readable: size },
+      channels,
+    ).catch(() => {});
+    await until(() => closing, "the sink's close");
+    channels.sender.close();
+    h.receive({ t: "host-gone" });
+    h.peers.at(-1)?.options.onClose("connection-failed");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (keeps) {
+      assert.deepEqual(h.ends, [], "nothing is said while the file is being finished");
+    }
+    closed();
+    await until(() => h.ends.length > 0, "the end");
+    await settle();
+    assert.deepEqual(h.ends, [keeps ? { type: "received" } : { type: "error", problem: "left" }]);
+    assert.equal(arrived.length, keeps ? 1 : 0);
+    assert.deepEqual(received, [], "no RECEIPT went out");
+    assert.equal(h.controller.keeping, false);
+    assert.equal(h.controller.attempt?.ended, true);
+  });
+}
 
 /**
  * A link's recipient that took the offer and has part of the file when its sender leaves: the
