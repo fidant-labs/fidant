@@ -152,6 +152,24 @@ export class BoxStack extends Stack {
       targets: [new targets.LambdaFunction(fn, { retryAttempts: 0 })],
     });
 
+    const siteCheck = new lambda.Function(this, "SiteCheck", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(fileURLToPath(new URL("./site-check/", import.meta.url)), {
+        exclude: ["*.test.ts"],
+      }),
+      timeout: Duration.seconds(30),
+      retryAttempts: 0,
+      logGroup: new logs.LogGroup(this, "SiteCheckLogs", {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    });
+    new events.Rule(this, "SiteCheckSchedule", {
+      schedule: events.Schedule.rate(Duration.hours(1)),
+      targets: [new targets.LambdaFunction(siteCheck, { retryAttempts: 0 })],
+    });
+
     const configurationSet = new ses.ConfigurationSet(this, "MailConfig", {
       configurationSetName: "fidant-mail",
       tlsPolicy: ses.ConfigurationSetTlsPolicy.REQUIRE,
@@ -386,6 +404,18 @@ export class BoxStack extends Stack {
         evaluationPeriods: 3,
         datapointsToAlarm: 3,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
+      new cloudwatch.Alarm(this, "SiteCheckStopped", {
+        alarmName: "Fidant site check has stopped",
+        metric: siteCheck.metricErrors({
+          statistic: cloudwatch.Stats.MINIMUM,
+          period: Duration.hours(1),
+        }),
+        threshold: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 3,
+        datapointsToAlarm: 3,
+        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
       }),
       new cloudwatch.Alarm(this, "RelayKeyWentBack", {
         alarmName: "Fidant relay key went back",
