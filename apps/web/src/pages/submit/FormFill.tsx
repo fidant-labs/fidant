@@ -17,13 +17,14 @@ import { FieldError, Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Messages } from "../../i18n/site-en.ts";
 import { formatBytes } from "../../lib/format.ts";
-import { type Filled, fieldProblem, fill } from "./form-fill.ts";
+import { type Filled, fieldProblem, fill, type LostFiles } from "./form-fill.ts";
 
 export function FormFill({
   fields,
   id,
   disabled,
   group,
+  lost,
   onFill,
 }: {
   fields: readonly Field[];
@@ -32,6 +33,8 @@ export function FormFill({
   disabled: boolean;
   /** A group request's form, whose files may total at most MAX_GROUP_FILES_BYTES (decision 0116). */
   group: boolean;
+  /** Files the page can't read any more, whose fields need another one (decision 0220). */
+  lost: LostFiles;
   /** Every field's item once every field is filled and fits, else undefined. */
   onFill: (items: File[] | undefined) => void;
 }) {
@@ -42,7 +45,7 @@ export function FormFill({
     const next = [...values];
     next[i] = value;
     setValues(next);
-    const items = fill(fields, next, group);
+    const items = fill(fields, next, group, lost);
     setTooBig(Array.isArray(items) ? "" : (items ?? ""));
     onFill(Array.isArray(items) ? items : undefined);
   };
@@ -91,7 +94,7 @@ export function FormFill({
           );
         }
         const value = values[i];
-        const problem = fieldProblem(value);
+        const problem = fieldProblem(value, lost);
         const hintId = f.kind === "text" ? `${key}-hint` : "";
         return (
           // The form can't change while the page shows it, so the index is a stable key.
@@ -188,7 +191,7 @@ export function FileBox({
         {file && t.send.fileChosen(file.name, formatBytes(file.size, lang))}
       </p>
       {error && (
-        <FieldError id={id("file-error")} class="mt-2">
+        <FieldError id={id("file-error")} class="mt-2" role="alert">
           {t.send.fileError[error]}
         </FieldError>
       )}
