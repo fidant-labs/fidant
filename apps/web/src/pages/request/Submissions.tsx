@@ -5,6 +5,7 @@
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { SubHeading } from "../../components/headings.tsx";
+import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
 import { SaveLink } from "../receive/ReceivedItem.tsx";
@@ -67,6 +68,9 @@ export function Submissions({
             </Button>
           </div>
         </fieldset>
+      )}
+      {submissions.some(({ items }) => items.some((item) => "blob" in item)) && (
+        <Hint class="mt-3 mb-0">{t.receive.openTip(true)}</Hint>
       )}
       {/* Plain text, never markup, and kept from the browser's translation service. */}
       <ol

@@ -175,6 +175,7 @@ export function CheckStep({
           {view.number && view.said === undefined && (
             <div>
               <p class="m-0">{check.read}</p>
+              <Hint class="mt-1 mb-0">{t.send.check.tip}</Hint>
               <StepActions stack>
                 <Button disabled={!armed} onClick={() => onCheck(true)}>
                   {check.matches}

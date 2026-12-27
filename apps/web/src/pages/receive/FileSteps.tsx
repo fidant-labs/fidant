@@ -19,7 +19,14 @@ import { BLOB_WARN_BYTES, canPickSaveFile, filesGoTo } from "../../lib/sink.ts";
 import { useStill } from "../../lib/use-still.ts";
 import { Heading, ReceiveBox, Stage } from "./parts.tsx";
 import { SaveLink, ShownText } from "./ReceivedItem.tsx";
-import { type DoneItem, doneTitle, type HeadingTag, type Offer, type View } from "./view.ts";
+import {
+  type DoneItem,
+  doneTitle,
+  type HeadingTag,
+  type Offer,
+  secretsAlone,
+  type View,
+} from "./view.ts";
 
 type FileView = Extract<View, { offer: Offer }>;
 
@@ -127,8 +134,10 @@ function OfferBox({
 }) {
   const { t, lang } = useI18n();
   const { offer } = view;
-  // "Works once, while the sender stays connected" holds until the file is in; then it keeps its place, hidden.
-  const untilDone = view.s === "done" ? "invisible" : "";
+  const done = view.s === "done";
+  const gotFile = view.s === "done" && secretsAlone(view) === 0;
+  const several =
+    view.s === "done" && (view.items ?? []).filter((item) => item.kind === "file").length > 1;
   // Every request's offer shows the total size and lists its form (decision 0114 point 4); a
   // one-field form's label is the heading already, so only a longer form lists them. Once done,
   // a streamed answer of one item names its file as a send does (undefined), and any other lists
@@ -179,7 +188,17 @@ function OfferBox({
             )}
         <Stage ruled={!offer.text && head !== false}>{children}</Stage>
       </ReceiveBox>
-      {!fields && <Hint class={`-mt-2 ${untilDone}`}>{t.receive.onceNotice}</Hint>}
+      {fields ? (
+        gotFile && <Hint class="mt-3 mb-0">{t.receive.openTip(several)}</Hint>
+      ) : (
+        // Both in one grid cell, so the page keeps its shape when the file is in.
+        <div class="-mt-2 mb-4 grid *:m-0 *:[grid-area:1/1]">
+          <Hint class={done ? "invisible" : ""}>{t.receive.onceNotice}</Hint>
+          {!offer.text && (
+            <Hint class={gotFile ? "" : "invisible"}>{t.receive.openTip(several)}</Hint>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -252,6 +271,7 @@ export function OfferStep({
               {t.receive.decline}
             </Button>
           </StepActions>
+          {!fields && <Hint class="m-0">{t.receive.offerTip}</Hint>}
           {offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
             <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
           )}

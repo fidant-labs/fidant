@@ -341,6 +341,7 @@ export const transfer = {
       hint: "With a safety number, you compare 6 digits with them by phone or in person before anything is sent, so you know nobody is in between.",
       ask: (name: string, channel?: string) =>
         `Ask ${channel ? `whoever opened it in ${channel}` : name} to read the number on their screen. Does it match?`,
+      tip: "Do it in a call or face to face, so you can tell who you're talking to.",
       matches: "It matches",
       differs: "It differs",
       matchesFor: (name: string) => `It matches for ${name}`,
@@ -409,6 +410,9 @@ export const transfer = {
     progressFor: (name: string) => `Progress for ${name}`,
     copy: "Copy link",
     copyFor: (name: string) => `Copy link for ${name}`,
+    /** Over the cards, while a link can still be sent to someone. */
+    shareTip:
+      "Send each link in a private message, not in a group. Anyone who has a link can open it until it has been used.",
     /** Over the cards on a phone, while any link is unfinished. */
     comeBack: "Come back here after sharing a link. It can pause while you're in another app.",
     copyNote: {
@@ -541,6 +545,12 @@ export const transfer = {
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
     onceNotice: "This link works once, and only while the sender stays connected.",
+    offerTip:
+      "Not expecting this? Ask the sender in another way, such as a call, before you press Receive.",
+    openTip: (several: boolean): string =>
+      several
+        ? "Open them only if you trust who sent them. Fidant can't read files, so it hasn't scanned these for viruses."
+        : "Open it only if you trust who sent it. Fidant can't read files, so it hasn't scanned this for viruses.",
     savedWhereChosen: "It's saved where you chose.",
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",

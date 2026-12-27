@@ -67,6 +67,8 @@ test("delivers a file to two recipients with a verified checksum", async ({
   for (const name of names) {
     links.push(await addRecipient(leaks, sender, name));
   }
+  const shareTip = sender.getByText("Send each link in a private message, not in a group.");
+  await expect(shareTip).toBeVisible();
   // While links wait for delivery, the tab's icon is the header's green dot, not the logo.
   const tabIcon = (page: Page) => page.locator('link[rel="icon"][type="image/svg+xml"]');
   await expect(tabIcon(sender)).toHaveAttribute("href", /^data:image\/svg.*%2310b981/);
@@ -82,6 +84,10 @@ test("delivers a file to two recipients with a verified checksum", async ({
 
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
+  }
+  await expect(shareTip).toHaveCount(0);
+  for (const { page } of received) {
+    await expect(page.getByText("it hasn't scanned this for viruses")).toBeVisible();
   }
   // The tab's icon shows the check, on both sides.
   for (const page of [sender, ...received.map(({ page }) => page)]) {
@@ -612,6 +618,8 @@ for (const width of [320, 360, 390]) {
     await expect(card.getByText("Waiting for them to confirm too")).toBeVisible();
     await expect(card.getByText("Direct connection", { exact: true })).toBeVisible();
     await recipient.getByRole("button", { name: "They said it matches" }).click();
+    await expect(recipient.getByText("Not expecting this?")).toBeVisible();
+    await expect(recipient.getByText("it hasn't scanned this for viruses")).toBeHidden();
     await download(recipient, file);
     await expect(delivered(sender, name)).toBeVisible();
     expect(await heights.evaluate((seen) => [...seen])).toHaveLength(1);

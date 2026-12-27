@@ -40,6 +40,7 @@ import { ItemCard } from "../../components/ItemCard.tsx";
 import { SentLine, LinkSteps as Steps } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
+import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatPercent, share } from "../../lib/format.ts";
 import { onPhone } from "../../lib/keep-open.ts";
@@ -119,6 +120,11 @@ export function RecipientList({
   const ordered = [...recipients.filter((r) => r.status !== "delivered"), ...done];
   return (
     <>
+      {!chat && done.length < recipients.length && (
+        <Hint class={`mt-3 mb-0 ${recipients.some(shareableLink) ? "" : "invisible"}`}>
+          {t.send.shareTip}
+        </Hint>
+      )}
       {done.length < recipients.length && onPhone() && (
         <p class="mt-3 mb-0 text-[0.85rem] text-muted-foreground">{t.send.comeBack}</p>
       )}
@@ -186,6 +192,13 @@ export function RecipientList({
 const HOLDS_WAITING =
   "grid after:invisible after:[grid-area:1/1] after:content-[attr(data-waiting)]";
 
+const openLink = ({ status }: Recipient) =>
+  status === "waiting" || status === "declined" || status === "failed";
+/** A link the server may still email, or whose email binding died, is not to be shared. */
+const passableLink = (recipient: Recipient) =>
+  !unmarked(recipient) && !recipient.unbound && !recipient.locked;
+const shareableLink = (recipient: Recipient) => openLink(recipient) && passableLink(recipient);
+
 type RowProps = {
   recipient: Recipient;
   logButton: ComponentChildren;
@@ -222,10 +235,9 @@ function RecipientRow({
   const { t, lang } = useI18n();
   const { note, copy } = useCopyNote();
 
-  const open = status === "waiting" || status === "declined" || status === "failed";
+  const open = openLink(recipient);
   const asked = ask !== undefined;
-  // A link the server may still email, or whose email binding died, is not to be shared.
-  const passable = !unmarked(recipient) && !unbound && !recipient.locked;
+  const passable = passableLink(recipient);
   const lost = open && unbound;
   // While its email goes out, or its transfer outlives the link, the link's row and buttons hold their space, hidden.
   const placed = passable || !(recipient.locked || asked || lost);
