@@ -34,6 +34,8 @@ export async function runReceive(options: {
   showSecret: boolean;
   /** How long to wait for the accept, validated by waitMilliseconds. */
   waitMs: number;
+  /** --max-size: the most bytes the files may have together, without the secrets (0219). */
+  maxSize?: number;
   /**
    * The terminal to answer on, and whether to ask about the offer (`offer`). main.ts passes it only
    * when stdin and stderr are terminals and the CLI runs in the foreground; without it, stdin is
@@ -69,6 +71,7 @@ export async function runReceive(options: {
     showSecret: options.showSecret,
     signalingUrl: options.signalingUrl,
     relayUrls: options.relayUrls,
+    ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
     onEvent(event) {
       if (event.type === "waiting" && state.unanswered) {
         // As in runRequest: only a connection that dropped brings the run back here.
@@ -165,10 +168,11 @@ function failedMessage(
       return `This CLI is older than the sender's page or CLI; ${upgrade}.`;
     case "peer-outdated":
       return "The sender's page or CLI is older than this CLI; they should reload or upgrade it.";
-    // The last three end only a request's run, which has a form, a cap or a group.
+    case "too-big":
+      return "The sender offered more than --max-size, so the CLI declined it.";
+    // The last two end only a request's run, which has a form or a group.
     case "invalid":
     case "mismatch":
-    case "too-big":
     case "too-slow":
       return "The sender sent data that isn't valid, so nothing was kept. To start over, run fidant receive again with the same link, or ask the sender for a new one if it no longer works.";
   }
