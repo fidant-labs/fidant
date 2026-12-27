@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../generated/geist.css";
+/* The class names in these are rules and test cases, not classes a page uses. */
+@source not "./lib/cn*.ts";
 
 @theme inline {
   --font-heading: var(--font-sans);

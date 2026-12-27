@@ -1,8 +1,8 @@
 // The pieces of a step on the send, request, submit and receive pages.
 
-import { cn } from "cn";
 import type { ComponentChildren } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
+import { cn } from "../lib/cn.ts";
 import type { Props } from "./props.ts";
 import { Lede, StepLabel } from "./text.tsx";
 
