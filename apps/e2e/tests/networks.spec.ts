@@ -75,6 +75,7 @@ import {
   startMenu,
   startReceive,
   startRequest,
+  stopLoss,
   turnIp,
   winningJournald,
 } from "../src/stack/networks.ts";
@@ -788,6 +789,7 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
     let stalled = 0;
     await withUndo([restoreRoute], async () => {
       await cutRoute();
+      await stopLoss();
       // The recipient's browser reports the drop and its page joins again. Restored at once: the
       // sender's page must get that `joined` before its own browser reports `failed`.
       await expect
@@ -1587,6 +1589,7 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
     let stalled = 0;
     await withUndo([() => edge.stop(), restoreSiteB], async () => {
       await renumberSiteB();
+      await stopLoss();
       // A new socket from the new address, which took the attempt back.
       await expect
         .poll(async () => (await sockets("recipient")).length, { timeout: 45_000 })

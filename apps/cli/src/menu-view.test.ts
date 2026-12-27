@@ -66,6 +66,8 @@ test("sending shows each recipient's state and never a link unless asked", () =>
       recipient("Anna", { status: "receiving", bytesSent: 1_000_000, path: "direct" }),
       recipient("Erik", { status: "delivered", bytesSent: 2_000_000, path: "relay" }),
       recipient("Build box", {}),
+      recipient("Bo", { status: "delivered", path: "stun" }),
+      recipient("Cy", { status: "delivered", path: "direct", unsure: true }),
     ],
   };
   const menu = { phase: "sending" as const, relay: true, names: [], cursor: 0 };
@@ -74,7 +76,9 @@ test("sending shows each recipient's state and never a link unless asked", () =>
   assert.match(text, /Anna\s+█{10}░{10} 50%\s+41 MB\/s\s+\(direct\)/);
   assert.match(text, /Erik\s+delivered ✓ \(relayed\)/);
   assert.match(text, /Build box\s+waiting for them to open the link/);
-  assert.match(text, /1 of 3 delivered/);
+  assert.match(text, /Bo\s+delivered ✓ straight to their device, not through our relay$/m);
+  assert.match(text, /Cy\s+delivered ✓ \(direct\)$/m);
+  assert.match(text, /3 of 5 delivered/);
   assert.doesNotMatch(text, /secret-/);
 
   const shown = render({

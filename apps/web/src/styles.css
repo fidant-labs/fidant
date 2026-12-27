@@ -162,8 +162,9 @@
       --pill-room: calc(var(--pill-max) + 1rem);
     }
   }
+  /* data-shown, not :not([hidden] *): WebKit keeps the old answer when a page further up is hidden or shown. */
   /* The LostServer bar sticks only in a window of 40 by 20 rem or more. Not a media query, whose rem ignores the page's own text size. */
-  html:has([data-banner="lost-server"]:not([hidden] *)) {
+  html:has([data-banner="lost-server"][data-shown]) {
     --lost-fits: calc(min(100dvh - 39.9rem, 100vw - 19.9rem) * 999);
     /* At least the bar's height at every width, in both languages. */
     --lost-room: clamp(0rem, var(--lost-fits), max(3.25rem, 9rem - 12vw));
@@ -173,7 +174,7 @@
   [data-lost-line] {
     display: none;
   }
-  html:has([data-banner="lost-server"]:not([hidden] *)) [data-lost-line] {
+  html:has([data-banner="lost-server"][data-shown]) [data-lost-line] {
     display: block;
     max-height: clamp(0rem, -1 * var(--lost-fits), 99rem);
     overflow: hidden;
@@ -184,12 +185,12 @@
   }
   /* Where the bar sticks, it pushes a scrolled page down as it comes, not over what has focus. */
   @media (min-height: 39.9rem) and (min-width: 19.9rem) {
-    html:has([data-banner="lost-server"]:not([hidden] *)) {
+    html:has([data-banner="lost-server"][data-shown]) {
       overflow-anchor: none;
     }
   }
   /* With a visible bottom bar, App's pill sits above it. */
-  html:has([data-page-bar]:not([hidden] *)) {
+  html:has([data-page-bar][data-shown]) {
     /* At least the bar's height at every width, in both languages. */
     --bar-room: max(6rem, 32rem - 140vw);
     --pill-bottom: calc(var(--bar-room) - 1rem);

@@ -94,7 +94,8 @@ async function postGzip(page: Page, base64: string): Promise<void> {
     const body = await new Response(
       json.stream().pipeThrough(new CompressionStream("gzip")),
     ).arrayBuffer();
-    await fetch("/upload", { method: "POST", body });
+    // The server answers before it has read the body and closes, which WebKit on Linux can report as a failed load (decision 0206).
+    await fetch("/upload", { method: "POST", body }).catch(() => {});
   }, base64);
 }
 
@@ -142,7 +143,8 @@ test.describe("the detector catches", () => {
     const file = leaks.watch(canaryFile(canary.fork("file"), fileOptions));
     await open(page);
     await page.evaluate(
-      (data) => fetch("/upload", { method: "POST", body: JSON.stringify({ data }) }),
+      (data) =>
+        fetch("/upload", { method: "POST", body: JSON.stringify({ data }) }).catch(() => {}),
       file.bytes.toString("base64"),
     );
     expectFinding(await leaks.scan(), {
@@ -278,13 +280,17 @@ test.describe("the detector stays quiet on", () => {
     const other = canaryFile(canary.fork("other"), { size: file.size + 7 });
     const otherKey = canaryKey(canary.fork("other key"));
     const link = canary.fork("link").bytes(16).toString("base64url");
+    let posts = 0;
+    page.on("request", (request) => {
+      posts += request.method() === "POST" ? 1 : 0;
+    });
     await open(page);
     await page.evaluate(
       async ({ key, name, data, hex, hash, size, window, lookup }) => {
         await fetch(`/?k=${key}`);
         await fetch("/", { headers: { "x-test": name } });
-        await fetch("/upload", { method: "POST", body: JSON.stringify({ data }) });
-        await fetch("/upload", { method: "POST", body: hex });
+        await fetch("/upload", { method: "POST", body: JSON.stringify({ data }) }).catch(() => {});
+        await fetch("/upload", { method: "POST", body: hex }).catch(() => {});
         await fetch(`/?h=${hash}`);
         await fetch(`/files/${encodeURIComponent(name.normalize("NFD"))}`);
         await fetch(`/?k=${window}`);
@@ -305,6 +311,7 @@ test.describe("the detector stays quiet on", () => {
     );
     await relay(page, link, otherKey.text);
     await postGzip(page, other.bytes.toString("base64"));
+    expect(posts).toBe(3);
     expect(await leaks.scan()).toEqual([]);
     expect(await leaks.check()).toBeUndefined();
   });
