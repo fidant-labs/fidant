@@ -37,7 +37,7 @@ import type { Mailer } from "./mail.ts";
 
 export type Logger = (event: LogEvent, fields?: LogFields) => void;
 
-export const SIGNAL_PATH = "/signal";
+const SIGNAL_PATH = "/signal";
 
 export const HEARTBEAT_MS = 30_000;
 
