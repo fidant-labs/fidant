@@ -1,11 +1,11 @@
 # 0216: Ask before closing while a stopped group holds unsaved files
 
-- Status: Proposed
-- Date: 2026-12-27
+- Status: Accepted
+- Date: 2026-12-28
 - Linear: FID-1021
 - Features: request
 
-This record amends 0108 (`0108-group-requests.md`) and 0112 (`0112-several-request-links.md`), which stay Accepted. Read them with the rows under "Replacements". It merges as Proposed, with the code it describes, and a later pull request sets it to Accepted once the owner has agreed to it.
+This record amends 0108 (`0108-group-requests.md`) and 0112 (`0112-several-request-links.md`), which stay Accepted. Read them with the rows under "Replacements". It merged as Proposed with the code it describes and was accepted on 2026-12-28.
 
 ## Context
 
