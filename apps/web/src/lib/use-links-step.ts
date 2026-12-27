@@ -46,11 +46,11 @@ export function useLinksStep(
         setAtLinks(true);
       }
     };
-    // Hears the page's size at once, when it may be on screen already, and as the pill's room comes or goes.
-    // A frame later: the redraw changes the size again, which WebKit reports as an error in the same frame.
+    // Hears the page's size from the start, when it may be on screen already, and as the pill's room comes or goes.
     let frame = 0;
     const resized = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
+      // Not at once: the redraw resizes the page again, which is a ResizeObserver loop error.
       frame = requestAnimationFrame(check);
     });
     resized.observe(document.documentElement);
