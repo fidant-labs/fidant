@@ -18,6 +18,7 @@ Claude Code caches an installed plugin by its version string, so a pin moved to 
 
 The pull request follows Merging in `AGENTS.md`. The plugin's `plugin.json` has no version, so its version is the pinned sha and the ponytail trap above doesn't apply: every pin move is an update. After the merge, each machine runs, in order:
 
-1. `claude plugin marketplace update fidant-tools`
-2. `claude plugin update fidant-workflow@fidant-tools --scope project`
-3. Restart the session, or run `/reload-plugins`, before the next `review-gate mark`.
+1. `git pull --ff-only` in the main checkout, which holds the pin.
+2. Start one new Claude Code session there and close it with `/exit`. Only the start of a session reads the new pin from `.claude/settings.json`; `claude plugin marketplace update` doesn't (0083).
+3. `claude plugin update fidant-workflow@fidant-tools --scope project`. It must print the new sha's first 12 characters. If it says that the old version is the latest, do step 2 again.
+4. Restart each open session, or run `/reload-plugins` in it, before its next `review-gate mark`.
