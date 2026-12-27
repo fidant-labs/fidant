@@ -744,6 +744,14 @@ export const transfer = {
     },
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",
+    /** The bottom bar with two or more links. No-break spaces keep the two numbers on one line. */
+    bar: {
+      count: (done: number, total: number) => `${done}\u00a0of\u00a0${total} links done`,
+      done: "All links done",
+      held: "The reply is held",
+      show: "Show",
+      showFor: (name: string) => `Show ${name}`,
+    },
     /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
     reply: {
       offer: (name: string) => `A reply from ${name} is waiting.`,

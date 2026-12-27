@@ -1031,6 +1031,20 @@ export async function cuttableSignal(page: Page): Promise<CuttableSignal> {
   };
 }
 
+/** For addInitScript: a browser that asks about notifications, and allows them on the first ask. */
+export function askingNotification() {
+  class AskingNotification {
+    static permission: NotificationPermission = "default";
+    static requestPermission(answer?: (permission: NotificationPermission) => void) {
+      AskingNotification.permission = "granted";
+      answer?.("granted");
+      return Promise.resolve<NotificationPermission>("granted");
+    }
+    close() {}
+  }
+  Object.assign(window, { Notification: AskingNotification });
+}
+
 /**
  * Runs in the recipient page through addInitScript, so it may use nothing from this module. A
  * save dialog that does what `globalThis.pick` says: `cancel` closes it, `refuse` is denied, `lapse`
