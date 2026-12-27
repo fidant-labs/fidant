@@ -4,7 +4,7 @@
 
 It opens the issue "Served code check failed", or comments on the open one, when fidant.se differs from the build or the list, when the list is missing in one or both of its places, or when it couldn't compare everything. The issue says what each of the two comparisons found. Anyone can open an issue with that title and comment on the real one, so go by the author, `github-actions[bot]`, of the issue and of each comment.
 
-The alarm "Fidant site check has stopped" emails budget-alert@fidant.se when no scheduled run has passed for a day (`docs/decisions/0196-alarm-when-the-site-check-stops.md`). The [list of runs](https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml) shows when one last passed.
+The alarm "Fidant site check has stopped" emails budget-alert@fidant.se when no scheduled run has passed for more than a day (`docs/decisions/0196-alarm-when-the-site-check-stops.md`). The [list of runs](https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml) shows when one last passed.
 
 Run every command here from a clone of the repository, in your own terminal, not in a Claude Code session.
 
@@ -51,11 +51,11 @@ A run that is red with no issue is one during which `production` moved on, so it
 
 ## When "Fidant site check has stopped" goes off
 
-A function in `FidantApp` asks GitHub every hour for the newest scheduled run that passed. The alarm goes off after three looks in a row that found none from the last 24 hours, got no usable answer, or didn't happen. Runs after a release, or that you start yourself, don't count. It can also go off right after the deploy that adds it, before the first look, and then goes back to OK within about an hour.
+A function in `FidantApp` asks GitHub every hour for the newest scheduled run that passed. The alarm goes off after six looks in a row that found none from the last 24 hours or got no usable answer, so 29 to 30 hours after the last good run started. It also goes off when the looks themselves stop, later than after six failed ones: once no good look is left among the hours that CloudWatch looks back over (0196). Runs after a release, or that you start yourself, don't count. It can also go off right after the deploy that adds it, before the first look, and then goes back to OK within about an hour.
 
 Until you know why it went off, treat the check as off: a swapped site would open no issue.
 
-1. In one bash or zsh shell, after `aws sso login --sso-session fidant`, look now. This changes nothing but the function's log and its count of runs:
+1. In one bash or zsh shell, after `aws sso login --sso-session fidant`, look now. This adds to the function's log and counts, and a good look also puts the alarm back to OK, which sends that email:
 
    ```sh
    P=(--profile fidant-poc --region eu-north-1)
@@ -67,26 +67,44 @@ Until you know why it went off, treat the check as off: a swapped site would ope
    look "$(jq -nr 'now | floor | todate')"
    ```
 
-   - `The last good scheduled run started <time>.`: the check runs. Step 2 says why the earlier looks failed. The alarm goes back to OK. If it goes off again within hours and this still prints a recent run, nothing starts the looks: find out who changed the rule `FidantApp-SiteCheckSchedule...` in EventBridge.
+   - `The last good scheduled run started <time>.`: the check runs. Step 2 says why the alarm went off all the same.
    - `No good scheduled run in the 24 hours before <now>. The last one started <time>.`: the check has stopped or keeps failing. Go to step 3.
-   - `GitHub answered 403` or `429`: GitHub refused the request, probably because others behind the same AWS address used up its limit. Go by the list of runs in step 3. If that shows a good scheduled run from the last 24 hours, this is a false alarm. If it comes back, the alarm needs more looks in a row.
-   - `GitHub answered 404`: the workflow or the repository is gone or renamed. Find out who did it.
+   - `GitHub answered 403` or `429`: GitHub refused the request, probably because others behind the same AWS address used up its limit. Go by the list of runs in step 3. If that shows a good scheduled run from the last 24 hours, go to step 2.
+   - `GitHub answered 404`: the workflow is gone or renamed, or the repository is gone, renamed or private. Find out who did it. If neither maintainer did, it is a break-in: find out whose access was used, and follow `malicious-commit.md` when a commit did it.
    - Anything else: AWS couldn't reach GitHub or didn't understand its answer. Look at https://www.githubstatus.com, and go by step 3.
 
-2. See why the looks of the last 4 hours failed:
+2. See which looks of the last 24 hours failed, and why:
 
    ```sh
    g=$(aws lambda get-function-configuration --function-name "$f" --query LoggingConfig.LogGroup --output text "${P[@]}")
-   aws logs filter-log-events --log-group-name "$g" --start-time "$(jq -nr '(now - 14400) * 1000 | floor')" --filter-pattern '"Invoke Error"' --query 'events[].message' --output json "${P[@]}" | jq -r '.[], "end"'
+   aws logs filter-log-events --log-group-name "$g" --start-time "$(jq -nr '(now - 86400) * 1000 | floor')" --filter-pattern '"Invoke Error"' --query 'events[].message' --output json "${P[@]}" | jq -r '(.[] | rtrimstr("\n")), "end"'
    ```
 
-   It prints a line for each failed look, with one of the messages above in it, and then `end`. No `end` means that a call failed.
+   It prints a line for each failed look, which starts with its time and has one of the messages above in it, and then `end`. No `end` means that a call failed. Take a longer time than `86400` seconds when the alarm's email is older than 18 hours.
+   - Six or more lines, an hour apart, up to the time of the email: their messages say why it went off. When they say `No good scheduled run`, step 3's list shows whether GitHub started the runs late or they failed. When they say `GitHub answered 403` or `429` and step 3's list shows a good scheduled run from the 24 hours before each, this was a false alarm. If it comes back, the alarm needs more looks in a row.
+   - Fewer than six lines, or only `end`: the looks have stopped, or fail before the function can say why. Check at once what starts them:
+
+     ```sh
+     r=$(aws events list-rules --name-prefix FidantApp-SiteCheckSchedule --query 'Rules[].Name' --output text "${P[@]}")
+     aws events describe-rule --name "$r" --query '[State,ScheduleExpression]' --output text "${P[@]}"
+     aws events list-targets-by-rule --rule "$r" --query 'Targets[].Arn' --output text "${P[@]}" | grep -c ":function:$f\$"
+     ```
+
+     It must print `ENABLED` and `rate(1 hour)`, separated by a tab, and then `1`. Anything else means that someone changed the rule: "Finding the calls behind an alarm" in `docs/decisions/0087-detect-ways-back-in.md` shows who. Run it in another shell, because it sets `f` too. A change that neither maintainer made is a break-in. If it prints exactly that, look at the function in the Lambda console: its errors, its concurrency and its last change.
 
 3. `gh api repos/fidant-labs/fidant/actions/workflows/served-code.yml --jq .state` and `gh run list --repo fidant-labs/fidant --workflow served-code.yml --event schedule --limit 10` show which it is:
+   - The state is `deleted`: the workflow's file is gone from `main`. Find the commit as under `active` with no new runs.
    - The state is `disabled_manually`: someone turned the check off. Ask the other maintainer. If neither of you did it, treat it as a break-in: start the check as in step 4 at once and find out whose access was used.
    - The state is `disabled_inactivity`: GitHub turned the schedule off after 60 days without activity. Go to step 4.
    - The state is `active` and the newest runs failed: the issue "Served code check failed" says why. Follow the sections above.
-   - The state is `active` and there are no new runs: GitHub isn't starting the schedule. Look at https://www.githubstatus.com, and start the check by hand once a day until it does.
+   - The state is `active` and there are no new runs: first see whether a commit took the schedule away. `git fetch origin && git show origin/main:.github/workflows/served-code.yml | grep -A 1 '^  schedule:'` must print:
+
+     ```
+       schedule:
+         - cron: "17 * * * *"
+     ```
+
+     If it doesn't, `git log -p -5 origin/main -- .github/workflows/served-code.yml .github/scripts/check-served.ts` shows the last five commits that changed the check. One that neither maintainer knows is a break-in: follow `malicious-commit.md`. If the cron is there, GitHub isn't starting the schedule. Look at https://www.githubstatus.com, and start the check by hand once a day until it does.
 4. Turn it on if it was off, `gh workflow enable served-code.yml --repo fidant-labs/fidant`, and start a run now, `gh workflow run served-code.yml --repo fidant-labs/fidant`. That run says what fidant.se serves now, but doesn't count for the alarm, which goes back to OK only after GitHub has started a scheduled run and it has passed.
 
 ## Check after the deploy: the alarm for a stopped check
@@ -95,7 +113,7 @@ Until you know why it went off, treat the check as off: a swapped site would ope
 
 1. **AWS reaches GitHub.** Run step 1 of the section above. It must print `The last good scheduled run started <time>.`, with the start of the newest green run that `gh run list --repo fidant-labs/fidant --workflow served-code.yml --event schedule --status success --limit 1 --json createdAt --jq '.[0].createdAt'` prints.
 2. **A check that has stopped makes the look fail.** In the same shell, give it a time two days ahead: `later=$(jq -nr 'now + 172800 | floor | todate') && echo "$later" && look "$later"`. It must print that time, and then `No good scheduled run in the 24 hours before <that time>. The last one started <time>.`, with the start from step 1.
-3. **The alarm is at rest.** An hour or more after the deploy, `aws cloudwatch describe-alarms --alarm-names "Fidant site check has stopped" --query 'MetricAlarms[0].StateValue' --output text "${P[@]}"` must print `OK`. Step 2 can't set it off, because the good look of step 1 or of the schedule counts in the same hour.
+3. **The alarm is at rest.** An hour or more after the deploy, `aws cloudwatch describe-alarms --alarm-names "Fidant site check has stopped" --query 'MetricAlarms[0].StateValue' --output text "${P[@]}"` must print `OK`. Step 2 can't set it off, because one failed look isn't enough.
 4. **The alarm emails, and goes back to OK.** Set it off by hand. CloudWatch puts it back at its next look at the numbers:
 
    ```sh
@@ -110,14 +128,14 @@ Until you know why it went off, treat the check as off: a swapped site would ope
    ```
 
    It must print `1 1 2`: once to ALARM, once back to OK, and two emails handed to the topic. budget-alert@fidant.se must have both, one that says ALARM and one that says OK.
-5. **The looks run by themselves, and GitHub answers them.** A day or more after the steps above:
+5. **The looks run by themselves, and GitHub answers them.** A day or more after the steps above. In a new shell, first sign in and run the commands of step 1 of the section above again, which set `P` and `f`. Then:
 
    ```sh
    since=$(jq -nr 'now - 86400 | floor | todate'); now=$(jq -nr 'now | floor | todate')
    aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name Errors --dimensions Name=FunctionName,Value="$f" --statistics Sum SampleCount --period 86400 --start-time "$since" --end-time "$now" --output json "${P[@]}" | jq -r '"looks \([.Datapoints[].SampleCount] | add | floor) failed \([.Datapoints[].Sum] | add | floor)"'
    ```
 
-   It must print `looks 24 failed 0`, or 23 or 25 looks. If some failed, step 2 of the section above, with `86400` in place of `14400`, says why. One or two that say `GitHub answered 403` or `429` are harmless. More than that makes a false alarm likely, and the alarm then needs more looks in a row (0196, Consequences).
+   It must print `looks 24 failed 0`, or 23 or 25 looks. If some failed, step 2 of the section above says why. A few that say `GitHub answered 403` or `429`, spread over the day, are harmless. Three or more of them in a row make a false alarm likely, and the alarm then needs more looks in a row (0196, Consequences).
 
 ## Check after the first merge: a build changed on purpose opens the issue
 
