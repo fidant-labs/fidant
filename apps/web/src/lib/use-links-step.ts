@@ -47,12 +47,18 @@ export function useLinksStep(
       }
     };
     // Hears the page's size at once, when it may be on screen already, and as the pill's room comes or goes.
-    const resized = new ResizeObserver(check);
+    // A frame later: the redraw changes the size again, which WebKit reports as an error in the same frame.
+    let frame = 0;
+    const resized = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(check);
+    });
     resized.observe(document.documentElement);
     addEventListener("scroll", check, { passive: true });
     addEventListener("resize", check);
     return () => {
       resized.disconnect();
+      cancelAnimationFrame(frame);
       removeEventListener("scroll", check);
       removeEventListener("resize", check);
     };
