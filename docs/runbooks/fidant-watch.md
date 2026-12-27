@@ -68,7 +68,7 @@ When the alarm emails, `calls "$old" "$p"` shows what was called, and 0087's "Fi
 
 ## Checking the service watches
 
-A maintainer runs this around the `FidantWatch` deploy that adds the five service alarms (0195), and again around a change to their patterns. An agent runs none of it. Steps 1 to 4 passed on 2026-12-27, and step 5 has not been run yet: an output that differs from the one given stops it until a maintainer knows why.
+A maintainer runs this around the `FidantWatch` deploy that adds the five service alarms (0195), and again around a change to their patterns. An agent runs none of it. It passed on 2026-12-27. An output that differs from the one given stops it until a maintainer knows why.
 
 Run the set-up of 0087's runbook and the last check of its step 3, which sets `g`, in one bash or zsh shell at the root of a checkout of `main` at its tip. Then define the check. It takes the five patterns from the checkout, not from AWS, and prints what each one matches in the trail's log group since a time. A sixth list, `without readOnly`, is of the events that none of the five can count, because they carry no `readOnly`:
 
