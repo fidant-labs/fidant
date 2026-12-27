@@ -2,7 +2,6 @@
 // headings of the page it is on and marks the one the reader has scrolled to, then the page, then
 // links to the previous and next page.
 
-import { cn } from "cn";
 import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
@@ -11,6 +10,7 @@ import { Link, TextLink } from "../../components/Link.tsx";
 import { Page } from "../../components/layout.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
+import { cn } from "../../lib/cn.ts";
 import { currentSection } from "./current-section.ts";
 import { DETAILS, DOCS, STEPS } from "./step-list.ts";
 
@@ -210,15 +210,11 @@ export function DocsLayout({
   return (
     <Page column="max-w-6xl pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12">
       {/* From lg only: the bar below lg is one Tab stop. */}
-      <a
-        href="#content"
-        class={cn(
-          buttonVariants({ size: "sm" }),
-          "fixed top-20 z-60 transition-none not-focus:sr-only max-lg:hidden",
-        )}
-      >
-        {h.menu.skip}
-      </a>
+      <div class="fixed top-20 z-60 not-focus-within:sr-only max-lg:hidden">
+        <a href="#content" class={cn(buttonVariants({ size: "sm" }), "transition-none")}>
+          {h.menu.skip}
+        </a>
+      </div>
       {/* Below lg the menu folds into a bar that names the open page, so the text comes first. It
           folds only the list of pages, never page text. Keyed by page, so a new page starts it
           closed; choosing a heading on this page closes it too. */}

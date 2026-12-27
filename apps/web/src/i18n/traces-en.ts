@@ -174,7 +174,7 @@ export const traces = {
           ],
           [
             "",
-            "If you started from one of our Slack commands: Slack's whole request, whatever was typed after the command included, while it answers, at most 10 seconds. It reads only the command, the channel and workspace names, your Slack user ID and Slack's address for replying.",
+            "If you started from one of our Slack commands: Slack's whole request, whatever was typed after the command included, while it answers, at most 10 seconds. It reads only the command, the channel and workspace names, your Slack user ID and Slack's address for replying. Until it has answered, it also holds the IP address the request came from, which is Slack's, not yours, to count requests. The address is never logged.",
           ],
           [
             "",
@@ -201,7 +201,7 @@ export const traces = {
           ],
           [
             "",
-            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, the Request a file page, How it works, one of its pages about the CLI, the traces, the word list or what protects you, or one of the privacy, about, terms, security and apps pages or the page about Slack inside the app, when either of you switches language, and which language the recipient's page or a request link's page shows. Those privacy, about, terms, security, apps and Slack pages share one text, so it sees that you opened one of them, not which. The pages that send, request and receive a file share one text too, so that text doesn't show which of them you opened, though each page's own script does. Neither its script requests nor the send page's address show whether you send a file or a secret: one page with one script sends both.",
+            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, the Request a file page, How it works, one of its pages about the CLI, the traces, the word list or what protects you, or one of the privacy, about, terms, security and apps pages or the page about Slack inside the app, when either of you switches language, and which language the recipient's page or a request link's page shows. Those privacy, about, terms, security, apps and Slack pages share one text, so it sees that you opened one of them, not which. The pages that send, request and receive a file share one text too, so that text doesn't show which of them you opened, though each page's own script does. Neither its script requests nor the address /send show whether you send a file or a secret: one page sends both, and it fetches the same scripts as it opens. There is one exception. The page uses a small script to check large files, and your browser normally keeps it from when the page opened. If it doesn't have it, it fetches the script again when you add more than 4 MiB. Secrets are never that large, so the CDN sees that you add a file.",
           ],
           [
             "",
@@ -281,7 +281,7 @@ export const traces = {
           ],
           [
             "",
-            "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose.",
+            "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose. If the recipient quit or declined before the sender's page was back, one more line can follow, that the recipient left or that the sender refused it, which hints that it was the sender's.",
           ],
           [
             "",
@@ -312,7 +312,7 @@ export const traces = {
           ],
           [
             "direct",
-            "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses. If you allowed the relay for one link when your page asked, the recipient's browser reserves a relay address as soon as it connects again, so the relay can learn both IP addresses then too.",
+            "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses. If you allowed the relay for one link when your page asked, the recipient's browser reserves a relay address as soon as it connects again, so the relay can learn both IP addresses then too. If you allowed the relay and your browser finishes looking for its own addresses within half a second and finds none, for example because it is set to connect only through a relay, it reserves a relay address at once, so the relay can learn both IP addresses then too, even if a direct route wins.",
           ],
           [
             "relay",

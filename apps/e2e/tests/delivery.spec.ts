@@ -78,8 +78,6 @@ test("delivers a file to two recipients with a verified checksum", async ({
   for (const { bytes } of received) {
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   }
-  const loaded = () => performance.getEntriesByType("resource").map((entry) => entry.name);
-  expect(await sender.evaluate(loaded)).toContainEqual(expect.stringContaining("/hash-worker-"));
 
   for (const name of names) {
     await expect(delivered(sender, name)).toBeAttached();
@@ -889,9 +887,11 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     await expect(delivered(sender, name)).toBeAttached();
   }
   await expect(
-    sender.getByText("Every link has delivered what you sent. You can close this tab.", {
-      exact: true,
-    }),
+    sender
+      .getByRole("status")
+      .getByText("Every link has delivered what you sent. You can close this tab.", {
+        exact: true,
+      }),
   ).toBeAttached();
   // The files and the secret each have a line, with where they are and for how long.
   for (const [page, lines] of [

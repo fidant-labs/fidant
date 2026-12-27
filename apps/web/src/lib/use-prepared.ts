@@ -6,7 +6,7 @@ import { type FileSource, watchReads } from "@fidant/transfer/send-file";
 import { MAX_TEXT_BYTES, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { toHex } from "./format.ts";
-import { hashOffPage } from "./hash.ts";
+import { hashOffPage, tryWorker } from "./hash.ts";
 
 export type Hash =
   | { status: "none" }
@@ -44,6 +44,7 @@ export function usePrepared(): {
   const abortRef = useRef<AbortController | undefined>(undefined);
   // Stops hashing when the page goes.
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => void tryWorker(), []);
 
   const sentFiles = going.filter((item) => item.type !== TEXT_TYPE);
   return {

@@ -1,11 +1,11 @@
 // The traces in the bar at the bottom of the send, receive and submit pages: the button, and the panel or drawer it opens.
 
-import { cn } from "cn";
 import { type ComponentChildren, createPortal } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge } from "#components/ui/badge";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
+import { cn } from "../lib/cn.ts";
 import { describeTrace } from "../lib/format.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "../lib/trace-log.ts";
 import { Icon } from "./icons.tsx";

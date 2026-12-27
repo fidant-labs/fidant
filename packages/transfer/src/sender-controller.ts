@@ -44,6 +44,7 @@ import type {
   ConnectionPath,
   EmailMessage,
   IceServer,
+  RefuseReason,
   ServerMessage,
 } from "@fidant/protocol";
 import { type Field, UnknownFieldKindError } from "./form.ts";
@@ -308,14 +309,24 @@ export function createSenderController(options: SenderControllerOptions): Sender
   let closing: Promise<void> | undefined;
   // Decision 0033: each link's unsent resume token and the attempt it is for, only in memory and
   // never logged or printed; and the links whose `resume` went out on this socket and wait for an answer.
-  const tokens = new Map<string, { attempt: string; token: string }>();
+  // `refused` is the refusal that ended the attempt here, which a dead socket may never have sent (0214).
+  const tokens = new Map<string, { attempt: string; token: string; refused?: RefuseReason }>();
   const resuming = new Set<string>();
   // Each request link's offers so far: each told the other end a safety number (0127 point 7). A
   // link removed and added again keeps its count.
   const offers = new Map<string, number>();
-  // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
-  // server after the `host` that carries its grant (decision 0036).
-  let heldTurnRefusals: { linkId: string; attempt: string }[] = [];
+  // Refusals held back while `host` waits for the `resume` answers: one with `turn` must reach the
+  // server after the `host` that carries its grant (decision 0036), and none may name a link the
+  // server doesn't give back (0214).
+  let heldRefusals: { linkId: string; attempt: string; reason: RefuseReason }[] = [];
+  const heldFor = (linkId: string, attempt: string) =>
+    heldRefusals.find((held) => held.linkId === linkId && held.attempt === attempt);
+  /** The first refusal of an attempt is the one that ended it. */
+  const holdRefusal = (linkId: string, attempt: string, reason: RefuseReason) => {
+    if (!heldFor(linkId, attempt)) {
+      heldRefusals.push({ linkId, attempt, reason });
+    }
+  };
   // With "outdated-refusal": the refusals waiting for an outdated attempt's join deadline.
   const refusals = new Set<ReturnType<typeof setTimeout>>();
 
@@ -339,11 +350,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
       ...(grants.length > 0 && { turnLinks: grants }),
     });
     grantsSent ||= sent && grants.length > 0;
-    const held = heldTurnRefusals;
-    heldTurnRefusals = [];
+    const held = heldRefusals;
+    heldRefusals = [];
     // A link that stopped being hosted meanwhile has no recipient left to refuse.
-    for (const { linkId, attempt } of held.filter(({ linkId }) => links.includes(linkId))) {
-      signaling.send({ t: "refuse", link: linkId, attempt, reason: "turn" });
+    for (const { linkId, attempt, reason } of held.filter(({ linkId }) => links.includes(linkId))) {
+      signaling.send({ t: "refuse", link: linkId, attempt, reason });
     }
   };
 
@@ -662,18 +673,19 @@ export function createSenderController(options: SenderControllerOptions): Sender
       case "close":
         closeConnection(effect.linkId);
         break;
-      case "refuse":
-        if (effect.reason === "turn" && resuming.size > 0) {
-          heldTurnRefusals.push({ linkId: effect.linkId, attempt: effect.attempt });
-          break;
+      case "refuse": {
+        const { linkId, attempt, reason } = effect;
+        const armed = tokens.get(linkId);
+        if (armed?.attempt === attempt) {
+          armed.refused ??= reason;
         }
-        signaling.send({
-          t: "refuse",
-          link: effect.linkId,
-          attempt: effect.attempt,
-          reason: effect.reason,
-        });
+        if (resuming.size > 0) {
+          holdRefusal(linkId, attempt, reason);
+        } else {
+          signaling.send({ t: "refuse", link: linkId, attempt, reason });
+        }
         break;
+      }
       case "host":
         host();
         break;
@@ -793,14 +805,20 @@ export function createSenderController(options: SenderControllerOptions): Sender
         }
         break;
       case "resume": {
-        const linkId = message.link;
+        const { link: linkId, attempt, token } = message;
         const answered = resuming.has(linkId);
-        if (message.token !== undefined) {
+        if (token !== undefined) {
           // A token for the attempt in progress: from its arming, or the answer to our `resume`.
-          if (findRecipient(state, linkId)?.attempt === message.attempt) {
-            tokens.set(linkId, { attempt: message.attempt, token: message.token });
+          const current = findRecipient(state, linkId)?.attempt === attempt;
+          if (answered && !current) {
+            holdRefusal(linkId, attempt, "drop");
+          }
+          const refused = heldFor(linkId, attempt)?.reason;
+          if (current || refused) {
+            tokens.set(linkId, { attempt, token, ...(refused && { refused }) });
           }
         } else if (answered) {
+          heldRefusals = heldRefusals.filter((held) => held.linkId !== linkId);
           // The link still counts as waiting, so the reducer's change hosts nothing yet, and
           // the `host` below leaves out the link it unbound.
           dispatch({ type: "resume-refused", linkId });
@@ -844,11 +862,19 @@ export function createSenderController(options: SenderControllerOptions): Sender
     grantsSent = false;
     emit({ type: "socket-open" });
     // Take back each held attempt before `host`, which then names its link on this socket too.
-    const armed = armedLinks(state, tokens);
-    for (const [linkId, { attempt, token }] of [...tokens]) {
+    // An attempt that ended here meanwhile is taken back too, only to refuse it: the server would
+    // hold its link for the old socket for up to a minute (0214).
+    const hosted = hostedLinks(state);
+    for (const [linkId, { attempt, token, refused }] of [...tokens]) {
       tokens.delete(linkId);
-      if (armed.includes(linkId) && signaling.send({ t: "resume", link: linkId, attempt, token })) {
+      if (
+        hosted.includes(linkId) &&
+        signaling.send({ t: "resume", link: linkId, attempt, token })
+      ) {
         resuming.add(linkId);
+        if (refused) {
+          holdRefusal(linkId, attempt, refused);
+        }
       }
     }
     host();
@@ -862,8 +888,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
     // A `resume` this socket never answered may have been refused: the token is spent either way.
     const unanswered = [...resuming];
     resuming.clear();
-    // The server unbound those recipients with the socket, so there is nothing left to refuse.
-    heldTurnRefusals = [];
+    // A link the server gave back keeps its refusal with its new token. The others have no token.
+    heldRefusals = [];
     for (const linkId of unanswered) {
       dispatch({ type: "resume-refused", linkId });
     }
@@ -882,6 +908,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
         throw new Error("an emailed link needs the email capability");
       }
       const link = request?.link ?? createLink(origin);
+      const ended = tokens.get(link.linkId)?.attempt;
       // Hosts the new link: dispatch hosts on any change to the hosted links.
       dispatch({
         type: "add",
@@ -892,6 +919,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
         ...(request && { jobKey: request.jobKey }),
         ...(request && isUsedUp(link.linkId) && { usedUp: true }),
         ...(allowed && { relay: true }),
+        ...(ended !== undefined && { ended }),
       });
       if (!findRecipient(state, link.linkId)) {
         return undefined;
@@ -961,7 +989,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       rehost = undefined;
       tokens.clear();
       resuming.clear();
-      heldTurnRefusals = [];
+      heldRefusals = [];
       closeConnections();
       closing = signaling.close();
       return closing;

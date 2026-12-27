@@ -31,7 +31,7 @@ export function LinkKindToggle({
     <fieldset class={`m-0 ${className} flex flex-col gap-2 border-0 p-0`} disabled={disabled}>
       <legend class="mb-2 p-0 text-sm font-medium">{t.send.linkKind.label}</legend>
       {/* Native radios, so arrows move the choice; each lies unseen over its label, which wears the look of a toggle. */}
-      <div class="flex w-fit max-w-full gap-0.5 rounded-xl border border-border p-0.5">
+      <div class="flex w-fit max-w-full flex-wrap gap-0.5 rounded-xl border border-border p-0.5">
         {LINK_KINDS.map((kind) => (
           <label
             key={kind}

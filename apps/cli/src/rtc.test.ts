@@ -227,6 +227,10 @@ async function fakeRelay(password = "") {
   socket.on("message", (message, from) => {
     packets++;
     const method = message.readUInt16BE(0);
+    // An answer. Answering it too would never end when it comes from another fake relay.
+    if (method & 0x0100) {
+      return;
+    }
     const answer = (type: number, body: Buffer, key?: Buffer) => {
       const head = Buffer.from(message.subarray(0, 20));
       head.writeUInt16BE(type, 0);
@@ -381,14 +385,18 @@ test("a closed connection releases its relay address, and a silent relay holds n
   const relay = await fakeRelay("c");
   /** Resolves once the connection has its relay address. */
   const connect = async () => {
-    const pc = new NodeRTC({ iceServers: turn(relay.at.replace("127.0.0.1", "localhost")) });
+    const pc = new NodeRTC({
+      iceServers: turn(relay.at.replace("127.0.0.1", "localhost")),
+      certificates: [await newCertificate()],
+    });
     pc.createDataChannel("fidant");
     await pc.setLocalDescription();
     // No event names it, because the offer's addresses are held until an answer is applied.
     const own = pc as unknown as { ext_localCandidates: RTCIceCandidate[] };
-    while (!own.ext_localCandidates.some(({ candidate }) => candidate.includes(" typ relay "))) {
-      await setTimeout(5);
-    }
+    const relayed = () =>
+      own.ext_localCandidates.some(({ candidate }) => candidate.includes(" typ relay "));
+    await until(relayed);
+    assert.ok(relayed(), "the connection has no relay address");
     return pc;
   };
   const pc = await connect();
