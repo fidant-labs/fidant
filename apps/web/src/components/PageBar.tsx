@@ -53,6 +53,7 @@ export function BarShell({
     <div class="pointer-events-none absolute inset-0 flex flex-col justify-end">
       <div
         data-page-bar
+        data-shown={visible || undefined}
         // White on emerald-700 is 5.5:1.
         class={`pointer-events-auto sticky bottom-[min(0rem,var(--bars-fit))] z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${done ? "text-white" : ""}`}
       >

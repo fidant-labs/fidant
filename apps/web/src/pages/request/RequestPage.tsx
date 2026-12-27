@@ -379,7 +379,7 @@ export function RequestPage({
   // Three steps (FID-775): what to ask for, create the links, then the links'
   // cards, which hold what arrives on each.
   return (
-    <Page tall banner={lostServer && <LostServer>{t.send.lostServer}</LostServer>}>
+    <Page tall banner={lostServer && <LostServer shown={shown}>{t.send.lostServer}</LostServer>}>
       <Step n={1} of={3} heading={a.title} headingId={`${id}-title`} lede={a.lede}>
         {/* Not components/NameField.tsx: with this page too, that would be one more script for each of
             the three pages to load. */}
