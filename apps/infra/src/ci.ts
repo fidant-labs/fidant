@@ -55,6 +55,7 @@ export class CiStack extends Stack {
     );
 
     if (props.release) {
+      const service = `arn:aws:ecs:${this.region}:${this.account}:service/${signalCluster}/${signalService}`;
       const release = new iam.Role(this, "Release", {
         roleName: releaseRoleName,
         maxSessionDuration: Duration.seconds(releaseSessionSeconds),
@@ -80,11 +81,15 @@ export class CiStack extends Stack {
           ],
           resources: [`arn:aws:ecr:${this.region}:${this.account}:repository/${imageRepository}`],
         }),
+        new iam.PolicyStatement({ actions: ["ecs:DescribeServices"], resources: [service] }),
         new iam.PolicyStatement({
-          actions: ["ecs:DescribeServices", "ecs:UpdateService"],
-          resources: [
-            `arn:aws:ecs:${this.region}:${this.account}:service/${signalCluster}/${signalService}`,
-          ],
+          // The desired count, the load balancers and the other fields without a key stay open (0207).
+          actions: ["ecs:UpdateService"],
+          resources: [service],
+          conditions: {
+            Null: { "ecs:subnet": "true", "ecs:task-definition": "true" },
+            StringNotEquals: { "ecs:enable-service-connect": "true" },
+          },
         }),
         new iam.PolicyStatement({
           // A Deny on "true" refuses exec without refusing a request that leaves the key out.
