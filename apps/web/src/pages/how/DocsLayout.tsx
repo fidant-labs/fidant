@@ -2,7 +2,6 @@
 // headings of the page it is on and marks the one the reader has scrolled to, then the page, then
 // links to the previous and next page.
 
-import { cn } from "cn";
 import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
@@ -11,6 +10,7 @@ import { Link, TextLink } from "../../components/Link.tsx";
 import { Page } from "../../components/layout.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { technicalText } from "../../i18n/texts.ts";
+import { cn } from "../../lib/cn.ts";
 import { currentSection } from "./current-section.ts";
 import { DETAILS, DOCS, STEPS } from "./step-list.ts";
 
