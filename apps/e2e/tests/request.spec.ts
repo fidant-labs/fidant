@@ -4666,9 +4666,10 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await addField(page, "text", label);
   const requester = makeName(leaks, canary, "Requester");
   await page.getByLabel("Your name").fill(requester);
-  // The pick goes along (decision 0123).
+  // The pick goes along (decision 0123), and its limit (0225).
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("radio", { name: "A group" }).check();
+  await page.getByLabel("Stop after").fill("8");
   await copy.click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -4684,12 +4685,16 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await expect(colleague.getByLabel("Label", { exact: true })).toHaveValue(label);
   const next = colleague.getByRole("button", { name: "Continue" });
   const group = colleague.getByRole("radio", { name: "A group" });
+  const max = colleague.getByLabel("Stop after");
   await next.click();
   await expect(group).toBeChecked();
+  await expect(max).toHaveValue("8");
 
-  // A new request starts from the template's field and pick again, not from the last ones made.
+  // A new request starts from the template's field, pick and limit again, not from the last ones made.
   await colleague.getByLabel("Label", { exact: true }).fill(`${label} edited`);
+  await max.fill("9");
   await colleague.getByRole("button", { name: "Add link" }).click();
+  await expect(colleague.getByText("0 of up to 9 submissions")).toBeVisible();
   await colleague.getByRole("radio", { name: "One person" }).check();
   await colleague.getByRole("button", { name: "Stop collecting" }).click();
   await colleague
@@ -4702,6 +4707,7 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await expect(colleague.getByLabel("Label", { exact: true })).toBeEnabled();
   await next.click();
   await expect(group).toBeChecked();
+  await expect(max).toHaveValue("8");
 });
 
 test("a failed Copy template link keeps the link on the page after the note clears", async ({
