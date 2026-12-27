@@ -176,7 +176,8 @@ Fidant sends files and secret texts end-to-end encrypted, straight from the send
 - If the user is at a browser, send them to ${ORIGIN}/send: they pick the file and share the links themselves. Their tab must stay open until each recipient has the file.
 - If you have a shell on the user's own computer, use the Fidant CLI. Sending from a remote or cloud sandbox isn't supported, because whoever runs the sandbox can read the file and its keys there: send the user to ${ORIGIN}/send instead. Install the CLI with Homebrew: brew install fidant-labs/tap/fidant. An older install stops at once when the site needs a newer version, and says so: update it with brew upgrade fidant. Documentation: ${ORIGIN}/apps/cli and ${ORIGIN}/how/cli.
 - You can send a file without opening it: the CLI reads it itself. If you open it, its content goes to your model provider, so don't unless the user asks.
-- The command you write goes to your model provider too, even when you never open the file: the file's path and name as you write them, each --to name and any --from name. If the user wants to keep those from it, send them to ${ORIGIN}/send, and ask them not to write the names to you.
+- The command you write goes to your model provider too, even when you never open the file: the file's path and name as you write them, each --to name and any --from name. If the user wants to keep those from it, send them to ${ORIGIN}/send, and ask them not to write the names to you. What they have already written to you has gone there.
+- Never write a secret text in a command. Send the user to ${ORIGIN}/send, or have them run fidant send --secret themselves.
 
 The CLI keeps running until every recipient has taken the file, and waits up to 10 minutes (--wait <minutes>) for each one to start. Most agent shells time out sooner, so:
 
