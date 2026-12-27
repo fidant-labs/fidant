@@ -19,6 +19,7 @@ import {
   CHECK_DIFFERS,
   CHECK_EXPIRED,
   CHECK_LIMIT,
+  emailBound,
   FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
@@ -116,12 +117,15 @@ export function RecipientList({
   if (recipients.length === 0) {
     return null;
   }
+  // Not the links for a chat: the channel's, or every link when we can't tell which are.
+  const personal = !chat || post ? recipients.filter((r) => !channelLinks.has(r.linkId)) : [];
+  const toSend = (r: Recipient) => openLink(r) && passableLink(r) && !emailBound(r);
   const done = recipients.filter((r) => r.status === "delivered");
   const ordered = [...recipients.filter((r) => r.status !== "delivered"), ...done];
   return (
     <>
-      {!chat && done.length < recipients.length && (
-        <Hint class={`mt-3 mb-0 ${recipients.some(shareableLink) ? "" : "invisible"}`}>
+      {personal.length > 0 && (
+        <Hint class={`mt-3 mb-0 ${personal.some(toSend) ? "" : "invisible"}`}>
           {t.send.shareTip}
         </Hint>
       )}
@@ -197,7 +201,6 @@ const openLink = ({ status }: Recipient) =>
 /** A link the server may still email, or whose email binding died, is not to be shared. */
 const passableLink = (recipient: Recipient) =>
   !unmarked(recipient) && !recipient.unbound && !recipient.locked;
-const shareableLink = (recipient: Recipient) => openLink(recipient) && passableLink(recipient);
 
 type RowProps = {
   recipient: Recipient;

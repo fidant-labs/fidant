@@ -479,10 +479,8 @@ export const transfer: TransferText = {
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
     offerTip:
       "Väntar du dig inte det här? Fråga avsändaren på ett annat sätt, till exempel i ett samtal, innan du trycker på Ta emot.",
-    openTip: (several: boolean): string =>
-      several
-        ? "Öppna dem bara om du litar på den som skickade dem. Fidant kan inte läsa filer och har därför inte sökt efter virus."
-        : "Öppna den bara om du litar på den som skickade den. Fidant kan inte läsa filer och har därför inte sökt efter virus.",
+    openTip:
+      "Öppna bara filer från personer du litar på. Fidant söker inte igenom dem efter virus.",
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
     saveFile: "Spara filen",

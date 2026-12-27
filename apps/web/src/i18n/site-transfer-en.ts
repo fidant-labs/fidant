@@ -547,10 +547,7 @@ export const transfer = {
     onceNotice: "This link works once, and only while the sender stays connected.",
     offerTip:
       "Not expecting this? Ask the sender in another way, such as a call, before you press Receive.",
-    openTip: (several: boolean): string =>
-      several
-        ? "Open them only if you trust who sent them. Fidant can't read files, so it hasn't scanned these for viruses."
-        : "Open it only if you trust who sent it. Fidant can't read files, so it hasn't scanned this for viruses.",
+    openTip: "Open files only from people you trust. Fidant doesn't scan them for viruses.",
     savedWhereChosen: "It's saved where you chose.",
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",
