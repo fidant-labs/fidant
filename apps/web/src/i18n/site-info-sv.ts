@@ -196,6 +196,17 @@ export const info: InfoText = {
         ],
       },
       {
+        heading: "Så kontrolleras koden vi levererar",
+        body: [
+          "Flera gånger om dagen, och efter nya versioner, jämför ett jobb på GitHub det som fidant.se levererar med ett bygge av den offentliga koden, och rapporterar en skillnad i ett offentligt ärende. GitHub avgör när de dagliga körningarna startar, så det kan gå timmar mellan två av dem.",
+          "Kontrollen kan hitta skadlig kod först när den redan har levererats. Den kan missa kod som levereras bara en kort stund mellan två körningar, bara till vissa besökare eller av en server som känner igen kontrollen. Ett intrång hos GitHub skulle kunna lura den, eftersom GitHub också bygger koden som den jämför med.",
+        ],
+        link: [
+          "Se när den senast gick igenom",
+          "https://github.com/fidant-labs/fidant/actions/workflows/served-code.yml",
+        ],
+      },
+      {
         heading: "CLI:t",
         body: [
           "Den här sidan gäller webbappen. CLI:t skickar och tar emot i en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
