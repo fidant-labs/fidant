@@ -114,7 +114,7 @@ Until you know why it went off, treat the check as off: a swapped site would ope
 
    ```sh
    since=$(jq -nr 'now - 86400 | floor | todate'); now=$(jq -nr 'now | floor | todate')
-   aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name Errors --dimensions Name=FunctionName,Value="$f" --statistics Sum SampleCount --period 86400 --start-time "$since" --end-time "$now" --output json "${P[@]}" | jq -r '"looks \([.Datapoints[].SampleCount] | add) failed \([.Datapoints[].Sum] | add)"'
+   aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name Errors --dimensions Name=FunctionName,Value="$f" --statistics Sum SampleCount --period 86400 --start-time "$since" --end-time "$now" --output json "${P[@]}" | jq -r '"looks \([.Datapoints[].SampleCount] | add | floor) failed \([.Datapoints[].Sum] | add | floor)"'
    ```
 
    It must print `looks 24 failed 0`, or 23 or 25 looks. If some failed, step 2 of the section above, with `86400` in place of `14400`, says why. One or two that say `GitHub answered 403` or `429` are harmless. More than that makes a false alarm likely, and the alarm then needs more looks in a row (0196, Consequences).
