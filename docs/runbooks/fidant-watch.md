@@ -68,7 +68,7 @@ When the alarm emails, `calls "$old" "$p"` shows what was called, and 0087's "Fi
 
 ## Checking the service watches
 
-A maintainer runs this around the `FidantWatch` deploy that adds the five service alarms (0195), and again around a change to their patterns. An agent runs none of it. Step 1 was run once, on 2026-12-27, on the patterns before 0217, and steps 2 to 5 have not been run yet: an output that differs from the one given stops it until a maintainer knows why.
+A maintainer runs this around the `FidantWatch` deploy that adds the five service alarms (0195), and again around a change to their patterns. An agent runs none of it. Steps 1 to 4 passed on 2026-12-27, and step 5 has not been run yet: an output that differs from the one given stops it until a maintainer knows why.
 
 Run the set-up of 0087's runbook and the last check of its step 3, which sets `g`, in one bash or zsh shell at the root of a checkout of `main` at its tip. Then define the check. It takes the five patterns from the checkout, not from AWS, and prints what each one matches in the trail's log group since a time. A sixth list, `without readOnly`, is of the events that none of the five can count, because they carry no `readOnly`:
 
@@ -107,7 +107,7 @@ services() {
    ```sh
    since=$(date -u +%Y-%m-%dT%H:%M:%SZ); s=$(( $(date +%s) * 1000 ))
    {
-     aws route53 delete-health-check --health-check-id 00000000-0000-4000-8000-000000000000 --profile fidant-poc --region us-east-1
+     aws acm add-tags-to-certificate --certificate-arn "arn:aws:acm:eu-north-1:${poc}:certificate/00000000-0000-4000-8000-000000000000" --tags Key=fidant-watch-probe --profile fidant-poc --region eu-north-1
      aws ecs delete-cluster --cluster fidant-watch-probe --profile fidant-poc --region eu-north-1
      aws secretsmanager cancel-rotate-secret --secret-id fidant-watch-probe --profile fidant-poc --region eu-north-1
      aws events disable-rule --name fidant-watch-probe --profile fidant-poc --region eu-north-1
@@ -116,7 +116,8 @@ services() {
    ```
 
    - It must print `5`.
-   - Within 20 minutes, `services "$s" 16` must print, under the first five names in turn, `DeleteHealthCheck`, `DeleteCluster`, `CancelRotateSecret`, `DisableRule` and `DeleteRole`, each with `POC` and an error code. The site and compute alarms are first and second, the data, mail and IAM ones follow.
+   - The site alarm's call goes to ACM, not Route 53: on 2026-12-27 a refused `DeleteHealthCheck` was in neither the trail's log group nor `fidant-poc`'s event history after 21 minutes, while the other four calls were. Route 53's changes that go through are logged, such as `ChangeResourceRecordSets` on 2026-12-11.
+   - Within 20 minutes, `services "$s" 16` must print, under the first five names in turn, `AddTagsToCertificate`, `DeleteCluster`, `CancelRotateSecret`, `DisableRule` and `DeleteRole`, each with `POC` and an error code. The site and compute alarms are first and second, the data, mail and IAM ones follow.
    - Then `for a in "a site service" "a compute service" "a data service" "an alarm, log or mail service" IAM; do aws cloudwatch describe-alarm-history --alarm-name "Fidant AWS write to $a" --history-item-type StateUpdate --start-date "$since" --query "length(AlarmHistoryItems[?contains(HistorySummary, 'to ALARM')])" --output text --profile "$M" --region eu-north-1; done` must print `1` five times, and both mailboxes must have the five emails. An alarm that was in ALARM already prints `0`: wait until it is `OK` and run this step again.
 5. **A release sets none off.** After the first release that restarts signaling, at least 30 minutes after it ended, `services` with its start in milliseconds and `16` must print no line from the time of the release under the first five names, unless a maintainer's work or an infra deploy ran then too. Step 12 of 0087's runbook shows how to find the restart.
 
