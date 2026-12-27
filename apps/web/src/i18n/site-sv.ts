@@ -225,6 +225,10 @@ export const sv: BaseMessages = {
         "Om avsändaren tillåter vårt relä, för hela sändningen eller för enskilda länkar, så att vi bara ger mottagare tillgång till det när avsändaren gör det. Vi glömmer det inom en minut efter att avsändarens sida har stängts, och skriver aldrig in det i våra loggar.",
       ],
       [
+        "Ett slumpmässigt värde från avsändarens sida",
+        "Avsändarens sida skapar ett slumpmässigt värde och skickar det med sina länkar, så att den genast får tillbaka dem om dess anslutning till vår server bryts. Det visar oss att den nya anslutningen, och dess IP-adress, hör till samma sida. Det kan inte öppna en fil eller en hemlighet. Vi glömmer det inom en minut efter att avsändarens sida har stängts, och skriver aldrig in det i våra loggar.",
+      ],
+      [
         "Hur varje anslutning gick",
         "Avsändarens sida berättar för oss om varje anslutning gick direkt, via vårt relä eller misslyckades, om sidan kan avgöra det. Vi skriver in det i våra loggar, för att veta hur ofta anslutningar behöver vårt relä.",
       ],
