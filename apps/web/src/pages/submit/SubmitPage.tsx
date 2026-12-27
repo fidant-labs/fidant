@@ -337,9 +337,13 @@ export function SubmitPage({
    * out of the form, stops the submission if there is one, as Remove does, and asks for it again.
    */
   const loseFile = (file: FileSource, name: string) => {
-    const problem = submittedRef.current ? "pickedLostSubmitted" : "pickedLostField";
+    const stops = submittedRef.current;
+    const [link] = senderRef.current.recipients;
+    // A link that is used up takes no new submission, and the notice at Submit says to reload.
+    const again = stops && !(link && controllerRef.current?.usedUp(link.linkId));
+    const problem = again ? "pickedLostSubmitted" : "pickedLostField";
     const focused = document.activeElement;
-    if (submittedRef.current) {
+    if (stops) {
       unlock();
     }
     prepare([], false);
@@ -350,7 +354,11 @@ export function SubmitPage({
       if (input instanceof HTMLInputElement) {
         // Or choosing the same file again would be no change.
         input.value = "";
-        if (!focused?.isConnected || focused.matches(":disabled")) {
+        if (
+          !focused?.isConnected ||
+          focused.matches(":disabled") ||
+          (stops && focused === document.body)
+        ) {
           input.focus();
         }
       }

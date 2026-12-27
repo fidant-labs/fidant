@@ -256,7 +256,7 @@ export const transfer: TransferText = {
       pickedLostField:
         "Sidan kan inte läsa filen du valde. Den kan ha ändrats, flyttats eller raderats. Välj den igen.",
       pickedLostSubmitted:
-        "Sidan kan inte läsa filen du valde, så det du skickade in stoppades. Filen kan ha ändrats, flyttats eller raderats. Välj den igen och skicka in på nytt.",
+        "Sidan kan inte läsa filen du valde, så inskickningen stoppades. Filen kan ha ändrats, flyttats eller raderats. Välj den igen och skicka in på nytt.",
       localSafari:
         "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör fidant send <fil> för att skicka filen från terminalen.",
     },

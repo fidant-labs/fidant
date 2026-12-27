@@ -33,7 +33,7 @@ This record amends 0142 (`0142-picked-file-lost.md`), which stays Accepted, in i
 
 ## Consequences
 
-- Nothing watches the disk, as in 0142. A file that is lost after its checksum was ready is noticed only when it is sent, so the requester's page may have seen the offer and part of the answer. When the file had started to arrive, that page says the sender is no longer connected, and its user has to press "Wait for a new sender" before the next Submit reaches it.
+- Nothing watches the disk, as in 0142. A file that is lost after its checksum was ready is noticed only when it is sent, so the requester's page may have seen the offer and part of the answer. On a one-person request, when the file had started to arrive, that page says the sender is no longer connected, and its user has to press "Wait for a new sender" before the next Submit reaches it.
 - Firefox reads a rewritten file's new bytes with no error, so nothing stops the submission there (0142).
 - `fidant submit` stops at its first failed read already (0101) and isn't changed.
 - Checks: `apps/web/src/pages/submit/form-fill.test.ts`, and in `apps/e2e/tests/request.spec.ts` "a file deleted before Submit is asked for again under its label, and the other answers stay" and "a file deleted after Submit stops the submission, and the same link takes it once chosen again".
