@@ -834,12 +834,13 @@ export async function allowRelay(page: Page): Promise<void> {
   await options.dispatchEvent("click");
 }
 
-/** Runs in the page through addInitScript, so it may use nothing from this module: `cut()` closes its peers, `stalled` (set after `stallAt` CHUNKs) drops what its channels send, `held` queues it for `release()`, and `sent` counts frames by kind. */
+/** Runs in the page through addInitScript, so it may use nothing from this module: `cut()` closes its peers, `stalled` (set after `stallAt` CHUNKs) drops what its channels send, `held` (set after `holdAt` CHUNKs) queues it for `release()`, and `sent` counts frames by kind. */
 export function breakableSender() {
   const g = globalThis as {
     cut?: () => void;
     stalled?: boolean;
     stallAt?: number;
+    holdAt?: number;
     held?: boolean;
     release?: () => void;
     sent?: Record<number, number>;
@@ -848,11 +849,14 @@ export function breakableSender() {
   const sent: Record<number, number> = {};
   const queue: Array<() => void> = [];
   g.sent = sent;
+  const flush = () => {
+    while (!g.held && queue.length > 0) {
+      queue.shift()?.();
+    }
+  };
   g.release = () => {
     g.held = false;
-    for (const flush of queue.splice(0)) {
-      flush();
-    }
+    flush();
   };
   const peers: RTCPeerConnection[] = [];
   const Native = globalThis.RTCPeerConnection;
@@ -880,12 +884,12 @@ export function breakableSender() {
       if (kind === CHUNK && sent[kind] === g.stallAt) {
         g.stalled = true;
       }
+      if (kind === CHUNK && sent[kind] === g.holdAt) {
+        g.held = true;
+      }
     };
-    if (g.held) {
-      queue.push(out);
-    } else {
-      out();
-    }
+    queue.push(out);
+    flush();
   } as RTCDataChannel["send"];
 }
 

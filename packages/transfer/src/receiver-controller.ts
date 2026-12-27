@@ -100,7 +100,8 @@
 //   channel is open, the answers a repeated `join` can get instead never end
 //   the transfer: `refused` with `busy` (the server's cap, or an older
 //   sender's page), any `refused` after `host-gone`, a `gate`, and an older
-//   server's `error`. The page shows nothing new; the progress stops until the
+//   server's `error`. The page names no reconnection: the progress stops, and
+//   after 5 s it says that nothing new has arrived (decision 0211), until the
 //   connection is back, or the peer gives up and the attempt ends as lost.
 // - If the signaling socket drops before the data channel opens, a new
 //   attempt starts (new socket, new attempt ID), unless this page already
