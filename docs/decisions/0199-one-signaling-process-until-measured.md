@@ -59,7 +59,7 @@ All AWS pages were read on 2026-12-26.
 | Option                                       | For                                                              | Against                                                             |
 | -------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Sockets, read from `ActiveConnectionCount`   | Measured today. Rises before anyone is refused.                  | Reads high, and doesn't tell people from an attack.                 |
-| Refused sockets (`upgrade-rejected`, `full`) | Exact.                                                           | Too late: people are already refused. Needs a metric filter.        |
+| Refused sockets (`upgrade-rejected`, `full`) | Exact for the limit on sockets.                                  | Too late: people are already refused. Needs a metric filter.        |
 | CPU of the task                              | Measured today. Covers work the socket count doesn't show.       | Says little about how many sockets are open.                        |
 | Releases without dropped sockets             | A release interrupts everyone who still waits for the other end. | More processes don't give it: a socket still ends with its process. |
 
@@ -89,12 +89,14 @@ A follow-up adds three alarms to the topic that the relay's alarms use: one on e
 
 ### The steps
 
-| Trigger                                                                                | Step                                                                                                                                                                                                                                               |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sockets, at today's limit of 1,000                                                     | 1. Raise `LIMITS.sockets` to at most 3,000 on the same task, once the measurement is repeated on the change. At 65 KB each, 2,000 more sockets take about 130 MB.                                                                                  |
-| Sockets, at the new limit                                                              | 2. A task with 1 vCPU and 2 GB, and a limit of at most 8,000. It costs about 40 USD a month instead of 10, at FID-148's prices (0.0445 USD per vCPU-hour, 0.0049 USD per GB-hour). The server runs on one thread, so more than 1 vCPU buys little. |
-| CPU                                                                                    | Step 2's task. A higher socket limit doesn't help here. The server's own certificate has a P-256 key already.                                                                                                                                      |
-| Either one after step 2, or the day Fidant runs signaling in a second region (FID-649) | 3. A second process, sharded by name.                                                                                                                                                                                                              |
+| Trigger                                                                                | Step                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sockets, at today's limit of 1,000                                                     | 1. A task with 1 GB of memory, about 1.80 USD a month more, `LIMITS.sockets` of at most 3,000 and `queuedBytes` of 96 MiB (0204), once the measurement is repeated on the change. By 0204's arithmetic that takes about 810 MB.                                                                                             |
+| Sockets, at the new limit                                                              | 2. A task with 1 vCPU and 2 GB, a limit of at most 6,000 and `queuedBytes` of 192 MiB. By the same arithmetic that takes about 1.5 GB. It costs about 40 USD a month instead of 10, at FID-148's prices (0.0445 USD per vCPU-hour, 0.0049 USD per GB-hour). The server runs on one thread, so more than 1 vCPU buys little. |
+| CPU                                                                                    | Step 2's task. A higher socket limit doesn't help here. The server's own certificate has a P-256 key already.                                                                                                                                                                                                               |
+| Either one after step 2, or the day Fidant runs signaling in a second region (FID-649) | 3. A second process, sharded by name.                                                                                                                                                                                                                                                                                       |
+
+Both steps raise `queuedBytes` with the sockets, so that each keeps the share 0204 gives it, about 33 KB. Whoever takes one does 0204's arithmetic again and checks that the memory also holds 0206's connections.
 
 A release that drops sockets is not a trigger, because a socket ends with its process however many there are. If the gap at a release starts to matter, a blue/green deployment is the thing to try first. It moves new connections from the old task to the new one in one step, so the pairs would be split only briefly. That is untried.
 
@@ -104,15 +106,15 @@ They don't. Each process has a name of its own and an entry in `/signals.json`, 
 
 - C is preferred to B because a list that changes moves no link, and because a second region needs a choice of server.
 - D is rejected for as long as C works. It would add a store that knows who pairs with whom, and a part that stops every new transfer when it is down.
-- The issue that builds it decides where the ID goes in the link, what a page does when the named server is down, and what becomes of the limits that count for the whole server: the limit per address (0006) and the mail limits (0012) would each apply once per process. Any process can answer a relay's request for its secret, because all have the same master.
+- The issue that builds it decides where the ID goes in the link, what a page does when the named server is down, and what becomes of the limits that count for the whole server: the limits per address (0006, 0210) and the mail limits (0012) would each apply once per process. Any process can answer a relay's request for its secret, because all have the same master.
 
 ### DDoS
 
 - The pages have what CloudFront and its flat-rate plan give, and a flood there costs nothing extra (0023).
 - The relay closes on cost, not on bytes (0021). Its addresses can't be hidden, because browsers need them.
-- Signaling has the server's own limits (0006) and AWS's Shield Standard, which is on for every AWS customer at no charge, against common network and transport layer attacks ([Shield Standard](https://docs.aws.amazon.com/waf/latest/developerguide/ddos-standard-summary.html)).
+- Signaling has the server's own limits (0006, 0204, 0206, 0210) and AWS's Shield Standard, which is on for every AWS customer at no charge, against common network and transport layer attacks ([Shield Standard](https://docs.aws.amazon.com/waf/latest/developerguide/ddos-standard-summary.html)).
 - **The load balancer gets a web ACL** with one rate-based rule per source address. It keeps no logs, no sampled requests and no metrics that hold an address, as the pages' web ACLs don't. It sees what the load balancer already sees, at the same company. A follow-up issue attaches it soon, and a maintainer approves that one, because it costs about 7 USD a month. Waiting for the new price on 1 February 2027 would save nothing. The follow-up sets the rate, with room for many people behind one address, and tries how the rule treats a WebSocket after its upgrade, which AWS's pages we read don't say.
-- What 0006 accepted for the POC about the limit on all sockets stays accepted, and so does the limit of 32 sockets per address.
+- The limits of 1,000 sockets and of 32 per address stay as they are.
 - `/signal` stays off CloudFront.
 
 This record replaces one sentence of 0006:
@@ -125,7 +127,7 @@ This record replaces one sentence of 0006:
 
 - The capacity steps build nothing and cost nothing until a trigger says so. The web ACL and the alarms don't wait for one.
 - One process stays one point of failure. If the task or its zone fails, no new transfer starts until ECS has a new task up.
-- Follow-ups: the web ACL, the three alarms, and a clearer text on a send link's recipient page for when it can't reach the server. The web ACL's pull request also updates the pages that say what the load balancer sees and keeps.
+- Follow-ups: the web ACL and the three alarms. The web ACL's pull request also updates the pages that say what the load balancer sees and keeps.
 - The steps rest on measurements from a Mac. The first real reading is `CPUUtilization` and `MemoryUtilization` next to `ActiveConnectionCount` in production. If they disagree with the steps, a new record corrects them.
 - C is a link format change when it comes: both senders and both receivers in one pull request, `MINIMUM_CLI`, `docs/how-fidant-works.md` and `/how/traces`.
 - DDoS protection in the comparison of production hosts belongs to FID-26.
