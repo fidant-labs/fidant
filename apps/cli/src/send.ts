@@ -27,8 +27,8 @@ import type { SignalingServer } from "./signaling.ts";
  * `outdated`: this CLI speaks an older frame version than the recipient's page;
  * `peer-outdated`: the recipient's page speaks an older one than this CLI.
  * `taken`: submitting to a request, the wait ran out while the server still refused the link,
- * because another connection holds it: most likely another sender. The server can't tell that
- * from this CLI's own old socket (0074), so a refusal just after a lost connection doesn't count.
+ * because another connection holds it: most likely another sender. The server doesn't say when it
+ * is this CLI's own old socket (0215), so a refusal just after a lost connection doesn't count.
  * `unfillable`: submitting to a request, its form asks for something this run doesn't send
  * (sender.ts's formProblem, 0107), so nothing was sent.
  * `used-up`: submitting to a request, its side connected as often as one run allows (0127).

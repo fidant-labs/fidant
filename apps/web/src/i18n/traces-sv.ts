@@ -92,6 +92,10 @@ export const traces: TracesText = {
           ],
           [
             "",
+            "Ett slumpmässigt värde som din sida har skapat, bara i den här flikens minne, som den skickar till vår server med sina länkar, så att den genast kan ta tillbaka dem när dess anslutning till vår server har brutits. Det finns kvar tills du stänger fliken, eller går till en annan sida på webbplatsen och väljer Rensa det.",
+          ],
+          [
+            "",
             "När en mottagares anslutning har öppnats och din sida kan avgöra vilken väg den går: ett slumpmässigt värde från vår server för den länken, bara i den här flikens minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats. Det finns kvar tills sidans nästa anslutning till vår server använder det, länken ansluter igen eller du stänger fliken.",
           ],
           [
@@ -153,6 +157,10 @@ export const traces: TracesText = {
           [
             "",
             "Om avsändaren tillåter vårt relä, och länkarna som avsändaren tillät det för var för sig. Den skriver aldrig in dem i sin logg.",
+          ],
+          [
+            "",
+            "Ett slumpmässigt värde som avsändarens sida har skapat. Det visar vår server att en ny anslutning kommer från samma sida, så att den sidan genast får tillbaka sina länkar. Vår server skriver aldrig in det i sin logg och ger det inte till någon.",
           ],
           [
             "",

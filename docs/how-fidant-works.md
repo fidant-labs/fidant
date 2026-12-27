@@ -15,6 +15,7 @@ Each section is a file of its own in `docs/how-fidant-works/`. "Every path and i
 - <a id="connecting-the-two-browsers"></a>[Connecting the two browsers](how-fidant-works/connecting-the-two-browsers.md)
   - <a id="recovering-a-dropped-route"></a>[Recovering a dropped route](how-fidant-works/connecting-the-two-browsers.md#recovering-a-dropped-route)
   - <a id="taking-an-attempt-back-on-a-new-socket"></a>[Taking an attempt back on a new socket](how-fidant-works/connecting-the-two-browsers.md#taking-an-attempt-back-on-a-new-socket)
+  - <a id="taking-links-back-on-a-new-socket"></a>[Taking links back on a new socket](how-fidant-works/connecting-the-two-browsers.md#taking-links-back-on-a-new-socket)
 - <a id="the-safety-number"></a>[The safety number](how-fidant-works/the-safety-number.md)
 - <a id="two-layers-of-encryption"></a>[Two layers of encryption](how-fidant-works/two-layers-of-encryption.md)
 - <a id="frames"></a>[Frames](how-fidant-works/frames.md)

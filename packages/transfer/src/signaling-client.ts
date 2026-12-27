@@ -52,8 +52,9 @@ export type SignalingClient = {
 
 /**
  * How long a sender waits before hosting again after `already-hosted`: after a socket drop
- * with no close frame the server holds the old socket's links until it notices (up to about
- * a minute), so the sender asks again until it has them all.
+ * with no close frame the server can hold a link of the old socket until it notices (up to about
+ * a minute), one whose attempt only a resume token takes back or, on a server from before 0215,
+ * any of them, so the sender asks again until it has them all.
  */
 export const REHOST_AFTER_MS = 5000;
 

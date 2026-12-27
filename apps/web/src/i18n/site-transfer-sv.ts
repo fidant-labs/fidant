@@ -86,7 +86,7 @@ const traces: TraceTexts = {
         : `En rad om att avsändaren var borta på länk-ID ${id(link)}.`,
     logHostClosed: ({ links }) =>
       links === undefined
-        ? "En rad om att den här sidans anslutning stängdes, med hur många länkar den hade, om den hade några, utan deras ID."
+        ? "En rad om att den här sidans anslutning stängdes, med hur många länkar den fortfarande hade då, utan deras ID. Ingen rad om den inte hade några."
         : `En rad om att den här sidans anslutning stängdes medan den hade ${plural(links, "länk", "länkar")}, utan deras ID.`,
     logPath: ({ path }) => `En rad om hur anslutningen gick: ${traces.paths[path]}. Inget länk-ID.`,
     logResume: ({ link, refused }) =>

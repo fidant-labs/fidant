@@ -252,6 +252,25 @@ test("accepts in turnLinks only distinct link IDs that are also in links", () =>
   assert.equal(client({ t: "host", links: [], turn: true, turnLinks: [link] }), undefined);
 });
 
+test("accepts as owner only 22 base64url characters, with or without turnLinks (0215)", () => {
+  const host = { t: "host", links: [link, other], turn: false };
+  assert.deepEqual(client({ ...host, owner: token }), { ...host, owner: token });
+  const granted = { ...host, turnLinks: [other], owner: token };
+  assert.deepEqual(client(granted), granted);
+  for (const owner of [
+    "",
+    token.slice(1),
+    `${token}A`,
+    `${token.slice(1)}=`,
+    1,
+    null,
+    true,
+    [token],
+  ]) {
+    assert.equal(client({ ...host, owner }), undefined, JSON.stringify(owner));
+  }
+});
+
 test("rejects turn-up from a browser, with bad IDs or with other keys", () => {
   assert.equal(client({ t: "turn-up", link, attempt }), undefined);
   for (const message of [
@@ -302,6 +321,7 @@ test("rejects extra fields", () => {
   const client = [
     { t: "host", links: [link], turn: true, ...extra },
     { t: "host", links: [link], turn: true, turnLinks: [link], ...extra },
+    { t: "host", links: [link], turn: true, owner: token, ...extra },
     { t: "join", link, attempt, ...extra },
     { t: "relay", link, data: "x", ...extra },
     { t: "refuse", link, attempt, reason: "used", ...extra },
@@ -869,6 +889,7 @@ test("one mutation of a valid message never throws, and what is accepted parses 
   const valid: Fields[] = [
     { t: "host", links: [link, other], turn: true },
     { t: "host", links: [link, other], turn: false, turnLinks: [other] },
+    { t: "host", links: [link, other], turn: false, turnLinks: [other], owner: token },
     { t: "join", link, attempt },
     { t: "join", link, attempt, token },
     { t: "join", link, attempt, wait: true },
