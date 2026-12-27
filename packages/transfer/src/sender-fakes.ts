@@ -17,7 +17,8 @@ import {
   SenderKind,
 } from "./frames.ts";
 import { deriveFileKey } from "./keys.ts";
-import type { createSenderPeer, Peer, PeerOptions } from "./peer.ts";
+import type { createSenderPeer, OpenPath, Peer, PeerOptions } from "./peer.ts";
+import { receiveFile } from "./receive-file.ts";
 import type { connectSignaling, SignalingClient, SignalingClose } from "./signaling-client.ts";
 
 /** The seams the fakes replace: the signaling client, the peer and its connection class. */
@@ -34,8 +35,15 @@ const SERVERS: IceServer[] = [
 
 export { hasTurn } from "./peer.ts";
 
-/** `rejoins`: how often the sender called the peer's `rejoined`, which would try an ICE restart. */
-export type FakePeer = PeerOptions & { closed: boolean; rejoins: number };
+/**
+ * `rejoins`: how often the sender called the peer's `rejoined`, which would try an ICE restart.
+ * `now`: what the peer's `currentPath` reads.
+ */
+export type FakePeer = PeerOptions & {
+  closed: boolean;
+  rejoins: number;
+  now: OpenPath | undefined | Promise<OpenPath | undefined>;
+};
 
 export type Fakes = {
   /** What createSender takes as `connect`, `createPeer` and `rtc`. */
@@ -132,7 +140,7 @@ export function fakes(): Fakes {
       connect: () => client,
       rtc: fakeRtc(configs),
       createPeer(options) {
-        const record = { ...options, closed: false, rejoins: 0 };
+        const record: FakePeer = { ...options, closed: false, rejoins: 0, now: "direct" };
         peers.push(record);
         // Makes the connection as peer.ts does: with STUN only, through the class it was given.
         const stun = options.iceServers.map((server) => ({
@@ -147,6 +155,7 @@ export function fakes(): Fakes {
           rejoined() {
             record.rejoins++;
           },
+          currentPath: async () => record.now,
           close() {
             record.closed = true;
           },
@@ -233,6 +242,25 @@ export function channelPair() {
       },
     });
   return { sender: make(ends[0], ends[1]), recipient: make(ends[1], ends[0]) };
+}
+
+/** An open data channel whose recipient takes the file with the real receiveFile and sends its RECEIPT. Its frames need setTimeout. */
+export function receivingChannel(secret: string, attempt: string): RTCDataChannel {
+  const { sender, recipient } = channelPair();
+  receiveFile({
+    channel: recipient,
+    maxMessageSize: 65536,
+    secret,
+    attempt,
+    signal: new AbortController().signal,
+    onOffer: async () => ({
+      write: async () => {},
+      close: async () => undefined,
+      abort: async () => {},
+    }),
+    onProgress() {},
+  }).catch(() => {});
+  return sender as unknown as RTCDataChannel;
 }
 
 /** An open data channel that never answers: a transfer on it stays in flight. */

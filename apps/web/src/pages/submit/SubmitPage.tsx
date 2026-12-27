@@ -378,7 +378,7 @@ export function SubmitPage({
   const barSub = delivered ? t.send.closeTab : unfinished ? keepOpen(t) : undefined;
 
   return (
-    <Page full banner={lostServer && <LostServer>{t.submit.lostServer}</LostServer>}>
+    <Page full banner={lostServer && <LostServer shown={shown}>{t.submit.lostServer}</LostServer>}>
       <Step
         n={1}
         of={2}
@@ -550,7 +550,7 @@ export function SubmitPage({
               ? share(recipient.bytesSent, fileSize)
               : 0
         }
-        traces={traces}
+        traces={[{ log: traces }]}
         facts={
           file && single?.kind !== "text"
             ? fileFacts(t, file, sentFiles.length === going.length, hash)

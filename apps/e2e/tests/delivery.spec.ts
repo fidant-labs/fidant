@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import {
   allowRelay,
   appReady,
+  askingNotification,
   barText,
   canaryFile,
   canaryKey,
@@ -88,11 +89,11 @@ test("delivers a file to two recipients with a verified checksum", async ({
   }
   const cards = names.map((name) => recipientRow(sender, name));
   for (const scope of [...cards, ...received.map(({ page }) => page)]) {
-    await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
-    // The receive page also explains the connection, with nothing to open.
-    if (!cards.some((card) => card === scope)) {
-      await expect(scope.getByText("It goes straight between the two devices.")).toBeVisible();
-    }
+    const said = cards.some((card) => card === scope)
+      ? "Delivered straight to their device"
+      : "It came straight from the sender's device";
+    await expect(scope.getByText(said)).toBeVisible();
+    await expect(scope.getByText("It didn't go through our relay.")).toBeVisible();
     await expect(scope.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
       "href",
       "/how/direct",
@@ -160,18 +161,7 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   const from = makeName(leaks, canary, "David");
   // A browser that asks, and allows on the first ask, so "Notify me" gets an answer to clear.
   const sender = await openSender(demo, first, from, (page) =>
-    page.addInitScript(() => {
-      class AskingNotification {
-        static permission: NotificationPermission = "default";
-        static requestPermission(answer?: (permission: NotificationPermission) => void) {
-          AskingNotification.permission = "granted";
-          answer?.("granted");
-          return Promise.resolve<NotificationPermission>("granted");
-        }
-        close() {}
-      }
-      Object.assign(window, { Notification: AskingNotification });
-    }),
+    page.addInitScript(askingNotification),
   );
   const hosts = async () => await messages(observed, "sender", "host");
   const addSecret = sender.getByRole("button", { name: "Add secret" });
@@ -699,6 +689,8 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
 }) => {
   const file = makeFile(leaks, canary, 100_001);
   const sender = await openSender(demo, file);
+  // Allowed but not used, so the delivery still says that it went straight.
+  await allowRelay(sender);
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
   const card = recipientRow(sender, name);
@@ -735,6 +727,8 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   await expect(download).toBeVisible();
   await expect(opened).toBeVisible();
 
+  const more = card.getByRole("link", { name: "More about how it works" });
+  await more.focus();
   const downloading = recipient.waitForEvent("download", { timeout: 60_000 });
   await download.click();
   await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible({
@@ -742,7 +736,9 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   });
   const bytes = await readFile(await (await downloading).path());
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-  await expect(delivered(sender, name)).toBeAttached();
+  await expect(card.getByText("Delivered straight to their device")).toBeVisible();
+  await expect(card.getByText("It didn't go through our relay.")).toBeVisible();
+  await expect(more).toBeFocused();
 });
 
 test("sends two files and a secret on one link, to memory and into a picked folder", async ({
@@ -833,7 +829,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
     timeout: 60_000,
   });
   await expect(memory.getByText(hash)).toBeVisible();
-  await expect(memory.getByText("It goes straight between the two devices.")).toBeVisible();
+  await expect(memory.getByText("It came straight from the sender's device")).toBeVisible();
   const downloads = memory.getByRole("link", { name: "Download", exact: true });
   await expect(downloads).toHaveCount(2);
   for (const [i, file] of files.entries()) {

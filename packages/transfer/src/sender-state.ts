@@ -23,6 +23,7 @@
 // | receiving (11)                 | declined       | failed, locked | close          |
 // | receiving                      | declined       | waiting    | refuse drop, close |
 // | receiving                      | progress       | receiving  |                    |
+// | receiving                      | receipt-in (12) | (same)    |                    |
 // | receiving                      | receipt(true)  | delivered  | close              |
 // | receiving                      | receipt(false) | failed     | close              |
 // | connecting ... receiving (2)   | dropped (9)    | waiting    | refuse drop or turn, close |
@@ -59,6 +60,8 @@
 // (10) Offered only on a request link (`jobKey`), whose sender waits for the requester's FORM
 //      before META (0107).
 // (11) Only on a request link (`jobKey`).
+// (12) From then on only `receipt` ends the attempt: `dropped`, a join (8) and our relay under (1)
+//      no longer do, so a delivery is never shown as interrupted while its route is read (0203).
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
@@ -178,6 +181,9 @@
 //   An unknown path clears it too, so no route is claimed. Once our relay carried
 //   a part of what a recipient took on this link, it stays "relay", except on an
 //   attempt that turns out to start over instead of continuing (decision 0181).
+//   Once our relay carried a part, or a part ran while the route was unknown,
+//   wentStraight() never says that the link's delivery went directly, also after
+//   it started over (decision 0203).
 // - Each attempt keeps the sender's own choice on our relay when the server
 //   paired it (`relayAllowed`: `allowRelay` or the link's grant), which its
 //   offer tells the recipient (0167), and whether its peer may use the relay
@@ -329,10 +335,16 @@ export type Recipient = {
   readonly path?: OpenPath;
   /** How the current attempt's connection runs, once its data channel opened and if that is known. */
   readonly own?: OpenPath;
+  /** The current attempt's route was read, so without `own` it is unknown. */
+  readonly read?: true;
   /** Our relay carried a part of what a recipient took on this link, on any attempt: the sender can't tell which one a later attempt continues. */
   readonly relayed?: boolean;
   /** The current attempt started from the beginning, and our relay carried nothing of it yet. */
   readonly fresh?: boolean;
+  /** A part of what a recipient took on this link, on any attempt, ran while the route was unknown or not read yet. */
+  readonly unsure?: true;
+  /** The recipient's receipt is in, so only the `receipt` that follows it ends the attempt. */
+  readonly receiptIn?: true;
   /** The sender's own choice on our relay for the current attempt, when it joined. */
   readonly relayAllowed?: boolean;
   /** Whether the current attempt's peer may use our relay: `relayAllowed`, and the server's `turn`. */
@@ -389,6 +401,8 @@ export type SenderAction =
       usedUp?: boolean;
       /** The sender already allowed our relay for this link: added with its grant. */
       relay?: boolean;
+      /** The link was on the list before, and tookDetour(). */
+      unsure?: boolean;
       /** The attempt a link that was removed and added again last had: it never starts again. */
       ended?: string;
     }
@@ -416,7 +430,10 @@ export type SenderAction =
   /** `resumed`: it continues what an earlier attempt sent. */
   | { type: "accepted"; linkId: string; resumed?: boolean }
   | { type: "progress"; linkId: string; bytesSent: number }
-  | { type: "receipt"; linkId: string; match: boolean }
+  /** The recipient's receipt arrived; the route is read before the `receipt` that says so. */
+  | { type: "receipt-in"; linkId: string }
+  /** `path`: how the connection ran when the receipt arrived, if that was read; undefined when unknown. */
+  | { type: "receipt"; linkId: string; match: boolean; path?: OpenPath | undefined }
   /**
    * `rejoin`: the sender can't restart ICE (the CLI), so a drop once the channel
    * opened asks the recipient to join again as a new attempt ("turn") instead of refusing "drop".
@@ -522,8 +539,20 @@ export function refusesRelay(
     path === "relay" &&
     recipient.attempt === attempt &&
     recipient.relayAllowed === false &&
+    !recipient.receiptIn &&
     isActive(recipient)
   );
+}
+
+/** True once our relay, or a route that is unknown or not read yet, carried a part of what a recipient took on this link, on any attempt. */
+export function tookDetour({ status, own, relayed, unsure }: Recipient): boolean {
+  return relayed === true || unsure === true || (status === "receiving" && !own);
+}
+
+/** True for a delivery on a link whose every attempt is known to have gone directly between the two devices (decision 0203). */
+export function wentStraight(recipient: Recipient): boolean {
+  const { status, path } = recipient;
+  return status === "delivered" && path !== undefined && path !== "relay" && !tookDetour(recipient);
 }
 
 /** Finds a recipient by link ID. */
@@ -640,6 +669,7 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       ...(action.check ? { check: true as const } : {}),
       ...(jobKey === undefined ? {} : { jobKey }),
       ...(action.relay ? { relay: true as const } : {}),
+      ...(action.unsure ? { unsure: true as const } : {}),
       ...(ended === undefined ? {} : { ended }),
     };
     const recipient = action.usedUp ? usedUp(added) : added;
@@ -787,13 +817,23 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         state: replace(state, { ...current, bytesSent: Math.max(0, action.bytesSent) }),
         effects: [],
       };
+    case "receipt-in":
+      if (current.status !== "receiving") {
+        return unchanged;
+      }
+      return { state: replace(state, { ...current, receiptIn: true }), effects: [] };
     case "receipt": {
       if (current.status !== "receiving") {
         return unchanged;
       }
+      const { receiptIn: _receiptIn, ...rest } = current;
+      const read: Recipient =
+        action.path !== undefined
+          ? routed({ ...rest, read: true }, action.path)
+          : { ...rest, ...("path" in action && { unsure: true }) };
       const next: Recipient = action.match
-        ? { ...current, status: "delivered" }
-        : { ...reset(current, "failed"), error: CHECKSUM_MISMATCH };
+        ? { ...read, status: "delivered" }
+        : { ...reset(read, "failed"), error: CHECKSUM_MISMATCH };
       return { state: replace(state, next), effects: [{ type: "close", linkId }] };
     }
     case "dropped":
@@ -916,9 +956,14 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         return unchanged;
       }
       if (refusesRelay(current, action.attempt, action.path)) {
-        return end(state, current, failedCheck(current, waiting(current, true)));
+        // Our relay may have carried a part before this ended it, so the route so far isn't known.
+        const { own: _own, ...over } = current;
+        return end(state, current, failedCheck(current, waiting(over, true)));
       }
-      return { state: replace(state, routed(current, action.path)), effects: [] };
+      return {
+        state: replace(state, routed({ ...current, read: true }, action.path)),
+        effects: [],
+      };
     case "email": {
       if (current.mail === undefined || current.unbound) {
         return unchanged;
@@ -1006,11 +1051,14 @@ function lose(recipient: Recipient, effects: SenderEffect[]): Recipient {
 }
 
 /**
- * Ends an active attempt whose connection dropped or timed out: back to waiting. With `rejoin`, a
- * recipient whose channel opened and that has no `check` is refused with "turn", which makes its
- * page join again as a new attempt; otherwise with "drop".
+ * Ends an active attempt whose connection dropped or timed out, unless its receipt is in: back to
+ * waiting. With `rejoin`, a recipient whose channel opened and that has no `check` is refused with
+ * "turn", which makes its page join again as a new attempt; otherwise with "drop".
  */
 function interrupt(state: SenderState, current: Recipient, rejoin: boolean): SenderUpdate {
+  if (current.receiptIn) {
+    return { state, effects: [] };
+  }
   const opened = current.status === "offered" || current.status === "receiving";
   return end(
     state,
@@ -1075,8 +1123,12 @@ function waiting(recipient: Recipient, blocked: boolean): Recipient {
 /** The recipient on a connection that runs over `own`, with the route to show. */
 function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
   const { path: _path, own: _own, ...rest } = recipient;
-  const next = own ? { ...rest, own } : rest;
   const taken = recipient.status === "receiving" || recipient.status === "delivered";
+  const next: Recipient = {
+    ...rest,
+    ...(own && { own }),
+    ...(taken && rest.read && !own && { unsure: true }),
+  };
   if ((recipient.relayed && !recipient.fresh) || (taken && own === "relay")) {
     return { ...next, path: "relay", relayed: true, fresh: false };
   }
@@ -1085,15 +1137,16 @@ function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
 
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
- * `stalled`, ask, noRelay, noConnect or `fresh`. Its attempt, if any, becomes `ended`. The grant
- * (`relay`) and `relayed` stay.
+ * `stalled`, ask, noRelay, noConnect, `read`, `receiptIn` or `fresh`. Its attempt, if any, becomes
+ * `ended`. The grant (`relay`), `relayed` and `unsure` stay.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {
     error: _error,
     attempt,
     path: _path,
-    own: _own,
+    own,
+    read: _read,
     fresh: _fresh,
     relayAllowed: _relayAllowed,
     turn: _turn,
@@ -1102,9 +1155,16 @@ function reset(recipient: Recipient, status: RecipientStatus): Recipient {
     ask: _ask,
     noRelay: _noRelay,
     noConnect: _noConnect,
+    receiptIn: _receiptIn,
     ...rest
   } = recipient;
-  return { ...rest, ...(attempt === undefined ? {} : { ended: attempt }), status, bytesSent: 0 };
+  return {
+    ...rest,
+    ...(attempt === undefined ? {} : { ended: attempt }),
+    ...(recipient.status === "receiving" && !own && { unsure: true as const }),
+    status,
+    bytesSent: 0,
+  };
 }
 
 function replace(state: SenderState, recipient: Recipient): SenderState {

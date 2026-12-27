@@ -3,7 +3,7 @@ set -uo pipefail
 
 # Fails closed: the review gate is a hook of the fidant-workflow plugin, so a session without the plugin at the pinned commit must not open a pull request.
 deny() {
-  echo "Blocked: the fidant-workflow plugin is not installed at the commit pinned in .claude/settings.json ($1), so the review gate would not run. Run 'claude plugin marketplace update fidant-tools', then 'claude plugin install fidant-workflow@fidant-tools --scope project' (after a pin move: 'claude plugin update fidant-workflow@fidant-tools --scope project'), then restart the session. If the command only mentions the pull request command in text, pass that text in a file." >&2
+  echo "Blocked: the fidant-workflow plugin is not installed at the commit pinned in .claude/settings.json ($1), so the review gate would not run. Install it as docs/runbooks/claude-plugins.md says, or after a pin move follow its 'Moving the fidant-workflow pin', then restart the session. If the command only mentions the pull request command in text, pass that text in a file." >&2
   exit 2
 }
 

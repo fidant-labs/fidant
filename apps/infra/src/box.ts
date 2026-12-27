@@ -27,7 +27,11 @@ import {
   relays,
   requestAddress,
   requestDomain,
+  signalCluster,
+  signalConnectionsWarning,
+  signalFull,
   signalName,
+  signalService,
   signals,
 } from "./config.ts";
 import { RelayBox, ports as relayBoxPorts } from "./relay.ts";
@@ -462,6 +466,46 @@ export class BoxStack extends Stack {
             treatMissingData: cloudwatch.TreatMissingData.IGNORE,
           }),
       ),
+      new cloudwatch.Alarm(this, "SignalConnections", {
+        alarmName: "Fidant signaling nears its connection limit",
+        // A query, because the LoadBalancer dimension's value ends in an ID that only FidantSignal knows.
+        metric: new cloudwatch.MathExpression({
+          expression:
+            'SELECT SUM(ActiveConnectionCount) FROM SCHEMA("AWS/ApplicationELB", LoadBalancer)',
+          period: Duration.minutes(1),
+        }),
+        threshold: signalConnectionsWarning,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 5,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
+      new cloudwatch.Alarm(this, "SignalCpu", {
+        alarmName: "Fidant signaling CPU at 60 % or more",
+        metric: new cloudwatch.Metric({
+          namespace: "AWS/ECS",
+          metricName: "CPUUtilization",
+          dimensionsMap: { ClusterName: signalCluster, ServiceName: signalService },
+          statistic: cloudwatch.Stats.AVERAGE,
+          period: Duration.minutes(5),
+        }),
+        threshold: 60,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 3,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
+      new cloudwatch.Alarm(this, "SignalFull", {
+        alarmName: "Fidant signaling full, connections refused",
+        metric: new cloudwatch.Metric({
+          namespace: signalFull.metricNamespace,
+          metricName: signalFull.metricName,
+          statistic: cloudwatch.Stats.SUM,
+          period: Duration.minutes(5),
+        }),
+        threshold: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 1,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
     ];
     const mailAlarms = (
       [

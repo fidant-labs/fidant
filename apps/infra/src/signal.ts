@@ -21,6 +21,7 @@ import {
   relayName,
   relays,
   signalCluster,
+  signalFull,
   signalService,
 } from "./config.ts";
 
@@ -132,6 +133,11 @@ export class SignalStack extends Stack {
       metricName: relayCertDays.metricName,
       metricValue: "$.daysLeft",
       dimensions: { Relay: "$.relay" },
+    });
+    logGroup.addMetricFilter("SignalFull", {
+      filterPattern: logs.FilterPattern.literal(signalFull.pattern),
+      metricNamespace: signalFull.metricNamespace,
+      metricName: signalFull.metricName,
     });
 
     const task = new ecs.FargateTaskDefinition(this, "Task", {

@@ -5,7 +5,7 @@ import { on, once } from "node:events";
 import { connect } from "node:tls";
 import { turnCredentials } from "./turn.ts";
 
-export type StunAttribute = [type: number, value: Buffer];
+type StunAttribute = [type: number, value: Buffer];
 
 const magicCookie = 0x2112a442;
 const allocate = 0x0003;

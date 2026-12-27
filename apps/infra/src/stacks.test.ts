@@ -1458,7 +1458,7 @@ test("only a job of release-jobs.yml on main, in the app environment, can assume
   });
 });
 
-test("the release role may only push the one image, move its tags, redeploy the one service, write the Stockholm pages bucket, invalidate the fidant.se distribution and read the signaling and pages stacks' status", () => {
+test("the release role may only push the one image, move its tags, restart the one service without a new task definition, network, Service Connect or exec, write the Stockholm pages bucket, invalidate the fidant.se distribution and read the signaling and pages stacks' status", () => {
   const ci = ciTemplate(pocAccount);
   const [roleId] = roleNamed(ci, "fidant-release");
   assert.deepEqual(roleStatements(ci, roleId), [
@@ -1476,9 +1476,18 @@ test("the release role may only push the one image, move its tags, redeploy the 
       Resource: `arn:aws:ecr:eu-north-1:${pocAccount}:repository/fidant-signal`,
     },
     {
-      Action: ["ecs:DescribeServices", "ecs:UpdateService"],
+      Action: "ecs:DescribeServices",
       Effect: "Allow",
       Resource: `arn:aws:ecs:eu-north-1:${pocAccount}:service/fidant/fidant-signal`,
+    },
+    {
+      Action: "ecs:UpdateService",
+      Effect: "Allow",
+      Resource: `arn:aws:ecs:eu-north-1:${pocAccount}:service/fidant/fidant-signal`,
+      Condition: {
+        Null: { "ecs:subnet": "true", "ecs:task-definition": "true" },
+        StringNotEquals: { "ecs:enable-service-connect": "true" },
+      },
     },
     {
       Action: "ecs:UpdateService",
@@ -1604,13 +1613,17 @@ test("relay user data sets the relay's inputs, carries no secret and fits Lights
     userData,
     /^#!\/bin\/sh\nRELAY_ID=sto\nRELAY_NAME=sto\.relay\.fidant\.se\nAPP_URL=https:\/\/sto\.signal\.fidant\.se\nexport RELAY_ID RELAY_NAME APP_URL\n/,
   );
-  assert.ok(userData.endsWith(script.slice(script.indexOf("\n"))));
+  const digest = createHash("sha256").update(script).digest("hex").slice(0, 16);
+  assert.ok(userData.includes(`\n# install.sh ${digest}\n`), "a comment's change replaces the box");
+  const code = script.replace(/^[ \t]*#(?!!).*\n/gm, "");
+  assert.ok(userData.endsWith(code.slice(code.indexOf("\n"))));
   assert.match(script, /--data-binary @-/);
   assert.match(script, /--proto =https/);
   assert.match(script, /openssl dgst -sha256 -sign \/etc\/fidant-relay\/tls\/turn\.key/);
   assert.doesNotMatch(userData, /static-auth-secret=|BEGIN [A-Z ]*PRIVATE KEY/);
   assert.equal(spawnSync("/bin/sh", ["-n"], { input: userData }).status, 0);
-  assert.ok(Buffer.byteLength(userData) < 16 * 1024);
+  // The largest that Lightsail has taken. It refused 15,478 bytes as over 16 KB.
+  assert.ok(Buffer.byteLength(userData) <= 14_065);
 });
 
 test("the relay's coturn keeps its hardening and peer denials, and no static secret", () => {
@@ -1640,13 +1653,13 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
     "max-port=65535",
     "use-auth-secret",
     "total-quota=200",
+    "max-allocate-lifetime=600",
     "no-dtls",
     "no-cli",
     "no-multicast-peers",
     "no-tcp-relay",
     "no-stdout-log",
     "simple-log",
-    "log-file=/dev/null",
     ...denials,
   ];
   const siteSpecific =
@@ -1654,6 +1667,41 @@ test("the relay's coturn keeps its hardening and peer denials, and no static sec
   const shared = relay.filter((line) => !siteSpecific.test(line));
   assert.deepEqual([...shared].sort(), [...hardening].sort());
   assert.ok(!relay.some((line) => line.startsWith("static-auth-secret")));
+});
+
+test("the relay's coturn logs to /dev/null unless fidant-relay-log, which ends within 7 days, runs", () => {
+  const script = readFileSync(new URL("../relay/install.sh", import.meta.url), "utf8");
+  const file = (path: string) => {
+    const start = script.indexOf(`\ncat >${path} <<'EOF'\n`);
+    assert.ok(start > 0, path);
+    return script.slice(start, script.indexOf("\nEOF\n", start)).split("\n").slice(2);
+  };
+  assert.deepEqual(file("/etc/systemd/system/coturn.service.d/log.conf"), [
+    "[Service]",
+    "Environment=RELAY_LOG=--log-file=/dev/null",
+    "EnvironmentFile=-/run/fidant-relay-log/on",
+    "ExecStart=",
+    "ExecStart=/usr/bin/turnserver -c /etc/turnserver.conf --pidfile= $RELAY_LOG",
+    "ReadOnlyPaths=/tmp /var/tmp",
+    "StandardOutput=null",
+  ]);
+  assert.deepEqual(file("/etc/systemd/system/fidant-relay-log.service"), [
+    "[Unit]",
+    "Description=Log the relay's traffic for 6 days, then delete the log",
+    "",
+    "[Service]",
+    "TimeoutSec=5min",
+    "ExecStartPre=/usr/bin/mount -t tmpfs -o X-mount.mkdir,size=64m,mode=750,gid=turnserver tmpfs /run/fidant-relay-log",
+    "ExecStartPre=/usr/bin/install -m 660 -g turnserver /dev/null /run/fidant-relay-log/turn.log",
+    `ExecStartPre=/bin/sh -c 'echo "RELAY_LOG=--verbose --new-log-timestamp --log-file=/run/fidant-relay-log/turn.log" >/run/fidant-relay-log/on'`,
+    "ExecStartPre=-/usr/bin/systemctl try-restart coturn",
+    "ExecStart=/usr/bin/sleep 6d",
+    "ExecStopPost=-/usr/bin/rm -f /run/fidant-relay-log/on",
+    "ExecStopPost=-/usr/bin/systemctl try-restart coturn",
+    "ExecStopPost=-/usr/bin/truncate -c -s 0 /run/fidant-relay-log/turn.log",
+    "ExecStopPost=-/usr/bin/umount -l /run/fidant-relay-log",
+    "ExecStopPost=-/usr/bin/systemctl --no-block stop fidant-relay-log",
+  ]);
 });
 
 test("the relay's writers name their temp files with mktemp, never a fixed name", () => {
@@ -1703,7 +1751,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-f989a747");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-67b56fc3");
 });
 
 test("the relay box waits for its key pair, which FidantApp's key pair function makes under fidant-relay-sto-key", () => {
@@ -2484,6 +2532,76 @@ test("a relay whose certificate key went back to an earlier one emails the alert
   assert.equal(alarm.TreatMissingData, "notBreaching");
   assert.deepEqual(alarm.AlarmActions, [alertTopic(box)]);
   assert.deepEqual(alarm.OKActions, [alertTopic(box)]);
+});
+
+test("signaling near its connection limit, short of CPU or full emails the alert address, and missing data never does", () => {
+  const { signal } = signalApp();
+  const box = appBox();
+  const { MetricTransformations, ...filter } = metricFilter(signal, "SignalFull");
+  assert.deepEqual(filter, {
+    FilterPattern: '{ ($.event = "upgrade-rejected") && ($.reason = "full") }',
+    LogGroupName: { Ref: onlyOf(signal, "AWS::Logs::LogGroup").id },
+  });
+  assert.deepEqual(MetricTransformations, [
+    { MetricNamespace: "Fidant", MetricName: "SignalFull", MetricValue: "1" },
+  ]);
+
+  const common = {
+    ComparisonOperator: "GreaterThanOrEqualToThreshold",
+    TreatMissingData: "notBreaching",
+    AlarmActions: [alertTopic(box)],
+    OKActions: [alertTopic(box)],
+  };
+  assert.deepEqual(alarmsNamed(box, "Fidant signaling "), [
+    {
+      ...common,
+      AlarmName: "Fidant signaling nears its connection limit",
+      Metrics: [
+        {
+          Id: "expr_1",
+          Expression:
+            'SELECT SUM(ActiveConnectionCount) FROM SCHEMA("AWS/ApplicationELB", LoadBalancer)',
+          Period: 60,
+          ReturnData: true,
+        },
+      ],
+      Threshold: 1200,
+      EvaluationPeriods: 5,
+    },
+    {
+      ...common,
+      AlarmName: "Fidant signaling CPU at 60 % or more",
+      Namespace: "AWS/ECS",
+      MetricName: "CPUUtilization",
+      Dimensions: [
+        { Name: "ClusterName", Value: onlyOf(signal, "AWS::ECS::Cluster").properties.ClusterName },
+        { Name: "ServiceName", Value: onlyOf(signal, "AWS::ECS::Service").properties.ServiceName },
+      ],
+      Statistic: "Average",
+      Period: 300,
+      Threshold: 60,
+      EvaluationPeriods: 3,
+    },
+    {
+      ...common,
+      AlarmName: "Fidant signaling full, connections refused",
+      Namespace: "Fidant",
+      MetricName: "SignalFull",
+      Statistic: "Sum",
+      Period: 300,
+      Threshold: 1,
+      EvaluationPeriods: 1,
+    },
+  ]);
+});
+
+test("fidant-poc has one load balancer, which the alarm that sums every load balancer's connections assumes", () => {
+  const balancers = stacksFor(pocAccount).flatMap((stack) =>
+    Object.keys(
+      Template.fromStack(stack).findResources("AWS::ElasticLoadBalancingV2::LoadBalancer"),
+    ),
+  );
+  assert.equal(balancers.length, 1);
 });
 
 test("the cap's Lambda code imports nothing outside its folder", () => {

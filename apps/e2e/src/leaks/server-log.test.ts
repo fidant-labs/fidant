@@ -9,7 +9,13 @@ import {
   REFUSED_REASONS,
   UPGRADE_REJECT_REASONS,
 } from "@fidant/protocol";
-import { relayCertDays, relayKeyReturns } from "../../../infra/src/config.ts";
+import {
+  relayCertDays,
+  relayKeyReturns,
+  signalConnectionsWarning,
+  signalFull,
+} from "../../../infra/src/config.ts";
+import { LIMITS } from "../../../server/src/signaling.ts";
 import { canaryKey, SeededRandom } from "./canary.ts";
 import {
   checkServerLog,
@@ -150,6 +156,16 @@ test("FidantSignal's metric filter names the event and the field of a returned r
 test("FidantSignal's metric filter names the event of a relay certificate's days left", () => {
   const event: LogEvent = "relay-cert";
   assert.equal(relayCertDays.pattern, `{ $.event = "${event}" }`);
+});
+
+test("FidantSignal's metric filter names the event and the reason of a connection refused because the server is full", () => {
+  const event: LogEvent = "upgrade-rejected";
+  const reason: (typeof UPGRADE_REJECT_REASONS)[number] = "full";
+  assert.equal(signalFull.pattern, `{ ($.event = "${event}") && ($.reason = "${reason}") }`);
+});
+
+test("the connection alarm's threshold is 60 % of the server's socket limit, counted on both sides of the load balancer", () => {
+  assert.equal(signalConnectionsWarning, 0.6 * LIMITS.sockets * 2);
 });
 
 test("reports every broken rule with its line number", () => {

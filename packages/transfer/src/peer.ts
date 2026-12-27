@@ -304,6 +304,8 @@ export type Peer = {
    * the sender restarts ICE and sends a restart-offer.
    */
   rejoined(iceServers: RTCIceServer[]): void;
+  /** How the connection runs right now, from one read; undefined if that can't be read. */
+  currentPath(): Promise<OpenPath | undefined>;
   /** Closes the channel and the connection. Safe to call more than once. */
   close(): void;
 };
@@ -681,15 +683,17 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     }, PAIR_SETTLE_MS);
   }
 
+  function currentPath(): Promise<OpenPath | undefined> {
+    return connection()
+      .getStats()
+      .then(
+        (stats) => connectionPath(stats, signaled, mayRelay),
+        () => undefined,
+      );
+  }
+
   async function readPathOnce(): Promise<OpenPath | undefined> {
-    const read = () =>
-      connection()
-        .getStats()
-        .then(
-          (stats) => connectionPath(stats, signaled, mayRelay),
-          () => undefined,
-        );
-    const first = await read();
+    const first = await currentPath();
     if ((first && first !== "stun") || closed) {
       return first;
     }
@@ -698,7 +702,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     // once the candidate is added, so read again a moment later. A restart leaves
     // Firefox without a selected pair for a moment, so an unknown path gets the same.
     await new Promise((resolve) => setTimeout(resolve, PATH_RECHECK_MS));
-    const second = await read();
+    const second = await currentPath();
     return closed || !(second || mayRelay) ? first : second;
   }
 
@@ -1259,6 +1263,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       return check;
     },
     rejoined,
+    currentPath,
     close() {
       if (!closed) {
         teardown();

@@ -68,11 +68,15 @@ import {
   type SenderAction,
   type SenderEffect,
   type SenderState,
+  tookDetour,
   turnLinks,
   update,
 } from "./sender-state.ts";
 import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
 import { textFitsOneChunk } from "./text-secret.ts";
+
+/** The longest a delivery waits for its route once its receipt is in: the first read can try again a second later. */
+export const RECEIPT_PATH_MS = 3000;
 
 /** What a sender can do beyond the basic transfer. */
 export const ALL_CAPABILITIES = [
@@ -99,6 +103,7 @@ export const ACTION_CAPABILITY = {
   "check-differs": "check",
   accepted: null,
   progress: null,
+  "receipt-in": null,
   receipt: null,
   dropped: null,
   timeout: null,
@@ -157,7 +162,8 @@ export type SenderEvent =
   | { type: "peer-closed"; linkId: string; reason: PeerCloseReason; name?: string }
   /**
    * Every read of an open connection's path, also after a recovery, undefined when unknown; never a
-   * relay path the sender refused. What to show of the transfer is the recipient's `path` instead.
+   * relay path the sender refused, unless the receipt was already in. What to show of the transfer
+   * is the recipient's `path` instead.
    */
   | { type: "path"; linkId: string; path: OpenPath | undefined }
   /** The link's connection added our relay after a stall. */
@@ -319,6 +325,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
   // Each request link's offers so far: each told the other end a safety number (0127 point 7). A
   // link removed and added again keeps its count.
   const offers = new Map<string, number>();
+  // The links removed once tookDetour(): a request's, added again, never says that it went straight.
+  const detours = new Set<string>();
   // Refusals held back while `host` waits for the `resume` answers: one with `turn` must reach the
   // server after the `host` that carries its grant (decision 0036), and none may name a link the
   // server doesn't give back (0214).
@@ -586,9 +594,21 @@ export function createSenderController(options: SenderControllerOptions): Sender
         }).then(
           async (result) => {
             if (result.type === "receipt") {
-              // Report the path before the socket closes, as the page does for a short transfer.
-              await connection.pathDone;
-              dispatch({ type: "receipt", linkId, match: result.match });
+              dispatch({ type: "receipt-in", linkId });
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              const path = await Promise.race([
+                // Report the path before the socket closes, as the page does for a short transfer.
+                // A move just before the end may not have been reported yet, so read it once more.
+                pathDone.then(() => connection.peer?.currentPath()),
+                new Promise<undefined>((resolve) => {
+                  timer = setTimeout(() => resolve(undefined), RECEIPT_PATH_MS);
+                }),
+              ]);
+              clearTimeout(timer);
+              // A link removed and added again can be on a new attempt by now.
+              if (findRecipient(state, linkId)?.attempt === attempt) {
+                dispatch({ type: "receipt", linkId, match: result.match, path });
+              }
             } else if (result.type === "check-differs") {
               dispatch({ type: "check-differs", linkId });
             } else if (result.type === "declined") {
@@ -929,6 +949,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
         ...(request && { jobKey: request.jobKey }),
         ...(request && isUsedUp(link.linkId) && { usedUp: true }),
         ...(allowed && { relay: true }),
+        ...(detours.has(link.linkId) && { unsure: true }),
         ...(ended !== undefined && { ended }),
       });
       if (!findRecipient(state, link.linkId)) {
@@ -952,6 +973,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
     },
     usedUp: isUsedUp,
     remove(linkId) {
+      const recipient = findRecipient(state, linkId);
+      if (recipient && tookDetour(recipient)) {
+        detours.add(linkId);
+      }
       // The reducer closes an active recipient's connection, and dispatch hosts the rest.
       dispatch({ type: "remove", linkId });
     },

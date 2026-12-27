@@ -259,7 +259,7 @@ export const traces = {
       },
       log: {
         name: "Our server log",
-        kept: "14 days, then AWS deletes them, usually within 72 hours",
+        kept: "14 days, then AWS deletes them, usually within 72 hours. Count of connections refused because our server was full: up to 15 months",
         never: "Names, keys, IP addresses or file data.",
         lines: [
           [
@@ -297,6 +297,10 @@ export const traces = {
           ],
           [
             "",
+            "If our server is full and refuses a connection: a line that says so, and when, with nothing about whose it was. We keep the number of refused connections for up to 15 months.",
+          ],
+          [
+            "",
             "When our server starts or our relay's certificate gets another key: a line with the relay's ID, a hash of that public key and, if our server had seen that key there earlier since it started, a mark that it came back. About once a day: a line with the relay's ID and how many days its certificate has left. They hold no trace of your transfer.",
           ],
           [
@@ -311,7 +315,7 @@ export const traces = {
       },
       relay: {
         name: "Our relay",
-        kept: "Nothing once the traffic has passed, except both IP addresses in memory if a browser reserved a relay address and didn't release it, for example because it crashed or lost its network: up to an hour. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
+        kept: "Nothing once the traffic has passed, except both IP addresses in memory if a relay address that a browser reserved isn't released, for example because the browser crashed or lost its network, or because the relay refused the request to release it: up to 10 minutes after that. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
         never: "The key, the file or the secret. It can't decrypt what it carries.",
         lines: [
           [
@@ -341,7 +345,7 @@ export const traces = {
           ],
           [
             "",
-            "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes.",
+            "No log of the traffic. We turn one on only to fix a fault or stop abuse, with connection times, IP addresses and data volumes, also of browsers that only ask for their address. It turns itself off and is deleted within 7 days.",
           ],
           [
             "",

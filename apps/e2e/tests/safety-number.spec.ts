@@ -2,6 +2,7 @@
 // keyboard, and a number that differs, expires or fails five times sends nothing. A recipient page
 // never reconnects or skips the check by itself.
 
+import { maskAddress } from "@fidant/protocol";
 import type { Page } from "@playwright/test";
 import {
   clearFinished,
@@ -17,6 +18,7 @@ import {
   addEmailed,
   addRecipient,
   addressFor,
+  cardHeights,
   checkDialog,
   download,
   enterCode,
@@ -55,7 +57,7 @@ async function differ(sender: Page, name: string, recipient: Page): Promise<void
 }
 
 test.describe("safety number", () => {
-  test("an emailed recipient and the sender see the same safety number, and the file waits for both", async ({
+  test("an emailed recipient and the sender see the same safety number, the file waits for both, and the card keeps its height", async ({
     demo,
     leaks,
     canary,
@@ -64,11 +66,53 @@ test.describe("safety number", () => {
     const file = makeFile(leaks, canary, 100_001);
     const sender = await openSender(demo, file);
     const name = makeName(leaks, canary, "Anna");
-    const to = addressFor(canary, "Anna");
+    // At 320 px "Code entered:" wraps before this address in English, and "Email sent to" doesn't.
+    const to = addressFor(canary, "Anna").replace("example.com", "team.example.com");
+    // The email goes out too fast to stop at, so each change of the page reads the card.
+    await sender.setViewportSize({ width: 320, height: 800 });
+    const sending = await sender.evaluateHandle(() => {
+      const seen = new Set<string>();
+      new MutationObserver(() => {
+        const card = document.querySelector("#recipients li:has([data-status])");
+        const mail = card?.querySelector("[data-status] + p")?.textContent?.split(" ")[0];
+        const share = [...(card?.querySelectorAll("button[aria-label*='link for']") ?? [])];
+        if (card && mail) {
+          seen.add(
+            JSON.stringify({
+              mail,
+              height: Number(card.getBoundingClientRect().height.toFixed(2)),
+              link: card.innerHTML.includes("/r/"),
+              shown: share.some((b) =>
+                b.parentElement?.checkVisibility({ visibilityProperty: true }),
+              ),
+              enabled: share.some((b) => b.matches(":enabled")),
+            }),
+          );
+        }
+      }).observe(document.body, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      return seen;
+    });
     const emailed = await addEmailed(leaks, sender, name, to, "", true);
+    const seen = await sending.evaluate((seen) => [...seen].map((read) => JSON.parse(read)));
+    const heights = await cardHeights(sender);
+    const height = heights["English, 320 px"];
+    expect(seen).toEqual([
+      { mail: "Emailing", height, link: false, shown: false, enabled: false },
+      { mail: "Email", height, link: true, shown: true, enabled: true },
+    ]);
     const recipient = await demo.open("recipient");
     await recipient.goto(emailed.link);
-    await enterCode(recipient, await requestCode(recipient, to));
+    const code = await requestCode(recipient, to);
+    await expect(
+      recipientRow(sender, name).getByText(`Code sent to ${maskAddress(to)}`),
+    ).toBeVisible();
+    expect(await cardHeights(sender), "code sent").toEqual(heights);
+    await enterCode(recipient, code);
     await sameNumber(sender, name, recipient);
     await watchToken(leaks, recipient, emailed, name);
     await expect(recipient.getByRole("heading", { name: "Safety number" })).toBeFocused();
@@ -86,6 +130,10 @@ test.describe("safety number", () => {
     // The sender's click alone sends nothing about the file.
     await expect(takeButton(recipient)).toHaveCount(0);
     await expect(recipient.getByRole("heading", { name: "Safety number" })).toBeVisible();
+    await expect(
+      recipientRow(sender, name).getByText(`Code entered: ${maskAddress(to)}`),
+    ).toBeVisible();
+    expect(await cardHeights(sender), "code entered, during the check").toEqual(heights);
 
     await recipient.getByRole("button", { name: "They said it matches" }).click();
     await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible({
@@ -94,6 +142,7 @@ test.describe("safety number", () => {
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeAttached();
+    expect(await cardHeights(sender), "delivered").toEqual(heights);
     // Clearing the finished transfer takes the link's token (watchToken) with it.
     await clearFinished(recipient, true);
     expect(await recipient.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
