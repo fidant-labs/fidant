@@ -10,7 +10,8 @@
 // confirmation sit in live regions, so screen readers hear "Sending through
 // Anna's link", "Email sent to a***@example.se" and so on, not every progress tick. Each status names the link or the masked
 // address, not the person, because whoever opens a link may not be the person
-// it was made for.
+// it was made for. A delivery that went straight says so in its place: the card's title names
+// the link, and screen readers still hear it (decision 0203).
 
 import { maskAddress } from "@fidant/protocol";
 import {
@@ -25,6 +26,7 @@ import {
   SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
   unmarked,
+  wentStraight,
 } from "@fidant/transfer/sender-state";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -274,11 +276,18 @@ function RecipientRow({
       : status === "connecting" || status === "checking" || status === "offered"
         ? t.send.chat.opened(channel)
         : undefined;
+  const straight = wentStraight(recipient);
   // During the check, its dialog or the Compare number button says the rest.
-  const statusLine =
-    status === "checking" && check?.said
-      ? t.send.check.waiting
-      : (chatStatus ?? t.send.status[status === "checking" ? "offered" : status](name, channel));
+  const statusLine = straight ? (
+    <>
+      {t.send.straight.status}
+      <span class="sr-only">{t.send.straight.through(name, channel)}</span>
+    </>
+  ) : status === "checking" && check?.said ? (
+    t.send.check.waiting
+  ) : (
+    (chatStatus ?? t.send.status[status === "checking" ? "offered" : status](name, channel))
+  );
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The post button goes once it has answered, so the note takes its focus.
   const noteTakesFocus = useRef(false);
@@ -383,6 +392,7 @@ function RecipientRow({
           data-waiting={channel ? t.send.chat.waiting(channel) : t.send.status.waiting(name)}
           class={`mt-2 mb-0 text-[0.9rem] wrap-anywhere outline-none ${HOLDS_WAITING} ${asked ? "font-medium" : failed ? "text-destructive" : status === "declined" ? "text-muted-foreground" : ""}`}
           aria-live="polite"
+          aria-atomic="true"
         >
           <span class="flex items-center gap-1.5 self-start [grid-area:1/1]">
             {asked ? (
@@ -439,7 +449,7 @@ function RecipientRow({
             <div
               class={`flex flex-wrap items-baseline gap-x-3 gap-y-1 [grid-area:1/1] [&_p]:m-0 ${onCompare ? "max-sm:items-center max-sm:[&_p]:grid max-sm:[&_p]:text-xs" : ""}`}
             >
-              {path && <PathNote path={path} />}
+              {path && <PathNote path={path} straight={straight} />}
               {status === "receiving" && fileSize > 0 && (
                 <div class="max-sm:sr-only">
                   <SentLine label={t.send.progressFor(name)} sent={bytesSent} size={fileSize} />

@@ -70,6 +70,18 @@ test("etaTracker waits for the warm-up, then uses the rate over its window", () 
   assert.ok((left(8000, 4_100_000) ?? 0) > 60);
 });
 
+test("etaTracker starts anew after a standstill", () => {
+  const left = etaTracker(10_000_000);
+  assert.equal(left(0, 0), undefined);
+  assert.equal(left(4000, 4_000_000), undefined);
+  assert.equal(left(6000, 6_000_000), 4);
+  assert.equal(left(12_000, 6_100_000), undefined);
+  assert.equal(left(15_000, 7_000_000), undefined);
+  assert.equal(left(17_000, 8_000_000), 4);
+  // Every byte is in: a check that is held up has no time left to show.
+  assert.equal(left(18_000, 10_000_000), undefined);
+});
+
 test("formatTimeLeft rounds to steps that don't flicker", () => {
   assert.equal(formatTimeLeft(2, "en"), "About 5 seconds left");
   assert.equal(formatTimeLeft(41, "en"), "About 40 seconds left");

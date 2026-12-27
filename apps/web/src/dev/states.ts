@@ -93,6 +93,7 @@ const turnUp: Step = (linkId) => ({ type: "turn-up", linkId, attempt: ATTEMPT })
 const OPEN = [joined(), on("channel-open"), path("direct")];
 const SENDING = [...OPEN, on("accepted"), progress(SIZE * 0.4)];
 const DELIVERED = [...SENDING, receipt(true)];
+const RELAYED = [joined(), on("channel-open"), path("relay"), on("accepted"), receipt(true)];
 const DIFFERS = [joined(), on("channel-open"), on("check-differs")];
 
 const links = new Map<string, Link>();
@@ -456,6 +457,12 @@ export const STATES: readonly DevState[] = [
       { name: "Cecilia", steps: DELIVERED },
     ]),
   ),
+  send(2, "Delivered directly and through the relay", () =>
+    sending([
+      { name: "Anna", steps: DELIVERED },
+      { name: "Björn", steps: RELAYED },
+    ]),
+  ),
   send(2, "Every link status", () =>
     sending([
       { name: "Waiting" },
@@ -614,6 +621,10 @@ export const STATES: readonly DevState[] = [
   receive("Receive", "File received", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
+  }),
+  receive("Receive", "File received through the relay", {
+    view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
+    path: "relay",
   }),
   receive("Receive", "Save dialog didn't open, or was closed", {
     view: { s: "save", offer: FILE_OFFER },
@@ -803,6 +814,7 @@ export const STATES: readonly DevState[] = [
     number: "482 913",
   })),
   submit("Delivered", () => submittedFile(DELIVERED)),
+  submit("Delivered through the relay", () => submittedFile(RELAYED)),
   submit("Declined", () => submittedFile([joined(), on("channel-open"), on("declined")])),
   submit("Interrupted", () => submittedFile([...SENDING, on("dropped")])),
   submit("Took too long", () => submittedFile([...SENDING, on("declined")])),

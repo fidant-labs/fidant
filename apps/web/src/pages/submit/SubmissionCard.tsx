@@ -3,7 +3,7 @@
 // is its status line for a connection that needs the submitter, which step 1 shows on its own
 // before Submit, because the requester's form can't arrive until it is solved.
 
-import type { Recipient } from "@fidant/transfer/sender-state";
+import { type Recipient, wentStraight } from "@fidant/transfer/sender-state";
 import { useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { AllowButton } from "../../components/AllowButton.tsx";
@@ -121,6 +121,7 @@ export function SubmissionCard({
   const problem = problemOf(recipient, t.submit, usedUp);
   const asked = recipient?.ask !== undefined;
   const status = recipient?.status ?? "waiting";
+  const straight = recipient !== undefined && wentStraight(recipient);
   const statusRef = useRef<HTMLParagraphElement>(null);
   // Bytes of the bundle it goes in, its header and any text included (0111): never shown past the files.
   const sent = Math.min(recipient?.bytesSent ?? 0, size);
@@ -156,9 +157,11 @@ export function SubmissionCard({
         ) : (
           status === "declined" && <Icon name="declined" />
         )}
-        <span>{problem ?? statusOf(recipient, t.submit, usedUp)}</span>
+        <span>
+          {straight ? t.send.straight.status : (problem ?? statusOf(recipient, t.submit, usedUp))}
+        </span>
       </p>
-      {recipient?.path && <PathNote path={recipient.path} />}
+      {recipient?.path && <PathNote path={recipient.path} straight={straight} />}
       {status === "receiving" && size > 0 && (
         <SentLine label={t.submit.progress} sent={sent} size={size} />
       )}

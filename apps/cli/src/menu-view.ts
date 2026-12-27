@@ -19,6 +19,7 @@ import {
   SENDER_OUTDATED,
   type SenderState,
   TOO_SMALL_FOR_TEXT,
+  wentStraight,
 } from "@fidant/transfer/sender-state";
 import { FROM_ROW, MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
 import { printable } from "./printable.ts";
@@ -150,7 +151,11 @@ export function recipientStatus(
       return `${bar(fraction)} ${Math.floor(fraction * 100)}%${rate}${style.dim(path ? `  (${path.slice(2)})` : "")}`;
     }
     case "delivered":
-      return style.green(`delivered ✓${path ? ` (${path.slice(2)})` : ""}`);
+      return style.green(
+        wentStraight(recipient)
+          ? "delivered ✓ straight to their device, not through our relay"
+          : `delivered ✓${path ? ` (${path.slice(2)})` : ""}`,
+      );
     case "declined":
       return style.red("declined");
     case "failed":

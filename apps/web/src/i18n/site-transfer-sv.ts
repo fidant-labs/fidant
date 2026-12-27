@@ -338,6 +338,10 @@ export const transfer: TransferText = {
       recipientOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
     },
+    straight: {
+      status: "Levererat direkt till deras enhet",
+      through: (name: string) => `, via länken till ${name}`,
+    },
     noConnect: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta till din enhet. Länken fungerar fortfarande om de försöker igen.`,
     noRelay: (name: string) =>
@@ -463,6 +467,7 @@ export const transfer: TransferText = {
       `Skickas från ${from ? `enheten hos ${from}` : "avsändarens enhet"} till din. Krypterat, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
+    stillTrying: "Inget nytt på ett tag. Vi försöker fortfarande.",
     receivingCaption: (keepOpen: string) =>
       `Tar emot från avsändaren. ${keepOpen} tills det är klart.`,
     doneTitle: "Nedladdningen är klar",
@@ -472,6 +477,7 @@ export const transfer: TransferText = {
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
     saveFile: "Spara filen",
+    straight: "Det kom direkt från avsändarens enhet",
     doneCaption: "Skickat från avsändarens enhet till din. Krypterat hela vägen.",
     declinedBody:
       "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändaren är ansluten.",

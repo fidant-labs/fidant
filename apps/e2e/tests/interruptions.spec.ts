@@ -13,6 +13,7 @@ import {
   breakableSender,
   canaryFile,
   canaryKey,
+  choose,
   continueToLinks,
   delivered,
   expect,
@@ -831,6 +832,129 @@ test("a Try again refused as busy keeps the part, and the next one sends only th
   expect(await sent(sender, CHUNK)).toBe(128);
   const bytes = await readFile(await (await saving).path());
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+});
+
+test("a download that stands still says so in place of the time left", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const CHUNKS = 8;
+  // Sized as in the tests above: exactly CHUNKS of 48 KiB with the bundle's header.
+  const { name: fileName, mime } = canaryFile(canary.fork("file"), { size: 0 });
+  const total = CHUNKS * 48 * 1024;
+  const head = 4 + Buffer.byteLength(JSON.stringify([[fileName, mime, total]]));
+  const file = makeFile(leaks, canary, total - head);
+  /** Lets the sender's page send up to its `count`th CHUNK: 0 for no frame, -1 for every one. */
+  const allow = (page: Page, count: number) =>
+    page.evaluate((n) => {
+      const g = globalThis as { holdAt?: number; held?: boolean; release?: () => void };
+      g.holdAt = n;
+      if (n === 0) {
+        g.held = true;
+      } else {
+        g.release?.();
+      }
+    }, count);
+  /** Opens the link on a clock that only the test moves. */
+  const join = async (page: Page, link: string) => {
+    await page.clock.install();
+    await page.goto(link);
+    await expect(takeButton(page)).toBeVisible();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  };
+  const status = (page: Page) => page.getByRole("progressbar").locator("..").getByRole("status");
+
+  const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+  const recipient = await demo.open("recipient");
+  await recipient.context().addInitScript(fakeSavePicker);
+  await recipient.context().addInitScript(() => {
+    const g = globalThis as unknown as {
+      showSaveFilePicker: (options: unknown) => Promise<unknown>;
+      choose?: () => void;
+    };
+    const pick = g.showSaveFilePicker;
+    g.showSaveFilePicker = async (options) => {
+      await new Promise<void>((resolve) => {
+        g.choose = resolve;
+      });
+      return pick(options);
+    };
+  });
+  await join(recipient, link);
+  const text = status(recipient);
+  const left = recipient.getByText(/^About .+ left$/);
+  const arrived = () =>
+    recipient.getByRole("progressbar").evaluate((el) => (el as HTMLProgressElement).value);
+  /** Lets one more CHUNK through and waits until the page shows it. */
+  const piece = async (count: number) => {
+    const before = await arrived();
+    await allow(sender, count);
+    await expect.poll(arrived).toBeGreaterThan(before);
+  };
+
+  // The first piece is in, but the recipient still chooses where to save it.
+  await allow(sender, 1);
+  await takeButton(recipient).click();
+  await expect
+    .poll(() => recipient.evaluate(() => typeof (globalThis as { choose?: unknown }).choose))
+    .toBe("function");
+  await recipient.clock.runFor(20_000);
+  expect(await arrived()).toBe(0);
+  await expect(text).toBeEmpty();
+  await recipient.evaluate(() => (globalThis as { choose?: () => void }).choose?.());
+  await expect.poll(arrived).toBeGreaterThan(0);
+
+  await recipient.clock.runFor(3_000);
+  await piece(2);
+  await recipient.clock.runFor(3_000);
+  await piece(3);
+  await expect(left).toBeVisible();
+  await recipient.clock.runFor(4_900);
+  await expect(text).toBeEmpty();
+  await expect(left).toBeVisible();
+  await recipient.clock.runFor(200);
+  await expect(text).toHaveText("Nothing new for a while. Still trying.");
+  await expect(text).toHaveAttribute("aria-live", "polite");
+  await expect(left).toHaveCount(0);
+
+  // The next piece ends it, and a screen reader isn't told of the standstills after the first.
+  await piece(4);
+  await expect(text).toBeEmpty();
+  await expect(left).toHaveCount(0);
+  await recipient.clock.runFor(5_100);
+  await expect(text).toHaveText("Nothing new for a while. Still trying.");
+  await expect(text).toHaveAttribute("aria-live", "off");
+  await choose(recipient, "Language", "Svenska");
+  await expect(text).toHaveText("Inget nytt på ett tag. Vi försöker fortfarande.");
+
+  // The last pieces come at one instant, and END is held up after them.
+  await allow(sender, CHUNKS);
+  await expect.poll(arrived).toBe(file.bytes.length);
+  await recipient.clock.runFor(20_000);
+  await expect(text).toBeEmpty();
+  await allow(sender, -1);
+  await expect(delivered(sender, name)).toBeAttached();
+
+  // A secret's page knows that it is one only once its first piece is in.
+  const secret = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", secret);
+  const other = await demo.open("sender-b");
+  await other.addInitScript(breakableSender);
+  await other.goto("/send#secret");
+  await other.getByLabel("Your secret").fill(secret);
+  await continueToLinks(other);
+  const bo = await demo.open("recipient-b");
+  await join(bo, await addRecipient(leaks, other, makeName(leaks, canary, "Bo")));
+  await allow(other, 0);
+  await takeButton(bo).click();
+  await expect(bo.getByRole("heading", { name: "Downloading…" })).toBeVisible();
+  await bo.clock.runFor(20_000);
+  await expect(status(bo)).toBeEmpty();
+  await allow(other, -1);
+  await expect(bo.getByText(secret)).toBeVisible();
 });
 
 /** Only Chromium's locks are counted: `granted` is how many a page holds. */

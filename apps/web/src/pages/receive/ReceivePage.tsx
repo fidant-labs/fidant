@@ -259,7 +259,7 @@ export function ReceivePage({
   const { traces, trace, onMessage } = useTraceLog("recipient");
   useEffect(() => onBar?.({ view, traces, held: holdFile }), [view, traces, holdFile]);
   useEffect(() => () => onBar?.(undefined), []);
-  const [path, setPath] = useState<OpenPath | undefined>(undefined);
+  const [route, setRoute] = useState<{ path: OpenPath | undefined; straight: boolean }>();
   const controllerRef = useRef<ReceiverController | undefined>(undefined);
   const attemptOf = () => controllerRef.current?.attempt;
   // Each attempt's own state, dropped with the attempt.
@@ -304,7 +304,7 @@ export function ReceivePage({
     // waiting and no attempt at the safety number is used up.
     if (!webRtcAvailable()) {
       setPicking(false);
-      setPath(undefined);
+      setRoute(undefined);
       setView({ s: "failed", problem: "browser" });
       return;
     }
@@ -408,7 +408,7 @@ export function ReceivePage({
           case "waiting":
           case "connecting":
             setPicking(false);
-            setPath(undefined);
+            setRoute(undefined);
             setView(
               event.type === "waiting" ? { s: "connecting", waiting: true } : { s: "connecting" },
             );
@@ -432,7 +432,7 @@ export function ReceivePage({
             trace({ t: "path", path: event.path, link: linkId });
             break;
           case "route":
-            setPath(event.path);
+            setRoute(event);
             break;
           case "relay-added":
             trace({ t: "relay-added", link: linkId });
@@ -756,7 +756,7 @@ export function ReceivePage({
     }
     setView(preview.view ?? { s: "connecting" });
     setPicking(false);
-    setPath(preview.path);
+    setRoute(preview.path && { path: preview.path, straight: preview.path !== "relay" });
   }, [preview]);
 
   // Each step replaces the button that had focus, so focus moves to the new step's heading.
@@ -919,7 +919,7 @@ export function ReceivePage({
   };
 
   // What the four steps around the file share.
-  const file = { heading: Heading, fields: request?.fields, group, emailed, path };
+  const file = { heading: Heading, fields: request?.fields, group, emailed, ...route };
   let body: VNode;
   switch (view.s) {
     case "connecting":

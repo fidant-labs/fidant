@@ -1898,3 +1898,19 @@ test("a DECLINE that can't go out still ends the receive, with nothing kept", as
   pair.close();
   await assert.rejects(r.sending);
 });
+
+test("reports that every byte has arrived before END, however soon after the last report", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const bytes = new Uint8Array(randomBytes(300_000));
+  const pair = channelPair({
+    toRecipient: (frame) => (frame[1] === SenderKind.END ? undefined : frame),
+  });
+  const r = run({ bytes, pair });
+  r.receiving.catch(() => {});
+  t.after(() => pair.close());
+  for (let i = 0; i < 200 && r.progress.at(-1) !== bytes.length; i++) {
+    await new Promise((resolve) => realTimeout(resolve, 5));
+  }
+  assert.equal(r.progress.length, 2);
+  assert.equal(r.progress.at(-1), bytes.length);
+});

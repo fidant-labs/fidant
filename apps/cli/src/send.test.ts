@@ -292,8 +292,8 @@ test("an abort before the sender has started ends every recipient as failed, wit
     sender: f.seams,
   });
   assert.deepEqual(results, [
-    { name: "Anna", outcome: "failed" },
-    { name: "Bo", outcome: "failed" },
+    { name: "Anna", outcome: "failed", straight: false },
+    { name: "Bo", outcome: "failed", straight: false },
   ]);
   assert.deepEqual(links, [], "no link handed out");
   assert.equal(f.closes(), 1, "the socket is closed");
@@ -346,8 +346,8 @@ test("one link per name, handed out in order before anyone joins, and no name se
   assert.ok(!wire.includes("Anna") && !wire.includes("Build box"), "no name reaches the server");
   t.mock.timers.tick(WAIT_MS);
   assert.deepEqual(await settledYet(r.results), [
-    { name: "Anna", outcome: "timeout" },
-    { name: "Build box", outcome: "timeout" },
+    { name: "Anna", outcome: "timeout", straight: false },
+    { name: "Build box", outcome: "timeout", straight: false },
   ]);
 });
 
@@ -392,8 +392,8 @@ test("a recipient who declines ends alone, and its link leaves the next host", a
   assert.ok(lines.includes("Anna: opened the link. Connecting…"));
   abort.abort();
   assert.deepEqual(await settledYet(r.results), [
-    { name: "Anna", outcome: "declined" },
-    { name: "Bo", outcome: "failed" },
+    { name: "Anna", outcome: "declined", straight: false },
+    { name: "Bo", outcome: "failed", straight: false },
   ]);
 });
 
@@ -407,8 +407,8 @@ test("a file that changes after the links are out ends the run with every link f
   const secret = new URL(r.links[0] as string).hash.slice(1);
   peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 1), openInfo());
   assert.deepEqual(await r.results, [
-    { name: "Anna", outcome: "failed" },
-    { name: "Bo", outcome: "failed" },
+    { name: "Anna", outcome: "failed", straight: false },
+    { name: "Bo", outcome: "failed", straight: false },
   ]);
 });
 
@@ -426,8 +426,8 @@ test("each recipient times out on its own, and the run ends only after the last"
   assert.ok(!hosted(r.f).includes(bo));
   t.mock.timers.tick(WAIT_MS / 2);
   assert.deepEqual(await settledYet(r.results), [
-    { name: "Anna", outcome: "timeout" },
-    { name: "Bo", outcome: "timeout" },
+    { name: "Anna", outcome: "timeout", straight: false },
+    { name: "Bo", outcome: "timeout", straight: false },
   ]);
 });
 
@@ -438,7 +438,7 @@ test("an abort fails every recipient that has not ended", async (t) => {
   abort.abort();
   assert.deepEqual(
     (await settledYet(r.results)) as SendResult[],
-    ["Anna", "Bo", "Cy"].map((name) => ({ name, outcome: "failed" })),
+    ["Anna", "Bo", "Cy"].map((name) => ({ name, outcome: "failed", straight: false })),
   );
 });
 
@@ -529,8 +529,8 @@ test("an added recipient gets its link, its own wait from when it is added, and 
   assert.equal(await settledYet(r.results), "pending");
   t.mock.timers.tick(1);
   assert.deepEqual(await settledYet(r.results), [
-    { name: "Anna", outcome: "timeout" },
-    { name: "Bo Ek", outcome: "timeout" },
+    { name: "Anna", outcome: "timeout", straight: false },
+    { name: "Bo Ek", outcome: "timeout", straight: false },
   ]);
   assert.deepEqual(ends, ["Anna timeout", "Bo Ek timeout"]);
 });
@@ -551,8 +551,8 @@ test("an added recipient who declines ends alone and its link is removed", async
   assert.equal(await settledYet(r.results), "pending", "Anna goes on");
   abort.abort();
   assert.deepEqual(await settledYet(r.results), [
-    { name: "Anna", outcome: "failed" },
-    { name: "Bo", outcome: "declined" },
+    { name: "Anna", outcome: "failed", straight: false },
+    { name: "Bo", outcome: "declined", straight: false },
   ]);
 });
 
@@ -571,9 +571,9 @@ test("a recipient can be added after another has ended, and keeps the run going"
   assert.equal(await settledYet(r.results), "pending", "Cy timed out, Bo has not");
   t.mock.timers.tick(WAIT_MS / 2);
   assert.deepEqual(await settledYet(r.results), [
-    { name: "Anna", outcome: "declined" },
-    { name: "Cy", outcome: "timeout" },
-    { name: "Bo", outcome: "timeout" },
+    { name: "Anna", outcome: "declined", straight: false },
+    { name: "Cy", outcome: "timeout", straight: false },
+    { name: "Bo", outcome: "timeout", straight: false },
   ]);
 });
 
@@ -582,7 +582,9 @@ test("add answers ended once every recipient has ended, and adds nobody", async 
   const r = await run({ names: ["Anna"] });
   const add = adder(r);
   t.mock.timers.tick(WAIT_MS);
-  assert.deepEqual(await settledYet(r.results), [{ name: "Anna", outcome: "timeout" }]);
+  assert.deepEqual(await settledYet(r.results), [
+    { name: "Anna", outcome: "timeout", straight: false },
+  ]);
   const hosts = r.f.sent.filter((m) => m.t === "host").length;
   assert.equal(add("Bo"), "ended");
   assert.deepEqual(r.named, ["Anna"], "no link handed out");
@@ -595,7 +597,9 @@ test("add answers ended once the run is aborted", async (t) => {
   const r = await run({ names: ["Anna"], signal: abort.signal });
   abort.abort();
   assert.equal(adder(r)("Bo"), "ended");
-  assert.deepEqual(await settledYet(r.results), [{ name: "Anna", outcome: "failed" }]);
+  assert.deepEqual(await settledYet(r.results), [
+    { name: "Anna", outcome: "failed", straight: false },
+  ]);
   assert.deepEqual(r.named, ["Anna"]);
 });
 
@@ -610,7 +614,7 @@ test("add answers full when the sender can add no more links, and tracks nobody"
   const results = (await settledYet(r.results)) as SendResult[];
   assert.deepEqual(
     results,
-    names.map((name) => ({ name, outcome: "failed" })),
+    names.map((name) => ({ name, outcome: "failed", straight: false })),
   );
 });
 
@@ -734,5 +738,5 @@ test("the wait stops while a pick is asked for and starts over once it is answer
   t.mock.timers.tick(WAIT_MS - 1);
   assert.equal(await settledYet(results), "pending");
   t.mock.timers.tick(1);
-  assert.deepEqual(await settledYet(results), [{ name: "", outcome: "timeout" }]);
+  assert.deepEqual(await settledYet(results), [{ name: "", outcome: "timeout", straight: false }]);
 });
