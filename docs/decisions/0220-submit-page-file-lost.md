@@ -24,7 +24,7 @@ This record amends 0142 (`0142-picked-file-lost.md`), which stays Accepted, in i
 1. **The first failed read is final,** as in 0142, through the same `watchReads`. There is no retry, and the error's name isn't looked at.
 2. **Only the lost file goes.** Its field is emptied and says why under its label. Every other answer stays. Submit is off until the field has a file again.
 3. **Before Submit** the page keeps a one-person request's link hosted. Nothing of an answer goes before Submit, so the requester's page can't be offered the lost file.
-4. **After Submit** the submission ends as with Remove: the page stops hosting the link, closes the connection, takes step 2 away and says that the submission was stopped. A one-person request's link is then hosted again with the same key pair, to wait for the next Submit. A group's is hosted again at that Submit (0108). As after Remove, a yes to our relay is asked for again.
+4. **After Submit** the submission ends as with Remove: the page stops hosting the link, closes the connection, takes step 2 away and says that the submission was stopped. A one-person request's link is then hosted again with the same key pair, to wait for the next Submit. A group's is hosted again at that Submit (0108). As after Remove, a yes to our relay is asked for again. A link that is used up (0157) isn't hosted again: the field then only asks for another file, and the notice at Submit says to reload the page.
 5. **Submit is also off when the checksum failed for any other reason,** since a file without its checksum can't be delivered.
 
 ### What it amends
