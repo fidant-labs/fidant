@@ -1604,13 +1604,17 @@ test("relay user data sets the relay's inputs, carries no secret and fits Lights
     userData,
     /^#!\/bin\/sh\nRELAY_ID=sto\nRELAY_NAME=sto\.relay\.fidant\.se\nAPP_URL=https:\/\/sto\.signal\.fidant\.se\nexport RELAY_ID RELAY_NAME APP_URL\n/,
   );
-  assert.ok(userData.endsWith(script.slice(script.indexOf("\n"))));
+  const digest = createHash("sha256").update(script).digest("hex").slice(0, 16);
+  assert.ok(userData.includes(`\n# install.sh ${digest}\n`), "a comment's change replaces the box");
+  const code = script.replace(/^[ \t]*#(?!!).*\n/gm, "");
+  assert.ok(userData.endsWith(code.slice(code.indexOf("\n"))));
   assert.match(script, /--data-binary @-/);
   assert.match(script, /--proto =https/);
   assert.match(script, /openssl dgst -sha256 -sign \/etc\/fidant-relay\/tls\/turn\.key/);
   assert.doesNotMatch(userData, /static-auth-secret=|BEGIN [A-Z ]*PRIVATE KEY/);
   assert.equal(spawnSync("/bin/sh", ["-n"], { input: userData }).status, 0);
-  assert.ok(Buffer.byteLength(userData) < 16 * 1024);
+  // The largest that Lightsail has taken. It refused 15,478 bytes as over 16 KB.
+  assert.ok(Buffer.byteLength(userData) <= 14_065);
 });
 
 test("the relay's coturn keeps its hardening and peer denials, and no static secret", () => {
@@ -1738,7 +1742,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-d331414a");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-67b56fc3");
 });
 
 test("the relay box waits for its key pair, which FidantApp's key pair function makes under fidant-relay-sto-key", () => {
