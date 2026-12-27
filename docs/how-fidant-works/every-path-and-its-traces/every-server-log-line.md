@@ -15,7 +15,7 @@ A group request (0108, 0118) logs no other event, only more of the same lines, a
 | Event | Fields | Path |
 | --- | --- | --- |
 | `listening` | `port` | start |
-| `upgrade-rejected` | `reason` | failures and refusals |
+| `upgrade-rejected` | `reason`; lines with the reason `full` are also counted as the metric `SignalFull`, kept for up to 15 months | failures and refusals |
 | `bad-message` | `bytes` | failures and refusals |
 | `rate-limited` | none | failures and refusals |
 | `error` | `code` | failures and refusals |

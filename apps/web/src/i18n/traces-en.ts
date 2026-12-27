@@ -251,7 +251,7 @@ export const traces = {
       },
       log: {
         name: "Our server log",
-        kept: "14 days, then AWS deletes them, usually within 72 hours",
+        kept: "14 days, then AWS deletes them, usually within 72 hours. Count of connections refused because our server was full: up to 15 months",
         never: "Names, keys, IP addresses or file data.",
         lines: [
           [
@@ -286,6 +286,10 @@ export const traces = {
           [
             "",
             "If someone added our Slack app from fidant.se: one line saying whether it was added, and when, with nothing else.",
+          ],
+          [
+            "",
+            "If our server is full and refuses a connection: a line that says so, and when, with nothing about whose it was. We keep the number of refused connections for up to 15 months.",
           ],
           [
             "",

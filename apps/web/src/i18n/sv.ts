@@ -137,7 +137,7 @@ export const sv: { technical: Technical } = {
         heading: "Vår server och vårt relä",
         items: [
           "De har det de ser i minnet eller i korta loggar.",
-          "Bara månatliga trafiksummor sparas längre.",
+          "Några summor sparas längre: trafiken per månad, och hur många anslutningar vår server nekade för att den var full.",
           "Vad de ser beror på hur du skickar. Utforskaren nedan visar varje spår och hur länge det sparas.",
         ],
         body: [],
