@@ -1150,8 +1150,8 @@ export function attachSignaling(
     // granted, so the freed sender waits for it instead of going to the parked join. If that join
     // never comes, the parked one gets the sender after `takeoverMs` (0118).
     if (reason === "turn") {
-      // Once per turn the sender goes first in line for that join, so a repeat can't keep others out.
-      if (place !== FRONT) {
+      // Already last by now; first instead, once per turn, so a repeat can't keep others out.
+      if (place !== FRONT && guestPeer?.group) {
         places.set(key, FRONT);
       }
       clearTimeout(turnWaits.get(key));

@@ -3821,6 +3821,26 @@ test("a sender that refused with turn goes first in line for the new join, once 
   await groupJoin(card, next, link, linkId());
 });
 
+test("a sender that refuses a join without group with turn goes last in line (0218)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const mute = await wsClient(t, url);
+  mute.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  await groupJoin(one, mute, link, linkId());
+  const next = await lineUp(t, url, link);
+  one.close();
+  assert.deepEqual(await mute.next(), { t: "left", link });
+
+  const accomplice = await wsClient(t, url);
+  const attempt = linkId();
+  accomplice.send({ t: "join", link, attempt });
+  await heardJoined([accomplice, mute], link, attempt, false, false);
+  mute.send({ t: "refuse", link, attempt, reason: "turn" });
+  assert.deepEqual(await accomplice.next(), { t: "refused", reason: "turn" });
+  await groupJoin(await wsClient(t, url), next, link, linkId());
+});
+
 test("a sender that comes while another waits for its refused guest gets the parked join (0218)", async (t) => {
   const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const link = linkId();
