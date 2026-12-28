@@ -366,6 +366,6 @@ export const info: InfoText = {
     contact:
       "Fidant är ett projekt med öppen källkod, och inget företag eller ingen person ansvarar för det än. Frågor om integritet och dina uppgifter skickas till",
     contactMail:
-      "Mejl till den adressen finns hos Proton, ett schweiziskt mejlföretag. Proton säger att det lagrar mejl i Schweiz, Tyskland eller Norge. Mejl från en annan mejltjänst är oftast inte krypterat från ände till ände, så Proton kan läsa det när det kommer in. Vi har ännu ingen regel för när vi raderar mejlen. Skriv inga Fidant-länkar, filnamn eller hemligheter i mejlet.",
+      "Mejl till den adressen finns hos Proton, ett schweiziskt mejlföretag. Proton säger att det lagrar mejl i Schweiz, Tyskland eller Norge. Mejl från en annan mejltjänst är oftast inte krypterat från ände till ände, så Proton kan läsa det när det kommer in. Proton säger att det sedan krypterar mejlet och inte kan läsa innehållet efter det, men det ser fortfarande ämnesraden och bilagornas namn. Vi har ännu ingen regel för när vi raderar mejlen. Skriv inga Fidant-länkar, filnamn eller hemligheter i mejlet.",
   },
 };

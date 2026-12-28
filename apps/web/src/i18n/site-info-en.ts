@@ -369,7 +369,7 @@ export const info = {
     contact:
       "Fidant is an open-source project, and no company or person is responsible for it yet. Questions about privacy and your data go to",
     contactMail:
-      "Mail to that address is kept by Proton, a Swiss mail company. Proton says that it stores mail in Switzerland, Germany or Norway. Mail from another mail service usually isn't end-to-end encrypted, so Proton can read it as it arrives. We have no rule yet for when we delete the mail. Please don't put a Fidant link, a file name or a secret in your mail.",
+      "Mail to that address is kept by Proton, a Swiss mail company. Proton says that it stores mail in Switzerland, Germany or Norway. Mail from another mail service usually isn't end-to-end encrypted, so Proton can read it as it arrives. Proton says it then encrypts the mail and can't read its content after that, but it still sees the subject and the names of attachments. We have no rule yet for when we delete the mail. Please don't put a Fidant link, a file name or a secret in your mail.",
   },
 };
 
