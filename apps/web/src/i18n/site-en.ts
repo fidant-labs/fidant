@@ -200,19 +200,19 @@ export const en = {
     never: [
       [
         "Your file",
-        "Not the contents, size, type or file name, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se, or paste the link in either place.",
+        "Not the contents, size, type or file name, unless you type them after one of our Slack commands or put them in a mail to us, or paste the link in either place.",
       ],
       [
         "Your secret",
-        "Not a secret you share from the send page or its length, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, or paste the link in either place. Before it leaves your browser, a shared secret sent alone is padded to the same size as every other, and what is sent together is padded together.",
+        "Not a secret you share from the send page or its length, unless you type it after one of our Slack commands or put it in a mail to us, or paste the link in either place. Before it leaves your browser, a shared secret sent alone is padded to the same size as every other, and what is sent together is padded together.",
       ],
       [
         "The key",
-        "The part of the link that unlocks the file or the shared secret never reaches us, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+        "The part of the link that unlocks the file or the shared secret never reaches us, unless you paste the link after one of our Slack commands or into a mail to us.",
       ],
       [
         "Recipients' names",
-        "Not the names you give the people you send to, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se.",
+        "Not the names you give the people you send to, unless you type them after one of our Slack commands or put them in a mail to us.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     sees: [
@@ -226,7 +226,7 @@ export const en = {
       ],
       [
         "Setup messages",
-        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se. The sender's public key on the Request a file page isn't locked, and it isn't secret.",
+        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them, unless you paste the link after one of our Slack commands or into a mail to us. The sender's public key on the Request a file page isn't locked, and it isn't secret.",
       ],
       [
         "The sender's relay choice",

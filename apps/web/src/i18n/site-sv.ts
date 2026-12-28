@@ -192,19 +192,19 @@ export const sv: BaseMessages = {
     never: [
       [
         "Din fil",
-        "Varken innehållet, storleken, filtypen eller filnamnet, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller klistrar in länken på något av de ställena.",
+        "Varken innehållet, storleken, filtypen eller filnamnet, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till oss, eller klistrar in länken på något av de ställena.",
       ],
       [
         "Din hemlighet",
-        "Varken hemligheten du delar från Skicka-sidan eller dess längd, om du inte skriver den efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller klistrar in länken på något av de ställena. Innan den lämnar din webbläsare fylls en delad hemlighet som skickas ensam ut till samma storlek som alla andra, och det som skickas tillsammans fylls ut tillsammans.",
+        "Varken hemligheten du delar från Skicka-sidan eller dess längd, om du inte skriver den efter ett av våra Slack-kommandon eller i ett mejl till oss, eller klistrar in länken på något av de ställena. Innan den lämnar din webbläsare fylls en delad hemlighet som skickas ensam ut till samma storlek som alla andra, och det som skickas tillsammans fylls ut tillsammans.",
       ],
       [
         "Nyckeln",
-        "Den del av länken som låser upp filen eller den delade hemligheten når aldrig oss, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+        "Den del av länken som låser upp filen eller den delade hemligheten når aldrig oss, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till oss.",
       ],
       [
         "Mottagarnas namn",
-        "Inte namnen du ger dem du skickar till, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+        "Inte namnen du ger dem du skickar till, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till oss.",
       ],
     ],
     sees: [
@@ -218,7 +218,7 @@ export const sv: BaseMessages = {
       ],
       [
         "Uppkopplingsmeddelanden",
-        "Några små, låsta meddelanden som hjälper de två webbläsarna att ansluta. Vi skickar dem vidare och sparar dem inte. Vi kan inte läsa dem, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Avsändarens publika nyckel på sidan Be om en fil är inte låst, och den är inte heller hemlig.",
+        "Några små, låsta meddelanden som hjälper de två webbläsarna att ansluta. Vi skickar dem vidare och sparar dem inte. Vi kan inte läsa dem, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till oss. Avsändarens publika nyckel på sidan Be om en fil är inte låst, och den är inte heller hemlig.",
       ],
       [
         "Avsändarens val om reläet",

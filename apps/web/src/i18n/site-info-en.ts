@@ -98,7 +98,7 @@ export const info = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go from the sender's device to the recipient's device, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go from the sender's device to the recipient's device, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to us, and we never keep it (except in such a mail), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
@@ -172,7 +172,7 @@ export const info = {
         heading: "How the file is protected",
         body: [
           "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link. A request link from the Request a file page holds no key: the page and its sender each make a key pair and work out the key from them, and only the public keys pass through our server.",
-          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se. On the Request a file page, the sender's public key passes unencrypted, but it isn't secret.",
+          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them, unless you paste the link after one of our Slack commands or into a mail to us. On the Request a file page, the sender's public key passes unencrypted, but it isn't secret.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
           "The pages may connect only to our own site and our server's own address. The send page, opened at the address the CLI opens, may also connect to 127.0.0.1 on your own computer, for a file the CLI hands it and to tell the CLI when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post the link, key included, into the conversation after a line that mentions you.",
         ],
@@ -324,7 +324,7 @@ export const info = {
   },
   privacy: {
     title: "Privacy",
-    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se, or paste the link in either place. Below is what we see and keep, and for how long.",
+    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to us, or paste the link in either place. Below is what we see and keep, and for how long.",
     neverHeading: "What we never get",
     seesHeading: "What our server and the CDN see",
     countries:
@@ -340,17 +340,17 @@ export const info = {
       "Mail you send to limit@relay.fidant.se goes to Amazon's mail service, Amazon SES, which checks it for spam and viruses and stores it for us in AWS's Stockholm region. SES stores the raw message: your mail address and name as your mail shows them, what you write, any attachment, and the details your mail provider adds, such as the servers it passed through and the network address it used. It isn't end-to-end encrypted, so AWS can read it, and so can the automated jobs that set up our AWS services, through what they set up. We read it to handle your request. Please don't put a Fidant link, a file name or a secret in your mail. We send no automatic reply. The stored mail is kept until 30 days after it arrives, and Amazon S3 removes it after that. Each mail also sends us an alert with its size, a checksum of it and the time it came, which we keep until we delete it. AWS also keeps counts and sizes of these mails, and when they came, in its own metrics, which it keeps for up to 15 months, and in our bill. They name no one, but on a quiet day they can show roughly how big one mail was and when it came. Your own mail provider keeps a copy too, in your Sent folder.",
     browserHeading: "What your browser keeps",
     browserChoices:
-      "If you choose a language or a theme at the bottom of a page, your browser saves your choice, so the site looks the same next time. The choice stays in your browser until you clear the site's data there. Some browsers clear it sooner by themselves. If you choose System as the theme, the saved theme is removed.",
+      "If you choose a language or a theme at the bottom of a page, your browser saves your choice, so the site looks the same next time. The choice stays in your browser until you clear it or your browser does. If you choose System as the theme, the saved theme is removed.",
     browserRelay:
-      "If you receive something and a direct connection doesn't work, the sender can allow our relay. Your browser then saves that they did, with the link's ID, so the relay still works if you reload the page. It is saved for that tab only, until you close the tab.",
+      "If you receive something and a direct connection doesn't work, the sender can allow our relay. Your browser then saves that they did, with the link's ID, so the relay still works if you reload the page. It is saved for that tab, at most until you close it.",
     browserOwn:
-      "Your browser also keeps things by itself, as with any website: the addresses you have opened, page icons, copies of our pages' code, and tabs it can open again. If you open a link to receive something, the whole link is in your browser's history until you clear it. The link stops working when the sender's page closes, if not before.",
+      "Your browser also keeps things by itself, as with any website: the addresses you have opened, page icons, copies of our pages' code, and tabs it can open again. It can also keep a list of what you downloaded, with file names. If you open a link to receive something, the whole link is in your browser's history until you clear it or your browser does. The link stops working when the sender's page closes, if not before.",
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
       "If you request a file on the Request a file page, anyone who has your request link can send you a file of their own, and every sender that connects before the page takes a reply learns your IP address, that your page is open, the labels and options of what you asked for and any name you gave, whoever it is. The page takes the first reply with up to 32 MiB of files without asking you, unless a key fingerprint or safety number you check holds it, and keeps it in the tab until you press Download. On a group request, anyone with the link can submit as often as they like, and every sender that connects while the link collects learns the same, each time.",
       "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
-      "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+      "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what, unless you paste the link after one of our Slack commands or into a mail to us.",
       "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",
     ],
     limitsLink: ["Every risk, and what Fidant does about it", "/how/risks"] as readonly [
@@ -369,7 +369,7 @@ export const info = {
     contact:
       "Fidant is an open-source project, and no company or person is responsible for it yet. Questions about privacy and your data go to",
     contactMail:
-      "Mail to that address is kept by Proton, a Swiss mail company. Proton says that it stores mail in Switzerland, Germany or Norway. We have no rule yet for when we delete it. Please don't put a Fidant link, a file name or a secret in your mail.",
+      "Mail to that address is kept by Proton, a Swiss mail company. Proton says that it stores mail in Switzerland, Germany or Norway. Mail from another mail service usually isn't end-to-end encrypted, so Proton can read it as it arrives. We have no rule yet for when we delete the mail. Please don't put a Fidant link, a file name or a secret in your mail.",
   },
 };
 
