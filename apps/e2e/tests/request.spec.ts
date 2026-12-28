@@ -4761,10 +4761,12 @@ test("a group link closes by itself at the number of submissions picked for it",
   // Once the card is gone, nobody can say: the page says what it can't tell.
   await page.getByRole("button", { name: "Remove Group 1" }).click();
   await page.clock.runFor(100);
-  const last = await openSubmit(demo, link, "sender-last");
-  await expect(
-    last.getByText("This page can't tell if it is closed", { exact: false }),
-  ).toBeVisible();
+  const last = await openSubmit(demo, link, "sender-last", (p) => p.clock.install());
+  await expect(last.getByText("Waiting for the requester's page")).toBeVisible();
+  const cannotTell = last.getByText("This page can't tell if it is closed", { exact: false });
+  await expect(cannotTell).toHaveCount(0);
+  await last.clock.fastForward(5_000);
+  await expect(cannotTell).toBeVisible();
   await expect(closed(last)).toHaveCount(0);
 });
 

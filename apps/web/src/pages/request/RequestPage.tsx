@@ -48,7 +48,7 @@ import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import type { LinkPage } from "../receive/view.ts";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
-import { TAB_FULL_BYTES } from "./group-full.ts";
+import { answering, MAX_REQUEST_LINKS, TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
 import { type BarLink, holdsBack, linkTraces, requestBar } from "./request-bar.ts";
@@ -87,13 +87,6 @@ function put<T>(all: Record<number, T>, key: number, value: T | undefined): Reco
   const { [key]: _, ...rest } = all;
   return value === undefined ? rest : { ...rest, [key]: value };
 }
-
-/**
- * Links that may wait at once. The server parks at most LIMITS.parkedPerAddress waiting joins per
- * client address (apps/server/src/signaling.ts), shared by every tab on it; a link past them
- * still works, but retries every few seconds (decision 0112).
- */
-export const MAX_REQUEST_LINKS = 8;
 
 /** A group card's files, and its files plus the memory its pairings and parked join reserve. */
 export type TabBytes = { files: number; held: number };
@@ -364,11 +357,11 @@ export function RequestPage({
   };
 
   const allDone = links.length > 0 && open.length === 0;
-  // The closed group links whose cards tell late senders so: the newest, and only as many as the
-  // open links leave of the address's waiting joins (decision 0227).
   const closed = links.filter((link) => link.group && statuses[link.key] === "done");
-  const spare = MAX_REQUEST_LINKS - open.length;
-  const answering = new Set(closed.slice(Math.max(0, closed.length - spare)).map(({ key }) => key));
+  const answers = answering(
+    closed.map(({ key }) => key),
+    open.length,
+  );
   useEffect(() => {
     onStatus(
       overallStatus(links.map((link) => statuses[link.key] ?? (preview ? "idle" : "active"))),
@@ -618,7 +611,7 @@ export function RequestPage({
                 preview={each?.[link.key] ?? preview}
                 tab={tab}
                 tabFiles={tabFiles}
-                answers={answering.has(link.key)}
+                answers={answers.includes(link.key)}
                 onTab={onTab}
                 server={server}
                 onNumber={onNumber}

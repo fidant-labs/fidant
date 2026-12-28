@@ -857,7 +857,8 @@ export const transfer: TransferText = {
       tooSlow:
         "Sidan hos den som bad om det slutade vänta, troligen för att det tog för lång tid, så inget kom fram.",
       closed: "Länken har stängts. Den som bad om det tar inte emot fler svar på den.",
-      closedUnconfirmed: "Vi har ingen bekräftelse på att ditt kom fram.",
+      closedUnconfirmed: "Det finns ingen bekräftelse på att ditt kom fram.",
+      closedNext: "Be om en ny länk om du fortfarande behöver skicka in.",
       next: {
         declined: "Om de väntar på svar på länken igen erbjuds det på nytt.",
         failed: "Det skickas igen när deras sida ansluter igen.",

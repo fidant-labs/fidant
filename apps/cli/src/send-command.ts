@@ -61,7 +61,7 @@ const TOO_SLOW =
 
 /** The end line when the request's page proved that its link has closed (0227). */
 const CLOSED =
-  "This request link has closed: the person who asked takes no more submissions on it. Yours wasn't confirmed as received.";
+  "This request link has closed: the person who asked takes no more submissions on it. Yours wasn't confirmed as received. Ask them for a new link if you still need to submit.";
 
 /**
  * What the CLI prints when the server still holds the request it submits to for another

@@ -43,5 +43,8 @@ test("a check limit says the link is used up, alone", () => {
 });
 
 test("a closed link says so and promises no retry", () => {
-  assert.equal(problemOf(failed(LINK_CLOSED), t, false), t.status.closed);
+  assert.equal(
+    problemOf(failed(LINK_CLOSED), t, false),
+    `${t.status.closed} ${t.status.closedNext}`,
+  );
 });

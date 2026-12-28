@@ -955,6 +955,8 @@ export const transfer = {
       closed: "This link has closed. The person who asked takes no more submissions on it.",
       /** After `closed`, once something was submitted. */
       closedUnconfirmed: "Yours wasn't confirmed as received.",
+      /** Last, after either. */
+      closedNext: "Ask them for a new link if you still need to submit.",
       /** What happens after one of those four ends, unless the link is used up. */
       next: {
         declined: "If they wait for a submission on this link again, it is offered again.",

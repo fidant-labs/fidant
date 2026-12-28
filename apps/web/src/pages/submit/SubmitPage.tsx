@@ -25,6 +25,7 @@ import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
 import {
   initialSenderState,
+  LINK_CLOSED,
   type Recipient,
   SENDER_OUTDATED,
   type SenderState,
@@ -52,7 +53,7 @@ import { useSender } from "../../lib/use-sender.ts";
 import type { ErrorOf } from "../send/SendPage.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
 import type { LostFiles } from "./form-fill.ts";
-import { KeyCheck, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
+import { KeyCheck, SubmissionCard, SubmitNotice, WaitingHint } from "./SubmissionCard.tsx";
 import { problemOf } from "./submit-status.ts";
 
 /** The answer to the form: Submit resolves it, and every attempt awaits it. */
@@ -456,7 +457,7 @@ export function SubmitPage({
         </p>
         {!form && !blocked && !troubled && (
           <>
-            <Hint class="mt-1 mb-0">{t.submit.waitingHint}</Hint>
+            <WaitingHint />
             {/* Where the form will be, shaped like the drop box. Nothing to read. */}
             <div
               class="mt-6 h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
@@ -537,7 +538,7 @@ export function SubmitPage({
                 <span role="status">
                   {fileStatus === "preparing"
                     ? t.send.preparing
-                    : submitted && !delivered && !usedUp
+                    : submitted && !delivered && !usedUp && recipient?.error !== LINK_CLOSED
                       ? t.submit.locked
                       : ""}
                 </span>

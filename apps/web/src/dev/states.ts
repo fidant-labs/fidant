@@ -18,7 +18,8 @@ import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
 import type { ReceivePreview, Submission } from "../pages/receive/ReceivePage.tsx";
 import type { View } from "../pages/receive/view.ts";
-import { MAX_REQUEST_LINKS, type RequestPreview } from "../pages/request/RequestPage.tsx";
+import { MAX_REQUEST_LINKS } from "../pages/request/group-full.ts";
+import type { RequestPreview } from "../pages/request/RequestPage.tsx";
 import type { SendPreview } from "../pages/send/SendPage.tsx";
 import type { SubmitPreview } from "../pages/submit/SubmitPage.tsx";
 

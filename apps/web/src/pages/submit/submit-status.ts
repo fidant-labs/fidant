@@ -55,7 +55,7 @@ export function problemOf(
     case TOO_SMALL_FOR_TEXT:
       return ended(t, "unsendable", usedUp);
     case LINK_CLOSED:
-      return status.closed;
+      return `${status.closed} ${status.closedNext}`;
     case SENDER_OUTDATED:
       return t.outdated;
     case RECIPIENT_OUTDATED:
