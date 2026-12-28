@@ -19,8 +19,8 @@ import {
 /** By recipient name, which is unique and survives a link swap. */
 export type ActivityLogs = ReadonlyMap<string, ActivityLog>;
 
-/** How an attempt that was in `status` ended. Not read from its error, which a link that locks at once replaces. */
-function endOf(status: Recipient["status"], action: SenderAction): ActivityEvent {
+/** How the attempt of a recipient, as it was before `action`, ended. Not read from its error, which a link that locks at once replaces. */
+function endOf({ status, jobKey }: Recipient, action: SenderAction): ActivityEvent {
   switch (action.type) {
     case "receipt":
       return action.match ? "delivered" : "damaged";
@@ -31,7 +31,7 @@ function endOf(status: Recipient["status"], action: SenderAction): ActivityEvent
     case "outdated":
       return "outdated";
     case "declined":
-      return status === "receiving" ? "interrupted" : "declined";
+      return status === "receiving" && jobKey !== undefined ? "interrupted" : "declined";
     case "timeout":
       return status === "checking" ? "expired" : "failed";
     default:
@@ -52,7 +52,7 @@ function sendEvents(a: Recipient, b: Recipient, action: SenderAction): ActivityE
   }
   if (isActive(a) && !isActive(b)) {
     if (action.type !== "stalled" || dead(b)) {
-      events.push(endOf(a.status, action));
+      events.push(endOf(a, action));
     } else {
       events.push("asked", ...(b.ask === undefined ? (["allowed"] as const) : []));
     }

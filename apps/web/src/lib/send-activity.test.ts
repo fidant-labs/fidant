@@ -228,6 +228,11 @@ test("the ways an open connection ends", () => {
   assert.deepEqual(events([...open, drop]), [...start, "ended"]);
   assert.deepEqual(events([...open, { type: "declined", linkId: "a" }]), [...start, "declined"]);
   assert.deepEqual(events([...open, on("accepted"), drop]), [...start, "sending", "interrupted"]);
+  assert.deepEqual(events([...open, on("accepted"), { type: "declined", linkId: "a" }]), [
+    ...start,
+    "sending",
+    "declined",
+  ]);
   assert.deepEqual(
     events([...open, on("accepted"), { type: "receipt", linkId: "a", match: false }]),
     [...start, "sending", "damaged"],

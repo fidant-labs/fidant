@@ -4,8 +4,13 @@
 // step 1 shows on its own before Submit, because the requester's form can't arrive until it is
 // solved.
 
-import { CHECK_ATTEMPTS, type Recipient, wentStraight } from "@fidant/transfer/sender-state";
-import { useRef } from "preact/hooks";
+import {
+  CHECK_ATTEMPTS,
+  LINK_CLOSED,
+  type Recipient,
+  wentStraight,
+} from "@fidant/transfer/sender-state";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
 import { AllowButton } from "../../components/AllowButton.tsx";
@@ -14,6 +19,7 @@ import { ItemCard } from "../../components/ItemCard.tsx";
 import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
+import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
@@ -22,6 +28,25 @@ import { problemOf, statusOf } from "./submit-status.ts";
 
 /** The submission's check in the page's dialog, and its status line, which takes focus after an answer. */
 export const CHECK_ID = "submission";
+
+/** How long a wait lasts before the page says what it can't tell: most connect well before it. */
+const WAITING_HINT_MS = 5000;
+
+/** Under a waiting line, once the wait has lasted a while (decision 0227). */
+export function WaitingHint() {
+  const { t } = useI18n();
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLong(true), WAITING_HINT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  // Always there, so a screen reader announces the text when it appears.
+  return (
+    <Hint class="mt-1 mb-0 empty:sr-only" role="status">
+      {long && t.submit.waitingHint}
+    </Hint>
+  );
+}
 
 /** A connection problem before Submit. Always rendered, so the sentence is announced when it appears. */
 export function SubmitNotice({
@@ -143,7 +168,11 @@ export function SubmissionCard({
   onRemove(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemOf(recipient, t.submit, usedUp);
+  const closed = recipient?.error === LINK_CLOSED;
+  const { closed: said, closedUnconfirmed, closedNext } = t.submit.status;
+  const problem = closed
+    ? `${said} ${closedUnconfirmed} ${closedNext}`
+    : problemOf(recipient, t.submit, usedUp, size > 0);
   const asked = recipient?.ask !== undefined;
   const status = recipient?.status ?? "waiting";
   const differs = hold?.differs === true && !asked;
@@ -185,7 +214,7 @@ export function SubmissionCard({
         ) : (
           status === "declined" && <Icon name="declined" />
         )}
-        <span>
+        <span class="whitespace-pre-line">
           {straight
             ? t.send.straight.status
             : differs
@@ -193,11 +222,12 @@ export function SubmissionCard({
               : (problem ?? (held ? t.submit.check.held : statusOf(recipient, t.submit, usedUp)))}
         </span>
       </p>
+      {status === "waiting" && !problem && <WaitingHint />}
       {recipient?.path && <PathNote path={recipient.path} straight={straight} />}
       {status === "receiving" && size > 0 && (
         <SentLine label={t.submit.progress} sent={sent} size={size} />
       )}
-      {!usedUp && (
+      {!usedUp && !closed && (
         <KeyCheck
           fingerprint={fingerprint}
           number={number}

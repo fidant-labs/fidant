@@ -3,11 +3,12 @@
 // sender with the receive page it holds. The rules are the decisions': the link and the card 0063,
 // 0084 and 0112, the held join 0074, the pin 0084 and 0107, the fingerprint 0084 and 0107, the
 // safety number 0120, taking an answer without a click 0121, group requests 0108, 0116, 0118,
-// 0122, 0124 and 0138.
+// 0122, 0124 and 0138, and answering late senders once a group link has closed 0227.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
 
+import { answerClosed } from "@fidant/transfer/closed-link";
 import type { Field } from "@fidant/transfer/form";
 import { groupWaits, MAX_GROUP_TAB_BYTES } from "@fidant/transfer/group-caps";
 import { MAX_ANSWERS } from "@fidant/transfer/receiver-controller";
@@ -38,6 +39,7 @@ import { formatBytes } from "../../lib/format.ts";
 import { type RequestReport, requestReporter } from "../../lib/request-activity.ts";
 import { watched } from "../../lib/server-watch.ts";
 import { writeSession } from "../../lib/session.ts";
+import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import type { LinkPage } from "../receive/view.ts";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
@@ -72,6 +74,7 @@ export function RequestLink({
   preview,
   tab,
   tabFiles,
+  answers,
   onTab,
   server,
   onNumber,
@@ -107,6 +110,8 @@ export function RequestLink({
   tab: Map<number, TabBytes>;
   /** The bytes of files every group card in the tab holds. */
   tabFiles: number;
+  /** Whether this card, once its group link has closed, may hold a join to tell late senders so (decision 0227). */
+  answers: boolean;
   /** This card's entry in `tab` changed or went. */
   onTab(): void;
   /** Told while a receive page here waits without the server. */
@@ -397,6 +402,18 @@ export function RequestLink({
     }
   }, [ended]);
 
+  useEffect(
+    () =>
+      ended && answers && made && !preview
+        ? answerClosed({
+            request: made,
+            signalingUrl: defaultSignalingUrl(),
+            relayUrls: namedRelayUrls(),
+          })
+        : undefined,
+    [ended, answers, made, preview],
+  );
+
   // Stopping, or the last submission, removed the Stop collecting controls, which may have had
   // focus; the card's name, described by the ended text, then takes it. Focus elsewhere stays.
   useEffect(() => {
@@ -513,6 +530,7 @@ export function RequestLink({
                   ? a.group.fullTab(formatBytes(MAX_GROUP_TAB_BYTES, lang))
                   : a.group.stopped
               : a.used}
+            {ended && answers && ` ${a.group.tells}`}
           </Hint>
         )}
         {/* Always there on a group card, so a screen reader announces when it waits for room. */}

@@ -40,7 +40,8 @@
 // transfer to a recipient link never has one.
 //
 // DECLINE: answers META in ACCEPT's place. After ACCEPT it means that the recipient
-// stopped the transfer (docs/decisions/0125-group-pairing-time-limit.md).
+// stopped the transfer: it stalled (docs/decisions/0125-group-pairing-time-limit.md) or
+// its files are too large (docs/decisions/0222-cli-group-limits.md).
 //
 // Padding: anyone who can see frame sizes (the network, a TURN relay) learns
 // only paddedLength(size, chunkSize) of the file, never its exact size, and

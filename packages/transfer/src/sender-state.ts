@@ -21,7 +21,7 @@
 // | offered                        | accepted       | receiving  |                    |
 // | offered                        | declined       | declined   | close              |
 // | receiving (11)                 | declined       | failed, locked | close          |
-// | receiving                      | declined       | waiting    | refuse drop, close |
+// | receiving                      | declined       | declined   | close              |
 // | receiving                      | progress       | receiving  |                    |
 // | receiving                      | end-sent       | (same)     |                    |
 // | receiving                      | receipt-in (12) | (same)    |                    |
@@ -42,6 +42,7 @@
 // | offered, receiving             | file-lost      | (same)     |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
 // | (its attempt matches)          | path           | (same)     |                    |
+// | connecting (11)                | closed         | failed, locked | close          |
 // | waiting (11)                   | used-up        | failed, locked |                |
 // | declined, failed (11)          | used-up        | (same), locked |                |
 // | (not on the list)              | joined         | -          | refuse unknown     |
@@ -143,12 +144,17 @@
 //   opened and turned down. The link stays usable: the next join starts over,
 //   exactly like a join from "waiting".
 // - A decline while receiving means the requester's page stopped a submission it
-//   had accepted, because it stalled (decision 0125). The recipient is marked
-//   "failed" with TOO_SLOW and `locked`, so the sender lets go of the group's
+//   had accepted, because it stalled (decision 0125) or its files were over the
+//   requester's limit (decision 0222), which DECLINE doesn't tell. The recipient
+//   is marked "failed" with TOO_SLOW and `locked`, so the sender lets go of the
 //   link: every later join is refused with "used", and `hostedLinks` leaves it
 //   out. The attempt is only closed, not refused: the `host` that follows drops
-//   the link. On a recipient link, where no page sends it, it ends the attempt as
-//   `dropped` does.
+//   the link. On a recipient link only `fidant receive` sends it, for files over
+//   its limit (0222), and it is the same decline as at the offer.
+// - `closed` means the requester's page said, sealed with the link's key, that its
+//   group link takes no more submissions (decision 0227). The recipient is marked "failed" with
+//   LINK_CLOSED and `locked`, as after a stalled submission: the `host` that
+//   follows drops the link.
 // - A mismatching RECEIPT marks the recipient "failed" with an error. The link
 //   stays usable: the next join clears the error and starts over, exactly like
 //   a join from "waiting".
@@ -380,7 +386,7 @@ export type Recipient = {
   readonly jobKey?: string;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
-  /** The check failed CHECK_ATTEMPTS times, a request link had that many offers, the file was lost, or the requester's page stopped the submission: the link is no longer hosted. */
+  /** The check failed CHECK_ATTEMPTS times, a request link had that many offers, the file was lost, the requester's page stopped the submission, or its link takes no more: the link is no longer hosted. */
   readonly locked?: true;
 };
 
@@ -467,6 +473,8 @@ export type SenderAction =
   /** The recipient declined the offer, or stopped the transfer after accepting it. */
   | { type: "declined"; linkId: string }
   | { type: "unsendable"; linkId: string }
+  /** The requester's page proved that its group link takes no more submissions (decision 0227). */
+  | { type: "closed"; linkId: string }
   /** A request link with no attempt under way had CHECK_ATTEMPTS offers (decision 0127 point 7). */
   | { type: "used-up"; linkId: string }
   /** The two pages run different frame versions; `older` is the one that must reload. */
@@ -508,8 +516,8 @@ export const SENDER_OUTDATED = "This page runs an older version than the recipie
 export const RECIPIENT_OUTDATED = "The recipient's page runs an older version than this one.";
 export const INTERRUPTED = "The connection ended while the file was on its way.";
 export const FILE_LOST = "The file can't be sent any more, so this link no longer works.";
-export const TOO_SLOW =
-  "The requester's page stopped the submission, most likely because it took too long.";
+export const TOO_SLOW = "The requester's side stopped the submission after accepting it.";
+export const LINK_CLOSED = "The requester's page takes no more submissions on this link.";
 export type RecipientError =
   | typeof INTERRUPTED
   | typeof CHECKSUM_MISMATCH
@@ -520,7 +528,8 @@ export type RecipientError =
   | typeof SENDER_OUTDATED
   | typeof RECIPIENT_OUTDATED
   | typeof FILE_LOST
-  | typeof TOO_SLOW;
+  | typeof TOO_SLOW
+  | typeof LINK_CLOSED;
 
 export const initialSenderState: SenderState = { recipients: [] };
 
@@ -900,20 +909,22 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       const allowed = update(asked, { type: "allow", linkId });
       return { state: allowed.state, effects: [{ type: "close", linkId }, ...allowed.effects] };
     }
-    case "declined":
-      if (current.status === "receiving") {
-        return current.jobKey === undefined
-          ? interrupt(state, current, false, true)
-          : {
-              state: replace(state, {
-                ...reset(current, "failed"),
-                error: TOO_SLOW,
-                locked: true,
-              }),
-              effects: [{ type: "close", linkId }],
-            };
+    case "closed":
+      if (current.status !== "connecting" || current.jobKey === undefined) {
+        return unchanged;
       }
-      if (current.status !== "offered") {
+      return {
+        state: replace(state, { ...reset(current, "failed"), error: LINK_CLOSED, locked: true }),
+        effects: [{ type: "close", linkId }],
+      };
+    case "declined":
+      if (current.status === "receiving" && current.jobKey !== undefined) {
+        return {
+          state: replace(state, { ...reset(current, "failed"), error: TOO_SLOW, locked: true }),
+          effects: [{ type: "close", linkId }],
+        };
+      }
+      if (current.status !== "offered" && current.status !== "receiving") {
         return unchanged;
       }
       return {
@@ -1065,15 +1076,9 @@ function lose(recipient: Recipient, effects: SenderEffect[]): Recipient {
 /**
  * Ends an active attempt whose connection dropped or timed out, unless its receipt is in: back to
  * waiting. With `rejoin`, a recipient whose channel opened and that has no `check` is refused with
- * "turn", which makes its page join again as a new attempt; otherwise with "drop". `declined`: the
- * recipient stopped it, so it kept nothing.
+ * "turn", which makes its page join again as a new attempt; otherwise with "drop".
  */
-function interrupt(
-  state: SenderState,
-  current: Recipient,
-  rejoin: boolean,
-  declined = false,
-): SenderUpdate {
+function interrupt(state: SenderState, current: Recipient, rejoin: boolean): SenderUpdate {
   if (current.receiptIn) {
     return { state, effects: [] };
   }
@@ -1085,7 +1090,7 @@ function interrupt(
       ...failedCheck(current, waiting(current, current.status === "connecting")),
       // Says why the card is back at waiting; the next join clears it.
       ...(current.status === "receiving" && { error: INTERRUPTED }),
-      ...(current.endSent && !declined && { unconfirmed: true }),
+      ...(current.endSent && { unconfirmed: true }),
     },
     rejoin && opened && !current.check ? "turn" : "drop",
   );

@@ -28,6 +28,7 @@ import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
 import {
   initialSenderState,
+  LINK_CLOSED,
   type Recipient,
   SENDER_OUTDATED,
   type SenderState,
@@ -59,7 +60,13 @@ import type { ErrorOf } from "../send/SendPage.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
 import type { LostFiles } from "./form-fill.ts";
 import { holdOf, type NumberAnswer } from "./number-check.ts";
-import { CHECK_ID, KeyCheck, SubmissionCard, SubmitNotice } from "./SubmissionCard.tsx";
+import {
+  CHECK_ID,
+  KeyCheck,
+  SubmissionCard,
+  SubmitNotice,
+  WaitingHint,
+} from "./SubmissionCard.tsx";
 import { problemOf } from "./submit-status.ts";
 
 /** The answer to the form, and whether it waits for the safety number: Submit resolves it, and every attempt awaits it. */
@@ -545,11 +552,14 @@ export function SubmitPage({
               : t.submit.status.waiting}
         </p>
         {!form && !blocked && !troubled && (
-          // Where the form will be, shaped like the drop box. Nothing to read.
-          <div
-            class="mt-6 h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
-            aria-hidden="true"
-          />
+          <>
+            <WaitingHint />
+            {/* Where the form will be, shaped like the drop box. Nothing to read. */}
+            <div
+              class="mt-6 h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          </>
         )}
 
         {/* Kept once shown, so a later outdated page doesn't wipe what was filled in. */}
@@ -645,7 +655,7 @@ export function SubmitPage({
                 <span role="status">
                   {fileStatus === "preparing"
                     ? t.send.preparing
-                    : submitted && !delivered && !usedUp
+                    : submitted && !delivered && !usedUp && recipient?.error !== LINK_CLOSED
                       ? t.submit.locked
                       : ""}
                 </span>

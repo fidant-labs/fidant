@@ -190,7 +190,7 @@ export const traces = {
           ],
           [
             "",
-            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many links wait from its address. On a group request, that the link is a group's, each sender connected to it at once, and each sender waiting in line for it and in which order. The sender's public key, which passes through unencrypted before the setup messages.",
+            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many links wait from its address. On a group request, that the link is a group's, each sender connected to it at once, each sender waiting in line for it and in which order, and, while the page answers late senders on a link that stopped collecting (at most 2 links per page), that the link has closed and which late senders the page has told. The sender's public key, which passes through unencrypted before the setup messages.",
           ],
           [
             "",
@@ -305,7 +305,7 @@ export const traces = {
           ],
           [
             "",
-            "If the recipient requested the file on the Request a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so. On a group request, which collects from anyone with the link, the same lines come again for each submission, under the same 6 characters: when a sender's page opens and connects, when the requester's page waits for the next sender, when the sender's page lets go of the link while its person fills in the form or after the requester's page stopped its submission, and when the sender presses Submit. Up to 4 senders connect at once, so their lines mix. So our server can count the submit pages opened and the submissions, and see when each came and how many overlap. Link IDs and times aren't secret.",
+            "If the recipient requested the file on the Request a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so. On a group request, which collects from anyone with the link, the same lines come again for each submission, under the same 6 characters: when a sender's page opens and connects, when the requester's page waits for the next sender, when the sender's page lets go of the link while its person fills in the form or after the requester's page stopped its submission, and when the sender presses Submit. Up to 4 senders connect at once, so their lines mix. So our server can count the submit pages opened and the submissions, and see when each came and how many overlap. If the page stays open after it stopped collecting, the same lines come for each late sender it tells that the link has closed. Link IDs and times aren't secret.",
           ],
           [
             "",
@@ -446,11 +446,11 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: a log for each request link, under Activity on its card: when it was opened, connected, failed or received something and, on a group request, which sender it was, as a number, with the public key of each sender that opened the link, whether or not it then connected, so the number stays the same. Never a name, link, file name or IP address. Only in the tab's memory and never sent, until they remove the link, make a new request, close the tab or reload it.",
+            "If they requested the file on the Request a file page: a log for each request link, under Activity on its card: when it was opened, connected, failed or received something and, on a group request, which sender it was, as a number, with the public key of each sender that opened the link while it collected, whether or not it then connected, so the number stays the same. Never a name, link, file name or IP address. Only in the tab's memory and never sent, until they remove the link, make a new request, close the tab or reload it.",
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open, the request's labels and options and any name they gave, whoever it is. Until the page takes a reply, by itself for one with up to 32 MiB of files or when they press Receive, so does every sender that connects after it. On a group request, every sender that connects learns this, each time.",
+            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open, the request's labels and options and any name they gave, whoever it is. Until the page takes a reply, by itself for one with up to 32 MiB of files or when they press Receive, so does every sender that connects after it. On a group request, every sender that connects while the link collects learns this, each time. After that, a late sender learns only that the link has closed and that the page is open.",
           ],
           ["", "Their theme and language choice, in the browser's local storage, until cleared."],
         ],

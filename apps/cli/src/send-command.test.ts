@@ -189,6 +189,14 @@ test("a declined file still says the file", async (t) => {
   assert.match(run.err.text, /The recipient declined the file\.\n$/);
 });
 
+test("a file the recipient declines after accepting it is a decline too (0222)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false);
+  run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, 0, 0, "stop"), openInfo());
+  assert.equal(await run.code, EXIT.declined);
+  assert.match(run.err.text, /Sending…\nThe recipient declined the file\.\n$/);
+});
+
 test("a secret nobody takes says the secret", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const run = await joined({ texts: [SECRET] }, true);
@@ -251,6 +259,7 @@ test("each ending without the menu has its own exit code (0057)", () => {
     outdated: 21,
     "peer-outdated": 21,
     "too-slow": 21,
+    closed: 20,
     "used-up": 21,
     failed: 21,
     timeout: 124,
@@ -1254,10 +1263,12 @@ for (const [input, field, said] of [
 }
 
 test("fidant submit ends with 21 and says why when the page stops the submission after accepting it (0125)", async (t) => {
-  for (const input of [undefined, { texts: [SECRET] }]) {
+  const empty = join(dir, "empty.txt");
+  await writeFile(empty, "");
+  for (const input of [undefined, { texts: [SECRET] }, { paths: [empty] }]) {
     const run = await submitting(t, input);
     const peer = await run.f.join(run.linkId, ATTEMPT);
-    const form = encodeFields([{ kind: input ? "text" : "file", label: "Photo" }], true);
+    const form = encodeFields([{ kind: input?.texts ? "text" : "file", label: "Photo" }], true);
     peer.onOpen?.(
       acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "stop", undefined, form),
       openInfo(),
@@ -1268,12 +1279,16 @@ test("fidant submit ends with 21 and says why when the page stops the submission
     assert.deepEqual(host?.t === "host" && host.links, [], "the link is let go");
     assert.ok(
       run.err.text.endsWith(
-        `Sending…\nThe requester's page stopped the submission before it had arrived, most likely because it took too long. Run fidant submit again to retry.\n`,
+        input
+          ? "\nThe requester's side stopped the submission before all of it had arrived, most likely because it took too long. Run fidant submit again to retry.\n"
+          : "\nThe requester's side stopped the submission before all of it had arrived: it took too long, or the files are larger than they take. If the files may be too large, ask how much they take. Otherwise, run fidant submit again to retry.\n",
       ),
       run.err.text,
     );
     assert.deepEqual(run.out, [], "nothing on stdout");
-    assertNoSecret(run.err.text);
+    if (input?.texts) {
+      assertNoSecret(run.err.text);
+    }
     t.mock.timers.reset();
   }
 });

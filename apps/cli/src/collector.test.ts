@@ -54,7 +54,9 @@ const EVENTS: Record<string, ReceiverEvent> = {
 };
 
 /** Collects with fake receivers. */
-async function start(): Promise<Harness> {
+async function start(
+  limits: Pick<Parameters<typeof collectRequest>[0], "max" | "maxSize"> = {},
+): Promise<Harness> {
   const runs: Run[] = [];
   const reports: string[][] = [];
   const collector = collectRequest({
@@ -62,6 +64,7 @@ async function start(): Promise<Harness> {
     folder: "/nowhere",
     signalingUrl: "wss://fidant.test/signal",
     relayUrls: undefined,
+    ...limits,
     report() {
       const lines: string[] = [];
       reports.push(lines);
@@ -356,6 +359,29 @@ test("ends by itself at 100 saved files, counting the pairings in flight", async
   await second?.end(SAVED);
   assert.deepEqual(h.ends, []);
   await save(h);
+  assert.deepEqual(h.ends, [{ saved: MAX_SUBMISSIONS }]);
+});
+
+test("ends by itself at its own limit, and a failed submission gives its place back", async () => {
+  const h = await start({ max: 2 });
+  h.last().emit("paired");
+  h.last().emit("paired");
+  assert.equal(h.runs.length, 2, "2 paired leave no room");
+  await h.runs[0]?.end({ type: "failed", reason: "too-big" });
+  assert.equal(h.runs.length, 3);
+  h.runs[1]?.offer(1);
+  await h.runs[1]?.end(SAVED);
+  await save(h);
+  assert.equal(h.runs.length, 3);
+  assert.deepEqual(h.ends, [{ saved: 2 }]);
+});
+
+test("each pairing reserves only maxSize, so a full link of files at that size still takes 100", async () => {
+  const maxSize = 5.1 * 1000 * 1000;
+  const h = await start({ maxSize });
+  for (let n = 0; n < MAX_SUBMISSIONS; n++) {
+    await save(h, maxSize);
+  }
   assert.deepEqual(h.ends, [{ saved: MAX_SUBMISSIONS }]);
 });
 

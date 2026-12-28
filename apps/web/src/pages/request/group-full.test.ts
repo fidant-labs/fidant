@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import type { Submission } from "../receive/ReceivePage.tsx";
-import { groupFull, groupPages, pairingBytes, TAB_FULL_BYTES } from "./group-full.ts";
+import { answering, groupFull, groupPages, pairingBytes, TAB_FULL_BYTES } from "./group-full.ts";
 
 const MiB = 1024 * 1024;
 const unit = MAX_GROUP_FILES_BYTES;
@@ -66,4 +66,12 @@ test("groupPages parks one page beside the paired ones while there is room, unti
   assert.deepEqual(groupPages(texts(7), [0], 1, 0, 0, 8), [0]);
   assert.deepEqual(groupPages(texts(7), [], 1, 0, 0, 8), [1]);
   assert.deepEqual(groupPages(texts(8), [], 1, 0, 0, 8), []);
+});
+
+test("the two newest closed links answer late senders, and only in places the open links leave", () => {
+  assert.deepEqual(answering([1, 2, 5], 0), [2, 5]);
+  assert.deepEqual(answering([1], 0), [1]);
+  assert.deepEqual(answering([1, 2, 5], 7), [5]);
+  assert.deepEqual(answering([1, 2, 5], 8), []);
+  assert.deepEqual(answering([], 0), []);
 });

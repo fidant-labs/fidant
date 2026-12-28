@@ -18,7 +18,8 @@ import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
 import type { ReceivePreview, Submission } from "../pages/receive/ReceivePage.tsx";
 import type { View } from "../pages/receive/view.ts";
-import { MAX_REQUEST_LINKS, type RequestPreview } from "../pages/request/RequestPage.tsx";
+import { MAX_REQUEST_LINKS } from "../pages/request/group-full.ts";
+import type { RequestPreview } from "../pages/request/RequestPage.tsx";
 import type { SendPreview } from "../pages/send/SendPage.tsx";
 import type { SubmitPreview } from "../pages/submit/SubmitPage.tsx";
 
@@ -64,7 +65,8 @@ const on =
       | "timeout"
       | "stalled"
       | "declined"
-      | "unsendable",
+      | "unsendable"
+      | "closed",
   ): Step =>
   (linkId) => ({ type, linkId });
 const progress =
@@ -832,6 +834,7 @@ export const STATES: readonly DevState[] = [
   submit("Couldn't connect", () => ({
     sender: submission([joined(), on("timeout")]),
   })),
+  submit("Group link closed", () => ({ sender: submission([joined(), on("closed")]) })),
   submit("Asks for our relay", () => ({
     sender: submission([joined(false), turnUp, on("stalled")]),
   })),
@@ -893,6 +896,7 @@ export const STATES: readonly DevState[] = [
   submit("Delivered through the relay", () => submittedFile(RELAYED)),
   submit("Declined", () => submittedFile([joined(), on("channel-open"), on("declined")])),
   submit("Interrupted", () => submittedFile([...SENDING, on("dropped")])),
+  submit("Submitted, group link closed", () => submittedFile([joined(), on("closed")])),
   submit("Interrupted, may have arrived", () =>
     submittedFile([...SENDING, on("end-sent"), on("dropped")]),
   ),

@@ -184,7 +184,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Vid en gruppförfrågan att länken är till en grupp, varje avsändare som är ansluten till den samtidigt, och varje avsändare som väntar i kö till den och i vilken ordning. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
+            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Vid en gruppförfrågan att länken är till en grupp, varje avsändare som är ansluten till den samtidigt, varje avsändare som väntar i kö till den och i vilken ordning och, medan sidan svarar sena avsändare på en länk som slutat samla in (högst 2 länkar per sida), att länken har stängts och vilka sena avsändare sidan har sagt det till. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
           ],
           [
             "",
@@ -299,7 +299,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: en rad varje gång sidan börjar vänta på en avsändare, med länkens 6 första tecken. Stängs sidan innan en avsändare ansluter säger ingen rad det. Vid en gruppförfrågan, som samlar in från alla som har länken, kommer samma rader igen för varje svar, under samma 6 tecken: när en avsändares sida öppnas och ansluter, när mottagarens sida väntar på nästa avsändare, när avsändarens sida släpper länken medan personen fyller i formuläret eller när mottagarens sida har stoppat svaret och när avsändaren trycker på Skicka in. Upp till 4 avsändare ansluter samtidigt, så deras rader blandas. Så kan vår server räkna de sidor för att skicka in som öppnats och svaren, och se när vart och ett kom och hur många som skickar samtidigt. Länk-ID:n och tidpunkter är inte hemliga.",
+            "Om mottagaren bad om filen på sidan Be om en fil: en rad varje gång sidan börjar vänta på en avsändare, med länkens 6 första tecken. Stängs sidan innan en avsändare ansluter säger ingen rad det. Vid en gruppförfrågan, som samlar in från alla som har länken, kommer samma rader igen för varje svar, under samma 6 tecken: när en avsändares sida öppnas och ansluter, när mottagarens sida väntar på nästa avsändare, när avsändarens sida släpper länken medan personen fyller i formuläret eller när mottagarens sida har stoppat svaret och när avsändaren trycker på Skicka in. Upp till 4 avsändare ansluter samtidigt, så deras rader blandas. Så kan vår server räkna de sidor för att skicka in som öppnats och svaren, och se när vart och ett kom och hur många som skickar samtidigt. Är sidan öppen efter att den slutat samla in kommer samma rader för varje sen avsändare som den säger till att länken har stängts. Länk-ID:n och tidpunkter är inte hemliga.",
           ],
           [
             "",
@@ -444,11 +444,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: en logg för varje förfrågningslänk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller tog emot något och, vid en gruppförfrågan, vilken avsändare det var, som ett nummer, med den publika nyckeln för varje avsändare som öppnade länken, även om den sedan inte anslöt, så att numret förblir detsamma. Aldrig ett namn, en länk, ett filnamn eller en IP-adress. Bara i flikens minne och skickas aldrig, tills de tar bort länken, gör en ny förfrågan, stänger fliken eller laddar om den.",
+            "Om de bad om filen på sidan Be om en fil: en logg för varje förfrågningslänk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller tog emot något och, vid en gruppförfrågan, vilken avsändare det var, som ett nummer, med den publika nyckeln för varje avsändare som öppnade länken medan den samlade in, även om den sedan inte anslöt, så att numret förblir detsamma. Aldrig ett namn, en länk, ett filnamn eller en IP-adress. Bara i flikens minne och skickas aldrig, tills de tar bort länken, gör en ny förfrågan, stänger fliken eller laddar om den.",
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter, varje gång.",
+            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter medan länken samlar in, varje gång. Därefter får en sen avsändare bara veta att länken har stängts och att sidan är öppen.",
           ],
           ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
         ],

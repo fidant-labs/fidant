@@ -38,8 +38,9 @@ import { access, constants, open, realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
-import { MAX_ITEMS } from "@fidant/transfer/bundle";
+import { MAX_GROUP_FILES_BYTES, MAX_ITEMS } from "@fidant/transfer/bundle";
 import { type Field, formFits, isLabel, MAX_FIELDS, MAX_LABEL_LENGTH } from "@fidant/transfer/form";
+import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import cli from "../package.json" with { type: "json" };
@@ -80,6 +81,7 @@ const OPTIONS = {
   "no-open": { type: "boolean" },
   group: { type: "boolean" },
   "max-size": { type: "string" },
+  "stop-after": { type: "string" },
   file: { type: "string", multiple: true },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
@@ -272,15 +274,18 @@ Options:
                        go on only once you confirm they match. Needs a
                        terminal. Not with --group
   --group              Collect files from many senders on the one link, up to
-                       32 MiB each time, until --wait runs out or you stop
-                       it. Never asks before it saves
+                       32 MiB each time, until --wait runs out, the link is
+                       full or you stop it. Never asks before it saves
+  --stop-after <n>     With --group, close the link after this many
+                       submissions, from 1 to ${MAX_SUBMISSIONS} (default ${MAX_SUBMISSIONS})
   --secret             Ask for a secret text. In a terminal, with no folder
                        named, it shows the secret and saves nothing.
                        Otherwise it saves the secret as secret.txt.
                        Not with --file
   --max-size <size>    Refuse more than this, all files together: a number
                        and B, kB, MB, GB or TB, like 500MB (1 kB is
-                       1000 B). Not with --group or --secret
+                       1000 B). With --group, for each submission, at most
+                       33.5MB. Not with --secret
   -y, --no-interactive Save or show without asking
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
@@ -523,11 +528,8 @@ async function requestCommand(): Promise<never> {
     // 0120 point 2.
     usageError("--check can't be used with --group: a group link has no safety number.");
   }
-  if (values["max-size"] !== undefined && values.group) {
-    // 0136 point 6.
-    usageError(
-      "--max-size can't be used with --group, which takes at most 32 MiB for each submission.",
-    );
+  if (values["stop-after"] !== undefined && !values.group) {
+    usageError("--stop-after needs --group: without it, the link takes one submission.");
   }
   if (values["max-size"] !== undefined && values.secret) {
     // 0136 point 6.
@@ -567,6 +569,15 @@ async function requestCommand(): Promise<never> {
   checkSignaling();
   const waitMs = checkedWait(WAIT_MINUTES);
   const maxSize = checkedMaxSize();
+  if (values.group && maxSize !== undefined && maxSize > MAX_GROUP_FILES_BYTES) {
+    usageError(
+      "--max-size can be at most 33.5MB with --group, which takes at most 32 MiB for each submission.",
+    );
+  }
+  const stopAfter = values["stop-after"];
+  if (stopAfter !== undefined && !(/^[1-9]\d*$/.test(stopAfter) && +stopAfter <= MAX_SUBMISSIONS)) {
+    usageError(`--stop-after must be a whole number from 1 to ${MAX_SUBMISSIONS}.`);
+  }
   // A run that shows a secret uses no folder (0143 point 2). What stands beside --secret can be a
   // secret typed where the folder goes.
   const secret = values.secret !== undefined;
@@ -600,6 +611,7 @@ async function requestCommand(): Promise<never> {
       ...(terminal && { prompt: { keys: process.stdin, check, file } }),
       group: values.group ?? false,
       ...(maxSize !== undefined && { maxSize }),
+      ...(stopAfter !== undefined && { stopAfter: Number(stopAfter) }),
     }),
   );
 }
@@ -681,6 +693,9 @@ if (values.group) {
 }
 if (values["max-size"] !== undefined) {
   usageError("--max-size is an option of fidant request and fidant receive.");
+}
+if (values["stop-after"] !== undefined) {
+  usageError("--stop-after is an option of fidant request.");
 }
 if (values.file) {
   usageError("--file is an option of fidant request.");

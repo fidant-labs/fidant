@@ -6,6 +6,9 @@
 // The version marker is an `ice` signal whose empty candidate has the username
 // fragment "fidant-v<FRAME_VERSION>". Pages from before the version check drop
 // it like a candidate for another ICE username fragment.
+//
+// The closed marker has the same form, with "fidant-closed", so a sender from before it drops it the
+// same way. A group link's card that takes no more seals it as its only signal (decision 0227).
 
 import { decodeBase64url } from "./base64url.ts";
 
@@ -142,4 +145,23 @@ export function markedVersion(payload: SignalPayload): number | undefined {
   }
   const digits = MARKER.exec(usernameFragment)?.[1];
   return digits === undefined ? undefined : Number(digits);
+}
+
+const CLOSED = "fidant-closed";
+
+/** What a group link that takes no more submissions tells a late sender (decision 0227). */
+export function closedMarker(): SignalPayload {
+  return {
+    kind: "ice",
+    candidate: { candidate: "", sdpMid: null, sdpMLineIndex: null, usernameFragment: CLOSED },
+  };
+}
+
+/** Whether a signal is a closed marker. */
+export function isClosedMarker(payload: SignalPayload): boolean {
+  return (
+    payload.kind === "ice" &&
+    payload.candidate?.candidate === "" &&
+    payload.candidate.usernameFragment === CLOSED
+  );
 }
