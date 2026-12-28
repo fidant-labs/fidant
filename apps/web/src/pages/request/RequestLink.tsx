@@ -28,7 +28,6 @@ import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
-import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { type ActivityEvent, type ActivityLog, append, lineOf } from "../../lib/activity.ts";
@@ -38,6 +37,7 @@ import { type RequestReport, requestReporter } from "../../lib/request-activity.
 import { watched } from "../../lib/server-watch.ts";
 import { writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
+import { useAskFirst } from "../../lib/use-ask-first.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import type { LinkPage } from "../receive/view.ts";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
@@ -122,7 +122,7 @@ export function RequestLink({
   onStatus(key: number, status: TransferStatus): void;
   /** What a receive page here adds to the page's one bottom bar, by its key in this card, and undefined once it goes. */
   onBar(link: number, page: number, bar: LinkPage | undefined): void;
-  /** Whether a group that stopped collecting still has a file to download. */
+  /** Whether a link that is done still has a file to download. */
   onUnsaved(link: number, unsaved: boolean): void;
   /** Making the request failed: this browser can't. */
   onBlocked(): void;
@@ -318,7 +318,9 @@ export function RequestLink({
     }
   }, [group, stopped, fullBy]);
   // A group request is done once it stopped collecting, or is full and its pairings in flight ended.
-  const done = group ? stopped || (full && paired.length === 0) : status === "done";
+  const done = group
+    ? stopped || (full && paired.length === 0)
+    : status === "done" || status === "unsaved";
   const ended = group && done;
   // A matching fingerprint lets an answer through without the number, so a check cut off says nothing more.
   const lastCheck =
@@ -371,9 +373,14 @@ export function RequestLink({
     [onStatus, linkKey, done, preview],
   );
 
-  const unsaved =
-    ended && submissions.some(({ items }) => items.some((item) => "blob" in item && !item.saved));
+  const fileLeft = group
+    ? submissions.some(({ items }) => items.some((item) => "blob" in item && !item.saved))
+    : status === "unsaved";
+  const unsaved = done && fileLeft;
   useEffect(() => onUnsaved(linkKey, unsaved), [onUnsaved, linkKey, unsaved]);
+  // Remove asks first while the card holds the only copy of a file (decision 0243).
+  const remove = useAskFirst(fileLeft, () => onRemove(linkKey));
+  const removing = remove.asking;
 
   // Stopping took the receive pages away, and each said how its connection ended as it went.
   useEffect(() => {
@@ -452,15 +459,25 @@ export function RequestLink({
         }
         asideOver={!done && note !== "failed"}
         actions={
-          <RemoveButton
-            aria-label={t.send.removeFor(name)}
+          // One button for both, so it keeps the focus when Remove asks.
+          <Button
+            variant="ghost"
+            size={removing ? "sm" : "icon"}
+            aria-label={removing ? undefined : t.send.removeFor(name)}
+            aria-describedby={removing ? `${nameId(linkKey)} ${id}-lost` : undefined}
             data-remove={linkKey}
             // Focus moves to the next Remove button, so a held Enter would remove it too.
             onKeyDown={dropRepeat}
-            onClick={() => onRemove(linkKey)}
-          />
+            ref={remove.button}
+            onClick={remove.onClick}
+          >
+            {removing ? t.openTransfer.clearAnyway : <Icon name="x" />}
+          </Button>
         }
       >
+        <p id={`${id}-lost`} class="m-0 mt-1 text-[0.9rem] empty:sr-only" role="status">
+          {removing && t.openTransfer.unsaved.request}
+        </p>
         {!done && (
           // Text, not a link: following it would leave this page and end the request.
           <output

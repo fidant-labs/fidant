@@ -1,5 +1,5 @@
 // The tab's icon follows the transfer: a green dot while one is open, like the one beside Send or
-// Request in the header, and a green check once it is done. The screen that asks for a secure
+// Request in the header, and a green check once it is done and no file is left to download. The screen that asks for a secure
 // connection shows a red stop sign, since nothing can be sent or received there.
 //
 // The logo flips with the theme (docs/decisions/0035-logo-flips-with-the-theme.md): a black tile
@@ -12,12 +12,13 @@
 
 import type { Theme } from "../theme.ts";
 
-export type TransferStatus = "idle" | "active" | "done";
+/** `unsaved`: done, but a file that arrived is only in the page's memory, and was never downloaded. */
+export type TransferStatus = "idle" | "active" | "unsaved" | "done";
 export type TabIcon = TransferStatus | "insecure";
 
-/** One status for the whole tab: an open transfer outranks a finished one. */
+/** One status for the whole tab: an open transfer outranks a finished one, whose file left to download outranks the rest. */
 export function overallStatus(statuses: readonly TransferStatus[]): TransferStatus {
-  return statuses.includes("active") ? "active" : statuses.includes("done") ? "done" : "idle";
+  return (["active", "unsaved", "done"] as const).find((s) => statuses.includes(s)) ?? "idle";
 }
 
 // The same drawing and colours as public/favicon.svg, which a test checks.
@@ -37,7 +38,7 @@ const LOGO: Record<Theme, string> = {
   dark: tile(DARK, MARK),
 };
 
-const ICON: Record<Exclude<TabIcon, "idle">, string> = {
+const ICON: Record<Exclude<TabIcon, "idle" | "unsaved">, string> = {
   // The header's live dot (emerald-500) with its ring held still: a browser draws only the first
   // frame of an SVG icon. No tile, so it reads on a light or a dark tab bar.
   active:
@@ -52,7 +53,7 @@ const ICON: Record<Exclude<TabIcon, "idle">, string> = {
 };
 
 export function faviconHref(status: TabIcon, theme: Theme = "system"): string {
-  const body = status === "idle" ? LOGO[theme] : ICON[status];
+  const body = status === "idle" ? LOGO[theme] : ICON[status === "unsaved" ? "active" : status];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${body}</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }

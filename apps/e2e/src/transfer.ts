@@ -304,6 +304,14 @@ export async function download(page: Page, file: CanaryFile, sizeText?: string):
   return readFile(await saved.path());
 }
 
+/** Whether `page` asks before its tab closes. */
+export const closing = (page: Page) =>
+  page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+
 export const NUMBER = /^\d{3} \d{3}$/;
 
 /** The sender's dialog that asks about the safety number for `name`. */

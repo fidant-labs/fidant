@@ -539,7 +539,7 @@ test("the CLI sends two files and a secret on one link", async ({
     await expect(recipient.getByText("We checked it: this is exactly what was sent.")).toBeVisible({
       timeout: 60_000,
     });
-    const downloads = recipient.getByRole("link", { name: "Download", exact: true });
+    const downloads = recipient.getByRole("link", { name: /^Download(ed)?$/ });
     await expect(downloads).toHaveCount(2);
     const got: Record<string, string> = {};
     for (const i of [0, 1]) {

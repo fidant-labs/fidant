@@ -20,7 +20,7 @@ import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
-import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem } from "./link-output.ts";
+import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem, writeLink } from "./link-output.ts";
 import { ERASE_LINE } from "./name-line.ts";
 import { type ChoiceField, pickList, pickPrompt, typedAnswer } from "./pick.ts";
 import { errorReason, printable } from "./printable.ts";
@@ -30,9 +30,10 @@ import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./se
 import type { SenderInput, SenderSeams } from "./sender.ts";
 import type { SignalingServer } from "./signaling.ts";
 
-/** Where the CLI writes: the link to `out`, everything else to `err`. */
+/** Where the CLI writes: a send link to `out`, a request link to `link` or else `out`, everything else to `err`. A link that can't be written throws. */
 export type SendIO = {
   out(line: string): void;
+  link?(line: string): void;
   err: {
     write(text: string): void;
     isTTY?: boolean;
@@ -42,7 +43,7 @@ export type SendIO = {
 };
 
 const processIO: SendIO = {
-  out: (line) => console.log(line),
+  out: writeLink,
   err: process.stderr,
 };
 
@@ -275,6 +276,9 @@ export async function runSend(
           let added: ReturnType<AddRecipient>;
           try {
             added = add(name);
+          } catch {
+            // onLink said why, and the others go on.
+            return false;
           } finally {
             adding = false;
           }
@@ -339,13 +343,22 @@ export async function runSend(
         // The link carries the recipient's key: it goes to stdout only, once, and only with
         // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
         // break (namesProblem), so each line splits at its one tab.
-        out(named ? `${name}\t${url}` : url);
-        linked += 1;
+        const line = named ? `${name}\t${url}` : url;
         if (adding) {
           // One added with +: it counts until it ends.
           recipients += 1;
+          try {
+            out(line);
+          } catch (error) {
+            log(`${name}: ${errorReason(error)}`);
+            throw error;
+          }
           log(`${name}: link printed. Waiting for them to open it…`);
-        } else if (names.length > 1) {
+          return;
+        }
+        out(line);
+        linked += 1;
+        if (names.length > 1) {
           if (linked === names.length) {
             log(
               reads

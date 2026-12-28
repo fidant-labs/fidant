@@ -26,7 +26,7 @@ import {
   useRef,
   useState,
 } from "preact/hooks";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
@@ -42,6 +42,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../../lib/favicon.ts";
 import { formatBytes } from "../../lib/format.ts";
 import { glideTo } from "../../lib/navigate.ts";
+import { useAskFirst } from "../../lib/use-ask-first.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
 import { askAtTap } from "../../lib/wake-lock.ts";
@@ -178,7 +179,7 @@ export function RequestPage({
     });
   const each = useMemo(() => preview?.each?.map((own) => ({ ...preview, ...own })), [preview]);
   const linkOf = (checkKey: string) => links.find((link) => checkId(link.key) === checkKey)?.key;
-  // Each card's receive pages, by its key and theirs, and whether its group's files wait for Download.
+  // Each card's receive pages, by its key and theirs, and whether, once done, it has a file to download.
   // ponytail: each progress step (100 ms) draws the whole page again; move these into the bar if that costs too much.
   const [pages, setPages] = useState<Record<number, Record<number, LinkPage>>>({});
   const onBar = useCallback(
@@ -373,15 +374,21 @@ export function RequestPage({
   );
   useEffect(() => {
     onStatus(
-      overallStatus(links.map((link) => statuses[link.key] ?? (preview ? "idle" : "active"))),
+      overallStatus(
+        links.map((link) =>
+          unsaved[link.key] ? "unsaved" : (statuses[link.key] ?? (preview ? "idle" : "active")),
+        ),
+      ),
     );
     return () => onStatus("idle");
-  }, [onStatus, links, statuses]);
+  }, [onStatus, links, statuses, unsaved]);
   // Closing or reloading the tab ends every request, so ask first while any link is not done. The
   // receive page asks too while it waits or receives, or, once done, while it holds a file never
   // downloaded; this also covers its problem views, from which the same request can still wait again,
   // and a stopped group's files, which no receive page holds (decision 0216).
-  const holds = (open.length > 0 || Object.keys(unsaved).length > 0) && !preview;
+  const fileLeft = Object.keys(unsaved).length > 0;
+  const holds =
+    (open.length > 0 || links.some((link) => link.group && unsaved[link.key])) && !preview;
   useLeaveWarning(holds);
 
   const onRemove = (key: number) => {
@@ -407,7 +414,8 @@ export function RequestPage({
     onSeen,
   );
 
-  const askAgain = () => {
+  // Starting over drops every card, so it asks first while one holds the only copy of a file (decision 0243).
+  const again = useAskFirst(fileLeft, () => {
     setForm(undefined);
     setItems(template !== "invalid" && template ? toItems(template.fields) : []);
     setContinued(false);
@@ -419,7 +427,7 @@ export function RequestPage({
     notifyMe.clear();
     setCue(false);
     setCount((n) => n + 1);
-  };
+  });
   // Request another file is gone once pressed: focus moves to the new form's heading.
   useEffect(() => {
     const heading = formHeading.current;
@@ -445,7 +453,7 @@ export function RequestPage({
       group,
       done: statuses[key] === "done",
       compare: check?.number !== undefined && check.said === undefined,
-      unsaved: unsaved[key] === true,
+      unsaved: group && unsaved[key] === true,
       pages: Object.values(pages[key] ?? {}),
     };
   });
@@ -635,9 +643,21 @@ export function RequestPage({
           </ul>
           {allDone ? (
             <StepActions>
-              <Button onClick={askAgain}>
-                {links.every((link) => link.group) ? a.group.again : a.askAgain}
+              <Button
+                aria-describedby={again.asking ? `${id}-lost` : undefined}
+                onKeyDown={dropRepeat}
+                ref={again.button}
+                onClick={again.onClick}
+              >
+                {again.asking
+                  ? t.openTransfer.clearAnyway
+                  : links.every((link) => link.group)
+                    ? a.group.again
+                    : a.askAgain}
               </Button>
+              <p id={`${id}-lost`} class="m-0 text-[0.9rem]" role="status">
+                {again.asking && t.openTransfer.unsaved.request}
+              </p>
             </StepActions>
           ) : (
             <Hint class="mt-3 mb-0">
