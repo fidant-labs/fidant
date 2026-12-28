@@ -70,6 +70,7 @@ import {
   bundleHash,
   CUT_OFF,
   checkDialog,
+  closing,
   MISMATCHED,
   MISMATCHED_BEFORE,
   makeFile,
@@ -296,14 +297,6 @@ async function downloadItem(page: Page, file: { name: string }): Promise<Buffer>
   expect(saved.suggestedFilename().normalize()).toBe(file.name);
   return readFile(await saved.path());
 }
-
-/** Whether `page` asks before its tab closes. */
-const closing = (page: Page) =>
-  page.evaluate(() => {
-    const event = new Event("beforeunload", { cancelable: true });
-    dispatchEvent(event);
-    return event.defaultPrevented;
-  });
 
 /** Resolves with the fingerprint the CLI prints on stderr, or rejects if it exits first. */
 const fingerprintOf = (cli: Cli) => printed(cli, /^Key fingerprint: ([A-Za-z0-9_-]{22})$/m);
@@ -977,6 +970,10 @@ test.describe("submitting to a request with the CLI", () => {
     await page.getByRole("button", { name: "Stop collecting" }).click();
     await expect(page.getByRole("status", { name: "Request link for Group 1" })).toHaveCount(0);
 
+    // Remove asks first, until every file is downloaded.
+    const question = page.getByText("What you requested is lost unless saved.");
+    await page.getByRole("button", { name: "Remove Group 1" }).click();
+    await expect(question).toBeVisible();
     // Each card lists the file by name and size; Download saves the bytes that were sent.
     for (const [i, file] of files.entries()) {
       const listed = submissions.nth(i);
@@ -991,6 +988,8 @@ test.describe("submitting to a request with the CLI", () => {
       expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
       await expect.poll(() => closing(page), `asks after ${i + 1} of 2 downloads`).toBe(i === 0);
     }
+    await expect(question).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove Group 1" })).toBeVisible();
   });
 
   test("fidant submit to a group link that has closed says so and exits 20", async ({
@@ -2687,6 +2686,56 @@ test("one bar sums up two request links, names the one that needs the requester 
   await expect(bar).toContainText("All links done");
 });
 
+test("Remove and Request another file ask first while a file isn't downloaded", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Signed form");
+  const file = makeFile(leaks, canary, 1000);
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label);
+  const sender = await openSubmit(demo, link, "sender");
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const download = page.getByRole("link", { name: "Download", exact: true });
+  await expect(download).toBeVisible({ timeout: 60_000 });
+  await expect(submitted(sender)).toBeVisible();
+
+  const question = page.getByText("What you requested is lost unless saved.");
+  const anyway = page.getByRole("button", { name: "Clear anyway" });
+  for (const name of ["Remove Person 1", "Request another file"]) {
+    const button = page.getByRole("button", { name });
+    // A press elsewhere takes the question back, and so does Tab.
+    for (const leave of [
+      () => page.getByRole("heading", { level: 1 }).click(),
+      () => page.keyboard.press("Tab"),
+    ]) {
+      await button.click();
+      await expect(question).toHaveCount(1);
+      await expect(button).toHaveCount(0);
+      await leave();
+      await expect(question).toHaveCount(0);
+      await expect(button).toBeVisible();
+    }
+    await button.focus();
+    // The second is a held key's repeat, which must not answer the question.
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(question).toHaveCount(1);
+    await expect(anyway).toHaveCount(1);
+    await expect(download).toBeVisible();
+  }
+
+  await downloadItem(page, file);
+  await expect(question).toHaveCount(0);
+  await expect(anyway).toHaveCount(0);
+  await page.getByRole("button", { name: "Request another file" }).click();
+  await expect(page.getByRole("button", { name: "Add a file field" })).toBeEnabled();
+  await expect(page.getByText(file.name)).toHaveCount(0);
+});
+
 test("Show takes the focus of what it hides, and the last link takes Notify me's answer with it", async ({
   demo,
   leaks,
@@ -2718,7 +2767,10 @@ test("Show takes the focus of what it hides, and the last link takes Notify me's
   await expect(bar.getByRole("button", { name: "Show Person 2" })).toBeFocused();
 
   await page.getByRole("button", { name: "Remove Person 1" }).click();
+  // Its file was never downloaded, so Remove asks first.
   await page.getByRole("button", { name: "Remove Person 2" }).click();
+  await expect(page.getByText("What you requested is lost unless saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear anyway" }).click();
   await expect(bar).toHaveCount(0);
   await page.getByRole("button", { name: "Add link" }).click();
   await expect(bar).toContainText("Waiting for the sender");
@@ -2888,9 +2940,12 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await expect(taken).toBeVisible({ timeout: 60_000 });
   await expect(receive).toHaveCount(0);
   const save = page.getByRole("link", { name: "Download", exact: true });
+  const unsaved = page.getByRole("status").filter({ hasText: "One file isn't saved yet." });
   await expect(save).toBeVisible();
+  await expect(unsaved).toBeVisible();
   await fingerprint(page).fill(wrong(shown));
   await expect(save).toHaveCount(0);
+  await expect(unsaved).toHaveCount(0);
   await fingerprint(page).fill("");
   const bytes = await downloadItem(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
@@ -2969,6 +3024,7 @@ test("a number that differs while the file arrives holds it once it is in", asyn
   await expect(page.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
   await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS_LATE);
   await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await page.getByRole("button", { name: "Clear anyway" }).click();
   await expect(numberLine(page, 0)).toHaveCount(0);
 });
 

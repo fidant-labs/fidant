@@ -514,6 +514,14 @@ export const transfer = {
     memoryWarning:
       "This browser keeps everything you receive in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
+    /** Above the Download buttons, while this many files are only in the page's memory. */
+    notSaved: (files: number): string =>
+      files > 1
+        ? `${files} files aren't saved yet. Download them before you close this tab.`
+        : "One file isn't saved yet. Download it before you close this tab.",
+    /** In its place once Download was pressed for each: the page can't tell whether the browser saved them. */
+    noneLeft: "Nothing left to download.",
+    downloaded: "Downloaded",
     /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
     held: "Not shown, because you haven't confirmed who sent it.",
     /** A request of several fields, answered by one bundle (decision 0109). */
@@ -526,7 +534,8 @@ export const transfer = {
       verified: "We checked it: this is exactly what was sent, and it answers your request.",
       /** When every answer is a text or a choice. */
       answersTitle: "Here are the answers",
-      answersNotSaved: "Text answers aren't saved anywhere. Copy them before you close this tab.",
+      answersNotSaved:
+        "Text answers aren't saved anywhere. Copy them before you close this tab or start over.",
     },
     /**
      * A file or a secret sent as a bundle (decision 0111): the offer says which only after
@@ -570,6 +579,8 @@ export const transfer = {
     receivingCaption: (keepOpen: string) =>
       `Receiving from the sender. ${keepOpen} until it's done.`,
     doneTitle: "Download complete",
+    /** In place of doneTitle, until each file held in the page's memory is downloaded. */
+    unsavedTitle: "Received but not saved yet",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
     onceNotice: "This link works once, and only while the sender stays connected.",
@@ -607,6 +618,8 @@ export const transfer = {
       offer: "Ready when you are",
       save: "Choose where to save",
       checked: "Checked, exactly as sent",
+      unsaved: (files: number): string =>
+        files > 1 ? "Press Download for each file" : "Press Download to save the file",
       stopped: "Not received",
     },
     // Fixed text only: the system keeps a notification outside the page, so never a name, size or key.
@@ -617,6 +630,8 @@ export const transfer = {
       sentBody: "Something is waiting for you.",
       saveTitle: "Choose where to save",
       saveBody: "The download starts once you have.",
+      unsavedBody: (files: number): string =>
+        `Open the tab to download the ${files > 1 ? "files" : "file"}.`,
       doneBody: (secrets: number): string =>
         secrets > 1
           ? "Open the tab to see them."
