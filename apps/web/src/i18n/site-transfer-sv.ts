@@ -240,7 +240,7 @@ export const transfer: TransferText = {
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
       tooBig: "Filen är för stor för att kunna skickas. Fidant skickar filer upp till 4 PiB.",
       groupTooBig:
-        "En gruppförfrågan tar emot upp till 32 MiB filer. Be den som frågade om en förfrågningslänk för en person om du vill skicka mer.",
+        "En gruppförfrågan tar emot upp till 32 MiB filer. Om du vill skicka mer, be den som bad om det att göra en förfrågningslänk för en person.",
       tooMany:
         "En sändning rymmer upp till 10 saker, filer och hemligheter tillsammans. Välj färre filer, eller ta bort några.",
       local: "Filen från CLI:t kom inte fram. Kör CLI:t igen, eller välj filen här.",
@@ -313,10 +313,10 @@ export const transfer: TransferText = {
       differed: (sent: boolean) =>
         `${sent ? "Om det inte kom fram, be" : "Länken fungerar fortfarande. Be"} dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.`,
       mismatched:
-        "Kontrollnumret markerades som felaktigt. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
+        "Någon svarade att kontrollnumret skiljer sig. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
       cut: "En tidigare anslutning bröts innan kontrollnumret hade bekräftats.",
       mismatchedBefore:
-        "Numret markerades som felaktigt förut. Någon kan vara emellan, så jämför varje siffra.",
+        "Någon svarade förut att numret skiljer sig. Någon kan vara emellan, så jämför varje siffra.",
       expired:
         "Kontrollnumret bekräftades inte inom 5 minuter. Länken fungerar fortfarande om du vill försöka igen.",
       limit: (times: number, channel: string | undefined, warned: boolean) =>
@@ -874,7 +874,7 @@ export const transfer: TransferText = {
     formChangedUnconfirmed:
       "Förfrågan ändrades medan sidan visade den. Ladda om sidan för att se den nya förfrågan.",
     groupNote:
-      "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer, eller mindre om den som frågade har satt en lägre gräns. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
+      "Den här förfrågan är öppen för alla som har länken. Den som bad om det ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer, eller mindre om den som bad om det har satt en lägre gräns. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede: "Det går iväg så fort deras sida är ansluten.",
