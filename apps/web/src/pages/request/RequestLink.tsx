@@ -147,6 +147,7 @@ export function RequestLink({
     new Map<number, { request: ReceiveRequest; onReport(report: RequestReport): void }>(),
   );
   const listed = useRef(new Map<string, string>());
+  const parkedJoin = useRef({});
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");
@@ -243,6 +244,7 @@ export function RequestLink({
         fields,
         from,
         listed: listed.current,
+        parked: parkedJoin.current,
         // No pin across submissions: each sender's key holds only for its own pairing. One that
         // lands after Stop still counts; once the card is gone, it has nowhere to land.
         onSubmission: (submission) => setSubmissions((list) => [...list, submission]),
@@ -255,8 +257,6 @@ export function RequestLink({
           setPaired((list) => list.filter((each) => each !== key));
           groupRequests.current.delete(key);
         },
-        // Another key puts a new receive page, with its own `join`, in place of the one that waits.
-        onReceiptLost: () => setParkedKey((parked) => parked + 1),
         onFailed() {
           setPaired((list) => list.filter((each) => each !== key));
           setFailedKey((first) => first ?? key);

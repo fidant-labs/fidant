@@ -143,6 +143,8 @@ type OneToOneRequest = {
 type GroupRequest = {
   /** Each sender key's latest listed answer, for all the card's receive pages, so one sent again isn't listed twice (decision 0235). */
   listed: Map<string, string>;
+  /** Shared by all the card's receive pages, so a lost receipt's sender is paired again at once (decision 0255). */
+  parked: { again?: () => void };
   /**
    * Called with the submission once RECEIPT went out, even if the page stopped meanwhile, since
    * its sender heard "delivered".
@@ -152,8 +154,6 @@ type GroupRequest = {
   onPaired(): void;
   /** Called when the page's pairing ended, its submission taken or not, and how: the card drops the page. */
   onEnded(end: ReceiverEnd): void;
-  /** Called after `onEnded` when the sender never got RECEIPT: a page that joins anew gets it at once (decision 0255). */
-  onReceiptLost(): void;
   /**
    * Called instead of `onEnded` when the page ended with a problem that endsGroup says every later
    * pairing would meet: the card parks no more pages and keeps this one, showing its problem.

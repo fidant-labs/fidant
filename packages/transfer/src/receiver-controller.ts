@@ -330,6 +330,8 @@ const DELAYS = {
   steady: 10_000,
   /** After DECLINE or RECEIPT, for the sender to close the channel, and a group's hold (decisions 0124 and 0125). */
   linger: 5000,
+  /** After a group's delivered sender asked for a new join, for the parked one to be paired first (decision 0255). */
+  stillParked: 1000,
   /** Before parking again after the socket dropped, by how often it did in a row. */
   repark: retryDelay,
   /** From a drop after the accept until new bytes of the file (decision 0133 point 3). */
@@ -549,15 +551,12 @@ export type ReceiverRequest = {
          * the link's pairings: at most MAX_SUBMISSIONS of them (decision 0235).
          */
         listed: Map<string, string>;
+        /** For all the link's pairings: joins anew in place of the attempt that waits parked (decision 0255). */
+        parked: { again?: () => void };
         /** Once the sender's key holds. */
         onPaired(): void;
         /** When the paired page's pairing ended, and how. */
         onEnded(end: ReceiverEnd): void;
-        /**
-         * After `onEnded` with "received": the sender never got RECEIPT, and the server keeps it for a
-         * new `join`, which goes ahead of one that already waits (decision 0255).
-         */
-        onReceiptLost?(): void;
         /** Instead of `onEnded`, when the end is one every later pairing would meet (`endsGroup`). */
         onFailed(): void;
       };
@@ -869,12 +868,14 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             if (message.t === "host-gone") {
               go();
             } else if (
-              attempt.ending?.type === "received" &&
               message.t === "refused" &&
-              message.reason === "turn"
+              message.reason === "turn" &&
+              attempt.ending?.type === "received"
             ) {
+              // RECEIPT was lost, and nothing here joins again for its sender, which the server
+              // keeps from a join that is parked already (0118).
               go();
-              group?.onReceiptLost?.();
+              group?.parked.again?.();
             }
           });
           // A socket that drops ends the hold: no reconnect.
@@ -1319,6 +1320,16 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     const join = (token: string | undefined) => {
       joinSent = true;
       joinToken = token;
+      if (group && !paired) {
+        // A join that is still parked after the wait isn't being paired: `joined` clears `parked`.
+        group.parked.again = () => {
+          if (current() && attempt.parked) {
+            attempt.timers.push(
+              setTimeout(() => current() && attempt.parked && again("park"), delays.stillParked),
+            );
+          }
+        };
+      }
       if (!attempt.parked && !carries) {
         armConnectTimeout();
       }

@@ -1265,6 +1265,7 @@ test("a group's page holds its socket after a delivery, and one that never paire
       from: "",
       group: {
         listed: new Map(),
+        parked: {},
         onPaired: () => calls.push("paired"),
         onEnded: (end) => calls.push(`ended: ${end.type}`),
         onFailed: () => calls.push("failed"),
@@ -1359,12 +1360,12 @@ test("a group's offer over its cap is declined before it is taken, and one under
           from: "",
           group: {
             listed: new Map(),
+            parked: {},
             onPaired: () => calls.push("paired"),
             onEnded: (end) => {
               calls.push("ended");
               groupEnds.push(end);
             },
-            onReceiptLost: () => calls.push("receipt lost"),
             onFailed: () => calls.push("failed"),
           },
         },
@@ -1410,8 +1411,6 @@ test("a group's offer over its cap is declined before it is taken, and one under
       channels.sender.close();
       await settle();
       assert.equal(fake?.closed, true);
-      h.receive({ t: "refused", reason: "turn" });
-      assert.deepEqual(calls, ["paired", "ended"], "nothing was delivered");
     } else {
       await until(() => offered.length > 0, "the offer under the cap");
       assert.equal(offered[0]?.size, cap);
@@ -1825,6 +1824,7 @@ test("a paired group's page whose sender sends no offer within 2 minutes ends th
       from: "",
       group: {
         listed: new Map(),
+        parked: {},
         onPaired: () => calls.push("paired"),
         onEnded: () => calls.push("ended"),
         onFailed: () => calls.push("failed"),
@@ -1959,6 +1959,7 @@ async function closeSink(
           from: "",
           group: {
             listed: new Map(),
+            parked: {},
             onPaired: () => {},
             onEnded: (end) => ended.push(end),
             onFailed: () => {},
@@ -2089,7 +2090,7 @@ test("a group's answer that its sender sends again calls `repeated`, not `receiv
           keys: request.keys,
           fields: [{ kind: "text", label: "Note" }],
           from: "",
-          group: { listed, onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+          group: { listed, parked: {}, onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
         },
       },
       {
@@ -2116,6 +2117,100 @@ test("a group's answer that its sender sends again calls `repeated`, not `receiv
     await until(() => calls.length > before, "the answer's call");
   }
   assert.deepEqual(calls, ["received", "repeated", "received", "received"]);
+});
+
+/**
+ * A group's pairing that took its submission, or with `takes` false declined it, and holds its
+ * socket, and the link's parked attempt beside it.
+ */
+async function heldAndParked(t: Parameters<typeof harness>[0], takes = true) {
+  const { request, sender } = await requestAndSender();
+  const shared = { listed: new Map<string, string>(), parked: {} };
+  const receiver = async () => {
+    const h = harness(
+      t,
+      {
+        request: {
+          linkId: request.linkId,
+          keys: request.keys,
+          fields: [{ kind: "text", label: "Note" }],
+          from: "",
+          group: { ...shared, onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+        },
+      },
+      {
+        delays: { stillParked: 50 },
+        receive: () => ({
+          offer: async () => (takes ? countingSink() : undefined),
+          onResume: () => {},
+          onProgress: () => {},
+        }),
+      },
+    );
+    h.controller.start();
+    return h;
+  };
+  const held = await receiver();
+  await pairRequest(held, request.linkId, sender.jobKey);
+  const parked = await receiver();
+  await openSocket(parked);
+  const sent = await sendBundle(held, {
+    secret: sender.link.secret,
+    size: 100,
+    request: true,
+    readable: 100,
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(sent.type, takes ? "receipt" : "declined");
+  await until(() => held.controller.attempt?.ended === true, "the held pairing's end");
+  assert.equal(held.socket().closes(), 0, "its socket is held");
+  return { held, parked };
+}
+
+const pastParked = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+test("a lost receipt's sender gets a new join in place of one that stays parked (0255)", async (t) => {
+  const { held, parked } = await heldAndParked(t);
+  const first = lastJoin(parked);
+  held.receive({ t: "refused", reason: "turn" });
+  assert.equal(held.socket().closes(), 1, "nothing is left to hold");
+  assert.equal(parked.sockets.length, 1, "it may be paired already");
+  await until(() => parked.sockets.length === 2, "the new attempt");
+  assert.equal(parked.sockets[0]?.closes(), 1);
+  await openSocket(parked);
+  assert.notEqual(lastJoin(parked).attempt, first.attempt);
+  assert.deepEqual([lastJoin(parked).group, lastJoin(parked).wait], [true, true]);
+});
+
+for (const when of ["before", "after"] as const) {
+  test(`a parked join that is paired ${when} a lost receipt's refusal keeps its sender (0255)`, async (t) => {
+    const { held, parked } = await heldAndParked(t);
+    if (when === "before") {
+      pair(parked);
+    }
+    held.receive({ t: "refused", reason: "turn" });
+    if (when === "after") {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      pair(parked);
+    }
+    await pastParked();
+    assert.deepEqual([parked.sockets.length, parked.socket().closes()], [1, 0]);
+  });
+}
+
+test("no join is sent anew once the link stopped, nor unless a delivered pairing is refused with turn (0255)", async (t) => {
+  const stopped = await heldAndParked(t);
+  stopped.held.receive({ t: "refused", reason: "turn" });
+  void stopped.parked.controller.close();
+  const used = await heldAndParked(t);
+  used.held.receive({ t: "refused", reason: "used" });
+  const declined = await heldAndParked(t, false);
+  declined.held.receive({ t: "refused", reason: "turn" });
+  await pastParked();
+  assert.equal(stopped.parked.sockets.length, 1);
+  for (const { held, parked } of [used, declined]) {
+    assert.deepEqual([parked.sockets.length, held.socket().closes()], [1, 0]);
+  }
 });
 
 /**
@@ -2709,7 +2804,13 @@ test("close() waits for a group's hold, and each attempt closes its socket exact
       keys: request.keys,
       fields: [{ kind: "text", label: "Note" }],
       from: "",
-      group: { listed: new Map(), onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+      group: {
+        listed: new Map(),
+        parked: {},
+        onPaired: () => {},
+        onEnded: () => {},
+        onFailed: () => {},
+      },
     },
   });
   h.controller.start();
@@ -3117,7 +3218,13 @@ test("continue: a group's paired run ends as lost where the page parks or asks",
         keys: request.keys,
         fields: [{ kind: "text", label: "Note" }],
         from: "",
-        group: { listed: new Map(), onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+        group: {
+          listed: new Map(),
+          parked: {},
+          onPaired: () => {},
+          onEnded: () => {},
+          onFailed: () => {},
+        },
       },
     },
     carrying({ accepted: false }),
@@ -3137,7 +3244,13 @@ for (const group of [false, true]) {
     const { request, sender } = await requestAndSender();
     const own = {
       ...oneToOne(request),
-      group: { listed: new Map(), onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+      group: {
+        listed: new Map(),
+        parked: {},
+        onPaired: () => {},
+        onEnded: () => {},
+        onFailed: () => {},
+      },
     };
     const h = harness(
       t,
@@ -3156,6 +3269,7 @@ test("continue: a paired group that joins again after `turn` needs a server it c
   const { request, sender } = await requestAndSender();
   const group = {
     listed: new Map<string, string>(),
+    parked: {},
     onPaired: () => {},
     onEnded: () => {},
     onFailed: () => {},
@@ -3229,7 +3343,13 @@ test("continue: a group's delivered run holds no socket that already dropped for
         keys: request.keys,
         fields: [{ kind: "text", label: "Note" }],
         from: "",
-        group: { listed: new Map(), onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+        group: {
+          listed: new Map(),
+          parked: {},
+          onPaired: () => {},
+          onEnded: () => {},
+          onFailed: () => {},
+        },
       },
     },
     carrying({ accepted: false }),

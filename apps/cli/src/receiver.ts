@@ -211,8 +211,6 @@ export type ReceiverEvent =
    * the channel and, with `group`, for the socket's hold.
    */
   | Extract<ReceiverEnd, { type: "saved" }>
-  /** After `saved` or `repeated`, with `group`: the sender never got the receipt, and a new `join` gets it at once (0255). */
-  | { type: "receipt-lost" }
   /** The run will end as this, and its files are removed. */
   | Extract<ReceiverEnd, { type: "repeated" }>;
 
@@ -312,6 +310,8 @@ export type ReceiverOptions = SignalingServer & {
   group?: boolean;
   /** With `group`: each sender key's latest saved answer, which all the link's receivers share, so that a repeat is told apart (0235). */
   listed?: Map<string, string>;
+  /** With `group`: what the link's receivers share so that a lost receipt's sender is paired again at once (0255). */
+  parked?: { again?: () => void };
   /** The most bytes the files of one submission may have together, without its texts (0136, 0222). Never set for a form without files: main.ts refuses it. */
   maxSize?: number;
   onEvent(event: ReceiverEvent): void;
@@ -347,7 +347,15 @@ export type ReceiverOptions = SignalingServer & {
 
 export type LinkOptions = Omit<
   ReceiverOptions,
-  "request" | "folder" | "fields" | "group" | "listed" | "confirm" | "from" | "showSecret"
+  | "request"
+  | "folder"
+  | "fields"
+  | "group"
+  | "listed"
+  | "parked"
+  | "confirm"
+  | "from"
+  | "showSecret"
 > & {
   /**
    * Asks the recipient whether the sender sees the same safety `number`. Called when a channel
@@ -403,6 +411,7 @@ function receive(
         group?: undefined;
         from?: undefined;
         listed?: undefined;
+        parked?: undefined;
       }),
 ): Receiver {
   const { link, request } = options;
@@ -501,9 +510,9 @@ function receive(
                 // The run ends with every pairing's end: whoever collects parks a fresh one.
                 group: {
                   listed: options.listed ?? new Map(),
+                  parked: options.parked ?? {},
                   onPaired() {},
                   onEnded() {},
-                  onReceiptLost: () => onEvent({ type: "receipt-lost" }),
                   onFailed() {},
                 },
               }

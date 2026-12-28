@@ -9,8 +9,7 @@
 // for up to 5 s (0124 point 6), which takes no place among the 4, and which the collector waits for only before it ends.
 //
 // An answer that its sender sends again because the receipt was lost isn't saved a second time and
-// takes no place (0235). A receiver parked anew gets that sender at once, in place of the one that
-// waits, which would get it only after 30 s (0255).
+// takes no place (0235).
 //
 // It ends when the link is full, when close() or stop() ended its last receiver, or after a
 // receiver ended in a way that every later one would. It logs nothing.
@@ -55,7 +54,7 @@ export type Collector = {
 };
 
 export function collectRequest(
-  options: Omit<ReceiverOptions, "onEvent" | "group" | "listed"> & {
+  options: Omit<ReceiverOptions, "onEvent" | "group" | "listed" | "parked"> & {
     /** The most submissions the link takes (0222); MAX_SUBMISSIONS when left out. */
     max?: number;
     /** Called for each receiver as it parks. */
@@ -69,6 +68,7 @@ export function collectRequest(
   const reserved = options.maxSize ?? MAX_GROUP_FILES_BYTES;
   /** Each sender key's latest saved answer, in memory until the run ends (0235). */
   const listed = new Map<string, string>();
+  const parked = {};
   /** The receivers that haven't saved their files or ended, at most one of them not paired. */
   const runs = new Map<Receiver, { paired: boolean; accepted: boolean }>();
   /** How many receivers aren't done: `runs`, and those that delivered and hold their socket. */
@@ -101,6 +101,7 @@ export function collectRequest(
       ...receiverOptions,
       group: true,
       listed,
+      parked,
       onEvent: (event) => {
         if (event.type === "saved" || event.type === "repeated") {
           ended(event);
@@ -112,14 +113,6 @@ export function collectRequest(
           park();
         } else if (event.type === "sender-key") {
           run.accepted = true;
-        } else if (event.type === "receipt-lost") {
-          for (const [parked, { paired }] of runs) {
-            if (!paired) {
-              runs.delete(parked);
-              void parked.stop();
-            }
-          }
-          park();
         } else if (event.type === "offer") {
           size = event.size;
         }
