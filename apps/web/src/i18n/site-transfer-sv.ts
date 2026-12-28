@@ -259,6 +259,8 @@ export const transfer: TransferText = {
         "Sidan kan inte läsa filen du valde, så inskickningen stoppades. Filen kan ha ändrats, flyttats eller raderats. Välj den igen och skicka in på nytt.",
       localSafari:
         "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör fidant send <fil> för att skicka filen från terminalen.",
+      localNewTab:
+        "Sidan behåller det du redan har lagt till, så öppna CLI:ts adress i en ny flik för att skicka den filen.",
     },
     noneAdded: "Ingen av filerna du just valde lades till.",
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,

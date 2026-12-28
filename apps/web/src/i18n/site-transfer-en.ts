@@ -305,6 +305,9 @@ export const transfer = {
         "This page can't read the file you chose, so your submission was stopped. The file may have been changed, moved or deleted. Choose it again, then submit again.",
       localSafari:
         "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
+      /** The CLI's address opened in a tab that already has an item or a link. */
+      localNewTab:
+        "This page keeps what you've already added, so open the CLI's address in a new tab to send that file.",
     },
     /** After the error, when the refused pick held several files. */
     noneAdded: "None of the files you just chose were added.",
