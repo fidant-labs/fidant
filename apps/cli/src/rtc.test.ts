@@ -473,6 +473,8 @@ test("a relay over TLS is used once UDP gives no answer, and only with a trusted
   const tls = await overTls(relay.at);
   const silent = createSocket("udp4").bind(0, "127.0.0.1");
   await once(silent, "listening");
+  let stunRequests = 0;
+  silent.on("message", () => stunRequests++);
   const quiet = `turn:127.0.0.1:${silent.address().port}?transport=udp`;
   /** The types of the candidates that come out within `ms`, or once one is a relay's and `stay` has passed. */
   const gather = async (urls: string[], ms: number, stay = 0) => {
@@ -504,7 +506,9 @@ test("a relay over TLS is used once UDP gives no answer, and only with a trusted
   const trusted = getCACertificates("default");
   try {
     // Real waits: a relay address and a connection that must not come. The first repeat is at 500 ms.
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
     assert.ok(!(await gather([quiet, tls.url], 1200)).includes("relay"), "an untrusted relay");
+    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
     assert.equal(relay.users.size, 0);
 
     setDefaultCACertificates([...trusted, tls.pem]);
@@ -519,9 +523,39 @@ test("a relay over TLS is used once UDP gives no answer, and only with a trusted
     assert.equal(tls.connections(), before + 1);
     await until(() => tls.open() === 0);
     assert.equal(tls.open(), 0, "closed with the connection");
+
+    stunRequests = 0;
+    await gather([quiet.replace(/^turn:(.*)\?.*$/, "stun:$1"), tls.url], 5000);
+    assert.ok(stunRequests > 0, "the STUN server is still asked");
   } finally {
+    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
     setDefaultCACertificates(trusted);
     silent.close();
     tls.close();
+  }
+});
+
+test("a connection whose bridge gets no port still has its relay over UDP", async () => {
+  const relay = await fakeRelay("c");
+  const certificates = [await newCertificate()];
+  const urls = [`turn:${relay.at}?transport=udp`, "turns:localhost:443?transport=tcp"];
+  // As when a Node release binds later than bind() returns.
+  const bind = mock.method(Socket.prototype, "bind", function (this: Socket) {
+    return this;
+  });
+  let pc: RTCPeerConnection;
+  try {
+    pc = new NodeRTC({ iceServers: [{ urls, username: "u", credential: "c" }], certificates });
+  } finally {
+    bind.mock.restore();
+  }
+  try {
+    pc.createDataChannel("fidant");
+    await pc.setLocalDescription();
+    await until(() => relay.held.size > 0);
+    assert.equal(relay.held.size, 1);
+  } finally {
+    pc.close();
+    await relaysReleased();
   }
 });

@@ -36,11 +36,13 @@ export type RelayBridge = {
   close(deadline: number): Promise<void>;
 };
 
-/** A bridge to the relay at `url`; undefined when that isn't a TURN URL over TCP or TLS. */
+/** A bridge to the relay at `url`; undefined when that isn't a TURN URL over TCP or TLS, or no loopback port opens. */
 export function bridgeRelay(url: string): RelayBridge | undefined {
-  const [, scheme, host = "", port] =
+  const [, scheme, host = "", given] =
     /^(turns?):([^:?[\]]+)(?::(\d+))?\?transport=tcp$/.exec(url) ?? [];
-  if (!scheme) {
+  const port = Number(given ?? (scheme === "turns" ? 5349 : 3478));
+  // connect() throws on a larger port.
+  if (!scheme || port > 65535) {
     return undefined;
   }
   let client: number | undefined;
@@ -48,18 +50,25 @@ export function bridgeRelay(url: string): RelayBridge | undefined {
   let own: string | undefined;
   let relay: ReturnType<typeof connectTcp> | undefined;
 
-  // With a lookup that answers at once, bind() is done when it returns.
+  // With a lookup that answers at once, bind() is done when it returns. Should a Node release do it
+  // later, address() throws, and only the relay over TCP or TLS is lost.
   const local = createSocket({ type: "udp4", lookup: (at, _, done) => done(null, at, 4) });
   local.on("error", () => {});
   local.bind(0, LOOPBACK);
   local.unref();
+  let localPort: number;
+  try {
+    localPort = local.address().port;
+  } catch {
+    local.close();
+    return undefined;
+  }
 
   const open = () => {
-    const to = { host, port: Number(port ?? (scheme === "turns" ? 5349 : 3478)) };
+    // Said here, so that NODE_TLS_REJECT_UNAUTHORIZED=0 doesn't turn the check off.
+    const checked = { rejectUnauthorized: true, ...(!isIP(host) && { servername: host }) };
     const socket =
-      scheme === "turns"
-        ? connectTls({ ...to, ...(!isIP(host) && { servername: host }) })
-        : connectTcp(to);
+      scheme === "turns" ? connectTls({ host, port, ...checked }) : connectTcp({ host, port });
     socket.setNoDelay(true);
     socket.on("error", () => {});
     let bytes = Buffer.alloc(0);
@@ -100,7 +109,7 @@ export function bridgeRelay(url: string): RelayBridge | undefined {
   });
 
   return {
-    url: `turn:${LOOPBACK}:${local.address().port}?transport=udp`,
+    url: `turn:${LOOPBACK}:${localPort}?transport=udp`,
     skip: () => {
       skipped = true;
     },
@@ -108,9 +117,10 @@ export function bridgeRelay(url: string): RelayBridge | undefined {
     async close(deadline) {
       if (relay && !relay.connecting && !relay.destroyed) {
         relay.end();
-        await Promise.race([once(relay, "close"), sleep(deadline - performance.now())]).catch(
-          () => {},
-        );
+        await Promise.race([
+          once(relay, "close"),
+          sleep(Math.max(0, deadline - performance.now())),
+        ]).catch(() => {});
       }
       relay?.destroy();
       local.close();

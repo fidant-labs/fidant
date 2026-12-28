@@ -5,12 +5,14 @@ import { type AddressInfo, createServer, type Socket } from "node:net";
 import { test } from "node:test";
 import { bridgeRelay } from "./relay-bridge.ts";
 
-test("only a TURN URL over TCP or TLS gets a bridge", async () => {
+test("only a TURN URL over TCP or TLS with a real port gets a bridge", async () => {
   for (const url of [
     "stun:relay.test:3478",
     "turn:relay.test:3478",
     "turn:relay.test:3478?transport=udp",
     "turns:u:p@relay.test:443?transport=tcp",
+    "turns:relay.test:99999?transport=tcp",
+    "turn:relay.test:65536?transport=tcp",
   ]) {
     assert.equal(bridgeRelay(url), undefined, url);
   }
@@ -46,6 +48,8 @@ test("messages are padded on the way to the relay and split into datagrams on th
     const [relay] = await connected;
     const sent: Buffer[] = [];
     relay.on("data", (bytes: Buffer) => sent.push(bytes));
+    // Too late: the connection is in use.
+    bridge.skip();
     await send(client, data);
     const expected = Buffer.concat([request, data, Buffer.alloc(3)]).toString("hex");
     while (Buffer.concat(sent).length < expected.length / 2) {
