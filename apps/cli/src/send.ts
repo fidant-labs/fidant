@@ -9,6 +9,7 @@ import {
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
   findRecipient,
+  INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
@@ -24,6 +25,8 @@ import type { SignalingServer } from "./signaling.ts";
 
 /**
  * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
+ * `interrupted`: the wait ran out after a connection was lost while the file was on its way, so it
+ * may have arrived (0223).
  * `outdated`: this CLI speaks an older frame version than the recipient's page;
  * `peer-outdated`: the recipient's page speaks an older one than this CLI.
  * `taken`: submitting to a request, the wait ran out while the server still refused the link,
@@ -44,6 +47,7 @@ export type SendOutcome =
   | "peer-outdated"
   | "failed"
   | "timeout"
+  | "interrupted"
   | "taken"
   | "unfillable"
   | "used-up"
@@ -158,6 +162,8 @@ type Tracked = {
   name: string;
   linkId?: string;
   status: string;
+  /** A connection was lost while the file was on its way. */
+  interrupted?: true;
   sent: number;
   timer?: IdleTimer;
   outcome?: SendOutcome;
@@ -293,6 +299,9 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         if (!recipient) {
           continue;
         }
+        if (recipient.error === INTERRUPTED) {
+          t.interrupted = true;
+        }
         if (recipient.status !== t.status) {
           t.status = recipient.status;
           // An idle status gets a full new window, also right after another idle status (offered
@@ -354,7 +363,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       byLink.set(linkId, t);
       if (options.waitMs !== undefined) {
         t.timer = idleTimer(options.waitMs, () =>
-          end(t, options.target && taken() ? "taken" : "timeout"),
+          end(t, t.interrupted ? "interrupted" : options.target && taken() ? "taken" : "timeout"),
         );
       }
       if (!options.target) {

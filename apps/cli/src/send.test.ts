@@ -217,6 +217,28 @@ test("a recipient who is receiving is never cut off by the wait", async (t) => {
   assert.equal(await settledYet(r.outcome), "failed");
 });
 
+test("a wait that runs out after the file was on its way says that it may have arrived", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const receiving = Promise.withResolvers<void>();
+  const r = await run({
+    log(line) {
+      if (line.startsWith("Connected")) {
+        receiving.resolve();
+      }
+    },
+  });
+  const peer = await r.f.join(r.linkId, ATTEMPT);
+  const secret = new URL(r.links[0] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo());
+  await receiving.promise;
+  peer.onClose?.("channel-closed");
+  // A later attempt that never connects doesn't make it certain that nothing arrived.
+  const second = await r.f.join(r.linkId, `${"B".repeat(21)}A`);
+  second.onClose?.("connection-failed");
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await settledYet(r.outcome), "interrupted");
+});
+
 test("the progress handed on never goes back when a drop starts a new attempt", async () => {
   const progress: number[] = [];
   let sentAll: () => void = () => {};
