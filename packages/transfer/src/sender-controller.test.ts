@@ -1341,7 +1341,7 @@ test("an answer counts only for the number the link's current connection reporte
   h.controller.confirm(linkId, false, "111 111");
   await settle();
   assert.equal(h.recipient()?.status, "checking", "an answer about the old number is ignored");
-  assert.equal(h.recipient()?.mismatched, true, "but that it differed is noted");
+  assert.equal(h.recipient()?.lastCheck, "differed", "but that it differed is noted");
   assert.equal(
     h.actions().some((a) => a.type === "checked"),
     false,
@@ -1399,12 +1399,12 @@ test("the sender saying the numbers differ is noted at once, also when the time 
   await settle();
   t.mock.timers.tick(CHECK_TIMEOUT_MS - 1);
   h.controller.confirm(linkId, false, "1");
-  assert.equal(h.recipient()?.mismatched, true);
+  assert.equal(h.recipient()?.lastCheck, "differed");
   t.mock.timers.tick(1);
   assert.equal(h.recipient()?.error, CHECK_EXPIRED);
   await h.join(linkId, A2);
   assert.equal(h.recipient()?.status, "connecting");
-  assert.equal(h.recipient()?.mismatched, true);
+  assert.equal(h.recipient()?.lastCheck, "differed");
 });
 
 test("a safety number not confirmed within CHECK_TIMEOUT_MS times out as CHECK_EXPIRED", async (t) => {

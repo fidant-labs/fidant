@@ -1,4 +1,5 @@
 import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
+import type { LastCheck } from "./sender-state.ts";
 
 // The request page's two checks on its sender's public key (decisions 0063 and 0074).
 //
@@ -17,7 +18,8 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 // The safety number (decision 0120): on a Safety-number link the requester compares the
 // connection's number with the sender and says whether it matches. The verdict belongs to the
 // sender key, since every later connection with that key is with the same sender. That a number
-// differed is kept (`mismatched`) for the next sender too, until a number matches (decision 0242).
+// differed, or that its connection ended before an answer, is kept (`lastCheck`) for the next sender
+// too, until a number matches (decision 0242).
 //
 // While `holdsFile` is true (a typed fingerprint that is no match or incomplete, or one still being
 // worked out, or, on a Safety-number link, no "It matches" for the current key unless the typed
@@ -78,8 +80,8 @@ export type NumberCheck = {
   number: string | undefined;
   said: boolean | undefined;
   later: boolean;
-  /** A number on this link differed, and none has matched since. */
-  mismatched?: true;
+  /** Why a number on this link wasn't confirmed, until one is. */
+  lastCheck?: LastCheck;
 };
 
 /**
@@ -93,6 +95,8 @@ export function numberCheck(
   key: string,
   number: string | undefined,
 ): NumberCheck | undefined {
+  const unanswered = check?.number !== undefined && check.said === undefined;
+  const lastCheck = check?.lastCheck ?? (unanswered ? "cut" : undefined);
   if (check?.key !== key) {
     return number === undefined
       ? check
@@ -101,10 +105,10 @@ export function numberCheck(
           number,
           said: undefined,
           later: false,
-          ...(check?.mismatched && { mismatched: true }),
+          ...(lastCheck && { lastCheck }),
         };
   }
-  return { ...check, number, later: false };
+  return { ...check, number, later: false, ...(lastCheck && { lastCheck }) };
 }
 
 /**
@@ -118,10 +122,10 @@ export function answerCheck(
   same: boolean,
 ): NumberCheck | undefined {
   if (check?.number !== number) {
-    return check && !same ? { ...check, mismatched: true } : check;
+    return check && !same ? { ...check, lastCheck: "differed" } : check;
   }
-  const { mismatched: _mismatched, ...rest } = check;
-  return { ...rest, said: same, later: false, ...(!same && { mismatched: true }) };
+  const { lastCheck: _lastCheck, ...rest } = check;
+  return { ...rest, said: same, later: false, ...(!same && { lastCheck: "differed" }) };
 }
 
 /** Whether the requester said "It matches" for the sender key `key`. */

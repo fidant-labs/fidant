@@ -267,7 +267,7 @@ export type SenderController = {
   /**
    * The sender's own verdict on `number`, the safety number they compared. Without an open check, or
    * when the link's current connection reported another number or none yet, a match does nothing and
-   * a differs is only noted (`mismatched`).
+   * a differs is only noted (`lastCheck`).
    */
   confirm(linkId: string, matches: boolean, number: string): void;
   /**
