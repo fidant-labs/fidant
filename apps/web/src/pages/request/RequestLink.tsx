@@ -18,6 +18,7 @@ import {
   holdsFile,
   type NumberCheck,
   numberMatched,
+  TAKE_MS,
 } from "@fidant/transfer/request-pin";
 import type { ServerWatch } from "@fidant/transfer/server-watch";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -26,7 +27,7 @@ import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
-import { SafetyNumber, TAKE_MS } from "../../components/CheckNumber.tsx";
+import { SafetyNumber } from "../../components/CheckNumber.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
@@ -300,9 +301,7 @@ export function RequestLink({
         ? a.number.differed
         : mine?.number
           ? a.number.unanswered
-          : mine?.number === null && taken
-            ? a.number.withheld(MAX_ANSWERS)
-            : "";
+          : "";
   // The sender's side may ask for the number until an answer is accepted, also on a link that asks
   // nothing here and after "It matches" here (decisions 0127 and 0228). A connection that continues
   // an accepted answer is taken within TAKE_MS; one that isn't may be a new answer, whose sender asks.

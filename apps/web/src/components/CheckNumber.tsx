@@ -6,12 +6,6 @@ import { useI18n } from "../i18n/I18n.tsx";
 const ARM_MS = 500;
 
 /**
- * How long a new connection has to continue an answer that the requester's page took, before either
- * page shows what a new answer needs: its number, or that none shows any more (decision 0228).
- */
-export const TAKE_MS = 2000;
-
-/**
  * Whether the answer buttons work for `showing`, what they answer: ARM_MS after it was shown. Another
  * value starts the delay again. Naming it keeps the buttons dead in the render that swaps it in.
  */
@@ -72,7 +66,12 @@ export function SafetyNumber({
     <div class={number !== undefined ? "mt-2 text-[0.85rem] text-muted-foreground" : undefined}>
       {/* Always there, so the number is heard with its label when it arrives. */}
       <div role="status">
-        {number === null && <p class="m-0">{withheld}</p>}
+        {number === null && (
+          <p class="m-0">
+            {heard && <span class="sr-only">{heard}: </span>}
+            {withheld}
+          </p>
+        )}
         {number && (
           <>
             <p class="m-0">

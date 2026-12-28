@@ -94,6 +94,7 @@ import { BUNDLE_NAME, bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transf
 import { type Field, MAX_FIELDS, sameFields } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
+import { TAKE_MS } from "@fidant/transfer/request-pin";
 import { type FileSource, type SendPayload, watchReads } from "@fidant/transfer/send-file";
 import {
   type Capability,
@@ -499,6 +500,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   let numberAsked = false;
   let numberMatched = false;
   let withheldSaid = false;
+  let withheld: ReturnType<typeof setTimeout> | undefined;
   const onForm = async (
     linkId: string,
     fields: Field[],
@@ -628,11 +630,18 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         }
         break;
       case "number-withheld":
+        // As the submit page: an answer that was taken goes on within TAKE_MS, and needs no number.
+        clearTimeout(withheld);
         if (numberAsked && !withheldSaid) {
-          withheldSaid = true;
-          log(
-            `No more safety numbers: this run has had ${CHECK_ATTEMPTS} connections, and every new number gives someone in between another chance. If the person who asked still needs to compare, press Ctrl-C and run fidant submit again.`,
-          );
+          withheld = setTimeout(() => {
+            if (findRecipient(controller.state(), event.linkId)?.status !== "offered") {
+              return;
+            }
+            withheldSaid = true;
+            log(
+              `No more safety numbers: this run has had ${CHECK_ATTEMPTS} connections, and every new number gives someone in between another chance. If the person who asked still needs to compare, press Ctrl-C and run fidant submit again.`,
+            );
+          }, TAKE_MS);
         }
         break;
       case "socket-open":
@@ -692,6 +701,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         return closing;
       }
       hashing.abort();
+      clearTimeout(withheld);
       server.done();
       const socketClosed = controller.close();
       for (const source of opened) {

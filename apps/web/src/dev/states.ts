@@ -292,7 +292,7 @@ const ONE = {
   waiting: { view: WAITING },
   receiving: { view: { s: "receiving", offer: BUNDLE_OFFER, bytes: SIZE * 0.4, left: 12 } },
   number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER },
-  withheld: { view: WAITING, number: null },
+  withheld: { view: WAITING, sender: FINGERPRINT, number: null },
   unsaved: { view: arrivedFile() },
   done: { view: arrivedFile(true) },
   failed: { view: { s: "refused", problem: "senderLeft" } },

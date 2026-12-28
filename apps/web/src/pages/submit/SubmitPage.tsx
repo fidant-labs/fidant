@@ -24,6 +24,7 @@ import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import { fileProblem } from "@fidant/transfer/frames";
 import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
+import { TAKE_MS } from "@fidant/transfer/request-pin";
 import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
 import {
@@ -36,7 +37,6 @@ import {
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
-import { TAKE_MS } from "../../components/CheckNumber.tsx";
 import { TextLink } from "../../components/Link.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";

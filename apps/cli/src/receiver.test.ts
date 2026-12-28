@@ -2068,6 +2068,22 @@ for (const confirms of [false, true]) {
   });
 }
 
+test("a run that continues an accepted file gives no number and says nothing about it, past its fifth connection too", async () => {
+  const h = await start(undefined, { answered: true, delays: { repark: () => 0 } });
+  const first = await pair(h);
+  let part = await sendPart(h, first, 1);
+  const given = numbers(h).length;
+  for (let n = 1; n <= 6; n++) {
+    const before = joins(h).length;
+    part.channels.sender.close();
+    await rejoins(h, before);
+    part = await sendPart(h, await pair(h, { target: first.target }), 0);
+  }
+  assert.equal(numbers(h).length, given);
+  assert.equal(said(h, "number-withheld"), false);
+  await h.receiver.stop();
+});
+
 /** Sends `items` whole and returns how many frames it took. */
 function sendRest(paired: Pairing, items = [big()]) {
   const sent = send(paired, items);

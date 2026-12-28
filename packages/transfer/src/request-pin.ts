@@ -23,6 +23,12 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 // fingerprint matches in full), the page takes no answer, not even one under the cap (decision
 // 0121), and holds Download and Show of one it already took. An empty field holds nothing back.
 
+/**
+ * How long a new connection has to continue an answer that the requester's side took, before a page
+ * or the CLI shows what a new answer needs: its number, or that none shows any more (decision 0228).
+ */
+export const TAKE_MS = 2000;
+
 /** Whether the page pairs with a sender's public key: any before the pin, only the pinned one after. */
 export function takesSender(pinned: string | undefined, offered: string): boolean {
   return pinned === undefined || offered === pinned;

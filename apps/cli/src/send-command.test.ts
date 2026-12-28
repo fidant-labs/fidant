@@ -17,6 +17,7 @@ import {
 import { deriveFileKey } from "@fidant/transfer/keys";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
+import { TAKE_MS } from "@fidant/transfer/request-pin";
 import { PROGRESS_INTERVAL_MS } from "@fidant/transfer/send-file";
 import {
   acceptingChannel,
@@ -775,6 +776,13 @@ async function keyed(names: string[], rawFails = false) {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+/** Lets the event loop run for `ms` of real time, under mocked timers. */
+async function turns(ms: number) {
+  for (const end = performance.now() + ms; performance.now() < end; ) {
+    await tick();
+  }
+}
+
 test("+, a name and Enter print name<TAB>link on stdout, and the added recipient's wait starts then", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const run = await keyed(["Anna"]);
@@ -1407,12 +1415,15 @@ async function typing(
     },
     columns,
   );
-  /** Opens attempt `attempt`, whose page sends the form, then declines the offer. */
+  // A run that a failed test leaves would keep the process alive.
+  t.after(() => s.emitter.emit("SIGINT", "SIGINT"));
+  /** Opens attempt `attempt`, whose page sends the form, then declines or accepts the offer. */
   const open = async (
     attempt = ATTEMPT,
     form = fields,
     number?: string,
     asks = number !== undefined,
+    answers: "accept" | "decline" = "decline",
   ) => {
     const peer = await run.f.join(run.linkId, attempt);
     peer.onOffer?.();
@@ -1420,9 +1431,9 @@ async function typing(
     const channel = acceptingChannel(
       run.answer.link.secret,
       attempt,
+      answers === "accept" ? 128 : 0,
       0,
-      0,
-      "decline",
+      answers,
       undefined,
       body,
     );
@@ -1553,23 +1564,55 @@ for (const asks of [true, false]) {
   });
 }
 
-test("after y the run goes on past its fifth connection, and says once why no number shows", async (t) => {
-  const run = await typing(t, { check: true });
-  const attempt = (n: number) => `${String(n).padStart(21, "D")}A`;
-  let peer = await run.open(attempt(1), undefined, "100 001", true);
-  await run.numbered("100 001");
-  run.keys.type("y");
-  await run.prompted();
-  for (let n = 2; n <= 7; n++) {
-    peer.onClose?.("channel-closed");
-    peer = await run.open(attempt(n), undefined, `100 00${n}`, true);
-    const line = n <= 5 ? `Safety number: 100 00${n}\n` : "No more safety numbers: ";
-    await until(() => run.err.text.includes(line));
+const NO_MORE = "No more safety numbers: ";
+
+for (const asks of [true, false]) {
+  test(`after y the run goes on past its fifth connection, and says once why no number shows if the form asks (${asks})`, async (t) => {
+    const run = await typing(t, { check: true });
+    const attempt = (n: number) => `${String(n).padStart(21, "D")}A`;
+    let peer = await run.open(attempt(1), undefined, "100 001", asks);
+    await run.numbered("100 001");
+    run.keys.type("y");
+    await run.prompted();
+    for (let n = 2; n <= 7; n++) {
+      peer.onClose?.("channel-closed");
+      peer = await run.open(attempt(n), undefined, `100 00${n}`, asks);
+      // The form comes in the meantime.
+      await until(() => !asks || n > 5 || run.err.text.includes(`Safety number: 100 00${n}\n`));
+      await turns(50);
+      t.mock.timers.tick(TAKE_MS - 1);
+      assert.ok(n > 6 || !run.err.text.includes(NO_MORE), "not at once");
+      t.mock.timers.tick(1);
+    }
+    if (asks) {
+      await until(() => {
+        t.mock.timers.tick(TAKE_MS);
+        return run.err.text.includes(NO_MORE);
+      });
+    }
+    await run.type("hunter2\r");
+    assert.equal(await run.code, EXIT.declined);
+    assert.equal(run.err.text.match(/Safety number: /g)?.length, asks ? 5 : 1);
+    assert.equal(run.err.text.split(NO_MORE).length - 1, asks ? 1 : 0);
+  });
+}
+
+test("a taken file that goes on past the fifth connection says nothing about safety numbers", async (t) => {
+  const run = await typing(t, { fields: ONE_FILE });
+  for (let n = 1; n <= 7; n++) {
+    const before = run.frames();
+    const attempt = `${String(n).padStart(21, "D")}A`;
+    const peer = await run.open(attempt, undefined, `100 00${n}`, true, "accept");
+    // INIT, META and, once it was taken, CHUNK.
+    await until(() => run.frames() >= before + 3);
+    assert.ok(!run.err.text.includes(NO_MORE), "not before the page could take it");
+    t.mock.timers.tick(TAKE_MS);
+    if (n < 7) {
+      peer.onClose?.("channel-closed");
+    }
   }
-  await run.type("hunter2\r");
-  assert.equal(await run.code, EXIT.declined);
   assert.equal(run.err.text.match(/Safety number: /g)?.length, 5);
-  assert.equal(run.err.text.match(/No more safety numbers: /g)?.length, 1);
+  assert.ok(!run.err.text.includes(NO_MORE));
 });
 
 test("--check stops --wait while it asks, and the fifth connection's end sends nothing", async (t) => {
