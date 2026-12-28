@@ -122,7 +122,7 @@ export function RequestLink({
   onStatus(key: number, status: TransferStatus): void;
   /** What a receive page here adds to the page's one bottom bar, by its key in this card, and undefined once it goes. */
   onBar(link: number, page: number, bar: LinkPage | undefined): void;
-  /** Whether a group that stopped collecting still has a file to download. */
+  /** Whether a link that is done still has a file to download. */
   onUnsaved(link: number, unsaved: boolean): void;
   /** Making the request failed: this browser can't. */
   onBlocked(): void;
@@ -318,7 +318,9 @@ export function RequestLink({
     }
   }, [group, stopped, fullBy]);
   // A group request is done once it stopped collecting, or is full and its pairings in flight ended.
-  const done = group ? stopped || (full && paired.length === 0) : status === "done";
+  const done = group
+    ? stopped || (full && paired.length === 0)
+    : status === "done" || status === "unsaved";
   const ended = group && done;
   // The memory each pairing reserves, and the other group cards' files and reservations. A full
   // link parks nothing more.
@@ -368,8 +370,10 @@ export function RequestLink({
     [onStatus, linkKey, done, preview],
   );
 
-  const unsaved =
-    ended && submissions.some(({ items }) => items.some((item) => "blob" in item && !item.saved));
+  const fileLeft = group
+    ? submissions.some(({ items }) => items.some((item) => "blob" in item && !item.saved))
+    : status === "unsaved";
+  const unsaved = done && fileLeft;
   useEffect(() => onUnsaved(linkKey, unsaved), [onUnsaved, linkKey, unsaved]);
 
   // Stopping took the receive pages away, and each said how its connection ended as it went.

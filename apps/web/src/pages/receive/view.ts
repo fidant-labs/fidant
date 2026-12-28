@@ -86,8 +86,18 @@ export const unsavedFiles = (view: View): number =>
 
 export const holdsUnsaved = (view: View): boolean => unsavedFiles(view) > 0;
 
-/** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. */
-export function barOf(t: TransferText, view: View) {
+/**
+ * Whether closing the tab now would lose something. A request page (`request`) waits for its
+ * sender too, and its link stops working once the tab goes (decisions 0121 point 6 and 0243).
+ */
+export const losesOnLeave = (view: View, request: boolean): boolean =>
+  view.s === "receiving" ||
+  view.s === "save" ||
+  holdsUnsaved(view) ||
+  (request && (view.s === "connecting" || view.s === "check" || view.s === "offer"));
+
+/** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. `held`: Download is off (`holdFile`). */
+export function barOf(t: TransferText, view: View, held = false) {
   const { bar } = t.receive;
   const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
   const words = secret ? t.secret : t.receive;
@@ -110,7 +120,10 @@ export function barOf(t: TransferText, view: View) {
       case "receiving":
         return [words.receivingTitle, stayOpen];
       case "done":
-        return [doneTitle(t, view), bar.checked];
+        return [
+          doneTitle(t, view),
+          !held && holdsUnsaved(view) ? bar.unsaved(unsavedFiles(view)) : bar.checked,
+        ];
       case "declined":
         return [t.receive.sent.declinedTitle, undefined];
       case "refused":

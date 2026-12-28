@@ -72,8 +72,10 @@ import {
   type HeadingTag,
   holdsUnsaved,
   type LinkPage,
+  losesOnLeave,
   type Offer,
   secretsAlone,
+  unsavedFiles,
   type View,
 } from "./view.ts";
 
@@ -192,7 +194,7 @@ export function ReceivePage({
   onReport,
   onBar,
 }: {
-  /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
+  /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, "unsaved" once it has arrived but a file is left to download, and "done" after that. */
   onStatus(status: TransferStatus): void;
   preview?: ReceivePreview | undefined;
   /** False while another page is showing and this one is kept hidden. */
@@ -238,22 +240,15 @@ export function ReceivePage({
     view.s === "offer" || view.s === "receiving" || view.s === "save"
       ? "active"
       : view.s === "done"
-        ? "done"
+        ? holdsUnsaved(view)
+          ? "unsaved"
+          : "done"
         : "idle";
   useEffect(() => {
     onStatus(status);
     return () => onStatus("idle");
   }, [onStatus, status]);
-  // A request page waits for its sender too, and its link stops working once the tab goes. Once
-  // done, both ask while a file held in memory was never downloaded (decisions 0121 point 6 and 0243).
-  const downloading =
-    !preview &&
-    (view.s === "receiving" ||
-      view.s === "save" ||
-      holdsUnsaved(view) ||
-      (request !== undefined &&
-        (view.s === "connecting" || view.s === "check" || view.s === "offer")));
-  useLeaveWarning(downloading);
+  useLeaveWarning(!preview && losesOnLeave(view, request !== undefined));
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const { traces, trace, onMessage } = useTraceLog("recipient");
@@ -799,7 +794,11 @@ export function ReceivePage({
       const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
       const files = kinds.filter((item) => item.kind === "file").length;
       trace({ t: "received", files, secrets: kinds.length - files });
-      notify(doneTitle(t, view), words.doneBody(secretsAlone(view)));
+      const unsaved = unsavedFiles(view);
+      notify(
+        doneTitle(t, view),
+        unsaved > 0 ? words.unsavedBody(unsaved) : words.doneBody(secretsAlone(view)),
+      );
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
     } else if (view.s === "save") {

@@ -2491,6 +2491,7 @@ test("Show takes the focus of what it hides, and the last link takes Notify me's
   await expect(bar.getByRole("button", { name: "Show Person 2" })).toBeFocused();
 
   await page.getByRole("button", { name: "Remove Person 1" }).click();
+  // Its file was never downloaded, so Remove asks first.
   await page.getByRole("button", { name: "Remove Person 2" }).click();
   await expect(bar).toHaveCount(0);
   await page.getByRole("button", { name: "Add link" }).click();
@@ -2655,9 +2656,12 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await expect(taken).toBeVisible({ timeout: 60_000 });
   await expect(receive).toHaveCount(0);
   const save = page.getByRole("link", { name: "Download", exact: true });
+  const unsaved = page.getByRole("status").filter({ hasText: "One file isn't saved yet." });
   await expect(save).toBeVisible();
+  await expect(unsaved).toBeVisible();
   await fingerprint(page).fill(wrong(shown));
   await expect(save).toHaveCount(0);
+  await expect(unsaved).toHaveCount(0);
   await fingerprint(page).fill("");
   const bytes = await downloadItem(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));

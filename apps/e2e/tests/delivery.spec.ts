@@ -850,7 +850,7 @@ test("sends two files and a secret on one link, to memory and into a picked fold
   });
   await expect(memory.getByText(hash)).toBeVisible();
   await expect(memory.getByText("It came straight from the sender's device")).toBeVisible();
-  const downloads = memory.getByRole("link", { name: "Download", exact: true });
+  const downloads = memory.getByRole("link", { name: /^Download(ed)?$/ });
   await expect(downloads).toHaveCount(2);
   for (const [i, file] of files.entries()) {
     const saving = memory.waitForEvent("download");
@@ -960,8 +960,13 @@ test("asks before the tab closes until each file held in it is downloaded", asyn
   const page = await demo.open("recipient");
   await page.goto(link);
   await takeButton(page).click();
-  const downloads = page.getByRole("link", { name: "Download", exact: true });
+  // Narrow, so the sentence above the buttons takes two lines.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const downloads = page.getByRole("link", { name: /^Download(ed)?$/ });
   await expect(downloads).toHaveCount(2, { timeout: 60_000 });
+  const places = () => Promise.all([0, 1].map((i) => downloads.nth(i).boundingBox()));
+  const before = await places();
+  const check = page.locator('link[rel="icon"][type="image/svg+xml"][href*="M9%2016.5l5"]');
 
   const dialogs: string[] = [];
   page.on("dialog", (dialog) => {
@@ -969,21 +974,35 @@ test("asks before the tab closes until each file held in it is downloaded", asyn
     void dialog.dismiss();
   });
   const reload = () => page.evaluate(() => setTimeout(() => location.reload()));
-  const notSaved = page.getByText(/ saved yet\. Download /);
-  for (const [i, words] of [
-    "2 files aren't saved yet. Download them before you close this tab.",
-    "One file isn't saved yet. Download it before you close this tab.",
+  const says = page.getByRole("status").filter({ hasText: / saved yet\. |Nothing left/ });
+  for (const [i, [words, next]] of [
+    [
+      "2 files aren't saved yet. Download them before you close this tab.",
+      "Press Download for each file",
+    ],
+    [
+      "One file isn't saved yet. Download it before you close this tab.",
+      "Press Download to save the file",
+    ],
   ].entries()) {
     await reload();
     await expect.poll(() => dialogs.length).toBe(i + 1);
-    await expect(notSaved).toHaveText(words);
-    await expect(barText(page, "Received, not saved yet")).toBeVisible();
+    await expect(says).toHaveText(words ?? "");
+    await expect(barText(page, "Received but not saved yet")).toBeVisible();
+    await expect(barText(page, next ?? "")).toBeVisible();
+    await expect(check).toHaveCount(0);
     const saving = page.waitForEvent("download");
     await downloads.nth(i).click();
     await (await saving).path();
+    await expect(downloads.nth(i)).toHaveText(/Downloaded/, { useInnerText: true });
   }
-  await expect(notSaved).toBeHidden();
+  await expect(says).toHaveText("Nothing left to download.");
   await expect(barText(page, "Download complete")).toBeVisible();
+  await expect(check).toHaveCount(1);
+  expect(await places(), "no button moved").toEqual(before);
+  const again = page.waitForEvent("download");
+  await downloads.first().click();
+  expect((await again).suggestedFilename().normalize()).toBe(files[0]?.name);
   // Not a real reload: once a question was dismissed, Playwright's Firefox ignores one on any page.
   expect(await closing(page), "no question once downloaded").toBe(false);
   expect(dialogs).toEqual(["beforeunload", "beforeunload"]);

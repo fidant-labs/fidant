@@ -177,7 +177,7 @@ export function RequestPage({
     });
   const each = useMemo(() => preview?.each?.map((own) => ({ ...preview, ...own })), [preview]);
   const linkOf = (checkKey: string) => links.find((link) => checkId(link.key) === checkKey)?.key;
-  // Each card's receive pages, by its key and theirs, and whether its group's files wait for Download.
+  // Each card's receive pages, by its key and theirs, and whether, once done, it has a file to download.
   // ponytail: each progress step (100 ms) draws the whole page again; move these into the bar if that costs too much.
   const [pages, setPages] = useState<Record<number, Record<number, LinkPage>>>({});
   const onBar = useCallback(
@@ -364,15 +364,20 @@ export function RequestPage({
   );
   useEffect(() => {
     onStatus(
-      overallStatus(links.map((link) => statuses[link.key] ?? (preview ? "idle" : "active"))),
+      overallStatus(
+        links.map((link) =>
+          unsaved[link.key] ? "unsaved" : (statuses[link.key] ?? (preview ? "idle" : "active")),
+        ),
+      ),
     );
     return () => onStatus("idle");
-  }, [onStatus, links, statuses]);
+  }, [onStatus, links, statuses, unsaved]);
   // Closing or reloading the tab ends every request, so ask first while any link is not done. The
   // receive page asks too while it waits or receives, or, once done, while it holds a file never
   // downloaded; this also covers its problem views, from which the same request can still wait again,
   // and a stopped group's files, which no receive page holds (decision 0216).
-  const holds = (open.length > 0 || Object.keys(unsaved).length > 0) && !preview;
+  const fileLeft = Object.keys(unsaved).length > 0;
+  const holds = (open.length > 0 || fileLeft) && !preview;
   useLeaveWarning(holds);
 
   const onRemove = (key: number) => {
@@ -436,7 +441,7 @@ export function RequestPage({
       group,
       done: statuses[key] === "done",
       compare: check?.number !== undefined && check.said === undefined,
-      unsaved: unsaved[key] === true,
+      unsaved: group && unsaved[key] === true,
       pages: Object.values(pages[key] ?? {}),
     };
   });

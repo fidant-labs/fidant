@@ -496,6 +496,9 @@ export const transfer = {
       files > 1
         ? `${files} files aren't saved yet. Download them before you close this tab.`
         : "One file isn't saved yet. Download it before you close this tab.",
+    /** In its place once Download was pressed for each: the page can't tell whether the browser saved them. */
+    noneLeft: "Nothing left to download.",
+    downloaded: "Downloaded",
     /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
     held: "Shown once you have checked who sent it.",
     /** A request of several fields, answered by one bundle (decision 0109). */
@@ -553,7 +556,7 @@ export const transfer = {
       `Receiving from the sender. ${keepOpen} until it's done.`,
     doneTitle: "Download complete",
     /** In place of doneTitle, until each file held in the page's memory is downloaded. */
-    unsavedTitle: "Received, not saved yet",
+    unsavedTitle: "Received but not saved yet",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
     onceNotice: "This link works once, and only while the sender stays connected.",
@@ -591,6 +594,8 @@ export const transfer = {
       offer: "Ready when you are",
       save: "Choose where to save",
       checked: "Checked, exactly as sent",
+      unsaved: (files: number): string =>
+        files > 1 ? "Press Download for each file" : "Press Download to save the file",
       stopped: "Not received",
     },
     // Fixed text only: the system keeps a notification outside the page, so never a name, size or key.
@@ -601,6 +606,8 @@ export const transfer = {
       sentBody: "Something is waiting for you.",
       saveTitle: "Choose where to save",
       saveBody: "The download starts once you have.",
+      unsavedBody: (files: number): string =>
+        `Open the tab to download the ${files > 1 ? "files" : "file"}.`,
       doneBody: (secrets: number): string =>
         secrets > 1
           ? "Open the tab to see them."

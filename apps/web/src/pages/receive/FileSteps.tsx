@@ -412,6 +412,7 @@ export function DoneStep({
       t.secret.numbered(texts.indexOf(item) + 1)) ||
     "";
   const unsaved = unsavedFiles(view);
+  const inMemory = (view.items ?? []).filter((item) => item.kind === "file" && item.blob).length;
   const untold = (extra?: string) =>
     view.untold && (
       <Hint id={`${id}-untold`} class={extra}>
@@ -443,6 +444,19 @@ export function DoneStep({
                 <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
                 {file.fields ? t.receive.bundle.verified : t.receive.sent.verified}
               </p>
+              {inMemory > 0 && !holdFile && (
+                <div class="grid font-medium *:m-0 *:[grid-area:1/1]">
+                  {/* The longest texts, hidden, keep the height, so no button moves as it is pressed. */}
+                  {[inMemory, 1].map((files, i) => (
+                    <p key={i} class="invisible">
+                      {t.receive.notSaved(files)}
+                    </p>
+                  ))}
+                  <p role="status">
+                    {unsaved > 0 ? t.receive.notSaved(unsaved) : t.receive.noneLeft}
+                  </p>
+                </div>
+              )}
               {texts.length > 0 && (
                 <Hint class="m-0">
                   {file.fields && !singleField(file.fields)
@@ -451,12 +465,6 @@ export function DoneStep({
                 </Hint>
               )}
               {untold("m-0")}
-              {/* Keeps its place, hidden, once all are downloaded, so no button moves as it is pressed. */}
-              {view.items.some((item) => item.kind === "file" && item.blob) && (
-                <Hint class={unsaved > 0 ? "m-0" : "invisible m-0"} role="status">
-                  {t.receive.notSaved(unsaved)}
-                </Hint>
-              )}
               {view.items.map((item, i) => {
                 const label = labelOf(item);
                 return (
@@ -490,6 +498,7 @@ export function DoneStep({
                             name={item.name}
                             label={t.receive.download}
                             auto={false}
+                            saved={item.saved}
                             onSave={() =>
                               setView((v) =>
                                 v.s === "done" && v.items
