@@ -49,6 +49,7 @@ import {
   test as harness,
   type Leaks,
   leave,
+  loseReceipt,
   makeName,
   type Observed,
   openTraces,
@@ -1663,6 +1664,42 @@ test.describe("submitting to a request with the CLI", () => {
       expect(ended.code, ended.stderr).toBe(0);
       expect(ended.stderr).toContain("The link is full: it takes at most 1 submission.");
       expect((await readdir(folder)).sort()).toEqual([`${label}.txt`, `${choiceLabel}.txt`].sort());
+    });
+
+    test("fidant request --group saves a file sent again after a lost receipt once", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // An answer is told apart from its repeat after 0.28.0 (decision 0235).
+      needsCliAfter("0.28.0");
+      const file = leaks.watch(canaryFile(canary.fork("file"), { size: 31_000 }));
+      const from = makeName(leaks, canary, "Anna");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [file.name, from], "--group");
+
+      const sender = await openSubmit(demo, await cli.link, "sender", async (p) => {
+        await p.addInitScript(loseReceipt);
+        await p.clock.install();
+      });
+      await chooseFor(sender, "Choose a file", file);
+      await sender.getByLabel("Your name").fill(from);
+      const again = printed(cli, /^(Submission 2: .*came again.*)$/m);
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      await waitOut([sender], submitted(sender));
+      await again;
+
+      cli.child.kill("SIGTERM");
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(143);
+      expect(ended.stdout.split("\n"), "stdout holds the link and the file once").toEqual([
+        await cli.link,
+        join(folder, file.name),
+        "",
+      ]);
+      expect(await readdir(folder), "no second or partial file").toEqual([file.name]);
+      expect(ended.stderr).toContain("Saved 1 file.");
     });
 
     test("a sender that never sends its key keeps nobody else out of a fidant request --group link", async ({
@@ -4882,6 +4919,48 @@ harness("a group link takes a form with a file field", async ({ actor }) => {
   await expect(page.getByText(/texts and choices only/)).toHaveCount(0);
   await page.getByRole("button", { name: "Add link" }).click();
   await expect(page.getByRole("status", { name: "Request link for Group 1" })).toBeVisible();
+});
+
+test("an answer sent again after a lost receipt is listed once, and the same one from a new page again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const text = `${base32Token(canary.fork("text"), 40)}`;
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  await page.addInitScript(loseReceipt);
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createLink(page, "group");
+  const submissions = page
+    .getByRole("list", { name: "Submissions" })
+    .getByRole("listitem")
+    .filter({ hasText: "not verified" });
+
+  for (const [i, name] of (["sender", "sender-b"] as const).entries()) {
+    const sender = await openSubmit(demo, link, name, (p) => p.clock.install());
+    await sender.getByLabel(label).fill(text);
+    await sender.getByLabel("Your name").fill(makeName(leaks, canary, "Anna"));
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    await waitOut([page, sender], submitted(sender));
+    if (i === 0) {
+      expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+        true,
+      );
+      // The log has the answer and its repeat, which the list shows once.
+      await page.getByRole("button", { name: /^Activity/ }).click();
+      const log = page.getByRole("dialog", { name: "Activity for Group 1" });
+      await expect(log.getByText("Sender 1: Received", { exact: true })).toHaveCount(2);
+      await page.keyboard.press("Escape");
+      await expect(log).toBeHidden();
+    }
+    // The second page has a key of its own, so its answer is another one (decision 0235).
+    await expect(submissions).toHaveCount(i + 1);
+    await expect(page.getByText(`${i + 1} of up to 100 submissions`)).toBeVisible();
+  }
 });
 
 test("a group link closes by itself at the number of submissions picked for it", async ({

@@ -97,6 +97,7 @@ async function start(
     | "confirm"
     | "ask"
     | "group"
+    | "listed"
     | "maxSize"
     | "delays"
     | "fields"
@@ -107,10 +108,12 @@ async function start(
   > & {
     /** The test's folder by default; null holds the answer in memory. */
     folder?: string | null;
+    /** Another run's request, as a group's receivers share one. */
+    request?: Harness["request"];
   } = {},
 ): Promise<Harness> {
   const f = fakes();
-  const request = await createRequest("https://fidant.test");
+  const request = options.request ?? (await createRequest("https://fidant.test"));
   const events: ReceiverEvent[] = [];
   const receiver = receiveRequest({
     ...f.seams,
@@ -129,6 +132,7 @@ async function start(
     mark: options.mark ?? mark,
     delays: { ...DELAYS, ...options.delays },
     ...(options.group && { group: true }),
+    ...(options.listed && { listed: options.listed }),
     ...(options.showSecret && { showSecret: true }),
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
     ...(options.limit && { limit: options.limit }),
@@ -2784,6 +2788,38 @@ test("another answer to a mixed form after a drop removes a checked pick's file 
   assert.equal(await readFile(join(dir, "Size.txt"), "utf8"), "S");
   assert.equal(await readFile(join(dir, "Days.txt"), "utf8"), "Tue");
 });
+
+for (const showSecret of [false, true]) {
+  test(`a mixed answer whose sender sends it again is delivered and ${showSecret ? "shown" : "saved"} once`, {
+    timeout: 10_000,
+  }, async () => {
+    const shared = { fields: MIXED, showSecret, group: true, listed: new Map<string, string>() };
+    const first = await start(undefined, shared);
+    const paired = await pair(first);
+    const once = send(paired, mixed());
+    assert.deepEqual(await once.sending, { type: "receipt", match: true });
+    once.channels.sender.close();
+    assert.equal((await first.receiver.done).type, "saved");
+    const files = (await readdir(dir)).sort();
+    assert.equal(files.length, showSecret ? 1 : 4);
+    for (const [items, type] of [
+      [mixed(), "repeated"],
+      [mixed("S"), "saved"],
+    ] as const) {
+      const h = await start(undefined, { ...shared, request: first.request });
+      const { sending, channels } = send(await pair(h, { target: paired.target }), items);
+      assert.deepEqual(await sending, { type: "receipt", match: true });
+      channels.sender.close();
+      const end = await h.receiver.done;
+      assert.equal(end.type, type, "only a changed pick makes it another answer");
+      if (type === "repeated") {
+        assert.deepEqual(end, { type }, "nothing to print");
+        assert.deepEqual((await readdir(dir)).sort(), files);
+      }
+    }
+    assert.equal((await readdir(dir)).length, 2 * files.length);
+  });
+}
 
 test("a mixed form's checksum that doesn't match removes the files, a checked pick's too", async () => {
   const h = await start(undefined, { fields: MIXED });
