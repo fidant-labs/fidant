@@ -11,7 +11,7 @@ export const EXIT = {
   error: 1,
   /** A bad or conflicting flag, argument or flag value, found before anything is sent. */
   usage: 2,
-  /** Without the menu, a recipient declined the file or the secret, and none failed. */
+  /** Without the menu, a recipient declined the file or the secret, or a request link had closed (0227), and none failed. */
   declined: 20,
   /** Without the menu, a recipient's transfer failed: a checksum mismatch, unsendable, outdated or other. */
   failed: 21,

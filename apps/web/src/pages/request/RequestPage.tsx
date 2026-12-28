@@ -354,6 +354,11 @@ export function RequestPage({
   };
 
   const allDone = links.length > 0 && open.length === 0;
+  // The closed group links whose cards tell late senders so: the newest, and only as many as the
+  // open links leave of the address's waiting joins (decision 0227).
+  const closed = links.filter((link) => link.group && statuses[link.key] === "done");
+  const spare = MAX_REQUEST_LINKS - open.length;
+  const answering = new Set(closed.slice(Math.max(0, closed.length - spare)).map(({ key }) => key));
   useEffect(() => {
     onStatus(
       overallStatus(links.map((link) => statuses[link.key] ?? (preview ? "idle" : "active"))),
@@ -603,6 +608,7 @@ export function RequestPage({
                 preview={each?.[link.key] ?? preview}
                 tab={tab}
                 tabFiles={tabFiles}
+                answers={answering.has(link.key)}
                 onTab={onTab}
                 server={server}
                 onNumber={onNumber}

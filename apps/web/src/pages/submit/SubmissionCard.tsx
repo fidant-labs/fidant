@@ -3,7 +3,7 @@
 // is its status line for a connection that needs the submitter, which step 1 shows on its own
 // before Submit, because the requester's form can't arrive until it is solved.
 
-import { type Recipient, wentStraight } from "@fidant/transfer/sender-state";
+import { LINK_CLOSED, type Recipient, wentStraight } from "@fidant/transfer/sender-state";
 import { useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { AllowButton } from "../../components/AllowButton.tsx";
@@ -12,6 +12,7 @@ import { ItemCard } from "../../components/ItemCard.tsx";
 import { LinkSteps, SentLine } from "../../components/LinkSteps.tsx";
 import { PathNote } from "../../components/path.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
+import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
@@ -118,7 +119,9 @@ export function SubmissionCard({
   onRemove(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemOf(recipient, t.submit, usedUp);
+  const own = problemOf(recipient, t.submit, usedUp);
+  const problem =
+    recipient?.error === LINK_CLOSED ? `${own} ${t.submit.status.closedUnconfirmed}` : own;
   const asked = recipient?.ask !== undefined;
   const status = recipient?.status ?? "waiting";
   const straight = recipient !== undefined && wentStraight(recipient);
@@ -161,6 +164,7 @@ export function SubmissionCard({
           {straight ? t.send.straight.status : (problem ?? statusOf(recipient, t.submit, usedUp))}
         </span>
       </p>
+      {status === "waiting" && !problem && <Hint class="mt-1 mb-0">{t.submit.waitingHint}</Hint>}
       {recipient?.path && <PathNote path={recipient.path} straight={straight} />}
       {status === "receiving" && size > 0 && (
         <SentLine label={t.submit.progress} sent={sent} size={size} />

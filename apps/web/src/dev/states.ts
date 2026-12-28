@@ -63,7 +63,8 @@ const on =
       | "timeout"
       | "stalled"
       | "declined"
-      | "unsendable",
+      | "unsendable"
+      | "closed",
   ): Step =>
   (linkId) => ({ type, linkId });
 const progress =
@@ -801,6 +802,7 @@ export const STATES: readonly DevState[] = [
   submit("Couldn't connect", () => ({
     sender: submission([joined(), on("timeout")]),
   })),
+  submit("Group link closed", () => ({ sender: submission([joined(), on("closed")]) })),
   submit("Asks for our relay", () => ({
     sender: submission([joined(false), turnUp, on("stalled")]),
   })),
@@ -817,6 +819,7 @@ export const STATES: readonly DevState[] = [
   submit("Delivered through the relay", () => submittedFile(RELAYED)),
   submit("Declined", () => submittedFile([joined(), on("channel-open"), on("declined")])),
   submit("Interrupted", () => submittedFile([...SENDING, on("dropped")])),
+  submit("Submitted, group link closed", () => submittedFile([joined(), on("closed")])),
   submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
   submit("Server unreachable", () => ({
     form: [{ kind: "file", label: "Signed contract" }],

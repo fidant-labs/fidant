@@ -4,6 +4,7 @@ import {
   CHECK_ATTEMPTS,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  LINK_CLOSED,
   type Recipient,
   type RecipientError,
   TOO_SLOW,
@@ -39,4 +40,8 @@ for (const [key, said] of cases) {
 
 test("a check limit says the link is used up, alone", () => {
   assert.equal(problemOf(failed(CHECK_LIMIT), t, true), t.status.usedUp(CHECK_ATTEMPTS));
+});
+
+test("a closed link says so and promises no retry", () => {
+  assert.equal(problemOf(failed(LINK_CLOSED), t, false), t.status.closed);
 });

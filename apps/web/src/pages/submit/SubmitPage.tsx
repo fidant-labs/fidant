@@ -413,11 +413,14 @@ export function SubmitPage({
               : t.submit.status.waiting}
         </p>
         {!form && !blocked && !troubled && (
-          // Where the form will be, shaped like the drop box. Nothing to read.
-          <div
-            class="mt-6 h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
-            aria-hidden="true"
-          />
+          <>
+            <Hint class="mt-1 mb-0">{t.submit.waitingHint}</Hint>
+            {/* Where the form will be, shaped like the drop box. Nothing to read. */}
+            <div
+              class="mt-6 h-64 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          </>
         )}
 
         {/* Kept once shown, so a later outdated page doesn't wipe what was filled in. */}
