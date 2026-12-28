@@ -206,6 +206,15 @@ export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string):
   );
 }
 
+/** `fields` as a requester's side sends them: labels and options trimmed. */
+export function trimFields(fields: readonly Field[]): Field[] {
+  return fields.map((f) => ({
+    ...f,
+    label: f.label.trim(),
+    ...(f.kind === "choice" && { options: f.options.map((option) => option.trim()) }),
+  }));
+}
+
 /** The longest template fragment, `#t=` excluded, that parseTemplate reads (0119 point 6). */
 export const MAX_TEMPLATE_LENGTH = 8192;
 

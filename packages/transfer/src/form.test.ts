@@ -15,6 +15,7 @@ import {
   singleField,
   type Template,
   templateFragment,
+  trimFields,
   UnknownFieldKindError,
 } from "./form.ts";
 import { FORM_PADDED_BYTES, MAX_FROM_LENGTH, padJson } from "./frames.ts";
@@ -535,5 +536,18 @@ test("parseTemplate ignores keys it doesn't know", () => {
         { kind: "choice", label: "b", multi: false, options: ["x"] },
       ],
     },
+  );
+});
+
+test("trimFields trims labels and options, and changes nothing else", () => {
+  assert.deepEqual(
+    trimFields([
+      { kind: "file", label: " ID " },
+      { kind: "choice", label: "Size ", multi: true, options: [" S", "M", "M "] },
+    ]),
+    [
+      { kind: "file", label: "ID" },
+      { kind: "choice", label: "Size", multi: true, options: ["S", "M", "M"] },
+    ],
   );
 });
