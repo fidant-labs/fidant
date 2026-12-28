@@ -236,7 +236,7 @@ for (const isTTY of [false, true]) {
     assert.doesNotMatch(err, /\d+%|\/s/, "no percentage and no speed");
     assert.match(
       err,
-      /The connection was lost while the transfer was on its way, .* It may have arrived, so ask them before you send it again\.\n$/,
+      /The connection was lost while the transfer was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
     );
   });
 }
@@ -414,7 +414,7 @@ for (const isTTY of [false, true]) {
     assert.equal(run.out.length, 2, "stdout holds only the two lines");
     assert.match(
       run.err.text,
-      /Build box: the connection was lost while the file was on its way, .* It may have arrived, so ask them before you send it again\.\n$/,
+      /Build box: the connection was lost while the file was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
     );
     assert.ok(!run.err.text.includes("\r"), "named progress is never one rewritten line");
     assert.doesNotMatch(run.err.text, /^The recipient|^Delivered|^Nobody/m, "no unnamed end line");
@@ -1843,7 +1843,7 @@ test("a run that could ask for picks is still about the file, with its progress,
   assert.equal(await run.code, EXIT.timeout);
   assert.match(
     run.err.text,
-    /\n\nThe connection was lost while the file was on its way, .* It may have arrived, so ask them before you send it again\.\n$/,
+    /\n\nThe connection was lost while the file was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
   );
   assert.ok(run.restored(), "stdin is never touched");
 });
@@ -1868,7 +1868,7 @@ test("a run with picks says transfer, shows no progress and ends on no blank lin
   assert.doesNotMatch(run.err.text, /Sent \d|\d+%|Salad|Soup/);
   assert.match(
     run.err.text,
-    /[^\n]\nThe connection was lost while the transfer was on its way, .* It may have arrived, so ask them before you send it again\.\n$/,
+    /[^\n]\nThe connection was lost while the transfer was on its way, and it wasn't confirmed as delivered in time\. It may have arrived, so ask them before you send it again\.\n$/,
   );
 });
 
