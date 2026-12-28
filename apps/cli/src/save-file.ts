@@ -7,6 +7,7 @@
 // On macOS it then sets the quarantine mark, as a browser does on a download (0136).
 
 import { execFile } from "node:child_process";
+import { unlinkSync } from "node:fs";
 import { type FileHandle, open, unlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -15,6 +16,18 @@ import type { Sink } from "@fidant/transfer/receive-file";
 
 /** The highest "(n)" tried before the save fails. */
 const MAX_SUFFIX = 99;
+
+/** The files made here that nobody has kept yet: a crash or an exit while they arrive removes them. */
+const unfinished = new Set<string>();
+process.on("exit", () => {
+  for (const path of unfinished) {
+    try {
+      unlinkSync(path);
+    } catch {
+      // Gone already, or in a folder that no longer lets it go.
+    }
+  }
+});
 
 /**
  * Sets macOS's quarantine mark on an open file, so Gatekeeper checks it when it is first opened.
@@ -35,8 +48,8 @@ async function quarantine(handle: FileHandle): Promise<void> {
 /**
  * Claims a new file for `name` (a file's is the sender's, made safe here) in `dir` and
  * returns the sink that writes it and its path. The file is 0600 and created
- * empty; abort() closes and removes it, close() keeps it. discard() removes it even
- * after close(), for a run that ends unsaved after the file was complete. `mark` has run before
+ * empty; abort() closes and removes it, and nothing does after close() but discard(), for a run
+ * that ends unsaved after the file was complete, or the end of the process before keep(). `mark` has run before
  * the sink is returned, so before the first byte; `unmarked` says that it failed, which never
  * fails the save.
  */
@@ -46,7 +59,13 @@ export async function createFileSink(
   mark: (handle: FileHandle) => Promise<void> = process.platform === "darwin"
     ? quarantine
     : async () => {},
-): Promise<{ sink: Sink; path: string; discard: () => Promise<void>; unmarked: boolean }> {
+): Promise<{
+  sink: Sink;
+  path: string;
+  discard: () => Promise<void>;
+  keep: () => void;
+  unmarked: boolean;
+}> {
   const folder = resolve(dir);
   const safe = safeName(name);
   for (let n = 0; n <= MAX_SUFFIX; n++) {
@@ -64,13 +83,19 @@ export async function createFileSink(
       }
       throw error;
     }
+    unfinished.add(path);
     const unmarked = await mark(handle).then(
       () => false,
       () => true,
     );
-    return { ...fileSink(handle, path), path, unmarked };
+    return { ...fileSink(handle, path), path, keep: () => unfinished.delete(path), unmarked };
   }
   throw new Error(`no free file name after (${MAX_SUFFIX})`);
+}
+
+async function remove(path: string): Promise<void> {
+  await unlink(path);
+  unfinished.delete(path);
 }
 
 function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () => Promise<void> } {
@@ -103,7 +128,7 @@ function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () =
       removed ??= handle
         .close()
         .catch(() => {})
-        .then(() => unlink(path))
+        .then(() => remove(path))
         .catch(() => {});
       return removed;
     },
@@ -113,7 +138,7 @@ function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () =
       return sink.abort();
     }
     state = "aborted";
-    removed ??= unlink(path).catch(() => {});
+    removed ??= remove(path).catch(() => {});
     return removed;
   };
   return { sink, discard };

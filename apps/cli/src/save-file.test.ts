@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { lstat, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -125,3 +135,35 @@ test("macOS's quarantine mark is set before the first byte and stays after close
   assert.equal(await readFile(path, "utf8"), "hello");
   assert.equal((await stat(path)).mode & 0o777, 0o600);
 });
+
+for (const [how, ending] of [
+  ["an uncaught error", "setTimeout(() => { throw new Error('boom') })"],
+  ["an unhandled rejection", "void Promise.reject(new Error('boom'))"],
+  ["process.exit", "process.exit(1)"],
+  ["a run that can't end", "await new Promise(() => {})"],
+] as const) {
+  test(`${how} removes the files that weren't kept, a complete one too, and no other`, async () => {
+    const dir = await folder();
+    const code = `
+      import { readdirSync } from "node:fs";
+      const { createFileSink } = await import(${JSON.stringify(new URL("./save-file.ts", import.meta.url).href)});
+      const make = async (name) => {
+        const file = await createFileSink(${JSON.stringify(dir)}, name);
+        await file.sink.write(new Uint8Array(3));
+        return file;
+      };
+      const kept = await make("kept.txt");
+      await kept.sink.close();
+      kept.keep();
+      await (await make("complete.txt")).sink.close();
+      await make("partial.txt");
+      console.log(readdirSync(${JSON.stringify(dir)}).length);
+      ${ending};
+    `;
+    await assert.rejects(
+      promisify(execFile)(process.execPath, ["--input-type=module", "--eval", code]),
+      { stdout: "3\n" },
+    );
+    assert.deepEqual(await readdir(dir), ["kept.txt"]);
+  });
+}
