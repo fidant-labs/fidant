@@ -2814,6 +2814,10 @@ test("a one-person answer over the cap waits for Receive or Decline", async ({
     await expect(page.getByRole("heading", { name: /^You declined/ })).toBeVisible();
     await expect(sender.getByText(/declined it/)).toBeVisible();
     expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
+
+    // The link waits for no one until the requester says so (decision 0247).
+    await page.getByRole("button", { name: "Wait for a new sender" }).click();
+    await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeEnabled();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -3149,6 +3153,86 @@ test("a sender whose number the requester answered stays pinned until it waits f
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("heading")).toHaveAccessibleDescription(MISMATCHED_BEFORE);
   await expect(warning).toBeVisible();
+});
+
+test("after a number that differs and Decline, one press lets the right sender in", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const dialog = checkDialog(page, "Person 1");
+  const warning = page.getByText(MISMATCHED, { exact: true });
+
+  const a = await openSubmit(demo, link, "sender");
+  await requesterNumber(page, "Person 1");
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await expect(numberLine(page, 0)).toHaveText(
+    `${NUMBER_DIFFERS} Press Compare number to check again.`,
+  );
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(numberLine(page, 0)).toHaveText(
+    `${NUMBER_DIFFERS} Press Compare number to check again, or Decline.`,
+  );
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByRole("heading", { name: "You declined" })).toBeVisible();
+  await expect(page.getByText("This link isn't waiting for anyone now.")).toBeVisible();
+  await expect(numberLine(page, 0)).toBeEmpty();
+  await expect(page.getByText(/tab open|close this tab/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show it again" })).toHaveCount(0);
+  await expect(warning).toBeVisible();
+
+  // The sender that was declined can come back too, and is asked about anew, never let through.
+  const wait = page.getByRole("button", { name: "Wait for a new sender" });
+  await wait.click();
+  await requesterNumber(page, "Person 1");
+  await expect(dialog.getByRole("heading")).toHaveAccessibleDescription(MISMATCHED_BEFORE);
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(wait).toBeVisible();
+  await a.close();
+
+  // The right sender waits until the requester lets a new one in, and is compared anew.
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(b.getByText("Waiting for the requester's page…")).toBeVisible();
+  await wait.click();
+  await requesterNumber(page, "Person 1");
+  await expect(warning).toBeVisible();
+  await chooseFor(b, label, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
+  await expect(warning).toHaveCount(0);
+  await downloadItem(page, file);
+});
+
+test("a card whose sender left after a number that differs names no button that isn't there", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const a = await openSubmit(demo, link, "sender");
+  await requesterNumber(page, "Person 1");
+  await checkDialog(page, "Person 1")
+    .getByRole("button", { name: "It differs for Person 1" })
+    .click();
+  await a.close();
+  await expect(numberLine(page, 0)).toContainText("If someone else connects, you choose here");
+  await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
+
+  await openSubmit(demo, link, "sender-b");
+  await expect(
+    page.getByRole("heading", { name: "Another sender connected to this request" }),
+  ).toBeVisible();
+  await expect(numberLine(page, 0)).toBeEmpty();
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await requesterNumber(page, "Person 1");
 });
 
 test("Remove drops a waiting request link, and the other one still receives", async ({
