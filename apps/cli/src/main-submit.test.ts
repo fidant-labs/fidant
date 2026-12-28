@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseArgs } from "node:util";
+import { type Field, type Template, templateFragment } from "@fidant/transfer/form";
 import { createRequest } from "@fidant/transfer/request";
 import { EXIT } from "./exit-codes.ts";
 import { REFUSALS } from "./file-problem.ts";
@@ -46,7 +47,7 @@ test("fidant submit refuses a link that isn't a request link for --origin, befor
     [`https://127.0.0.1:9/s/${linkId}#BA${"A".repeat(85)}`, /fidant submit takes a request link/],
     [
       url.replace("127.0.0.1:9", "fidant.se"),
-      /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9: pass --origin https:\/\/fidant\.se/,
+      /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9\. That is another site, .*: pass --origin https:\/\/fidant\.se only/,
     ],
   ] as const) {
     const result = await run(["submit", link, ...UNREACHABLE, main]);
@@ -290,10 +291,14 @@ test("fidant request refuses a --max-size over what a group link takes", async (
   assert.equal(result.stdout, "");
 });
 
-test("fidant request hands --max-size in bytes and --stop-after as a number to the run", async () => {
-  // Stands in for the server's floor and for the run itself, in the CLI's own process.
+/**
+ * Stands in for the server's floor and for the run itself, in the CLI's own process: it prints these
+ * of the run's options as JSON. `first` runs before the CLI.
+ */
+const stubRun = (options: string, first = "") => {
   const preload = `
     import { registerHooks } from "node:module";
+    ${first}
     globalThis.fetch = async () => Response.json({ minimum: "0.0.1", current: "0.0.1" });
     registerHooks({
       load: (url, context, next) =>
@@ -301,11 +306,16 @@ test("fidant request hands --max-size in bytes and --stop-after as a number to t
           ? {
               format: "module",
               shortCircuit: true,
-              source: "export const runRequest = async ({ group, maxSize, stopAfter }) => (console.log(JSON.stringify({ group, maxSize, stopAfter })), 0);",
+              source: "export const runRequest = async ({ ${options} }) => (console.log(JSON.stringify({ ${options} })), 0);",
             }
           : next(url, context),
     });`;
-  const env = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` };
+  return { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` };
+};
+const SIGNALING = ["--signaling", "wss://127.0.0.1:9/signal"];
+
+test("fidant request hands --max-size in bytes and --stop-after as a number to the run", async () => {
+  const env = stubRun("group, maxSize, stopAfter");
   for (const [flags, given] of [
     [
       ["--group", "--max-size", "300kB", "--stop-after", "8"],
@@ -314,8 +324,7 @@ test("fidant request hands --max-size in bytes and --stop-after as a number to t
     [["--group"], { group: true }],
     [["--max-size", "40MB"], { group: false, maxSize: 40_000_000 }],
   ] as const) {
-    const signaling = ["--signaling", "wss://127.0.0.1:9/signal"];
-    const result = await run(["request", ...flags, ...UNREACHABLE, ...signaling], undefined, env);
+    const result = await run(["request", ...flags, ...UNREACHABLE, ...SIGNALING], undefined, env);
     assert.equal(result.code, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), given);
   }
@@ -381,7 +390,7 @@ test("fidant request refuses a bad --file label by its place, or too many, and n
     [["Secret   two"], bad(1)],
     [
       Array<string>(11).fill("Secret"),
-      "fidant: a request takes at most 10 fields: give --file at most 10 times.\n",
+      "fidant: a request takes at most 10 fields: --file, --text, --choice and --multi-choice together.\n",
     ],
   ] as const) {
     const result = await run([
@@ -392,6 +401,164 @@ test("fidant request refuses a bad --file label by its place, or too many, and n
     assert.equal(result.code, EXIT.usage, message);
     assert.equal(result.stderr, message);
     assert.equal(result.stdout, "");
+  }
+});
+
+test("fidant request never shows a label or an option of a field in a usage error", async () => {
+  const folder =
+    "can't save in the place you named: no such file or directory (ENOENT). It isn't named in case it is part of a label. Put each label in straight quotes (\").\n";
+  const count = /^fidant: name one folder\. Put each label in straight quotes \("\)\.\n\nUsage: /;
+  const parse = (place: number) =>
+    new RegExp(
+      `^fidant: argument ${place} after "fidant" isn't an option of the CLI\\. It isn't shown in case it is part of a label: put a template link, .* in straight quotes \\("\\), `,
+    );
+  for (const [args, stderr] of [
+    [["--text="], "--text 1 isn't a label the form can show: use 1 to 60 ordinary characters.\n"],
+    [
+      ["--choice=Hunter2 size"],
+      '--choice 1 needs its options: write the label on the first line and one option on each line after it, with real line breaks, not \\n, all in one pair of straight quotes (").\n',
+    ],
+    [["--choice", "Hunter2", "hunter2", "S"], /^fidant: --choice 1 needs its options: /],
+    [["--text", "My", "hunter2", "hunter2"], count],
+    [["--file", "My", "hunter2", "hunter2"], count],
+    [["--text", "My", "hunter2"], folder],
+    [["--choice", "Size\nS", "hunter2"], folder],
+    [
+      ["--text", "Hunter2 code", main],
+      "the place you named is not a folder. It isn't named in case it is part of a label. Put each label in straight quotes (\").\n",
+    ],
+    [
+      ["--text=Hunter2", "--max-size=5MB"],
+      "--max-size is for files, and this request asks for none: add --file.\n",
+    ],
+    [
+      ["--choice=Hunter2\nS", "--group", "--stop-after=8", "--max-size=5MB"],
+      "--max-size is for files, and this request asks for none: add --file.\n",
+    ],
+    [
+      ["--multi-choice=Hunter2\nS", "--secret"],
+      "--secret can't be used with --multi-choice: to ask for a secret beside other things, or under a label of its own, use --text.\n",
+    ],
+    [["--text", "-hunter2"], /^fidant: Option '--text' argument is ambiguous\./],
+    [["--text", "IBAN", "--hunter2"], parse(4 + UNREACHABLE.length)],
+    [["--file=ID", "-hunter2"], parse(3 + UNREACHABLE.length)],
+    [["--multi-choice", "-hunter2\nS"], /^fidant: Option '--multi-choice' argument is ambiguous\./],
+    [
+      Array.from({ length: 40 }, (_, i) => `hunter2 ${"名".repeat(20)}${i}`).reduce<string[]>(
+        ([flag], option) => [`${flag}\n${option}`],
+        ["--choice=Hunter2"],
+      ),
+      "The labels, the options and your name are too long together. Shorten or remove some.\n",
+    ],
+  ] as const) {
+    const result = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(result.code, EXIT.usage, args[0]);
+    assert.doesNotMatch(result.stderr, /hunter2/i);
+    assert.equal(result.stdout, "");
+    if (typeof stderr === "string") {
+      assert.equal(result.stderr, `fidant: ${stderr}`);
+    } else {
+      assert.match(result.stderr, stderr);
+    }
+  }
+  for (const args of [
+    ["--text=IBAN", "--file", "ID", "--choice", "Size\nS\nM", "--group", "--max-size=5MB"],
+    ["--multi-choice=Days\nMon\nTue", "."],
+    ["--text=IBAN", "--group", "--stop-after=8", "."],
+  ]) {
+    const ok = await run(["request", ...args, ...UNREACHABLE]);
+    assert.equal(ok.code, EXIT.error);
+    assert.match(ok.stderr, /Can't reach/, "a good form goes on to the floor check");
+  }
+});
+
+const TEMPLATE_FIELDS: Field[] = [
+  { kind: "text", label: "Hunter2" },
+  { kind: "choice", label: "Size", multi: true, options: ["Hunter3", "M"] },
+];
+/** A template link for the origin that UNREACHABLE names. */
+const templateLink = (template: Partial<Template> = {}) =>
+  `${UNREACHABLE[1]}/request${templateFragment({ fields: TEMPLATE_FIELDS, group: false, ...template })}`;
+
+test("fidant request refuses a template it can't use, before the server is checked, and shows none of it", async () => {
+  const link = templateLink();
+  const group = templateLink({ group: true, max: 8 });
+  for (const [args, stderr] of [
+    [["--template", "hunter2"], /^fidant: --template takes a template link, /],
+    [["--template", link.slice(0, -5)], /^fidant: the template link can't be read: /],
+    [["--template", link, "--file=ID"], /^fidant: --template can't be used with --file: /],
+    [["--template", link, "--secret"], /^fidant: --template can't be used with --secret: /],
+    [["--template", link, "--max-size=5MB"], /^fidant: .* this request asks for none\.\n$/],
+    [["--template", link, "--stop-after=5"], /^fidant: --stop-after needs --group: /],
+    [["--template", group], /^fidant: this template is for a group: .* Add --group to go on\.\n$/],
+    [["--template", link, "--hunter2"], /^fidant: argument 6 after "fidant" isn't an option /],
+    [["--template", link, "hunter2"], /^fidant: can't save in the place you named: no such file /],
+    [[link], /^fidant: that is a template link, .* fidant request, after --template, /],
+    [
+      ["--template", link.replace(/^https:\/\/[^/]+/, "https://other.example")],
+      /^fidant: The template link is for https:\/\/other\.example, not .*another site.*: pass --origin https:\/\/other\.example /,
+    ],
+  ] as const) {
+    const result = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(result.code, EXIT.usage, `${stderr}`);
+    assert.match(result.stderr, stderr);
+    assert.doesNotMatch(result.stderr, /hunter/i);
+    assert.equal(result.stdout, "");
+  }
+  for (const args of [
+    ["--template", link, "."],
+    ["--template", link, "--group", "--stop-after=5"],
+    ["--template", group, "--group", "--from=Anna"],
+  ]) {
+    const ok = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(ok.code, EXIT.error);
+    assert.match(ok.stderr, /Can't reach/, "a good template goes on to the floor check");
+    assert.doesNotMatch(ok.stderr, /hunter/i, "no terminal, so no log gets its words");
+  }
+});
+
+test("fidant request says that options start with two hyphens when a chat made them one long dash", async () => {
+  for (const args of [
+    ["\u2014text", "Hunter2 code"],
+    ["\u2013group", "--stop-after=8"],
+    ["\u2014template", templateLink()],
+    ["--text=Hunter2", "\u2014file", "Hunter3"],
+  ]) {
+    const result = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(result.code, EXIT.usage);
+    assert.equal(
+      result.stderr,
+      "fidant: options start with two hyphens (--), and an argument you gave starts with another kind of dash. It isn't shown in case it is part of a label.\n",
+    );
+  }
+});
+
+test("another command given --template says whose option it is, and a file's name may start with a long dash", async () => {
+  for (const command of [[], ["send"], ["receive"], ["submit"], ["browser"]]) {
+    const result = await run([...command, "--template", templateLink()]);
+    assert.equal(result.code, EXIT.usage);
+    assert.equal(result.stderr, "fidant: --template is an option of fidant request.\n");
+  }
+  for (const command of [["send", "--print-links"], ["browser"]]) {
+    const result = await run([...command, "\u2014missing.txt"]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /\u2014missing\.txt/);
+  }
+});
+
+test("a template link given to another command is told where it belongs, and isn't shown", async () => {
+  const link = templateLink();
+  const misplaced = [[], ["send"], ["receive"], ["submit"], ["browser"], ["request"]].flatMap(
+    (command) =>
+      [link, link.replace("https://", ""), `--from=${link}`].map((arg) => [...command, arg]),
+  );
+  for (const args of misplaced) {
+    const result = await run(args);
+    assert.equal(result.code, EXIT.usage, args.join(" "));
+    assert.equal(
+      result.stderr,
+      "fidant: that is a template link, or a part of one, so it isn't shown. It says what a request asks for: give it to fidant request, after --template, in one pair of straight quotes (\"). If it is a file, rename it first.\n",
+    );
   }
 });
 
@@ -496,6 +663,10 @@ test("--help lists fidant request, and its own --help its options", async () => 
   assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
   for (const option of [
     "--file",
+    "--text",
+    "--choice",
+    "--multi-choice",
+    "--template",
     "--from",
     "--check",
     "--group",
@@ -534,7 +705,7 @@ test("fidant request --secret never shows what may be a secret in a usage error"
       [["--secret", file], folder],
       [
         ["--secret", "--file", "hunter2"],
-        "--secret can't be used with --file: ask for a secret or for files.\n",
+        "--secret can't be used with --file: to ask for a secret beside other things, or under a label of its own, use --text.\n",
       ],
       [["--secret", "hunter2", "hunter2"], undefined],
       [["--secret", "--wait", "hunter2"], undefined],
@@ -559,34 +730,97 @@ test("fidant request --secret never shows what may be a secret in a usage error"
   }
 });
 
+/** The output of fidant request in `cwd` on a terminal, under script(1) as in apps/e2e/src/terminal.ts, or on pipes. */
+const requestIn = (cwd: string, terminal: boolean, args: readonly string[], env = {}) =>
+  new Promise<string>((resolve) => {
+    const argv = [process.execPath, main, "request", ...UNREACHABLE, ...args];
+    const command = argv.map((word) => `'${word}'`).join(" ");
+    const script =
+      process.platform === "darwin"
+        ? `script -q /dev/null ${command}`
+        : `script -qe -c "${command}" /dev/null`;
+    execFile(
+      "sh",
+      ["-c", `${terminal ? script : command} 2>&1 < /dev/null`],
+      { cwd, timeout: 30_000, env: { ...process.env, ...env } },
+      (_error, stdout) => resolve(stdout),
+    );
+  });
+
+test("a template's number stops its link unless --stop-after does, and its lines go to stderr", async () => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), "fidant-main-request-")));
+  const env = stubRun(
+    "stopAfter",
+    'for (const at of ["log", "error"]) console[at] = (line) => process.stdout.write(at + ": " + line + "\\n");',
+  );
+  try {
+    for (const [max, flags, stopAfter, said] of [
+      [1, [], 1, true],
+      [8, ["--stop-after=5"], 5, false],
+      [8, ["--stop-after=20"], 20, false],
+      [undefined, [], undefined, false],
+    ] as const) {
+      const link = templateLink({ group: true, ...(max && { max }) });
+      const args = [...SIGNALING, "--group", `--template=${link}`, ...flags, "."];
+      const output = (await requestIn(cwd, true, args, env)).replaceAll("\r", "");
+      const run = JSON.parse(/log: (\{.*\})/.exec(output)?.[1] ?? "") as { stopAfter?: number };
+      assert.equal(run.stopAfter, stopAfter, output);
+      assert.match(output, /error: The template asks for: Hunter2 \(text\)\n/);
+      assert.equal(/The template stops after/.test(output), said, output);
+      assert.match(output, /error: The template has 2 fields, listed above\.\nlog: /);
+      assert.doesNotMatch(output, /log: The template/);
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("fidant request hands its fields in the flags' order to the run, and shows texts only on a terminal without a folder", async () => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), "fidant-main-request-")));
+  const flags = ["--text=Allergies", "--file=ID", "--choice=Size\nS\nM", "--text=Note"];
+  const fields = [
+    { kind: "text", label: "Allergies" },
+    { kind: "file", label: "ID" },
+    { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+    { kind: "text", label: "Note" },
+  ];
+  try {
+    for (const [terminal, folder, given] of [
+      [true, [], { fields, showTexts: true, folder: cwd }],
+      [true, ["."], { fields, folder: cwd }],
+      [false, [], { fields, folder: cwd }],
+    ] as const) {
+      const env = stubRun("fields, showTexts, folder");
+      const output = await requestIn(cwd, terminal, [...SIGNALING, ...flags, ...folder], env);
+      assert.deepEqual(JSON.parse(/\{.*\}/.exec(output)?.[0] ?? "{}"), given, output);
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
 // Only a run that saves checks the folder, so a current folder that takes no file tells which of
 // the two a run does. root can write anywhere, so the mode alone proves nothing there.
-test("fidant request --secret saves unless stdout is a terminal and no folder is named", {
+test("fidant request --secret or --text saves unless stdout is a terminal and no folder is named", {
   skip: process.getuid?.() === 0,
 }, async () => {
   const locked = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
   await chmod(locked, 0o500);
-  /** The CLI's output on a terminal, under script(1) as in apps/e2e/src/terminal.ts, or on pipes. */
-  const output = (terminal: boolean, ...args: string[]) =>
-    new Promise<string>((resolve) => {
-      const argv = [process.execPath, main, "request", ...UNREACHABLE, ...args];
-      const command = argv.map((word) => `'${word}'`).join(" ");
-      const script =
-        process.platform === "darwin"
-          ? `script -q /dev/null ${command}`
-          : `script -qe -c "${command}" /dev/null`;
-      execFile(
-        "sh",
-        ["-c", `${terminal ? script : command} 2>&1 < /dev/null`],
-        { cwd: locked, timeout: 30_000 },
-        (_error, stdout) => resolve(stdout),
-      );
-    });
+  const output = (terminal: boolean, ...args: string[]) => requestIn(locked, terminal, args);
   try {
     assert.match(await output(true, "--secret"), /Can't reach/);
     assert.match(await output(true, "--secret", "."), /a folder given with --secret can't be used/);
     assert.match(await output(true), /can't save in \.: permission denied/);
     assert.match(await output(false, "--secret"), /can't save in \.: permission denied/);
+    assert.match(await output(true, "--text=A"), /Can't reach/);
+    assert.match(await output(false, "--text=A"), /can't save in \.: permission denied/);
+    const template = await output(true, `--template=${templateLink()}`);
+    assert.match(
+      template.replaceAll("\r", ""),
+      /The template asks for: Hunter2 \(text\)\nThe template asks for: Size \(one or more of these\)\n {2}Option: Hunter3\n {2}Option: M\nThe template has 2 fields, listed above\.\n[\s\S]*Can't reach/,
+    );
+    // Its files need the folder, wherever the text goes.
+    assert.match(await output(true, "--text=A", "--file=B"), /can't save in \.: permission denied/);
   } finally {
     await rm(locked, { recursive: true, force: true });
   }

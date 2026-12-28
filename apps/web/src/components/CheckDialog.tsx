@@ -6,6 +6,7 @@
 // or put off, the element marked `data-status` with the check's ID.
 
 import { useEffect, useId, useRef } from "preact/hooks";
+import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
 import { CheckNumber, useArmed } from "./CheckNumber.tsx";
 import { Hint } from "./text.tsx";
@@ -14,13 +15,20 @@ import { Hint } from "./text.tsx";
 export const DIALOG =
   "m-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover text-popover-foreground shadow-xl backdrop:bg-black/50";
 
-/** An unanswered check, in the order of the cards: its ID, the link's name, its number, and whether the dialog was put off with "Not now". */
-export type CheckItem = { id: string; name: string; number: string; later: boolean | undefined };
+/** An unanswered check, in the order of the cards: its ID, the link's name, its number, whether the dialog was put off with "Not now", and whether a number on the link differed before (decision 0242). */
+export type CheckItem = {
+  id: string;
+  name: string;
+  number: string;
+  later: boolean | undefined;
+  mismatched: boolean | undefined;
+};
 
 export type CheckTexts = {
   titleFor(name: string): string;
   ask(id: string, name: string): string;
   tip: string;
+  mismatchedBefore: string;
   matchesFor(name: string): string;
   differsFor(name: string): string;
   matches: string;
@@ -121,12 +129,23 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
               their Enter must not answer the check. */}
           <h3
             id={titleId}
+            // Heard with the title, before the number.
+            aria-describedby={asking.mismatched ? `${titleId}-before` : undefined}
             tabIndex={-1}
             autofocus
             class="m-0 text-[1.25rem] font-bold wrap-anywhere outline-none"
           >
             {texts.titleFor(asking.name)}
           </h3>
+          {asking.mismatched && (
+            <p
+              id={`${titleId}-before`}
+              class="mt-2 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive"
+            >
+              <Icon name="alert" />
+              <span>{texts.mismatchedBefore}</span>
+            </p>
+          )}
           <div class="mt-4">
             <CheckNumber number={asking.number} />
           </div>

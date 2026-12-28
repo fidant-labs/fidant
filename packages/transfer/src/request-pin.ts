@@ -16,7 +16,8 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 //
 // The safety number (decision 0120): on a Safety-number link the requester compares the
 // connection's number with the sender and says whether it matches. The verdict belongs to the
-// sender key, since every later connection with that key is with the same sender.
+// sender key, since every later connection with that key is with the same sender. That a number
+// differed is kept (`mismatched`) for the next sender too, until a number matches (decision 0242).
 //
 // While `holdsFile` is true (a typed fingerprint that is no match or incomplete, or one still being
 // worked out, or, on a Safety-number link, no "It matches" for the current key unless the typed
@@ -77,6 +78,8 @@ export type NumberCheck = {
   number: string | undefined;
   said: boolean | undefined;
   later: boolean;
+  /** A number on this link differed, and none has matched since. */
+  mismatched?: true;
 };
 
 /**
@@ -91,22 +94,34 @@ export function numberCheck(
   number: string | undefined,
 ): NumberCheck | undefined {
   if (check?.key !== key) {
-    return number === undefined ? check : { key, number, said: undefined, later: false };
+    return number === undefined
+      ? check
+      : {
+          key,
+          number,
+          said: undefined,
+          later: false,
+          ...(check?.mismatched && { mismatched: true }),
+        };
   }
   return { ...check, number, later: false };
 }
 
 /**
- * The check once the requester answered about `number`, the number the dialog showed: unchanged
- * when the check now holds another number, since the sender changed while they compared and,
- * with decision 0121, a match takes that sender's answer without a click.
+ * The check once the requester answered about `number`, the number the dialog showed. When the
+ * check now holds another number, since the sender changed while they compared, only that it
+ * differed is noted: with decision 0121, a match takes that sender's answer without a click.
  */
 export function answerCheck(
   check: NumberCheck | undefined,
   number: string,
   same: boolean,
 ): NumberCheck | undefined {
-  return check?.number === number ? { ...check, said: same, later: false } : check;
+  if (check?.number !== number) {
+    return check && !same ? { ...check, mismatched: true } : check;
+  }
+  const { mismatched: _mismatched, ...rest } = check;
+  return { ...rest, said: same, later: false, ...(!same && { mismatched: true }) };
 }
 
 /** Whether the requester said "It matches" for the sender key `key`. */

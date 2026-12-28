@@ -18,6 +18,7 @@
 // | connecting                     | channel-open   | offered, or checking with check |  |
 // | checking                       | checked        | offered    |                    |
 // | checking                       | check-differs  | waiting    | refuse drop, close |
+// | (any)                          | mismatch       | (same)     |                    |
 // | offered                        | accepted       | receiving  |                    |
 // | offered                        | declined       | declined   | close              |
 // | receiving (11)                 | declined       | failed, locked | close          |
@@ -42,7 +43,7 @@
 // | offered, receiving             | file-lost      | (same)     |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
 // | (its attempt matches)          | path           | (same)     |                    |
-// | connecting (11)                | closed         | failed, locked | close          |
+// | connecting (11)                | closed         | failed or delivered, locked | close |
 // | waiting (11)                   | used-up        | failed, locked |                |
 // | declined, failed (11)          | used-up        | (same), locked |                |
 // | (not on the list)              | joined         | -          | refuse unknown     |
@@ -154,7 +155,9 @@
 // - `closed` means the requester's page said, sealed with the link's key, that its
 //   group link takes no more submissions (decision 0227). The recipient is marked "failed" with
 //   LINK_CLOSED and `locked`, as after a stalled submission: the `host` that
-//   follows drops the link.
+//   follows drops the link. With `has` it named what this sender last sent whole, whose receipt was
+//   lost: the recipient is "delivered" with no route, and `locked` too, so our server sees the same
+//   `host` either way (decision 0236).
 // - A mismatching RECEIPT marks the recipient "failed" with an error. The link
 //   stays usable: the next join clears the error and starts over, exactly like
 //   a join from "waiting".
@@ -265,7 +268,11 @@
 //   opens ("checking") and reaches "offered" only when both sides said the
 //   numbers match (`checked`). `check-differs` returns it to "waiting" with
 //   CHECK_DIFFERS, which the next join clears; the link still works, because a
-//   misheard digit is the likely cause.
+//   misheard digit is the likely cause. It also sets `mismatched`, the warning
+//   that somebody may be in between, and so does `mismatch`, which comes as soon as the sender says
+//   so, before the attempt has ended: how it then ends is up to the other side. Only `checked`
+//   takes it back, which needs the sender's own "It matches" for a new number, or removing the
+//   recipient: whoever was in between can join, leave and wait, but not hide the warning (0242).
 // - `timeout` also ends a "checking" attempt that both people have not
 //   confirmed within CHECK_TIMEOUT_MS, as a failed check with CHECK_EXPIRED:
 //   someone in the middle could otherwise hold one attempt open while it
@@ -388,7 +395,9 @@ export type Recipient = {
   readonly jobKey?: string;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
-  /** The check failed CHECK_ATTEMPTS times, a request link had that many offers, the file was lost, the requester's page stopped the submission, or its link takes no more: the link is no longer hosted. */
+  /** A safety number on this link differed, and none has matched since (decision 0242). */
+  readonly mismatched?: true;
+  /** The check failed CHECK_ATTEMPTS times, a request link had that many offers, the file was lost, the requester's page stopped the submission, or its link takes no more, also with a delivery: the link is no longer hosted. */
   readonly locked?: true;
 };
 
@@ -440,6 +449,8 @@ export type SenderAction =
   | { type: "channel-open"; linkId: string }
   | { type: "checked"; linkId: string }
   | { type: "check-differs"; linkId: string }
+  /** The sender said the numbers differ; the attempt ends a little later, as `check-differs` or otherwise. */
+  | { type: "mismatch"; linkId: string }
   /** `resumed`: it continues what an earlier attempt sent. */
   | { type: "accepted"; linkId: string; resumed?: boolean }
   | { type: "progress"; linkId: string; bytesSent: number }
@@ -475,8 +486,8 @@ export type SenderAction =
   /** The recipient declined the offer, or stopped the transfer after accepting it. */
   | { type: "declined"; linkId: string }
   | { type: "unsendable"; linkId: string }
-  /** The requester's page proved that its group link takes no more submissions (decision 0227). */
-  | { type: "closed"; linkId: string }
+  /** The requester's page proved that its group link takes no more submissions (decision 0227). `has`: and that it has what was last sent whole (0236). */
+  | { type: "closed"; linkId: string; has?: boolean }
   /** A request link with no attempt under way had CHECK_ATTEMPTS offers (decision 0127 point 7). */
   | { type: "used-up"; linkId: string }
   /** The two pages run different frame versions; `older` is the one that must reload. */
@@ -808,11 +819,15 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         state: replace(state, { ...current, status: current.check ? "checking" : "offered" }),
         effects: [],
       };
-    case "checked":
+    case "checked": {
       if (current.status !== "checking") {
         return unchanged;
       }
-      return { state: replace(state, { ...current, status: "offered" }), effects: [] };
+      const { mismatched: _mismatched, ...rest } = current;
+      return { state: replace(state, { ...rest, status: "offered" }), effects: [] };
+    }
+    case "mismatch":
+      return { state: replace(state, { ...current, mismatched: true }), effects: [] };
     case "check-differs":
       if (current.status !== "checking") {
         return unchanged;
@@ -820,7 +835,11 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       return end(
         state,
         current,
-        failedCheck(current, { ...waiting(current, false), error: CHECK_DIFFERS }),
+        failedCheck(current, {
+          ...waiting(current, false),
+          error: CHECK_DIFFERS,
+          mismatched: true,
+        }),
       );
     case "accepted":
       if (current.status !== "offered") {
@@ -922,7 +941,12 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         return unchanged;
       }
       return {
-        state: replace(state, { ...reset(current, "failed"), error: LINK_CLOSED, locked: true }),
+        state: replace(
+          state,
+          action.has
+            ? { ...reset(current, "delivered"), locked: true }
+            : { ...reset(current, "failed"), error: LINK_CLOSED, locked: true },
+        ),
         effects: [{ type: "close", linkId }],
       };
     case "declined":
@@ -1170,7 +1194,8 @@ function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
  * `stalled`, ask, noRelay, noConnect, `read`, `endSent`, `receiptIn` or `fresh`. Its attempt, if any,
- * becomes `ended`. The grant (`relay`), `relayed`, `unsure`, `unconfirmed` and `retried` stay.
+ * becomes `ended`. The grant (`relay`), `relayed`, `unsure`, `unconfirmed`, `retried` and `mismatched`
+ * stay.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {

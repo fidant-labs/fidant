@@ -70,6 +70,8 @@ import {
   bundleHash,
   checkDialog,
   closing,
+  MISMATCHED,
+  MISMATCHED_BEFORE,
   makeFile,
   NUMBER,
   openSender,
@@ -115,8 +117,9 @@ async function pageFrames(
 /** How many signaling sockets the page opened, and how many of them are still open. */
 async function sockets(
   observed: (name: string) => Observed,
+  actor = "recipient",
 ): Promise<{ opened: number; open: number }> {
-  const records = await observed("recipient").records();
+  const records = await observed(actor).records();
   const count = (type: string) =>
     records.filter((record) => record.type === type && record.url.endsWith("/signal")).length;
   const opened = count("websocket-open");
@@ -228,6 +231,17 @@ async function createLink(page: Page, link: LinkKind = "person"): Promise<string
   return (await shown.textContent()) ?? "";
 }
 
+/** Creates a group's link that closes at one submission. */
+async function createFullAtOne(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("radio", { name: "A group" }).check();
+  await page.getByRole("spinbutton", { name: "Stop after submissions" }).fill("1");
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: "Request link for Group 1" });
+  await expect(shown).toHaveText(/#[A-Za-z0-9_-]{87}$/);
+  return (await shown.textContent()) ?? "";
+}
+
 /** The fingerprint field and its result line. */
 const fingerprint = (page: Page | Locator) => page.getByLabel("Key fingerprint (optional)");
 const result = (page: Page | Locator, text: string) => page.getByText(text, { exact: false });
@@ -248,7 +262,7 @@ async function requesterNumber(page: Page, name: string): Promise<string> {
 /** A card's safety-number line, by its card key, counted from 0 in the order the links were added. */
 const numberLine = (page: Page, key: number) => page.locator(`[data-status="request-${key}"]`);
 const NUMBER_MATCHED = "You said the safety number matches.";
-const NUMBER_DIFFERS = "The safety numbers differ, so what they send stays held.";
+const NUMBER_DIFFERS = "What they send stays held.";
 const NUMBER_UNANSWERED =
   "Compare the safety number with the sender before you take what they send.";
 
@@ -991,6 +1005,48 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.stderr).toContain("This request link has closed");
   });
 
+  test("fidant submit whose receipt was lost hears from the closed link that its file, text and pick are there", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // The closed marker names the answer after 0.28.0 (decision 0236).
+    needsCliAfter("0.28.0");
+    const page = await demo.open("recipient");
+    await page.addInitScript(loseReceipt);
+    await page.goto("/request");
+    const { lunch } = makeChoices(leaks, canary);
+    await addField(page, "file", makeLabel(leaks, canary, "Signed form"));
+    await addField(page, "text", makeLabel(leaks, canary, "Allergies"), 1);
+    await addChoice(page, lunch.label, lunch.options, { index: 2 });
+    const link = await createFullAtOne(page);
+    const text = base32Token(canary.fork("text"), 40);
+    leaks.watchContent("text", text);
+    const from = makeName(leaks, canary, "Build");
+    const [path = ""] = await written([
+      leaks.watch(canaryFile(canary.fork("file"), { size: 2_500 })),
+    ]);
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const job = startCli(proxy.origin, proxy.cert, path, {
+      yes: false,
+      args: [
+        ...["submit", requestAt(proxy, link), "--from", from],
+        ...["--secret", "--pick", lunch.pick],
+      ],
+      stdin: text,
+    });
+    track(job, [from]);
+    await expect(page.getByText("This request has 1 submission")).toBeVisible();
+    const ended = await job.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Delivered: the recipient's checksum matches.");
+    expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+      true,
+    );
+    await expect(page.getByText("1 of up to 1 submission")).toBeVisible();
+  });
+
   test.describe("requesting with the CLI", () => {
     /**
      * Starts `fidant request <flags> --origin <proxy> <folder>` into a new folder, which the CLI
@@ -1555,6 +1611,139 @@ test.describe("submitting to a request with the CLI", () => {
       expect(joins, "no pairing more").toHaveLength(3);
     });
 
+    test("fidant request --group asks for a text, a file and choices, and a page and fidant submit answer them", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // fidant request takes --text, --choice and --multi-choice after 0.28.0 (decision 0232).
+      needsCliAfter("0.28.0");
+      const files = ["one", "two"].map((name) =>
+        leaks.watch(canaryFile(canary.fork(name), { size: 31_000 })),
+      );
+      const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+      leaks.watchContent("text", text);
+      const { lunch, days } = makeChoices(leaks, canary);
+      const fileLabel = makeLabel(leaks, canary, "Signed contract");
+      const codeLabel = makeLabel(leaks, canary, "Door code");
+      const from = makeName(leaks, canary, "Anna");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      // Not the options: the CLI prints none, and saves each pick in a file.
+      const { cli, folder } = await request(
+        proxy,
+        [...files.map(({ name }) => name), from, fileLabel, codeLabel, lunch.label, days.label],
+        ...["--group", "--stop-after", "2", "--text", codeLabel],
+        ...["--choice", [lunch.label, ...lunch.options].join("\n"), "--file", fileLabel],
+        ...["--multi-choice", [days.label, ...days.options].join("\n")],
+      );
+      const link = await cli.link;
+      const [onPage, inCli] = files as [CanaryFile, CanaryFile];
+      const sender = await openSubmit(demo, link, "sender");
+      const labels = [codeLabel, lunch.label, fileLabel, days.label];
+      await sender.getByLabel(codeLabel).fill(text);
+      await sender.getByRole("radio", { name: lunch.pick }).check();
+      await chooseFor(sender, fileLabel, onPage);
+      for (const pick of days.pick.split("\n")) {
+        await sender.getByRole("checkbox", { name: pick }).check();
+      }
+      await sender.getByLabel("Your name").fill(from);
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      await expect(submitted(sender)).toBeVisible();
+
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const [path = ""] = await written([inCli]);
+      const job = startCli(proxyB.origin, proxyB.cert, path, {
+        yes: false,
+        args: [
+          ...["submit", requestAt(proxyB, link), "--secret"],
+          ...["--pick", lunch.pick, "--pick", days.pick],
+        ],
+        stdin: text,
+      });
+      track(job, []);
+      const sent = await job.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      const saved = files.map(({ name }, i) => {
+        const suffix = i === 0 ? "" : ` (${i})`;
+        return [
+          `${codeLabel}${suffix}.txt`,
+          `${lunch.label}${suffix}.txt`,
+          name,
+          `${days.label}${suffix}.txt`,
+        ];
+      });
+      const lines = saved.flatMap((names) =>
+        names.map((name, i) => `${labels[i]}\t${join(folder, name)}\n`),
+      );
+      expect(ended.stdout).toBe(`${link}\n${lines.join("")}`);
+      expect(ended.stderr).toContain("Saved 2 submissions.");
+      for (const [i, names] of saved.entries()) {
+        const held = await Promise.all(names.map((name) => readFile(join(folder, name))));
+        const wanted = [text, lunch.pick, files[i]?.bytes ?? "", days.pick];
+        expect(held.map(sha256Hex)).toEqual(wanted.map((bytes) => sha256Hex(Buffer.from(bytes))));
+      }
+      expect((await readdir(folder)).sort()).toEqual(saved.flat().sort());
+    });
+
+    test("fidant request --template makes the same request as the page does from that link", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // fidant request takes --template after 0.28.0 (decision 0233).
+      needsCliAfter("0.28.0");
+      const label = makeLabel(leaks, canary, "Allergies");
+      const choiceLabel = makeLabel(leaks, canary, "Size");
+      const options = ["Small", "Large"].map((words) => makeLabel(leaks, canary, words));
+      const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+      leaks.watchContent("text", text);
+      leaks.watchContent("pick", options[1] ?? "");
+      // Hand-written, with a space too many, which both sides trim.
+      const template = `/request#t={"v":1,"group":true,"max":1,"fields":[{"kind":"text","label":" ${label} "},{"kind":"choice","label":"${choiceLabel}","options":["${options.join('","')}"]}]}`;
+      const page = await demo.open("recipient");
+      await page.goto(template);
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(
+        proxy,
+        [label, choiceLabel],
+        ...["--group", "--template", proxy.origin + template],
+      );
+      const forms: string[] = [];
+      const fill = async (link: string, name: string) => {
+        const sender = await openSubmit(demo, link, name, (p) => p.addInitScript(keepForms));
+        await sender.getByLabel(label).fill(text);
+        forms.push(
+          await sender.evaluate(() => (globalThis as { forms?: string[] }).forms?.[0] ?? ""),
+        );
+        return sender;
+      };
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(page.getByRole("radio", { name: "A group" })).toBeChecked();
+      await expect(page.getByLabel("Stop after")).toHaveValue("1");
+      await page.getByRole("button", { name: "Add link" }).click();
+      await page.getByRole("button", { name: "Continue" }).nth(1).click();
+      const asked = page.getByRole("status", { name: "Request link for Group 1" });
+      await expect(asked).toHaveText(/#/);
+      await fill((await asked.textContent()) ?? "", "sender");
+      const sender = await fill(await cli.link, "sender-b");
+      const [byPage = "", byCli] = forms;
+      expect(byPage, leakFailed("the page's form")).toContain('"group":true');
+      expect(byCli === byPage, "the two FORM frames hold the same").toBe(true);
+
+      // The template's number closes the CLI's link after one submission.
+      await sender.getByRole("radio", { name: options[1] ?? "" }).check();
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("The link is full: it takes at most 1 submission.");
+      expect((await readdir(folder)).sort()).toEqual([`${label}.txt`, `${choiceLabel}.txt`].sort());
+    });
+
     test("fidant request --group saves a file sent again after a lost receipt once", async ({
       demo,
       leaks,
@@ -1947,6 +2136,24 @@ function swapInForm([was, now]: string[]) {
       }
     }
     return plain.buffer;
+  } as SubtleCrypto["decrypt"];
+}
+
+/** Runs in the page as `swapInForm` does: keeps each decrypted FORM's text in `forms`. */
+function keepForms() {
+  const decrypt = SubtleCrypto.prototype.decrypt;
+  const forms: string[] = [];
+  Object.assign(globalThis, { forms });
+  SubtleCrypto.prototype.decrypt = async function (
+    this: SubtleCrypto,
+    ...args: Parameters<SubtleCrypto["decrypt"]>
+  ) {
+    const plain = await Reflect.apply(decrypt, this, args);
+    const text = new TextDecoder().decode(plain);
+    if (text.includes('"fields":[')) {
+      forms.push(text);
+    }
+    return plain;
   } as SubtleCrypto["decrypt"];
 }
 
@@ -2704,6 +2911,10 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS);
+  await expect(numberLine(page, 0)).toBeFocused();
+  await expect(numberLine(page, 0)).toHaveAccessibleDescription(MISMATCHED);
+  const warning = page.getByText(MISMATCHED, { exact: true });
+  await expect(warning).toBeVisible();
   await expect(receive).toBeDisabled();
   const compare = page.getByRole("button", { name: "Compare number for Person 1" });
 
@@ -2712,6 +2923,7 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "Not now" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_UNANSWERED);
+  await expect(warning).toBeVisible();
   await expect(receive).toBeDisabled();
   await compare.click();
   await expect(dialog).toBeVisible();
@@ -2732,6 +2944,7 @@ test("a Safety-number link holds the file until the numbers match, then takes it
   await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
   await expect(dialog).toBeHidden();
   await expect(numberLine(page, 0)).toHaveText(NUMBER_MATCHED);
+  await expect(warning).toHaveCount(0);
   await expect(numberLine(page, 0)).toBeFocused();
   await expect(compare).toHaveCount(0);
   await expect(taken).toBeVisible({ timeout: 60_000 });
@@ -2809,12 +3022,17 @@ test("a sender whose number the requester answered stays pinned until it waits f
   ).toBeVisible();
   await expect(dialog).toBeHidden();
 
-  // Waiting for a new sender frees the pin, and B asks anew.
+  // Waiting for a new sender frees the pin, and B asks anew. The warning stays all along.
+  const warning = page.getByText(MISMATCHED, { exact: true });
+  await expect(warning).toBeVisible();
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await expect(warning).toBeVisible();
   await chooseFor(b, label, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   await requesterNumber(page, "Person 1");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading")).toHaveAccessibleDescription(MISMATCHED_BEFORE);
+  await expect(warning).toBeVisible();
 });
 
 test("Remove drops a waiting request link, and the other one still receives", async ({
@@ -5061,6 +5279,43 @@ test("an answer sent again after a lost receipt is listed once, and the same one
     await expect(submissions).toHaveCount(i + 1);
     await expect(page.getByText(`${i + 1} of up to 100 submissions`)).toBeVisible();
   }
+});
+
+test("the last answer's sender hears that it arrived once the link has closed, and a late sender's page lets go alike", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  await page.addInitScript(loseReceipt);
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createFullAtOne(page);
+
+  const sender = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByText("This request has 1 submission")).toBeVisible();
+  await waitOut([page, sender], submitted(sender));
+  expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+    true,
+  );
+  await expect(page.getByText("1 of up to 1 submission")).toBeVisible();
+  // What our server sees is what it sees of a late sender: no link, and the socket stays.
+  const last = async (name: string) => (await pageFrames(observed, "frame-sent", name)).at(-1);
+  const letGo = { t: "host", links: [], turn: false };
+  await expect.poll(() => last("sender")).toMatchObject(letGo);
+  expect((await sockets(observed, "sender")).open).toBe(1);
+
+  const late = await openSubmit(demo, link, "sender-late", (p) => p.clock.install());
+  await waitOut([page, late], late.getByText("This link has closed.", { exact: false }));
+  await expect.poll(() => last("sender-late")).toMatchObject(letGo);
+  expect((await sockets(observed, "sender-late")).open).toBe(1);
 });
 
 test("a group link closes by itself at the number of submissions picked for it", async ({

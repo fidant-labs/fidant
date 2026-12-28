@@ -363,11 +363,18 @@ export const transfer = {
       compareFor: (name: string) => `Compare number for ${name}`,
       waiting: "Waiting for them to confirm too",
       differed:
-        "The numbers didn't match, so nothing was sent. Someone may have been in between. The link still works if you want to try again.",
+        "Nothing was sent, but the link still works. Ask them to press Try again or open the link again, then compare the new number.",
+      /** On the card from when a number differed until one matches: anyone who has the link can say so (decision 0242). */
+      mismatched:
+        "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.",
+      /** In the dialog, over a number to compare after that. */
+      mismatchedBefore:
+        "The number was marked as different before. Someone may be in between, so check every digit.",
       expired:
         "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
-      limit: (times: number, channel?: string) =>
-        `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. ${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
+      /** `warned`: the card says already that someone may have been in between. */
+      limit: (times: number, channel: string | undefined, warned: boolean) =>
+        `The check failed ${times} times, so this link no longer works. ${warned ? "" : "Someone may be trying to get between you. "}${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
     },
     fileFirst: "Add a file or a secret first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,
@@ -724,7 +731,7 @@ export const transfer = {
       },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout), and send you a new link.",
       },
       taken: {
         title: "Another sender connected to this request",
@@ -738,7 +745,7 @@ export const transfer = {
       /** On a one-person request, whose own page made the link, in place of senderOutdated. */
       requestSenderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
+        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
       },
       oldServer: {
         title: "The server can't hold requests yet",
@@ -787,8 +794,7 @@ export const transfer = {
         `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
-      differed:
-        "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
+      differed: "What they send stays held. Decline it, or wait for a new sender.",
     },
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",

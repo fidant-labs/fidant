@@ -176,7 +176,7 @@ test("a bad link from a pipe stops fidant receive before any request, and a good
     [`${url}\n${url}\n`, NOT_A_SEND_LINK],
     [
       elsewhere,
-      "The send link is for https://files.example, not https://127.0.0.1:9: pass --origin https://files.example to receive from it.",
+      "The send link is for https://files.example, not https://127.0.0.1:9. That is another site, which would then serve the transfer: pass --origin https://files.example only if you trust it.",
     ],
   ] as const) {
     const result = await run(["receive", ...UNREACHABLE], stdin);

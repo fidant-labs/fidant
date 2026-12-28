@@ -128,3 +128,23 @@ test("answerCheck takes an answer only about the number the dialog showed", () =
   assert.equal(numberMatched(answerCheck(b, "123 456", true), "B"), false);
   assert.equal(answerCheck(undefined, "123 456", true), undefined);
 });
+
+test("a number that differed stays noted, for another sender too, until one matches", () => {
+  const asked = numberCheck(undefined, "A", "123 456");
+  assert.equal(asked?.mismatched, undefined);
+  const differed = answerCheck(asked, "123 456", false);
+  assert.equal(differed?.mismatched, true);
+  assert.equal(numberCheck(differed, "A", undefined)?.mismatched, true, "its connection ended");
+  assert.equal(numberCheck(differed, "A", "222 333")?.mismatched, true, "it connected again");
+  const other = numberCheck(differed, "B", "654 321");
+  assert.equal(other?.said, undefined);
+  assert.equal(other?.mismatched, true, "another sender connected");
+  assert.equal(numberCheck(other, "B", undefined)?.mismatched, true, "and left");
+  const matched = answerCheck(other, "654 321", true);
+  assert.equal(matched !== undefined && "mismatched" in matched, false);
+});
+
+test("a differs about a number that was just replaced is noted, and the new number is still asked about", () => {
+  const b = numberCheck(numberCheck(undefined, "A", "123 456"), "B", "654 321");
+  assert.deepEqual(answerCheck(b, "123 456", false), { ...b, mismatched: true });
+});

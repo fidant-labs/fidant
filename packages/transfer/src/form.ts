@@ -206,6 +206,15 @@ export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string):
   );
 }
 
+/** `fields` as a requester's side sends them: labels and options trimmed. */
+export function trimFields(fields: readonly Field[]): Field[] {
+  return fields.map((f) => ({
+    ...f,
+    label: f.label.trim(),
+    ...(f.kind === "choice" && { options: f.options.map((option) => option.trim()) }),
+  }));
+}
+
 /** The longest template fragment, `#t=` excluded, that parseTemplate reads (0119 point 6). */
 export const MAX_TEMPLATE_LENGTH = 8192;
 
@@ -217,8 +226,8 @@ export type Template = Omit<Form, "number" | "from"> & { max?: number };
 
 /**
  * A template link's fragment, `#t=` and the template as percent-encoded JSON (0119 points 3 and 10).
- * `group` is written only when true, and `max` only for a group that stops before MAX_SUBMISSIONS,
- * so any other link stays byte for byte as before 0123 and 0225.
+ * `group` is written only when true, and `max` only for a group that stops before MAX_SUBMISSIONS.
+ * The five marks that encodeURIComponent leaves are encoded too, since a shell can act on them (0233 point 9).
  */
 export function templateFragment({ fields, group, max }: Template): string {
   const named = fields.map((f) =>
@@ -227,7 +236,12 @@ export function templateFragment({ fields, group, max }: Template): string {
       : { kind: f.kind, label: f.label },
   );
   const limit = group && isSubmissionLimit(max) && max !== MAX_SUBMISSIONS && { max };
-  return `#t=${encodeURIComponent(JSON.stringify({ v: 1, ...(group && { group }), ...limit, fields: named }))}`;
+  const json = JSON.stringify({ v: 1, ...(group && { group }), ...limit, fields: named });
+  const encoded = encodeURIComponent(json).replace(
+    /[!'()*]/g,
+    (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `#t=${encoded}`;
 }
 
 function plainObject(value: unknown): value is Record<string, unknown> {

@@ -851,6 +851,12 @@ test("closed fails and locks a connecting request link, and nothing else", () =>
   assert.deepEqual(closed.effects, [{ type: "close", linkId }]);
   assert.deepEqual(hostedLinks(closed.state), []);
 
+  const has = update(state, { type: "closed", linkId, has: true });
+  assert.equal(findRecipient(has.state, linkId)?.status, "delivered");
+  assert.equal(findRecipient(has.state, linkId)?.error, undefined);
+  assert.deepEqual(has.effects, closed.effects);
+  assert.deepEqual(hostedLinks(has.state), []);
+
   const offered = update(state, { type: "channel-open", linkId }).state;
   assert.equal(update(offered, { type: "closed", linkId }).state, offered);
   const own = withRecipient();
@@ -2251,6 +2257,108 @@ test("it differs: back to waiting with the reason, the attempt refused and close
   assert.equal(findRecipient(retry.state, linkId)?.checkFailures, 1);
 });
 
+const open = (linkId: string): SenderAction => ({ type: "channel-open", linkId });
+const differs = (linkId: string): SenderAction => ({ type: "check-differs", linkId });
+
+// What the other side, our server or time can do once a number differed.
+const afterDiffers: [what: string, actions: (linkId: string) => SenderAction[]][] = [
+  ["nothing more happens", () => []],
+  ["someone joins", (id) => [joined(id, B)]],
+  ["a new number waits", (id) => [joined(id, B), open(id)]],
+  ["a join can't connect", (id) => [joined(id, B), { type: "timeout", linkId: id }]],
+  ["a joiner leaves", (id) => [joined(id, B), { type: "left", linkId: id }]],
+  ["a new check is dropped", (id) => [joined(id, B), open(id), { type: "dropped", linkId: id }]],
+  ["a new check expires", (id) => [joined(id, B), open(id), { type: "timeout", linkId: id }]],
+  ["the server is lost", (id) => [joined(id, B), { type: "server-lost" }]],
+  [
+    "another version joins",
+    (id) => [joined(id, B), { type: "outdated", linkId: id, older: "sender" }],
+  ],
+  [
+    "a stall asks for our relay",
+    (id) => [
+      joined(id, B, false),
+      { type: "turn-up", linkId: id, attempt: B },
+      { type: "stalled", linkId: id },
+    ],
+  ],
+  ["a file is lost", () => [{ type: "file-lost" }]],
+  [
+    "all five attempts are used up",
+    (id) =>
+      [B, C, "D", "E"].flatMap((attempt) => [
+        joined(id, attempt),
+        { type: "left", linkId: id } as const,
+      ]),
+  ],
+];
+for (const [what, actions] of afterDiffers) {
+  test(`a number that differed stays noted when ${what}`, () => {
+    const { state: s0, linkId } = withChecked();
+    const { state } = run(s0, joined(linkId, A), open(linkId), differs(linkId), ...actions(linkId));
+    assert.equal(findRecipient(state, linkId)?.mismatched, true);
+  });
+}
+
+test("the fifth attempt that differs notes it and locks the link", () => {
+  const { state: s0, linkId } = withChecked();
+  const { state } = run(
+    s0,
+    ...[A, B, C, "D"].flatMap((a) => [joined(linkId, a), { type: "left", linkId } as const]),
+    joined(linkId, "E"),
+    open(linkId),
+    differs(linkId),
+  );
+  assert.equal(findRecipient(state, linkId)?.error, CHECK_LIMIT);
+  assert.equal(findRecipient(state, linkId)?.mismatched, true);
+});
+
+test("a number that differed stays noted on the link that replaces one whose email was refused", () => {
+  const link = createLink(ORIGIN);
+  const fresh = createLink(ORIGIN);
+  const { linkId } = link;
+  const { state } = run(
+    initialSenderState,
+    { type: "add", link, name: "Anna", email: "anna@example.se", check: true },
+    joined(linkId, A),
+    open(linkId),
+    differs(linkId),
+    { type: "email", linkId, status: "failed", fresh },
+  );
+  assert.equal(findRecipient(state, fresh.linkId)?.mismatched, true);
+});
+
+test("the sender's own differs is noted at once, whatever then ends the attempt", () => {
+  for (const type of ["dropped", "timeout"] as const) {
+    const { state: s0, linkId } = withChecked();
+    const { state } = run(s0, joined(linkId, A), open(linkId), { type: "mismatch", linkId });
+    assert.equal(statusOf(state, linkId), "checking");
+    assert.equal(findRecipient(state, linkId)?.mismatched, true);
+    const ended = run(state, { type, linkId }, joined(linkId, B)).state;
+    assert.equal(findRecipient(ended, linkId)?.mismatched, true, type);
+  }
+});
+
+test("only a match, or removing the link, takes back that a number differed", () => {
+  const { state: s0, linkId, link } = withChecked();
+  const { state } = run(
+    s0,
+    joined(linkId, A),
+    open(linkId),
+    differs(linkId),
+    joined(linkId, B),
+    open(linkId),
+  );
+  const matched = run(state, { type: "checked", linkId }).state;
+  assert.equal("mismatched" in (findRecipient(matched, linkId) ?? {}), false);
+  const removed = run(
+    state,
+    { type: "remove", linkId },
+    { type: "add", link, name: "Anna", check: true },
+  ).state;
+  assert.equal("mismatched" in (findRecipient(removed, linkId) ?? {}), false);
+});
+
 test("failed checked attempts count, and the fifth locks the link", () => {
   const { state: s0, linkId } = withChecked();
   const open: SenderAction = { type: "channel-open", linkId };
@@ -2639,7 +2747,6 @@ function requestRecipient(...steps: ((linkId: string) => SenderAction)[]) {
   return { state, linkId };
 }
 
-const open = (linkId: string): SenderAction => ({ type: "channel-open", linkId });
 const accepted = (linkId: string): SenderAction => ({ type: "accepted", linkId });
 
 test("used-up locks a waiting request recipient as failed with CHECK_LIMIT", () => {

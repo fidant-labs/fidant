@@ -75,13 +75,18 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
   [CHECKSUM_MISMATCH]: "their checksum did not match",
   [TOO_SMALL_FOR_TEXT]: "the secret wasn't sent: its length would have shown on this connection",
-  [CHECK_DIFFERS]: "the safety numbers didn't match, so nothing was sent",
+  [CHECK_DIFFERS]: "nothing was sent",
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
   [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
   [FILE_LOST]: "a file can't be read any more, so this link no longer works",
 });
+/** Under a recipient whose safety number differed, until one matches (decision 0242). */
+export const MISMATCHED = [
+  "The safety number was marked as different.",
+  "A digit may have been misheard, or someone may have been in between.",
+];
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how
  * to upgrade this CLI (install.ts's upgradeHow).
@@ -283,6 +288,9 @@ export function render(input: ViewInput): string[] {
           style,
         ),
       );
+      if (recipient.mismatched) {
+        lines.push(...MISMATCHED.map((line) => `      ${style.red(line)}`));
+      }
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);
         lines.push(`      ${style.dim(`This link holds the key to the ${what}. v hides it.`)}`);

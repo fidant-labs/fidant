@@ -3,7 +3,7 @@
 // sender with the receive page it holds. The rules are the decisions': the link and the card 0063,
 // 0084 and 0112, the held join 0074, the pin 0084 and 0107, the fingerprint 0084 and 0107, the
 // safety number 0120, taking an answer without a click 0121, group requests 0108, 0116, 0118,
-// 0122, 0124, 0138 and 0235, and answering late senders once a group link has closed 0227.
+// 0122, 0124, 0138 and 0235, and answering late senders once a group link has closed 0227 and 0236.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
@@ -391,6 +391,7 @@ export function RequestLink({
       ended && answers && made && !preview
         ? answerClosed({
             request: made,
+            listed: listed.current,
             signalingUrl: defaultSignalingUrl(),
             relayUrls: namedRelayUrls(),
           })
@@ -498,11 +499,27 @@ export function RequestLink({
             />
           ))}
         {check && (
+          // As on the send page's card: apart from the answer, so a new sender doesn't take it away.
+          <p
+            id={`${id}-warning`}
+            class="mt-3 mb-0 flex items-center gap-1.5 text-[0.9rem] text-destructive empty:sr-only"
+            role="status"
+          >
+            {numbers?.mismatched && (
+              <>
+                <Icon name="alert" />
+                <span>{t.send.check.mismatched}</span>
+              </>
+            )}
+          </p>
+        )}
+        {check && (
           // Always there, so a screen reader hears each answer, and focus has a place after one.
           <p
             data-status={checkId(linkKey)}
+            aria-describedby={numbers?.mismatched ? `${id}-warning` : undefined}
             tabIndex={-1}
-            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? "text-success" : "text-muted-foreground"}`}
+            class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said ? "text-success" : "text-muted-foreground"}`}
             aria-live="polite"
           >
             {numberText}

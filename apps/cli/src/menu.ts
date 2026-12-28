@@ -18,7 +18,7 @@ import { ARM_MS } from "./check-prompt.ts";
 import { fileType } from "./file-type.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
-import { ansi, plain, recipientStatus, render, type What } from "./menu-view.ts";
+import { ansi, MISMATCHED, plain, recipientStatus, render, type What } from "./menu-view.ts";
 import { errorReason, printable } from "./printable.ts";
 import { rawTerminal } from "./raw-terminal.ts";
 import {
@@ -249,9 +249,12 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       onCheckNumber(linkId, number) {
         numbers.set(linkId, { number, said: false, at: Date.now() });
         const recipient = senderState && findRecipient(senderState, linkId);
+        const before = recipient?.mismatched
+          ? " The number was marked as different before. Someone may be in between, so check every digit."
+          : "";
         menu = {
           ...menu,
-          notice: `${recipient?.name ?? "A recipient"}'s safety number is on their row. Compare it with the one they read aloud, then select their row and press y if it matches or n if it differs.`,
+          notice: `${recipient?.name ?? "A recipient"}'s safety number is on their row.${before} Compare it with the one they read aloud, then select their row and press y if it matches or n if it differs.`,
         };
         if (!restored) {
           stdout.write("\x07");
@@ -589,7 +592,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       // A summary that stays in the scrollback: names and outcomes, never links.
       for (const recipient of senderState?.recipients ?? []) {
         stdout.write(
-          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n`,
+          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, file.secrets > 0)}\n${recipient.mismatched ? MISMATCHED.map((line) => `  ${line}\n`).join("") : ""}`,
         );
       }
       await closing;

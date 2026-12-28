@@ -318,6 +318,12 @@ export const NUMBER = /^\d{3} \d{3}$/;
 export const checkDialog = (sender: Page, name: string) =>
   sender.getByRole("dialog", { name: `Safety number for ${name}` });
 
+/** On a card from when a safety number differed until one matches, and in the dialog that asks about the next one (decision 0242). */
+export const MISMATCHED =
+  "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.";
+export const MISMATCHED_BEFORE =
+  "The number was marked as different before. Someone may be in between, so check every digit.";
+
 /** The safety number in the sender's dialog for `name`, once it shows. */
 export async function senderNumber(sender: Page, name: string): Promise<string> {
   const number = checkDialog(sender, name).getByText(NUMBER);
