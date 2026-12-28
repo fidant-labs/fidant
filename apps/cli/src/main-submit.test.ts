@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseArgs } from "node:util";
+import { type Field, type Template, templateFragment } from "@fidant/transfer/form";
 import { createRequest } from "@fidant/transfer/request";
 import { EXIT } from "./exit-codes.ts";
 import { REFUSALS } from "./file-problem.ts";
@@ -451,6 +452,63 @@ test("fidant request never shows a label or an option of a field in a usage erro
   }
 });
 
+const TEMPLATE_FIELDS: Field[] = [
+  { kind: "text", label: "Hunter2" },
+  { kind: "choice", label: "Size", multi: true, options: ["Hunter3", "M"] },
+];
+/** A template link for the origin that UNREACHABLE names. */
+const templateLink = (template: Partial<Template> = {}) =>
+  `${UNREACHABLE[1]}/request${templateFragment({ fields: TEMPLATE_FIELDS, group: false, ...template })}`;
+
+test("fidant request refuses a template it can't use, before the server is checked, and shows none of it", async () => {
+  const link = templateLink();
+  const group = templateLink({ group: true, max: 8 });
+  for (const [args, stderr] of [
+    [["--template", "hunter2"], /^fidant: --template takes a template link, /],
+    [["--template", link.slice(0, -5)], /^fidant: the template link can't be read: /],
+    [["--template", link, "--file=ID"], /^fidant: --template can't be used with --file: /],
+    [["--template", link, "--secret"], /^fidant: --template can't be used with --secret: /],
+    [["--template", link, "--max-size=5MB"], /^fidant: .* this request asks for none\.\n$/],
+    [["--template", link, "--stop-after=5"], /^fidant: --stop-after needs --group: /],
+    [["--template", group], /^fidant: this template is for a group: .* Add --group to go on\.\n$/],
+    [["--template", link, "--hunter2"], /^fidant: an option or its value wasn't understood, /],
+    [["--template", link, "hunter2"], /^fidant: the folder you gave can't be used; /],
+    [[link], /^fidant: that is a template link, .* fidant request, after --template\.\n$/],
+    [
+      ["--template", link.replace(/^https:\/\/[^/]+/, "https://other.example")],
+      /^fidant: The template link is for https:\/\/other\.example, not .*: pass --origin https:\/\/other\.example /,
+    ],
+  ] as const) {
+    const result = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(result.code, EXIT.usage, `${stderr}`);
+    assert.match(result.stderr, stderr);
+    assert.doesNotMatch(result.stderr, /hunter/i);
+    assert.equal(result.stdout, "");
+  }
+  for (const args of [
+    ["--template", link, "."],
+    ["--template", link, "--group", "--stop-after=5"],
+    ["--template", group, "--group", "--from=Anna"],
+  ]) {
+    const ok = await run(["request", ...UNREACHABLE, ...args]);
+    assert.equal(ok.code, EXIT.error);
+    assert.match(ok.stderr, /Can't reach/, "a good template goes on to the floor check");
+    assert.doesNotMatch(ok.stderr, /hunter/i, "no terminal, so no log gets its words");
+  }
+});
+
+test("a template link given to another command is told where it belongs, and isn't shown", async () => {
+  const link = templateLink();
+  for (const command of [[], ["send"], ["receive"], ["submit"], ["browser"]]) {
+    const result = await run([...command, link]);
+    assert.equal(result.code, EXIT.usage, command.join());
+    assert.equal(
+      result.stderr,
+      "fidant: that is a template link, which says what a request asks for: give it to fidant request, after --template.\n",
+    );
+  }
+});
+
 test("fidant request takes 10 --file labels, trimmed, two alike included", async () => {
   // The spaces around it don't count towards the 60 characters.
   const longest = ` ${"å".repeat(60)} `;
@@ -555,6 +613,7 @@ test("--help lists fidant request, and its own --help its options", async () => 
     "--text",
     "--choice",
     "--multi-choice",
+    "--template",
     "--from",
     "--check",
     "--group",
@@ -648,6 +707,11 @@ test("fidant request --secret or --text saves unless stdout is a terminal and no
     assert.match(await output(false, "--secret"), /can't save in \.: permission denied/);
     assert.match(await output(true, "--text=A"), /Can't reach/);
     assert.match(await output(false, "--text=A"), /can't save in \.: permission denied/);
+    const template = await output(true, `--template=${templateLink()}`);
+    assert.match(
+      template.replaceAll("\r", ""),
+      /The template asks for: Hunter2 \(text\)\nThe template asks for: Size \(one or more of these\)\n {2}Option: Hunter3\n {2}Option: M\n[\s\S]*Can't reach/,
+    );
     // Its files need the folder, wherever the text goes.
     assert.match(await output(true, "--text=A", "--file=B"), /can't save in \.: permission denied/);
   } finally {

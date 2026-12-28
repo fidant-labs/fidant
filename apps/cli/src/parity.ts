@@ -63,8 +63,4 @@ export const OTHER_GAPS: readonly Gap[] = [
     issue: "FID-673",
     why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
   },
-  {
-    issue: "FID-835",
-    why: "fidant request takes no template link; the request page opens one with the form filled in (0119).",
-  },
 ];

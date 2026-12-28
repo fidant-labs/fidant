@@ -74,6 +74,7 @@ test("each command refuses the other commands' flags", async () => {
     [["browser", "--file=Private label", main], /--file is an option of fidant request\.\n$/],
     [["send", "--text=Private label", main], /--text is an option of fidant request\.\n$/],
     [["submit", "--choice=Private label", "l"], /--choice is an option of fidant request\.\n$/],
+    [["send", "--template=Private label", main], /--template is an option of fidant request\.\n$/],
     [["--multi-choice=Private label"], /--multi-choice is an option of fidant request\.\n$/],
   ] as const) {
     const result = await run([...args]);

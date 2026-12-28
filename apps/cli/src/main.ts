@@ -47,7 +47,14 @@ import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
 import { isForeground } from "./foreground.ts";
-import { FIELD_FLAGS, fieldsFrom, isFieldFlag } from "./form-flags.ts";
+import {
+  FIELD_FLAGS,
+  fieldsFrom,
+  isFieldFlag,
+  looksLikeTemplate,
+  readTemplateLink,
+  templateLines,
+} from "./form-flags.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecrets, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
@@ -86,6 +93,7 @@ const OPTIONS = {
   text: { type: "string", multiple: true },
   choice: { type: "string", multiple: true },
   "multi-choice": { type: "string", multiple: true },
+  template: { type: "string" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
 } as const;
@@ -281,6 +289,9 @@ Options:
                        pair of quotes. The pick is saved as <label>.txt
   --multi-choice <field>
                        The same, but the sender may pick several
+  --template <link>    Ask for what a template link holds instead, in quotes.
+                       A terminal shows its fields before the request link.
+                       For a group's template, add --group too
   --from <name>        Your name, shown to the sender (not verified)
   --check              Show a safety number that the sender sees too, and
                        go on only once you confirm they match. Needs a
@@ -289,11 +300,12 @@ Options:
                        of files each time, until --wait runs out, the link is
                        full or you stop it. Never asks before it saves
   --stop-after <n>     With --group, close the link after this many
-                       submissions, from 1 to ${MAX_SUBMISSIONS} (default ${MAX_SUBMISSIONS})
+                       submissions, from 1 to ${MAX_SUBMISSIONS} (default ${MAX_SUBMISSIONS}, or the
+                       template's number)
   --secret             Ask for a secret text. In a terminal, with no folder
                        named, it shows the secret and saves nothing.
                        Otherwise it saves the secret as secret.txt.
-                       Not with the first four options
+                       Not with the first five options
   --max-size <size>    Refuse more than this, all files together: a number
                        and B, kB, MB, GB or TB, like 500MB (1 kB is
                        1000 B). With --group, for each submission, at most
@@ -556,19 +568,37 @@ async function requestCommand(): Promise<never> {
       `--secret can't be used with --${flags[0]?.name}: to ask for a secret beside other things, or under a label of its own, use --text.`,
     );
   }
+  if (values.template !== undefined && (values.secret || flags.length > 0)) {
+    usageError(
+      `--template can't be used with --${values.secret ? "secret" : flags[0]?.name}: the template says what to ask for.`,
+    );
+  }
   if (positionals.length > 1) {
     usageError(`name one folder.\n\n${shortUsage("request")}`);
   }
   // No message shows a label or an option (0134 point 2, 0232 point 9).
-  const form = fieldsFrom(flags);
+  const read = values.template === undefined ? undefined : readTemplateLink(values.template);
+  if (read && "problem" in read) {
+    usageError(read.problem);
+  }
+  const template = read?.template;
+  if (template?.group && !values.group) {
+    // 0233 point 4: --group saves without asking, so the template doesn't turn it on.
+    usageError(
+      "this template is for a group: anyone with the link can submit, and the CLI saves what they send without asking. Add --group to go on.",
+    );
+  }
+  const form = template ?? fieldsFrom(flags);
   if ("problem" in form) {
     usageError(form.problem);
   }
-  const fields = flags.length > 0 ? form.fields : undefined;
+  const fields = template || flags.length > 0 ? form.fields : undefined;
   const asksFile = !values.secret && (fields?.some((field) => field.kind === "file") ?? true);
   const asksText = values.secret || (fields?.some((field) => field.kind !== "file") ?? false);
   if (values["max-size"] !== undefined && !asksFile) {
-    usageError("--max-size is for files, and this request asks for none: add --file.");
+    usageError(
+      `--max-size is for files, and this request asks for none${template ? "" : ": add --file"}.`,
+    );
   }
   // Trimmed as the request page trims it, and blank is no name (0145 point 2).
   const from = values.from?.trim() ?? "";
@@ -585,6 +615,11 @@ async function requestCommand(): Promise<never> {
     );
   }
   const origin = checkedOrigin();
+  if (read && read.origin !== origin) {
+    usageError(
+      `The template link is for ${read.origin}, not ${origin}: pass --origin ${read.origin} to make the request there.`,
+    );
+  }
   checkSignaling();
   const waitMs = checkedWait(WAIT_MINUTES);
   const maxSize = checkedMaxSize();
@@ -593,7 +628,7 @@ async function requestCommand(): Promise<never> {
       "--max-size can be at most 33.5MB with --group, which takes at most 32 MiB for each submission.",
     );
   }
-  const stopAfter = values["stop-after"];
+  const stopAfter = values["stop-after"] ?? template?.max?.toString();
   if (stopAfter !== undefined && !(/^[1-9]\d*$/.test(stopAfter) && +stopAfter <= MAX_SUBMISSIONS)) {
     usageError(`--stop-after must be a whole number from 1 to ${MAX_SUBMISSIONS}.`);
   }
@@ -620,6 +655,12 @@ async function requestCommand(): Promise<never> {
     );
   }
   showTitle();
+  if (template && isatty(2)) {
+    // Its words may be a stranger's, so the person sees them before there is a link to pass on.
+    for (const line of templateLines(template.fields)) {
+      console.error(printable(line));
+    }
+  }
   const server = await reachServer(origin);
   const { runRequest } = await import("./request-command.ts");
   process.exit(
@@ -659,7 +700,7 @@ const UNNAMED = "it isn't named in case it is the secret";
 const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --pick it isn't shown in case it is part of a pick: put each pick in quotes, and write one that starts with a dash as --pick="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
 
 // The same beside a field of a request's form, whose label or option without quotes reads so too (0232).
-const FORM_PARSE_ERROR = `an option or its value wasn't understood, and beside a field's label it isn't shown in case it is part of one: put each label, and each choice with its options, in quotes, and write one that starts with a dash as --text="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
+const FORM_PARSE_ERROR = `an option or its value wasn't understood, and beside a field's label it isn't shown in case it is part of one: put a template link, each label, and each choice with its options, in quotes, and write one that starts with a dash as --text="-1 day". ${command ? `fidant ${command}` : "fidant"} --help lists the options.`;
 
 // The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
 const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
@@ -690,7 +731,7 @@ function parse() {
     if (flags.some((arg) => arg === "--pick" || arg.startsWith("--pick="))) {
       return usageError(PICK_PARSE_ERROR);
     }
-    if (flags.some((arg) => /^--(?:text|choice|multi-choice)(?:=|$)/.test(arg))) {
+    if (flags.some((arg) => /^--(?:text|choice|multi-choice|template)(?:=|$)/.test(arg))) {
       return usageError(FORM_PARSE_ERROR);
     }
     return usageError(`${(error as Error).message}\n\n${shortUsage(command)}`);
@@ -712,6 +753,12 @@ if (values.version) {
   console.log(cli.version);
   process.exit(0);
 }
+// Its labels aren't shown (0233 point 7).
+if ([requestLink ?? "", ...positionals].some(looksLikeTemplate)) {
+  usageError(
+    "that is a template link, which says what a request asks for: give it to fidant request, after --template.",
+  );
+}
 if (command === "receive") {
   await receiveCommand();
 }
@@ -728,7 +775,7 @@ if (values["max-size"] !== undefined) {
 if (values["stop-after"] !== undefined) {
   usageError("--stop-after is an option of fidant request.");
 }
-for (const flag of FIELD_FLAGS) {
+for (const flag of [...FIELD_FLAGS, "template"] as const) {
   if (values[flag]) {
     usageError(`--${flag} is an option of fidant request.`);
   }
