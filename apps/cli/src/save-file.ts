@@ -107,7 +107,12 @@ function fileSink(
     look();
     try {
       const there = lstatSync(path, { bigint: true });
-      if (there.dev === ours?.dev && there.ino === ours.ino) {
+      // ext4 gives a deleted file's inode to the next one made, so the birth time counts too.
+      if (
+        there.dev === ours?.dev &&
+        there.ino === ours.ino &&
+        there.birthtimeNs === ours.birthtimeNs
+      ) {
         unlinkSync(path);
       }
     } catch (error) {

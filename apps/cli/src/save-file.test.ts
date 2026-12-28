@@ -194,6 +194,26 @@ for (const [how, ending] of [
   });
 }
 
+for (const [how, ending] of [
+  ["the exit", ""],
+  ["discard", "await file.discard();"],
+] as const) {
+  // ext4 gives the new file the old one's inode: on Linux this fails without the birth time.
+  test(`${how} leaves the file alone that replaced a complete one deleted by hand`, async () => {
+    const dir = await folder();
+    const body = `
+      const file = await make("a.txt");
+      await file.sink.close();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      unlinkSync("a.txt");
+      writeFileSync("a.txt", "another program's");
+      ${ending}
+    `;
+    await inProcess(dir, body);
+    assert.equal(await readFile(join(dir, "a.txt"), "utf8"), "another program's");
+  });
+}
+
 test("a file removed by hand frees its name, and neither the next file there nor the exit is confused", async () => {
   const dir = await folder();
   const body = `
