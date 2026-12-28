@@ -1610,6 +1610,61 @@ test.describe("submitting to a request with the CLI", () => {
       expect((await readdir(folder)).sort()).toEqual(saved.flat().sort());
     });
 
+    test("fidant request --template makes the same request as the page does from that link", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // fidant request takes --template after 0.28.0 (decision 0233).
+      needsCliAfter("0.28.0");
+      const label = makeLabel(leaks, canary, "Allergies");
+      const choiceLabel = makeLabel(leaks, canary, "Size");
+      const options = ["Small", "Large"].map((words) => makeLabel(leaks, canary, words));
+      const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+      leaks.watchContent("text", text);
+      leaks.watchContent("pick", options[1] ?? "");
+      // Hand-written, with a space too many, which both sides trim.
+      const template = `/request#t={"v":1,"group":true,"max":1,"fields":[{"kind":"text","label":" ${label} "},{"kind":"choice","label":"${choiceLabel}","options":["${options.join('","')}"]}]}`;
+      const page = await demo.open("recipient");
+      await page.goto(template);
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(
+        proxy,
+        [label, choiceLabel],
+        ...["--group", "--template", proxy.origin + template],
+      );
+      const forms: string[] = [];
+      const fill = async (link: string, name: string) => {
+        const sender = await openSubmit(demo, link, name, (p) => p.addInitScript(keepForms));
+        await sender.getByLabel(label).fill(text);
+        forms.push(
+          await sender.evaluate(() => (globalThis as { forms?: string[] }).forms?.[0] ?? ""),
+        );
+        return sender;
+      };
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(page.getByRole("radio", { name: "A group" })).toBeChecked();
+      await expect(page.getByLabel("Stop after")).toHaveValue("1");
+      await page.getByRole("button", { name: "Add link" }).click();
+      await page.getByRole("button", { name: "Continue" }).nth(1).click();
+      const asked = page.getByRole("status", { name: "Request link for Group 1" });
+      await expect(asked).toHaveText(/#/);
+      await fill((await asked.textContent()) ?? "", "sender");
+      const sender = await fill(await cli.link, "sender-b");
+      const [byPage = "", byCli] = forms;
+      expect(byPage, leakFailed("the page's form")).toContain('"group":true');
+      expect(byCli === byPage, "the two FORM frames hold the same").toBe(true);
+
+      // The template's number closes the CLI's link after one submission.
+      await sender.getByRole("radio", { name: options[1] ?? "" }).check();
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("The link is full: it takes at most 1 submission.");
+      expect((await readdir(folder)).sort()).toEqual([`${label}.txt`, `${choiceLabel}.txt`].sort());
+    });
+
     test("a sender that never sends its key keeps nobody else out of a fidant request --group link", async ({
       demo,
       leaks,
@@ -1966,6 +2021,24 @@ function swapInForm([was, now]: string[]) {
       }
     }
     return plain.buffer;
+  } as SubtleCrypto["decrypt"];
+}
+
+/** Runs in the page as `swapInForm` does: keeps each decrypted FORM's text in `forms`. */
+function keepForms() {
+  const decrypt = SubtleCrypto.prototype.decrypt;
+  const forms: string[] = [];
+  Object.assign(globalThis, { forms });
+  SubtleCrypto.prototype.decrypt = async function (
+    this: SubtleCrypto,
+    ...args: Parameters<SubtleCrypto["decrypt"]>
+  ) {
+    const plain = await Reflect.apply(decrypt, this, args);
+    const text = new TextDecoder().decode(plain);
+    if (text.includes('"fields":[')) {
+      forms.push(text);
+    }
+    return plain;
   } as SubtleCrypto["decrypt"];
 }
 
