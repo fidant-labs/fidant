@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { en } from "../../i18n/en.ts";
+import { GUIDE_ART } from "./guide-art.ts";
 import { DETAILS, howStep, movedSection, STEPS } from "./step-list.ts";
 
 test("every section of a rewritten step page has a drawing, and no drawing repeats on the page", () => {
@@ -13,6 +15,15 @@ test("every section of a rewritten step page has a drawing, and no drawing repea
       arts.push(block.art);
     }
     assert.equal(new Set(arts).size, arts.length, `/how/${step.slug} repeats a drawing: ${arts}`);
+  }
+});
+
+test("every section of a Get started page has a drawing, and no drawing repeats on the page", () => {
+  for (const page of ["intro", "send", "request"] as const) {
+    const arts = GUIDE_ART[page];
+    const ids: string[] = en.technical.how[page].sections.map(({ id }) => id);
+    assert.deepEqual(Object.keys(arts), ids, page);
+    assert.equal(new Set(Object.values(arts)).size, ids.length, `${page} repeats a drawing`);
   }
 });
 
