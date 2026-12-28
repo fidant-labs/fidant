@@ -5,7 +5,7 @@ import { bundleOf } from "./bundle.ts";
 import { encodeFields, type Field } from "./form.ts";
 import { FORM_PADDED_BYTES, MAX_CHUNK_BYTES, padJson } from "./frames.ts";
 import type { OpenPath } from "./peer.ts";
-import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
+import { answerMark, answerOf, createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import {
   type Capability,
   createSenderController,
@@ -1586,7 +1586,8 @@ test("a requester whose link has closed makes the sender let go of it, and a sen
   h.open();
   const linkId = await requested(h);
   const peer = await h.join(linkId, A1);
-  peer.onLinkClosed?.();
+  // From a page before decision 0236, and to a sender that sent nothing yet.
+  peer.onLinkClosed?.("");
   assert.equal(h.recipient()?.status, "failed");
   assert.equal(h.recipient()?.error, LINK_CLOSED);
   assert.equal(peer.closed, true);
@@ -1598,6 +1599,45 @@ test("a requester whose link has closed makes the sender let go of it, and a sen
   assert.ok(send);
   assert.equal((await own.join(send, A1)).onLinkClosed, undefined);
 });
+
+for (const [what, had, from, removes, delivered] of [
+  ["names what was sent last", "whole", "Anna", false, true],
+  ["names it under another name", "whole", "Bo", false, false],
+  ["names nothing", "", "Anna", false, false],
+  ["names it to a sender that has removed it since", "whole", "Anna", true, false],
+] as const) {
+  test(`a closed link that ${what} ends as ${delivered ? "delivered" : "closed"}`, async (t) => {
+    const mine = { ...payload(), from: "Anna" };
+    const h = start(t, { onForm: async () => mine });
+    h.open();
+    const request = await createRequest("https://fidant.test");
+    const parsed = parseRequestLink(request.url);
+    assert.ok(parsed);
+    const target = await joinRequest(parsed);
+    const linkId = h.controller.add("", { request: target });
+    assert.ok(linkId);
+    const first = await h.join(linkId, A1);
+    const form = encodeFields(FIELDS, true);
+    first.onOpen?.(acceptingChannel(secretOf(h), A1, 1, 0, "accept", undefined, form), openInfo());
+    await dispatched(h, "end-sent");
+    first.onClose?.("connection-closed");
+    assert.equal(h.recipient()?.unconfirmed, true, "its receipt was lost");
+    if (removes) {
+      h.controller.remove(linkId);
+      h.controller.add("", { request: target });
+    }
+
+    const late = await h.join(linkId, A2);
+    const answer = had && answerOf(await mine.sha256, from);
+    late.onLinkClosed?.(answerMark(answer));
+    assert.equal(h.recipient()?.status, delivered ? "delivered" : "failed");
+    assert.equal(h.recipient()?.error, delivered ? undefined : LINK_CLOSED);
+    assert.equal(h.recipient()?.path, undefined);
+    // Our server sees the same either way.
+    assert.equal(late.closed, true);
+    assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
+  });
+}
 
 test("a requester that stops an accepted submission makes the sender let go of the link", async (t) => {
   const h = start(t, { onForm: async () => payload() });

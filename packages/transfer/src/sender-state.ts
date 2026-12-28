@@ -42,7 +42,7 @@
 // | offered, receiving             | file-lost      | (same)     |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
 // | (its attempt matches)          | path           | (same)     |                    |
-// | connecting (11)                | closed         | failed, locked | close          |
+// | connecting (11)                | closed         | failed or delivered, locked | close |
 // | waiting (11)                   | used-up        | failed, locked |                |
 // | declined, failed (11)          | used-up        | (same), locked |                |
 // | (not on the list)              | joined         | -          | refuse unknown     |
@@ -154,7 +154,9 @@
 // - `closed` means the requester's page said, sealed with the link's key, that its
 //   group link takes no more submissions (decision 0227). The recipient is marked "failed" with
 //   LINK_CLOSED and `locked`, as after a stalled submission: the `host` that
-//   follows drops the link.
+//   follows drops the link. With `has` it named what this sender last sent whole, whose receipt was
+//   lost: the recipient is "delivered" with no route, and `locked` too, so our server sees the same
+//   `host` either way (decision 0236).
 // - A mismatching RECEIPT marks the recipient "failed" with an error. The link
 //   stays usable: the next join clears the error and starts over, exactly like
 //   a join from "waiting".
@@ -386,7 +388,7 @@ export type Recipient = {
   readonly jobKey?: string;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
-  /** The check failed CHECK_ATTEMPTS times, a request link had that many offers, the file was lost, the requester's page stopped the submission, or its link takes no more: the link is no longer hosted. */
+  /** The check failed CHECK_ATTEMPTS times, a request link had that many offers, the file was lost, the requester's page stopped the submission, or its link takes no more, also with a delivery: the link is no longer hosted. */
   readonly locked?: true;
 };
 
@@ -473,8 +475,8 @@ export type SenderAction =
   /** The recipient declined the offer, or stopped the transfer after accepting it. */
   | { type: "declined"; linkId: string }
   | { type: "unsendable"; linkId: string }
-  /** The requester's page proved that its group link takes no more submissions (decision 0227). */
-  | { type: "closed"; linkId: string }
+  /** The requester's page proved that its group link takes no more submissions (decision 0227). `has`: and that it has what was last sent whole (0236). */
+  | { type: "closed"; linkId: string; has?: boolean }
   /** A request link with no attempt under way had CHECK_ATTEMPTS offers (decision 0127 point 7). */
   | { type: "used-up"; linkId: string }
   /** The two pages run different frame versions; `older` is the one that must reload. */
@@ -914,7 +916,12 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         return unchanged;
       }
       return {
-        state: replace(state, { ...reset(current, "failed"), error: LINK_CLOSED, locked: true }),
+        state: replace(
+          state,
+          action.has
+            ? { ...reset(current, "delivered"), locked: true }
+            : { ...reset(current, "failed"), error: LINK_CLOSED, locked: true },
+        ),
         effects: [{ type: "close", linkId }],
       };
     case "declined":
