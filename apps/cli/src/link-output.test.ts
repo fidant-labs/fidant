@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
 import { test } from "node:test";
+import { promisify } from "node:util";
 import {
   IN_CI,
   IN_STEP_FILE,
@@ -185,4 +187,61 @@ test("a typed name gets the same checks as a --to name, in its own words", () =>
   for (const message of [NAME_TAKEN, TYPED_CONTROL, TYPED_BLANK, TYPED_TOO_LONG]) {
     assert.doesNotMatch(message, /--to/);
   }
+});
+
+const WRITES = `
+  const { writeLink } = await import(${JSON.stringify(new URL("./link-output.ts", import.meta.url).href)});
+  await new Promise((resolve) => process.stdin.on("end", resolve).resume());
+  try {
+    writeLink("https://fidant.test/r/a#key");
+    console.error("written");
+  } catch (error) {
+    console.error(error.message);
+  }
+`;
+const UNWRITTEN = "the link can't be written to stdout, so nobody can open it: ";
+
+for (const [to, said] of [
+  ["| cat", "written"],
+  // sh starts the CLI's end once the reader is gone.
+  ["| true", `${UNWRITTEN}broken pipe (EPIPE)`],
+  [">/dev/null", `${UNWRITTEN}stdout is closed or goes to /dev/null`],
+  [">&-", `${UNWRITTEN}stdout is closed or goes to /dev/null`],
+] as const) {
+  test(`a link written to ${to} ends as "${said}"`, async () => {
+    const { stderr } = await promisify(execFile)("sh", [
+      "-c",
+      `sleep 0.3 | "$0" --input-type=module --eval "$1" ${to}`,
+      process.execPath,
+      WRITES,
+    ]);
+    assert.equal(stderr, `${said}\n`);
+  });
+}
+
+test("links wait for a reader that is slower than the pipe is big", async () => {
+  const code = `
+    process.stdout.on("error", () => {});
+    const { writeLink } = await import(${JSON.stringify(new URL("./link-output.ts", import.meta.url).href)});
+    for (let n = 0; n < 1000; n++) {
+      writeLink("x".repeat(200));
+    }
+  `;
+  const { stdout } = await promisify(execFile)("sh", [
+    "-c",
+    '"$0" --input-type=module --eval "$1" | (sleep 0.5; wc -l)',
+    process.execPath,
+    code,
+  ]);
+  assert.equal(stdout.trim(), "1000");
+});
+
+test("a link written to a file is one line in it, after what was there", () => {
+  const out = execFileSync("sh", [
+    "-c",
+    `f=$(mktemp) && echo before >"$f" && "$0" --input-type=module --eval "$1" >>"$f" </dev/null 2>&1; cat "$f"; rm "$f"`,
+    process.execPath,
+    WRITES,
+  ]);
+  assert.equal(out.toString(), "before\nhttps://fidant.test/r/a#key\nwritten\n");
 });

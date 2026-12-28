@@ -5,9 +5,39 @@
 // Several `--to` names print one `name<TAB>link` line each (0070), once namesProblem passes them.
 // fidant submit (0063) hands out no link: it sends on a request link, never with the menu.
 
+import { fstatSync, statSync, writeFileSync } from "node:fs";
 import { MAX_LINKS } from "@fidant/protocol";
 import { MAX_NAME } from "./menu-state.ts";
-import { hasUnprintable } from "./printable.ts";
+import { errorReason, hasUnprintable } from "./printable.ts";
+
+/** Whether stdout is /dev/null, which is also what Node opens in place of a closed one. */
+function isNull(): boolean {
+  try {
+    const out = fstatSync(1);
+    return out.isCharacterDevice() && out.rdev === statSync("/dev/null").rdev;
+  } catch {
+    return false;
+  }
+}
+
+/** Writes a link's line to stdout, and throws when nobody can read it there (0252). */
+export function writeLink(line: string): void {
+  try {
+    if (isNull()) {
+      throw new Error("stdout is closed or goes to /dev/null");
+    }
+    writeFileSync(1, `${line}\n`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EAGAIN") {
+      // A full pipe, whose reader is only slow: this waits for it.
+      console.log(line);
+      return;
+    }
+    throw new Error(
+      `the link can't be written to stdout, so nobody can open it: ${errorReason(error)}`,
+    );
+  }
+}
 
 export interface LinkOutputInput {
   printLinks: boolean;
