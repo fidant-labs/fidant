@@ -16,6 +16,7 @@ test("a verdict on a sender who is gone is said in the past", () => {
 test("a sender counts as connected from its pairing until that ends", () => {
   assert.equal(connectedAfter({ type: "paired" }, false), true);
   assert.equal(connectedAfter({ type: "over" }, true), false);
+  assert.equal(connectedAfter({ type: "waiting" }, true), false);
   assert.equal(connectedAfter({ type: "receiving" }, true), true);
   // Another sender's try, before its key is known or taken, is no connection to the one before.
   for (const type of ["waiting", "connecting"] as const) {
