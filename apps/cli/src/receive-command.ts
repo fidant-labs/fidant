@@ -11,7 +11,7 @@ import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { printable } from "./printable.ts";
 import { type ReceiverEnd, receiveLink } from "./receiver.ts";
-import { deliver, LINK_PROBLEMS, reporter } from "./request-command.ts";
+import { deliver, LINK_PROBLEMS, reporter, saveReason } from "./request-command.ts";
 import type { SendIO } from "./send-command.ts";
 import type { SendLink } from "./send-link.ts";
 import { formatBytes, serverLines } from "./send-words.ts";
@@ -132,7 +132,9 @@ export async function runReceive(options: {
       log("You declined the offer, so nothing was received.");
       return EXIT.declined;
     case "error":
-      log(errorMessages[end.problem]);
+      log(
+        errorMessages[end.problem] + saveReason(end, "run fidant receive again with the same link"),
+      );
       return EXIT.error;
     // Only a group link's receiver ends as `repeated`.
     case "repeated":

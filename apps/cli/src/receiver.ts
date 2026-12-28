@@ -158,7 +158,8 @@ export type ReceiverEnd =
         | "too-big"
         | "too-slow";
     }
-  | { type: "error"; problem: ReceiverProblem }
+  /** `cause`: with `save`, the error that stopped it. Its message can hold a path: print only errorReason. */
+  | { type: "error"; problem: ReceiverProblem; cause?: unknown }
   /** The requester said no to the files (0132): exit 20. Only with `ask`, and never with `group`. */
   | { type: "declined" }
   /** The same sender sent its latest saved answer again, and this copy is gone (0235). Only with `group`. */
@@ -424,6 +425,11 @@ function receive(
   /** The files' own bytes among the bundle's first `bytes`, known once the manifest is in, if it names a file. */
   let fileBytes: ((bytes: number) => number) | undefined;
   let saveProblem: "save" | "name" = "save";
+  let saveCause: unknown;
+  const failedSave = (cause: unknown) => {
+    saveCause ??= cause;
+    throw cause;
+  };
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -455,7 +461,9 @@ function receive(
       return declined ? end : { type: "failed", reason: "too-slow" };
     }
     if (end.type === "error" && end.problem === "save") {
-      return { type: "error", problem: saveProblem };
+      return saveProblem === "save" && saveCause !== undefined
+        ? { type: "error", problem: "save", cause: saveCause }
+        : { type: "error", problem: saveProblem };
     }
     return endOf(end);
   };
@@ -627,9 +635,15 @@ function receive(
           );
           discards.push(file.discard);
           made.push(file);
-          sinks.push(file.sink);
+          const { sink } = file;
+          sinks.push({
+            write: (chunk) => sink.write(chunk).catch(failedSave),
+            close: () => sink.close().catch(failedSave),
+            abort: () => sink.abort(),
+          });
         } catch (cause) {
           saveProblem = refusesName(cause) && !(group && asksText) ? "name" : "save";
+          saveCause ??= cause;
           throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
             cause,
           });
