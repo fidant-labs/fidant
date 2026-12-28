@@ -64,6 +64,7 @@ import { leakFailed } from "../src/leaks/report.ts";
 import { maskError, shellQuote, type Terminal } from "../src/terminal.ts";
 import {
   addRecipient,
+  bundleHash,
   checkDialog,
   makeFile,
   NUMBER,
@@ -3313,6 +3314,125 @@ test("a request of several fields is filled, submitted and received under each l
   expect(traces).not.toContain("bytes");
   expect(traces).toContain("The files this page sent, checked on arrival.");
   expect(traces).toContain("The secret, checked on arrival.");
+});
+
+/** A file the browser opens by path: it types one from its extension, so one it doesn't know has none. */
+const pathFile = (leaks: Leaks, random: SeededRandom): CanaryFile => ({
+  ...leaks.watch(canaryFile(random, { size: 100_001, ext: "fidant" })),
+  mime: "",
+});
+
+test("a file deleted before Submit is asked for again under its label, and the other answers stay", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const contract = leaks.watch(canaryFile(canary.fork("contract"), { size: 100_001 }));
+  const plan = pathFile(leaks, canary.fork("plan"));
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const contractLabel = makeLabel(leaks, canary, "Signed contract");
+  const planLabel = makeLabel(leaks, canary, "Floor plan");
+  const codeLabel = makeLabel(leaks, canary, "Door code");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-submit-"));
+  try {
+    const path = join(dir, plan.name);
+    await writeFile(path, plan.bytes);
+    const page = await demo.open("recipient");
+    await askFor(page, [
+      ["file", contractLabel],
+      ["file", planLabel],
+      ["text", codeLabel],
+    ]);
+    const link = await createLink(page);
+
+    const sender = await openSubmit(demo, link, "sender");
+    const submit = sender.getByRole("button", { name: "Submit", exact: true });
+    await chooseFor(sender, contractLabel, contract);
+    await sender.getByLabel(planLabel).setInputFiles(path);
+    // The text is the last answer, so the page first reads the files when it is there.
+    await rm(path);
+    await sender.getByLabel(codeLabel).fill(text);
+    const error = sender.getByText(
+      "This page can't read the file you chose. It may have been changed, moved or deleted. Choose it again.",
+    );
+    await expect(error).toHaveCount(1);
+    await expect(submit).toBeDisabled();
+    await expect(sender.getByLabel(planLabel)).toHaveAccessibleDescription(/can't read the file/);
+    await expect(sender.getByLabel(planLabel)).toHaveValue("");
+    await expect(sender.getByLabel(contractLabel)).toHaveValue(/./);
+    await expect(sender.getByLabel(contractLabel)).toHaveAttribute("aria-invalid", "false");
+    await expect(sender.getByLabel(codeLabel)).toHaveValue(text);
+    // Focus stays where the person was typing.
+    await expect(sender.getByLabel(codeLabel)).toBeFocused();
+    // Another answer's change doesn't bring the lost file back.
+    await sender.getByLabel(codeLabel).fill(`${text} `);
+    await sender.getByLabel(codeLabel).fill(text);
+    await expect(submit).toBeDisabled();
+    await expect(error).toHaveCount(1);
+
+    await writeFile(path, plan.bytes);
+    await sender.getByLabel(planLabel).setInputFiles(path);
+    await expect(error).toHaveCount(0);
+    await submit.click();
+    await expectItems(page, [
+      [contractLabel, contract],
+      [planLabel, plan],
+      [codeLabel, text],
+    ]);
+    await expect(submitted(sender)).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file deleted after Submit stops the submission, and the same link takes it once chosen again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = pathFile(leaks, canary.fork("file"));
+  const label = makeLabel(leaks, canary, "Signed contract");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-submit-"));
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const page = await demo.open("recipient");
+    const link = await ask(page, "file", label);
+    // A fingerprint that matches no key holds the offer until the file is gone.
+    await fingerprint(page).fill("A".repeat(22));
+
+    const sender = await openSubmit(demo, link, "sender");
+    await sender.getByLabel(label).setInputFiles(path);
+    await expect(await openTraces(sender)).toContainText(await bundleHash(file));
+    const submit = sender.getByRole("button", { name: "Submit", exact: true });
+    await submit.click();
+    const shown = await submittedFingerprint(sender);
+    await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeDisabled();
+    expect(await closing(sender)).toBe(true);
+
+    await rm(path);
+    await fingerprint(page).fill(shown);
+    await expect(sender.locator("#submit-file-error")).toHaveText(
+      "This page can't read the file you chose, so your submission was stopped. The file may have been changed, moved or deleted. Choose it again, then submit again.",
+    );
+    await expect(sender.getByRole("heading", { name: "Your submission" })).toHaveCount(0);
+    await expect(submit).toBeDisabled();
+    await expect(sender.getByLabel(label)).toBeFocused();
+    expect(await closing(sender)).toBe(false);
+
+    await writeFile(path, file.bytes);
+    await sender.getByLabel(label).setInputFiles(path);
+    await expect(sender.locator("#submit-file-error")).toHaveCount(0);
+    await submit.click();
+    // The file had started to arrive, so the requester's page waits again only on a click.
+    await page.getByRole("button", { name: "Wait for a new sender" }).click();
+    const bytes = await downloadItem(page, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    await expect(submitted(sender)).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({
