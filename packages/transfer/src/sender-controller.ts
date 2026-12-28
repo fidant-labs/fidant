@@ -465,7 +465,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
       const latest = findRecipient(state, linkId);
       if (latest) {
         const refused = refusesRelay(latest, attempt, path);
-        if (path) {
+        // Read late, it can come once the server was told that the link is no longer hosted.
+        if (path && hostedLinks(state).includes(linkId)) {
           sendPath(linkId, connection, refused ? "failed" : path);
         }
         if (!refused) {

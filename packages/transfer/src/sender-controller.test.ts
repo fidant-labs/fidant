@@ -827,6 +827,40 @@ test("a path read after another attempt started is not sent, as it would count f
   );
 });
 
+test("a path read after its connection closed is sent while the link is hosted, and not once the page let go of it", async (t) => {
+  for (const capabilities of [["restarts"], []] as const) {
+    for (const [letGo, sent] of [
+      [undefined, ["stun"]],
+      ["file-lost", []],
+      ["removed", []],
+    ] as const) {
+      const h = start(t, { capabilities: [...capabilities], payload });
+      h.open();
+      let read: (path: OpenPath) => void = () => {};
+      const path = new Promise<OpenPath>((resolve) => {
+        read = resolve;
+      });
+      const { linkId, peer } = await offered(h, { ...openInfo(), path });
+      peer.onClose?.("channel-closed");
+      if (letGo === "file-lost") {
+        h.controller.fileLost();
+      } else if (letGo === "removed") {
+        h.controller.remove(linkId);
+      }
+      const hosted = h.sent.findLast((m) => m.t === "host");
+      assert.ok(hosted?.t === "host");
+      assert.deepEqual(hosted.links, letGo ? [] : [linkId]);
+      read("stun");
+      await settle();
+      assert.deepEqual(
+        h.sent.filter((m) => m.t === "path"),
+        sent.map((p) => ({ t: "path", link: linkId, path: p })),
+        `${letGo}`,
+      );
+    }
+  }
+});
+
 test("a relay added and a connection the controller closes are reported", async (t) => {
   const h = start(t, { payload });
   h.open();
