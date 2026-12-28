@@ -412,6 +412,10 @@ test("fidant request never shows a label or an option of a field in a usage erro
       "--max-size is for files, and this request asks for none: add --file.\n",
     ],
     [
+      ["--choice=Hunter2\nS", "--group", "--stop-after=8", "--max-size=5MB"],
+      "--max-size is for files, and this request asks for none: add --file.\n",
+    ],
+    [
       ["--multi-choice=Hunter2\nS", "--secret"],
       "--secret can't be used with --multi-choice: to ask for a secret beside other things, or under a label of its own, use --text.\n",
     ],
@@ -439,6 +443,7 @@ test("fidant request never shows a label or an option of a field in a usage erro
   for (const args of [
     ["--text=IBAN", "--file", "ID", "--choice", "Size\nS\nM", "--group", "--max-size=5MB"],
     ["--multi-choice=Days\nMon\nTue", "."],
+    ["--text=IBAN", "--group", "--stop-after=8", "."],
   ]) {
     const ok = await run(["request", ...args, ...UNREACHABLE]);
     assert.equal(ok.code, EXIT.error);

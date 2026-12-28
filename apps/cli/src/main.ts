@@ -285,8 +285,8 @@ Options:
   --check              Show a safety number that the sender sees too, and
                        go on only once you confirm they match. Needs a
                        terminal. Not with --group
-  --group              Collect files from many senders on the one link, up to
-                       32 MiB each time, until --wait runs out, the link is
+  --group              Collect from many senders on the one link, up to 32 MiB
+                       of files each time, until --wait runs out, the link is
                        full or you stop it. Never asks before it saves
   --stop-after <n>     With --group, close the link after this many
                        submissions, from 1 to ${MAX_SUBMISSIONS} (default ${MAX_SUBMISSIONS})
@@ -297,7 +297,8 @@ Options:
   --max-size <size>    Refuse more than this, all files together: a number
                        and B, kB, MB, GB or TB, like 500MB (1 kB is
                        1000 B). With --group, for each submission, at most
-                       33.5MB. Texts don't count. Only with files
+                       33.5MB. Texts and picks don't count, and a request
+                       without a file doesn't take it
   -y, --no-interactive Save or show without asking
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.

@@ -1233,6 +1233,7 @@ test("--stop-after ends the link at that number, and names it", async () => {
     [2, {}, "2 files, and 512 MiB in all"],
     [1, { fields: [field("Contract")] }, "1 submission, and 512 MiB in all"],
     [2, { secret: true }, "2 secrets"],
+    [2, { fields: [{ ...TEXT }] }, "2 submissions"],
   ] as const) {
     const h = await groupHarness(60_000, { ...FILE, ...answer, stopAfter });
     for (let at = 0; at < stopAfter; at++) {

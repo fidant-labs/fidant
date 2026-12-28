@@ -2767,17 +2767,19 @@ test("a mixed form's checksum that doesn't match removes the files, a checked pi
 
 test("a mixed form's texts never count against maxSize, whatever their length", async () => {
   const long = "x".repeat(MAX_TEXT_BYTES);
-  for (const [maxSize, end] of [
-    [6, "saved"],
-    [5, "failed"],
+  for (const [maxSize, end, group] of [
+    [6, "saved", false],
+    [5, "failed", false],
+    [6, "saved", true],
+    [5, "failed", true],
   ] as const) {
-    const h = await start(undefined, { fields: MIXED, maxSize });
+    const h = await start(undefined, { fields: MIXED, maxSize, group });
     const { channels } = send(await pair(h), [text(long), ...mixed().slice(1)]);
     const done = await h.receiver.done;
     assert.equal(done.type, end);
     channels.sender.close();
   }
-  assert.equal((await readdir(dir)).length, 4, "only the first run's");
+  assert.equal((await readdir(dir)).length, 8, "only the runs within the limit");
 });
 
 test("a group's text with no free name left ends as save, since every later one would fail too", async () => {
