@@ -347,7 +347,7 @@ export const info: InfoText = {
     ],
     checkHeading: "Kontrollera själv",
     check:
-      "Den här sidan är den korta versionen. Så fungerar det förklarar varje steg. Det som den här sidan säger om vår kod kan du kontrollera mot koden, som är offentlig. Vad vi gör för hand, vad företag som AWS sparar och att vår server kör den koden går inte att se i den: där får du lita på oss och dem.",
+      "Den här sidan är den korta versionen. Så fungerar det förklarar varje steg. Det som den här sidan säger om vår kod kan du kontrollera mot den offentliga koden. Vad vi gör för hand, vad företag som AWS sparar och att vår server kör den koden går inte att se i den: där får du lita på oss och dem.",
     checkLinks: [
       ["Så fungerar det, steg för steg", "/how/overview"],
       ["Det som ses och sparas i varje steg", "/how/traces"],
