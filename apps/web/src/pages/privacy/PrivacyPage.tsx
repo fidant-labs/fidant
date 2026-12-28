@@ -41,6 +41,7 @@ export function PrivacyPage() {
 
       <TextSection headingId="sees-heading" heading={p.seesHeading}>
         <Facts rows={t.serverFacts.sees} />
+        <p class="mt-4">{p.countries}</p>
       </TextSection>
 
       <TextSection headingId="keep-heading" heading={p.keepHeading}>
@@ -49,6 +50,12 @@ export function PrivacyPage() {
         <p class="mt-4">{p.logRetention}</p>
         <p class="mt-4">{p.relayLog}</p>
         <p class="mt-4">{p.relayMail}</p>
+      </TextSection>
+
+      <TextSection headingId="browser-heading" heading={p.browserHeading}>
+        <p>{p.browserChoices}</p>
+        <p class="mt-4">{p.browserRelay}</p>
+        <p class="mt-4">{p.browserOwn}</p>
       </TextSection>
 
       <TextSection headingId="limits-heading" heading={p.limitsHeading}>
@@ -71,6 +78,7 @@ export function PrivacyPage() {
         <p>
           {p.contact} <TextLink href="mailto:privacy@fidant.se">privacy@fidant.se</TextLink>.
         </p>
+        <p class="mt-4">{p.contactMail}</p>
       </TextSection>
     </Page>
   );

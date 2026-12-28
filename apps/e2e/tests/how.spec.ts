@@ -294,7 +294,7 @@ test("the word relay links to the relay step, except on that step and in an addr
   await page.goto("/how/relay");
   await expect(page.locator("main h1")).toBeVisible();
   await expect(page.locator(body)).toHaveCount(0);
-  await page.goto("/how/link");
+  await page.goto("/how/architecture");
   await expect(page.locator("main h1")).toBeVisible();
   const address = page.getByText("limit@relay.fidant.se").first();
   await expect(address).toBeVisible();

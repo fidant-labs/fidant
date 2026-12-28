@@ -118,7 +118,7 @@ export function useSender(page: {
         if (action.type === "progress") {
           keepScreenOn();
         }
-        if (action.type === "receipt" && action.match) {
+        if (action.type === "receipt" ? action.match : action.type === "closed" && action.has) {
           pageRef.current.onDelivered(state);
         }
       },

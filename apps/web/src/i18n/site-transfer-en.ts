@@ -88,7 +88,7 @@ const traces: TraceTexts = {
         : `That this page's connection on link ID ${id(link)} dropped, and when, because it joined again.`,
     credentials: () => "Made relay credentials for this pair and sent them to both pages.",
     relayed: ({ link, count, bytes }, { size }) =>
-      `Passed on ${plural(count, "encrypted setup message", "encrypted setup messages")} (${size(bytes)}) for link ID ${id(link)}, which it can't read, unless someone pasted the link after one of our Slack commands or into a mail to limit@relay.fidant.se.`,
+      `Passed on ${plural(count, "encrypted setup message", "encrypted setup messages")} (${size(bytes)}) for link ID ${id(link)}, which it can't read, unless someone pasted the link after one of our Slack commands or into a mail to us.`,
     requestKey: ({ link }) =>
       `Passed on the sender's public key for link ID ${id(link)}, unencrypted, so our server and the load balancer in front of it can read it. The key is not secret and unlocks nothing on its own.`,
     serverToken: ({ link }) =>
@@ -725,7 +725,7 @@ export const transfer = {
       },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout), and send you a new link.",
       },
       taken: {
         title: "Another sender connected to this request",
@@ -739,7 +739,7 @@ export const transfer = {
       /** On a one-person request, whose own page made the link, in place of senderOutdated. */
       requestSenderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
+        body: "Ask them to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout). Then press Wait for a new sender, and they can send it again with the same request link.",
       },
       oldServer: {
         title: "The server can't hold requests yet",

@@ -45,7 +45,7 @@ const traces: TraceTexts = {
     credentials: () =>
       "Skapade inloggningsuppgifter till reläet för det här paret och skickade dem till båda sidorna.",
     relayed: ({ link, count, bytes }, { size }) =>
-      `Skickade vidare ${plural(count, "krypterat uppkopplingsmeddelande", "krypterade uppkopplingsmeddelanden")} (${size(bytes)}) för länk-ID ${id(link)}, som servern inte kan läsa, om inte någon har klistrat in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.`,
+      `Skickade vidare ${plural(count, "krypterat uppkopplingsmeddelande", "krypterade uppkopplingsmeddelanden")} (${size(bytes)}) för länk-ID ${id(link)}, som servern inte kan läsa, om inte någon har klistrat in länken efter ett av våra Slack-kommandon eller i ett mejl till oss.`,
     requestKey: ({ link }) =>
       `Skickade vidare avsändarens publika nyckel för länk-ID ${id(link)}, okrypterad, så servern och lastbalanseraren framför den kan läsa den. Nyckeln är ingen hemlighet och låser inte upp något på egen hand.`,
     serverToken: ({ link }) =>
@@ -647,7 +647,7 @@ export const transfer: TransferText = {
       },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
+        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant-labs/tap/fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
@@ -659,7 +659,7 @@ export const transfer: TransferText = {
       },
       requestSenderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
+        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant-labs/tap/fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",

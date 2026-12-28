@@ -116,7 +116,7 @@ export const traces: TracesText = {
         name: "Där du klistrar in länken",
         kept: "Så länge den tjänsten sparar meddelanden",
         never:
-          "Fidant ser aldrig det meddelandet, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+          "Fidant ser aldrig det meddelandet, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till oss.",
         lines: [
           [
             "self",
@@ -148,7 +148,7 @@ export const traces: TracesText = {
         name: "Vår server, i minnet",
         kept: "Medan sidorna är öppna, och upp till en minut efter",
         never:
-          "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem, eller klistrar in länken, efter ett av våra Slack-kommandon, eller klistrar in länken i ett mejl till limit@relay.fidant.se.",
+          "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem, eller klistrar in länken, efter ett av våra Slack-kommandon, eller klistrar in länken i ett mejl till oss.",
         lines: [
           [
             "",
@@ -164,7 +164,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, om inte någon klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. På sidan Be om en fil passerar avsändarens publika nyckel okrypterad, men den är inte hemlig. Mottagarens bekräftelse av leveransen går mellan webbläsarna, och vår server ser ingenting av den.",
+            "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, om inte någon klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till oss. På sidan Be om en fil passerar avsändarens publika nyckel okrypterad, men den är inte hemlig. Mottagarens bekräftelse av leveransen går mellan webbläsarna, och vår server ser ingenting av den.",
           ],
           [
             "direct,relay",
@@ -448,7 +448,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter medan länken samlar in, varje gång. Därefter får en sen avsändare bara veta att länken har stängts och att sidan är öppen.",
+            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter medan länken samlar in, varje gång. Därefter får en sen avsändare bara veta att länken har stängts, att sidan är öppen och om den har avsändarens eget senaste svar.",
           ],
           ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
         ],

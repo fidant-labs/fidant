@@ -122,7 +122,7 @@ export const traces = {
         name: "Where you paste the link",
         kept: "As long as that service keeps messages",
         never:
-          "Fidant never sees this message, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+          "Fidant never sees this message, unless you paste the link after one of our Slack commands or into a mail to us.",
         lines: [
           [
             "self",
@@ -154,7 +154,7 @@ export const traces = {
         name: "Our server, in memory",
         kept: "While the pages are open, and up to a minute after",
         never:
-          "Your file, its name, size or type, or the secret or its length, unless someone types them, or pastes the link, after one of our Slack commands, or pastes the link into a mail to limit@relay.fidant.se.",
+          "Your file, its name, size or type, or the secret or its length, unless someone types them, or pastes the link, after one of our Slack commands, or pastes the link into a mail to us.",
         lines: [
           [
             "",
@@ -170,7 +170,7 @@ export const traces = {
           ],
           [
             "",
-            "Encrypted setup messages pass through it and aren't kept. It can't read them, unless someone pastes the link after one of our Slack commands or into a mail to limit@relay.fidant.se. On the Request a file page, the sender's public key passes through unencrypted, but it isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
+            "Encrypted setup messages pass through it and aren't kept. It can't read them, unless someone pastes the link after one of our Slack commands or into a mail to us. On the Request a file page, the sender's public key passes through unencrypted, but it isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
           ],
           [
             "direct,relay",
@@ -450,7 +450,7 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open, the request's labels and options and any name they gave, whoever it is. Until the page takes a reply, by itself for one with up to 32 MiB of files or when they press Receive, so does every sender that connects after it. On a group request, every sender that connects while the link collects learns this, each time. After that, a late sender learns only that the link has closed and that the page is open.",
+            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open, the request's labels and options and any name they gave, whoever it is. Until the page takes a reply, by itself for one with up to 32 MiB of files or when they press Receive, so does every sender that connects after it. On a group request, every sender that connects while the link collects learns this, each time. After that, a late sender learns only that the link has closed, that the page is open and whether it has that sender's own latest submission.",
           ],
           ["", "Their theme and language choice, in the browser's local storage, until cleared."],
         ],
