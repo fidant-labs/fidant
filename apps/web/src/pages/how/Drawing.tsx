@@ -536,11 +536,10 @@ const ART = {
       <rect x="30" y="22" width="180" height="100" rx="8" />
       <path d="M30 50h180" />
       <path d="M50 36h138" class="text-muted-foreground" />
-      <path d="m76 72-14 14 14 14m12 2 8-32m12 2 14 14-14 14" />
-      <g class={`${animate.arrive} [--art-from:16px_0]`}>
-        <At x={168} y={86} s={1.8}>
-          {ICONS.eye}
-        </At>
+      <path d="M50 66h44M62 80h34M62 94h26M50 108h34" class="text-muted-foreground" />
+      <g class={`fill-background ${animate.arrive} [--art-from:16px_0]`}>
+        <circle cx="150" cy="83" r="25" />
+        <path d="m168 101 13 13M141 76l-7 7 7 7m7 2 4-18m7 2 7 7-7 7" />
       </g>
     </Art>
   ),
