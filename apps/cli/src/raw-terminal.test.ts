@@ -112,6 +112,29 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
   });
 }
 
+for (const [event, error] of [
+  ["end", undefined],
+  ["error", new Error("read EIO")],
+] as const) {
+  test(`a terminal that goes away (${event}) is a crash, or onGone's when it is given`, () => {
+    const t = fakeTerminal();
+    rawTerminal(t.options).release();
+    assert.equal(t.stdin.listenerCount("end"), 0);
+    const terminal = rawTerminal(t.options);
+    t.calls.length = 0;
+    t.stdin.emit(event, error);
+    assert.deepEqual(t.calls, ["restore raw=false reading=false", "crash"]);
+    assert.match(String(t.crashes[0]), /terminal is gone|EIO/);
+    terminal.release();
+
+    t.calls.length = 0;
+    const other = rawTerminal({ ...t.options, onGone: () => void t.calls.push("gone") });
+    t.stdin.emit(event, error);
+    assert.deepEqual(t.calls, ["restore raw=false reading=false", "gone"]);
+    other.release();
+  });
+}
+
 test("a throw from onCrash reaches the emitter after the terminal is restored", () => {
   const t = fakeTerminal();
   rawTerminal({

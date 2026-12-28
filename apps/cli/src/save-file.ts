@@ -7,7 +7,8 @@
 // On macOS it then sets the quarantine mark, as a browser does on a download (0136).
 
 import { execFile } from "node:child_process";
-import { type FileHandle, open, unlink } from "node:fs/promises";
+import { type BigIntStats, fstatSync, lstatSync, unlinkSync } from "node:fs";
+import { type FileHandle, open } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { fit, safeName } from "@fidant/transfer/file-name";
@@ -15,6 +16,14 @@ import type { Sink } from "@fidant/transfer/receive-file";
 
 /** The highest "(n)" tried before the save fails. */
 const MAX_SUFFIX = 99;
+
+/** Removes each file made here that nobody has kept yet: a crash or an exit while they arrive runs them. */
+const unfinished = new Set<() => void>();
+process.on("exit", () => {
+  for (const remove of unfinished) {
+    remove();
+  }
+});
 
 /**
  * Sets macOS's quarantine mark on an open file, so Gatekeeper checks it when it is first opened.
@@ -35,8 +44,8 @@ async function quarantine(handle: FileHandle): Promise<void> {
 /**
  * Claims a new file for `name` (a file's is the sender's, made safe here) in `dir` and
  * returns the sink that writes it and its path. The file is 0600 and created
- * empty; abort() closes and removes it, close() keeps it. discard() removes it even
- * after close(), for a run that ends unsaved after the file was complete. `mark` has run before
+ * empty; abort() closes and removes it, and nothing does after close() but discard(), for a run
+ * that ends unsaved after the file was complete, or the end of the process before keep(). `mark` has run before
  * the sink is returned, so before the first byte; `unmarked` says that it failed, which never
  * fails the save.
  */
@@ -46,7 +55,13 @@ export async function createFileSink(
   mark: (handle: FileHandle) => Promise<void> = process.platform === "darwin"
     ? quarantine
     : async () => {},
-): Promise<{ sink: Sink; path: string; discard: () => Promise<void>; unmarked: boolean }> {
+): Promise<{
+  sink: Sink;
+  path: string;
+  discard: () => Promise<void>;
+  keep: () => void;
+  unmarked: boolean;
+}> {
   const folder = resolve(dir);
   const safe = safeName(name);
   for (let n = 0; n <= MAX_SUFFIX; n++) {
@@ -64,16 +79,51 @@ export async function createFileSink(
       }
       throw error;
     }
+    const file = fileSink(handle, path);
     const unmarked = await mark(handle).then(
       () => false,
       () => true,
     );
-    return { ...fileSink(handle, path), path, unmarked };
+    return { ...file, path, unmarked };
   }
   throw new Error(`no free file name after (${MAX_SUFFIX})`);
 }
 
-function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () => Promise<void> } {
+function fileSink(
+  handle: FileHandle,
+  path: string,
+): { sink: Sink; discard: () => Promise<void>; keep: () => void } {
+  let ours: BigIntStats | undefined;
+  // Read anew each time while the file is open: on exFAT and FAT32 the first byte changes its inode.
+  const look = () => {
+    try {
+      ours = fstatSync(handle.fd, { bigint: true });
+    } catch {
+      // Closed, or its disk is gone: the last look counts.
+    }
+  };
+  /** Unlinks the path while it still is this file, not one that another program has put there. */
+  const remove = () => {
+    look();
+    try {
+      const there = lstatSync(path, { bigint: true });
+      // ext4 gives a deleted file's inode to the next one made, so the birth time counts too.
+      if (
+        there.dev === ours?.dev &&
+        there.ino === ours.ino &&
+        there.birthtimeNs === ours.birthtimeNs
+      ) {
+        unlinkSync(path);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        // A folder that doesn't let it go now may at the exit.
+        return;
+      }
+    }
+    unfinished.delete(remove);
+  };
+  unfinished.add(remove);
   let state: "open" | "closed" | "aborted" = "open";
   // A second abort waits for the first one's removal, so whoever awaits it knows the file is gone.
   let removed: Promise<void> | undefined;
@@ -90,6 +140,7 @@ function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () =
       if (state !== "open") {
         throw new Error("sink is closed");
       }
+      look();
       await handle.close();
       state = "closed";
       return undefined;
@@ -99,12 +150,11 @@ function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () =
         return Promise.resolve();
       }
       state = "aborted";
-      // FileHandle.close waits for a write still under way.
-      removed ??= handle
-        .close()
-        .catch(() => {})
-        .then(() => unlink(path))
-        .catch(() => {});
+      if (!removed) {
+        remove();
+        // FileHandle.close waits for a write still under way.
+        removed = handle.close().catch(() => {});
+      }
       return removed;
     },
   };
@@ -113,8 +163,8 @@ function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () =
       return sink.abort();
     }
     state = "aborted";
-    removed ??= unlink(path).catch(() => {});
-    return removed;
+    remove();
+    return Promise.resolve();
   };
-  return { sink, discard };
+  return { sink, discard, keep: () => unfinished.delete(remove) };
 }
