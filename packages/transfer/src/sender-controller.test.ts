@@ -1600,12 +1600,13 @@ test("a requester whose link has closed makes the sender let go of it, and a sen
   assert.equal((await own.join(send, A1)).onLinkClosed, undefined);
 });
 
-for (const [what, had, from, removes, delivered] of [
-  ["names what was sent last", "whole", "Anna", false, true],
-  ["names it under another name", "whole", "Bo", false, false],
-  ["names nothing", "", "Anna", false, false],
-  ["names it to a sender that has removed it since", "whole", "Anna", true, false],
-] as const) {
+for (const [what, named, delivered, { from = "Anna", whole = true, removes = false } = {}] of [
+  ["names what was sent last", true, true],
+  ["names it under another name", true, false, { from: "Bo" }],
+  ["names nothing", false, false],
+  ["names it to a sender that has removed it since", true, false, { removes: true }],
+  ["names it to a sender cut before all of it went out", true, false, { whole: false }],
+] as [string, boolean, boolean, { from?: string; whole?: boolean; removes?: boolean }?][]) {
   test(`a closed link that ${what} ends as ${delivered ? "delivered" : "closed"}`, async (t) => {
     const mine = { ...payload(), from: "Anna" };
     const h = start(t, { onForm: async () => mine });
@@ -1618,17 +1619,19 @@ for (const [what, had, from, removes, delivered] of [
     assert.ok(linkId);
     const first = await h.join(linkId, A1);
     const form = encodeFields(FIELDS, true);
-    first.onOpen?.(acceptingChannel(secretOf(h), A1, 1, 0, "accept", undefined, form), openInfo());
-    await dispatched(h, "end-sent");
+    // Without credit nothing goes out after the accept.
+    const channel = acceptingChannel(secretOf(h), A1, +whole, 0, "accept", undefined, form);
+    first.onOpen?.(channel, openInfo());
+    await dispatched(h, whole ? "end-sent" : "accepted");
     first.onClose?.("connection-closed");
-    assert.equal(h.recipient()?.unconfirmed, true, "its receipt was lost");
+    assert.equal(h.recipient()?.unconfirmed ?? false, whole, "whether only its receipt was lost");
     if (removes) {
       h.controller.remove(linkId);
       h.controller.add("", { request: target });
     }
 
     const late = await h.join(linkId, A2);
-    const answer = had && answerOf(await mine.sha256, from);
+    const answer = named ? answerOf(await mine.sha256, from) : "";
     late.onLinkClosed?.(answerMark(answer));
     assert.equal(h.recipient()?.status, delivered ? "delivered" : "failed");
     assert.equal(h.recipient()?.error, delivered ? undefined : LINK_CLOSED);

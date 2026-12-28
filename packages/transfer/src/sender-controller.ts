@@ -613,11 +613,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
           onEndSent: () => {
             dispatch({ type: "end-sent", linkId });
             const own = formed;
-            void own?.sha256.then((sha256) => {
-              if (connections.get(linkId) === connection) {
-                sent.set(linkId, answerMark(answerOf(sha256, own.from)));
-              }
-            });
+            void own?.sha256.then((sha256) =>
+              sent.set(linkId, answerMark(answerOf(sha256, own.from))),
+            );
           },
         }).then(
           async (result) => {
