@@ -33,7 +33,7 @@ export function installKind(): InstallKind {
 export function upgradeHow(kind: InstallKind): string {
   switch (kind) {
     case "brew":
-      return "upgrade it with brew upgrade fidant";
+      return "upgrade it with brew upgrade fidant-labs/tap/fidant";
     case "checkout":
       return "update its checkout with git pull and pnpm install";
     case "release":
