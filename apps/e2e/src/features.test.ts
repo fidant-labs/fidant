@@ -7,11 +7,9 @@ import { test } from "node:test";
 // the ids it decides in its `Features:` line (FID-793), so a new record touches no shared line.
 // These checks keep the two from going stale as records, paths and specs change.
 const root = new URL("../../..", import.meta.url);
-const records = execFileSync("git", ["ls-files", "docs/decisions/"], {
-  cwd: root,
-  encoding: "utf8",
-})
-  .split("\n")
+const tracked = (folder: string) =>
+  execFileSync("git", ["ls-files", folder], { cwd: root, encoding: "utf8" }).split("\n");
+const records = tracked("docs/decisions/")
   .filter((path) => /^docs\/decisions\/\d{4}-.*\.md$/.test(path))
   .map((path) => {
     const text = readFileSync(new URL(path, root), "utf8");
@@ -21,6 +19,7 @@ const records = execFileSync("git", ["ls-files", "docs/decisions/"], {
       features: text.match(/^- Features: (.*)$/m)?.[1]?.split(", "),
     };
   });
+const inForce = records.filter((r) => !r.superseded);
 const rows = readFileSync(new URL("docs/features.md", root), "utf8")
   .split("\n")
   .filter((line) => /^\| (?!Feature |-)/.test(line))
@@ -42,7 +41,7 @@ test("every decision record that is not superseded names features in docs/featur
 });
 
 test("every feature in docs/features.md has a record that is not superseded", () => {
-  const used = new Set(records.filter((r) => !r.superseded).flatMap((r) => r.features ?? []));
+  const used = new Set(inForce.flatMap((r) => r.features ?? []));
   assert.deepEqual(
     ids.filter((id) => !used.has(id ?? "")),
     [],
@@ -68,9 +67,7 @@ test("docs/features.md names only paths and specs that exist", () => {
 
 // Decision 0192: a summary in docs/features/ links each record in force that names its feature.
 test("every summary in docs/features/ links the records in force of its feature", () => {
-  const inForce = records.filter((r) => !r.superseded);
-  const wrong = execFileSync("git", ["ls-files", "docs/features/"], { cwd: root, encoding: "utf8" })
-    .split("\n")
+  const wrong = tracked("docs/features/")
     .filter(Boolean)
     .flatMap((path) => {
       const id = path.match(/^docs\/features\/(.+)\.md$/)?.[1];
