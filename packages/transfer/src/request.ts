@@ -43,6 +43,9 @@ export const PUBLIC_KEY_BYTES = 65;
 const FINGERPRINT_BYTES = 16;
 /** A key fingerprint's length in base64url characters: 16 bytes, unpadded. */
 export const FINGERPRINT_LENGTH = 22;
+/** What fidant submit and fidant request print before the fingerprint. /llms.txt has agents look for both (0229). */
+export const OWN_FINGERPRINT_LABEL = "Key fingerprint:";
+export const SENDER_FINGERPRINT_LABEL = "Sender's key fingerprint:";
 const PUBLIC_KEY_PATTERN = /^[A-Za-z0-9_-]{87}$/;
 const SHARED_BITS = 256;
 const SECRET_BITS = 256;
