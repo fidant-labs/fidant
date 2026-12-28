@@ -12,7 +12,7 @@
 | `relay` | page → server → page | `link`, `data` sealed with the signal key; on a request, the job's first `relay` of each pairing is its public key, unsealed (0084) | all | sealed; server can't read it (except on emailed paths and for a link someone pastes after a Slack command); a request's public key is not secret (0071) |
 | `refuse` | sender → server | `link`, `attempt`, `reason` | failures and refusals | no; the reason `turn` is never logged |
 | `refused` | server → recipient | `reason` | failures and refusals | no |
-| `left` | server → sender | `link` | all | no |
+| `left` | server → sender | `link`; sent when the recipient left, or when the sender stopped hosting a link with a recipient paired | all | no |
 | `host-gone` | server → recipient | none | failures and refusals; group request | no |
 | `error` | server → page | `code` | failures and refusals | no |
 | `path` | sender → server | `link`, `path` | all | no; logged without the link |

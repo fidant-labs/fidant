@@ -16,7 +16,7 @@
 // same safety number (check-prompt.ts), and nothing is asked for or sent before a yes. Progress and
 // sizes are hidden once a pick or a typed text is in the answer.
 
-import type { RequestTarget } from "@fidant/transfer/request";
+import { OWN_FINGERPRINT_LABEL, type RequestTarget } from "@fidant/transfer/request";
 import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { askKey, type CheckPromptOptions } from "./check-prompt.ts";
@@ -343,7 +343,7 @@ export async function runSend(
   const { target } = options;
   if (target) {
     // Once, before the link is hosted. A fingerprint comes from a public key only: not secret.
-    log(`Key fingerprint: ${target.fingerprint}`);
+    log(`${OWN_FINGERPRINT_LABEL} ${target.fingerprint}`);
     log("Give it to whoever asked: their request page checks it. Waiting for the page to connect…");
   }
   let results: Awaited<ReturnType<typeof send>>;
@@ -494,6 +494,8 @@ export function messageFor(
       return "The recipient's checksum did not match.";
     case "timeout":
       return `Nobody took the ${what} in time.`;
+    case "interrupted":
+      return `The connection was lost while the ${what} was on its way, and it wasn't confirmed as delivered in time. It may have arrived, so ask them before you send it again.`;
     case "taken":
       return TAKEN;
     case "unsendable":
@@ -535,6 +537,8 @@ export function namedMessageFor(
       return "the checksum did not match.";
     case "timeout":
       return `nobody took the ${what} in time.`;
+    case "interrupted":
+      return `the connection was lost while the ${what} was on its way, and it wasn't confirmed as delivered in time. It may have arrived, so ask them before you send it again.`;
     case "taken":
       return TAKEN;
     case "unsendable":
@@ -575,6 +579,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "failed":
       return EXIT.failed;
     case "timeout":
+    case "interrupted":
       return EXIT.timeout;
     case "taken":
     case "differs":

@@ -4789,7 +4789,8 @@ test("two senders submit to one group link at once while a third holds a pairing
   );
   expect(answer).toBe("joined");
   const toB = (await pageFrames(observed, "frame-received", "sender-b")).map((m) => m.t);
-  expect(toB).not.toContain("left");
+  // B's page let go of the pairing it read the form on, which the server answers with `left`.
+  expect(toB.slice(toB.lastIndexOf("joined"))).not.toContain("left");
   // One to read the form and one to submit.
   expect(toB.filter((t) => t === "joined")).toHaveLength(2);
   // Once B lets go, the card closes the held socket at `host-gone`: its clock is stopped, so

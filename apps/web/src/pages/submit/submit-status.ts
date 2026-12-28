@@ -46,7 +46,7 @@ export function problemOf(
     case undefined:
       return undefined;
     case INTERRUPTED:
-      return status.interrupted;
+      return r.unconfirmed ? status.unconfirmed : status.interrupted;
     case CHECK_LIMIT:
       return status.usedUp(CHECK_ATTEMPTS);
     case TOO_SLOW:

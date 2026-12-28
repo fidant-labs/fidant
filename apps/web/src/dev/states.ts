@@ -59,6 +59,7 @@ const on =
       | "checked"
       | "check-differs"
       | "accepted"
+      | "end-sent"
       | "dropped"
       | "timeout"
       | "stalled"
@@ -623,6 +624,10 @@ export const STATES: readonly DevState[] = [
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
   }),
+  receive("Receive", "File received, sender not told", {
+    view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256, untold: true },
+    path: "direct",
+  }),
   receive("Receive", "File received through the relay", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "relay",
@@ -638,6 +643,16 @@ export const STATES: readonly DevState[] = [
   }),
   receive("Receive", "Secret shown", {
     view: { s: "done", offer: TEXT_OFFER, blob: new Blob([SECRET]), sha256: SHA256 },
+    path: "direct",
+  }),
+  receive("Receive", "Secret shown, sender not told", {
+    view: {
+      s: "done",
+      offer: TEXT_OFFER,
+      blob: new Blob([SECRET]),
+      sha256: SHA256,
+      untold: true,
+    },
     path: "direct",
   }),
   receive("Receive", "Long secret shown", {
@@ -711,6 +726,10 @@ export const STATES: readonly DevState[] = [
   ask(4, "File offered", { view: { s: "offer", offer: SENT_OFFER }, path: "direct" }),
   ask(4, "File received", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
+    path: "direct",
+  }),
+  ask(4, "File received, sender not told", {
+    view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256, untold: true },
     path: "direct",
   }),
   ask(3, "Several, waiting", { view: WAITING, fields: SEVERAL }),
@@ -866,6 +885,9 @@ export const STATES: readonly DevState[] = [
   submit("Delivered through the relay", () => submittedFile(RELAYED)),
   submit("Declined", () => submittedFile([joined(), on("channel-open"), on("declined")])),
   submit("Interrupted", () => submittedFile([...SENDING, on("dropped")])),
+  submit("Interrupted, may have arrived", () =>
+    submittedFile([...SENDING, on("end-sent"), on("dropped")]),
+  ),
   submit("Took too long", () => submittedFile([...SENDING, on("declined")])),
   submit("Server unreachable", () => ({
     form: [{ kind: "file", label: "Signed contract" }],
