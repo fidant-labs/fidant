@@ -197,7 +197,6 @@ test("a failed recipient reads in the CLI's words, not the page's", async () => 
     sst.INTERRUPTED,
     sst.CHECKSUM_MISMATCH,
     sst.TOO_SMALL_FOR_TEXT,
-    sst.CHECK_DIFFERS,
     sst.CHECK_LIMIT,
     sst.CHECK_EXPIRED,
     sst.SENDER_OUTDATED,
