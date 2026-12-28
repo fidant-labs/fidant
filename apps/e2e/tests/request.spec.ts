@@ -64,6 +64,7 @@ import { leakFailed } from "../src/leaks/report.ts";
 import { maskError, shellQuote, type Terminal } from "../src/terminal.ts";
 import {
   addRecipient,
+  bundleHash,
   checkDialog,
   makeFile,
   NUMBER,
@@ -939,6 +940,7 @@ test.describe("submitting to a request with the CLI", () => {
     const ended = await job.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
     await expect(submissions).toHaveCount(2);
+    await expect(page.getByText("Fidant doesn't scan them for viruses.")).toBeVisible();
 
     // Stopped, the card holds the only copy of the files, so the page asks until each is saved (0216).
     await page.getByRole("button", { name: "Stop collecting" }).click();
@@ -3314,6 +3316,125 @@ test("a request of several fields is filled, submitted and received under each l
   expect(traces).toContain("The secret, checked on arrival.");
 });
 
+/** A file the browser opens by path: it types one from its extension, so one it doesn't know has none. */
+const pathFile = (leaks: Leaks, random: SeededRandom): CanaryFile => ({
+  ...leaks.watch(canaryFile(random, { size: 100_001, ext: "fidant" })),
+  mime: "",
+});
+
+test("a file deleted before Submit is asked for again under its label, and the other answers stay", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const contract = leaks.watch(canaryFile(canary.fork("contract"), { size: 100_001 }));
+  const plan = pathFile(leaks, canary.fork("plan"));
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const contractLabel = makeLabel(leaks, canary, "Signed contract");
+  const planLabel = makeLabel(leaks, canary, "Floor plan");
+  const codeLabel = makeLabel(leaks, canary, "Door code");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-submit-"));
+  try {
+    const path = join(dir, plan.name);
+    await writeFile(path, plan.bytes);
+    const page = await demo.open("recipient");
+    await askFor(page, [
+      ["file", contractLabel],
+      ["file", planLabel],
+      ["text", codeLabel],
+    ]);
+    const link = await createLink(page);
+
+    const sender = await openSubmit(demo, link, "sender");
+    const submit = sender.getByRole("button", { name: "Submit", exact: true });
+    await chooseFor(sender, contractLabel, contract);
+    await sender.getByLabel(planLabel).setInputFiles(path);
+    // The text is the last answer, so the page first reads the files when it is there.
+    await rm(path);
+    await sender.getByLabel(codeLabel).fill(text);
+    const error = sender.getByText(
+      "This page can't read the file you chose. It may have been changed, moved or deleted. Choose it again.",
+    );
+    await expect(error).toHaveCount(1);
+    await expect(submit).toBeDisabled();
+    await expect(sender.getByLabel(planLabel)).toHaveAccessibleDescription(/can't read the file/);
+    await expect(sender.getByLabel(planLabel)).toHaveValue("");
+    await expect(sender.getByLabel(contractLabel)).toHaveValue(/./);
+    await expect(sender.getByLabel(contractLabel)).toHaveAttribute("aria-invalid", "false");
+    await expect(sender.getByLabel(codeLabel)).toHaveValue(text);
+    // Focus stays where the person was typing.
+    await expect(sender.getByLabel(codeLabel)).toBeFocused();
+    // Another answer's change doesn't bring the lost file back.
+    await sender.getByLabel(codeLabel).fill(`${text} `);
+    await sender.getByLabel(codeLabel).fill(text);
+    await expect(submit).toBeDisabled();
+    await expect(error).toHaveCount(1);
+
+    await writeFile(path, plan.bytes);
+    await sender.getByLabel(planLabel).setInputFiles(path);
+    await expect(error).toHaveCount(0);
+    await submit.click();
+    await expectItems(page, [
+      [contractLabel, contract],
+      [planLabel, plan],
+      [codeLabel, text],
+    ]);
+    await expect(submitted(sender)).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file deleted after Submit stops the submission, and the same link takes it once chosen again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = pathFile(leaks, canary.fork("file"));
+  const label = makeLabel(leaks, canary, "Signed contract");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-submit-"));
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const page = await demo.open("recipient");
+    const link = await ask(page, "file", label);
+    // A fingerprint that matches no key holds the offer until the file is gone.
+    await fingerprint(page).fill("A".repeat(22));
+
+    const sender = await openSubmit(demo, link, "sender");
+    await sender.getByLabel(label).setInputFiles(path);
+    await expect(await openTraces(sender)).toContainText(await bundleHash(file));
+    const submit = sender.getByRole("button", { name: "Submit", exact: true });
+    await submit.click();
+    const shown = await submittedFingerprint(sender);
+    await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeDisabled();
+    expect(await closing(sender)).toBe(true);
+
+    await rm(path);
+    await fingerprint(page).fill(shown);
+    await expect(sender.locator("#submit-file-error")).toHaveText(
+      "This page can't read the file you chose, so your submission was stopped. The file may have been changed, moved or deleted. Choose it again, then submit again.",
+    );
+    await expect(sender.getByRole("heading", { name: "Your submission" })).toHaveCount(0);
+    await expect(submit).toBeDisabled();
+    await expect(sender.getByLabel(label)).toBeFocused();
+    expect(await closing(sender)).toBe(false);
+
+    await writeFile(path, file.bytes);
+    await sender.getByLabel(label).setInputFiles(path);
+    await expect(sender.locator("#submit-file-error")).toHaveCount(0);
+    await submit.click();
+    // The file had started to arrive, so the requester's page waits again only on a click.
+    await page.getByRole("button", { name: "Wait for a new sender" }).click();
+    const bytes = await downloadItem(page, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    await expect(submitted(sender)).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({
   demo,
   leaks,
@@ -3826,9 +3947,9 @@ test("a sender that leaves mid-download leaves the requester a way to wait for a
 
 /**
  * Runs in the page through addInitScript, so it may use nothing from this module: seals the page's
- * version marker as the release before `version` sends it, so the other side reads an older sender.
+ * version marker `version` as `sent`, so the other side reads a sender of another release.
  */
-function olderMarker(version: number) {
+function otherMarker([version, sent]: number[]) {
   const encrypt = SubtleCrypto.prototype.encrypt;
   const marker = `"usernameFragment":"fidant-v${version}"`;
   SubtleCrypto.prototype.encrypt = function (
@@ -3840,9 +3961,7 @@ function olderMarker(version: number) {
       : new Uint8Array(data);
     const text = new TextDecoder().decode(bytes);
     const plain = text.includes(marker)
-      ? new TextEncoder().encode(
-          text.replace(marker, `"usernameFragment":"fidant-v${version - 1}"`),
-        )
+      ? new TextEncoder().encode(text.replace(marker, `"usernameFragment":"fidant-v${sent}"`))
       : data;
     return Reflect.apply(encrypt, this, [algorithm, key, plain]);
   } as SubtleCrypto["encrypt"];
@@ -3859,7 +3978,7 @@ test("a sender with an older Fidant leaves the requester a way to wait for a new
   const link = await ask(page, "file", label);
 
   const a = await openSubmit(demo, link, "sender", (p) =>
-    p.context().addInitScript(olderMarker, FRAME_VERSION),
+    p.context().addInitScript(otherMarker, [FRAME_VERSION, FRAME_VERSION - 1]),
   );
   // The requester made the link, so the page never says to ask for a new one.
   await expect(
@@ -3878,6 +3997,33 @@ test("a sender with an older Fidant leaves the requester a way to wait for a new
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(submitted(b)).toBeVisible();
 });
+
+for (const kind of ["person", "group"] as const) {
+  test(`an outdated request page says that a reload ends its request for a ${kind}`, async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const page = await demo.open("recipient");
+    const link = await ask(page, "text", makeLabel(leaks, canary, "Door code"), kind);
+    await openSubmit(demo, link, "sender", (p) =>
+      p.context().addInitScript(otherMarker, [FRAME_VERSION, FRAME_VERSION + 1]),
+    );
+    await expect(page.getByRole("heading", { name: "This page is out of date" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      page.getByText("Reloading ends this request and any others on this page"),
+    ).toBeVisible();
+    await expect(page.getByText("Reload the page to receive what was sent.")).toHaveCount(0);
+
+    // It says so because it is true: nothing of the request is left after a reload.
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Add a text field" })).toBeVisible();
+    await expect(page.getByText(link)).toHaveCount(0);
+  });
+}
 
 test("a request link's own page offers one key again after Remove", async ({
   demo,
