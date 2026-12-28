@@ -298,6 +298,11 @@ export const transfer = {
         "This page can't read a file you chose, so it's no longer in the list. It may have been changed, moved or deleted. Choose it again.",
       pickedLostLinks:
         "This page can't read a file you chose, so links that haven't got it no longer work. It may have been changed, moved or deleted. Remove everyone, then choose what to send again.",
+      /** The submit page, before and after Submit (decision 0220). */
+      pickedLostField:
+        "This page can't read the file you chose. It may have been changed, moved or deleted. Choose it again.",
+      pickedLostSubmitted:
+        "This page can't read the file you chose, so your submission was stopped. The file may have been changed, moved or deleted. Choose it again, then submit again.",
       localSafari:
         "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
     },
@@ -341,6 +346,7 @@ export const transfer = {
       hint: "With a safety number, you compare 6 digits with them by phone or in person before anything is sent, so you know nobody is in between.",
       ask: (name: string, channel?: string) =>
         `Ask ${channel ? `whoever opened it in ${channel}` : name} to read the number on their screen. Does it match?`,
+      tip: "Do it in a call or face to face, so you can tell who you're talking to.",
       matches: "It matches",
       differs: "It differs",
       matchesFor: (name: string) => `It matches for ${name}`,
@@ -409,6 +415,9 @@ export const transfer = {
     progressFor: (name: string) => `Progress for ${name}`,
     copy: "Copy link",
     copyFor: (name: string) => `Copy link for ${name}`,
+    /** Over the cards, while a link can still be sent to someone. */
+    shareTip:
+      "Send each link in a private message, not in a group. Anyone who has a link can open it until it has been used.",
     /** Over the cards on a phone, while any link is unfinished. */
     comeBack: "Come back here after sharing a link. It can pause while you're in another app.",
     copyNote: {
@@ -541,6 +550,9 @@ export const transfer = {
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
     onceNotice: "This link works once, and only while the sender stays connected.",
+    offerTip:
+      "Not expecting this? Ask the sender in another way, such as a call, before you press Receive.",
+    openTip: "Open files only from people you trust. Fidant doesn't scan them for viruses.",
     savedWhereChosen: "It's saved where you chose.",
     /** As savedInFolderAs, for one file. */
     savedWhereChosenAs: "Saved where you chose, as",
@@ -680,6 +692,11 @@ export const transfer = {
       outdated: {
         title: "This page is out of date",
         body: "Reload the page to receive what was sent.",
+      },
+      /** On a request, whose links and keys live only in this page, in place of outdated. */
+      requestOutdated: {
+        title: "This page is out of date",
+        body: "Reloading ends this request and any others on this page, and what they received disappears from it. First save anything you want to keep. Then reload the page, make a new request link and send that one instead: the old link stops working.",
       },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
