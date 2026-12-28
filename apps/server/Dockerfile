@@ -1,7 +1,7 @@
 # Build from the repository root: docker build -f apps/server/Dockerfile .
 # Node is .node-version's release, which src/image.test.ts checks.
 # The server makes its self-signed certificate with openssl.
-FROM node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 AS build
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS build
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/
@@ -17,7 +17,7 @@ COPY apps/server/src apps/server/src
 COPY apps/server/relays.json apps/server/entrypoint.sh apps/server/
 COPY packages/protocol/src packages/protocol/src
 
-FROM node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
 RUN apk add --no-cache openssl && install -d -o node -g node -m 700 /run/fidant
 COPY --from=build /app /app
 WORKDIR /app
