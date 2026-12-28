@@ -2298,7 +2298,7 @@ test("the relay cap checks the relay box's traffic every 5 minutes", () => {
     "USD_PER_GB",
   ]);
   assert.equal(variables.ALLOWANCE_BYTES, String(boxAllowanceBytes));
-  assert.equal(variables.BUDGET_USD, String(relayOverageBudgetUsd));
+  assert.equal(variables.BUDGET_USD, "20");
   assert.equal(variables.USD_PER_GB, String(overageUsdPerGb));
   assert.equal(variables.RELAYS, '["sto"]');
   assert.equal(variables.STATUS_URL, "https://sto.signal.fidant.se/relay-status");
