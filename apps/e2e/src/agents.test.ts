@@ -43,3 +43,16 @@ test("every runbook and the exceptions file that a tracked file names exists", (
   const missing = [...new Set(found)].filter((path) => !existsSync(new URL(path, root)));
   assert.deepEqual(missing, []);
 });
+
+test("docs/runbooks/README.md lists every runbook, a script under its runbook's name", () => {
+  const readme = readFileSync(new URL("docs/runbooks/README.md", root), "utf8");
+  const files = git("ls-files", "docs/runbooks")
+    .split("\n")
+    .filter(Boolean)
+    .map((path) => path.replace("docs/runbooks/", "").replace(/\.sh$/, ".md"));
+  assert.ok(files.length > 20);
+  assert.deepEqual(
+    files.filter((file) => file !== "README.md" && !readme.includes(`\n| \`${file}\``)),
+    [],
+  );
+});
