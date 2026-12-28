@@ -35,6 +35,8 @@ import type { SignalingServer } from "./signaling.ts";
  * `unfillable`: submitting to a request, its form asks for something this run doesn't send
  * (sender.ts's formProblem, 0107), so nothing was sent.
  * `used-up`: submitting to a request, its side connected as often as one run allows (0127).
+ * `differs` and `no-number`: submitting to a request with the number asked about (0127), the
+ * numbers differ, or the link is a group's and has none, so nothing was sent.
  * `too-slow`: submitting to a request, its side stopped the submission after accepting it, because
  * it took too long (0125) or its files are too large (0222), which the CLI can't tell apart.
  * `closed`: submitting to a request, its page proved that its link takes no more (0227).
@@ -52,6 +54,8 @@ export type SendOutcome =
   | "taken"
   | "unfillable"
   | "used-up"
+  | "differs"
+  | "no-number"
   | "too-slow"
   | "closed";
 
@@ -92,6 +96,8 @@ export type SendOptions = SenderInput & {
   onRequester?(name: string): void;
   /** With `target`: each field's label and kind, once (sender.ts's onLabel). */
   onLabel?(label: string): void;
+  /** With `target`: asks about each connection's safety number until one matches (sender.ts's askNumber). `waitMs` stops as for `askText`. */
+  askNumber?(number: string, signal: AbortSignal): Promise<boolean | undefined>;
   /**
    * With `target`: asks for the text of one field (sender.ts's askText). `waitMs` stops until it
    * settles, then starts over.
@@ -106,7 +112,8 @@ export type SendOptions = SenderInput & {
   /**
    * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
    * yet to press Receive, starting over once the file is offered; a download under way is
-   * never cut off, nor a person asked for a text or a pick (`askText`, `askPick`).
+   * never cut off, nor a person asked for a text or a pick (`askText`, `askPick`) or about the
+   * safety number (`askNumber`).
    */
   waitMs?: number;
   signal?: AbortSignal;
@@ -182,7 +189,7 @@ type Tracked = {
  * order and then in the order they were added.
  */
 export async function send(options: SendOptions): Promise<SendResult[]> {
-  const { askText, askPick } = options;
+  const { askNumber, askText, askPick } = options;
   const tracked: Tracked[] = (options.names.length > 0 ? options.names : [""]).map((name) => ({
     name,
     status: "",
@@ -205,7 +212,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   let removeLink: (linkId: string) => void = () => {};
 
   // Idle while nobody is on the link or the recipient has yet to press Receive, unless the run
-  // itself waits for a person to type a text or a pick.
+  // itself waits for a person to answer about the number, or to type a text or a pick.
   let asking = false;
   const idle = (t: Tracked) => !asking && (t.status === "waiting" || t.status === "offered");
   const setAsking = (on: boolean) => {
@@ -282,6 +289,22 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       },
       ...(options.onRequester && { onRequester: options.onRequester }),
       ...(options.onLabel && { onLabel: options.onLabel }),
+      ...(askNumber && {
+        async askNumber(number: string, signal: AbortSignal) {
+          setAsking(true);
+          try {
+            return await askNumber(number, signal);
+          } finally {
+            setAsking(false);
+          }
+        },
+        onUnchecked(linkId: string, why: "differs" | "no-number") {
+          const t = byLink.get(linkId);
+          if (t) {
+            end(t, why);
+          }
+        },
+      }),
       ...(askText && { askText: paused(askText) }),
       ...(askPick && { askPick: paused(askPick) }),
       ...(options.onCheckNumber && {

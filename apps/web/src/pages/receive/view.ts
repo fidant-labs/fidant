@@ -120,5 +120,9 @@ export function barOf(t: TransferText, view: View) {
 /** What a receive page on the request page tells its bottom bar. `held`: a reply it has or gets is held back (`holdFile`). */
 export type LinkPage = { view: View; traces: TraceLog; held: boolean };
 
+/** Whether the recipient took what `view` shows: it is arriving, or has arrived. */
+export const accepted = (view: View): boolean =>
+  view.s === "save" || view.s === "receiving" || view.s === "done";
+
 /** The level of a step's heading: h1, or h2 on a request, under the Request a file page's h1. */
 export type HeadingTag = "h1" | "h2";

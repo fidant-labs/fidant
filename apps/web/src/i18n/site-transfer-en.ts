@@ -763,9 +763,16 @@ export const transfer = {
     /** A Safety-number link's check of its sender (decision 0120); the dialog's other texts are send.check's. */
     number: {
       ask: (name: string) =>
-        `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
+        `Compare this number with the one ${name} sees on their page or in fidant submit. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
+      /** The same sender's later connection, which has a number of its own. */
+      matchedEarlier: "You said that an earlier number from this sender matches.",
+      /** Under the number on every one-person card until it accepts an answer (decision 0127 point 6). */
+      readOut: "If the sender asks for it, read it to them by phone or in person.",
+      /** In the number's place after `times` connections (decision 0228). */
+      withheld: (times: number) =>
+        `No safety number is shown any more: this link has had ${times} connections, and every new number gives someone in between another chance. If the sender still needs to compare, remove this link and make a new one.`,
       differed:
         "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
     },
@@ -936,6 +943,32 @@ export const transfer = {
     fingerprintHint: "If they want to check that it's you, give them this.",
     number: "Safety number:",
     numberHint: "They should see the same number on their screen.",
+    /** In the number's place after `times` connections (decision 0228). */
+    numberWithheld: (times: number) =>
+      `No safety number is shown any more: this page has had ${times} connections, and every new number gives someone in between another chance. If the person who asked still needs to compare, reload the page and submit again.`,
+    /** The submitter compares the safety number before anything is sent (decision 0127). */
+    check: {
+      /** Under the Verification toggle, for each of its two choices. */
+      hint: "With a safety number, nothing you submit is sent until you have compared 6 digits with the person who asked. Do it by phone or in person, not in the messages the link came in. If they match, what you submit goes only to the page or CLI of the person you compared with.",
+      linkHint:
+        "With Link, nothing checks whose link this is: what you submit goes to whoever made it.",
+      ask: "Have the person who asked for this read you the number on their screen. Does it match?",
+      tip: "Do it in a call or face to face, so you can tell who you're talking to, and not in the messages the link came in. If they see no number, don't send: choose It differs, and ask for a new link another way.",
+      /** Under the number until it matched, in place of `numberHint`. */
+      numberHint: "They should see the same number on their screen. If they see none, don't send.",
+      /** Under a later connection's number. */
+      matchedEarlier: "You said that an earlier number matches.",
+      /** The card's step after "Checking", in place of `steps.opened`. */
+      confirmed: "Confirmed",
+      statusLede: "It goes once you have said that the safety numbers match.",
+      held: "Connected. Nothing is sent until you say that the safety numbers match.",
+      differedLede: "Nothing has been sent.",
+      differed:
+        "The safety numbers don't match, so nothing was sent. The link may not be theirs, or someone may be in between. Ask for a new request link, sent another way than this one.",
+      bar: { waiting: "Waiting for their page", differs: "The safety numbers don't match" },
+      group:
+        "This request is open to a group, and a group's link has no safety number, so nothing was sent. Ask for a link for one person.",
+    },
     progress: "Progress of your submission",
     steps: { opened: "Connected", receiving: "Sending" },
     status: {

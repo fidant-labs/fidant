@@ -23,7 +23,8 @@
 //   pipe fills one, and on a terminal each is typed at a hidden prompt under its label once the
 //   request's form has come (send-command.ts, 0129). Each --pick answers one of its choice fields,
 //   in order. With none, the CLI asks for the picks in the terminal's foreground, unless -y is
-//   given (0130). A pick is content, so beside --pick no error names a file or shows an option
+//   given (0130). With --check, it asks about the connection's safety number before all that (0127).
+//   A pick is content, so beside --pick no error names a file or shows an option
 //   that wasn't understood, in case it is part of one.
 // fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
 //   and saves it in the folder (request-command.ts, 0106). On a terminal it asks first, unless -y
@@ -309,6 +310,9 @@ each list and type the number of your pick.
 Options:
   --from <name>        Your name, shown to the requester (not verified)
   --relay              Allow our relay whenever a direct connection fails
+  --check              Show a safety number that the requester sees too, and
+                       send only once you confirm they match. Needs a
+                       terminal. Not for a group's link
   --secret             Fill the request's text fields: each typed at a
                        hidden prompt on a terminal, or one text piped in,
                        never from an argument
@@ -320,12 +324,12 @@ Options:
                        see it in the process list while the CLI runs. On a
                        terminal, leave --pick out to keep it out of both
   -y, --no-interactive Don't ask for a pick: without --pick, a request with
-                       a list to pick from is refused
+                       a list to pick from is refused. --check still asks
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The requester's page must use the same server
   --wait <min>         Minutes to wait for the requester's page (default
-                       ${SUBMIT_WAIT_MINUTES}; at most 35791)
+                       ${SUBMIT_WAIT_MINUTES}; at most 35791). An open question stops the wait
 ${HELP_HELP}
 
 ${documentation}`,
@@ -747,10 +751,14 @@ if (!browser && values["no-open"]) {
 if (requestLink !== undefined) {
   // The request page made the link and opens no other: these would have nothing to act on.
   // linkOutput refuses --print-links.
-  const conflicts = [values.to && "--to", values.check && "--check"].filter(Boolean);
-  if (conflicts.length > 0) {
+  if (values.to) {
     usageError(
-      `${conflicts.join(", ")} can't be used with fidant submit: it sends only to the page that made the request.`,
+      "--to can't be used with fidant submit: it sends only to the page that made the request.",
+    );
+  }
+  if (values.check && !canAsk()) {
+    usageError(
+      "--check needs a terminal on stdin and stderr, and fidant submit in its foreground: you confirm the safety number there.",
     );
   }
   // The prompts and their labels go to stderr: elsewhere the person would type blind, and a log
@@ -785,8 +793,13 @@ if (browser) {
   }
 }
 
-// The sender confirms each safety number in the menu, so without it nobody could.
-if (values.check && (values["print-links"] || values["no-interactive"])) {
+// The sender confirms each safety number in the menu, so without it nobody could. fidant submit
+// asks on the terminal instead (0127), also with -y, which only skips the picks.
+if (
+  requestLink === undefined &&
+  values.check &&
+  (values["print-links"] || values["no-interactive"])
+) {
   usageError("--check needs the menu: you confirm each safety number there.");
 }
 
@@ -1131,6 +1144,7 @@ if (sending) {
       names,
       ...(target && { target }),
       ...(keys && { keys }),
+      ...(values.check && { checkOn: process.stdin }),
       ...(typed && { typed }),
       ...(mayAsk() && { pickOn: process.stdin }),
       ...(sender && { sender }),

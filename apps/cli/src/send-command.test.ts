@@ -17,6 +17,7 @@ import {
 import { deriveFileKey } from "@fidant/transfer/keys";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
+import { TAKE_MS } from "@fidant/transfer/request-pin";
 import { PROGRESS_INTERVAL_MS } from "@fidant/transfer/send-file";
 import {
   acceptingChannel,
@@ -265,6 +266,8 @@ test("each ending without the menu has its own exit code (0057)", () => {
     timeout: 124,
     interrupted: 124,
     taken: 1,
+    differs: 1,
+    "no-number": 1,
   };
   for (const [outcome, code] of Object.entries(codes)) {
     assert.equal(exitCodeFor(outcome as SendOutcome), code, outcome);
@@ -772,6 +775,13 @@ async function keyed(names: string[], rawFails = false) {
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Lets the event loop run for `ms` of real time, under mocked timers. */
+async function turns(ms: number) {
+  for (const end = performance.now() + ms; performance.now() < end; ) {
+    await tick();
+  }
+}
 
 test("+, a name and Enter print name<TAB>link on stdout, and the added recipient's wait starts then", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -1385,6 +1395,7 @@ async function typing(
     rawFails = false,
     columns = 80,
     from = "",
+    check = false,
   } = {},
 ) {
   const keys = fakeKeys(rawFails);
@@ -1398,20 +1409,52 @@ async function typing(
     {
       ...(fields.some((f) => f.kind === "text") && { typed: stdin }),
       pickOn: stdin,
+      ...(check && { checkOn: stdin }),
       events: s.events,
       exit: () => assert.fail("no crash"),
     },
     columns,
   );
-  /** Opens attempt `attempt`, whose page sends the form, then declines the offer. */
-  const open = async (attempt = ATTEMPT, form = fields, number?: string) => {
+  // A run that a failed test leaves would keep the process alive.
+  t.after(() => s.emitter.emit("SIGINT", "SIGINT"));
+  /** Opens attempt `attempt`, whose page sends the form, then declines or accepts the offer. */
+  const open = async (
+    attempt = ATTEMPT,
+    form = fields,
+    number?: string,
+    asks = number !== undefined,
+    answers: "accept" | "decline" = "decline",
+  ) => {
     const peer = await run.f.join(run.linkId, attempt);
-    const body = encodeFields(form, group, number !== undefined, from);
-    peer.onOpen?.(
-      acceptingChannel(run.answer.link.secret, attempt, 0, 0, "decline", undefined, body),
-      { ...openInfo(), checkNumber: Promise.resolve(number ?? "") },
+    peer.onOffer?.();
+    const body = encodeFields(form, group, asks, from);
+    const channel = acceptingChannel(
+      run.answer.link.secret,
+      attempt,
+      answers === "accept" ? 128 : 0,
+      0,
+      answers,
+      undefined,
+      body,
     );
+    const send = channel.send.bind(channel) as (data: Uint8Array) => void;
+    Object.assign(channel, {
+      send(data: Uint8Array) {
+        frames += 1;
+        send(data);
+      },
+    });
+    peer.onOpen?.(channel, { ...openInfo(), checkNumber: Promise.resolve(number ?? "") });
     return peer;
+  };
+  let frames = 0;
+  /** Waits until --check asks about `number`, and its keys count. */
+  const numbered = async (number: string) => {
+    await until(() => run.err.text.includes(`Safety number: ${number}\n`));
+    t.mock.timers.tick(500);
+    await until(() =>
+      run.err.text.endsWith("Press y if it is the same number, n if it differs.\n"),
+    );
   };
   /** Waits until the prompt is raw, lets its early input's quiet period pass, then until stderr ends with the prompt of `label` or of a choice. */
   const prompted = async (field: string | ChoiceField = "Code") => {
@@ -1430,8 +1473,22 @@ async function typing(
   /** The terminal is given back and no listener is left. */
   const restored = () => keys.untouched() && s.emitter.eventNames().length === 0;
   const hosted = () => run.f.sent.flatMap((m) => (m.t === "host" ? [m.links] : [])).at(-1);
-  return { ...run, keys, signals: s, open, prompted, type, restored, hosted };
+  return {
+    ...run,
+    keys,
+    signals: s,
+    open,
+    numbered,
+    prompted,
+    type,
+    restored,
+    hosted,
+    /** How many frames went out: each connection's INIT, and META once it sends. */
+    frames: () => frames,
+  };
 }
+
+const ONE_FILE: Field[] = [{ kind: "file", label: "Contract" }];
 
 async function until(reached: () => boolean) {
   const deadline = performance.now() + 5000;
@@ -1440,6 +1497,165 @@ async function until(reached: () => boolean) {
     await tick();
   }
 }
+
+for (const asks of [true, false]) {
+  test(`--check sends only after y, whether or not the form asks to show the number (${asks})`, async (t) => {
+    const run = await typing(t, { check: true, fields: ONE_FILE });
+    assert.ok(run.keys.untouched(), "no question before the form");
+    await run.open(ATTEMPT, undefined, "482 913", asks);
+    await until(() => run.err.text.includes("Safety number: 482 913\n"));
+    run.keys.type("y");
+    await run.numbered("482 913");
+    await tick();
+    assert.equal(run.frames(), 1, "only INIT: a key typed early is no answer");
+    run.keys.type("y");
+    assert.equal(await run.code, EXIT.declined);
+    assert.equal(run.frames(), 2, "INIT and META");
+    assert.equal(run.err.text.match(/Safety number/g)?.length, 1);
+    assert.ok(run.restored());
+    assert.deepEqual(run.out, []);
+  });
+}
+
+test("--check ends with exit 1 on n, and sends nothing", async (t) => {
+  const run = await typing(t, { check: true, fields: ONE_FILE });
+  await run.open(ATTEMPT, undefined, "482 913");
+  await run.numbered("482 913");
+  run.keys.type("n");
+  assert.equal(await run.code, EXIT.error);
+  assert.equal(run.frames(), 1, "only INIT");
+  assert.match(
+    run.err.text,
+    /\nThe safety numbers don't match, so nothing was sent\. .*new request link/,
+  );
+  assert.ok(run.restored());
+});
+
+test("--check ends with exit 1 on a group's form, with no question and nothing sent", async (t) => {
+  const run = await typing(t, { check: true, group: true });
+  await run.open(ATTEMPT, undefined, "482 913", false);
+  assert.equal(await run.code, EXIT.error);
+  assert.equal(run.frames(), 1, "only INIT");
+  assert.doesNotMatch(run.err.text, /482 913|Code: /);
+  assert.match(run.err.text, /open to a group.*Ask for a link for one person\.\n$/);
+  assert.ok(run.keys.untouched());
+});
+
+for (const asks of [true, false]) {
+  test(`--check asks before any text, again on each new connection, and no more after y (${asks})`, async (t) => {
+    const run = await typing(t, { check: true });
+    const first = await run.open(ATTEMPT, undefined, "111 111", asks);
+    await run.numbered("111 111");
+    first.onClose?.("channel-closed");
+    await until(() => run.err.text.includes("The connection ended before you answered.\n"));
+    const second = await run.open(ATTEMPT_2, undefined, "222 222", asks);
+    await run.numbered("222 222");
+    assert.ok(!run.err.text.includes(fieldPrompt("Code")), "no text is asked for yet");
+    run.keys.type("y");
+    await run.prompted();
+    second.onClose?.("channel-closed");
+    await run.open(`${"C".repeat(21)}A`, undefined, "333 333", asks);
+    await run.type("hunter2\r");
+    assert.equal(await run.code, EXIT.declined);
+    assert.equal(run.err.text.match(/Press y/g)?.length, 2, "a match holds for the link");
+    // The requester may still be asked about it, and then needs it read out.
+    assert.equal(run.err.text.includes("Safety number: 333 333\n"), asks);
+    assert.ok(run.restored());
+  });
+}
+
+const NO_MORE = "No more safety numbers: ";
+
+for (const asks of [true, false]) {
+  test(`after y the run goes on past its fifth connection, and says once why no number shows if the form asks (${asks})`, async (t) => {
+    const run = await typing(t, { check: true });
+    const attempt = (n: number) => `${String(n).padStart(21, "D")}A`;
+    let peer = await run.open(attempt(1), undefined, "100 001", asks);
+    await run.numbered("100 001");
+    run.keys.type("y");
+    await run.prompted();
+    for (let n = 2; n <= 7; n++) {
+      peer.onClose?.("channel-closed");
+      peer = await run.open(attempt(n), undefined, `100 00${n}`, asks);
+      // The form comes in the meantime.
+      await until(() => !asks || n > 5 || run.err.text.includes(`Safety number: 100 00${n}\n`));
+      await turns(50);
+      t.mock.timers.tick(TAKE_MS - 1);
+      assert.ok(n > 6 || !run.err.text.includes(NO_MORE), "not at once");
+      t.mock.timers.tick(1);
+    }
+    if (asks) {
+      await until(() => {
+        t.mock.timers.tick(TAKE_MS);
+        return run.err.text.includes(NO_MORE);
+      });
+    }
+    await run.type("hunter2\r");
+    assert.equal(await run.code, EXIT.declined);
+    assert.equal(run.err.text.match(/Safety number: /g)?.length, asks ? 5 : 1);
+    assert.equal(run.err.text.split(NO_MORE).length - 1, asks ? 1 : 0);
+  });
+}
+
+test("a taken file that goes on past the fifth connection says nothing about safety numbers", async (t) => {
+  const run = await typing(t, { fields: ONE_FILE });
+  for (let n = 1; n <= 7; n++) {
+    const before = run.frames();
+    const attempt = `${String(n).padStart(21, "D")}A`;
+    const peer = await run.open(attempt, undefined, `100 00${n}`, true, "accept");
+    // INIT, META and, once it was taken, CHUNK.
+    await until(() => run.frames() >= before + 3);
+    assert.ok(!run.err.text.includes(NO_MORE), "not before the page could take it");
+    t.mock.timers.tick(TAKE_MS);
+    if (n < 7) {
+      peer.onClose?.("channel-closed");
+    }
+  }
+  assert.equal(run.err.text.match(/Safety number: /g)?.length, 5);
+  assert.ok(!run.err.text.includes(NO_MORE));
+});
+
+test("--check stops --wait while it asks, and the fifth connection's end sends nothing", async (t) => {
+  const run = await typing(t, { check: true, fields: ONE_FILE });
+  for (const [i, letter] of ["A", "B", "C", "D", "E"].entries()) {
+    const peer = await run.open(`${letter.repeat(21)}A`, undefined, `111 11${i}`);
+    await run.numbered(`111 11${i}`);
+    t.mock.timers.tick(WAIT_MS * 3);
+    await tick();
+    assert.equal(run.f.closes(), 0, "still asking");
+    peer.onClose?.("channel-closed");
+    await until(() => !run.keys.stdin.raw);
+  }
+  assert.equal(await run.code, EXIT.failed);
+  assert.equal(run.frames(), 5, "one INIT each");
+  assert.match(run.err.text, /ended 5 times, so this run makes no more\./);
+});
+
+for (const how of ["\x03", "SIGTERM"]) {
+  test(`${JSON.stringify(how)} at --check's question gives the terminal back and says nothing more`, async (t) => {
+    const run = await typing(t, { check: true, fields: ONE_FILE });
+    await run.open(ATTEMPT, undefined, "482 913");
+    await run.numbered("482 913");
+    const before = run.err.text;
+    if (how === "SIGTERM") {
+      run.signals.emitter.emit(how, how);
+    } else {
+      run.keys.type(how);
+    }
+    assert.equal(await run.code, how === "SIGTERM" ? 143 : 130);
+    assert.equal(run.err.text, before);
+    assert.equal(run.frames(), 1, "only INIT");
+    assert.ok(run.restored());
+  });
+}
+
+test("--check on a terminal that won't go into raw mode sends nothing and exits 1", async (t) => {
+  const run = await typing(t, { check: true, fields: ONE_FILE, rawFails: true });
+  await run.open(ATTEMPT, undefined, "482 913");
+  assert.equal(await run.code, EXIT.error);
+  assert.equal(run.frames(), 1, "only INIT");
+  assert.match(run.err.text, /so the safety number can't be confirmed\.\n$/);
+});
 
 /** What the prompt writes as it gives the terminal back. */
 const PASTE_OFF = "\x1b[?2004l";

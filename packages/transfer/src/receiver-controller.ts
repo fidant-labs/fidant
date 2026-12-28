@@ -347,9 +347,9 @@ const MAX_REJOINS = 4;
 /**
  * Connections of a one-to-one request, or of a link with the safety number, that sent their answer,
  * which tells the other end the number, before only `start()` makes another (decisions 0127 point 7
- * and 0186).
+ * and 0186). A request's pinned sender still connects after them, but no number shows (0228).
  */
-const MAX_ANSWERS = 5;
+export const MAX_ANSWERS = 5;
 
 /**
  * How many new attempts `refused` with `turn` starts by itself before the next `start()`.
@@ -534,10 +534,11 @@ export type ReceiverRequest = {
       /** FORM asks the sender to show the connection's safety number (decision 0120). */
       number?: boolean;
       /**
-       * With `number`: called with the sender key and the connection's safety number once the data
-       * channel opens, and with undefined once that connection ends.
+       * Called with the sender key and the connection's safety number once the data channel opens,
+       * whether or not FORM asks for it (decision 0127 point 6), and with undefined once that
+       * connection ends. null: MAX_ANSWERS connections before it answered, so no number shows (0228).
        */
-      onNumber?(key: string, number: string | undefined): void;
+      onNumber?(key: string, number: string | null | undefined): void;
       group?: undefined;
     }
   | {
@@ -625,9 +626,8 @@ export type ReceiverController = {
   /**
    * A one-to-one request pins `key`, unless a key is pinned already: the requester answered its
    * safety number (decision 0120). Once pinned, any other sender key ends its pairing unanswered.
-   * With `matched`, the requester said it matches, and MAX_ANSWERS counts no more connections.
    */
-  pin(key: string, matched: boolean): void;
+  pin(key: string): void;
   /**
    * Clears the pin and discards a kept part, since a new sender never continues another sender's
    * file: Wait for a new sender.
@@ -775,12 +775,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   };
   // A one-to-one request's pin: the only sender key it pairs with once set (decision 0107).
   let pinned: string | undefined;
-  // MAX_ANSWERS' count since `start()`, and whether a match or a take ended it.
+  // MAX_ANSWERS' count since `start()`.
   let answers = 0;
-  let trusted = false;
   const unpin = () => {
     pinned = undefined;
-    trusted = false;
     discard();
     oneToOne?.onSenderKey(undefined);
   };
@@ -987,9 +985,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
 
     /** The answered connections MAX_ANSWERS counts, this attempt's included. */
     const spent = () => {
-      const guess = oneToOne ? !trusted : options.link && attempt.peer?.check;
+      const guess = oneToOne || (options.link && attempt.peer?.check);
       return answers + (guess && attempt.peer?.answered ? 1 : 0);
     };
+    /** Whether only `start()` makes another connection. A pinned sender goes on, with no number shown. */
+    const usedUp = () => spent() >= MAX_ANSWERS && pinned === undefined;
 
     /**
      * Starts the next attempt by itself. Every new attempt but start()'s comes through here.
@@ -1006,7 +1006,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       ) {
         return false;
       }
-      if (spent() >= MAX_ANSWERS) {
+      if (usedUp()) {
         finish(LOST, false, true);
         return true;
       }
@@ -1038,7 +1038,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (options.link && neverOpened) {
         return { type: "error", problem: "connect" };
       }
-      const spentAll = !took && (rejoins >= MAX_REJOINS || spent() >= MAX_ANSWERS);
+      const spentAll = !took && rejoins >= MAX_REJOINS;
       return group || guessable || neverOpened || spentAll ? LOST : undefined;
     };
     /** With "continue": what follows a lost connection. */
@@ -1481,12 +1481,13 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       // With "continue", what an attempt that is no longer current received still ends the run.
       const settle = (end: ReceiverEnd, lingers: boolean | Promise<void> = false) =>
         carries && latest !== attempt ? endRun(end) : finish(end, lingers);
-      // A Safety-number request's page compares this connection's number (decision 0120).
+      // A request's page shows this connection's number, and with `number` compares it.
       const { senderKey, signal } = attempt;
-      if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
+      if (oneToOne?.onNumber && senderKey !== undefined) {
         const { onNumber } = oneToOne;
+        const withheld = answers >= MAX_ANSWERS;
         void info.checkNumber.then(
-          (number) => !signal.aborted && onNumber(senderKey, number),
+          (number) => !signal.aborted && onNumber(senderKey, withheld ? null : number),
           () => {},
         );
         signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
@@ -1564,7 +1565,6 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               // The first take (the page's own under the cap, or Receive) pins this sender (0107, 0114, 0121).
               if (oneToOne && attempt.senderKey !== undefined && !signal.aborted) {
                 pinned ??= attempt.senderKey;
-                trusted = true;
               }
             }
             return sink;
@@ -2209,10 +2209,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     get pinned() {
       return pinned !== undefined;
     },
-    pin(key, matched) {
+    pin(key) {
       if (oneToOne) {
         pinned ??= key;
-        trusted ||= matched && pinned === key;
       }
     },
     unpin,

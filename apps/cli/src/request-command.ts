@@ -16,6 +16,7 @@
 
 import type { Field } from "@fidant/transfer/form";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
+import { MAX_ANSWERS } from "@fidant/transfer/receiver-controller";
 import { createRequest, SENDER_FINGERPRINT_LABEL } from "@fidant/transfer/request";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import type { CheckPromptOptions } from "./check-prompt.ts";
@@ -429,6 +430,8 @@ export function reporter(
   let shown = -1;
   let size = 0;
   let dropped = false;
+  let numbered = false;
+  let withheld = false;
   const said = new Set<string>();
   /** After a drop the sender is the same one, and every new attempt may wait for the relay. */
   const oncePerDrop = (line: string) => {
@@ -441,6 +444,21 @@ export function reporter(
   };
   return (event) => {
     switch (event.type) {
+      case "number":
+        log(`Safety number: ${event.number}`);
+        if (!numbered) {
+          numbered = true;
+          log("If the sender asks for it, read it to them by phone or in person.");
+        }
+        break;
+      case "number-withheld":
+        if (!withheld) {
+          withheld = true;
+          log(
+            `No more safety numbers: this run has had ${MAX_ANSWERS} connections, and every new number gives someone in between another chance. If the sender still needs to compare, press Ctrl-C and run fidant request again for a new link.`,
+          );
+        }
+        break;
       case "sender-key":
         log(fingerprintLine(event.fingerprint));
         break;

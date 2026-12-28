@@ -130,10 +130,11 @@ type OneToOneRequest = {
   /** FORM asks the sender to show the connection's safety number (decision 0120). */
   number?: boolean;
   /**
-   * With `number`: called with the sender key and the connection's safety number once the data
-   * channel opens, and with undefined once that connection ends.
+   * Called with the sender key and the connection's safety number once the data channel opens,
+   * whether or not FORM asks for it, null when none shows any more (decision 0228), and with
+   * undefined once that connection ends.
    */
-  onNumber?(key: string, number: string | undefined): void;
+  onNumber?(key: string, number: string | null | undefined): void;
   onSubmission?: undefined;
 };
 
@@ -188,7 +189,6 @@ export function ReceivePage({
   request,
   holdFile = false,
   pin,
-  matched = false,
   onReport,
   onBar,
 }: {
@@ -207,8 +207,6 @@ export function ReceivePage({
   holdFile?: boolean;
   /** A one-to-one request's sender key whose safety number the requester answered, which pins it (decision 0120). */
   pin?: string | undefined;
-  /** The requester's answer was that the number matches. */
-  matched?: boolean;
   /** Told what happens on a request, until it unmounts, for its card's activity log. The first render's is kept. */
   onReport?: (report: RequestReport) => void;
   /** Told what this page adds to the request page's one bottom bar, and undefined once it goes. Without it, the page draws its own. */
@@ -762,9 +760,9 @@ export function ReceivePage({
   // Answering the number pins its sender key, so only Wait for a new sender lets another in (0120).
   useEffect(() => {
     if (pin !== undefined) {
-      controllerRef.current?.pin(pin, matched);
+      controllerRef.current?.pin(pin);
     }
-  }, [pin, matched]);
+  }, [pin]);
 
   useEffect(() => {
     if (!preview) {

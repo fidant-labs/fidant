@@ -23,6 +23,12 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 // fingerprint matches in full), the page takes no answer, not even one under the cap (decision
 // 0121), and holds Download and Show of one it already took. An empty field holds nothing back.
 
+/**
+ * How long a new connection has to continue an answer that the requester's side took, before a page
+ * or the CLI shows what a new answer needs: its number, or that none shows any more (decision 0228).
+ */
+export const TAKE_MS = 2000;
+
 /** Whether the page pairs with a sender's public key: any before the pin, only the pinned one after. */
 export function takesSender(pinned: string | undefined, offered: string): boolean {
   return pinned === undefined || offered === pinned;
@@ -68,14 +74,17 @@ export function holdsFile(result: FingerprintResult, numberMatched = true): bool
 }
 
 /**
- * A Safety-number link's check: the sender key its verdict belongs to, the number of that key's
- * current connection (undefined between connections), the requester's verdict (undefined until
- * answered), and whether the requester put the question off with "Not now".
+ * A one-person link's number, and a Safety-number link's check: the sender key the verdict belongs
+ * to, the number of that key's current connection (undefined between connections, null once the page
+ * shows no more of them, 0228), the requester's
+ * verdict (undefined until answered), the number it was about, and whether the requester put the
+ * question off with "Not now".
  */
 export type NumberCheck = {
   key: string;
-  number: string | undefined;
+  number: string | null | undefined;
   said: boolean | undefined;
+  about?: string;
   later: boolean;
 };
 
@@ -88,7 +97,7 @@ export type NumberCheck = {
 export function numberCheck(
   check: NumberCheck | undefined,
   key: string,
-  number: string | undefined,
+  number: string | null | undefined,
 ): NumberCheck | undefined {
   if (check?.key !== key) {
     return number === undefined ? check : { key, number, said: undefined, later: false };
@@ -106,7 +115,7 @@ export function answerCheck(
   number: string,
   same: boolean,
 ): NumberCheck | undefined {
-  return check?.number === number ? { ...check, said: same, later: false } : check;
+  return check?.number === number ? { ...check, said: same, about: number, later: false } : check;
 }
 
 /** Whether the requester said "It matches" for the sender key `key`. */

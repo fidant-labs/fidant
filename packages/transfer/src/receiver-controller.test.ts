@@ -422,7 +422,7 @@ test("a request's sender key derives the secret and passes the pin before any pe
     { receive: offers(offered) },
   );
   // Another sender's pin, cleared: unpin lets the next key in and says no key is current.
-  h.controller.pin("another sender", true);
+  h.controller.pin("another sender");
   h.controller.unpin();
   h.controller.start();
   await openSocket(h);
@@ -460,7 +460,7 @@ test("a request's sender key the pin refuses, or no key at all, ends the pairing
       request: { ...oneToOne(request), onSenderKey: () => assert.fail("no key taken") },
     });
     if (pinned) {
-      h.controller.pin("another sender", true);
+      h.controller.pin("another sender");
     }
     h.controller.start();
     await openSocket(h);
@@ -1577,60 +1577,102 @@ for (const afterLoss of ["ask", "continue"] as const) {
   });
 }
 
-test("a one-to-one request's connections count until the requester says the number matches", async (t) => {
+/** A one-to-one request that takes every offer, and what each of its connections showed. */
+async function takingRequest(
+  t: Parameters<typeof harness>[0],
+  overrides: Parameters<typeof harness>[2] = {},
+) {
   const { request, sender } = await requestAndSender();
-  const h = harness(t, { request: oneToOne(request) }, { delays: AT_ONCE });
-  h.controller.start();
-  const leave = async () => {
-    await pairRequest(h, request.linkId, sender.jobKey);
-    h.receive({ t: "host-gone" });
+  const shown: (string | null)[] = [];
+  const onNumber = (_key: string, number: string | null | undefined) => {
+    if (number !== undefined) {
+      shown.push(number);
+    }
   };
-  for (let i = 0; i < 4; i++) {
-    await leave();
-  }
-  // Said to differ: the key is pinned, and the count goes on.
-  h.controller.pin(sender.jobKey, false);
-  await pairRequest(h, request.linkId, sender.jobKey);
-  h.controller.pin(sender.jobKey, true);
-  for (let i = 0; i < 6; i++) {
-    h.receive({ t: "host-gone" });
-    await pairRequest(h, request.linkId, sender.jobKey);
-  }
-  assert.deepEqual(h.ends, []);
-
-  // Wait for a new sender clears the match but not the count: 4 before it, so the next one is the fifth.
-  h.controller.unpin();
-  const sockets = h.sockets.length;
-  h.receive({ t: "host-gone" });
-  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
-  assert.equal(h.sockets.length, sockets);
-});
-
-test("a one-to-one request's connections count no more once an offer is taken", async (t) => {
-  const { request, sender } = await requestAndSender();
   const h = harness(
     t,
-    { request: oneToOne(request) },
+    { request: { ...oneToOne(request), onNumber } },
     {
       receive: () => ({
         offer: async () => countingSink(),
         onResume: () => {},
         onProgress: () => {},
       }),
-      afterLoss: "continue",
-      accepted: () => false,
       delays: AT_ONCE,
+      ...overrides,
     },
   );
   h.controller.start();
-  await pairRequest(h, request.linkId, sender.jobKey);
-  sendBundle(h, { secret: sender.link.secret, size: 100, request: true }).catch(() => {});
-  await until(() => h.controller.pinned, "the take");
-  for (let i = 0; i < 8; i++) {
-    h.receive({ t: "host-gone" });
-    await pairRequest(h, request.linkId, sender.jobKey);
+  return {
+    h,
+    shown,
+    /** The sender connects, tells its number and, with `offers`, has its offer taken. */
+    async connect(offers: boolean) {
+      const before = shown.length;
+      const peer = await pairRequest(h, request.linkId, sender.jobKey);
+      if (!offers) {
+        peer.onOpen(silentChannel(), openInfo());
+      } else {
+        const channels = channelPair();
+        t.after(() => channels.sender.close());
+        sendBundle(h, { secret: sender.link.secret, size: 100, request: true }, channels).catch(
+          () => {},
+        );
+        await until(() => h.controller.attempt?.receiving === true, "the take");
+      }
+      await until(() => shown.length > before, "the connection's number");
+    },
+    answer: () => h.controller.pin(sender.jobKey),
+  };
+}
+
+test("a one-to-one request shows no number after 5 answered connections, takes included, and goes on after a take", async (t) => {
+  const { h, shown, connect } = await takingRequest(t);
+  for (let i = 0; i < 4; i++) {
+    await connect(true);
+    const { length } = h.sockets;
+    h.receive({ t: "refused", reason: "turn" });
+    await until(() => h.sockets.length > length, "the next attempt");
   }
-  assert.deepEqual(h.ends, []);
+  for (let i = 0; i < 4; i++) {
+    await connect(false);
+    h.receive({ t: "host-gone" });
+  }
+  assert.deepEqual(h.ends, [], "the taken sender can still connect");
+  assert.equal(shown.filter((number) => number !== null).length, 5);
+  assert.deepEqual(shown.slice(5), [null, null, null]);
+
+  h.controller.start();
+  await connect(false);
+  assert.notEqual(shown.at(-1), null, "a click starts the count over");
+});
+
+for (const afterLoss of ["ask", "continue"] as const) {
+  test(`a one-to-one request whose number was answered goes on, with no number after 5 connections (${afterLoss})`, async (t) => {
+    const run = afterLoss === "continue" ? { afterLoss, accepted: () => false } : {};
+    const { h, shown, connect, answer } = await takingRequest(t, run);
+    for (let i = 0; i < 8; i++) {
+      await connect(false);
+      answer();
+      h.receive({ t: "host-gone" });
+    }
+    assert.deepEqual(h.ends, []);
+    assert.equal(shown.filter((number) => number !== null).length, 5);
+    assert.deepEqual(shown.slice(5), [null, null, null]);
+  });
+}
+
+test("a one-to-one request that dropped its sender's pin ends at the next loss after 5 connections", async (t) => {
+  const { h, connect, answer } = await takingRequest(t);
+  for (let i = 0; i < 6; i++) {
+    await connect(false);
+    answer();
+    if (i === 5) {
+      h.controller.unpin();
+    }
+    h.receive({ t: "host-gone" });
+  }
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
 });
 
 test("a one-to-one request's fifth answered connection lost before the offer ends once", async (t) => {

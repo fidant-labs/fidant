@@ -57,7 +57,7 @@ export const OTHER_GAPS: readonly Gap[] = [
   },
   {
     issue: null,
-    why: "The CLI gives none of the pages' short safety tips: to send a link in a private message, to compare the safety number in a call, to ask about a file you didn't expect, and that files aren't scanned for viruses (FID-56).",
+    why: "The CLI gives none of the pages' short safety tips: to send a link in a private message, to compare the safety number in a call (only fidant submit --check says so), to ask about a file you didn't expect, and that files aren't scanned for viruses (FID-56).",
   },
   {
     issue: "FID-673",

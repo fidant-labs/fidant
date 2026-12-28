@@ -120,7 +120,12 @@ test("numberCheck asks again for a new number that was put off, and keeps a diff
 
 test("answerCheck takes an answer only about the number the dialog showed", () => {
   const a: NumberCheck = { key: "A", number: "123 456", said: undefined, later: true };
-  assert.deepEqual(answerCheck(a, "123 456", true), { ...a, said: true, later: false });
+  assert.deepEqual(answerCheck(a, "123 456", true), {
+    ...a,
+    said: true,
+    about: "123 456",
+    later: false,
+  });
   assert.equal(numberMatched(answerCheck(a, "123 456", true), "A"), true);
   // The sender changed while the requester compared: the click was about A's number, not B's.
   const b = numberCheck(a, "B", "654 321");

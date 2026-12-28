@@ -36,8 +36,9 @@
 // - No email. With `check`, every link the run hosts (but an answered request's) has the
 //   safety number on, as the page's with its check ticked: the controller reports each number
 //   (`onCheckNumber`), the view shows it, and `confirm` gives the sender's verdict. The number
-//   is never logged. A request whose FORM asks for the number reports it too, with no check to
-//   confirm: `fidant submit` prints it for the requester to compare (0120 point 4).
+//   is never logged. A request whose FORM asks for the number reports it too: `fidant submit`
+//   prints it for the requester to compare (0120 point 4). With `askNumber` the sender is asked
+//   about a request's number first, whatever FORM says (0127 point 9).
 //
 // A dropped signaling socket is taken over as the page does (0033): the
 // controller keeps each link's resume token for its attempt in memory only, and
@@ -93,13 +94,15 @@ import { BUNDLE_NAME, bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transf
 import { type Field, MAX_FIELDS, sameFields } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
+import { TAKE_MS } from "@fidant/transfer/request-pin";
 import { type FileSource, type SendPayload, watchReads } from "@fidant/transfer/send-file";
 import {
   type Capability,
   createSenderController,
+  type FormCheck,
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
-import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
+import { CHECK_ATTEMPTS, findRecipient, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling, REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { hashSource } from "./hash.ts";
@@ -140,9 +143,22 @@ export type SenderOptions = SenderInput & {
   check?: boolean;
   /**
    * Called with a check link's safety number once its channel opens, for the view to show and
-   * the sender to compare, and with a request's when its FORM asks for it (0120). Never log it.
+   * the sender to compare, and with a request's when its FORM asks for it (0120), unless
+   * `askNumber` asks about it. Never log it.
    */
   onCheckNumber?(linkId: string, number: string): void;
+  /**
+   * Submitting to a request: asks the sender whether the requester's side shows the same `number`,
+   * before anything is asked for or sent (0127). True is a match, which holds for the link's later
+   * connections too, and false says that they differ. Undefined, as when `signal` aborted with the
+   * connection, is no answer: the next connection asks again.
+   */
+  askNumber?(number: string, signal: AbortSignal): Promise<boolean | undefined>;
+  /**
+   * With `askNumber`: the link can't be sent to, because the numbers differ or because it is a
+   * group's, which has no number. The attempt sends nothing until it ends: the caller ends the run.
+   */
+  onUnchecked?(linkId: string, why: "differs" | "no-number"): void;
   /** The sender's own name, which META carries to every recipient; checked by fromProblem. */
   from?: string;
   /** Status lines for a person; never file content or keys. */
@@ -472,13 +488,28 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     }
     return sending(answers)();
   };
-  const onForm = (
+  /** Sends nothing: the attempt ends when the caller removes the link or closes. */
+  const nothing = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) => {
+      if (signal.aborted) {
+        reject(signal.reason);
+      }
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  // Whether this connection's FORM asks to show the number, and whether the sender said that one matches.
+  let numberAsked = false;
+  let numberMatched = false;
+  let withheldSaid = false;
+  let withheld: ReturnType<typeof setTimeout> | undefined;
+  const onForm = async (
     linkId: string,
     fields: Field[],
     signal: AbortSignal,
     group: boolean,
     requester: string,
+    check: FormCheck,
   ): Promise<SendPayload> => {
+    numberAsked = check.asked;
     if (!form) {
       form = fields;
       formGroup = group;
@@ -508,13 +539,24 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     if (problem) {
       log(problem);
       options.onFormProblem?.(linkId);
-      // Sends nothing: the attempt ends when the caller removes the link or closes.
-      return new Promise((_, reject) => {
-        if (signal.aborted) {
-          reject(signal.reason);
-        }
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      return nothing(signal);
+    }
+    const { askNumber } = options;
+    if (askNumber) {
+      if (group) {
+        options.onUnchecked?.(linkId, "no-number");
+        return nothing(signal);
+      }
+      await check.matched((number) => {
+        void askNumber(number, signal).then((same) => {
+          if (same) {
+            controller.confirm(linkId, true, number);
+          } else if (same === false) {
+            options.onUnchecked?.(linkId, "differs");
+          }
+        });
       });
+      numberMatched = true;
     }
     if (!answer) {
       answer = fill(fields);
@@ -583,7 +625,24 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         break;
       case "check-number":
         // Only forwarded: the sender never logs it. fidant submit prints a request's (0120).
-        options.onCheckNumber?.(event.linkId, event.number);
+        if (!form || (numberAsked && (numberMatched || !options.askNumber))) {
+          options.onCheckNumber?.(event.linkId, event.number);
+        }
+        break;
+      case "number-withheld":
+        // As the submit page: an answer that was taken goes on within TAKE_MS, and needs no number.
+        clearTimeout(withheld);
+        if (numberAsked && !withheldSaid) {
+          withheld = setTimeout(() => {
+            if (findRecipient(controller.state(), event.linkId)?.status !== "offered") {
+              return;
+            }
+            withheldSaid = true;
+            log(
+              `No more safety numbers: this run has had ${CHECK_ATTEMPTS} connections, and every new number gives someone in between another chance. If the person who asked still needs to compare, press Ctrl-C and run fidant submit again.`,
+            );
+          }, TAKE_MS);
+        }
         break;
       case "socket-open":
         heldFrom = Date.now();
@@ -642,6 +701,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         return closing;
       }
       hashing.abort();
+      clearTimeout(withheld);
       server.done();
       const socketClosed = controller.close();
       for (const source of opened) {

@@ -13,6 +13,9 @@
 // its ask alerts and the trace log. usePrepared (lib/use-prepared.ts, shared the same way) bundles and
 // hashes what goes. The page owns what a person sees and does.
 //
+// With "Verification" on Safety number, the controller sends nothing of the answer until the submitter
+// said in the dialog that the requester sees the same number (number-check.ts, decision 0127).
+//
 // What is filled in, its file names and the keys stay in this tab and go to the requester's page
 // encrypted. The server gets only the link ID, attempt IDs, opaque sealed signals, refusal reasons,
 // connection paths and the relay choice.
@@ -21,6 +24,7 @@ import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import { fileProblem } from "@fidant/transfer/frames";
 import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
+import { TAKE_MS } from "@fidant/transfer/request-pin";
 import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
 import {
@@ -32,7 +36,9 @@ import {
 } from "@fidant/transfer/sender-state";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
+import { CheckDialog } from "../../components/CheckDialog.tsx";
 import { TextLink } from "../../components/Link.tsx";
+import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
 import { Page } from "../../components/layout.tsx";
 import { NameField } from "../../components/NameField.tsx";
@@ -46,18 +52,25 @@ import { share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
 import { glideTo } from "../../lib/navigate.ts";
-import { armSound, notify } from "../../lib/notify.ts";
+import { armSound, beep, notify } from "../../lib/notify.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
 import type { ErrorOf } from "../send/SendPage.tsx";
 import { FileBox, FormFill } from "./FormFill.tsx";
 import type { LostFiles } from "./form-fill.ts";
-import { KeyCheck, SubmissionCard, SubmitNotice, WaitingHint } from "./SubmissionCard.tsx";
+import { holdOf, type NumberAnswer } from "./number-check.ts";
+import {
+  CHECK_ID,
+  KeyCheck,
+  SubmissionCard,
+  SubmitNotice,
+  WaitingHint,
+} from "./SubmissionCard.tsx";
 import { problemOf } from "./submit-status.ts";
 
-/** The answer to the form: Submit resolves it, and every attempt awaits it. */
-const answer = () => Promise.withResolvers<SendPayload>();
+/** The answer to the form, and whether it waits for the safety number: Submit resolves it, and every attempt awaits it. */
+const answer = () => Promise.withResolvers<{ payload: SendPayload; check: boolean }>();
 
 /** The controller's name for its one link. Never shown or sent. */
 const LINK_NAME = "request";
@@ -77,7 +90,11 @@ export type SubmitPreview = {
   hash?: Hash;
   fileError?: ErrorOf<"fileError">;
   sender?: SenderState;
-  number?: string;
+  number?: string | null;
+  verify?: LinkKind;
+  numberAnswer?: NumberAnswer;
+  matched?: string;
+  groupRefused?: boolean;
   formChanged?: boolean;
   submitted?: boolean;
   lostServer?: boolean;
@@ -136,8 +153,20 @@ export function SubmitPage({
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [fingerprint, setFingerprint] = useState<string | undefined>(undefined);
-  // The open connection's safety number: on screen only, gone with its connection.
-  const [number, setNumber] = useState<string | undefined>(undefined);
+  // The open connection's safety number: on screen only, gone with its connection. null: none shows
+  // any more for this link (decision 0228).
+  const [number, setNumber] = useState<string | null | undefined>(undefined);
+  const [withheld, setWithheld] = useState(false);
+
+  // The form asks to show the number (decision 0120).
+  const [numberAsked, setNumberAsked] = useState(false);
+  const [verify, setVerify] = useState<LinkKind>("plain");
+  const verifyTouched = useRef(false);
+  // The number the submitter said matches: that holds for the link, whatever number comes later.
+  const [matched, setMatched] = useState<string | undefined>(undefined);
+  const [numberAnswer, setNumberAnswer] = useState<NumberAnswer | undefined>(undefined);
+  // Submit was pressed with Safety number on a group's request, which has none (0127 point 8).
+  const [groupRefused, setGroupRefused] = useState(false);
 
   // Mutable state used from network callbacks, outside render.
   // The job key pair, made once for the request link: the requester's page pins the first key it
@@ -155,7 +184,7 @@ export function SubmitPage({
           capabilities: ALL_CAPABILITIES,
           // What a request sends comes from `onForm`.
           payload: () => undefined,
-          onForm: async (linkId, fields, _signal, isGroup, name) => {
+          onForm: async (linkId, fields, _signal, isGroup, name, check) => {
             const known = formRef.current;
             if (known && (!sameFields(known, fields) || isGroup !== groupRef.current)) {
               // Never the new form under the old input: the page stops hosting and says to reload.
@@ -171,6 +200,11 @@ export function SubmitPage({
             setGroup(isGroup);
             setRequester(name);
             setForm(fields);
+            setNumberAsked(check.asked);
+            // The form can turn the check on, never off, and only until the submitter chose.
+            if (check.asked && !verifyTouched.current && !submittedRef.current) {
+              setVerify("check");
+            }
             if (isGroup && !submittedRef.current) {
               // A group's page lets go of the link while its user fills in the form, so others can
               // submit meanwhile; Submit hosts it again with the same key pair (0108 point 5).
@@ -182,7 +216,11 @@ export function SubmitPage({
               }
               throw new Error("a group's request is hosted again at Submit");
             }
-            return answerRef.current.promise;
+            const answered = await answerRef.current.promise;
+            if (answered.check) {
+              setMatched(await check.matched());
+            }
+            return answered.payload;
           },
         }),
       onDelivered: () => {
@@ -202,6 +240,8 @@ export function SubmitPage({
           setNumber(undefined);
         } else if (event.type === "check-number") {
           setNumber(event.number);
+        } else if (event.type === "number-withheld") {
+          setNumber(null);
         }
       },
       ask: { title: t.submit.askTitle, body: t.send.askBody },
@@ -225,6 +265,34 @@ export function SubmitPage({
   // fields (decisions 0107 and 0109).
   const outdated = recipient?.error === SENDER_OUTDATED || (form !== undefined && !fillable);
   const asking = recipient?.ask !== undefined ? recipient.linkId : undefined;
+  const hold = holdOf({
+    submitted,
+    check: verify === "check",
+    matched: matched !== undefined,
+    number: number ?? undefined,
+    answer: numberAnswer,
+  });
+  const asksNumber = hold && !hold.comparable ? number : undefined;
+  // Pressed Submit and left the page: the number may come later. Only fixed text, never the number.
+  useEffect(() => {
+    if (preview || !asksNumber || (shown && document.hasFocus())) {
+      return;
+    }
+    beep(1);
+    return notify(t.submit.askTitle, t.submit.check.held);
+  }, [asksNumber]);
+  // The requester's page takes an answer it continues within TAKE_MS, and then needs no number.
+  const needless = number !== null || recipient?.status !== "offered";
+  useEffect(() => {
+    setWithheld(false);
+    if (needless) {
+      return;
+    }
+    const timer = setTimeout(setWithheld, TAKE_MS, true);
+    return () => clearTimeout(timer);
+  }, [needless]);
+  const shownNumber =
+    numberAsked || verify === "check" ? (number ?? (withheld ? null : undefined)) : undefined;
 
   /** Hosts the request's link, with this page's job key sent first on each new attempt. */
   const hostHere = async () => {
@@ -273,6 +341,10 @@ export function SubmitPage({
     setFileError(preview.fileError ?? "");
     setFingerprint("q3J9xT2mVb7LkP0sWd4HfA");
     setNumber(preview.number);
+    setMatched(preview.matched);
+    setVerify(preview.verify ?? "plain");
+    setNumberAnswer(preview.numberAnswer);
+    setGroupRefused(preview.groupRefused ?? false);
     setLostServer(preview.lostServer ?? false);
     setBroken(preview.broken ?? false);
   }, [preview]);
@@ -314,12 +386,19 @@ export function SubmitPage({
       document.getElementById(id("from"))?.focus();
       return;
     }
+    if (groupRef.current && verify === "check") {
+      setGroupRefused(true);
+      return;
+    }
     // A click or a key press: from here on the page may beep when the request needs an answer.
     armSound();
     submittedRef.current = true;
     setSubmitted(true);
     submittedSizes.add(payload.file.size);
-    answerRef.current.resolve({ ...payload, from: name });
+    answerRef.current.resolve({
+      payload: { ...payload, from: name },
+      check: verify === "check",
+    });
     // A group's page let go of the link once it had the form: it hosts it again, reads the form
     // again on that pairing and sends only if it is unchanged (0108 point 5).
     if (groupRef.current) {
@@ -342,13 +421,14 @@ export function SubmitPage({
   const loseFile = (file: FileSource, name: string) => {
     const stops = submittedRef.current;
     const [link] = senderRef.current.recipients;
-    // A link that is used up takes no new submission, and the notice at Submit says to reload.
-    const again = stops && !(link && controllerRef.current?.usedUp(link.linkId));
-    const problem = again ? "pickedLostSubmitted" : "pickedLostField";
     const focused = document.activeElement;
     if (stops) {
       unlock();
     }
+    // A link that is used up, which it can be only now, takes no new submission, and the notice at
+    // Submit says to reload.
+    const again = stops && !(link && controllerRef.current?.usedUp(link.linkId));
+    const problem = again ? "pickedLostSubmitted" : "pickedLostField";
     prepare([], false);
     setLost((before) => new Map(before).set(file, problem));
     setFileError(problem);
@@ -389,6 +469,17 @@ export function SubmitPage({
     requestAnimationFrame(focusTitle);
   };
 
+  const onCheck = (_id: string, same: boolean, compared: string) => {
+    if (same) {
+      // The controller takes it only for the open connection's number, and `onForm` then goes on.
+      if (recipient) {
+        controllerRef.current?.confirm(recipient.linkId, true, compared);
+      }
+    } else {
+      setNumberAnswer({ number: compared, said: "differs" });
+    }
+  };
+
   const onAllow = () => {
     if (!asking) {
       return;
@@ -414,7 +505,13 @@ export function SubmitPage({
   const barMain = delivered
     ? t.submit.bar.done
     : unfinished
-      ? t.submit.bar.sending
+      ? hold
+        ? hold.differs
+          ? t.submit.check.bar.differs
+          : number
+            ? t.receive.bar.check
+            : t.submit.check.bar.waiting
+        : t.submit.bar.sending
       : submitted
         ? `${t.send.step(2, 2)}: ${t.submit.statusHeading}`
         : `${t.send.step(1, 2)}: ${t.submit.title}`;
@@ -513,6 +610,22 @@ export function SubmitPage({
                 setFromError("");
               }}
             />
+            {/* Beside Submit, also on a group's form: a swapped link can claim to be a group's. */}
+            <LinkKindToggle
+              name={id("verify")}
+              value={verify}
+              hintId={id("verify-hint")}
+              disabled={submitted}
+              class="mt-6"
+              onChange={(kind) => {
+                verifyTouched.current = true;
+                setVerify(kind);
+                setGroupRefused(false);
+              }}
+            />
+            <Hint id={id("verify-hint")} class="mt-2 mb-0">
+              {verify === "check" ? t.submit.check.hint : t.submit.check.linkHint}
+            </Hint>
             <StepActions>
               <Button
                 disabled={
@@ -528,6 +641,11 @@ export function SubmitPage({
                 {t.submit.submit}
               </Button>
             </StepActions>
+            {groupRefused && (
+              <FieldError class="mt-3" role="alert">
+                {t.submit.check.group}
+              </FieldError>
+            )}
             {/* One line that is always there, so its text doesn't move the page. */}
             <Hint class="mt-2 mb-0 min-h-[1lh]">
               {fileStatus === "failed" ? (
@@ -551,6 +669,7 @@ export function SubmitPage({
         <SubmitNotice
           recipient={submitted || blocked ? undefined : recipient}
           usedUp={usedUp}
+          differed={!submitted && usedUp && numberAnswer?.said === "differs"}
           onAllow={onAllow}
           passFocus={focusTitle}
         />
@@ -559,7 +678,12 @@ export function SubmitPage({
             {/* The requester may paste the fingerprint before the reply (0121), so it shows from now. */}
             {/* Not when step 1 says to reload, which makes a new key: after a used-up link too. */}
             {!submitted && !blocked && !usedUp && (
-              <KeyCheck fingerprint={fingerprint} number={number} />
+              <KeyCheck
+                fingerprint={fingerprint}
+                number={shownNumber}
+                matched={matched}
+                check={verify === "check"}
+              />
             )}
             {scriptable && (
               <Hint>
@@ -579,7 +703,15 @@ export function SubmitPage({
           headingId={id("status-heading")}
           headingProps={{ tabIndex: -1 }}
           // Not once it stopped: nothing goes by itself then.
-          lede={recipient?.locked ? undefined : t.submit.statusLede}
+          lede={
+            recipient?.locked
+              ? undefined
+              : hold?.differs
+                ? t.submit.check.differedLede
+                : hold
+                  ? t.submit.check.statusLede
+                  : t.submit.statusLede
+          }
           last
         >
           {recipient?.locked && <div class="h-4" />}
@@ -589,12 +721,33 @@ export function SubmitPage({
             usedUp={usedUp}
             size={fileSize}
             fingerprint={fingerprint}
-            number={number}
+            number={shownNumber}
+            matched={matched}
+            check={verify === "check"}
+            hold={hold}
+            onCompare={() => setNumberAnswer(undefined)}
             onAllow={onAllow}
             onRemove={onRemove}
           />
         </Step>
       )}
+
+      <CheckDialog
+        items={hold && number ? [{ id: CHECK_ID, name: "", number, later: hold.comparable }] : []}
+        onAnswer={onCheck}
+        onLater={() => number && setNumberAnswer({ number, said: "later" })}
+        visible={shown}
+        texts={{
+          titleFor: () => t.receive.bar.check,
+          ask: () => t.submit.check.ask,
+          tip: t.submit.check.tip,
+          matches: t.send.check.matches,
+          differs: t.send.check.differs,
+          matchesFor: () => t.send.check.matches,
+          differsFor: () => t.send.check.differs,
+          later: t.send.check.later,
+        }}
+      />
 
       <PageBar
         main={barMain}

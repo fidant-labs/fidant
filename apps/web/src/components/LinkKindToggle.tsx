@@ -1,5 +1,6 @@
-// The "Verification" toggle on the send page and the Request a file page, which picks the kind of the
-// next link (docs/decisions/0034-verification-toggle.md).
+// The "Verification" toggle: on the send page and the Request a file page it picks the kind of the next
+// link (docs/decisions/0034-verification-toggle.md), and on the submit page whether its user compares
+// the safety number before anything is sent (0127).
 
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -19,8 +20,8 @@ export function LinkKindToggle({
   /** The radios' group name. */
   name: string;
   value: LinkKind;
-  /** The ID of the hint on the page about the safety number, which shows while "check" is picked. */
-  hintId: string;
+  /** The ID of the hint on the page about the picked kind, while one shows. */
+  hintId: string | undefined;
   disabled: boolean;
   /** Its place in the form around it. */
   class: string;
@@ -44,7 +45,7 @@ export function LinkKindToggle({
               class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
               checked={value === kind}
               onChange={() => onChange(kind)}
-              aria-describedby={kind === "check" && value === "check" ? hintId : undefined}
+              aria-describedby={value === kind ? hintId : undefined}
             />
             {t.send.linkKind[kind]}
           </label>

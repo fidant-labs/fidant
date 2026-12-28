@@ -98,13 +98,20 @@ async function start(
   > & {
     /** The test's folder by default; null holds the answer in memory. */
     folder?: string | null;
+    /** Each connection's answer went out, so the other end knows its number. */
+    answered?: boolean;
   } = {},
 ): Promise<Harness> {
   const f = fakes();
   const request = await createRequest("https://fidant.test");
   const events: ReceiverEvent[] = [];
+  const { createPeer } = f.seams;
   const receiver = receiveRequest({
     ...f.seams,
+    ...(options.answered && {
+      createPeer: (given: Parameters<typeof createPeer>[0]) =>
+        Object.assign(createPeer(given), { answered: true }),
+    }),
     request,
     folder: options.folder === null ? undefined : (options.folder ?? dir),
     signalingUrl: "wss://fidant.test/signal",
@@ -819,7 +826,9 @@ type SaveQuestion = { offer: Offered; signal: AbortSignal; answer: (save: boolea
 
 /** A run with `ask`, whose questions the test answers. */
 async function startHolding(
-  options: Pick<ReceiverOptions, "confirm" | "delays" | "maxSize" | "limit"> = {},
+  options: Pick<ReceiverOptions, "confirm" | "delays" | "maxSize" | "limit"> & {
+    answered?: boolean;
+  } = {},
 ): Promise<{ h: Harness; questions: SaveQuestion[] }> {
   const questions: SaveQuestion[] = [];
   const h = await start(undefined, {
@@ -839,7 +848,7 @@ const asked = (questions: SaveQuestion[], count: number) =>
 test("with ask, an offer gets no ACCEPT, pins nobody and makes no file until the answer is yes", async () => {
   const { h, questions } = await startHolding();
   const paired = await pair(h);
-  const { sending, asks, frames } = await offer(paired, "report.txt", "");
+  const { sending, asks, frames } = await offer(paired, "report.txt", "482 913");
   assert.deepEqual(asks, [false], "FORM asks for no number");
   await asked(questions, 1);
   assert.deepEqual(
@@ -854,11 +863,38 @@ test("with ask, an offer gets no ACCEPT, pins nobody and makes no file until the
   );
   assert.equal(frames.recipient, 1, "FORM only");
   assert.deepEqual(await readdir(dir), []);
-  assert.deepEqual(told(h), [{ type: "waiting" }, { type: "paired" }]);
+  assert.deepEqual(told(h), [
+    { type: "waiting" },
+    { type: "paired" },
+    { type: "number", number: "482 913" },
+  ]);
   questions[0]?.answer(true);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
   assert.deepEqual(await sending, { type: "receipt", match: true });
   assert.equal(h.events.filter((e) => e.type === "sender-key").length, 1);
+});
+
+const numbers = (h: Run) => h.events.flatMap((e) => (e.type === "number" ? [e.number] : []));
+
+test("each connection before the accept gives its number, for the sender to ask for", async () => {
+  const { h } = await startHolding();
+  const first = await offer(await pair(h), "first.txt", "111 111");
+  await leave(h);
+  first.channels.sender.close();
+  await offer(await pair(h), "second.txt", "222 222");
+  assert.deepEqual(numbers(h), ["111 111", "222 222"]);
+  await h.receiver.stop();
+});
+
+test("with confirm, a matched sender's later connection asks nothing but still gives its number", async () => {
+  const { h, questions } = await startHolding({ confirm: async () => true });
+  const first = await pair(h);
+  await offer(first, "first.txt", "111 111");
+  await asked(questions, 1);
+  await leave(h);
+  await offer(await pair(h, { target: first.target }), "first.txt", "222 222");
+  assert.deepEqual(numbers(h), ["222 222"]);
+  await h.receiver.stop();
 });
 
 test("a no to the file sends DECLINE and ends the run as declined, with no file", async () => {
@@ -2002,6 +2038,52 @@ async function rejoins(h: Run, before: number) {
   await joinsNoMore(h, before + 1);
 }
 
+for (const confirms of [false, true]) {
+  test(`a run gives 5 numbers at most, also while it asks about another offer after an accept (confirm: ${confirms})`, async () => {
+    const { h, questions } = await startHolding({
+      answered: true,
+      delays: { repark: () => 0 },
+      ...(confirms && { confirm: async () => true }),
+    });
+    const first = await pair(h);
+    const sending = sendPart(h, first, 2);
+    await asked(questions, 1);
+    questions[0]?.answer(true);
+    (await sending).channels.sender.close();
+    await rejoins(h, 1);
+    // The pinned sender offers another file, and leaves whenever the person is asked about it.
+    for (let i = 2; i < 10; i++) {
+      send(
+        await pair(h, { target: first.target }),
+        [new File(["x"], "x.txt")],
+        undefined,
+        "111 111",
+      );
+      await asked(questions, i);
+      await leave(h);
+    }
+    assert.ok(numbers(h).length <= 5, `${numbers(h).length} numbers`);
+    assert.ok(said(h, "number-withheld"), "it says so");
+    await h.receiver.stop();
+  });
+}
+
+test("a run that continues an accepted file gives no number and says nothing about it, past its fifth connection too", async () => {
+  const h = await start(undefined, { answered: true, delays: { repark: () => 0 } });
+  const first = await pair(h);
+  let part = await sendPart(h, first, 1);
+  const given = numbers(h).length;
+  for (let n = 1; n <= 6; n++) {
+    const before = joins(h).length;
+    part.channels.sender.close();
+    await rejoins(h, before);
+    part = await sendPart(h, await pair(h, { target: first.target }), 0);
+  }
+  assert.equal(numbers(h).length, given);
+  assert.equal(said(h, "number-withheld"), false);
+  await h.receiver.stop();
+});
+
 /** Sends `items` whole and returns how many frames it took. */
 function sendRest(paired: Pairing, items = [big()]) {
   const sent = send(paired, items);
@@ -2368,6 +2450,7 @@ test("another offer after a drop removes the part and leaves only the new file",
   assert.equal(count.frames, 2 + 3 + 1);
   assert.equal(times(h, "offer"), 2);
   assert.equal(times(h, "sender-key"), 1, "the same sender");
+  assert.equal(times(h, "number"), 1, "not after the accept");
   assert.equal(times(h, "resumed"), 0);
 });
 

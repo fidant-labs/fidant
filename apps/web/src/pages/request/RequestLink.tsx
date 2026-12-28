@@ -11,12 +11,14 @@
 import { answerClosed } from "@fidant/transfer/closed-link";
 import type { Field } from "@fidant/transfer/form";
 import { groupWaits, MAX_GROUP_TAB_BYTES } from "@fidant/transfer/group-caps";
+import { MAX_ANSWERS } from "@fidant/transfer/receiver-controller";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
 import {
   fingerprintResult,
   holdsFile,
   type NumberCheck,
   numberMatched,
+  TAKE_MS,
 } from "@fidant/transfer/request-pin";
 import type { ServerWatch } from "@fidant/transfer/server-watch";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -25,6 +27,7 @@ import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
+import { SafetyNumber } from "../../components/CheckNumber.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
@@ -65,6 +68,7 @@ export function RequestLink({
   max,
   check,
   numbers,
+  taken,
   fields,
   from,
   shown,
@@ -91,8 +95,10 @@ export function RequestLink({
   max: number;
   /** A one-person link that asks for the safety number (decision 0120). */
   check: boolean;
-  /** A Safety-number link's check, which the page keeps. */
+  /** A one-person link's current number, and on a Safety-number link its check, which the page keeps. */
   numbers: NumberCheck | undefined;
+  /** The card has accepted an answer, which is arriving or has arrived. */
+  taken: boolean;
   /** The form's fields, which travel only over the channel, never in the link. */
   fields: Field[];
   /** The requester's name, "" without one, which travels with the fields (decision 0145). */
@@ -111,8 +117,8 @@ export function RequestLink({
   onTab(): void;
   /** Told while a receive page here waits without the server. */
   server: ServerWatch;
-  /** A Safety-number link's connection reports its number, or undefined once it ended. */
-  onNumber(link: number, key: string, number: string | undefined): void;
+  /** A one-person link's connection reports its number, null when none shows any more, or undefined once it ended. */
+  onNumber(link: number, key: string, number: string | null | undefined): void;
   /** Compare number: asks again in the page's dialog. */
   onCompare(link: number): void;
   /**
@@ -288,15 +294,33 @@ export function RequestLink({
   const mine = check && numbers?.key === senderKey ? numbers : undefined;
   const numberText =
     mine?.said === true
-      ? a.number.matched
+      ? mine.number !== undefined && mine.number !== mine.about
+        ? a.number.matchedEarlier
+        : a.number.matched
       : mine?.said === false
         ? a.number.differed
-        : mine?.number !== undefined
+        : mine?.number
           ? a.number.unanswered
           : "";
+  // The sender's side may ask for the number until an answer is accepted, also on a link that asks
+  // nothing here and after "It matches" here (decisions 0127 and 0228). A connection that continues
+  // an accepted answer is taken within TAKE_MS; one that isn't may be a new answer, whose sender asks.
+  const [tookFrom, setTookFrom] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (taken) {
+      setTookFrom(senderKey);
+    } else if (numbers?.number !== undefined) {
+      const timer = setTimeout(setTookFrom, TAKE_MS, undefined);
+      return () => clearTimeout(timer);
+    }
+  }, [taken, senderKey, numbers?.number]);
+  const readOut =
+    taken || !numbers || numbers.key === tookFrom || mine?.said === false
+      ? undefined
+      : numbers.number;
   // Put off, or said to differ, while a connection is there to compare.
   const comparable =
-    mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
+    !!mine?.number && (mine.said === false || (mine.said === undefined && mine.later));
 
   // Before the receive page's own effects, in which it takes what the answer lets through.
   useLayoutEffect(() => {
@@ -473,7 +497,6 @@ export function RequestLink({
               {...(group ? groupRequest(key) : { request, onReport })}
               holdFile={holdFile}
               pin={answered}
-              matched={numbers?.said === true}
               preview={receivePreview}
               onStatus={setStatus}
               onBar={(bar) => onBar(linkKey, key, bar)}
@@ -490,6 +513,14 @@ export function RequestLink({
           >
             {numberText}
           </p>
+        )}
+        {!group && (
+          <SafetyNumber
+            number={readOut}
+            hint={a.number.readOut}
+            withheld={a.number.withheld(MAX_ANSWERS)}
+            heard={t.send.check.titleFor(name)}
+          />
         )}
         {done && (
           <Hint id={`${id}-ended`} class="mt-3 mb-0">
