@@ -212,7 +212,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       recipient.getByText(
-        "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant-labs/tap/fidant, or git pull in a checkout), and send you a new link.",
       ),
     ).toBeVisible();
     await expect(
