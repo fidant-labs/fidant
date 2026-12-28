@@ -23,7 +23,7 @@ import { collectRequest, type Report } from "./collector.ts";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { writeLink } from "./link-output.ts";
-import { errorReason, printable, showable } from "./printable.ts";
+import { errorReason, printable, saveReason, showable } from "./printable.ts";
 import {
   GIVE_UP_MS,
   REQUEST_FORM,
@@ -44,16 +44,6 @@ const processIO: SendIO = {
 };
 
 const NEW_LINK = "run fidant request again for a new link";
-
-/** Why a save failed, as text to follow what it cost, and for a full disk what to do before `again`. */
-export function saveReason(end: { problem: string; cause?: unknown }, again: string): string {
-  if (end.problem !== "save" || end.cause === undefined) {
-    return "";
-  }
-  const { code } = end.cause as NodeJS.ErrnoException;
-  const full = code === "ENOSPC" || code === "EDQUOT";
-  return ` The reason: ${errorReason(end.cause)}.${full ? ` Free some space or name a folder on another disk, and ${again}.` : ""}`;
-}
 
 /** What the CLI prints when another sender's key comes after the first one's (0106). */
 export const TAKEN =

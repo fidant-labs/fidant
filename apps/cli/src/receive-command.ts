@@ -9,9 +9,9 @@
 import type { CheckPromptOptions } from "./check-prompt.ts";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
-import { printable } from "./printable.ts";
+import { printable, saveReason } from "./printable.ts";
 import { type ReceiverEnd, receiveLink } from "./receiver.ts";
-import { deliver, LINK_PROBLEMS, reporter, saveReason } from "./request-command.ts";
+import { deliver, LINK_PROBLEMS, reporter } from "./request-command.ts";
 import type { SendIO } from "./send-command.ts";
 import type { SendLink } from "./send-link.ts";
 import { formatBytes, serverLines } from "./send-words.ts";

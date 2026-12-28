@@ -454,18 +454,6 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     ],
     [{ type: "error", problem: "server" }, EXIT.error, /^The server didn't connect you/],
     [{ type: "error", problem: "save" }, EXIT.error, /couldn't be saved, so all/],
-    [
-      {
-        type: "error",
-        problem: "save",
-        cause: Object.assign(new Error("ENOSPC, write"), {
-          code: "ENOSPC",
-          errno: -constants.errno.ENOSPC,
-        }),
-      },
-      EXIT.error,
-      /all of it was removed\. The reason: no space left on device \(ENOSPC\)\. Free some space or name a folder on another disk, and run fidant receive again with the same link\.$/,
-    ],
     [{ type: "error", problem: "name" }, EXIT.error, /under its name/],
   ] as const) {
     const label = JSON.stringify(end);
@@ -479,5 +467,22 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     assert.ok(!h.err().includes(secret) && !h.err().includes(linkId), label);
     said.add(line);
   }
-  assert.equal(said.size, 18);
+  assert.equal(said.size, 17);
+});
+
+test("a full disk is named, with what to do", async () => {
+  const h = harness();
+  h.finish({
+    type: "error",
+    problem: "save",
+    cause: Object.assign(new Error("ENOSPC, write '/tmp/in/a.txt'"), {
+      code: "ENOSPC",
+      errno: -constants.errno.ENOSPC,
+    }),
+  });
+  assert.equal(await h.code, EXIT.error);
+  assert.equal(
+    h.err(),
+    `${CONNECTING}What the sender sent couldn't be saved, so all of it was removed. The reason: no space left on device (ENOSPC). Free some space or name a folder on another disk, and run fidant receive again with the same link.\n`,
+  );
 });

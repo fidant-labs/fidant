@@ -425,11 +425,6 @@ function receive(
   /** The files' own bytes among the bundle's first `bytes`, known once the manifest is in, if it names a file. */
   let fileBytes: ((bytes: number) => number) | undefined;
   let saveProblem: "save" | "name" = "save";
-  let saveCause: unknown;
-  const failedSave = (cause: unknown) => {
-    saveCause ??= cause;
-    throw cause;
-  };
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -461,8 +456,8 @@ function receive(
       return declined ? end : { type: "failed", reason: "too-slow" };
     }
     if (end.type === "error" && end.problem === "save") {
-      return saveProblem === "save" && saveCause !== undefined
-        ? { type: "error", problem: "save", cause: saveCause }
+      return saveProblem === "save"
+        ? { type: "error", problem: "save", cause: end.cause }
         : { type: "error", problem: saveProblem };
     }
     return endOf(end);
@@ -635,15 +630,9 @@ function receive(
           );
           discards.push(file.discard);
           made.push(file);
-          const { sink } = file;
-          sinks.push({
-            write: (chunk) => sink.write(chunk).catch(failedSave),
-            close: () => sink.close().catch(failedSave),
-            abort: () => sink.abort(),
-          });
+          sinks.push(file.sink);
         } catch (cause) {
           saveProblem = refusesName(cause) && !(group && asksText) ? "name" : "save";
-          saveCause ??= cause;
           throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
             cause,
           });
