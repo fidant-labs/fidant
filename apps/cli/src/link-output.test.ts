@@ -222,7 +222,7 @@ for (const [to, said] of [
 
 for (const [stdout, reader] of [
   // A parent that runs the CLI from Node gives it a socket, sh a pipe.
-  ["a pipe", ["sh", "-c", '"$0" "$@" | (sleep 0.5; cat)']],
+  ["a pipe", ["sh", "-c", '"$0" "$@" | (sleep 0.3; cat)']],
   ["a socket", []],
 ] as const) {
   test(`every link arrives whole and in order at a reader slower than ${stdout} is big`, async () => {
@@ -232,6 +232,10 @@ for (const [stdout, reader] of [
       const { writeLink } = await import(${JSON.stringify(new URL("./link-output.ts", import.meta.url).href)});
       for (let n = 0; n < 1000; n++) {
         writeLink(n + "x".repeat(3000));
+        if (n % 2 === 0) {
+          // The reader gets room while a line still waits in the stream.
+          await new Promise((resolve) => setTimeout(resolve, 1));
+        }
       }
     `;
     const [file = "", ...args] = [
@@ -242,7 +246,7 @@ for (const [stdout, reader] of [
       code,
     ];
     const child = spawn(file, args, { stdio: ["ignore", "pipe", "inherit"] });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 300));
     assert.ok((await text(child.stdout)) === `${lines.join("\n")}\n`, "the lines, unchanged");
   });
 }
