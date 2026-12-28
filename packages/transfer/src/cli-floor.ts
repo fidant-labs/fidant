@@ -12,6 +12,7 @@
  * - packages/protocol/src/handoff.ts: the `fidant browser` handoff
  * - cli-floor.ts: `/cli.json`
  * - signaling-list.ts: `/signals.json`
+ * - apps/web/signals.json: its first address, which the CLI bundles as fidant.se's fallback
  *
  * Shared with the other end of a transfer, in this folder:
  * - base64url.ts: the encoding of link IDs, secrets, keys and sealed signals
@@ -20,11 +21,15 @@
  * - keys.ts: the signal and file keys, and how a signal is sealed
  * - peer-signal.ts: what a sealed signal holds, the version marker, the data channel's label
  * - peer.ts: the order of the signals
+ * - sender-controller.ts, sender-state.ts, receiver-controller.ts and receive-guards.ts: what each
+ *   end does on the other's messages, such as joining again on "turn"
  * - check.ts: the safety number and the fingerprint commit
- * - frames.ts: the frames with FRAME_VERSION, META, the padding
+ * - frames.ts: the frames with FRAME_VERSION, META, the padding, and which file names, types
+ *   and sizes are allowed
  * - send-file.ts and receive-file.ts: the order of the frames
- * - form.ts: the FORM body
- * - bundle.ts: the manifest, the items after it, and their limits
+ * - form.ts: the FORM body, and how a choice is answered
+ * - bundle.ts and bundle-sink.ts: the manifest, the items after it, their limits, and which
+ *   bundles a recipient takes
  * - text-secret.ts: how the manifest marks a text, and its limits
  */
 export const MINIMUM_CLI = "0.28.0";
