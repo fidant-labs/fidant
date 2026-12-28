@@ -647,7 +647,7 @@ export const transfer: TransferText = {
       },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
+        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant-labs/tap/fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
@@ -659,7 +659,7 @@ export const transfer: TransferText = {
       },
       requestSenderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
+        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant-labs/tap/fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",

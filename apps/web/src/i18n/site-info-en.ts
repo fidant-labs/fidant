@@ -162,6 +162,8 @@ export const info = {
     ] as ReadonlyArray<readonly [string, string]>,
     installHeading: "Install it with Homebrew",
     install: "brew install fidant-labs/tap/fidant",
+    installIntel:
+      "On an Intel Mac this takes hours, because Homebrew first builds Node and the tools it needs from source.",
     docsLink: ["Read how the CLI works", "/how/cli"] as readonly [string, string],
   },
   security: {

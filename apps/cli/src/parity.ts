@@ -60,15 +60,15 @@ export const OTHER_GAPS: readonly Gap[] = [
     why: "The CLI gives none of the pages' short safety tips: to send a link in a private message, to compare the safety number in a call, to ask about a file you didn't expect, and that files aren't scanned for viruses (FID-56).",
   },
   {
+    issue: null,
+    why: "fidant request --group never tells a late sender that the link has closed, neither while it finishes the submissions under way nor once it has ended, as the request page does while it is open (0227 point 9).",
+  },
+  {
+    issue: null,
+    why: "fidant receive and fidant request remove what they took when the receipt couldn't go out, where the receive page and a request page for one person keep it and say that the sender wasn't told (0223 point 5).",
+  },
+  {
     issue: "FID-673",
     why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
-  },
-  {
-    issue: "FID-834",
-    why: "fidant request can't ask for a choice, or for a text under a label of its own; the request page can (0107, 0115).",
-  },
-  {
-    issue: "FID-835",
-    why: "fidant request takes no template link; the request page opens one with the form filled in (0119).",
   },
 ];
