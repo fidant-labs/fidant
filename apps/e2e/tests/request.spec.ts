@@ -114,8 +114,9 @@ async function pageFrames(
 /** How many signaling sockets the page opened, and how many of them are still open. */
 async function sockets(
   observed: (name: string) => Observed,
+  actor = "recipient",
 ): Promise<{ opened: number; open: number }> {
-  const records = await observed("recipient").records();
+  const records = await observed(actor).records();
   const count = (type: string) =>
     records.filter((record) => record.type === type && record.url.endsWith("/signal")).length;
   const opened = count("websocket-open");
@@ -228,6 +229,17 @@ async function createLink(page: Page, link: LinkKind = "person"): Promise<string
 }
 
 /** The fingerprint field and its result line. */
+/** Creates a group's link that closes at one submission. */
+async function createFullAtOne(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("radio", { name: "A group" }).check();
+  await page.getByRole("spinbutton", { name: "Stop after submissions" }).fill("1");
+  await page.getByRole("button", { name: "Add link" }).click();
+  const shown = page.getByRole("status", { name: "Request link for Group 1" });
+  await expect(shown).toHaveText(/#[A-Za-z0-9_-]{87}$/);
+  return (await shown.textContent()) ?? "";
+}
+
 const fingerprint = (page: Page | Locator) => page.getByLabel("Key fingerprint (optional)");
 const result = (page: Page | Locator, text: string) => page.getByText(text, { exact: false });
 const NO_SENDER = "No sender yet.";
@@ -990,6 +1002,32 @@ test.describe("submitting to a request with the CLI", () => {
     const ended = await job.cli.exited;
     expect(ended.code, ended.stderr).toBe(20);
     expect(ended.stderr).toContain("This request link has closed");
+  });
+
+  test("fidant submit whose receipt was lost hears from the closed link that its file is there", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // The closed marker names the answer after 0.28.0 (decision 0236).
+    needsCliAfter("0.28.0");
+    const page = await demo.open("recipient");
+    await page.addInitScript(loseReceipt);
+    await page.goto("/request");
+    await addField(page, "file", makeLabel(leaks, canary, "Signed form"));
+    const link = await createFullAtOne(page);
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 2_500 }));
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const job = await submit(proxy, link, file, makeName(leaks, canary, "Build"));
+    await expect(page.getByText("This request has 1 submission")).toBeVisible();
+    const ended = await job.cli.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Delivered: the recipient's checksum matches.");
+    expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+      true,
+    );
+    await expect(page.getByText("1 of up to 1 submission")).toBeVisible();
   });
 
   test.describe("requesting with the CLI", () => {
@@ -4810,6 +4848,43 @@ test("an answer sent again after a lost receipt is listed once, and the same one
     await expect(submissions).toHaveCount(i + 1);
     await expect(page.getByText(`${i + 1} of up to 100 submissions`)).toBeVisible();
   }
+});
+
+test("the last answer's sender hears that it arrived once the link has closed, and a late sender's page lets go alike", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  await page.addInitScript(loseReceipt);
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createFullAtOne(page);
+
+  const sender = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByText("This request has 1 submission")).toBeVisible();
+  await waitOut([page, sender], submitted(sender));
+  expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
+    true,
+  );
+  await expect(page.getByText("1 of up to 1 submission")).toBeVisible();
+  // What our server sees is what it sees of a late sender: no link, and the socket stays.
+  const last = async (name: string) => (await pageFrames(observed, "frame-sent", name)).at(-1);
+  const letGo = { t: "host", links: [], turn: false };
+  await expect.poll(() => last("sender")).toMatchObject(letGo);
+  expect((await sockets(observed, "sender")).open).toBe(1);
+
+  const late = await openSubmit(demo, link, "sender-late", (p) => p.clock.install());
+  await waitOut([page, late], late.getByText("This link has closed.", { exact: false }));
+  await expect.poll(() => last("sender-late")).toMatchObject(letGo);
+  expect((await sockets(observed, "sender-late")).open).toBe(1);
 });
 
 test("a group link closes by itself at the number of submissions picked for it", async ({
