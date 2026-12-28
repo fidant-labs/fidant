@@ -4,6 +4,14 @@ Secure file transfer. Files are encrypted in the sender's browser, or in the CLI
 
 fidant.se runs the app, and the CLI, `fidant`, sends too (`docs/features.md`). One link holds up to 10 items, files and secrets together. BankID, receipts and the audit log come later. How it works is in `docs/how-fidant-works.md`.
 
+## Install the CLI
+
+```sh
+brew install fidant-labs/tap/fidant
+```
+
+On an Intel Mac this takes hours, because Homebrew first builds Node and the tools it needs from source.
+
 ## Run it locally
 
 Prerequisites:

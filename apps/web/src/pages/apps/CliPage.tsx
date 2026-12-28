@@ -22,6 +22,7 @@ export function CliPage() {
         <pre class="overflow-x-auto rounded-lg border border-border p-4 font-mono text-[0.95rem]">
           <code>{c.install}</code>
         </pre>
+        <p>{c.installIntel}</p>
       </section>
       <SectionLink link={c.docsLink} />
     </Page>

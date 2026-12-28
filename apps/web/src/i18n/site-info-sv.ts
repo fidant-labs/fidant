@@ -161,6 +161,8 @@ export const info: InfoText = {
     ] as ReadonlyArray<readonly [string, string]>,
     installHeading: "Installera med Homebrew",
     install: "brew install fidant-labs/tap/fidant",
+    installIntel:
+      "På en Mac med Intel tar det timmar, eftersom Homebrew först bygger Node och verktygen som behövs från källkod.",
     docsLink: ["Läs hur CLI:t fungerar", "/how/cli"] as readonly [string, string],
   },
   security: {
