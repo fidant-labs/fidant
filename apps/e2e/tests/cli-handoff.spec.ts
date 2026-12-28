@@ -21,10 +21,12 @@ import {
   continueToLinks,
   delivered,
   expect,
+  type Leaks,
   makeName,
   type Observed,
   openSendPage,
 } from "../src/fixtures.ts";
+import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
 import { leakFailed } from "../src/leaks/report.ts";
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
@@ -50,6 +52,34 @@ async function exitWithin(exited: Promise<{ code: number | null; output: string 
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Starts CLIs that hand over a file of their own each, and stops them all. */
+async function handoffs(
+  origin: string,
+  leaks: Leaks,
+  canary: SeededRandom,
+  loopback: (origin: string) => void,
+) {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const clis: Awaited<ReturnType<typeof startHandoff>>[] = [];
+  const run = async (label: string) => {
+    const file = leaks.watch(canaryFile(canary.fork(label), { size: 100_001 }));
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const cli = await startHandoff(origin, path);
+    clis.push(cli);
+    const { port, token = "" } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
+    loopback(`http://127.0.0.1:${port}`);
+    return { ...cli, file, port, token };
+  };
+  const stop = async () => {
+    for (const cli of clis) {
+      cli.child.kill();
+    }
+    await rm(dir, { recursive: true, force: true });
+  };
+  return { run, stop };
 }
 
 const handedLine = "Handed the file to the page that asked for it.";
@@ -494,6 +524,141 @@ test("a question left open never takes focus from typing, and goes when the CLI 
   } finally {
     cli.child.kill();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a second address opened in the same tab is asked about, unless the page has something to send", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  loopback,
+  observed,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
+  const origin = new URL(baseURL ?? "").origin;
+  const { run, stop } = await handoffs(origin, leaks, canary, loopback);
+  try {
+    const first = await run("first");
+    const sender = await demo.open("sender");
+    await openSendPage(sender, first.address);
+    await expect(question(sender).getByRole("status")).toContainText(first.file.name);
+    await sender.getByLabel("Your name").fill(makeName(leaks, canary, "Erik"));
+
+    // Nothing is chosen, so the page moves on to the second file, without loading again.
+    const second = await run("second");
+    await sender.goto(second.address);
+    await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
+    await expect(question(sender).getByRole("status")).toContainText(second.file.name);
+    await expect(question(sender)).toHaveCount(1);
+    await expect(sender.getByLabel("Your name")).not.toHaveValue("");
+    await expect(sender.getByLabel("Your name")).toBeFocused();
+    const ended = await exitWithin(first.exited, 5_000);
+    expect(ended.output).toContain("fidant: the send page moved on without the file; stopped.");
+    await question(sender).getByRole("button", { name: "Take the file" }).click();
+    // The same address again changes nothing: the transfer below still gets the file from its CLI.
+    await sender.goto(second.address);
+    await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
+    await continueToLinks(sender);
+    const name = makeName(leaks, canary, "Anna");
+    const link = await addRecipient(leaks, sender, name);
+
+    // The page keeps the file and the link, and leaves the third CLI alone.
+    const third = await run("third");
+    await sender.goto(third.address);
+    await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
+    const error = sender.locator("#file-error");
+    await expect(error).toHaveText(
+      "This page keeps what you've already added, so open the CLI's address in a new tab to send that file.",
+    );
+    await expect(error).toBeInViewport({ ratio: 1 });
+    await expect(question(sender)).toHaveCount(0);
+    const recipient = await demo.open("recipient");
+    await recipient.goto(link);
+    expect(sha256Hex(await download(recipient, second.file))).toBe(sha256Hex(second.file.bytes));
+    await expect(delivered(sender, name)).toBeVisible();
+    for (const record of await observed("sender").records()) {
+      expect(JSON.stringify(record), leakFailed("the unused token")).not.toContain(third.token);
+    }
+
+    // As the page says, the address still works in a new tab.
+    const tab = await sender.context().newPage();
+    await openSendPage(tab, third.address);
+    await expect(question(tab).getByRole("status")).toContainText(third.file.name);
+  } finally {
+    await stop();
+  }
+});
+
+test("a second address outlives the first one's late answer, a swapped question waits half a second, and a typed secret is kept", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  loopback,
+  observed,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
+  const origin = new URL(baseURL ?? "").origin;
+  const { run, stop } = await handoffs(origin, leaks, canary, loopback);
+  try {
+    const first = await run("first");
+    const sender = await demo.open("sender");
+    await sender.clock.install();
+    let hold: (route: Route) => void = () => {};
+    const holding = new Promise<Route>((resolve) => {
+      hold = resolve;
+    });
+    await sender.route(`http://127.0.0.1:${first.port}${HANDOFF_SESSION}`, (route) =>
+      route.request().method() === "GET" ? hold(route) : route.fallback(),
+    );
+    await openSendPage(sender, first.address);
+    const trade = await holding;
+    await sender.clock.pauseAt((await sender.evaluate(() => Date.now())) + 1_000);
+
+    // The page's first question can be answered at once, with its clock standing still.
+    const take = question(sender).getByRole("button", { name: "Take the file" });
+    const second = await run("second");
+    await sender.goto(second.address);
+    await expect(question(sender).getByRole("status")).toContainText(second.file.name);
+    await expect(take).toBeEnabled();
+    // The first CLI answers only now: it is told, and the question about the second file stays.
+    await trade.fallback();
+    const ended = await exitWithin(first.exited, 5_000);
+    expect(ended.output).toContain("fidant: the send page moved on without the file; stopped.");
+    await expect(question(sender).getByRole("status")).toContainText(second.file.name);
+
+    // A press meant for the question before must not take this file.
+    const third = await run("third");
+    await sender.goto(third.address);
+    await expect(question(sender).getByRole("status")).toContainText(third.file.name);
+    await expect(take).toBeDisabled();
+    await sender.clock.runFor(400);
+    await expect(take).toBeDisabled();
+    await sender.clock.runFor(200);
+    await expect(take).toBeEnabled();
+    await question(sender).getByRole("button", { name: "Choose another file" }).click();
+    await sender.clock.resume();
+
+    const secret = base32Token(canary.fork("secret"), 40);
+    leaks.watchContent("secret", secret);
+    await sender.getByRole("button", { name: "Add secret" }).click();
+    await sender.getByLabel("Your secret").fill(secret);
+    const fourth = await run("fourth");
+    await sender.goto(fourth.address);
+    await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
+    await expect(sender.locator("#file-error")).toContainText(
+      "open the CLI's address in a new tab",
+    );
+    await expect(question(sender)).toHaveCount(0);
+    await expect(sender.getByLabel("Your secret")).toHaveValue(secret);
+    for (const record of await observed("sender").records()) {
+      expect(JSON.stringify(record), leakFailed("the unused token")).not.toContain(fourth.token);
+    }
+  } finally {
+    await stop();
   }
 });
 

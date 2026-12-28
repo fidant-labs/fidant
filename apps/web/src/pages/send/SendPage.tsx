@@ -520,75 +520,107 @@ export function SendPage({
     input.value = "";
   };
 
-  // A file handed over by the CLI (`fidant browser <file>`, lib/local-file.ts). The token is
-  // single use, so it leaves the address at once.
+  // A file handed over by the CLI (`fidant browser <file>`, lib/local-file.ts), from the address the
+  // page loaded with or one opened in the same tab later, which changes only the fragment. The token
+  // is single use, so it leaves the address at once.
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   useEffect(() => {
-    const handoff = preview ? undefined : parseHandoffFragment(location.hash);
-    if (!handoff) {
+    if (preview) {
       return;
     }
-    history.replaceState(history.state, "", location.pathname + location.search);
-    const handed = startLocalHandoff(handoff);
-    handoffRef.current = handed;
+    const handles: LocalHandoffHandle[] = [];
     let closed = false;
-    const settled = () => {
-      setFromCli(undefined);
-      if (handoffRef.current === handed) {
-        handoffRef.current = undefined;
+    let port: number | undefined;
+    const readAddress = () => {
+      const handoff = shownRef.current ? parseHandoffFragment(location.hash) : undefined;
+      if (!handoff) {
+        return;
       }
-    };
-    setFileError("");
-    setFromCli("waiting");
-    handed.file.then(
-      (taken) => {
-        const takes = takesHandoff({
-          aborted: handed.dropped || closed,
-          hasRecipients: senderRef.current.recipients.length > 0,
-          hasFile: !!preparedRef.current,
-        });
-        // Checked before the page asks, so it never shows a name it refuses.
-        const problem = takes ? fileProblem(taken) : "";
-        if (!takes || problem) {
-          settled();
-          if (problem) {
-            setFileError(problem);
-          }
-          // Not taken: tell the CLI, which then stops (decision 0085's point 9).
-          handed.drop();
-          return;
+      history.replaceState(history.state, "", location.pathname + location.search);
+      if (handoff.port === port && (handoffRef.current || heldRef.current)) {
+        // The same address again: a second trade of its token would stop that CLI (0042).
+        return;
+      }
+      const { recipients } = senderRef.current;
+      const texts = secretsRef.current.filter((box) => box.text);
+      if (filesRef.current.length + texts.length + recipients.length > 0) {
+        // Not traded, so the address still works in a new tab.
+        setFileError(blocksLoopback() ? "localSafari" : "localNewTab");
+        requestAnimationFrame(() =>
+          document.getElementById("file-error")?.scrollIntoView({ block: "nearest" }),
+        );
+        return;
+      }
+      dropHandoff();
+      port = handoff.port;
+      const handed = startLocalHandoff(handoff);
+      handles.push(handed);
+      handoffRef.current = handed;
+      const settled = () => {
+        if (handoffRef.current === handed) {
+          setFromCli(undefined);
+          handoffRef.current = undefined;
         }
-        // Asks first, because any program on this computer can hand over a file (decision 0099).
-        // handoffRef stays set, so whatever else the person does drops the handoff.
-        setFromCli(taken);
-        // The CLI stopped while the page asked, or while it held the file: reads fail from here on.
-        taken.onLost(() => {
-          if (handoffRef.current === handed) {
-            keepFocus();
+      };
+      setFileError("");
+      setFromCli("waiting");
+      handed.file.then(
+        (taken) => {
+          const takes = takesHandoff({
+            aborted: handed.dropped || closed,
+            hasRecipients: senderRef.current.recipients.length > 0,
+            hasFile: !!preparedRef.current,
+          });
+          // Checked before the page asks, so it never shows a name it refuses.
+          const problem = takes ? fileProblem(taken) : "";
+          if (!takes || problem) {
             settled();
-            setFileError("localLost");
-          } else {
-            loseFile(taken);
+            if (problem) {
+              setFileError(problem);
+            }
+            // Not taken: tell the CLI, which then stops (decision 0085's point 9).
+            handed.drop();
+            return;
           }
-        });
-        // To the question, not a button, and never away from a field the person types in.
-        requestAnimationFrame(() => {
-          if (document.activeElement === document.body) {
-            document.getElementById("handed-title")?.focus();
+          // Asks first, because any program on this computer can hand over a file (decision 0099).
+          // handoffRef stays set, so whatever else the person does drops the handoff.
+          setFromCli(taken);
+          // The CLI stopped while the page asked, or while it held the file: reads fail from here on.
+          taken.onLost(() => {
+            if (handoffRef.current === handed) {
+              keepFocus();
+              settled();
+              setFileError("localLost");
+            } else {
+              loseFile(taken);
+            }
+          });
+          // To the question, not a button, and never away from a field the person types in.
+          requestAnimationFrame(() => {
+            if (document.activeElement === document.body) {
+              document.getElementById("handed-title")?.focus();
+            }
+          });
+        },
+        (error: unknown) => {
+          settled();
+          if (!handed.dropped && !closed) {
+            setFileError(
+              blocksLoopback() ? "localSafari" : unreachable(error) ? "localBlocked" : "local",
+            );
           }
-        });
-      },
-      (error: unknown) => {
-        settled();
-        if (!handed.dropped && !closed) {
-          setFileError(
-            blocksLoopback() ? "localSafari" : unreachable(error) ? "localBlocked" : "local",
-          );
-        }
-      },
-    );
+        },
+      );
+    };
+    readAddress();
+    addEventListener("popstate", readAddress);
     return () => {
+      removeEventListener("popstate", readAddress);
       closed = true;
-      handed.close();
+      for (const handed of handles) {
+        handed.close();
+      }
     };
   }, []);
 
