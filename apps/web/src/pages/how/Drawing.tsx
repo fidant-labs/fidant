@@ -71,6 +71,54 @@ function DirectPath({ y }: { y: number }) {
   );
 }
 
+/** A browser window with a bar over its page. */
+function PageWindow() {
+  return (
+    <>
+      <rect x="30" y="22" width="180" height="100" rx="8" />
+      <path d="M30 50h180" />
+    </>
+  );
+}
+
+/** A browser window with its front tab, which has a title and a cross, and other tabs behind it. */
+function TabWindow({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
+  return (
+    <>
+      <rect x={x} y={y} width={w} height={h} rx="8" />
+      <path d={`M${x} ${y + 26}h10v-10a6 6 0 0 1 6-6h40a6 6 0 0 1 6 6v10H${x + w}`} />
+      <path
+        d={`M${x + 20} ${y + 19}h16m8-3 6 6m0-6-6 6M${x + 74} ${y + 19}h16`}
+        class="text-muted-foreground"
+      />
+    </>
+  );
+}
+
+/** A request's form, 92 by 104, asking for a file, a text and a choice. */
+function Form({ x, y }: { x: number; y: number }) {
+  return (
+    <>
+      <rect x={x} y={y} width="92" height="104" rx="8" />
+      <At x={x + 22} y={y + 24} s={0.9}>
+        {ICONS.file}
+      </At>
+      <path d={`M${x + 16} ${y + 46}h12m-6 0v12`} />
+      <circle cx={x + 22} cy={y + 80} r="7" />
+      <circle cx={x + 22} cy={y + 80} r="2.5" class="fill-current" stroke="none" />
+      <path d={`M${x + 42} ${y + 24}h34m-34 28h34m-34 28h34`} class="text-muted-foreground" />
+    </>
+  );
+}
+
+const MAIL = (
+  <>
+    <rect x="2" y="4.5" width="20" height="15" rx="2" />
+    <path d="m3 7 9 5 9-5" />
+  </>
+);
+const CHAT = <path d="M21 14a2 2 0 0 1-2 2H8l-5 4.5V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />;
+
 const ART = {
   stays: (
     <Art view="0 -4 240 148">
@@ -265,8 +313,7 @@ const ART = {
   ),
   site: (
     <Art view="0 18 240 108">
-      <rect x="30" y="22" width="180" height="100" rx="8" />
-      <path d="M30 50h180" />
+      <PageWindow />
       <At x={50} y={36} s={1.2}>
         {ICONS.lock}
       </At>
@@ -470,6 +517,183 @@ const ART = {
       <Server x={120} y={24} />
       <Strike d="m98 4 44 42" />
       <DirectPath y={108} />
+    </Art>
+  ),
+  // The Get started pages: /how, /how/send and /how/request.
+  linger: (
+    <Art view="0 28 240 88">
+      <g class="text-muted-foreground">
+        <At x={40} y={72} s={3}>
+          {MAIL}
+        </At>
+        <At x={200} y={72} s={3}>
+          {CHAT}
+        </At>
+      </g>
+      <Strike d="m14 46 52 52" />
+      <Strike d="m174 46 52 52" />
+      <g class={`${animate.arrive} [--art-from:0_8px]`}>
+        <At x={120} y={72} s={3}>
+          {ICONS.file}
+        </At>
+      </g>
+    </Art>
+  ),
+  // The code, open for anyone to read.
+  source: (
+    <Art view="0 18 240 108">
+      <PageWindow />
+      <path d="M50 36h138" class="text-muted-foreground" />
+      <path d="M50 66h44M62 80h34M62 94h26M50 108h34" class="text-muted-foreground" />
+      <g class={`fill-background ${animate.arrive} [--art-from:16px_0]`}>
+        <circle cx="150" cy="83" r="25" />
+        <path d="m168 101 13 13M141 76l-7 7 7 7m7 2 4-18m7 2 7 7-7 7" />
+      </g>
+    </Art>
+  ),
+  // A file and a secret, picked on the sender's own computer.
+  choose: (
+    <Art view="0 8 240 120">
+      <rect x="48" y="16" width="144" height="84" rx="8" />
+      <path d="M32 120h176" />
+      <g class={`${animate.arrive} [--art-from:0_10px]`}>
+        <At x={82} y={58} s={1.75}>
+          {ICONS.file}
+        </At>
+        <rect x="132" y="47" width="42" height="22" rx="6" />
+        <path d="M143 58h.01M153 58h.01M163 58h.01" class="stroke-4" />
+      </g>
+      <path d="M114 53v10m-5-5h10" class="text-muted-foreground" />
+    </Art>
+  ),
+  // Each person with a link of their own.
+  ownLinks: (
+    <Art view="0 0 240 144">
+      {[26, 72, 118].map((y) => (
+        <g key={y}>
+          <rect x="26" y={y - 18} width="188" height="36" rx="8" class="text-muted-foreground" />
+          <At x={50} y={y} s={0.9}>
+            {ICONS.user}
+          </At>
+          <path d={`M72 ${y}h72`} class="text-muted-foreground" />
+        </g>
+      ))}
+      <g class={`${animate.arrive} [--art-from:-16px_0]`}>
+        {[26, 72, 118].map((y) => (
+          <At key={y} x={188} y={y} s={1.1}>
+            {ICONS.link}
+          </At>
+        ))}
+      </g>
+    </Art>
+  ),
+  // The link goes out in a message, while the tab that sends the file stays open.
+  share: (
+    <Art view="0 20 240 100">
+      <TabWindow x={8} y={28} w={104} h={84} />
+      <At x={60} y={83} s={1.6}>
+        {ICONS.file}
+      </At>
+      <path d="M124 72h26m-7-7 7 7-7 7" class="text-muted-foreground" />
+      <At x={198} y={78} s={3.2} class="text-muted-foreground">
+        {CHAT}
+      </At>
+      <g class={`${animate.arrive} [--art-from:-28px_0]`}>
+        <At x={198} y={70} s={1.4}>
+          {ICONS.link}
+        </At>
+      </g>
+    </Art>
+  ),
+  // The link's key unlocks the file, which is checked.
+  unlock: (
+    <Art view="0 32 240 80">
+      <LockedFile x={32} y={72} />
+      <path d="M68 84h64m-8-8 8 8-8 8" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:-20px_0]`}>
+        <At x={100} y={60} s={1.8}>
+          {ICONS.key}
+        </At>
+      </g>
+      <At x={184} y={72} s={3}>
+        {ICONS.file}
+      </At>
+      <Drawn d="m172 79 8 8 16-17" class="stroke-3" />
+    </Art>
+  ),
+  // What you ask for becomes a link.
+  form: (
+    <Art view="0 12 240 120">
+      <Form x={12} y={20} />
+      <path d="M118 72h34m-8-8 8 8-8 8" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:-24px_0]`}>
+        <At x={198} y={72} s={2.5}>
+          {ICONS.link}
+        </At>
+      </g>
+    </Art>
+  ),
+  // The request link goes one way, and the file comes back.
+  reply: (
+    <Art view="0 20 240 88">
+      <Computer x={44} y={72} />
+      <Computer x={196} y={72} />
+      <path
+        d="M84 40h20m32 0h20m-6-6 6 6-6 6M156 78H84m6-6-6 6 6 6"
+        class="text-muted-foreground"
+      />
+      <At x={120} y={40} s={1.2}>
+        {ICONS.link}
+      </At>
+      <g class={`${animate.arrive} [--art-from:36px_0]`}>
+        <LockedFile x={120} y={78} />
+      </g>
+    </Art>
+  ),
+  // The open tab waits, and what was asked for lands in it.
+  waiting: (
+    <Art view="0 14 240 116">
+      <TabWindow x={30} y={18} w={180} h={108} />
+      <rect
+        x="90"
+        y="56"
+        width="60"
+        height="56"
+        rx="8"
+        stroke-dasharray="4 5"
+        class="text-muted-foreground"
+      />
+      <g class={`${animate.arrive} [--art-from:0_-12px]`}>
+        <At x={120} y={84} s={1.75}>
+          {ICONS.file}
+        </At>
+      </g>
+    </Art>
+  ),
+  // Many people submit to one page.
+  collect: (
+    <Art view="0 0 240 144">
+      <Drawn d="M66 28 148 72M66 72h82M66 116l82-44" class="text-muted-foreground" />
+      {[28, 72, 116].map((y) => (
+        <At key={y} x={42} y={y} s={1.5}>
+          {ICONS.user}
+        </At>
+      ))}
+      <At x={188} y={80} s={3}>
+        {ICONS.computer}
+      </At>
+    </Art>
+  ),
+  // A form kept with a bookmark, and the copy it fills in next time.
+  template: (
+    <Art view="0 0 240 144">
+      <g class={`${animate.arrive} [--art-from:-12px_12px]`}>
+        <rect x="94" y="14" width="92" height="104" rx="8" class="text-muted-foreground" />
+      </g>
+      <g class="fill-background">
+        <Form x={78} y={30} />
+      </g>
+      <path d="M150 30v15l5-4 5 4V30" class="fill-current" />
     </Art>
   ),
 };

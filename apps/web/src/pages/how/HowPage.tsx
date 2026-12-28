@@ -7,6 +7,7 @@ import { SECRET_HREF } from "../../lib/routes.ts";
 import { CliDocs } from "./CliDocs.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
+import { GUIDE_ART } from "./guide-art.ts";
 import { SlackDocs } from "./SlackDocs.tsx";
 import { DETAILS, type DetailPage, DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
 import { Detail, detailHeadings } from "./steps.tsx";
@@ -37,8 +38,9 @@ export function HowPage({ path }: { path: string }) {
 /** /how: what Fidant is, in a few plain sentences, for someone who has just heard of it. */
 function IntroPage() {
   const { intro } = technicalText(useI18n().lang).how;
+  const content = useRevealDrawings();
   return (
-    <DocsLayout href="/how" headings={intro.sections}>
+    <DocsLayout href="/how" headings={intro.sections} contentRef={content}>
       <h1 class="font-display-title max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]">
         {intro.title}
       </h1>
@@ -52,7 +54,7 @@ function IntroPage() {
         </Link>
       </p>
       {intro.sections.map(({ id, heading, body }) => (
-        <DrawnSection key={id} id={id} heading={heading}>
+        <DrawnSection key={id} id={id} art={GUIDE_ART.intro[id]} heading={heading}>
           <Paragraphs body={body} />
         </DrawnSection>
       ))}
@@ -89,8 +91,9 @@ function DetailsPage({ page }: { page: DetailPage }) {
 function GuidePage({ page }: { page: "send" | "request" }) {
   const how = technicalText(useI18n().lang).how;
   const guide = how[page];
+  const content = useRevealDrawings();
   return (
-    <DocsLayout href={`/how/${page}`} headings={guide.sections}>
+    <DocsLayout href={`/how/${page}`} headings={guide.sections} contentRef={content}>
       <h1 class="font-display-title max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[3.4rem]">
         {guide.title}
       </h1>
@@ -103,7 +106,7 @@ function GuidePage({ page }: { page: "send" | "request" }) {
         </p>
       )}
       {guide.sections.map(({ id, heading, body }) => (
-        <DrawnSection key={id} id={id} heading={heading}>
+        <DrawnSection key={id} id={id} art={GUIDE_ART[page][id]} heading={heading}>
           <Paragraphs body={body} />
           {/* A new tab, which Link leaves to the browser: in place it would show the not-found page for a file. */}
           {id === "reuse" && "templateFormat" in guide && (
