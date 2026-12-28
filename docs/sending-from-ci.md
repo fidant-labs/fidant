@@ -10,7 +10,7 @@ Two recipes for a job that sends a file it built with the CLI, `fidant`. The dec
 
 Use the first one whenever you can. The second can't be made as safe: a link that has to reach a person who isn't there yet has to pass through something that keeps it. The recipe keeps it out of everything that GitHub and GitLab show, but not out of the chat.
 
-A third way needs no secret link and nobody at the screen: leave `fidant request --group --wait <minutes> --max-size <size> <folder>` running on a computer of your own that stays on, and give its request link to the jobs of the first recipe. Anyone who reads that link can send you files too. A group link takes at most 32 MiB of files from each job, or less with `--max-size`, closes after 100 submissions, and has no key fingerprint to check.
+A third way needs no secret link and nobody at the screen: leave `fidant request --group --wait <minutes> --max-size <size> <folder>` running on a computer of your own that stays on, and give its request link to the jobs of the first recipe. Anyone who reads that link can send you files too. A group link takes at most 32 MiB of files from each job, or less with `--max-size`, and closes after 100 submissions. The CLI prints the key fingerprint of each submission but saves the files without waiting, so compare it with the job's log before you use them. A group link made on the web page shows no fingerprint.
 
 Either way, the runner counts as your computer: whoever runs it, such as GitHub or GitLab, can read the file and the keys while the job runs (`docs/how-fidant-works/what-fidant-doesnt-protect-against.md`, "The machine the CLI runs on").
 
@@ -106,17 +106,24 @@ send-report:
 
 ### What to know
 
-- **Whoever can start the job can get the file.** They can start it with a request link of their own. On GitHub that is everyone with write access to the repository [1], and on GitLab everyone with the Developer role or higher, or Maintainer for a protected branch [2]. If the file is for fewer people than that, put the job behind an environment with required reviewers (GitHub) or run it only on a protected branch (GitLab).
+- **Whoever can start the job can get the file.** They can start it with a request link of their own. On GitHub that is everyone with write access to the repository [1], and on GitLab everyone with the Developer role or higher, or Maintainer for a protected branch [2]. Everyone who can push can also change the workflow on a branch of their own and run that. So an approval or a protected branch around this job alone keeps nobody out. It helps only when the file can't be made without a secret that they don't get:
+  - On GitHub, make what the file needs (a password, or the access to the data) a secret of an environment with required reviewers. No job gets it until a reviewer approves the run [14]. Approve only a run that you know who started, from a branch whose code you trust. On the Free, Pro and Team plans, required reviewers exist only for public repositories [14]. Limiting the environment to a branch isn't enough by itself: everyone with write access can still start the job there with their own link.
+  - On GitLab, make it a protected variable, which only pipelines on protected branches and tags get [15]. Then only those who may run a pipeline there can make the file [2].
+  - If everything the file is made from is in the repository, or in a secret that every job can read, everyone who can push can make the file. If they shouldn't have it, build it somewhere else.
 - **The link goes in through `env` or `variables`, never straight into the script.** GitHub puts `${{ }}` into the script before it runs, so a made-up link could run commands there [3]. On GitLab the `regex` refuses anything but a request link.
 - **The fingerprint is not secret**, and neither is the request link. Anyone who reads the link while your page waits can send you a file of their own, which is what the fingerprint check in step 4 catches.
-- **A secret text instead of a file:** ask for a text on the request page, and pipe it in: `printf '%s' "$VALUE" | fidant submit --wait 5 --secret -- "$REQUEST_LINK"`. The CLI never prints it.
+- **A secret text instead of a file:** ask for a text on the request page, and pipe it in: `printenv VALUE | fidant submit --wait 5 --secret -- "$REQUEST_LINK"`. The CLI never prints it, and drops the one line break that `printenv` adds. Don't use `echo "$VALUE"` or `printf '%s' "$VALUE"`: with `set -x` the shell writes the text itself in the log.
 - `--wait` is how long the CLI waits for your page, and also how long you have to paste the fingerprint. A download that has started is never cut off by it, so the job needs its own limit too, `timeout-minutes` or `timeout`.
 
 ## A job that nobody waits for
 
+**Posting this link is like posting the file itself in the channel. If you wouldn't do that, don't use this recipe.**
+
 For example a nightly build. The job makes a link that holds the key, posts it to a chat channel through a webhook, and waits for someone to open it. The link works once, and only while the job runs.
 
-**Who can take the file:** the first one who opens the link. So everyone who can read the channel can, and so can the chat's provider, which also keeps the message. Post it in a channel that only the recipient reads. If that isn't good enough for this file, use one of the ways above.
+**Who can take the file:** the first one who opens the link. So everyone who can read the channel can, and so can the chat's provider, which also keeps the message. Post it in a channel that only the recipient reads. If that isn't good enough for this file, use one of the ways above. Whoever can push to the repository can get the file too, as under "What to know" above.
+
+**A green job doesn't mean the right person has it.** It means that someone took the file. If the link is already used when you open it, or the job is green and you didn't take the file, somebody else has it.
 
 Add the webhook's address as a secret named `CHAT_WEBHOOK`: on GitHub under Settings, Secrets and variables, Actions, and on GitLab as a CI/CD variable that is masked, hidden and protected. The message is in the form that a Slack incoming webhook takes [4]. Another chat may want another field than `text`.
 
@@ -207,7 +214,7 @@ nightly-report:
       (cd "$tools/fidant" && npm ci --omit=dev --ignore-scripts)
       ln -s ../fidant/dist/fidant.mjs "$tools/bin/fidant"
       PATH="$tools/bin:$PATH"
-    - ./build-report.sh
+    - env -u CHAT_WEBHOOK ./build-report.sh
     - |
       links=$(mktemp)
       cli=
@@ -239,7 +246,8 @@ nightly-report:
 - **Set both limits.** `--wait 30` ends the job when nobody has opened the link after 30 minutes. A download that has started is never cut off by it, so the job's own limit is the hard one: keep it longer than `--wait` plus the time the download takes. A job without one can run for 6 hours on GitHub [5]. GitLab's default is the project's limit, 60 minutes unless changed, and it drops a job that has printed nothing for an hour [6], so keep `--wait` well below 60 there.
 - **The waiting costs runner time.** GitHub rounds each job up to a whole minute [7].
 - **The link never touches the script's text.** The shell only handles the file's name, so even a trace (`set -x`, or `CI_DEBUG_TRACE` on GitLab) doesn't show the link. A trace on GitLab does show every variable and secret of the job, the webhook's address included [8], so leave it off.
-- **The file with the link is removed** as soon as the message is posted, and when the script fails or is cancelled. A `kill -9` can leave it: GitHub empties `$RUNNER_TEMP` before and after each job [9], and on GitLab the job's container goes away with it. On a GitLab runner that runs jobs without a container, `/tmp` stays, but the link is dead once the job is over.
+- **The file with the link is removed** as soon as the message is posted, and when the script fails or is cancelled. A `kill -9` can leave it: GitHub empties `$RUNNER_TEMP` before and after each job [9], and on GitLab the job's container goes away with it. On a GitLab runner that runs jobs without a container, `/tmp` stays. If only the shell was killed, the CLI goes on without it, and the link in the file works until someone takes the file or `--wait` runs out.
+- **On GitLab every command of the job gets `CHAT_WEBHOOK`**, since a CI/CD variable is there from the start. `env -u` keeps it out of the build's own environment, so a build that prints its environment doesn't show it. It doesn't stop a build script that looks for it, so run only code that you trust there. On GitHub only the step that sends gets it.
 - **Don't change where the link goes.** What the CLI refuses and what it can't see is below.
 
 ## What the CLI refuses, and what it can't see
@@ -256,17 +264,24 @@ In CI, `--print-links` prints only into a file, and not into the files that GitH
 
 The job fails when `fidant` exits with anything but 0:
 
-| Exit code | What happened                                                                                                                                                     |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | The file arrived, and its checksum matched                                                                                                                        |
-| 20        | The recipient declined it, or the group link had closed                                                                                                           |
-| 21        | The transfer failed, or the request asks for something else than the job sends                                                                                    |
-| 124       | Nobody took it in time, or the connection was lost after everything had gone out. Then the log says that it may have arrived, so ask before you run the job again |
-| 1 or 2    | Something else, such as a file that can't be read, or an option that doesn't fit. The log says what                                                               |
+| Exit code | What happened                                                                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0         | Someone took the file, and its checksum matched. With a posted link that is whoever opened it first, which need not be the right person                                                                                  |
+| 20        | The recipient declined it, or the group link had closed                                                                                                                                                                  |
+| 21        | The transfer failed, or the request asks for something else than the job sends                                                                                                                                           |
+| 124       | Nobody took it in time, or the connection was lost after everything had gone out. Then the log says that it may have arrived, so ask before you run the job again                                                        |
+| 1         | With `fidant submit`: another connection, most likely another sender, still held the request when `--wait` ran out, and nothing was sent. The log says so. If it wasn't another job of yours, start over with a new link |
+| 1 or 2    | Something else, such as a file that can't be read, or an option that doesn't fit. The log says what                                                                                                                      |
 
 ## Changing the version
 
-The recipes pin the CLI, Node, the actions and the image, so nothing changes under you. The pages on fidant.se need a CLI that isn't too old: when the job says that its version is, take the new `url` and `sha256` from [the formula](https://github.com/fidant-labs/homebrew-tap/blob/main/Formula/fidant.rb) and change both lines together.
+The recipes pin the CLI, Node, the actions and the image, so nothing changes under you. The pages on fidant.se need a CLI that isn't too old: when the job says that its version is, take the new `url` and `sha256` from [the formula](https://github.com/fidant-labs/homebrew-tap/blob/main/Formula/fidant.rb) and change both lines together, in all four blocks. `apps/e2e/src/ci-recipes.test.ts` checks that the four agree.
+
+The rest is pinned twice each, and moves in the same way, both places together:
+
+- **An action:** `git ls-remote https://github.com/actions/checkout refs/tags/<tag> 'refs/tags/<tag>^{}'` prints the commit of a release, and the same with `actions/setup-node`. When it prints two lines, take the one that ends in `^{}`. Put the 40 characters after the `@` and the tag in the comment, and read the release's notes first.
+- **Node:** change `node-version` in the GitHub recipes and the image's tag in the GitLab recipes to the same version. The CLI needs Node 26 or later.
+- **The image:** `docker buildx imagetools inspect node:<version>-bookworm` prints its `Digest:`. A new tag always needs its own digest, because Docker goes by the digest and ignores the tag.
 
 ## What was tried
 
@@ -276,6 +291,8 @@ On 2026-12-28 the `run` and `script` blocks above were taken out of this page an
 - The posted link was in neither the log nor any program's arguments, also with `bash -x`, and its file was gone after the post.
 - A webhook that answered 500 or didn't answer, SIGINT, SIGTERM and a file that didn't exist each ended the script with an error, with no file and no CLI left. With `--wait 1` and nobody opening the link it exited 124.
 - The GitHub files passed `actionlint` 1.7.12, and the GitLab files the schema in GitLab's repository.
+
+The `env -u CHAT_WEBHOOK` before the GitLab build and `printenv VALUE` came after that run. Each was tried alone: the first hides the variable from a script it runs, and the second keeps the value out of a `set -x` trace.
 
 Nothing was run on GitHub or GitLab themselves, and nothing was posted to a real chat. So the forms for starting a job, GitLab's `inputs`, the schedules, the job limits, masking and the runner's own cancelling are taken from the documentation.
 
@@ -296,3 +313,5 @@ Read on 2026-12-28. GitHub's docs are quoted from [github/docs](https://github.c
 11. The runner throws `Invalid format '{line}'` for a line with neither `=` nor `<<`, and logs that text as an error (`ProcessFiles` and `EnvFileKeyValuePairs` in [`FileCommandManager.cs`](https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/FileCommandManager.cs), `Error` in [`ExecutionContext.cs`](https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/ExecutionContext.cs)). A link has neither. This was read in the code, not seen in a run.
 12. "Don't include sensitive data like credentials, API keys, or tokens in dotenv files. Pipeline users can access dotenv file contents." https://docs.gitlab.com/ci/variables/dotenv_variables/
 13. `--noprofile --norc -e -o pipefail {0}` in [`ScriptHandlerHelpers.cs`](https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/Handlers/ScriptHandlerHelpers.cs).
+14. "If the environment requires approval, a job cannot access environment secrets until one of the required reviewers approves it." and "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories." https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments
+15. "You can configure a project, group, or instance CI/CD variable to be available only to pipelines that run on protected branches or protected tags." The same page says that merge request pipelines can be let in too, so leave that setting off. https://docs.gitlab.com/ci/variables/
