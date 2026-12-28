@@ -1047,7 +1047,10 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       if (refusesRelay(current, action.attempt, action.path)) {
         // Our relay may have carried a part before this ended it, so the route so far isn't known.
         const { own: _own, ...over } = current;
-        return end(state, current, failedCheck(current, waiting(over, true)));
+        return end(state, current, {
+          ...failedCheck(current, waiting(over, true)),
+          ...(current.endSent && { unconfirmed: true }),
+        });
       }
       return {
         state: replace(state, routed({ ...current, read: true }, action.path)),

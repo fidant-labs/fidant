@@ -1393,6 +1393,19 @@ test("a busy join keeps the relay choice of the attempt in progress", () => {
   assert.equal(findRecipient(ended, linkId)?.noRelay, true);
 });
 
+test("a relay path under a refused relay after everything went out leaves that it may have arrived", () => {
+  const { state: s0, linkId } = withRecipient();
+  const sent = ["channel-open", "accepted", "end-sent"] as const;
+  const { state } = run(s0, joined(linkId, A, false), ...sent.map((type) => ({ type, linkId })), {
+    type: "path",
+    linkId,
+    attempt: A,
+    path: "relay",
+  });
+  assert.equal(statusOf(state, linkId), "waiting");
+  assert.equal(findRecipient(state, linkId)?.unconfirmed, true);
+});
+
 test("a relay path under a refused relay ends the attempt like a timeout", () => {
   for (const steps of [["channel-open"], ["channel-open", "accepted"]] as const) {
     const { state: s0, linkId } = withRecipient();
