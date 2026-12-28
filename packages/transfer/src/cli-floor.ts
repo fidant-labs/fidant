@@ -2,7 +2,7 @@
  * The CLI's version floor, which the pages publish at `/cli.json`
  * (docs/decisions/0055-installed-command-version-skew.md). A pull request that breaks
  * a form a released CLI uses bumps `version` in apps/cli/package.json and raises
- * this to it.
+ * this to it. After the release, pin it in docs/sending-from-ci.md.
  */
 export const MINIMUM_CLI = "0.28.0";
 
