@@ -95,19 +95,20 @@ const RECEIVE_OPTIONS = {
   version: OPTIONS.version,
 };
 
+const { tokens } = parseArgs({
+  args: process.argv.slice(2),
+  options: OPTIONS,
+  allowPositionals: true,
+  strict: false,
+  tokens: true,
+});
+
 /**
  * Where the command is among the arguments: the first that is no option or option value,
  * before any `--`, so options may come before it, as with git. -1 for bare fidant, which is
  * short for send (FID-736).
  */
 const commandAt = (() => {
-  const { tokens } = parseArgs({
-    args: process.argv.slice(2),
-    options: OPTIONS,
-    allowPositionals: true,
-    strict: false,
-    tokens: true,
-  });
   const first = tokens.find((token) => token.kind !== "option");
   return first?.kind === "positional" && (commands as readonly string[]).includes(first.value)
     ? first.index
@@ -621,6 +622,21 @@ const PICK_PARSE_ERROR = `an option or its value wasn't understood, and with --p
 // The same for fidant receive, whose link can stand anywhere, also as an option's value (0146 point 2).
 const RECEIVE_PARSE_ERROR = `fidant receive doesn't take an option you gave, or its value. ${LINK_GOES} fidant receive --help lists the options.`;
 
+/**
+ * What parseArgs refused. Its words are kept only for an option the CLI has, when they name that
+ * option and never its value. Anything else is told by its place, since an option the CLI doesn't
+ * have can be a secret typed by mistake (0230 point 4).
+ */
+function optionProblem(error: unknown): string {
+  const { code, message } = error as NodeJS.ErrnoException;
+  if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+    return message;
+  }
+  const unknown = tokens.find((t) => t.kind === "option" && !Object.hasOwn(OPTIONS, t.name));
+  const which = unknown ? `argument ${unknown.index + 1} after "fidant"` : "an argument";
+  return `${which} isn't an option of the CLI. It isn't shown in case it is a secret. A file whose name starts with - goes after --.`;
+}
+
 function parse() {
   const args = process.argv.slice(2).filter((_, at) => at !== commandAt);
   const end = args.indexOf("--");
@@ -646,7 +662,7 @@ function parse() {
     if (flags.some((arg) => arg === "--pick" || arg.startsWith("--pick="))) {
       return usageError(PICK_PARSE_ERROR);
     }
-    return usageError(`${(error as Error).message}\n\n${shortUsage(command)}`);
+    return usageError(`${optionProblem(error)}\n\n${shortUsage(command)}`);
   }
 }
 const { values, positionals } = parse();
