@@ -31,6 +31,6 @@
     "subset-font": "2.10.0",
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
-    "vite": "^8.4.4"
+    "vite": "^8.4.6"
   }
 }

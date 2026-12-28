@@ -12,7 +12,7 @@
     "@playwright/test": "catalog:",
     "@types/node": "^26.6.12",
     "lighthouse": "13.9.1",
-    "vite": "^8.4.4"
+    "vite": "^8.4.6"
   },
   "dependencies": {
     "preact": "^11.3.0",
