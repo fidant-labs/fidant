@@ -427,6 +427,9 @@ export const transfer = {
     },
     noConnect: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect to your device. The link still works if they try again.`,
+    /** The link they opened had another key than ours, or our server changed what their page sent. */
+    badLink: (name: string, channel?: string) =>
+      `${LinkOf(name, channel)} was opened, but part of it seems to be wrong. Send them the whole link again.`,
     noRelay: (name: string, channel?: string) =>
       `${LinkOf(name, channel)} was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
     /** `to` is the masked address, like a***@example.se. The card holds the space of `sent` and `verified`, so `sending` and `verifying` are no wider than `sent`. */
@@ -675,7 +678,7 @@ export const transfer = {
     problems: {
       badLink: {
         title: "This link doesn't work",
-        body: "Part of it may be missing. Check that you copied all of it, or ask the sender to send it again.",
+        body: "Part of it may be missing or wrong. Copy the whole link again, or ask the sender to send it again.",
       },
       unknown: {
         title: "This link isn't active",
@@ -1074,7 +1077,7 @@ export const transfer = {
     bar: { sending: "Submitting", done: "Submitted" },
     broken: {
       title: "This link is broken",
-      body: "Part of it may be missing. Check that you copied all of it, or ask for a new request link.",
+      body: "Part of it may be missing or wrong. Copy the whole link again, or ask for a new request link.",
     },
   },
   secret: {

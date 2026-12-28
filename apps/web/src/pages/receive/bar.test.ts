@@ -12,6 +12,7 @@ test("the bar doesn't claim that nothing was received when the link itself can't
   assert.deepEqual(says("refused", "used"), link);
   assert.deepEqual(says("refused", "busy"), link);
   assert.deepEqual(says("refused", "unbound"), link);
+  assert.deepEqual(says("refused", "badLink"), link);
   assert.deepEqual(says("failed", "unknown"), link);
   assert.deepEqual(says("failed", "lostReceiving"), ["Not received", "Inte mottaget"]);
   assert.deepEqual(says("refused", "outdated"), ["Not received", "Inte mottaget"]);

@@ -36,6 +36,7 @@ import {
   MiB,
   makeFile,
   messages,
+  mistyped,
   openSender,
   receive,
   recipientNumber,
@@ -442,6 +443,36 @@ test("a finished transfer still in the tab says so on other pages, and Clear it 
   // The sender's page no longer hosts the link, so going back to it finds nothing.
   await recipient.goBack();
   await expect(recipient.getByText("This link isn't active")).toBeVisible();
+});
+
+test("a link with one letter of its key wrong says so on both sides, and the right link still works", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file);
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+
+  const mistaken = await demo.open("mistaken");
+  await mistaken.goto(mistyped(leaks, link));
+  await expect(mistaken.getByRole("heading", { name: "This link doesn't work" })).toBeVisible();
+  await expect(
+    mistaken.getByText(
+      "Part of it may be missing or wrong. Copy the whole link again, or ask the sender to send it again.",
+    ),
+  ).toBeVisible();
+  await expect(mistaken.getByText("The link can't be used")).toBeVisible();
+  await expect(mistaken.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(
+    sender.getByText(
+      "was opened, but part of it seems to be wrong. Send them the whole link again.",
+    ),
+  ).toBeVisible();
+
+  const { bytes } = await receive(demo, "recipient", link, file, "100 KB");
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 });
 
 test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, baseURL }) => {

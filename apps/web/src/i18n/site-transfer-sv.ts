@@ -369,6 +369,8 @@ export const transfer: TransferText = {
     },
     noConnect: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta till din enhet. Länken fungerar fortfarande om de försöker igen.`,
+    badLink: (name: string) =>
+      `Länken till ${name} öppnades, men en del av den verkar vara fel. Skicka hela länken igen.`,
     noRelay: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt, och vårt relä är inte tillgängligt just nu. Länken fungerar fortfarande om de försöker igen.`,
     mail: {
@@ -587,7 +589,7 @@ export const transfer: TransferText = {
     problems: {
       badLink: {
         title: "Länken fungerar inte",
-        body: "En del av den kanske saknas. Kontrollera att du har kopierat hela länken, eller be avsändaren att skicka den igen.",
+        body: "En del av den kanske saknas eller är fel. Kopiera hela länken igen, eller be avsändaren att skicka den igen.",
       },
       unknown: {
         title: "Länken är inte aktiv",
@@ -948,7 +950,7 @@ export const transfer: TransferText = {
     bar: { sending: "Skickar in", done: "Inskickat" },
     broken: {
       title: "Länken är trasig",
-      body: "En del av den kan saknas. Kontrollera att du kopierade hela länken, eller be om en ny förfrågningslänk.",
+      body: "En del av den kanske saknas eller är fel. Kopiera hela länken igen, eller be om en ny förfrågningslänk.",
     },
   },
   secret: {

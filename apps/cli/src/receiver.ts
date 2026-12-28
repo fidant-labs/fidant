@@ -128,6 +128,8 @@ export type ReceiverProblem =
   | "busy"
   /** The first connection never opened. */
   | "connect"
+  /** The sender's first signal didn't open, so the link's key is probably wrong. */
+  | "unreadable"
   /** The sender left. */
   | "left";
 

@@ -774,6 +774,16 @@ test("the recipient closes on a signal that does not open, even after its answer
   assert.equal(h.closes[0]?.reason, "bad-signal");
 });
 
+test("a first signal that doesn't open closes either side as unreadable, before it says anything of itself", async () => {
+  for (const side of ["s", "r"] as const) {
+    resetFake(side === "s" ? SENDER_FP : RECIPIENT_FP);
+    const h = await harness(side, false, [], true, false);
+    await h.relayFrom("B".repeat(22), versionMarker(FRAME_VERSION));
+    assert.equal(h.closes[0]?.reason, "unreadable", side);
+    assert.equal(FakePeerConnection.last?.localDescription ?? null, null, side);
+  }
+});
+
 test("neither side describes itself before a getStats round trip", async () => {
   for (const side of ["s", "r"] as const) {
     resetFake(side === "s" ? SENDER_FP : RECIPIENT_FP);

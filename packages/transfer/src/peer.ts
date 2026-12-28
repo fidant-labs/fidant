@@ -157,6 +157,8 @@ export type PeerCloseReason =
   | "connection-failed"
   /** The connection closed. */
   | "connection-closed"
+  /** The other side's first signal didn't open: its link has another key, our server changed the signal, or it was for an attempt before this one. */
+  | "unreadable"
   /** A relayed signal failed to open, had the wrong shape, or came out of order. */
   | "bad-signal"
   /** Could not seal or send our own offer or answer. */
@@ -292,7 +294,8 @@ export type PeerOptions = {
 export type Peer = {
   /**
    * Handles the `data` of a relay message for this link. Never rejects: a bad
-   * signal closes the peer with "bad-signal", except that a sender that has accepted
+   * signal closes the peer with "bad-signal", or "unreadable" when it is the first and
+   * doesn't open, except that a sender that has accepted
    * the answer ignores a signal that does not open or parse. Calls are processed in order.
    */
   handleRelay(data: string): Promise<void>;
@@ -1226,6 +1229,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     }
   }
 
+  /** A signal from the other side has opened. */
+  let sameKey = false;
   sendSignal(versionMarker(FRAME_VERSION), true);
   // Relayed signals wait for the certificate and the connection.
   incoming = setup().catch((error: unknown) => {
@@ -1239,8 +1244,12 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           return;
         }
         let payload: SignalPayload | undefined;
+        let reason: PeerCloseReason = sameKey ? "bad-signal" : "unreadable";
         try {
-          payload = parseSignalPayload(await openSignal(signalKey, linkId, attempt, other, data));
+          const signal = await openSignal(signalKey, linkId, attempt, other, data);
+          reason = "bad-signal";
+          sameKey = true;
+          payload = parseSignalPayload(signal);
         } catch {
           payload = undefined;
         }
@@ -1251,7 +1260,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           if (side === "s" && answerAccepted) {
             return;
           }
-          fail("bad-signal", "signal did not open or had the wrong shape");
+          fail(reason, "signal did not open or had the wrong shape");
           return;
         }
         try {

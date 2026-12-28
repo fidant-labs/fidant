@@ -207,7 +207,8 @@
 //   `stalled` returns to "waiting" with `noRelay`, because the missing relay is
 //   the likely reason it never connected. The next join clears it. Otherwise
 //   it returns with `noConnect` instead, so the sender sees that someone tried
-//   and couldn't connect; the next join clears that too.
+//   and couldn't connect, and with `badLink` if the joiner's first signal didn't open; the next
+//   join clears those too.
 // - A `relay` path for an active attempt under `relayAllowed` false ends that attempt
 //   like a timeout, with `noRelay` if it stalled. This is a backstop for a recipient that
 //   uses a relay on its own side: the sender's peer has no TURN server then,
@@ -383,6 +384,8 @@ export type Recipient = {
   readonly noRelay?: true;
   /** The last attempt ended before it connected, with our relay in use or before a stall. */
   readonly noConnect?: true;
+  /** With `noConnect`: the joiner's first signal didn't open, so its link probably had a wrong key. */
+  readonly badLink?: true;
   /** The address the server emails this link to, if the sender gave one. */
   readonly email?: string;
   /** Where that email stands: "sending" until the server answers. */
@@ -468,8 +471,9 @@ export type SenderAction =
   /**
    * `rejoin`: the sender can't restart ICE (the CLI), so a drop once the channel
    * opened asks the recipient to join again as a new attempt ("turn") instead of refusing "drop".
+   * `unreadable`: the joiner's first signal didn't open.
    */
-  | { type: "dropped"; linkId: string; rejoin?: true }
+  | { type: "dropped"; linkId: string; rejoin?: true; unreadable?: true }
   | { type: "timeout"; linkId: string }
   | { type: "left"; linkId: string }
   /** A file of the send can't be read any more: every unsent link stops working. */
@@ -930,7 +934,9 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
       if (action.type === "dropped" ? !isActive(current) : current.status !== "connecting") {
         return unchanged;
       }
-      return interrupt(state, current, action.type === "dropped" && action.rejoin === true);
+      return action.type === "dropped"
+        ? interrupt(state, current, action.rejoin === true, action.unreadable === true)
+        : interrupt(state, current, false);
     case "left": {
       if (current.ask !== undefined) {
         const { ask: _ask, ...rest } = current;
@@ -1127,7 +1133,7 @@ function swap(
 function lose(recipient: Recipient, effects: SenderEffect[]): Recipient {
   let next = recipient;
   if (emailBound(recipient)) {
-    const { noRelay: _noRelay, noConnect: _noConnect, ...rest } = next;
+    const { noRelay: _noRelay, noConnect: _noConnect, badLink: _badLink, ...rest } = next;
     next = { ...rest, unbound: true };
   }
   if (recipient.status === "connecting") {
@@ -1147,16 +1153,23 @@ function lose(recipient: Recipient, effects: SenderEffect[]): Recipient {
  * waiting. With `rejoin`, a recipient whose channel opened and that has no `check` is refused with
  * "turn", which makes its page join again as a new attempt; otherwise with "drop".
  */
-function interrupt(state: SenderState, current: Recipient, rejoin: boolean): SenderUpdate {
+function interrupt(
+  state: SenderState,
+  current: Recipient,
+  rejoin: boolean,
+  unreadable = false,
+): SenderUpdate {
   if (current.receiptIn) {
     return { state, effects: [] };
   }
   const opened = current.status === "offered" || current.status === "receiving";
+  const next = failedCheck(current, waiting(current, current.status === "connecting"));
   return end(
     state,
     current,
     {
-      ...failedCheck(current, waiting(current, current.status === "connecting")),
+      ...next,
+      ...(unreadable && next.noConnect && { badLink: true }),
       // Says why the card is back at waiting; the next join clears it.
       ...(current.status === "receiving" && { error: INTERRUPTED }),
       ...(current.endSent && { unconfirmed: true }),
@@ -1230,7 +1243,7 @@ function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
 
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
- * `stalled`, ask, noRelay, noConnect, `read`, `endSent`, `receiptIn` or `fresh`. Its attempt, if any,
+ * `stalled`, ask, noRelay, noConnect, badLink, `read`, `endSent`, `receiptIn` or `fresh`. Its attempt, if any,
  * becomes `ended`. The grant (`relay`), `relayed`, `unsure`, `unconfirmed`, `retried` and
  * `lastCheck` stay, and one that was checking without a `lastCheck` gets "cut".
  */
@@ -1249,6 +1262,7 @@ function reset(recipient: Recipient, status: RecipientStatus): Recipient {
     ask: _ask,
     noRelay: _noRelay,
     noConnect: _noConnect,
+    badLink: _badLink,
     endSent: _endSent,
     receiptIn: _receiptIn,
     ...rest

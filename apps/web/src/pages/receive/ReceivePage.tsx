@@ -346,6 +346,8 @@ export function ReceivePage({
                 };
           case "unbound":
             return { s: "refused", problem: "unbound" };
+          case "unreadable":
+            return { s: "refused", problem: "badLink" };
           case "old-server":
             return { s: "refused", problem: "oldServer" };
           case "bad-key":

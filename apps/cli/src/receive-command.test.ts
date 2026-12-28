@@ -427,6 +427,11 @@ test("each end has its own words and exit code, speaks of no request, and holds 
       EXIT.error,
       /isn't active: it has ended, or .*Ask the sender to check that the link is still there .*then run fidant receive again\. .*ask for a new one\.$/,
     ],
+    [
+      { type: "error", problem: "unreadable" },
+      EXIT.error,
+      /^This link doesn't work: part of it may be missing or wrong\. Copy the whole link again, or ask the sender to send it again\.$/,
+    ],
     [{ type: "error", problem: "used" }, EXIT.error, /already been used/],
     [{ type: "error", problem: "busy" }, EXIT.error, /is busy/],
     [
@@ -475,5 +480,5 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     assert.ok(!h.err().includes(secret) && !h.err().includes(linkId), label);
     said.add(line);
   }
-  assert.equal(said.size, 18);
+  assert.equal(said.size, 19);
 });

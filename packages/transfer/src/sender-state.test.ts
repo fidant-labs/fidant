@@ -1377,6 +1377,21 @@ test("an attempt that ends while connecting under an allowed relay marks the rec
   assert.equal(lost && "noConnect" in lost, false);
 });
 
+test("a joiner whose first signal didn't open marks the recipient badLink until the next join", () => {
+  const { state: s0, linkId } = withRecipient();
+  const connecting = run(s0, joined(linkId, A, true)).state;
+  const ended = update(connecting, { type: "dropped", linkId, unreadable: true });
+  assert.deepEqual(findRecipient(ended.state, linkId), {
+    ...findRecipient(s0, linkId),
+    ended: A,
+    noConnect: true,
+    badLink: true,
+  });
+  assert.deepEqual(ended.effects[0], { type: "refuse", linkId, attempt: A, reason: "drop" });
+  const next = findRecipient(update(ended.state, joined(linkId, B)).state, linkId);
+  assert.equal(next && "badLink" in next, false);
+});
+
 test("a busy join keeps the relay choice of the attempt in progress", () => {
   const { state: s0, linkId } = withRecipient();
   const { state, effects } = run(s0, joined(linkId, A, false), {

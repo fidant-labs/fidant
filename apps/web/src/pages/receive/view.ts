@@ -13,7 +13,13 @@ import type { TraceLog } from "../../lib/trace-log.ts";
 export type ProblemKey = keyof Messages["receive"]["problems"];
 
 /** Problems of the link itself: whoever received what was sent sees them too, on opening it again. */
-const LINK_PROBLEMS: ReadonlySet<ProblemKey> = new Set(["unknown", "unbound", "used", "busy"]);
+const LINK_PROBLEMS: ReadonlySet<ProblemKey> = new Set([
+  "badLink",
+  "unknown",
+  "unbound",
+  "used",
+  "busy",
+]);
 
 /** `bundle`: a file or a secret sent as a bundle, offered before its list of items arrives (decision 0111). */
 export type Offer = FileOffer & { text: boolean; bundle?: true };

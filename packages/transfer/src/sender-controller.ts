@@ -704,7 +704,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
         }
         // Without restarts, once the channel opened, the reducer asks the recipient's page to
         // join again as a new attempt; before, the attempt ends as a drop.
-        dispatch(dropped(linkId));
+        dispatch(
+          reason === "unreadable" ? { type: "dropped", linkId, unreadable: true } : dropped(linkId),
+        );
       },
     });
     for (const data of connection.early.splice(0)) {

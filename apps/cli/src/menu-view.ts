@@ -145,6 +145,9 @@ export function recipientStatus(
             : "no direct route, and our relay isn't available",
         );
       }
+      if (recipient.badLink) {
+        return style.red("part of the link they used is wrong; send it again");
+      }
       if (recipient.noConnect) {
         return style.red("couldn't connect; waiting for them to try again");
       }

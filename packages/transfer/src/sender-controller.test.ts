@@ -421,6 +421,16 @@ test("with restarts, the sender's own peer dropping once the channel opened is a
   assert.equal(h.recipient()?.status, "waiting");
 });
 
+test("a joiner's first signal that doesn't open says that the link was wrong", async (t) => {
+  for (const capabilities of [["restarts"], []] as const) {
+    const h = start(t, { capabilities: [...capabilities], payload });
+    h.open();
+    (await h.join(added(h), A1)).onClose?.("unreadable");
+    assert.equal(h.recipient()?.badLink, true);
+    assert.equal(h.recipient()?.status, "waiting");
+  }
+});
+
 test("without restarts, joins say restarts false and a join again while connecting calls no rejoined", async (t) => {
   const h = start(t, { capabilities: [] });
   h.open();

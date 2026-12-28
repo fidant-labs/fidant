@@ -464,7 +464,9 @@ function RecipientRow({
                 : noRelay
                   ? t.send.noRelay(name, channel)
                   : noConnect
-                    ? t.send.noConnect(name, channel)
+                    ? recipient.badLink
+                      ? t.send.badLink(name, channel)
+                      : t.send.noConnect(name, channel)
                     : error === INTERRUPTED
                       ? maybe
                         ? t.send.status.interruptedMaybe(arrival === "now", name, channel)

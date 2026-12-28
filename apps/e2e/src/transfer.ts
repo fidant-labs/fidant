@@ -239,6 +239,14 @@ export async function addRecipient(
   return link;
 }
 
+/** `link` with one letter of its secret wrong, watched as a key too. */
+export function mistyped(leaks: Leaks, link: string): string {
+  const at = link.indexOf("#") + 10;
+  const wrong = `${link.slice(0, at)}${link[at] === "A" ? "B" : "A"}${link.slice(at + 1)}`;
+  leaks.watchKey("mistyped link secret", new URL(wrong).hash.slice(1));
+  return wrong;
+}
+
 /** Opens a link as `actor`, checks the offer, downloads, and returns the bytes of the automatic download. */
 export async function receive(
   demo: Demo,

@@ -188,6 +188,10 @@ test("the relay fallback reads as such", () => {
     /connecting through the relay…/,
   );
   assert.match(text({ status: "waiting", relay: true, noConnect: true }), /couldn't connect/);
+  assert.match(
+    text({ status: "waiting", noConnect: true, badLink: true }),
+    /part of the link they used is wrong; send it again/,
+  );
 });
 
 test("a failed recipient reads in the CLI's words, not the page's", async () => {

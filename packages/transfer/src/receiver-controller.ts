@@ -383,6 +383,8 @@ export type ReceiverProblem =
   | "left"
   /** With afterLoss "continue": a link's first connection never opened. */
   | "connect"
+  /** On a link whose key hasn't worked yet, the sender's first signal didn't open: the link's key is probably wrong. */
+  | "unreadable"
   /** The recipient's own sink couldn't save what arrived. */
   | "save"
   /** An emailed link's binding is gone, or a plain link is email-bound. */
@@ -679,6 +681,8 @@ type Attempt = { -readonly [K in keyof ReceiverAttempt]: ReceiverAttempt[K] } & 
   rejoining?: boolean;
   /** receiveFile rejected with a lost connection and the attempt waits for `host-gone`. */
   receiveFailed?: boolean;
+  /** Settles once the sender's latest signal was read, which can end the attempt as `unreadable`. */
+  reading?: Promise<void> | undefined;
   /** The join waits for its sender, from the `join` with `wait` until `joined`: a request's (0074), or a link's after the accept (0146) or for a sender that left (0186). */
   parked?: boolean;
   /** Set once the sender's offer arrived. */
@@ -747,6 +751,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   // An offer on this link had the safety number on. The sender sets that when it makes the link, so a
   // later offer without it is someone else's: kept through `start()` (decision 0186).
   let numbered = false;
+  // A peer of this link answered an offer, so the link's key is right.
+  let keyWorks = false;
   // `host-gone`s in a row that found no channel open since, for the pause before the next attempt.
   let gone = 0;
   // The request's sender key the last pairing had.
@@ -841,6 +847,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     const { signaling } = attempt;
     attempt.ended = true;
     numbered ||= attempt.peer?.check === true;
+    keyWorks ||= attempt.peer?.answered === true;
     attempt.abort.abort(new Error("attempt ended"));
     for (const timer of attempt.timers) {
       clearTimeout(timer);
@@ -1743,6 +1750,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
           if (reason === "connection-failed" || reason === "connection-closed") {
             neverConnected();
           }
+          if (reason === "unreadable" && options.link && !keyWorks) {
+            finish({ type: "error", problem: "unreadable" });
+            return;
+          }
           return reason === "unsupported"
             ? finish({ type: "error", problem: "browser" })
             : reason === "outdated" || reason === "peer-outdated"
@@ -2029,13 +2040,20 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
             pairing = pairWith(request, awaitingKey, message.data);
             awaitingKey = undefined;
           } else if (route === "queue") {
-            void pairing?.then(() => attempt.peer?.handleRelay(message.data));
+            attempt.reading = pairing?.then(() => attempt.peer?.handleRelay(message.data));
           } else {
-            void attempt.peer?.handleRelay(message.data);
+            attempt.reading = attempt.peer?.handleRelay(message.data);
           }
           break;
         }
         case "refused":
+          // A signal still being read says why the sender gave up, if it doesn't open.
+          if (message.reason === "drop" && attempt.reading && !attempt.peer?.answered) {
+            const { reading } = attempt;
+            attempt.reading = undefined;
+            void reading.then(() => current() && handle(message));
+            break;
+          }
           // Before the channel opens, the sender allowed our relay: join again to get its
           // credentials. After, the sender can't restart ICE and asks for a new join. Checked
           // first, because the sender has signaled by then.

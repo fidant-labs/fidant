@@ -2971,6 +2971,47 @@ test("continue: before the accept a connection that opened joins again at most 4
   assert.equal(h.events.filter((e) => e.type === "dropped").length, 0, "no file was under way");
 });
 
+for (const carried of [false, true]) {
+  test(`a sender's first signal that doesn't open ends a send link's attempt as unreadable at once${carried ? ", with continue" : ""}`, async (t) => {
+    const start = () => (carried ? carryLink(t, { accepted: false }) : sendLink(t));
+    const { h } = await start();
+    (await peerUp(h)).onClose("unreadable");
+    assert.deepEqual(h.ends, [{ type: "error", problem: "unreadable" }]);
+    assert.equal(h.sockets.length, 1);
+
+    // The sender can't open this side's either, and its refusal can come before the signal is read.
+    const { h: raced, linkId } = await start();
+    const { options, peer } = await pairLink(raced);
+    let read = () => {};
+    peer.handleRelay = () =>
+      new Promise((resolve) => {
+        read = resolve;
+      });
+    raced.receive({ t: "relay", link: linkId, data: "signal" });
+    raced.receive({ t: "refused", reason: "drop" });
+    assert.deepEqual(raced.ends, []);
+    options.onClose("unreadable");
+    read();
+    await settle();
+    assert.deepEqual(raced.ends, [{ type: "error", problem: "unreadable" }]);
+  });
+}
+
+test("a signal that doesn't open is a lost connection once the link's key has worked", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { h } = await carryLink(t, { accepted: false });
+  const first = await pairLink(h);
+  Object.assign(first.peer, { answered: true });
+  first.options.onOpen(silentChannel(), openInfo());
+  lostPeer(first.options);
+  t.mock.timers.tick(1000);
+  h.socket().open();
+  (await peerUp(h)).onClose("unreadable");
+  t.mock.timers.tick(1000);
+  assert.equal(h.sockets.length, 3, "a new attempt");
+  assert.deepEqual(h.ends, []);
+});
+
 test("continue: a link's first connection that never opened ends as connect, a request's as lost", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { h } = await carryLink(t, { accepted: false });

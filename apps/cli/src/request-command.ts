@@ -586,6 +586,8 @@ export const LINK_PROBLEMS = {
   busy: "This link is busy: it is open somewhere else, or was opened too often in a short time.",
   connect:
     "Couldn't connect to the sender. If they are on a phone, ask them to go back to Fidant, then run fidant receive again. The phone may have paused it.",
+  unreadable:
+    "This link doesn't work: part of it may be missing or wrong. Copy the whole link again, or ask the sender to send it again.",
   left: `The sender is no longer connected. ${GO_BACK}`,
   unconfirmed:
     "The connection ended before both of you had confirmed the safety number, so nothing was received. That has to happen within 5 minutes. To compare a new number, run fidant receive again with the same link, or ask the sender for a new one if it no longer works.",
