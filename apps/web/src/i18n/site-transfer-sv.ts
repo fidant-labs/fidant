@@ -170,6 +170,10 @@ const goBackFirst =
   "Om avsändaren använder en telefon, be avsändaren gå tillbaka till Fidant innan du försöker igen.";
 const senderGone = "Avsändaren är inte längre ansluten";
 const senderLost = "Anslutningen till avsändaren bröts";
+const unconfirmed = (continues = "") => ({
+  title: "Kontrollnumret bekräftades inte",
+  body: `Anslutningen avslutades innan båda hade bekräftat det, vilket måste ske inom 5 minuter. Försök igen för att jämföra ett nytt nummer.${continues} Om länken inte längre fungerar kan du be avsändaren om en ny.`,
+});
 const requestEnds =
   "Om du stänger eller laddar om fliken upphör förfrågan. I bakgrunden kan webbläsaren pausa fliken tills du kommer tillbaka, och ibland laddas den om.";
 
@@ -589,10 +593,8 @@ export const transfer: TransferText = {
         title: "Numren stämde inte",
         body: "Så ingenting togs emot. Någon kan ha varit emellan. Försök igen för att få ett nytt nummer.",
       },
-      unconfirmed: {
-        title: "Kontrollnumret bekräftades inte",
-        body: "Anslutningen avslutades innan båda hade bekräftat det, vilket måste ske inom 5 minuter. Försök igen för att jämföra ett nytt nummer.",
-      },
+      unconfirmed: unconfirmed(),
+      unconfirmedReceiving: unconfirmed(" Nedladdningen fortsätter där den avbröts om det går."),
       noNumber: {
         title: "Kontrollnumret saknas",
         body: "Länken hade ett tidigare, så ingenting togs emot. Någon kan vara emellan. Försök igen, eller be avsändaren om en ny länk.",

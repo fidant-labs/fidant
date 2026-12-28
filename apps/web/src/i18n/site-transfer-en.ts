@@ -210,6 +210,10 @@ const goBackFirst =
 /** Titles that several endings share. */
 const senderGone = "The sender is no longer connected";
 const senderLost = "The connection to the sender was lost";
+const unconfirmed = (continues = "") => ({
+  title: "The safety number wasn't confirmed",
+  body: `The connection ended before both of you had confirmed it, which has to happen within 5 minutes. Try again to compare a new number.${continues} If the link no longer works, ask the sender for a new one.`,
+});
 /** What ends a request, or only pauses it. */
 const requestEnds =
   "Closing or reloading the tab ends the request. In the background, the browser can pause it until you come back, and sometimes reloads it.";
@@ -669,10 +673,9 @@ export const transfer = {
         title: "The numbers didn't match",
         body: "So nothing was received. Someone may have been in between. Try again for a new number.",
       },
-      unconfirmed: {
-        title: "The safety number wasn't confirmed",
-        body: "The connection ended before both of you had confirmed it, which has to happen within 5 minutes. Try again to compare a new number.",
-      },
+      unconfirmed: unconfirmed(),
+      /** On a download that an earlier try started. */
+      unconfirmedReceiving: unconfirmed(" The download continues where it stopped if it can."),
       noNumber: {
         title: "Safety number missing",
         body: "This link had one before, so nothing was received. Someone may be in between. Try again or ask for a new link.",

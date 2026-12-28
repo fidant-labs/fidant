@@ -19,7 +19,14 @@ export function peerLostProblem(attempt: {
   relayRefused: boolean;
   stalled?: boolean | undefined;
   unconfirmed?: boolean | undefined;
-}): "connect" | "noRelay" | "unconfirmed" | "lost" | "lostReceiving" | "differed" {
+}):
+  | "connect"
+  | "noRelay"
+  | "unconfirmed"
+  | "unconfirmedReceiving"
+  | "lost"
+  | "lostReceiving"
+  | "differed" {
   if (attempt.saidDiffers) {
     return "differed";
   }
@@ -27,7 +34,7 @@ export function peerLostProblem(attempt: {
     return attempt.relayRefused && attempt.stalled ? "noRelay" : "connect";
   }
   if (attempt.unconfirmed) {
-    return "unconfirmed";
+    return attempt.resuming ? "unconfirmedReceiving" : "unconfirmed";
   }
   return attempt.receiving || attempt.resuming ? "lostReceiving" : "lost";
 }
