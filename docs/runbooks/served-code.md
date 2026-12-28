@@ -67,7 +67,7 @@ Until you know why it went off, treat the check as off: a swapped site would ope
    When nothing is turned off, the last three print `active`, `true`, and `schedule:` with `- cron: "17 * * * *"` under it.
    - A scheduled run from the last 24 hours passed: the check runs, and the looks are at fault. Go to step 2.
    - The newest runs failed, and the issue "Served code check failed" is open: it says why. Follow the sections above.
-   - Something is turned off or gone, or the newest runs were skipped, cancelled, or failed without an issue: `git log -p -5 origin/main -- .github/workflows/served-code.yml .github/scripts/check-served.ts` shows the last commits that changed the check. Ask the other maintainer about them and about the rest. Only the state `disabled_inactivity` explains itself: GitHub turns a schedule off after 60 days without activity.
+   - Something is turned off or gone, or the newest runs were skipped, cancelled, or failed without an issue: `git log -p -5 origin/main -- .github/workflows/served-code.yml .github/scripts/check-served.ts .github/scripts/signed-list.ts` shows the last commits that changed the check. Ask the other maintainer about them and about the rest. Two things explain themselves: the state `disabled_inactivity`, because GitHub turns a schedule off after 60 days without activity, and a red run whose log says `production moved from`.
    - Everything is on, those commits are known to you, and there are no new runs: GitHub isn't starting the schedule. https://www.githubstatus.com may say why. Start the check by hand once a day, as in step 3, until it does.
 
 2. **See what is wrong with the looks.** In one bash or zsh shell, after `aws sso login --sso-session fidant`, look now. A good look also puts the alarm back to OK, which sends that email:
@@ -91,7 +91,9 @@ Until you know why it went off, treat the check as off: a swapped site would ope
 
    It prints a line for each failed look, which starts with its time, and then `end`. No `end` means that a call failed.
    - Six or more lines, an hour apart, up to the time of the email, that say `GitHub answered 403` or `429`: a false alarm. GitHub refused the looks, probably because others behind the same AWS address used up its limit. If it comes back, the alarm needs more looks in a row.
-   - Six or more such lines that say `No good scheduled run`: GitHub started the runs late, or they failed for a while. The list in step 1 shows which.
+   - Six or more such lines that say `No good scheduled run`: the list in step 1 shows whether runs failed for a while. If it only has a gap, GitHub was late, or someone turned the check off and on again, or deleted runs. Search the organization's audit log, as step 8 of "If a key leaks" in `agent-app.md` does, for `action:workflows.disable_workflow`, `action:workflows.enable_workflow` and `action:workflows.delete_workflow_run`. GitHub was late only when it shows nothing that you can't explain.
+   - `GitHub answered` with a number from 500 up, `fetch failed` or a timeout: a false alarm when https://www.githubstatus.com shows an outage at those hours. Otherwise go on as for anything else.
+   - `GitHub answered 404`: the public can't see the workflow or the repository, though a maintainer's `gh` may. Find out who renamed it, deleted it or made it private.
    - Anything else, such as fewer lines, another message or an error from `aws`: someone may have changed the looks. Check what starts them:
 
      ```sh
@@ -102,7 +104,7 @@ Until you know why it went off, treat the check as off: a swapped site would ope
 
      It must print `ENABLED` and `rate(1 hour)`, separated by a tab, and then `1`. Look at the function in the Lambda console too: its errors, its concurrency and its last change. "Finding the calls behind an alarm" in `docs/decisions/0087-detect-ways-back-in.md` shows who made a change. Run it in another shell, because it sets `f` too, once with `f="Fidant AWS write to an alarm, log or mail service"` for the rule and once with `f="Fidant AWS write to a compute service"` for the function, and with a time in place of `86400` that reaches back before the last good look.
 
-3. **Start the check.** Turn it on if it was off, `gh workflow enable served-code.yml --repo fidant-labs/fidant`, and start a run now, `gh workflow run served-code.yml --repo fidant-labs/fidant`. That run says what fidant.se serves now, but doesn't count for the alarm, which goes back to OK only after GitHub has started a scheduled run and it has passed.
+3. **Start the check.** Turn it on if it was off, `gh workflow enable served-code.yml --repo fidant-labs/fidant`, and start a run now, `gh workflow run served-code.yml --repo fidant-labs/fidant`. That run says what fidant.se serves now, but doesn't count for the alarm, which goes back to OK only after GitHub has started a scheduled run and it has passed. While Actions is off for the repository, no run starts. Don't turn it on for this: "If a key leaks" keeps it off until its step 7, which has the command that also sets the limits on actions. Compare by hand instead, with `node .github/scripts/check-served.ts` on a machine you can throw away.
 
 ## Check after the deploy: the alarm for a stopped check
 
