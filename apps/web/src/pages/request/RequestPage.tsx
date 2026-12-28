@@ -25,7 +25,7 @@ import {
   useRef,
   useState,
 } from "preact/hooks";
-import { Button } from "#components/ui/button";
+import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
@@ -403,6 +403,14 @@ export function RequestPage({
     onSeen,
   );
 
+  // Starting over drops every card, so it asks first while one holds the only copy of a file (decision 0243).
+  const [askedAgain, setAskedAgain] = useState(false);
+  const clearing = askedAgain && fileLeft;
+  useEffect(() => {
+    if (!fileLeft) {
+      setAskedAgain(false);
+    }
+  }, [fileLeft]);
   const askAgain = () => {
     setForm(undefined);
     setItems(template !== "invalid" && template ? toItems(template.fields) : []);
@@ -631,9 +639,26 @@ export function RequestPage({
           </ul>
           {allDone ? (
             <StepActions>
-              <Button onClick={askAgain}>
-                {links.every((link) => link.group) ? a.group.again : a.askAgain}
+              <Button
+                aria-describedby={clearing ? `${id}-lost` : undefined}
+                onKeyDown={dropRepeat}
+                onClick={(event) => {
+                  if (fileLeft && !clearing) {
+                    setAskedAgain(true);
+                  } else if (!clearing || event.detail < 2) {
+                    askAgain();
+                  }
+                }}
+              >
+                {clearing
+                  ? t.openTransfer.clearAnyway
+                  : links.every((link) => link.group)
+                    ? a.group.again
+                    : a.askAgain}
               </Button>
+              <p id={`${id}-lost`} class="m-0 text-[0.9rem]" role="status">
+                {clearing && t.openTransfer.unsaved.request}
+              </p>
             </StepActions>
           ) : (
             <Hint class="mt-3 mb-0">

@@ -5,13 +5,14 @@
 - Linear: FID-1044
 - Features: send, request
 
-This record extends 0121 point 6 (`0121-take-one-person-answers-unasked.md`), the question before the tab closes, from the request page to the receive page of a send link (`/r/`). 0121 keeps every rule it has.
+This record extends 0121 point 6 (`0121-take-one-person-answers-unasked.md`), the question before the tab closes, from the request page to the receive page of a send link (`/r/`). It also amends 0112 (`0112-several-request-links.md`): read the points that "Replacements" below lists with those replacements, from FID-1044's merge.
 
 ## Context
 
 - A send link's several items go to memory, each file with its own Download button, where the browser has no folder picker, as in Firefox and Safari (0111 point 1). One file that comes with a secret goes to memory too, where the browser has no save dialog.
 - Such a file exists only in the tab until its Download is pressed. The link is used, and the sender has been told that they can close their tab.
 - The page said "Download complete" beside the buttons, and closed or reloaded without a question. The request page already asked (0121 point 6), but it said "Download complete" too.
+- On the request page, "Request another file" drops every card, and Remove drops one, without a question (0112 points 3 and 5). A press on either lost a file that nobody had downloaded.
 - Moving to another page of the site loses nothing: the receive page stays mounted, a bar leads back to it, and "Clear it" asks first (0171, 0184).
 
 ## Options considered
@@ -27,12 +28,23 @@ This record extends 0121 point 6 (`0121-take-one-person-answers-unasked.md`), th
 Option A.
 
 1. **The question.** The receive page asks before the tab closes or reloads while it holds a file in memory that its user hasn't downloaded. As in 0121 point 6, the press on Download is the stop. It doesn't ask about a lone file, which the browser saves by itself, about files written through a save dialog or into a folder, or about a text.
-2. **The words.** For as long as that holds, the card says how many files aren't saved yet, above the Download buttons, and the page's bar and notification say "Received, not saved yet" in place of "Download complete". The bar turns green only once every file is downloaded, as it already did for several request links. A one-person request's card and bar, which are the same components, say the same.
-3. **A secret among several items** keeps the sentence it had: it isn't saved anywhere, so copy it. It stays after the files are downloaded.
+2. **The words.** For as long as that holds, the card says how many files aren't saved yet, above the Download buttons, and the page's bar and notification say "Received but not saved yet" in place of "Download complete" and what to press. The bar turns green, and the tab's icon gets its check, only once every file is downloaded, as the bar already did for several request links. A button that was pressed says "Downloaded" and still works. Once all are pressed, the sentence's place says "Nothing left to download." A one-person request's card and bar, which are the same components, say the same. While a typed fingerprint or a safety number holds the answer, Download is off, so the card leaves the sentence out.
+3. **Starting over and Remove.** While a card holds a file its user hasn't downloaded, a group's card included, the first press on Remove asks with the words and the button "Clear it" has for a request (0171 point 2): "What you requested is lost unless saved." and "Clear anyway". So does "Request another file", or "Make a new request", while any card holds one. As there, a double click and a held key count as one press. With no such file, both act at the first press, as before.
+4. **A secret among several items** keeps the sentence it had: it isn't saved anywhere, so copy it. It stays after the files are downloaded.
+
+### Replacements
+
+| Record | Where it says                                                                                                                            | Read                                                                                                                                                    |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0112   | Point 3: "Every card, waiting or done, has a Remove button, with no confirm, as on the send page."                                       | Every card, waiting or done, has a Remove button, which asks first only while the card holds a file its user hasn't downloaded (this record's point 3). |
+| 0112   | Point 5: "Once every link is done, the page shows one button, "Request another file", that starts over with an empty form and no links." | The button asks first while a card holds a file its user hasn't downloaded (this record's point 3).                                                     |
 
 ## Consequences
 
-- The question is the browser's own, in its own words, and a browser can leave it out, mostly on phones. There the sentence on the card is all that warns.
-- The page can't tell whether the browser finished saving a file, so a download that is cancelled after the press counts as saved. The Download button stays.
-- A group request's card doesn't change: it already says that its submissions are kept only in the tab, and its page already asks.
+- The question before the tab closes is the browser's own, in its own words, and a browser can leave it out, mostly on phones. There the sentence on the card is all that warns.
+- The page can't tell whether the browser finished saving a file, so a download that is cancelled after the press counts as downloaded. The button still downloads it.
+- The browser's "Save link as" on a Download button isn't a press, so the page keeps asking about a file saved that way.
+- A lone file whose automatic download the browser blocks can still be lost without a question. The card asks "Didn't see it?" beside Save file.
+- Remove and starting over still drop a text or a choice that arrived without a question, as before.
+- A group request's card already says that its submissions are kept only in the tab, and its page already asks before the tab closes.
 - Nothing new is sent, stored or logged.

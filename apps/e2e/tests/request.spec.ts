@@ -943,6 +943,10 @@ test.describe("submitting to a request with the CLI", () => {
     await page.getByRole("button", { name: "Stop collecting" }).click();
     await expect(page.getByRole("status", { name: "Request link for Group 1" })).toHaveCount(0);
 
+    // Remove asks first, until every file is downloaded.
+    const question = page.getByText("What you requested is lost unless saved.");
+    await page.getByRole("button", { name: "Remove Group 1" }).click();
+    await expect(question).toBeVisible();
     // Each card lists the file by name and size; Download saves the bytes that were sent.
     for (const [i, file] of files.entries()) {
       const listed = submissions.nth(i);
@@ -957,6 +961,8 @@ test.describe("submitting to a request with the CLI", () => {
       expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
       await expect.poll(() => closing(page), `asks after ${i + 1} of 2 downloads`).toBe(i === 0);
     }
+    await expect(question).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove Group 1" })).toBeVisible();
   });
 
   test("fidant submit to a group link that has closed says so and exits 20", async ({
@@ -2460,6 +2466,43 @@ test("one bar sums up two request links, names the one that needs the requester 
   await expect(bar).toContainText("All links done");
 });
 
+test("Remove and Request another file ask first while a file isn't downloaded", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Signed form");
+  const file = makeFile(leaks, canary, 1000);
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label);
+  const sender = await openSubmit(demo, link, "sender");
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const download = page.getByRole("link", { name: "Download", exact: true });
+  await expect(download).toBeVisible({ timeout: 60_000 });
+  await expect(submitted(sender)).toBeVisible();
+
+  const question = page.getByText("What you requested is lost unless saved.");
+  const anyway = page.getByRole("button", { name: "Clear anyway" });
+  for (const [i, name] of ["Remove Person 1", "Request another file"].entries()) {
+    await page.getByRole("button", { name }).focus();
+    // The second is a held key's repeat, which must not answer the question.
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(question).toHaveCount(i + 1);
+    await expect(anyway).toHaveCount(i + 1);
+    await expect(download).toBeVisible();
+  }
+
+  await downloadItem(page, file);
+  await expect(question).toHaveCount(0);
+  await expect(anyway).toHaveCount(0);
+  await page.getByRole("button", { name: "Request another file" }).click();
+  await expect(page.getByRole("button", { name: "Add a file field" })).toBeEnabled();
+  await expect(page.getByText(file.name)).toHaveCount(0);
+});
+
 test("Show takes the focus of what it hides, and the last link takes Notify me's answer with it", async ({
   demo,
   leaks,
@@ -2493,6 +2536,8 @@ test("Show takes the focus of what it hides, and the last link takes Notify me's
   await page.getByRole("button", { name: "Remove Person 1" }).click();
   // Its file was never downloaded, so Remove asks first.
   await page.getByRole("button", { name: "Remove Person 2" }).click();
+  await expect(page.getByText("What you requested is lost unless saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear anyway" }).click();
   await expect(bar).toHaveCount(0);
   await page.getByRole("button", { name: "Add link" }).click();
   await expect(bar).toContainText("Waiting for the sender");

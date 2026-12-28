@@ -28,7 +28,6 @@ import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
-import { RemoveButton } from "../../components/RemoveButton.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { type ActivityEvent, type ActivityLog, append, lineOf } from "../../lib/activity.ts";
@@ -375,6 +374,14 @@ export function RequestLink({
     : status === "unsaved";
   const unsaved = done && fileLeft;
   useEffect(() => onUnsaved(linkKey, unsaved), [onUnsaved, linkKey, unsaved]);
+  // Remove asks first while the card holds the only copy of a file (decision 0243).
+  const [askedRemove, setAskedRemove] = useState(false);
+  const removing = askedRemove && fileLeft;
+  useEffect(() => {
+    if (!fileLeft) {
+      setAskedRemove(false);
+    }
+  }, [fileLeft]);
 
   // Stopping took the receive pages away, and each said how its connection ended as it went.
   useEffect(() => {
@@ -452,15 +459,32 @@ export function RequestLink({
         }
         asideOver={!done && note !== "failed"}
         actions={
-          <RemoveButton
-            aria-label={t.send.removeFor(name)}
+          // One button for both, so it keeps the focus when Remove asks.
+          <Button
+            variant="ghost"
+            size={removing ? "sm" : "icon"}
+            aria-label={removing ? undefined : t.send.removeFor(name)}
+            aria-describedby={removing ? `${nameId(linkKey)} ${id}-lost` : undefined}
             data-remove={linkKey}
             // Focus moves to the next Remove button, so a held Enter would remove it too.
             onKeyDown={dropRepeat}
-            onClick={() => onRemove(linkKey)}
-          />
+            onClick={(event) => {
+              if (!fileLeft) {
+                onRemove(linkKey);
+              } else if (!removing) {
+                setAskedRemove(true);
+              } else if (event.detail < 2) {
+                onRemove(linkKey);
+              }
+            }}
+          >
+            {removing ? t.openTransfer.clearAnyway : <Icon name="x" />}
+          </Button>
         }
       >
+        <p id={`${id}-lost`} class="m-0 mt-1 text-[0.9rem] empty:sr-only" role="status">
+          {removing && t.openTransfer.unsaved.request}
+        </p>
         {!done && (
           // Text, not a link: following it would leave this page and end the request.
           <output
