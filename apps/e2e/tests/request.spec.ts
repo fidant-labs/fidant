@@ -228,7 +228,6 @@ async function createLink(page: Page, link: LinkKind = "person"): Promise<string
   return (await shown.textContent()) ?? "";
 }
 
-/** The fingerprint field and its result line. */
 /** Creates a group's link that closes at one submission. */
 async function createFullAtOne(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Continue" }).click();
@@ -240,6 +239,7 @@ async function createFullAtOne(page: Page): Promise<string> {
   return (await shown.textContent()) ?? "";
 }
 
+/** The fingerprint field and its result line. */
 const fingerprint = (page: Page | Locator) => page.getByLabel("Key fingerprint (optional)");
 const result = (page: Page | Locator, text: string) => page.getByText(text, { exact: false });
 const NO_SENDER = "No sender yet.";
