@@ -14,6 +14,7 @@
 // the field's numbered options that echoes them (pick.ts, 0130). Status lines go above the open
 // one. Progress and sizes are hidden once a pick or a typed text is in the answer.
 
+import { stat } from "node:fs/promises";
 import { OWN_FINGERPRINT_LABEL, type RequestTarget } from "@fidant/transfer/request";
 import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
@@ -417,7 +418,12 @@ export async function runSend(
   }
   // One unnamed link gives exactly one result.
   const outcome = results[0]?.outcome ?? "failed";
-  log(messageFor(outcome, what(), upgrade(), results[0]?.straight, paths.length > 0));
+  // As the submit page: empty files alone can't be too large. A file that is gone counts as not empty.
+  let files = false;
+  for (const path of paths) {
+    files ||= (await stat(path).catch(() => undefined))?.size !== 0;
+  }
+  log(messageFor(outcome, what(), upgrade(), results[0]?.straight, files));
   return exitCodeFor(outcome);
 }
 
