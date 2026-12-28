@@ -5,7 +5,10 @@ import type { Submission } from "../receive/ReceivePage.tsx";
 
 // A cell may also start after a separator or a line break inside a text: a spreadsheet that expects
 // the other separator splits there, and the quotes no longer hold it together.
-const FORMULA = /(^|[,;\t\n])(?=[\s"]*[=+\-@＝＋－＠])/g;
+// Characters that don't show may stand before the sign. The run stops at a tab or a line break, where
+// the next match starts, so a long run is read once.
+const FORMULA =
+  /(^|[,;\t\n])(?=(?:(?![\t\n])[\s"\p{Cc}\p{Default_Ignorable_Code_Point}])*[=+\-@＝＋－＠])/gu;
 
 /** One quoted cell, with an apostrophe before whatever a spreadsheet would run as a formula. */
 function cell(text: string): string {

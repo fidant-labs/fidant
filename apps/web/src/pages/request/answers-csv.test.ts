@@ -77,8 +77,30 @@ test("no cell starts a formula: a name, a label, an answer or a file's name", ()
     ["Name", "'=1+1", "F"],
     ["'=1+1", "'=1+1", "'=1+1"],
   ]);
-  for (const start of ["=", "+", "-", "@", "\t", "\r", "\n", " =", "＝"]) {
-    assert.equal(read(answersCsv(one(`${start}x`), "Name", ","), ",")[1]?.[1]?.[0], "'", start);
+  for (const start of [
+    "=",
+    "+",
+    "-",
+    "@",
+    "＝",
+    "＋",
+    "－",
+    "＠",
+    "\t",
+    "\r",
+    "\n",
+    " =",
+    "\0=",
+    "\v=",
+    "\u200b=",
+    "\u2060=",
+    "\ufeff=",
+  ]) {
+    assert.equal(
+      read(answersCsv(one(`${start}x`), "Name", ","), ",")[1]?.[1]?.[0],
+      "'",
+      JSON.stringify(start),
+    );
   }
 });
 
@@ -90,6 +112,11 @@ test("nor when a spreadsheet splits on the separator the file doesn't use", () =
     "a\t=1+1\tb",
     'a;"=1+1;b',
     "a; =1+1;",
+    "\n=1+1\nb",
+    "\r=1+1\rb",
+    "\t=1+1\tb",
+    "a;\u200b=1+1;b",
+    "\n\n;\t=1+1",
   ]) {
     for (const written of [",", ";"] as const) {
       const csv = answersCsv(one(value), "Name", written);
@@ -97,12 +124,20 @@ test("nor when a spreadsheet splits on the separator the file doesn't use", () =
         for (const cell of read(csv, split).flat()) {
           assert.doesNotMatch(
             cell,
-            /^[\s"]*[=+\-@]/,
+            /^[\s"\u200b]*[=+\-@]/,
             `${JSON.stringify(value)} ${written}${split}`,
           );
         }
       }
     }
+  }
+});
+
+test("an answer of line breaks alone doesn't hold up the tab that has the keys", () => {
+  for (const run of ["\n", "\t", "\n ", " ", "\u200b", ";", '"']) {
+    const from = performance.now();
+    answersCsv(one(run.repeat(32 * 1024)), "Name", ",");
+    assert.ok(performance.now() - from < 200, JSON.stringify(run));
   }
 });
 
