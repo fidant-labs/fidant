@@ -444,11 +444,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: en logg för varje förfrågningslänk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller tog emot något och, vid en gruppförfrågan, vilken avsändare det var, som ett nummer, med den publika nyckeln för varje avsändare som öppnade länken, även om den sedan inte anslöt, så att numret förblir detsamma. Aldrig ett namn, en länk, ett filnamn eller en IP-adress. Bara i flikens minne och skickas aldrig, tills de tar bort länken, gör en ny förfrågan, stänger fliken eller laddar om den.",
+            "Om de bad om filen på sidan Be om en fil: en logg för varje förfrågningslänk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller tog emot något och, vid en gruppförfrågan, vilken avsändare det var, som ett nummer, med den publika nyckeln för varje avsändare som öppnade länken medan den samlade in, även om den sedan inte anslöt, så att numret förblir detsamma. Aldrig ett namn, en länk, ett filnamn eller en IP-adress. Bara i flikens minne och skickas aldrig, tills de tar bort länken, gör en ny förfrågan, stänger fliken eller laddar om den.",
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter, varje gång.",
+            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter medan länken samlar in, varje gång. Därefter får en sen avsändare bara veta att länken har stängts och att sidan är öppen.",
           ],
           ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
         ],
