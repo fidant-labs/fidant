@@ -188,13 +188,14 @@ export function SubmitPage({
             return answerRef.current.promise;
           },
         }),
-      onDelivered: () => {
+      onDelivered: ({ recipients }) => {
         const fields = formRef.current ?? [];
         const files = fields.filter((field) => field.kind === "file").length;
         trace({ t: "delivered", files, secrets: fields.length - files });
         // A group's page lets go of the link once delivered, so a late join isn't refused `used`
-        // by it (0108 point 5). Its card stays delivered.
-        if (groupRef.current) {
+        // by it (0108 point 5). Its card stays delivered. One that heard it on a closed link has let go
+        // already, and keeps its socket as after any closed link, so our server can't tell (0236).
+        if (groupRef.current && !recipients[0]?.locked) {
           void controllerRef.current?.close();
         }
         // Only fixed text: the system keeps a notification outside the page.
@@ -219,9 +220,10 @@ export function SubmitPage({
 
   const recipient: Recipient | undefined = sender.recipients[0];
   const delivered = submitted && recipient?.status === "delivered";
-  const usedUp = !!recipient?.locked && !!controllerRef.current?.usedUp(recipient.linkId);
+  const stopped = !!recipient?.locked && !delivered;
+  const usedUp = stopped && !!controllerRef.current?.usedUp(recipient.linkId);
   // Locked once the requester's page stopped it (decision 0125): nothing goes until Remove and a new Submit, except after a used-up link (0157), which only a reload frees.
-  const unfinished = submitted && !delivered && !recipient?.locked;
+  const unfinished = submitted && !delivered && !stopped;
   // Closing the tab cuts the submission off, so ask first from Submit until it has arrived or stopped.
   useLeaveWarning(live && unfinished);
   // The requester's page is newer, and its form has a kind this page doesn't know or too many
@@ -595,10 +597,10 @@ export function SubmitPage({
           headingId={id("status-heading")}
           headingProps={{ tabIndex: -1 }}
           // Not once it stopped: nothing goes by itself then.
-          lede={recipient?.locked ? undefined : t.submit.statusLede}
+          lede={stopped ? undefined : t.submit.statusLede}
           last
         >
-          {recipient?.locked && <div class="h-4" />}
+          {stopped && <div class="h-4" />}
           {barSub && <SmallWindowStatus>{`${barMain}. ${barSub}.`}</SmallWindowStatus>}
           <SubmissionCard
             recipient={recipient}
