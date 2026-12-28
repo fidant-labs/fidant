@@ -339,6 +339,7 @@ const REFUSED: ReadonlySet<ProblemKey> = new Set([
   "used",
   "busy",
   "outdated",
+  "requestOutdated",
   "senderOutdated",
   "senderLeft",
   "requestSenderOutdated",
@@ -762,6 +763,7 @@ export const STATES: readonly DevState[] = [
   ask(3, "Another sender connected", problem("taken", false)),
   ask(3, "Sender left mid-download", problem("senderLeft", false)),
   ask(3, "Sender's Fidant out of date", problem("requestSenderOutdated", false)),
+  ask(3, "This page out of date", problem("requestOutdated", false)),
   ask(3, "Group, waiting", { view: WAITING, fields: LUNCH, group: true }),
   ask(4, "Group, submissions", {
     view: WAITING,

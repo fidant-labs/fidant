@@ -1,6 +1,6 @@
 // What the Request a file page's step 1 offers under its form (FormBuilder.tsx): Continue, and Copy
-// template link, which copies the form's fields and step 2's current pick as a template link
-// (decisions 0119 and 0123) or shows it when the clipboard refuses, then where its format is.
+// template link, which copies the form's fields and step 2's current pick and limit as a template link
+// (decisions 0119, 0123 and 0225) or shows it when the clipboard refuses, then where its format is.
 
 import { templateFragment } from "@fidant/transfer/form";
 import { useEffect, useState } from "preact/hooks";
@@ -11,12 +11,13 @@ import { StepActions } from "../../components/step.tsx";
 import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import type { Draft } from "./FormBuilder.tsx";
+import type { LinkFields } from "./LinkForm.tsx";
 
 export function FormActions({
   id,
   draft,
   locked,
-  group,
+  link: { group, max },
   onContinue,
 }: {
   /** The page's, which its elements' IDs start with. */
@@ -25,8 +26,8 @@ export function FormActions({
   draft: Draft;
   /** A link was made, so the form can't change and Continue is off. */
   locked: boolean;
-  /** Step 2's pick of who submits, which the template link takes along. */
-  group: boolean;
+  /** Step 2's fields: the template link takes who submits and a group's limit along. */
+  link: LinkFields;
   onContinue(): void;
 }) {
   const { t } = useI18n();
@@ -42,7 +43,7 @@ export function FormActions({
   // A function, since the prerender has no location. Always /request, also on /sv/be-om:
   // prepaint.js sends a Swedish browser on with the fragment.
   const templateUrl = () =>
-    `${location.origin}/request${templateFragment({ fields: draft.fields, group })}`;
+    `${location.origin}/request${templateFragment({ fields: draft.fields, group, max: Number(max) })}`;
   return (
     <>
       <StepActions>

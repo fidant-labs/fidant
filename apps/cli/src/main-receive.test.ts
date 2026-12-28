@@ -28,6 +28,7 @@ test("fidant receive refuses what may be part of a link anywhere on the command 
   const signaling =
     "--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal";
   const wait = "--wait must be at least 1 second and at most 35791 minutes";
+  const size = "--max-size must be a number and a unit (B, kB, MB, GB or TB), like 500MB";
   const one = `name one folder and nothing else. ${GIVEN}`;
   // A link that lost its "#" and half its key: its ID runs into the rest, so main.ts lets it by, but
   // it is not to be shown.
@@ -49,6 +50,11 @@ test("fidant receive refuses what may be part of a link anywhere on the command 
     [[`--origin=${mangled}`], origin],
     [["--signaling", mangled], signaling],
     [["--wait", mangled], wait],
+    [["--max-size", mangled], size],
+    [["--max-size", "500"], size],
+    [["--max-size="], size],
+    [["--max-size"], option],
+    [["--max-size", "-1MB"], option],
   ] as const) {
     const label = args.join(" ").replaceAll(mangled, "<broken link>").replaceAll(secret, "<key>");
     // A good link on stdin too: were the arguments let through, the run would go on to the server.
@@ -151,7 +157,6 @@ test("fidant receive takes no other command's option", async () => {
     "--print-links",
     "--no-open",
     "--group",
-    "--max-size=5MB",
     "--file=ID",
   ]) {
     const result = await run(["receive", option, ...UNREACHABLE], url);
@@ -180,7 +185,7 @@ test("a bad link from a pipe stops fidant receive before any request, and a good
   }
   const dir = await mkdtemp(join(tmpdir(), "fidant-main-receive-"));
   try {
-    for (const args of [[], ["-y"], ["--wait", "1"], [dir]]) {
+    for (const args of [[], ["-y"], ["--wait", "1"], ["--max-size", "500mb"], [dir]]) {
       const result = await run(["receive", ...args, ...UNREACHABLE], `${url}\n`);
       assert.equal(result.code, EXIT.error);
       assert.match(result.stderr, /^fidant: (Can't reach|Nothing answers at) https:/);
@@ -283,7 +288,7 @@ test("--help lists the commands in order, and fidant receive's own help how to g
   assert.match(stdout, /^Usage: fidant receive \[options\] \[<folder>\]\n/);
   assert.deepEqual(
     [...stdout.matchAll(/^ {2}(?:-\w, )?(--[a-z-]+) /gm)].map((match) => match[1]),
-    ["--no-interactive", "--origin", "--signaling", "--wait", "--help"],
+    ["--max-size", "--no-interactive", "--origin", "--signaling", "--wait", "--help"],
   );
   const text = stdout.replace(/\s+/g, " ");
   for (const said of [

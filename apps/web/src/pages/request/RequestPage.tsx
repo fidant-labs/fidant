@@ -2,13 +2,17 @@
 // (FormBuilder), step 2 picks who submits and a name, and Add link adds a card in step 3
 // (RequestLink) that makes that link's request. The rules are the decisions': 0084 and 0112 for
 // the page, with 0074 for its wait, 0107 and 0109 the form, 0108, 0116, 0122 and 0138 group
-// links, 0119 and 0123 template links, 0120 the safety number, 0145 the requester's name. Every
+// links, 0119, 0123 and 0225 template links, 0120 the safety number, 0145 the requester's name. Every
 // request lives only in this tab's memory, so the page asks before the tab goes while any link is
 // not done.
 
-import { type Field, formFits, parseTemplate } from "@fidant/transfer/form";
+import { type Field, formFits, parseTemplate, type Template } from "@fidant/transfer/form";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/transfer/frames";
-import { MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
+import {
+  isSubmissionLimit,
+  MAX_GROUP_TAB_BYTES,
+  MAX_SUBMISSIONS,
+} from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { serverWatch } from "@fidant/transfer/server-watch";
@@ -106,6 +110,12 @@ const START_LINK: LinkFields = {
   nameError: "",
 };
 
+/** Step 2 as a page opened from `template`, if any, starts it (decisions 0123 and 0225). */
+const startLink = (template: Template | "invalid" | undefined): LinkFields =>
+  template === "invalid" || !template
+    ? START_LINK
+    : { ...START_LINK, group: template.group, max: String(template.max ?? MAX_SUBMISSIONS) };
+
 /** A request link on the page: its card's key, its name, who submits, a group's limit, and whether it asks for a safety number. */
 type Link = { key: number; name: string; group: boolean; max: number; check: boolean };
 
@@ -133,9 +143,9 @@ export function RequestPage({
   const id = useId();
   // Counts start-overs, so focus moves to the new form's heading.
   const [count, setCount] = useState(0);
-  // A template link's fields and group (decision 0123), held in state so step 1 starts from them
-  // again on Request another file, or "invalid" when the link can't be read.
-  const [template, setTemplate] = useState<BuilderPreview | "invalid" | undefined>(undefined);
+  // A template link's fields, group and limit (decisions 0123 and 0225), held in state so the steps
+  // start from them again on Request another file, or "invalid" when the link can't be read.
+  const [template, setTemplate] = useState<Template | "invalid" | undefined>(undefined);
   // The form's fields, from the first Add link on; each link's card makes its own request.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
   // The requester's own name, optional, which locks with the form and stays for the next one.
@@ -239,7 +249,7 @@ export function RequestPage({
       if (read !== "invalid" && read) {
         setItems(toItems(read.fields));
       }
-      changeLink({ group: read !== "invalid" && !!read?.group });
+      setLinkFields(startLink(read));
     }
     // A template link opened in a tab already on this page changes only the fragment, so load it
     // afresh; the beforeunload prompt still guards live links.
@@ -320,7 +330,7 @@ export function RequestPage({
     const { group, verify, max, name } = linkFields;
     // A number input's value is "" while what is typed is no number, and "" reads as 0.
     const limit = Number(max);
-    if (group && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SUBMISSIONS)) {
+    if (group && !isSubmissionLimit(limit)) {
       changeLink({ maxError: true });
       document.getElementById(`${id}-max`)?.focus();
       return;
@@ -395,7 +405,7 @@ export function RequestPage({
     setForm(undefined);
     setItems(template !== "invalid" && template ? toItems(template.fields) : []);
     setContinued(false);
-    setLinkFields({ ...START_LINK, group: template !== "invalid" && !!template?.group });
+    setLinkFields(startLink(template));
     setLinks([]);
     setStatuses({});
     setChecks({});
@@ -529,7 +539,7 @@ export function RequestPage({
           // A locked form can always go as a template link.
           draft={form ? { fields: form, why: "" } : draft}
           locked={form !== undefined}
-          group={linkFields.group}
+          link={linkFields}
           onContinue={() => {
             setContinued(true);
             // The frame comes after the render that adds step 2.

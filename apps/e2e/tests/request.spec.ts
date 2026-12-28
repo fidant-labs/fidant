@@ -33,11 +33,13 @@ import {
   allowClipboard,
   askingNotification,
   breakableSender,
+  type CuttableSignal,
   canaryFile,
   choose,
   chooseFile,
   clearFinished,
   continueToLinks,
+  cuttableSignal,
   delivered,
   expect,
   expectStepAtTop,
@@ -1032,6 +1034,7 @@ test.describe("submitting to a request with the CLI", () => {
     const ended = await job.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
     await expect(submissions).toHaveCount(2);
+    await expect(page.getByText("Fidant doesn't scan them for viruses.")).toBeVisible();
 
     // Stopped, the card holds the only copy of the files, so the page asks until each is saved (0216).
     await page.getByRole("button", { name: "Stop collecting" }).click();
@@ -1260,7 +1263,7 @@ test.describe("submitting to a request with the CLI", () => {
           "--file",
           planLabel,
         );
-        const answer: [label: string, file: CanaryFile][] = [
+        const answer: [[label: string, file: CanaryFile], [label: string, file: CanaryFile]] = [
           [contractLabel, contract],
           [planLabel, plan],
         ];
@@ -1317,6 +1320,49 @@ test.describe("submitting to a request with the CLI", () => {
         expect(sent.code, sent.stderr).toBe(0);
         await expectSaved(await cli.exited, folder, answer);
       });
+
+      for (const lost of [false, true]) {
+        test(`fidant request --file takes files swapped between fields halfway from the start${lost ? ", also from a sender back on a new socket" : ""}`, async ({
+          demo,
+          leaks,
+          canary,
+          observed,
+          recordingProxy,
+        }) => {
+          const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+          const { cli, folder, answer } = await requestTwo(proxy, leaks, canary, "");
+          let signal: CuttableSignal | undefined;
+          const sender = await submitSwapped(demo, await cli.link, answer, async (p) => {
+            if (lost) {
+              signal = await cuttableSignal(p);
+            }
+          });
+          await expect
+            .poll(async () => {
+              const parts = await Promise.all(
+                (await readdir(folder)).map((name) => stat(join(folder, name))),
+              );
+              return Math.max(0, ...parts.map(({ size }) => size));
+            })
+            .toBeGreaterThan(100_000);
+          await signal?.cut();
+          await removeStalled(sender);
+          await submitAnswer(sender, answer);
+          // The CLI joins again 5 s after `host-gone`, and a page whose socket was cut first connects again.
+          await expect(submitted(sender)).toBeVisible({ timeout: 20_000 });
+          await expectSaved(await cli.exited, folder, answer);
+          if (signal) {
+            expect(
+              signal.serverClosedAt(),
+              "the new socket took over from the old one",
+            ).toBeDefined();
+            const hosts = (await pageFrames(observed, "frame-sent", "sender")).filter(
+              ({ t }) => t === "host",
+            );
+            expect(new Set(hosts.map(({ owner }) => owner)).size, "the sender's secrets").toBe(1);
+          }
+        });
+      }
     });
 
     test("fidant request continues a file whose connection drops halfway, sending only the rest", async ({
@@ -1446,7 +1492,7 @@ test.describe("submitting to a request with the CLI", () => {
       await expect.poll(parks).toBe(2);
 
       // A's channel holds what it sends, so A stays paired while B submits. B starts once the CLI
-      // parked again for A's second pairing: a host that comes before A's key gets `already-hosted`.
+      // parked again for A's second pairing, so it pairs at once.
       await a.evaluate(() => {
         (globalThis as { held?: boolean }).held = true;
       });
@@ -1504,6 +1550,36 @@ test.describe("submitting to a request with the CLI", () => {
         expect(message).toMatchObject({ wait: true, group: true });
       }
       expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000, 1000, 1000]);
+    });
+
+    test("a sender that never sends its key keeps nobody else out of a fidant request --group link", async ({
+      demo,
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      // --group came after 0.17.0 (decision 0128).
+      needsCliAfter("0.17.0");
+      // The CLI's own connect timeout (30 s) and its 5 s before it waits again run in real time.
+      test.setTimeout(90_000);
+      const file = leaks.watch(canaryFile(canary.fork("file"), { size: 31_000 }));
+      const from = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [file.name, from], "--group");
+      const saved = printed(cli, /^(\/.+)\n/m, "stdout");
+      const link = await cli.link;
+
+      const mute = await demo.open("mute");
+      await mute.goto("/");
+      await pairSilently(mute, new URL(link).pathname.split("/").at(-1) ?? "");
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, link, file, from);
+      expect(await saved).toBe(join(folder, file.name));
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+      expect(sent.stderr).not.toContain("holds this request for another connection");
+      cli.child.kill("SIGTERM");
+      expect((await cli.exited).code).toBe(143);
     });
 
     test.describe("in a terminal", () => {
@@ -3472,6 +3548,76 @@ async function expectItems(page: Page, items: [string, string | CanaryFile][]): 
   }
 }
 
+/** Fills each label's file field and submits. */
+async function submitAnswer(sender: Page, answer: [label: string, file: CanaryFile][]) {
+  for (const [label, file] of answer) {
+    await chooseFor(sender, label, file);
+  }
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+}
+
+/** Submits the two files of `answer` in each other's fields, and stalls after 4 CHUNKs. */
+async function submitSwapped(
+  demo: { open(name: string): Promise<Page> },
+  link: string,
+  [[labelA, fileA], [labelB, fileB]]: [[string, CanaryFile], [string, CanaryFile]],
+  setup?: (page: Page) => Promise<void>,
+): Promise<Page> {
+  const sender = await openSubmit(demo, link, "sender", async (p) => {
+    await p.addInitScript(breakableSender);
+    await setup?.(p);
+  });
+  await sender.evaluate(() => Object.assign(globalThis, { stallAt: 4 }));
+  await submitAnswer(sender, [
+    [labelA, fileB],
+    [labelB, fileA],
+  ]);
+  return sender;
+}
+
+/** Presses Remove on a stalled submission. One call, so the next connection isn't stalled. */
+async function removeStalled(sender: Page): Promise<void> {
+  await submission(sender)
+    .getByRole("button", { name: /^Remove/ })
+    .evaluate((button: HTMLElement) => {
+      button.click();
+      (globalThis as { stalled?: boolean }).stalled = false;
+    });
+}
+
+test("files swapped between fields after a drop arrive under the right labels on Try again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const contract = leaks.watch(canaryFile(canary.fork("contract"), { size: 300_001 }));
+  const plan = leaks.watch(canaryFile(canary.fork("plan"), { size: 28 }));
+  const answer: [[string, CanaryFile], [string, CanaryFile]] = [
+    [makeLabel(leaks, canary, "Signed contract"), contract],
+    [makeLabel(leaks, canary, "Floor plan"), plan],
+  ];
+  const page = await demo.open("recipient");
+  await askFor(
+    page,
+    answer.map(([label]) => ["file", label]),
+  );
+  const sender = await submitSwapped(demo, await createLink(page), answer);
+  await expect
+    .poll(() =>
+      page.getByRole("progressbar").evaluate((progress) => (progress as HTMLProgressElement).value),
+    )
+    .toBeGreaterThan(0);
+  // Remove alone makes the page wait for a new sender, with nothing kept, so the route drops first.
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  await removeStalled(sender);
+  await submitAnswer(sender, answer);
+  await again.click();
+  await expectItems(page, answer);
+  await expect(submitted(sender)).toBeVisible();
+});
+
 const BUNDLE_OFFER = "The sender answered your request";
 
 test("a request of several fields is filled, submitted and received under each label", async ({
@@ -4192,9 +4338,9 @@ test("a sender that leaves mid-download leaves the requester a way to wait for a
 
 /**
  * Runs in the page through addInitScript, so it may use nothing from this module: seals the page's
- * version marker as the release before `version` sends it, so the other side reads an older sender.
+ * version marker `version` as `sent`, so the other side reads a sender of another release.
  */
-function olderMarker(version: number) {
+function otherMarker([version, sent]: number[]) {
   const encrypt = SubtleCrypto.prototype.encrypt;
   const marker = `"usernameFragment":"fidant-v${version}"`;
   SubtleCrypto.prototype.encrypt = function (
@@ -4206,9 +4352,7 @@ function olderMarker(version: number) {
       : new Uint8Array(data);
     const text = new TextDecoder().decode(bytes);
     const plain = text.includes(marker)
-      ? new TextEncoder().encode(
-          text.replace(marker, `"usernameFragment":"fidant-v${version - 1}"`),
-        )
+      ? new TextEncoder().encode(text.replace(marker, `"usernameFragment":"fidant-v${sent}"`))
       : data;
     return Reflect.apply(encrypt, this, [algorithm, key, plain]);
   } as SubtleCrypto["encrypt"];
@@ -4225,7 +4369,7 @@ test("a sender with an older Fidant leaves the requester a way to wait for a new
   const link = await ask(page, "file", label);
 
   const a = await openSubmit(demo, link, "sender", (p) =>
-    p.context().addInitScript(olderMarker, FRAME_VERSION),
+    p.context().addInitScript(otherMarker, [FRAME_VERSION, FRAME_VERSION - 1]),
   );
   // The requester made the link, so the page never says to ask for a new one.
   await expect(
@@ -4244,6 +4388,33 @@ test("a sender with an older Fidant leaves the requester a way to wait for a new
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(submitted(b)).toBeVisible();
 });
+
+for (const kind of ["person", "group"] as const) {
+  test(`an outdated request page says that a reload ends its request for a ${kind}`, async ({
+    demo,
+    leaks,
+    canary,
+  }) => {
+    const page = await demo.open("recipient");
+    const link = await ask(page, "text", makeLabel(leaks, canary, "Door code"), kind);
+    await openSubmit(demo, link, "sender", (p) =>
+      p.context().addInitScript(otherMarker, [FRAME_VERSION, FRAME_VERSION + 1]),
+    );
+    await expect(page.getByRole("heading", { name: "This page is out of date" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      page.getByText("Reloading ends this request and any others on this page"),
+    ).toBeVisible();
+    await expect(page.getByText("Reload the page to receive what was sent.")).toHaveCount(0);
+
+    // It says so because it is true: nothing of the request is left after a reload.
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Add a text field" })).toBeVisible();
+    await expect(page.getByText(link)).toHaveCount(0);
+  });
+}
 
 test("a request link's own page offers one key again after Remove", async ({
   demo,
@@ -4358,6 +4529,30 @@ async function holdPairing(holder: Page, linkId: string): Promise<void> {
   );
 }
 
+/** Hosts the link on a raw socket that pairs and never sends its key, and hosts anew at `left`. */
+async function pairSilently(mute: Page, linkId: string): Promise<void> {
+  await mute.evaluate(
+    (link) =>
+      new Promise<void>((resolve, reject) => {
+        const socket = new WebSocket(`${location.origin.replace("https", "wss")}/signal`);
+        const host = (links: string[]) =>
+          socket.send(JSON.stringify({ t: "host", links, turn: false }));
+        socket.addEventListener("error", () => reject(new Error("silent sender's socket error")));
+        socket.addEventListener("open", () => host([link]));
+        socket.addEventListener("message", (event) => {
+          const { t } = JSON.parse(String(event.data)) as { t: string };
+          if (t === "joined") {
+            resolve();
+          } else if (t === "left") {
+            host([]);
+            host([link]);
+          }
+        });
+      }),
+    linkId,
+  );
+}
+
 /** The joins a group card parked so far, each page's attempt once, however often it asks again after `busy`. */
 async function groupParks(observed: (name: string) => Observed): Promise<number> {
   const joins = (await pageFrames(observed, "frame-sent")).filter(
@@ -4424,8 +4619,7 @@ test("two senders submit to one group link at once while a third holds a pairing
 
   // Each Submit hosts the link again and pairs at once. A's channel holds what it sends, so its
   // transfer is still in flight while B pairs, submits and is listed. B submits once the card
-  // parked again for A's pairing: a host that comes between `joined` and A's key gets
-  // `already-hosted`.
+  // parked again for A's pairing, so it pairs at once.
   const senders = [a, b];
   for (const [i, sender] of senders.entries()) {
     await sender.getByLabel(label).fill(texts[i] ?? "");
@@ -4643,6 +4837,56 @@ test("a group link cuts a sender that never offers and one that stalls, and the 
   await expect(listed(texts[0])).toBeVisible();
   await expect(submitted(a)).toBeVisible();
   await expect(listed(label)).toHaveCount(2);
+});
+
+test("a sender that never sends its key, and four that never offer, keep no other sender out of a group link", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const page = await demo.open("recipient");
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createLink(page, "group");
+  const linkId = new URL(link).pathname.split("/").at(-1) ?? "";
+  await expect.poll(() => groupParks(observed)).toBe(1);
+  const hosted = (sender: string) =>
+    expect
+      .poll(async () =>
+        (await pageFrames(observed, "frame-sent", sender)).some((m) => m.t === "host"),
+      )
+      .toBe(true);
+
+  // The silent sender holds the card's only join, and a second sender comes after it.
+  const mute = await demo.open("mute");
+  await mute.goto("/");
+  await pairSilently(mute, linkId);
+  const a = await openSubmit(demo, link, "sender");
+  await hosted("sender");
+  // The connect timeout ends the silent pairing, and the card parks again 5 s later.
+  await page.clock.fastForward(30_000);
+  await page.clock.fastForward(5_000);
+  await expect(a.getByLabel(label)).toBeVisible();
+  // The card's next join went to the silent sender, alone in line, so the card parks 5 s after it leaves.
+  await mute.close();
+  await expect.poll(async () => (await sockets(observed)).open).toBe(0);
+  await page.clock.fastForward(5_000);
+
+  // Four senders send their key and nothing else, as while their users leave the relay question.
+  for (const i of [1, 2, 3, 4]) {
+    const holder = await demo.open(`holder-${i}`);
+    await holder.goto("/");
+    // The card's join waits beside the pairings so far.
+    await expect.poll(async () => (await sockets(observed)).open).toBe(i);
+    await holdPairing(holder, linkId);
+  }
+  const b = await openSubmit(demo, link, "sender-b");
+  await hosted("sender-b");
+  await page.clock.fastForward(GROUP_OFFER_MS);
+  await expect(b.getByLabel(label)).toBeVisible();
 });
 
 harness("a group link takes a form with a file field", async ({ actor }) => {
@@ -4986,7 +5230,9 @@ test("a hand-written template link opens step 1 with its fields, and the link ma
     `/request#t={"v":1,"fields":[{"kind":"file","label":"${label}"},{"kind":"choice","label":"${choiceLabel}","options":["${options.join('","')}"],"multi":true}]}`,
   );
   await expect(
-    page.getByText("These fields come from a template link. Check them before you create a link."),
+    page.getByText(
+      "This form comes from a template link. Check the fields here, and who submits in step 2, before you create a link.",
+    ),
   ).toBeVisible();
   await expect(page.getByRole("group", { name: "File", exact: true })).toHaveCount(1);
   const labels = page.getByLabel("Label", { exact: true });
@@ -5032,9 +5278,10 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await addField(page, "text", label);
   const requester = makeName(leaks, canary, "Requester");
   await page.getByLabel("Your name").fill(requester);
-  // The pick goes along (decision 0123).
+  // The pick goes along (decision 0123), and its limit (0225).
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("radio", { name: "A group" }).check();
+  await page.getByLabel("Stop after").fill("8");
   await copy.click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -5050,12 +5297,16 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await expect(colleague.getByLabel("Label", { exact: true })).toHaveValue(label);
   const next = colleague.getByRole("button", { name: "Continue" });
   const group = colleague.getByRole("radio", { name: "A group" });
+  const max = colleague.getByLabel("Stop after");
   await next.click();
   await expect(group).toBeChecked();
+  await expect(max).toHaveValue("8");
 
-  // A new request starts from the template's field and pick again, not from the last ones made.
+  // A new request starts from the template's field, pick and limit again, not from the last ones made.
   await colleague.getByLabel("Label", { exact: true }).fill(`${label} edited`);
+  await max.fill("9");
   await colleague.getByRole("button", { name: "Add link" }).click();
+  await expect(colleague.getByText("0 of up to 9 submissions")).toBeVisible();
   await colleague.getByRole("radio", { name: "One person" }).check();
   await colleague.getByRole("button", { name: "Stop collecting" }).click();
   await colleague
@@ -5068,6 +5319,7 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await expect(colleague.getByLabel("Label", { exact: true })).toBeEnabled();
   await next.click();
   await expect(group).toBeChecked();
+  await expect(max).toHaveValue("8");
 });
 
 test("a failed Copy template link keeps the link on the page after the note clears", async ({

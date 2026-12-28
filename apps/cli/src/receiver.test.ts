@@ -25,7 +25,7 @@ import {
   fakes,
   openInfo,
 } from "@fidant/transfer/sender-fakes";
-import { TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
+import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import {
   type LinkOptions,
   REQUEST_FORM,
@@ -2643,7 +2643,7 @@ type LinkHarness = Run & {
 };
 
 async function startLink(
-  options: Partial<Pick<LinkOptions, "ask" | "confirm" | "delays" | "showSecret">> = {},
+  options: Partial<Pick<LinkOptions, "ask" | "confirm" | "delays" | "maxSize" | "showSecret">> = {},
 ): Promise<LinkHarness> {
   const f = fakes();
   const link = createLink("https://fidant.test");
@@ -2850,6 +2850,54 @@ test("numbered secrets never replace a file, or one sent under the same name", a
   assert.equal(await readFile(file ?? "", "utf8"), "a file");
   assert.equal(await readFile(one ?? "", "utf8"), "hunter2");
   assert.equal(await readFile(two ?? "", "utf8"), "swordfish");
+});
+
+test("maxSize holds for a send link's files together, and none is made over it", async () => {
+  const items = () => [new File(["hello "], "a.txt"), new File(["there"], "b.txt")];
+  const over = await startLink({ maxSize: 10 });
+  const { channels } = send(await pairLink(over), items());
+  assert.deepEqual(await over.receiver.done, { type: "failed", reason: "too-big" });
+  channels.sender.close();
+  assert.equal(said(over, "offer"), false);
+  assert.deepEqual(await readdir(dir), []);
+
+  const at = await startLink({ maxSize: 11 });
+  send(await pairLink(at), items());
+  const paths = [join(dir, "a.txt"), join(dir, "b.txt")];
+  assert.deepEqual(await at.receiver.done, { type: "saved", paths });
+});
+
+test("a send link's secrets never count against maxSize, whatever their length", async () => {
+  for (const { files, count } of [
+    { files: [], count: 10 },
+    { files: [new File(["files"], "a.txt")], count: 9 },
+  ]) {
+    const secrets = Array.from({ length: count }, () => text("x".repeat(MAX_TEXT_BYTES)));
+    const h = await startLink({ maxSize: 5, showSecret: true });
+    send(await pairLink(h), [...files, ...secrets]);
+    const end = await h.receiver.done;
+    assert.ok(end.type === "saved" && "secrets" in end);
+    assert.equal(end.secrets.length, count);
+  }
+  assert.deepEqual(await readdir(dir), ["a.txt"]);
+});
+
+test("a send link's offer that is clearly over maxSize is declined without a question", async () => {
+  let asked = 0;
+  const h = await startLink({
+    maxSize: 1000,
+    ask: async () => {
+      asked++;
+      return true;
+    },
+  });
+  const file = new File([new Uint8Array(1001 + maxTextBundleBytes(10))], "big.bin");
+  const { sending } = send(await pairLink(h), [file]);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-big" });
+  assert.deepEqual(await sending, { type: "declined" });
+  assert.equal(asked, 0);
+  assert.equal(said(h, "accepted"), false);
+  assert.deepEqual(await readdir(dir), []);
 });
 
 test("progress while a file arrives leaves out the secret before it", async () => {

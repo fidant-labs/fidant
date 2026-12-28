@@ -59,7 +59,8 @@
 //   `busy` end the run. After the sender's `host-gone` before the accept, a `join` with `wait` gives
 //   it 15 s to come back (0186), and after the accept every `join` has it.
 // - The bundle may hold any 1 to 10 items. A secret among them is saved, or with `showSecret` handed
-//   over from memory, and no event says its name or size: totals and progress count only the files.
+//   over from memory, and no event says its name or size: totals, progress and `maxSize` count only
+//   the files (0219).
 // - The safety number is the sender's choice (0017): the offer of a connection says whether it is on.
 //   `confirm` then answers it before the sender tells anything of the files, and the answer goes to
 //   the sender in a CHECK frame. Without `confirm` the run ends as `check`.
@@ -324,7 +325,7 @@ export type ReceiverOptions = SignalingServer & {
 
 export type LinkOptions = Omit<
   ReceiverOptions,
-  "request" | "folder" | "fields" | "group" | "maxSize" | "confirm" | "from"
+  "request" | "folder" | "fields" | "group" | "confirm" | "from"
 > & {
   /**
    * Asks the recipient whether the sender sees the same safety `number`. Called when a channel
@@ -378,7 +379,6 @@ function receive(
         request?: undefined;
         fields?: undefined;
         group?: undefined;
-        maxSize?: undefined;
         from?: undefined;
       }),
 ): Receiver {
@@ -394,8 +394,8 @@ function receive(
   } = options;
   const asksText = fields[0]?.kind === "text";
   const linkId = link ? link.linkId : request.linkId;
-  /** The largest bundle to accept: the files' own sizes come only with the manifest. */
-  const maxOffer = maxSize + maxTextBundleBytes(0);
+  /** The files' sizes come with the manifest; a link leaves room for every secret, so a refusal tells no length (0219). */
+  const maxOffer = maxSize + maxTextBundleBytes(link ? MAX_ITEMS : 0);
 
   /** An offer was accepted: from here on a lost connection doesn't end a one-person run (0133). */
   let accepted = false;

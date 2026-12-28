@@ -299,6 +299,7 @@ export const transfer: TransferText = {
       hint: "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan något skickas, så att du vet att ingen är emellan.",
       ask: (name: string, channel?: string) =>
         `Be ${channel ? `den som öppnade den i ${channel}` : name} läsa upp numret på sin skärm. Stämmer det?`,
+      tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med.",
       matches: "Det stämmer",
       differs: "Det skiljer sig",
       matchesFor: (name: string) => `Det stämmer för ${name}`,
@@ -365,6 +366,8 @@ export const transfer: TransferText = {
     progressFor: (name: string) => `Förlopp för ${name}`,
     copy: "Kopiera länk",
     copyFor: (name: string) => `Kopiera länken till ${name}`,
+    shareTip:
+      "Skicka varje länk i ett privat meddelande, inte i en grupp. Den som har en länk kan öppna den tills den har använts.",
     comeBack:
       "Kom tillbaka hit när du har delat länken. Den kan pausas medan du använder en annan app.",
     copyNote: {
@@ -478,6 +481,10 @@ export const transfer: TransferText = {
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
     onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
+    offerTip:
+      "Väntar du dig inte det här? Fråga avsändaren på ett annat sätt, till exempel i ett samtal, innan du trycker på Ta emot.",
+    openTip:
+      "Öppna bara filer från personer du litar på. Fidant söker inte igenom dem efter virus.",
     savedWhereChosen: "Den är sparad där du valde.",
     savedWhereChosenAs: "Sparad där du valde, som",
     saveFile: "Spara filen",
@@ -617,6 +624,10 @@ export const transfer: TransferText = {
         title: "Den här sidan är inaktuell",
         body: "Ladda om sidan för att ta emot det som skickades.",
       },
+      requestOutdated: {
+        title: "Den här sidan är inaktuell",
+        body: "När du laddar om sidan avslutas den här förfrågan och alla andra på sidan, och det de har tagit emot försvinner från den. Spara först det du vill behålla. Ladda sedan om sidan, gör en ny förfrågningslänk och skicka den i stället. Den gamla länken slutar att fungera.",
+      },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
         body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
@@ -722,7 +733,8 @@ export const transfer: TransferText = {
       fromTooLong:
         "Ditt namn och formuläret är för långa tillsammans. Korta ditt namn, en etikett eller ett alternativ.",
       heading: "Vad du ber om",
-      fromTemplate: "Fälten kommer från en mallänk. Kontrollera dem innan du skapar en länk.",
+      fromTemplate:
+        "Formuläret kommer från en mallänk. Kontrollera fälten här och vem som skickar in i steg 2 innan du skapar en länk.",
       badTemplate: "Mallänken går inte att läsa, så formuläret börjar tomt.",
       copyTemplate: "Kopiera mallänk",
       templateFormat: "Bygger du formuläret åt någon annan? Mallänkens format finns på",

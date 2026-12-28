@@ -1557,14 +1557,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         (result) => {
           if (result.type === "check-differs") {
             settle({ type: "error", problem: "differs" });
-          } else if (attempt.declinedAs) {
-            // The page's group closes its peer at once (FID-902).
-            settle(
-              attempt.declinedAs,
-              (carries || attempt.declinedAs.type === "declined") && linger,
-            );
           } else if (result.type === "declined") {
-            settle({ type: "declined" }, linger);
+            settle(attempt.declinedAs ?? { type: "declined" }, linger);
           } else {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the attempt
             // ended meanwhile.
@@ -2110,7 +2104,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               }
               break;
             case "end":
-              finish({ type: "error", problem: attempt.saidDiffers ? "differs" : "left" });
+              // As under "repark".
+              if (!attempt.declinedAs) {
+                finish({ type: "error", problem: attempt.saidDiffers ? "differs" : "left" });
+              }
               break;
           }
           break;
