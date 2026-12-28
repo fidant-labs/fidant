@@ -518,6 +518,7 @@ export function RequestLink({
               key={key}
               {...(group ? groupRequest(key) : { request, onReport })}
               holdFile={holdFile}
+              differed={numbers?.lastCheck === "differed"}
               pin={answered}
               matched={numbers?.said === true}
               preview={receivePreview}

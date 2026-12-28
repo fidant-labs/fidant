@@ -3042,8 +3042,8 @@ test("a number that differs while the file arrives holds it once it is in", asyn
   await expect(page.getByRole("button", { name: "Download", exact: true })).toBeDisabled();
   await expect(page.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
   await expect(page.getByText("We checked it: this is exactly what was sent")).toHaveCount(0);
+  // Nothing of it can be saved any more, so Remove acts at the first press.
   await page.getByRole("button", { name: "Remove Person 1" }).click();
-  await page.getByRole("button", { name: "Clear anyway" }).click();
   await expect(numberLine(page, 0)).toHaveCount(0);
 });
 

@@ -108,14 +108,18 @@ export const savedFile = (view: View): boolean =>
 
 export const holdsUnsaved = (view: View): boolean => unsavedFiles(view) > 0;
 
+/** Whether a file that arrived is still to save. `differed`: a number that differed holds it, and once it is in, no number can release it. */
+export const canStillSave = (view: View, differed: boolean): boolean =>
+  !differed && holdsUnsaved(view);
+
 /**
  * Whether closing the tab now would lose something. A request page (`request`) waits for its
  * sender too, and its link stops working once the tab goes (decisions 0121 point 6 and 0243).
  */
-export const losesOnLeave = (view: View, request: boolean): boolean =>
+export const losesOnLeave = (view: View, request: boolean, differed = false): boolean =>
   view.s === "receiving" ||
   view.s === "save" ||
-  holdsUnsaved(view) ||
+  canStillSave(view, differed) ||
   (request && (view.s === "connecting" || view.s === "check" || view.s === "offer"));
 
 /** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. `held`: Receive and Download are off (`holdFile`). */

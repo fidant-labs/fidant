@@ -67,11 +67,11 @@ import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
 import { DoneStep, OfferStep, ReceivingStep, SaveStep } from "./FileSteps.tsx";
 import {
   barOf,
+  canStillSave,
   type DoneItem,
   doneTitle,
   type HeadingTag,
   holdsBack,
-  holdsUnsaved,
   type LinkPage,
   losesOnLeave,
   type Offer,
@@ -190,6 +190,7 @@ export function ReceivePage({
   shown,
   request,
   holdFile = false,
+  differed = false,
   pin,
   matched = false,
   onReport,
@@ -208,6 +209,8 @@ export function ReceivePage({
    * number isn't confirmed.
    */
   holdFile?: boolean;
+  /** The hold is a safety number's that differed, which nothing lifts once the answer is in. */
+  differed?: boolean;
   /** A one-to-one request's sender key whose safety number the requester answered, which pins it (decision 0120). */
   pin?: string | undefined;
   /** The requester's answer was that the number matches. */
@@ -241,7 +244,7 @@ export function ReceivePage({
     view.s === "offer" || view.s === "receiving" || view.s === "save"
       ? "active"
       : view.s === "done"
-        ? holdsUnsaved(view)
+        ? canStillSave(view, differed)
           ? "unsaved"
           : "done"
         : "idle";
@@ -249,7 +252,7 @@ export function ReceivePage({
     onStatus(status);
     return () => onStatus("idle");
   }, [onStatus, status]);
-  useLeaveWarning(!preview && losesOnLeave(view, request !== undefined));
+  useLeaveWarning(!preview && losesOnLeave(view, request !== undefined, differed));
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const { traces, trace, onMessage } = useTraceLog("recipient");

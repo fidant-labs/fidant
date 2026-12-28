@@ -4,6 +4,7 @@ import { transfer as en } from "../../i18n/site-transfer-en.ts";
 import { transfer as sv } from "../../i18n/site-transfer-sv.ts";
 import {
   barOf,
+  canStillSave,
   type DoneItem,
   doneTitle,
   holdsBack,
@@ -145,4 +146,13 @@ test("closing the tab asks while a file is held, and on a request while its link
     assert.equal(losesOnLeave(view, false), link, view.s);
     assert.equal(losesOnLeave(view, true), request, view.s);
   }
+});
+
+test("a held answer that can't be released has nothing left to save", () => {
+  const held = done(false, [{ ...item("file"), blob: new Blob() }]);
+  assert.equal(canStillSave(held, false), true);
+  assert.equal(canStillSave(held, true), false);
+  assert.equal(losesOnLeave(held, true, true), false);
+  // While it arrives, the number can still match.
+  assert.equal(losesOnLeave({ s: "receiving", offer: held.offer, bytes: 0 }, true, true), true);
 });
