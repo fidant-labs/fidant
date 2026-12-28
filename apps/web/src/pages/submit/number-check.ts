@@ -8,9 +8,7 @@ export type NumberAnswer = { number: string; said: "later" | "differs" };
 
 /** The part of the page that waits for the safety number, or undefined when nothing does. */
 export type Hold = {
-  /** The number the dialog asks about now. */
-  ask: string | undefined;
-  /** "Compare number" opens the dialog again. */
+  /** The open connection's number was put off or said to differ: "Compare number" asks again. */
   comparable: boolean;
   /** The submitter said that the numbers differ, and no other number came since. */
   differs: boolean;
@@ -32,7 +30,6 @@ export function holdOf(page: {
   }
   const answered = number !== undefined && answer?.number === number;
   return {
-    ask: answered ? undefined : number,
     comparable: answered,
     differs: answer?.said === "differs" && (answered || number === undefined),
   };

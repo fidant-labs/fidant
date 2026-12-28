@@ -247,6 +247,8 @@ async function requesterNumber(page: Page, name: string): Promise<string> {
 const submitDialog = (sender: Page) =>
   sender.getByRole("dialog", { name: "Compare the safety number" });
 
+const NEW_LINK = /Ask for a new request link, sent another way/;
+
 /** Presses "It matches" in the submit page's question. */
 const submitterMatches = (sender: Page) =>
   submitDialog(sender).getByRole("button", { name: "It matches" }).click();
@@ -2701,7 +2703,7 @@ test("a submitter who picks Safety number sends nothing until they say that it m
   await compare.click();
   await dialog.getByRole("button", { name: "It differs" }).click();
   await expect(line).toBeFocused();
-  await expect(line).toContainText("Ask for a new request link, sent another way");
+  await expect(line).toContainText(NEW_LINK);
   await expect(compare).toBeVisible();
 
   // A new connection has a number of its own, and asks again.
@@ -2717,6 +2719,105 @@ test("a submitter who picks Safety number sends nothing until they say that it m
   await expect(submitted(sender)).toBeVisible();
   await expect(readOut(page), "gone once the answer is accepted").toHaveCount(0);
   expect(sha256Hex(await downloadItem(page, file))).toBe(sha256Hex(file.bytes));
+});
+
+test("the page says which number matched, on both sides, once a connection has a new one", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 30_001);
+  const label = makeLabel(leaks, canary, "Payslip");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  const cut = () => sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  const first = await requesterNumber(page, "Person 1");
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await submitterMatches(sender);
+  const row = submission(sender);
+  await expect(row.getByText("You said the safety number matches.")).toBeVisible();
+
+  // The requester hasn't answered, so the two compare the new connection's number for them.
+  await cut();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(row.getByText(NUMBER)).not.toHaveText(first);
+  await expect(row.getByText(NUMBER)).toHaveText(await requesterNumber(page, "Person 1"));
+  await expect(row.getByText("They should see the same number on their screen.")).toBeVisible();
+  await expect(row.getByText("You said the safety number matches.")).toHaveCount(0);
+  await expect(submitDialog(sender)).toBeHidden();
+
+  await checkDialog(page, "Person 1")
+    .getByRole("button", { name: "It matches for Person 1" })
+    .click();
+  await expect(submitted(sender)).toBeVisible();
+  expect(sha256Hex(await downloadItem(page, file))).toBe(sha256Hex(file.bytes));
+});
+
+test("a submitter who starts over with Safety number finds the number on the card again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Passport");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label);
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await sender.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect
+    .poll(() => sender.evaluate(() => (globalThis as { stalled?: boolean }).stalled))
+    .toBe(true);
+  await expect(readOut(page), "gone once the page takes the answer").toHaveCount(0);
+
+  await sender.getByRole("button", { name: "Remove submission" }).click();
+  await sender.evaluate(() => Object.assign(globalThis, { stalled: false, stallAt: undefined }));
+  await sender.getByRole("radio", { name: "Safety number" }).check();
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await expect(readOut(page)).toBeVisible();
+  await expect(submitDialog(sender).getByText(NUMBER)).toHaveText(
+    (await page.getByText(NUMBER).textContent()) ?? "",
+  );
+  await submitterMatches(sender);
+  await expect(submitted(sender)).toBeVisible();
+  expect(sha256Hex(await downloadItem(page, file))).toBe(sha256Hex(file.bytes));
+});
+
+test("a requester's match and a submitter's own choice both hold on a new connection", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Deed");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await sender.getByRole("radio", { name: "Link", exact: true }).check();
+  const number = sender.getByText(NUMBER);
+  const first = await requesterNumber(page, "Person 1");
+  const dialog = checkDialog(page, "Person 1");
+  await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
+  await expect(numberLine(page, 0)).toHaveText(NUMBER_MATCHED);
+
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(number).not.toHaveText(first);
+  await expect(page.getByText(NUMBER)).toHaveText((await number.textContent()) ?? "");
+  await expect(numberLine(page, 0)).toHaveText(
+    "You said that an earlier number from this sender matches.",
+  );
+  await expect(dialog).toBeHidden();
+  // The new connection's form asks for the number again, and doesn't move the toggle back.
+  await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
 });
 
 test("a submitter who compares finds a swapped link before anything goes", async ({
@@ -2747,9 +2848,7 @@ test("a submitter who compares finds a swapped link before anything goes", async
   await expect(page.getByText(NUMBER)).toBeVisible();
   await expect(page.getByText(NUMBER)).not.toHaveText(seen);
   await dialog.getByRole("button", { name: "It differs" }).click();
-  await expect(
-    submission(sender).getByText("Ask for a new request link", { exact: false }),
-  ).toBeVisible();
+  await expect(submission(sender).getByText(NEW_LINK)).toBeVisible();
   await expect(stranger.getByRole("heading", { name: label })).toHaveCount(0);
 });
 
@@ -2775,10 +2874,19 @@ test("a submitter who never confirms gets 5 numbers, and the fifth's end sends n
     await expect(number).toBeVisible({ timeout: 30_000 });
     await expect(number).not.toHaveText(last);
     last = (await number.textContent()) ?? "";
+    if (i === 4) {
+      await submitDialog(sender).getByRole("button", { name: "It differs" }).click();
+    }
     await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   }
-  await expect(submission(sender).getByText("ended 5 times", { exact: false })).toBeVisible();
+  // Not to reload and submit again: they said that this link is wrong.
+  const remove = sender.getByRole("button", { name: "Remove submission" });
+  await expect(submission(sender).getByText("Direct connection")).toHaveCount(0);
+  await expect(submission(sender).getByText(NEW_LINK)).toBeVisible();
   await expect(submitDialog(sender)).toBeHidden();
+  await remove.click();
+  await expect(sender.getByText(NEW_LINK)).toBeVisible();
+  await expect(sender.getByText("then submit again", { exact: false })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
 });
 

@@ -50,7 +50,7 @@ import { share } from "../../lib/format.ts";
 import { fromProblem } from "../../lib/from-problem.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
 import { glideTo } from "../../lib/navigate.ts";
-import { armSound, notify } from "../../lib/notify.ts";
+import { armSound, beep, notify } from "../../lib/notify.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
@@ -85,6 +85,7 @@ export type SubmitPreview = {
   number?: string;
   verify?: LinkKind;
   numberAnswer?: NumberAnswer;
+  matched?: string;
   groupRefused?: boolean;
   formChanged?: boolean;
   submitted?: boolean;
@@ -151,7 +152,8 @@ export function SubmitPage({
   const [numberAsked, setNumberAsked] = useState(false);
   const [verify, setVerify] = useState<LinkKind>("plain");
   const verifyTouched = useRef(false);
-  const [matched, setMatched] = useState(false);
+  // The number the submitter said matches: that holds for the link, whatever number comes later.
+  const [matched, setMatched] = useState<string | undefined>(undefined);
   const [numberAnswer, setNumberAnswer] = useState<NumberAnswer | undefined>(undefined);
   // Submit was pressed with Safety number on a group's request, which has none (0127 point 8).
   const [groupRefused, setGroupRefused] = useState(false);
@@ -206,8 +208,7 @@ export function SubmitPage({
             }
             const answered = await answerRef.current.promise;
             if (answered.check) {
-              await check.matched();
-              setMatched(true);
+              setMatched(await check.matched());
             }
             return answered.payload;
           },
@@ -252,9 +253,22 @@ export function SubmitPage({
   // fields (decisions 0107 and 0109).
   const outdated = recipient?.error === SENDER_OUTDATED || (form !== undefined && !fillable);
   const asking = recipient?.ask !== undefined ? recipient.linkId : undefined;
-  const hold = usedUp
-    ? undefined
-    : holdOf({ submitted, check: verify === "check", matched, number, answer: numberAnswer });
+  const hold = holdOf({
+    submitted,
+    check: verify === "check",
+    matched: matched !== undefined,
+    number,
+    answer: numberAnswer,
+  });
+  const asksNumber = hold && !hold.comparable ? number : undefined;
+  // Pressed Submit and left the page: the number may come later. Only fixed text, never the number.
+  useEffect(() => {
+    if (preview || asksNumber === undefined || document.hasFocus()) {
+      return;
+    }
+    beep(1);
+    return notify(t.submit.askTitle, t.submit.check.held);
+  }, [asksNumber]);
   const shownNumber = numberAsked || verify === "check" ? number : undefined;
 
   /** Hosts the request's link, with this page's job key sent first on each new attempt. */
@@ -304,6 +318,7 @@ export function SubmitPage({
     setFileError(preview.fileError ?? "");
     setFingerprint("q3J9xT2mVb7LkP0sWd4HfA");
     setNumber(preview.number);
+    setMatched(preview.matched);
     setVerify(preview.verify ?? "plain");
     setNumberAnswer(preview.numberAnswer);
     setGroupRefused(preview.groupRefused ?? false);
@@ -419,7 +434,6 @@ export function SubmitPage({
     submittedRef.current = false;
     setSubmitted(false);
     relayRef.current = false;
-    setNumberAnswer(undefined);
     answerRef.current = answer();
     if (!groupRef.current || (link && controllerRef.current?.usedUp(link.linkId))) {
       void hostHere();
@@ -467,8 +481,12 @@ export function SubmitPage({
   const barMain = delivered
     ? t.submit.bar.done
     : unfinished
-      ? hold && number
-        ? t.receive.bar.check
+      ? hold
+        ? hold.differs
+          ? t.submit.check.bar.differs
+          : number
+            ? t.receive.bar.check
+            : t.submit.check.bar.waiting
         : t.submit.bar.sending
       : submitted
         ? `${t.send.step(2, 2)}: ${t.submit.statusHeading}`
@@ -624,6 +642,7 @@ export function SubmitPage({
         <SubmitNotice
           recipient={submitted || blocked ? undefined : recipient}
           usedUp={usedUp}
+          differed={!submitted && usedUp && numberAnswer?.said === "differs"}
           onAllow={onAllow}
           passFocus={focusTitle}
         />
@@ -632,7 +651,12 @@ export function SubmitPage({
             {/* The requester may paste the fingerprint before the reply (0121), so it shows from now. */}
             {/* Not when step 1 says to reload, which makes a new key: after a used-up link too. */}
             {!submitted && !blocked && !usedUp && (
-              <KeyCheck fingerprint={fingerprint} number={shownNumber} matched={matched} />
+              <KeyCheck
+                fingerprint={fingerprint}
+                number={shownNumber}
+                matched={matched}
+                check={verify === "check"}
+              />
             )}
             {scriptable && (
               <Hint>
@@ -653,7 +677,13 @@ export function SubmitPage({
           headingProps={{ tabIndex: -1 }}
           // Not once it stopped: nothing goes by itself then.
           lede={
-            recipient?.locked ? undefined : hold ? t.submit.check.statusLede : t.submit.statusLede
+            recipient?.locked
+              ? undefined
+              : hold?.differs
+                ? t.submit.check.differedLede
+                : hold
+                  ? t.submit.check.statusLede
+                  : t.submit.statusLede
           }
           last
         >
@@ -676,9 +706,7 @@ export function SubmitPage({
       )}
 
       <CheckDialog
-        items={
-          hold && number ? [{ id: CHECK_ID, name: "", number, later: hold.ask === undefined }] : []
-        }
+        items={hold && number ? [{ id: CHECK_ID, name: "", number, later: hold.comparable }] : []}
         onAnswer={onCheck}
         onLater={() => number && setNumberAnswer({ number, said: "later" })}
         visible={shown}

@@ -844,6 +844,12 @@ export const STATES: readonly DevState[] = [
     number: "482 913",
     numberAnswer: { number: "482 913", said: "later" },
   })),
+  submit("Safety number matched", () => ({
+    ...submittedFile([joined(), on("channel-open"), path("direct")]),
+    verify: "check",
+    number: "482 913",
+    matched: "482 913",
+  })),
   submit("Safety number differs", () => ({
     ...submittedFile([joined(), on("channel-open"), path("direct")]),
     verify: "check",

@@ -27,16 +27,19 @@ export const CHECK_ID = "submission";
 export function SubmitNotice({
   recipient,
   usedUp,
+  differed,
   onAllow,
   passFocus,
 }: {
   recipient: Recipient | undefined;
   usedUp: boolean;
+  /** The submitter said that the numbers differ, on a link that is used up: a reload is no way on. */
+  differed: boolean;
   onAllow(): void;
   passFocus(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemOf(recipient, t.submit, usedUp);
+  const problem = differed ? t.submit.check.differed : problemOf(recipient, t.submit, usedUp);
   const asked = recipient?.ask !== undefined;
   return (
     <div class={problem ? "my-8" : undefined}>
@@ -67,11 +70,14 @@ export function KeyCheck({
   fingerprint,
   number,
   matched,
+  check,
 }: {
   fingerprint: string | undefined;
   number: string | undefined;
-  /** The submitter said that the number matches. */
-  matched: boolean;
+  /** The number that the submitter said matches. A later connection has another. */
+  matched: string | undefined;
+  /** The submitter compares it before anything is sent. */
+  check: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -84,7 +90,13 @@ export function KeyCheck({
       </p>
       <SafetyNumber
         number={number}
-        hint={matched ? t.request.number.matched : t.submit.numberHint}
+        hint={
+          matched !== undefined && matched === number
+            ? t.request.number.matched
+            : check && matched === undefined
+              ? t.submit.check.numberHint
+              : t.submit.numberHint
+        }
       />
     </>
   );
@@ -112,7 +124,7 @@ export function SubmissionCard({
   fingerprint: string | undefined;
   /** The connection's safety number, when the requester's form asks for it or the submitter compares it. */
   number: string | undefined;
-  matched: boolean;
+  matched: string | undefined;
   /** Submitted with Safety number (decision 0127). */
   check: boolean;
   /** What waits for the safety number. */
@@ -176,10 +188,14 @@ export function SubmissionCard({
       {status === "receiving" && size > 0 && (
         <SentLine label={t.submit.progress} sent={sent} size={size} />
       )}
-      {!usedUp && <KeyCheck fingerprint={fingerprint} number={number} matched={matched} />}
+      {!usedUp && (
+        <KeyCheck fingerprint={fingerprint} number={number} matched={matched} check={check} />
+      )}
       {hold?.comparable && (
         <div class="mt-auto flex justify-end pt-3">
-          <Button onClick={onCompare}>{t.send.check.compare}</Button>
+          <Button variant={differs ? "outline" : "default"} onClick={onCompare}>
+            {t.send.check.compare}
+          </Button>
         </div>
       )}
       {asked && (
