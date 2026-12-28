@@ -2714,6 +2714,14 @@ test("Remove and Request another file ask first while a file isn't downloaded", 
 
   const question = page.getByText("What you requested is lost unless saved.");
   const anyway = page.getByRole("button", { name: "Clear anyway" });
+  // A wrong fingerprint can be corrected, so the file it holds isn't lost yet.
+  await fingerprint(page).fill("x");
+  await expect(download).toHaveCount(0);
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await expect(anyway).toBeVisible();
+  await fingerprint(page).fill("");
+  await expect(download).toBeVisible();
+  await expect(anyway).toHaveCount(0);
   for (const name of ["Remove Person 1", "Request another file"]) {
     const button = page.getByRole("button", { name });
     // A press elsewhere takes the question back, and so does Tab.

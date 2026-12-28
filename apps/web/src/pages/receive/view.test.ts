@@ -150,9 +150,15 @@ test("closing the tab asks while a file is held, and on a request while its link
 
 test("a held answer that can't be released has nothing left to save", () => {
   const held = done(false, [{ ...item("file"), blob: new Blob() }]);
-  assert.equal(canStillSave(held, false), true);
-  assert.equal(canStillSave(held, true), false);
-  assert.equal(losesOnLeave(held, true, true), false);
+  const check = { key: "A", number: undefined, said: undefined, later: false };
+  const differed = { ...check, lastCheck: "differed" } as const;
+  assert.equal(canStillSave(held, differed), false);
+  assert.equal(losesOnLeave(held, true, differed), false);
+  // A wrong fingerprint holds it too, with or without a number, and can be corrected.
+  for (const other of [undefined, check, { ...check, lastCheck: "cut" }] as const) {
+    assert.equal(canStillSave(held, other), true);
+    assert.equal(losesOnLeave(held, true, other), true);
+  }
   // While it arrives, the number can still match.
-  assert.equal(losesOnLeave({ s: "receiving", offer: held.offer, bytes: 0 }, true, true), true);
+  assert.equal(losesOnLeave({ s: "receiving", offer: held.offer, bytes: 0 }, true, differed), true);
 });

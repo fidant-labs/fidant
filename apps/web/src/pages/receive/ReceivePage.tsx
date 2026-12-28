@@ -33,6 +33,7 @@ import {
   type ReceiverEnd,
   type ReceiverHooks,
 } from "@fidant/transfer/receiver-controller";
+import type { NumberCheck } from "@fidant/transfer/request-pin";
 import type { RecipientStatus } from "@fidant/transfer/sender-state";
 import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
 import { Fragment, type VNode } from "preact";
@@ -190,7 +191,7 @@ export function ReceivePage({
   shown,
   request,
   holdFile = false,
-  differed = false,
+  check,
   pin,
   matched = false,
   onReport,
@@ -209,8 +210,8 @@ export function ReceivePage({
    * number isn't confirmed.
    */
   holdFile?: boolean;
-  /** The hold is a safety number's that differed, which nothing lifts once the answer is in. */
-  differed?: boolean;
+  /** A Safety-number link's check, which says whether a held answer can still be released. */
+  check?: NumberCheck | undefined;
   /** A one-to-one request's sender key whose safety number the requester answered, which pins it (decision 0120). */
   pin?: string | undefined;
   /** The requester's answer was that the number matches. */
@@ -244,7 +245,7 @@ export function ReceivePage({
     view.s === "offer" || view.s === "receiving" || view.s === "save"
       ? "active"
       : view.s === "done"
-        ? canStillSave(view, differed)
+        ? canStillSave(view, check)
           ? "unsaved"
           : "done"
         : "idle";
@@ -252,7 +253,7 @@ export function ReceivePage({
     onStatus(status);
     return () => onStatus("idle");
   }, [onStatus, status]);
-  useLeaveWarning(!preview && losesOnLeave(view, request !== undefined, differed));
+  useLeaveWarning(!preview && losesOnLeave(view, request !== undefined, check));
   const [picking, setPicking] = useState(false);
   // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
   const { traces, trace, onMessage } = useTraceLog("recipient");

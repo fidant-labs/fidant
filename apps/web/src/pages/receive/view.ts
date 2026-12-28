@@ -3,6 +3,7 @@
 import type { CodeResult } from "@fidant/protocol";
 import type { BundleItem } from "@fidant/transfer/bundle";
 import type { FileOffer } from "@fidant/transfer/receive-file";
+import type { NumberCheck } from "@fidant/transfer/request-pin";
 import type { Messages } from "../../i18n/site-en.ts";
 import type { TransferText } from "../../i18n/site-transfer-en.ts";
 import { share } from "../../lib/format.ts";
@@ -108,18 +109,18 @@ export const savedFile = (view: View): boolean =>
 
 export const holdsUnsaved = (view: View): boolean => unsavedFiles(view) > 0;
 
-/** Whether a file that arrived is still to save. `differed`: a number that differed holds it, and once it is in, no number can release it. */
-export const canStillSave = (view: View, differed: boolean): boolean =>
-  !differed && holdsUnsaved(view);
+/** Whether a file that arrived is still to save. Once it is in, no number can release what one that differed holds (`check`), while a wrong fingerprint can still be corrected. */
+export const canStillSave = (view: View, check: NumberCheck | undefined): boolean =>
+  check?.lastCheck !== "differed" && holdsUnsaved(view);
 
 /**
  * Whether closing the tab now would lose something. A request page (`request`) waits for its
  * sender too, and its link stops working once the tab goes (decisions 0121 point 6 and 0243).
  */
-export const losesOnLeave = (view: View, request: boolean, differed = false): boolean =>
+export const losesOnLeave = (view: View, request: boolean, check?: NumberCheck): boolean =>
   view.s === "receiving" ||
   view.s === "save" ||
-  canStillSave(view, differed) ||
+  canStillSave(view, check) ||
   (request && (view.s === "connecting" || view.s === "check" || view.s === "offer"));
 
 /** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. `held`: Receive and Download are off (`holdFile`). */
