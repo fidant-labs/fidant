@@ -4,7 +4,7 @@ import type { NamedLogs } from "../../components/TraceDrawer.tsx";
 import type { TransferText } from "../../i18n/site-transfer-en.ts";
 import { keepOpen } from "../../lib/keep-open.ts";
 import { createTraceLog } from "../../lib/trace-log.ts";
-import { barOf, holdsUnsaved, type LinkPage } from "../receive/view.ts";
+import { barOf, holdsBack, holdsUnsaved, type LinkPage } from "../receive/view.ts";
 
 export type BarLink = {
   key: number;
@@ -20,19 +20,12 @@ export type BarLink = {
   pages: readonly LinkPage[];
 };
 
-/** Whether the page holds back a reply: an offer, a text, or a file that may not be saved. */
-export const holdsBack = ({ view, held }: LinkPage): boolean =>
-  held &&
-  (view.s === "offer" ||
-    (view.s === "done" &&
-      (view.blob !== undefined || view.items?.some(({ blob, saved }) => blob && !saved) === true)));
-
 /** What a link may need the person for, the most pressing first: each gives the bar's words, or undefined. */
 const NEEDS: readonly ((t: TransferText, link: BarLink) => string | undefined)[] = [
   (t, { compare }) => (compare ? t.receive.bar.check : undefined),
   (t, { pages }) => {
     const asking = pages.find(
-      (page) => page.view.s === "save" || (page.view.s === "offer" && !page.held),
+      (page) => (page.view.s === "save" || page.view.s === "offer") && !page.held,
     );
     return asking && barOf(t, asking.view).main;
   },

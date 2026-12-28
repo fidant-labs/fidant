@@ -308,7 +308,40 @@ const SEVERAL: Field[] = [
 ];
 const BUNDLE_OFFER = { ...FILE_OFFER, name: "", size: SIZE + 64 };
 /** A link's state among others. */
+const SEVERAL_RECEIVED: View = {
+  s: "done",
+  offer: BUNDLE_OFFER,
+  blob: undefined,
+  sha256: SHA256,
+  items: [
+    {
+      label: "Signed contract",
+      kind: "file",
+      name: FILE.name,
+      type: FILE.type,
+      size: SIZE,
+      blob: new Blob([]),
+    },
+    {
+      label: "API key",
+      kind: "text",
+      name: "",
+      type: "",
+      size: SECRET.length,
+      blob: new Blob([SECRET]),
+    },
+    {
+      label: "Plan",
+      kind: "choice",
+      name: "",
+      type: "",
+      size: "Medium".length,
+      blob: new Blob(["Medium"]),
+    },
+  ],
+};
 const ONE = {
+  answers: { view: SEVERAL_RECEIVED },
   waiting: { view: WAITING },
   receiving: { view: { s: "receiving", offer: BUNDLE_OFFER, bytes: SIZE * 0.4, left: 12 } },
   number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER, sender: FINGERPRINT },
@@ -830,6 +863,10 @@ export const STATES: readonly DevState[] = [
   ask(4, "A safety number that differs, already arriving", {
     each: [{ ...ONE.receiving, ...ONE.differs }],
   }),
+  ask(4, "A safety number that differs, arrived", {
+    each: [{ ...ONE.answers, ...ONE.differs, number: "" }],
+    fields: SEVERAL,
+  }),
   ask(3, "Two links, a file to save", { each: [ONE.waiting, ONE.unsaved] }),
   ask(3, "Two links, one failed", { each: [ONE.waiting, ONE.failed] }),
   ask(3, "Two links, a reply held back", { each: [ONE.waiting, ONE.held] }),
@@ -874,38 +911,7 @@ export const STATES: readonly DevState[] = [
     fields: SEVERAL,
   }),
   ask(4, "Several, received", {
-    view: {
-      s: "done",
-      offer: BUNDLE_OFFER,
-      blob: undefined,
-      sha256: SHA256,
-      items: [
-        {
-          label: "Signed contract",
-          kind: "file",
-          name: FILE.name,
-          type: FILE.type,
-          size: SIZE,
-          blob: new Blob([]),
-        },
-        {
-          label: "API key",
-          kind: "text",
-          name: "",
-          type: "",
-          size: SECRET.length,
-          blob: new Blob([SECRET]),
-        },
-        {
-          label: "Plan",
-          kind: "choice",
-          name: "",
-          type: "",
-          size: "Medium".length,
-          blob: new Blob(["Medium"]),
-        },
-      ],
-    },
+    view: SEVERAL_RECEIVED,
     path: "direct",
     fields: SEVERAL,
   }),

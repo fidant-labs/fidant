@@ -807,10 +807,14 @@ export const transfer = {
       differed: "What they send stays held. Decline it, or wait for a new sender.",
       /** The typed key fingerprint matches (decision 0245). */
       differedMatch:
-        "The key fingerprint matches, but you said that the safety number differs. What they send stays held until you confirm a number. You can also decline it, or wait for a new sender.",
-      /** The answer is arriving, or has arrived. */
-      differedLate:
-        "This had already started to arrive. The page can't hold back what you have seen or chosen to save, so don't trust that until you know who sent it. The rest stays held.",
+        "The key fingerprint matches, but you said that the safety number differs, so this stays held. Press Compare number to check again, or Decline.",
+      differedArriving:
+        "This had already started to arrive. It stays held until you compare the number again and it matches. If you chose where to save it, don't open it before then.",
+      /** Once it has arrived: the first only while something is held, the last only when a file was saved. */
+      differedArrived: "This stays held, and it can't be released any more.",
+      differedTalk:
+        "Talk to the sender, who may see it as delivered, then remove this link and make a new one.",
+      differedSaved: "If you saved a file from it, don't open it yet.",
     },
     used: "This request link has been used. To ask for something more, make a new link.",
     askAgain: "Request another file",

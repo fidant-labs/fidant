@@ -79,19 +79,20 @@ test("holdsFile holds the file back unless the field is empty or matches", () =>
 
 test("holdsFile holds a Safety-number link's file until it matches, unless the fingerprint does", () => {
   for (const result of ["empty", "no-sender", "incomplete", "no-match"] as const) {
-    assert.equal(holdsFile(result, false), true);
+    assert.equal(holdsFile(result, { check: undefined, key: undefined }), true);
   }
   // A whole matching fingerprint lets it through without the number.
-  assert.equal(holdsFile("match", false), false);
+  assert.equal(holdsFile("match", { check: undefined, key: undefined }), false);
   // "It matches" doesn't lift a wrong or partial fingerprint's hold.
-  assert.equal(holdsFile("no-match", true), true);
-  assert.equal(holdsFile("incomplete", true), true);
-  assert.equal(holdsFile("empty", true), false);
+  const check: NumberCheck = { key: "A", number: "123 456", said: true, later: false };
+  assert.equal(holdsFile("no-match", { check, key: "A" }), true);
+  assert.equal(holdsFile("incomplete", { check, key: "A" }), true);
+  assert.equal(holdsFile("empty", { check, key: "A" }), false);
+  assert.equal(holdsFile("empty", { check, key: "B" }), true, "another sender's number");
 });
 
 test("a number that differed holds the file with a matching fingerprint too, until one matches", () => {
-  const holds = (check: NumberCheck | undefined) =>
-    holdsFile("match", numberMatched(check, check?.key), check?.lastCheck);
+  const holds = (check: NumberCheck | undefined) => holdsFile("match", { check, key: check?.key });
   const asked = numberCheck(undefined, "A", "123 456");
   assert.equal(holds(asked), false, "not compared yet");
   assert.equal(holds(numberCheck(asked, "A", undefined)), false, "cut off");

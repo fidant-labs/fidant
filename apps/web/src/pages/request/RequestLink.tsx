@@ -12,12 +12,7 @@ import { answerClosed } from "@fidant/transfer/closed-link";
 import type { Field } from "@fidant/transfer/form";
 import { groupWaits, MAX_GROUP_TAB_BYTES } from "@fidant/transfer/group-caps";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
-import {
-  fingerprintResult,
-  holdsFile,
-  type NumberCheck,
-  numberMatched,
-} from "@fidant/transfer/request-pin";
+import { fingerprintResult, holdsFile, type NumberCheck } from "@fidant/transfer/request-pin";
 import type { ServerWatch } from "@fidant/transfer/server-watch";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "#components/icons";
@@ -39,7 +34,7 @@ import { writeSession } from "../../lib/session.ts";
 import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts";
 import { useAskFirst } from "../../lib/use-ask-first.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
-import type { LinkPage } from "../receive/view.ts";
+import { holdsBack, type LinkPage, savedFile, type View } from "../receive/view.ts";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 import { Submissions } from "./Submissions.tsx";
@@ -150,8 +145,8 @@ export function RequestLink({
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");
-  // A one-person link's answer is arriving or has arrived.
-  const [arrives, setArrives] = useState(false);
+  // What a one-person link's receive page shows.
+  const [view, setView] = useState<View | undefined>(undefined);
   const [senderKey, setSenderKey] = useState<string | undefined>(undefined);
   // Keyed to the sender key it was computed from, so a fingerprint never outlives its key.
   const [computed, setComputed] = useState<{ key: string; fingerprint: string } | undefined>();
@@ -286,24 +281,38 @@ export function RequestLink({
   // A typed fingerprint holds the file back while the sender key's own is still being computed.
   const checking = senderKey !== undefined && actual === undefined && result !== "empty";
   const holdFile =
-    holdsFile(result, !check || numberMatched(numbers, senderKey), numbers?.lastCheck) || checking;
+    holdsFile(result, check ? { check: numbers, key: senderKey } : undefined) || checking;
   // The check's line speaks only of the current sender key's verdict.
   const mine = check && numbers?.key === senderKey ? numbers : undefined;
+  // Once the answer is in, its connection is gone, and no new number comes on a used link.
+  const late =
+    numbers?.lastCheck !== "differed"
+      ? undefined
+      : view?.s === "receiving"
+        ? a.number.differedArriving
+        : view?.s === "done"
+          ? [
+              holdsBack({ view, held: true }) && a.number.differedArrived,
+              a.number.differedTalk,
+              savedFile(view) && a.number.differedSaved,
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : undefined;
+  // Put off, or said to differ, while a connection is there to compare.
+  const comparable =
+    mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
   const numberText =
     mine?.said === true
       ? a.number.matched
-      : arrives && numbers?.lastCheck === "differed"
-        ? a.number.differedLate
-        : mine?.said === false
-          ? result === "match"
+      : (late ??
+        (mine?.said === false
+          ? result === "match" && comparable
             ? a.number.differedMatch
             : a.number.differed
           : mine?.number !== undefined
             ? a.number.unanswered
-            : "";
-  // Put off, or said to differ, while a connection is there to compare.
-  const comparable =
-    mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
+            : ""));
 
   // Before the receive page's own effects, in which it takes what the answer lets through.
   useLayoutEffect(() => {
@@ -505,7 +514,7 @@ export function RequestLink({
               preview={receivePreview}
               onStatus={setStatus}
               onBar={(bar) => {
-                setArrives(!group && (bar?.view.s === "receiving" || bar?.view.s === "done"));
+                setView(group ? undefined : bar?.view);
                 onBar(linkKey, key, bar);
               }}
               shown={shown}
@@ -607,6 +616,7 @@ export function RequestLink({
             {/* Always there, so a screen reader announces each result as it changes. */}
             <p
               id={`${id}-result`}
+              data-holds={holdsFile(result) || undefined}
               class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? "text-success" : "text-muted-foreground"}`}
               aria-live="polite"
             >

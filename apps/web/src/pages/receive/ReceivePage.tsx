@@ -70,6 +70,7 @@ import {
   type DoneItem,
   doneTitle,
   type HeadingTag,
+  holdsBack,
   holdsUnsaved,
   type LinkPage,
   losesOnLeave,
@@ -548,6 +549,14 @@ export function ReceivePage({
           settle([]);
           return;
         }
+        const ask = () => {
+          state.save = pick;
+          setView({
+            s: "save",
+            offer: item,
+            ...(folder ? { folder: true } : !one && { file: file.name }),
+          });
+        };
         const pick = () => {
           state.save = undefined;
           // First thing: the save dialog or folder picker needs the click's activation.
@@ -572,12 +581,7 @@ export function ReceivePage({
                 return;
               }
               if (isPickerLapsed(error) || isPickerCancel(error)) {
-                state.save = pick;
-                setView({
-                  s: "save",
-                  offer: item,
-                  ...(folder ? { folder: true } : !one && { file: file.name }),
-                });
+                ask();
               } else {
                 signal.removeEventListener("abort", end);
                 reject(error);
@@ -585,7 +589,12 @@ export function ReceivePage({
             },
           );
         };
-        pick();
+        // The number was said to differ since Receive (decision 0245).
+        if (holdRef.current) {
+          ask();
+        } else {
+          pick();
+        }
       });
     const startReceiving = (offer: Offer, bytes: number) => {
       timeLeft = etaTracker(offer.size);
@@ -790,19 +799,22 @@ export function ReceivePage({
       return;
     }
     const words = t.receive.notify;
+    const held = holdsBack({ view, held: holdFile });
     if (view.s === "done") {
       const kinds = request?.fields ?? view.items ?? [{ kind: view.offer.text ? "text" : "file" }];
       const files = kinds.filter((item) => item.kind === "file").length;
       trace({ t: "received", files, secrets: kinds.length - files });
       const unsaved = unsavedFiles(view);
       notify(
-        doneTitle(t, view),
-        holdFile
-          ? t.request.bar.held
+        doneTitle(t, view, holdFile),
+        held
+          ? words.stoppedBody
           : unsaved > 0
             ? words.unsavedBody(unsaved)
             : words.doneBody(secretsAlone(view)),
       );
+    } else if (held) {
+      notify(t.request.bar.held, words.stoppedBody);
     } else if (view.s === "offer") {
       notify(words.offerTitle, words.sentBody);
     } else if (view.s === "save") {
@@ -873,7 +885,7 @@ export function ReceivePage({
   }, [holdFile, view]);
 
   const onSave = () => {
-    if (view.s === "save" && !holdFile) {
+    if (view.s === "save") {
       ownOf()?.save?.();
     }
   };

@@ -63,21 +63,20 @@ export function fingerprintResult(typed: string, actual: string | undefined): Fi
 /**
  * Whether the page holds back the answer: no take, unasked or on Receive (decision 0121), and no
  * Download or Show of one it already took. A typed fingerprint that isn't the whole right one is no match, so an incomplete one holds the file
- * back too; an empty field compares nothing and holds back nothing. On a Safety-number link,
- * `numberMatched` is false until the requester says "It matches" for the current sender key, which
- * holds the file back too, unless the typed fingerprint matches (decision 0120 point 6). A number the
+ * back too; an empty field compares nothing and holds back nothing. On a Safety-number link, `asked`
+ * is its check and the current sender key. Until the requester says "It matches" for that key, the
+ * number holds too, unless the typed fingerprint matches (decision 0120 point 6). A number the
  * requester said differs (`lastCheck`) holds it until one matches, also then (decision 0245).
  */
 export function holdsFile(
   result: FingerprintResult,
-  numberMatched = true,
-  lastCheck?: LastCheck,
+  asked?: { check: NumberCheck | undefined; key: string | undefined },
 ): boolean {
   return (
     result === "no-match" ||
     result === "incomplete" ||
-    lastCheck === "differed" ||
-    (!numberMatched && result !== "match")
+    asked?.check?.lastCheck === "differed" ||
+    (asked !== undefined && !numberMatched(asked.check, asked.key) && result !== "match")
   );
 }
 

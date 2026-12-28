@@ -719,9 +719,13 @@ export const transfer: TransferText = {
       matched: "Du sa att kontrollnumret stämmer.",
       differed: "Det de skickar hålls kvar. Avböj det, eller vänta på en ny avsändare.",
       differedMatch:
-        "Nyckelns fingeravtryck stämmer, men du sa att kontrollnumret skiljer sig. Det de skickar hålls kvar tills du bekräftar ett nummer. Du kan också avböja det, eller vänta på en ny avsändare.",
-      differedLate:
-        "Det här hade redan börjat komma fram. Sidan kan inte hålla kvar det du har sett eller valt att spara, så lita inte på det förrän du vet vem som skickade det. Resten hålls kvar.",
+        "Nyckelns fingeravtryck stämmer, men du sa att kontrollnumret skiljer sig, så det här hålls kvar. Tryck på Jämför nummer för att jämföra igen, eller på Tacka nej.",
+      differedArriving:
+        "Det här hade redan börjat komma fram. Det hålls kvar tills du jämför numret igen och det stämmer. Om du valde var det ska sparas, öppna det inte innan dess.",
+      differedArrived: "Det här hålls kvar och kan inte släppas fram längre.",
+      differedTalk:
+        "Prata med avsändaren, som kan se det som levererat. Ta sedan bort den här länken och gör en ny.",
+      differedSaved: "Om du har sparat en fil från det, öppna den inte än.",
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att be om något mer.",
     askAgain: "Be om en fil till",

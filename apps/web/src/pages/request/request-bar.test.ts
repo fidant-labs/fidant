@@ -70,8 +70,11 @@ test("one link's bar says what its receive page does, a file not saved yet inclu
     undefined,
     "Press Download to save the file",
   ]);
-  // Download is off while the reply is held.
-  assert.equal(says([held(1, arrived(), { done: true })])?.[2], "Checked, exactly as sent");
+  // Receive and Download are off while the reply is held.
+  for (const view of [{ s: "offer", offer } as const, arrived(), text]) {
+    assert.deepEqual(says([held(1, view)]), ["The reply is held", undefined, undefined]);
+    assert.equal(requestBar(en, [held(1, view)])?.done, false);
+  }
   assert.equal(requestBar(en, [done(1)])?.done, false);
   assert.equal(requestBar(en, [done(1, true)])?.done, true);
   // A group's page that receives goes before the one parked for the next sender.
@@ -152,7 +155,7 @@ test("a reply the page holds back is named as held, and waits behind what the pe
     "Person 2",
     "1 of 2 links done",
   ]);
-  assert.equal(says([held(2, offered)])?.[0], "Ready when you are");
+  assert.equal(says([link(1, [waiting]), held(2, { s: "save", offer })])?.[0], "The reply is held");
   const large: View = { s: "done", offer, blob: new Blob(), sha256: "" };
   assert.equal(requestBar(en, [done(1, true), held(2, large, { done: true })])?.done, false);
 });

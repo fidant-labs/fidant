@@ -55,9 +55,11 @@ function FileStep({
   path,
   straight,
   describedBy,
+  holdFile,
   children,
 }: FileStepProps & {
   view: FileView;
+  holdFile?: boolean;
   /** The ID of a line that a screen reader reads with the heading. */
   describedBy?: string | undefined;
   children: ComponentChildren;
@@ -72,7 +74,7 @@ function FileStep({
     view.s === "receiving"
       ? (offer.text ? t.secret : t.receive).receivingTitle
       : view.s === "done"
-        ? doneTitle(t, view)
+        ? doneTitle(t, view, holdFile)
         : "";
   const went = view.s === "done" && straight === true;
   return (
@@ -420,6 +422,7 @@ export function DoneStep({
     "";
   const unsaved = unsavedFiles(view);
   const inMemory = (view.items ?? []).filter((item) => item.kind === "file" && item.blob).length;
+  const hidden = holdFile && view.items?.some((item) => item.kind !== "file" && item.blob);
   const untold = (extra?: string) =>
     view.untold && (
       <Hint id={`${id}-untold`} class={extra}>
@@ -427,7 +430,7 @@ export function DoneStep({
       </Hint>
     );
   return (
-    <FileStep {...file} view={view} describedBy={view.untold && `${id}-untold`}>
+    <FileStep {...file} view={view} holdFile={holdFile} describedBy={view.untold && `${id}-untold`}>
       {textBlob ? (
         <>
           {holdFile ? (
@@ -447,10 +450,13 @@ export function DoneStep({
         <OfferBox view={view} fields={file.fields} group={file.group}>
           {view.items ? (
             <div class="flex flex-col gap-4">
-              <p class="m-0 flex items-start gap-2 font-medium">
-                <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
-                {file.fields ? t.receive.bundle.verified : t.receive.sent.verified}
-              </p>
+              {!holdFile && (
+                <p class="m-0 flex items-start gap-2 font-medium">
+                  <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
+                  {file.fields ? t.receive.bundle.verified : t.receive.sent.verified}
+                </p>
+              )}
+              {hidden && <p class="m-0 text-muted-foreground">{t.receive.held}</p>}
               {inMemory > 0 && !holdFile && (
                 <div class="grid font-medium *:m-0 *:[grid-area:1/1]">
                   {/* The longest texts, hidden, keep the height, so no button moves as it is pressed. */}
@@ -464,7 +470,7 @@ export function DoneStep({
                   </p>
                 </div>
               )}
-              {texts.length > 0 && (
+              {texts.length > 0 && !holdFile && (
                 <Hint class="m-0">
                   {file.fields && !singleField(file.fields)
                     ? t.receive.bundle.answersNotSaved
@@ -474,16 +480,15 @@ export function DoneStep({
               {untold("m-0")}
               {view.items.map((item, i) => {
                 const label = labelOf(item);
-                return (
+                const shown = item.kind === "file" || !holdFile;
+                return !shown && !label ? null : (
                   <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">
                     {label && (
                       <h3 id={`${id}-${i}`} class="m-0 text-base font-semibold wrap-anywhere">
                         {label}
                       </h3>
                     )}
-                    {item.kind !== "file" && item.blob && holdFile ? (
-                      <p class="m-0 text-muted-foreground">{t.receive.held}</p>
-                    ) : item.kind !== "file" && item.blob ? (
+                    {!shown ? null : item.kind !== "file" && item.blob ? (
                       <ShownText
                         blob={item.blob}
                         {...(label && { label, labelId: `${id}-${i}` })}
@@ -533,12 +538,18 @@ export function DoneStep({
           ) : (
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p class="m-0 flex items-start gap-2 font-medium">
-                  <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
-                  {t.receive.verified}
-                </p>
-                <p class="mt-1 mb-0 pl-7 text-muted-foreground">
-                  {view.blob ? t.receive.autoDownload : <SavedWhere name={view.savedAs} />}
+                {!holdFile && (
+                  <p class="m-0 flex items-start gap-2 font-medium">
+                    <Icon name="check" class="mt-0.5 size-5 flex-none text-success" />
+                    {t.receive.verified}
+                  </p>
+                )}
+                <p class={`mt-1 mb-0 text-muted-foreground ${holdFile ? "" : "pl-7"}`}>
+                  {view.blob ? (
+                    !holdFile && t.receive.autoDownload
+                  ) : (
+                    <SavedWhere name={view.savedAs} />
+                  )}
                 </p>
                 {untold("mt-1 mb-0 pl-7")}
               </div>

@@ -47,13 +47,13 @@ import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
 import { askAtTap } from "../../lib/wake-lock.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
-import type { LinkPage } from "../receive/view.ts";
+import { holdsBack, type LinkPage } from "../receive/view.ts";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
 import { answering, MAX_REQUEST_LINKS, TAB_FULL_BYTES } from "./group-full.ts";
 import { type LinkFields, LinkForm } from "./LinkForm.tsx";
 import { checkId, nameId, RequestLink } from "./RequestLink.tsx";
-import { type BarLink, holdsBack, linkTraces, requestBar } from "./request-bar.ts";
+import { type BarLink, linkTraces, requestBar } from "./request-bar.ts";
 
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
@@ -80,7 +80,7 @@ export type RequestPreview = ReceivePreview & {
   /** How many links of the same kind, each in this state; 1 when left out. */
   links?: number;
   lostServer?: boolean;
-  /** Each link in a state of its own, with the safety number it asks to compare, whether the requester answered it and why one before wasn't confirmed, in place of `links`. */
+  /** Each link in a state of its own, with the safety number it asks to compare (empty once its connection ended), whether the requester answered it and why one before wasn't confirmed, in place of `links`. */
   each?: (RequestPreview & { number?: string; said?: boolean; lastCheck?: LastCheck })[];
 };
 
@@ -285,10 +285,10 @@ export function RequestPage({
       Object.fromEntries(
         (preview.each ?? []).map(({ number, said, lastCheck }, i) => [
           i,
-          number
+          number !== undefined
             ? {
                 key: "preview",
-                number,
+                number: number || undefined,
                 said,
                 later: said === undefined,
                 ...(lastCheck && { lastCheck }),
@@ -484,7 +484,7 @@ export function RequestPage({
     const find = (part: string) => card?.querySelector<HTMLElement>(part);
     const held = pages.some(holdsBack);
     const part =
-      (held && !compare && find("[id$='-result']:not(:empty)")) ||
+      (held && !compare && find("[data-holds]")) ||
       ((held || compare) && find("[data-status]:not(:empty)")) ||
       find("[role=alert] h2") ||
       find("h2, h3") ||
