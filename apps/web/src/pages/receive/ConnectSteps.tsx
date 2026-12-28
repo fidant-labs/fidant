@@ -74,13 +74,16 @@ export function ConnectingStep({
         <Heading level={heading} class="m-0" aria-describedby={offline ? offlineId : undefined}>
           {view.waiting ? t.receive.waiting.title : t.receive.connecting}
         </Heading>
-        {/* Heard the first time it comes, not each time a network comes and goes. */}
+        {/* The first two changes are heard, not each time a network comes and goes. */}
         <p
           id={offlineId}
           class="mt-1 mb-0 text-muted-foreground empty:sr-only"
-          role={changes > 1 ? undefined : "status"}
+          role={changes > 2 ? undefined : "status"}
         >
           {offline && t.receive.ownNetwork.connecting}
+        </p>
+        <p class="sr-only" role="status">
+          {!offline && changes > 0 && changes <= 2 && `${t.receive.ownNetwork.back.title}.`}
         </p>
         {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
         <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">

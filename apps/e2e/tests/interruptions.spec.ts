@@ -533,8 +533,12 @@ test("a recipient whose own network is down reads that, and goes on once it is b
     "You're not connected to the internet. Connect to go on.",
   );
 
+  // Paused, so the page doesn't connect before its words are read.
+  await recipient.clock.pauseAt((await recipient.evaluate(() => Date.now())) + 100);
   await recipient.context().setOffline(false);
+  await expect(said).toHaveText("You're online again.");
   await expect(offline).toHaveCount(0);
+  await recipient.clock.resume();
   await expect(takeButton(recipient)).toBeVisible({ timeout: 30_000 });
 });
 
