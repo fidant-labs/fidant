@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sendWhenOpen, whenOpen } from "./channel-open.ts";
+import { ChannelLostError, sendWhenOpen, whenOpen } from "./channel-open.ts";
 
 function fakeChannel(initial: RTCDataChannelState) {
   const target = new EventTarget();
@@ -63,6 +63,17 @@ test("a closed channel rejects at once", async () => {
       /not open/,
     );
   }
+});
+
+test("a send that throws while the channel reads open is a lost channel (FID-1039)", async () => {
+  const channel = fakeChannel("open");
+  channel.send = () => {
+    throw new Error("Sending failed, errno=54");
+  };
+  await assert.rejects(
+    sendWhenOpen(channel, frame(1), new AbortController().signal),
+    ChannelLostError,
+  );
 });
 
 test("an abort while connecting rejects with its reason", async () => {
