@@ -2469,7 +2469,7 @@ test("one bar sums up two request links, names the one that needs the requester 
   await expect(bar).toContainText("The reply is held");
   await show.click();
   await expect.soft(card(long).getByText(NUMBER_DIFFERS)).toBeFocused();
-  await fingerprint(card(long)).fill("x");
+  await fingerprint(card(long)).fill("!");
   await show.click();
   await expect.soft(result(card(long), NO_MATCH)).toBeFocused();
   await fingerprint(card(long)).fill("");
