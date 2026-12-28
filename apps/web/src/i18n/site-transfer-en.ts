@@ -298,6 +298,11 @@ export const transfer = {
         "This page can't read a file you chose, so it's no longer in the list. It may have been changed, moved or deleted. Choose it again.",
       pickedLostLinks:
         "This page can't read a file you chose, so links that haven't got it no longer work. It may have been changed, moved or deleted. Remove everyone, then choose what to send again.",
+      /** The submit page, before and after Submit (decision 0220). */
+      pickedLostField:
+        "This page can't read the file you chose. It may have been changed, moved or deleted. Choose it again.",
+      pickedLostSubmitted:
+        "This page can't read the file you chose, so your submission was stopped. The file may have been changed, moved or deleted. Choose it again, then submit again.",
       localSafari:
         "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
     },
