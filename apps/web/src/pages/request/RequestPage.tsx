@@ -377,7 +377,8 @@ export function RequestPage({
   // downloaded; this also covers its problem views, from which the same request can still wait again,
   // and a stopped group's files, which no receive page holds (decision 0216).
   const fileLeft = Object.keys(unsaved).length > 0;
-  const holds = (open.length > 0 || fileLeft) && !preview;
+  const holds =
+    (open.length > 0 || links.some((link) => link.group && unsaved[link.key])) && !preview;
   useLeaveWarning(holds);
 
   const onRemove = (key: number) => {
