@@ -41,7 +41,7 @@ test("any other bundle is a release", () => {
 });
 
 test("each install kind names its own upgrade", () => {
-  assert.equal(upgradeHow("brew"), "upgrade it with brew upgrade fidant");
+  assert.equal(upgradeHow("brew"), "upgrade it with brew upgrade fidant-labs/tap/fidant");
   assert.equal(upgradeHow("checkout"), "update its checkout with git pull and pnpm install");
   assert.equal(
     upgradeHow("release"),
