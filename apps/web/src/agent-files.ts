@@ -14,6 +14,7 @@ import {
   templateFragment,
 } from "@fidant/transfer/form";
 import { FORM_PADDED_BYTES } from "@fidant/transfer/frames";
+import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { ORIGIN } from "./site-files.ts";
 
 export const TEMPLATE_DOC = "request-template.txt";
@@ -29,7 +30,12 @@ export const TEMPLATE_EXAMPLE: Template = {
       multi: false,
       options: ["Fish soup", "Chicken curry", "Falafel bowl"],
     },
-    { kind: "choice", label: "Extras", multi: true, options: ["Bread", "Salad", "Coffee"] },
+    {
+      kind: "choice",
+      label: "Extras",
+      multi: true,
+      options: ["Bread", "Salad", "Coffee", "No extras"],
+    },
   ],
 };
 
@@ -47,7 +53,7 @@ const label = {
 /** What the schema can't check, said in its description and in the doc's limits. */
 const SCHEMA_GAPS = `The page also counts a label's length in UTF-16 code units, so a character outside the Basic Multilingual Plane, such as most emoji, counts as two, refuses a lone surrogate, and refuses a form that doesn't fit ${FORM_PADDED_BYTES} bytes as it encodes it. The label pattern needs Unicode property escapes (the u flag).`;
 
-/** The template's JSON, before percent-encoding (0119 point 3, 0123 point 1). */
+/** The template's JSON, before percent-encoding (0119 point 3, 0123 point 1, 0225 point 1). */
 export const TEMPLATE_SCHEMA = {
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: `${ORIGIN}/${TEMPLATE_SCHEMA_FILE}`,
@@ -55,9 +61,11 @@ export const TEMPLATE_SCHEMA = {
   description: `The JSON after #t= in ${ORIGIN}/request#t=..., before percent-encoding. Format: ${ORIGIN}/${TEMPLATE_DOC}. ${SCHEMA_GAPS}`,
   type: "object",
   required: ["v", "fields"],
+  dependencies: { max: { required: ["group"], properties: { group: { const: true } } } },
   properties: {
     v: { const: 1 },
     group: { type: "boolean", default: false },
+    max: { type: "integer", minimum: 1, maximum: MAX_SUBMISSIONS, default: MAX_SUBMISSIONS },
     fields: {
       type: "array",
       minItems: 1,
@@ -113,10 +121,12 @@ The JSON goes after #t= in the fragment, never in a query string (?): a browser 
 
 - "v" is the format's version and must be 1. A later version gets a new number, so links made for version 1 keep working.
 - "group" is optional. With "group":true the page starts with "A group" picked under "Who submits", so many people can answer on one link, such as for a lunch order. Anyone with that link can answer, and the names they give aren't checked. Leave "group" out, or write false, when each link is for one person. It must be true or false, without quotes.
+- "max" is optional, and only for a group: it needs "group":true. With "group":true,"max":8 the request link closes by itself after 8 submissions. It must be a whole number from 1 to ${MAX_SUBMISSIONS}, without quotes. Without it the link takes ${MAX_SUBMISSIONS}. It counts submissions, not people: someone who submits twice uses two, so leave room for a few extra. Leave it out if you don't know how many will answer. A page loaded before "max" existed ignores it and shows ${MAX_SUBMISSIONS}.
 - "fields" holds 1 to ${MAX_FIELDS} fields, in the order the form shows them. Each field is one of:
   - {"kind":"file","label":"..."}: asks for one file.
   - {"kind":"text","label":"..."}: asks for a text.
   - {"kind":"choice","label":"...","options":["...", ...]}: asks to pick one option. Add "multi":true to let them pick several.
+- Every field must be answered. If someone may want none of a choice's options, add an option that says so, such as "No starter".
 
 ## Limits
 
@@ -143,7 +153,7 @@ Letters, digits and - _ . ! ~ * ' ( ) may stay. Encode { } [ ] : , as %7B %7D %5
 
 ## Example
 
-A lunch menu for a group: one main course and any extras. Everyone answers on the same link. The example has no field for a name, because the page where people answer already asks "Your name (optional)". They can leave it empty, and nobody checks it.
+A lunch menu for a group: one main course and any extras, with "No extras" for those who want none. Everyone answers on the same link. The example has no field for a name, because the page where people answer already asks "Your name (optional)". They can leave it empty, and nobody checks it.
 
 The JSON:
 
@@ -155,7 +165,7 @@ ${TEMPLATE_EXAMPLE_LINK}
 
 ## What the user sees
 
-The page fills step 1 of the form with these fields. The user checks them, can change them, and presses Continue to make request links. With "group":true, "A group" is already picked there, and the user can change it. The answers go straight to that page, so the user keeps it open until everyone has answered. Anyone can write a template link, so tell the user to check the fields, and what is picked under "Who submits", before they make request links. The link holds no key and opens no request by itself. Anyone who reads the link reads its labels and options, and whether it is for a group.
+The page fills step 1 of the form with these fields. The user checks them, can change them, and presses Continue to make request links. With "group":true, "A group" is already picked there, and with "max" its "Stop after" field holds that number. The user can change both before they press Add link. The answers go straight to that page, so the user keeps it open until everyone has answered. Anyone can write a template link, so tell the user to check the fields, what is picked under "Who submits" and the number after "Stop after", before they make request links. The link holds no key and opens no request by itself. Anyone who reads the link reads its labels and options, whether it is for a group and how many submissions it takes.
 
 ## Check your JSON
 
@@ -200,7 +210,7 @@ A send link, ${ORIGIN}/r/<id>#<key>, holds the key after the # sign: whoever rea
 ### Asking a person for a file or answers
 
 - Send the user to ${ORIGIN}/request (Request a file). They build a form, make request links and keep the page open while people send.
-- To fill that form for them, such as turning a menu into a lunch order, write a template link: ${ORIGIN}/${TEMPLATE_DOC}. Add "group":true to it when several people should answer on one link. It needs no tools.
+- To fill that form for them, such as turning a menu into a lunch order, write a template link: ${ORIGIN}/${TEMPLATE_DOC}. Add "group":true to it when several people should answer on one link, and "max" to close that link after a number of submissions. It needs no tools.
 - With a shell, fidant request [<folder>] prints a request link on stdout, receives one file on it and saves it in the folder. Add --max-size 500MB to refuse more than that, all files together. It waits like fidant send, so run it in the background the same way: fidant request > request.txt 2> fidant-request.log < /dev/null &. Add --from with the user's name to show who is asking, marked as not verified: everyone who opens the link can see it. The request link holds no secret, only the request's public key, so you may read it and pass it on. If you read the saved file, its content goes to your model provider: leave it for the user unless they ask.
 - To ask for several files, add --file with a label for each one, up to 10: fidant request --file "Signed contract" --file "ID". The value is a label that the person sees, not a path. The files are saved only once all of them have arrived, and each one's line on stdout is then its label, a tab and its path. The labels are in the command line and the output, so keep private details out of them.
 - When several people should each send files, use fidant request --group --wait <minutes> [<folder>] in the same way. It collects for the whole --wait, 10 minutes unless you set it, and prints a line for each saved file after the link. Once everyone has sent, you can stop it with kill: the saved files stay. When --wait runs out, it exits with 0 if it saved at least one file and 124 if it saved none. Anyone with the link can send up to 32 MiB of files at a time, so tell the user to share it only with the group.

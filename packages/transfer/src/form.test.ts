@@ -426,6 +426,27 @@ test("parseTemplate reads a group, false when left out", () => {
   assert.deepEqual(parseTemplate(hash({ v: 1, fields })), { fields, group: false });
 });
 
+test("a group's max goes along when it isn't the most a link takes", () => {
+  const fields: Field[] = [{ kind: "file", label: "a" }];
+  for (const max of [1, 8, 99]) {
+    const template = { fields, group: true, max };
+    assert.deepEqual(parseTemplate(templateFragment(template)), template);
+  }
+  const without = templateFragment({ fields, group: true });
+  for (const max of [100, 0, 101, 1.5, Number.NaN]) {
+    assert.equal(templateFragment({ fields, group: true, max }), without, `${max}`);
+  }
+  assert.equal(
+    templateFragment({ fields, group: false, max: 8 }),
+    templateFragment({ fields, group: false }),
+  );
+  assert.deepEqual(parseTemplate(hash({ v: 1, group: true, max: 100, fields })), {
+    fields,
+    group: true,
+    max: 100,
+  });
+});
+
 test("parseTemplate says when the hash holds no template", () => {
   for (const h of ["", "#", "#x=1", "#T={}", "t={}"]) {
     assert.equal(parseTemplate(h), undefined, h);
@@ -447,6 +468,11 @@ test("parseTemplate refuses an invalid template, all or nothing", () => {
     hash({ v: 1, group: "yes", fields: [file] }),
     hash({ v: 1, group: 1, fields: [file] }),
     hash({ v: 1, group: null, fields: [file] }),
+    ...[0, 101, -1, 1.5, "8", "eight", null, true, [8]].map((max) =>
+      hash({ v: 1, group: true, max, fields: [file] }),
+    ),
+    hash({ v: 1, max: 8, fields: [file] }),
+    hash({ v: 1, group: false, max: 8, fields: [file] }),
     hash({ v: 1, fields: [] }),
     hash({ v: 1, fields: [file, ["file", "a"]] }),
     hash({ v: 1, fields: [{ kind: "date", label: "a" }] }),

@@ -816,9 +816,10 @@ export const transfer = {
         "Your name and the form are too long together. Shorten your name, a label or an option.",
       heading: "What to ask for",
       /** Under the heading when the page opened from a template link, /request#t=… (decision 0119). */
-      fromTemplate: "These fields come from a template link. Check them before you create a link.",
+      fromTemplate:
+        "This form comes from a template link. Check the fields here, and who submits in step 2, before you create a link.",
       badTemplate: "This template link can't be read, so the form starts empty.",
-      /** Copies the fields and step 2's pick as a template link, to keep or share (0119, 0123). */
+      /** Copies the fields, step 2's pick and a group's limit as a template link, to keep or share (0119, 0123, 0225). */
       copyTemplate: "Copy template link",
       /** Before the link to the format, /request-template.txt, which ends the sentence. */
       templateFormat: "Building this form for someone else? The template link format is at",
