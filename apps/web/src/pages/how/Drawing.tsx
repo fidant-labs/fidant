@@ -677,17 +677,16 @@ const ART = {
       </At>
     </Art>
   ),
-  // A form kept with a bookmark, for the next request.
+  // A form kept with a bookmark, and the copy it fills in next time.
   template: (
     <Art view="0 0 240 144">
-      <path
-        d="M94 26v-4a8 8 0 0 1 8-8h76a8 8 0 0 1 8 8v88a8 8 0 0 1-8 8h-2"
-        class="text-muted-foreground"
-      />
-      <g class={`${animate.arrive} [--art-from:12px_-12px]`}>
-        <Form x={78} y={30} />
-        <path d="M150 30v15l5-4 5 4V30" class="fill-current" />
+      <g class={`${animate.arrive} [--art-from:-12px_12px]`}>
+        <rect x="94" y="14" width="92" height="104" rx="8" class="text-muted-foreground" />
       </g>
+      <g class="fill-background">
+        <Form x={78} y={30} />
+      </g>
+      <path d="M150 30v15l5-4 5 4V30" class="fill-current" />
     </Art>
   ),
 };
