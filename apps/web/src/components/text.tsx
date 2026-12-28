@@ -53,14 +53,17 @@ export function Problem({
   title,
   body,
   heading = "h1",
+  quiet = false,
 }: {
   title: string;
   body: string;
+  /** No alert, so a screen reader doesn't read a change of the words. */
+  quiet?: boolean;
   /** h2 where the problem sits under another page's h1, as the receive page does on the Request a file page. */
   heading?: "h1" | "h2";
 }) {
   return (
-    <div role="alert" class="mb-6">
+    <div role={quiet ? undefined : "alert"} class="mb-6">
       <span class="mb-4 inline-flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
         <Icon name="alert" class="size-5" />
       </span>

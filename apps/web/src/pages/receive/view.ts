@@ -43,7 +43,8 @@ export type View =
       untold?: true;
     }
   | { s: "declined" }
-  | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
+  /** `offline`: the recipient's own device was offline when the attempt ended. */
+  | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true; offline?: true };
 
 /**
  * A received bundle's item; a sent bundle's file saved by the browser has no blob. `saved`: its

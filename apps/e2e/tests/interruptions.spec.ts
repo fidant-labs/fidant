@@ -500,11 +500,38 @@ test("a recipient whose own network is down reads that, and goes on once it is b
 
   await recipient.context().setOffline(true);
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
-  await expect(recipient.getByRole("heading", { name: "Your device is offline" })).toBeVisible();
+  const offlineTitle = recipient.getByRole("heading", {
+    name: "You're not connected to the internet",
+  });
+  const back = recipient.getByRole("heading", { name: "You're online again" });
+  const alert = recipient.getByRole("alert");
+  const said = recipient.getByRole("status").filter({ hasText: "online again" });
+  await expect(offlineTitle).toBeVisible();
+  await expect(alert).toContainText(
+    "Nothing was received. Connect to the internet, then try again.",
+  );
+
+  await recipient.context().setOffline(false);
+  await expect(back).toBeVisible();
+  await expect(said).toHaveText("You're online again. Press Try again to go on.");
+  await expect(alert).toHaveCount(0);
+  // A network that comes and goes changes what is seen, and interrupts nobody again.
+  await recipient.context().setOffline(true);
+  await expect(offlineTitle).toBeVisible();
+  await recipient.context().setOffline(false);
+  await expect(back).toBeVisible();
+  await expect(said).toHaveCount(0);
+  await expect(alert).toHaveCount(0);
+
+  await recipient.context().setOffline(true);
+  await expect(offlineTitle).toBeVisible();
   await recipient.getByRole("button", { name: "Try again" }).click();
-  await expect(recipient.getByRole("heading", { name: "Connecting to the sender…" })).toBeVisible();
-  const offline = recipient.getByText("Your device is offline.");
+  const connecting = recipient.getByRole("heading", { name: "Connecting to the sender…" });
+  const offline = recipient.getByText("You're not connected to the internet. Connect to go on.");
   await expect(offline).toBeVisible();
+  await expect(connecting).toHaveAccessibleDescription(
+    "You're not connected to the internet. Connect to go on.",
+  );
 
   await recipient.context().setOffline(false);
   await expect(offline).toHaveCount(0);

@@ -61,6 +61,7 @@ import {
 } from "../../lib/sink.ts";
 import { useTraceLog } from "../../lib/trace-log.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
+import { isOffline } from "../../lib/use-network.ts";
 import { keepScreenOn } from "../../lib/wake-lock.ts";
 import { CheckStep, ConnectingStep, VerifyStep } from "./ConnectSteps.tsx";
 import { DeclinedStep, FailedStep, RefusedStep } from "./EndSteps.tsx";
@@ -461,6 +462,7 @@ export function ReceivePage({
                 ...next,
                 ...(state.text && { text: true }),
                 ...(state.bundle && { bundle: true }),
+                ...(next.s === "failed" && isOffline() && { offline: true }),
               }
             : next,
         );
@@ -979,6 +981,7 @@ export function ReceivePage({
         <FailedStep
           view={view}
           heading={Heading}
+          request={request !== undefined}
           onTryAgain={startAgain}
           onWaitAgain={onWaitAgain}
         />

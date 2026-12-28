@@ -6,25 +6,10 @@ import { Button } from "#components/ui/button";
 import { StepActions } from "../../components/step.tsx";
 import { Hint, Lede, Problem } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
-import type { Messages } from "../../i18n/site-en.ts";
-import { networkProblem } from "../../lib/receive-problem.ts";
-import { useOffline } from "../../lib/use-offline.ts";
+import { useNetwork } from "../../lib/use-network.ts";
 import { Heading } from "./parts.tsx";
-import type { HeadingTag, ProblemKey, View } from "./view.ts";
-
-type ProblemText = { title: string; body: string; detail?: string };
-
-function problemText(
-  t: Messages,
-  view: { problem: ProblemKey; text?: boolean; bundle?: true },
-): ProblemText {
-  const problems: Record<ProblemKey, ProblemText> = view.text
-    ? { ...t.receive.problems, ...t.secret.problems }
-    : view.bundle
-      ? { ...t.receive.problems, ...t.receive.sent.problems }
-      : t.receive.problems;
-  return problems[view.problem];
-}
+import { problemText } from "./problem-text.ts";
+import type { HeadingTag, View } from "./view.ts";
 
 /** The step's button. The body above it ends with the space, which in a request's card would add up. */
 function EndAction({
@@ -76,7 +61,7 @@ export function RefusedStep({
   const { t } = useI18n();
   return (
     <>
-      <Problem {...problemText(t, view)} heading={heading} />
+      <Problem {...problemText(t, view, false)} heading={heading} />
       {(view.problem === "senderLeft" || view.problem === "requestSenderOutdated") && (
         <EndAction onClick={onWaitAgain}>{t.receive.waitAgain}</EndAction>
       )}
@@ -84,26 +69,46 @@ export function RefusedStep({
   );
 }
 
+/** What ended while this device was offline, and that it is back. */
+function OfflineProblem({ body, heading }: { body: string; heading: HeadingTag }) {
+  const { t } = useI18n();
+  const { offline, changes } = useNetwork();
+  const { title, back } = t.receive.ownNetwork;
+  const shown = offline ? { title, body } : back;
+  return (
+    <>
+      <Problem {...shown} heading={heading} quiet={changes > 0} />
+      {/* Heard once: a network that comes and goes changes only what is seen. */}
+      <p class="sr-only" role="status">
+        {changes === 1 && `${shown.title}. ${shown.body}`}
+      </p>
+    </>
+  );
+}
+
 export function FailedStep({
   view,
   heading,
+  request,
   onTryAgain,
   onWaitAgain,
 }: {
   view: Extract<View, { s: "failed" }>;
   heading: HeadingTag;
+  /** On the Request a file page. */
+  request: boolean;
   onTryAgain(): void;
   onWaitAgain(): void;
 }) {
   const { t } = useI18n();
-  const { title, ...own } = t.receive.ownNetwork;
-  const network = useOffline() ? networkProblem(view.problem) : undefined;
-  const problem: ProblemText = network
-    ? { title, body: own[view.text ? "offline" : network] }
-    : problemText(t, view);
+  const problem = problemText(t, view, request);
   return (
     <>
-      <Problem {...problem} heading={heading} />
+      {view.offline && problem.offline ? (
+        <OfflineProblem body={problem.offline} heading={heading} />
+      ) : (
+        <Problem {...problem} heading={heading} />
+      )}
       {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
       {view.problem === "taken" ? (
         <EndAction onClick={onWaitAgain}>{t.receive.waitAgain}</EndAction>

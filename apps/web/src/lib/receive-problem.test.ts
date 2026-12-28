@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { networkProblem, peerLostProblem, refusedProblem } from "./receive-problem.ts";
+import { peerLostProblem, refusedProblem } from "./receive-problem.ts";
 
 test("peerLostProblem says couldn't connect until the channel opened", () => {
   const relayRefused = false;
@@ -67,23 +67,4 @@ test("peerLostProblem says the numbers differed once the recipient said so", () 
   const attempt = { channelOpen: true, receiving: false, resuming: true, relayRefused: false };
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: true }), "differed");
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: false }), "lostReceiving");
-});
-
-test("an offline device explains only the problems that a network can cause", () => {
-  for (const problem of ["connect", "noRelay", "server", "lost", "offline"] as const) {
-    assert.equal(networkProblem(problem), "offline", problem);
-  }
-  assert.equal(networkProblem("lostReceiving"), "receiving");
-  assert.equal(networkProblem("offlineReceiving"), "receiving");
-  // Someone answered, or the page itself failed.
-  for (const problem of [
-    "unknown",
-    "used",
-    "senderBusy",
-    "differed",
-    "save",
-    "checksum",
-  ] as const) {
-    assert.equal(networkProblem(problem), undefined, problem);
-  }
 });
