@@ -17,14 +17,17 @@ import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { addStacks } from "./app.ts";
 import {
+  boxAllowanceBytes,
   certificateIds,
   certificateRecords,
   hostedZoneIds,
+  overageUsdPerGb,
   pageTargets,
   relayCapRoleName,
   relayMasterGeneration,
   relayName,
   relayOutput,
+  relayOverageBudgetUsd,
   relays,
   signalName,
   signals,
@@ -2294,9 +2297,9 @@ test("the relay cap checks the relay box's traffic every 5 minutes", () => {
     "STATUS_URL",
     "USD_PER_GB",
   ]);
-  assert.equal(variables.ALLOWANCE_BYTES, "2000000000000");
-  assert.equal(variables.BUDGET_USD, "20");
-  assert.equal(variables.USD_PER_GB, "0.09");
+  assert.equal(variables.ALLOWANCE_BYTES, String(boxAllowanceBytes));
+  assert.equal(variables.BUDGET_USD, String(relayOverageBudgetUsd));
+  assert.equal(variables.USD_PER_GB, String(overageUsdPerGb));
   assert.equal(variables.RELAYS, '["sto"]');
   assert.equal(variables.STATUS_URL, "https://sto.signal.fidant.se/relay-status");
   assert.equal(variables.STATE_PARAMETER, "/fidant/relay-cap");
@@ -2395,8 +2398,12 @@ test("relay traffic past 80 %, the cap, and a failing cap email the alert addres
   const notify = [alertTopic(box)];
   const now = new Date();
   for (const [name, threshold, logged] of [
-    ["Fidant relay traffic past 80 % of the allowance", 1_600_000_000_000, metricLine(0, now)],
-    ["Fidant relay stopped: overage budget reached", 20, overageLine(0, now)],
+    [
+      "Fidant relay traffic past 80 % of the allowance",
+      0.8 * boxAllowanceBytes,
+      metricLine(0, now),
+    ],
+    ["Fidant relay stopped: overage budget reached", relayOverageBudgetUsd, overageLine(0, now)],
     ["Fidant relay cap failing", 1, undefined],
   ] as const) {
     const alarm = byName(name);
