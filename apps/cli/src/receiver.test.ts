@@ -2857,7 +2857,11 @@ test("a group's text with no free name left ends as save, since every later one 
   }
   const h = await start(undefined, { group: true, fields: MIXED });
   const { channels } = send(await pair(h), mixed());
-  assert.deepEqual(await h.receiver.done, { type: "error", problem: "save" });
+  assert.deepEqual(await h.receiver.done, {
+    type: "error",
+    problem: "save",
+    cause: new Error("no free file name after (99)"),
+  });
   channels.sender.close();
   assert.equal((await readdir(dir)).length, 100);
 });
