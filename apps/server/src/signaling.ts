@@ -667,6 +667,11 @@ export function attachSignaling(
     peer.turnLinks = new Set(turnLinks.filter((link) => hostedLinks.has(link)));
     for (const key of peer.hosted) {
       if (!next.has(key)) {
+        const guest = guests.get(key);
+        // Its `joined` may still be on the way, and would look like a pairing if the sender hosts the link again.
+        if (guest && peers.has(guest)) {
+          send(socket, { t: "left", link: linkOf(key) });
+        }
         unhost(key);
       }
     }

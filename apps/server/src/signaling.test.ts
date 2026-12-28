@@ -245,6 +245,19 @@ test("treats a join repeated after the sender's refusal as a first join (0031)",
   assert.deepEqual(await host.next(), { t: "relay", link, data: "eA" });
 });
 
+test("tells a sender that stops hosting a link that its guest is gone, before a new pairing", async () => {
+  const link = linkId();
+  const host = await hostFor(link);
+  const guest = await joinAs(link, host);
+  host.send({ t: "host", links: [], turn: true });
+  host.send({ t: "host", links: [link], turn: true });
+  assert.deepEqual(await guest.next(), { t: "host-gone" });
+  assert.deepEqual(await host.next(), { t: "left", link });
+  const next = await joinAs(link, host);
+  next.send({ t: "relay", link, data: "eA" });
+  assert.deepEqual(await host.next(), { t: "relay", link, data: "eA" });
+});
+
 test("treats a join repeated from a new socket after the guest's own closed as a first join (0031)", async () => {
   const link = linkId();
   const host = await hostFor(link);

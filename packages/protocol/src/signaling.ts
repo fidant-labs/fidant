@@ -217,7 +217,7 @@ export type JoinedMessage = {
  * sender to allow it is worth it (decision 0036). Never logged.
  */
 export type TurnUpMessage = { t: "turn-up"; link: string; attempt: string };
-/** Tells the sender that the recipient on a link went away. */
+/** Tells the sender that a link has no recipient any more: it left, or the sender stopped hosting the link. */
 export type LeftMessage = { t: "left"; link: string };
 /**
  * Tells a recipient why it cannot connect. A `busy` that answers a bound recipient's repeated
