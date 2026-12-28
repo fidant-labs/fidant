@@ -136,6 +136,22 @@ test("macOS's quarantine mark is set before the first byte and stays after close
   assert.equal((await stat(path)).mode & 0o777, 0o600);
 });
 
+/** Runs `body` in a CLI-like process of its own, with make() to start a file in `dir`; its end removes what wasn't kept. */
+function inProcess(dir: string, body: string) {
+  const code = `
+    import { linkSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+    const { createFileSink } = await import(${JSON.stringify(new URL("./save-file.ts", import.meta.url).href)});
+    process.chdir(${JSON.stringify(dir)});
+    const make = async (name) => {
+      const file = await createFileSink(".", name);
+      await file.sink.write(new Uint8Array(3));
+      return file;
+    };
+    ${body}
+  `;
+  return promisify(execFile)(process.execPath, ["--input-type=module", "--eval", code]);
+}
+
 for (const [how, ending] of [
   ["an uncaught error", "setTimeout(() => { throw new Error('boom') })"],
   ["an unhandled rejection", "void Promise.reject(new Error('boom'))"],
@@ -144,26 +160,70 @@ for (const [how, ending] of [
 ] as const) {
   test(`${how} removes the files that weren't kept, a complete one too, and no other`, async () => {
     const dir = await folder();
-    const code = `
-      import { readdirSync } from "node:fs";
-      const { createFileSink } = await import(${JSON.stringify(new URL("./save-file.ts", import.meta.url).href)});
-      const make = async (name) => {
-        const file = await createFileSink(${JSON.stringify(dir)}, name);
-        await file.sink.write(new Uint8Array(3));
-        return file;
-      };
+    const body = `
       const kept = await make("kept.txt");
       await kept.sink.close();
       kept.keep();
       await (await make("complete.txt")).sink.close();
       await make("partial.txt");
-      console.log(readdirSync(${JSON.stringify(dir)}).length);
+      console.log(readdirSync(".").length);
       ${ending};
     `;
-    await assert.rejects(
-      promisify(execFile)(process.execPath, ["--input-type=module", "--eval", code]),
-      { stdout: "3\n" },
-    );
+    await assert.rejects(inProcess(dir, body), { stdout: "3\n" });
     assert.deepEqual(await readdir(dir), ["kept.txt"]);
+  });
+}
+
+for (const [how, ending] of [
+  ["the exit", ""],
+  ["abort", "await file.sink.abort();"],
+  ["the exit after the file was complete", "await file.sink.close();"],
+  ["discard", "await file.sink.close(); await file.discard();"],
+] as const) {
+  test(`${how} leaves another program's file at the same path alone`, async () => {
+    const dir = await folder();
+    const body = `
+      const file = await make("a.txt");
+      renameSync("a.txt", "moved.txt");
+      writeFileSync("a.txt", "another program's");
+      ${ending}
+    `;
+    await inProcess(dir, body);
+    assert.equal(await readFile(join(dir, "a.txt"), "utf8"), "another program's");
+    assert.deepEqual((await readdir(dir)).sort(), ["a.txt", "moved.txt"]);
+  });
+}
+
+test("a file removed by hand frees its name, and neither the next file there nor the exit is confused", async () => {
+  const dir = await folder();
+  const body = `
+    const first = await make("a.txt");
+    unlinkSync("a.txt");
+    const second = await make("a.txt");
+    await first.sink.abort();
+    await second.sink.close();
+    second.keep();
+  `;
+  await inProcess(dir, body);
+  assert.deepEqual(await readdir(dir), ["a.txt"]);
+});
+
+for (const [how, gone] of [
+  ["removed by abort", ""],
+  ["removed by hand before abort", 'unlinkSync("a.txt");'],
+] as const) {
+  test(`a file ${how} is forgotten: the exit removes nothing at its path`, async () => {
+    const dir = await folder();
+    // The link brings the same inode back, which no other program's file could be told apart by.
+    const body = `
+      const file = await make("a.txt");
+      linkSync("a.txt", "spare.txt");
+      ${gone}
+      await file.sink.abort();
+      console.log(readdirSync(".").join());
+      linkSync("spare.txt", "a.txt");
+    `;
+    assert.equal((await inProcess(dir, body)).stdout, "spare.txt\n");
+    assert.deepEqual((await readdir(dir)).sort(), ["a.txt", "spare.txt"]);
   });
 }

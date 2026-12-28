@@ -7,8 +7,8 @@
 // On macOS it then sets the quarantine mark, as a browser does on a download (0136).
 
 import { execFile } from "node:child_process";
-import { unlinkSync } from "node:fs";
-import { type FileHandle, open, unlink } from "node:fs/promises";
+import { type BigIntStats, fstatSync, lstatSync, unlinkSync } from "node:fs";
+import { type FileHandle, open } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { fit, safeName } from "@fidant/transfer/file-name";
@@ -17,15 +17,11 @@ import type { Sink } from "@fidant/transfer/receive-file";
 /** The highest "(n)" tried before the save fails. */
 const MAX_SUFFIX = 99;
 
-/** The files made here that nobody has kept yet: a crash or an exit while they arrive removes them. */
-const unfinished = new Set<string>();
+/** Removes each file made here that nobody has kept yet: a crash or an exit while they arrive runs them. */
+const unfinished = new Set<() => void>();
 process.on("exit", () => {
-  for (const path of unfinished) {
-    try {
-      unlinkSync(path);
-    } catch {
-      // Gone already, or in a folder that no longer lets it go.
-    }
+  for (const remove of unfinished) {
+    remove();
   }
 });
 
@@ -83,22 +79,46 @@ export async function createFileSink(
       }
       throw error;
     }
-    unfinished.add(path);
+    const file = fileSink(handle, path);
     const unmarked = await mark(handle).then(
       () => false,
       () => true,
     );
-    return { ...fileSink(handle, path), path, keep: () => unfinished.delete(path), unmarked };
+    return { ...file, path, unmarked };
   }
   throw new Error(`no free file name after (${MAX_SUFFIX})`);
 }
 
-async function remove(path: string): Promise<void> {
-  await unlink(path);
-  unfinished.delete(path);
-}
-
-function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () => Promise<void> } {
+function fileSink(
+  handle: FileHandle,
+  path: string,
+): { sink: Sink; discard: () => Promise<void>; keep: () => void } {
+  let ours: BigIntStats | undefined;
+  // Read anew each time while the file is open: on exFAT and FAT32 the first byte changes its inode.
+  const look = () => {
+    try {
+      ours = fstatSync(handle.fd, { bigint: true });
+    } catch {
+      // Closed, or its disk is gone: the last look counts.
+    }
+  };
+  /** Unlinks the path while it still is this file, not one that another program has put there. */
+  const remove = () => {
+    look();
+    try {
+      const there = lstatSync(path, { bigint: true });
+      if (there.dev === ours?.dev && there.ino === ours.ino) {
+        unlinkSync(path);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        // A folder that doesn't let it go now may at the exit.
+        return;
+      }
+    }
+    unfinished.delete(remove);
+  };
+  unfinished.add(remove);
   let state: "open" | "closed" | "aborted" = "open";
   // A second abort waits for the first one's removal, so whoever awaits it knows the file is gone.
   let removed: Promise<void> | undefined;
@@ -115,6 +135,7 @@ function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () =
       if (state !== "open") {
         throw new Error("sink is closed");
       }
+      look();
       await handle.close();
       state = "closed";
       return undefined;
@@ -124,12 +145,11 @@ function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () =
         return Promise.resolve();
       }
       state = "aborted";
-      // FileHandle.close waits for a write still under way.
-      removed ??= handle
-        .close()
-        .catch(() => {})
-        .then(() => remove(path))
-        .catch(() => {});
+      if (!removed) {
+        remove();
+        // FileHandle.close waits for a write still under way.
+        removed = handle.close().catch(() => {});
+      }
       return removed;
     },
   };
@@ -138,8 +158,8 @@ function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () =
       return sink.abort();
     }
     state = "aborted";
-    removed ??= remove(path).catch(() => {});
-    return removed;
+    remove();
+    return Promise.resolve();
   };
-  return { sink, discard };
+  return { sink, discard, keep: () => unfinished.delete(remove) };
 }
