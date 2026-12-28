@@ -2629,32 +2629,46 @@ test("no deadline outlives close() or a failure", async (t) => {
 });
 
 test("only a sender told of closed links hears the closed marker, and anyone else drops it", async () => {
-  let told = 0;
-  const onLinkClosed = () => {
-    told += 1;
-  };
+  const told: string[] = [];
+  const onLinkClosed = (answer: string) => told.push(answer);
   resetFake(SENDER_FP);
   const sender = await harness("s", undefined, [], true, false, { onLinkClosed });
   // Sealed for another attempt, it proves nothing.
-  await sender.relayFrom("B".repeat(22), closedMarker());
-  assert.equal(told, 0);
+  await sender.relayFrom("B".repeat(22), closedMarker("mark"));
+  assert.deepEqual(told, []);
 
   resetFake(SENDER_FP);
   const closed = await harness("s", undefined, [], true, false, { onLinkClosed });
-  await closed.relay(closedMarker());
-  assert.equal(told, 1);
+  await closed.relay(closedMarker("mark"));
+  assert.deepEqual(told, ["mark"]);
+
+  // A page from before decision 0236 names nothing.
+  resetFake(SENDER_FP);
+  const older = await harness("s", undefined, [], true, false, {
+    onLinkClosed: (answer) => assert.equal(answer, ""),
+  });
+  await older.relay({
+    kind: "ice",
+    candidate: {
+      candidate: "",
+      sdpMid: null,
+      sdpMLineIndex: null,
+      usernameFragment: "fidant-closed",
+    },
+  });
+  assert.deepEqual(older.closes, []);
 
   // A sender from before the marker, or of a send link, goes on as if nothing came.
   resetFake(SENDER_FP);
   const other = await harness("s");
-  await other.relay(closedMarker());
+  await other.relay(closedMarker("mark"));
   await other.relay(await recipientCommit());
   assert.deepEqual(await kinds(other, 1), ["offer"]);
   assert.deepEqual(other.closes, []);
 
   resetFake(RECIPIENT_FP);
   const recipient = await harness("r", undefined, [], true, true, { onLinkClosed });
-  await recipient.relay(closedMarker());
-  assert.equal(told, 1);
+  await recipient.relay(closedMarker("mark"));
+  assert.deepEqual(told, ["mark"]);
   assert.deepEqual(recipient.closes, []);
 });

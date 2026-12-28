@@ -953,10 +953,14 @@ test.describe("the recipient's relay connection reset mid-transfer", { tag: "@re
 // page's recorded traffic, with the file and a send link's key watched.
 test.describe("the CLI", () => {
   /** coturn closed the CLI's allocation, which would last 10 minutes. A session that only sent STUN closes with an empty user. */
-  const expectCliReleased = (start: number) =>
+  const expectCliReleased = (start: number, port: 3478 | 443 = 3478) =>
     expect
       .poll(async () => (await since(coturnLog, start)).toString())
-      .toMatch(/closed \(2nd stage\), user <[^>]+> .* remote 198\.51\.100\.2:/);
+      .toMatch(
+        new RegExp(
+          `closed \\(2nd stage\\), user <[^>]+> .* local [\\d.]+:${port}, remote 198\\.51\\.100\\.2:`,
+        ),
+      );
 
   test.use({ remoteBrowsers: { recipient: remoteBrowsers.b1, sender: remoteBrowsers.b1 } });
 
@@ -1111,6 +1115,68 @@ test.describe("the CLI", () => {
       ).toBe(true);
       expect(records.some((r) => r.type === "frame-sent")).toBe(true);
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
+    });
+  });
+
+  // Decision 0240: with router-a letting out only TCP to port 443, the CLI has no route but the
+  // relay over TLS, which it reaches through its own bridge.
+  test("sends through its relay over TLS from a network that lets out only TCP 443", async ({
+    actor,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    test.setTimeout(120_000);
+    await expect.poll(someRelayUp, { timeout: 30_000, intervals: [1_000] }).toBe(true);
+    const stdoutStart = await sizeOf(serverStdoutLog);
+    const coturnStart = await sizeOf(coturnLog);
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
+    const origin = new URL(baseURL ?? "").origin;
+    let cli: Awaited<ReturnType<typeof startCli>> | undefined;
+    let secret = "";
+    const stopCli = async (failure: unknown) => {
+      const ended = await cli?.stop();
+      if (failure && ended) {
+        console.error(withoutKey(`The CLI's output:\n${ended.stdout}${ended.stderr}`, secret));
+      }
+    };
+    // The routers are shared across the run, so router-a goes back to its compose default.
+    await withUndo([stopCli, () => routerMode("router-a", "cone")], async () => {
+      await routerMode("router-a", "tcp-443");
+      cli = await startCli("a1", { origin, file, args: ["--relay"] });
+      const printed = await cli.link;
+      secret = new URL(printed).hash.slice(1);
+      leaks.watchKey("link secret from the CLI", secret);
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(printed);
+      const downloading = recipient.page.waitForEvent("download", { timeout: 90_000 });
+      const downloadButton = takeButton(recipient.page);
+      await expect(downloadButton).toBeVisible({ timeout: 60_000 });
+      await downloadButton.click();
+      await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+
+      const ended = await cli.exited;
+      expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("Connected (relay)");
+      expect(ended.stderr).toContain("Delivered");
+      await expect
+        .poll(() => reportedPaths(stdoutStart))
+        .toEqual(['{"event":"path","path":"failed"}', '{"event":"path","path":"relay"}']);
+      await expectCliReleased(coturnStart, 443);
+      for (const pc of await readPeerConnections(recipient.page)) {
+        for (const pwd of new Set(pc.events.map((event) => event.pwd))) {
+          if (pwd) {
+            leaks.watchKey("recipient ICE pwd", pwd);
+          }
+        }
+      }
     });
   });
 
@@ -1445,11 +1511,19 @@ test.describe("the CLI", () => {
   });
 
   // The CLI as the recipient of a page's link (decision 0146 point 11). router-b is symmetric, so
-  // the two have no direct route, which the stalled attempt of the second row shows.
-  for (const { title, ask } of [
+  // the two have no direct route, which the stalled attempt of the second row shows. In the third,
+  // the CLI's own network lets out only TCP 443 (decision 0240).
+  for (const { title, ask, router = "router-b", mode = "symmetric", port = 3478 } of [
     { title: "receives through the relay that the sender allowed up front", ask: false },
     { title: "receives through the relay once the sender is asked and allows it", ask: true },
-  ]) {
+    {
+      title: "receives through the relay over TLS on a network that lets out only TCP 443",
+      ask: false,
+      router: "router-a",
+      mode: "tcp-443",
+      port: 443,
+    },
+  ] as const) {
     test(title, async ({ actor, leaks, canary }) => {
       test.setTimeout(120_000);
       await expect.poll(someRelayUp, { timeout: 30_000, intervals: [1_000] }).toBe(true);
@@ -1473,9 +1547,9 @@ test.describe("the CLI", () => {
         // The CLI shows its user the file's name; the link's key belongs in neither stream.
         leaks.capture(cliOutputCaptures("cli", ended, [], [file.name]));
       };
-      // The routers are shared across the run, so router-b goes back to its compose default.
-      await withUndo([stopCli, () => routerMode("router-b", "cone")], async () => {
-        await routerMode("router-b", "symmetric");
+      // The routers are shared across the run, so the router goes back to its compose default.
+      await withUndo([stopCli, () => routerMode(router, "cone")], async () => {
+        await routerMode(router, mode);
         const { context, page } = await actor("sender");
         await recordPeerConnections(context);
         await page.goto("/send");
@@ -1511,7 +1585,7 @@ test.describe("the CLI", () => {
             '{"event":"path","path":"relay"}',
           ]);
         expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
-        await expectCliReleased(coturnStart);
+        await expectCliReleased(coturnStart, port);
         await expect.poll(() => pathOf(page)).toMatch(/relay/);
         await watchIcePasswords(leaks, "sender", page);
       });

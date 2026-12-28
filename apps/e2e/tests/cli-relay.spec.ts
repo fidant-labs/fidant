@@ -1,7 +1,14 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Cli, expectRecorded, framesOf, hasCliAfter, startCli } from "../src/cli.ts";
+import {
+  type Cli,
+  expectRecorded,
+  framesOf,
+  hasCliAfter,
+  needsCliAfter,
+  startCli,
+} from "../src/cli.ts";
 import { canaryFile, cuttableSignal, expect } from "../src/fixtures.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { leakFailed } from "../src/leaks/report.ts";
@@ -132,6 +139,47 @@ test("a recipient that can use only the relay gets the file from the CLI", async
       const ended = await cli.exited;
       // In memory only, never written to observations/; the link may appear once, on stdout.
       leaks.capture(cliOutputCaptures("cli", ended, printed));
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("without --relay the CLI names it when a recipient can use only the relay", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+  recordingProxy,
+}) => {
+  needsCliAfter("0.29.0");
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 101 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  let cli: Cli | undefined;
+  let printed: string | undefined;
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("cli", { sends });
+    cli = startCli(proxy.origin, proxy.cert, path, {
+      args: ["--wait", "0.05"],
+      env: { FIDANT_TEST_STALL_MS: "200", FIDANT_TEST_SETUP_TIMEOUT_MS: "1500" },
+    });
+    printed = await cli.link;
+    const link = new URL(printed);
+    const secret = link.hash.slice(1);
+    leaks.watchKey("link secret from the CLI", secret);
+    const recipient = await relayOnly(actor, "recipient", "udp");
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
+    const ended = await cli.exited;
+    expect(ended.stderr.includes(secret), leakFailed("the secret on stderr")).toBe(false);
+    expect(ended.code, ended.stderr).toBe(124);
+    expect(ended.stderr).toContain(
+      "To allow our relay, run this again with --relay and send them the new link.",
+    );
+  } finally {
+    if (cli) {
+      cli.child.kill();
+      leaks.capture(cliOutputCaptures("cli", await cli.exited, printed));
     }
     await rm(dir, { recursive: true, force: true });
   }

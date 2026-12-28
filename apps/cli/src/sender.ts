@@ -564,14 +564,26 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       options.onRefused?.();
     }
   };
+  /** Names --relay for a link that only our relay could still connect: a stall marks it, with a relay up, only when the relay is refused and nobody is asked (0069). */
+  const relayHint = (linkId: string) => {
+    const link = findRecipient(controller.state(), linkId);
+    if (link?.status !== "connecting" || !link.stalled || !link.turnUp) {
+      return "";
+    }
+    return link.jobKey === undefined
+      ? " No direct route was found. To allow our relay, run this again with --relay and send them the new link. The transfer can then go through our server, still encrypted."
+      : " No direct route was found. To allow our relay, run this again with --relay. What you send can then go through our server, still encrypted. If the requester's side has stopped waiting, ask them for a new request link first.";
+  };
   const onEvent = (event: SenderEvent) => {
     switch (event.type) {
       case "timeout":
-        log(`${nameOf(event.linkId)}: the connection did not open in time.`);
+        log(
+          `${nameOf(event.linkId)}: the connection did not open in time.${relayHint(event.linkId)}`,
+        );
         break;
       case "peer-closed":
         log(
-          `${nameOf(event.linkId)}: the connection closed (${event.reason}${event.name ? `, ${event.name}` : ""}).`,
+          `${nameOf(event.linkId)}: the connection closed (${event.reason}${event.name ? `, ${event.name}` : ""}).${event.reason === "connection-failed" ? relayHint(event.linkId) : ""}`,
         );
         break;
       case "server-error":

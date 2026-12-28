@@ -119,7 +119,7 @@ import { FRAME_VERSION } from "./frames.ts";
 import { type Direction, openSignal, sealSignal } from "./keys.ts";
 import {
   CHANNEL_LABEL,
-  isClosedMarker,
+  closedAnswer,
   markedVersion,
   parseSignalPayload,
   relayLine,
@@ -264,8 +264,9 @@ export type PeerOptions = {
   /**
    * Sender only: the other side said that its group link takes no more submissions (peer-signal.ts).
    * Without it that signal is dropped, as any candidate for another ICE username fragment.
+   * `answer` names what it has from this sender (`answerMark`), or is "".
    */
-  onLinkClosed?(): void;
+  onLinkClosed?(answer: string): void;
   /**
    * Sender only: the connection went "disconnected" after the channel opened.
    * Called once per such state change; the recipient's onStalled starts the recovery.
@@ -939,8 +940,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         return;
       }
       case "ice": {
-        if (side === "s" && options.onLinkClosed && isClosedMarker(payload)) {
-          options.onLinkClosed();
+        const answer = closedAnswer(payload);
+        if (side === "s" && options.onLinkClosed && answer !== undefined) {
+          options.onLinkClosed(answer);
           return;
         }
         const version = markedVersion(payload);
