@@ -1,11 +1,11 @@
 # 0240: The CLI reaches the relay over TLS through a bridge of its own
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-28
 - Linear: FID-586
 - Features: relay, cli
 
-This record amends 0041 (`0041-send-from-the-command-line.md`): "What it amends" below has the replacement. It changes nothing in what counts as a leak (0001 and the records that amend it): no message, field or log line is new, and keys and file data go where they went before.
+This record amends 0041 (`0041-send-from-the-command-line.md`): read it with the replacement under "What it amends" below, from the merge of FID-586's pull request. It merges as Proposed, with the code it describes, and a later pull request sets it to Accepted once the owner has agreed to it. It changes nothing in what counts as a leak (0001 and the records that amend it): no message, field or log line is new, and keys and file data go where they went before.
 
 ## Context
 
@@ -29,13 +29,14 @@ This record amends 0041 (`0041-send-from-the-command-line.md`): "What it amends"
 
 - `apps/cli/src/relay-bridge.ts` opens a UDP port on 127.0.0.1 for each connection that is given a relay over TCP or TLS. `rtc.ts` hands libjuice that port as a TURN server, with the relay's credentials. What libjuice sends there goes to the relay over one TCP or TLS connection, and the answers go back.
 - **UDP first.** The bridge connects only when libjuice repeats its first request, 500 ms later, and no relay address has come over UDP by then. So where UDP works in time the relay holds one allocation per connection, as before: its quota of 200 is shared by everyone.
-- **The relay's certificate and name are checked** by Node with its default roots, as a browser checks them. If they fail there is no relay over TLS, and the attempt ends as without one.
-- The bridge gets only relays that the CLI already accepts: the ones the origin's pages name (see "Sending from the CLI").
-- It holds no key and reads no content: what passes is DTLS, inside it the frames that Fidant encrypts itself. It answers only the port that wrote to it first.
+- **The relay's certificate and name are checked** by Node with its default roots, as a browser checks them, also with `NODE_TLS_REJECT_UNAUTHORIZED=0` set. If they fail there is no relay over TLS, and the attempt ends as without one.
+- The bridge takes the relays that the CLI already takes from the signaling server. When the origin's `/cli.json` names relays, as fidant.se's does, those are the only ones (0167, 0185).
+- It holds no key and reads no content: what passes is DTLS, inside it the frames that Fidant encrypts itself. It takes and answers only the port that wrote to it first.
 - The relay tells its client the address it came from. Over TLS that is the TCP connection's address, where nothing listens for UDP, so the CLI doesn't pass it to the other side as a candidate. A browser doesn't either.
 - What waits for a slow TLS connection is capped at 1 MiB. More is dropped, as by a full UDP queue, and SCTP slows down.
 - When the connection closes, the bridge ends the TLS connection, and coturn then drops the allocation.
 - libjuice takes two TURN servers and libdatachannel gives it them in random order, so with a bridge the CLI passes only the first `turn:` UDP URL and the bridge.
+- When no loopback port opens, or the relay's port is above 65535, there is no bridge, and the relay over UDP works as before.
 
 ### What it amends
 
@@ -47,8 +48,11 @@ This record amends 0041 (`0041-send-from-the-command-line.md`): "What it amends"
 
 - `fidant send`, `submit`, `receive` and `request` can use the relay on a network that lets out only TCP 443. The networks suite checks a send and a receive there. `submit` and `request` use the same connection class and have no test of their own there.
 - The relay sees the same as before, over TLS in place of UDP: both IP addresses, sizes, times and ciphertext.
+- **The signaling server can make the CLI open TCP or TLS to a host it picks, when nothing limits the relays.** That is so with `--signaling`, and when `/cli.json` has no `relays` or couldn't be read. Once the relay is allowed, the server can then name any host and port, one inside a company's network too, and the CLI connects there. It could make the CLI send TURN over UDP to any host before; TCP is new. What goes out is TURN with the credentials that server gave, and at most the encrypted transfer, as with any relay. For a `turns:` URL it goes over TLS, and only after the certificate check.
+- Another program on the same computer that writes to the loopback port before libjuice does keeps the CLI off the relay over TLS for that attempt. It gets nothing from it.
+- With a round trip of about 400 ms or more to the relay, the address over UDP comes after libjuice's repeat. The connection then holds two allocations, over UDP and over TLS, of the 200 that everyone shares.
 - A CLI of version 0.29.0 or older has no bridge. Nothing it sends or takes changes, so the floor (`MINIMUM_CLI`) stays.
 - `fidant receive` and `fidant request` still usually can't connect when the _page_ is the one on a network that blocks UDP, because the page adds its relay only through an ICE restart (0146, FID-718).
 - A network that lets web traffic out only through an HTTP proxy still blocks the relay: the bridge connects directly.
 - On a network that blocks UDP the CLI takes up to a second more to exit after a relayed transfer, because it also asks the relay over UDP to release the address (FID-962).
-- When libjuice speaks TURN over TLS itself, or FID-718 changes the library, the bridge goes.
+- **For whoever updates `node-datachannel`:** the bridge rests on three things in the library: it repeats an unanswered request after 500 ms, it takes two TURN servers, and it speaks TURN over UDP only. No test fails if it learns TURN over TLS itself, so check that by hand in the new version (`addIceServer` in libdatachannel's `icetransport.cpp`). Then, or when FID-718 changes the library, the bridge goes.
