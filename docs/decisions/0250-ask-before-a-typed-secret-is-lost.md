@@ -2,8 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-12-28
-- Linear: FID-1056
-- Features: send, handoff
+- Linear: FID-1056, FID-1057
+- Features: send, handoff, request
 
 This record amends 0184 (`0184-several-transfers-per-tab.md`), which stays Accepted, and 0249 (`0249-second-handoff-address-in-the-same-tab.md`) in its consequence about `/send` and `/sv/skicka/fil`.
 
@@ -22,9 +22,11 @@ This record amends 0184 (`0184-several-transfers-per-tab.md`), which stays Accep
 
 The send page also asks before its tab closes, reloads or goes to an address that loads a page, while a secret box holds text and the page has no link. With links it asks as before: until all are delivered. An empty box, a file and a typed name never make it ask.
 
+The submit page asks in the same way while a text field holds text that hasn't been delivered, before Submit too. It goes on after the submission stopped, was declined or lost its connection, and after the link closed or the form changed: the text is still on the page, where it can be copied. From Submit until the answer arrives, it asks whatever was filled in, as before. A file, a choice and a typed name alone never make it ask.
+
 ### What it amends
 
-- 0184, Context, "the browser asks before a tab with an open transfer closes", and Consequences, "The browser asks first while one is open": also while the send page holds a typed secret and no link (0250).
+- 0184, Context, "the browser asks before a tab with an open transfer closes", and Consequences, "The browser asks first while one is open": also while the send page holds a typed secret and no link, or the submit page an undelivered text (0250).
 
 ## Consequences
 
@@ -33,5 +35,6 @@ The send page also asks before its tab closes, reloads or goes to an address tha
 - A file without a link is still lost unasked on a load. When the CLI handed it over, that CLI stops, and the person runs it again.
 - After "Leave", the CLI's address loads the page and the secret is gone. After "Stay", the token isn't used and the address still works in a new tab.
 - The question is the browser's own, in its own words, and a browser can leave it out, mostly on phones (0243).
-- Nothing new is sent, stored or logged.
-- Checks: in `apps/e2e/tests/cli-handoff.spec.ts`, "the CLI's address asks before it drops a typed secret, which nothing else on the page does", and the end of "several secrets go on one link, numbered on both pages" in `secret.spec.ts`.
+- When the submit page says to reload, as after a changed form, the browser asks first while a text is typed.
+- The pages use only that a text exists. Nothing new is sent, stored or logged.
+- Checks: in `apps/e2e/tests/cli-handoff.spec.ts`, "the CLI's address asks before it drops a typed secret, which nothing else on the page does", and the end of "several secrets go on one link, numbered on both pages" in `secret.spec.ts`. For the submit page, "a submit page asks before a typed text is lost, until it is delivered" in `request.spec.ts`.
