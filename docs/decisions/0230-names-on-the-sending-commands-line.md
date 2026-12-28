@@ -27,7 +27,7 @@ This record amends 0001 (`0001-e2e-tests-and-leak-model.md`), 0041 (`0041-send-f
 | `--origin`, `--signaling`, `--wait`, `--max-size`               | those that take them                        | none              | needs none                     |
 | Options without a value, such as `--secret`, `--relay` and `-y` | those that take them                        | none              | needs none                     |
 
-- No command takes a key, a send link or a secret text as an argument. A send link given by mistake is refused by every command, and the message doesn't repeat it (0146). A secret text isn't repeated beside `--secret` or `--pick` (0054, 0130). Without them the CLI can't tell it from a file or an option, and repeats it on stderr: `fidant send --print-links hunter2pw` prints `cannot read /.../hunter2pw: no such file or directory (ENOENT)`, and `fidant send --hunter2pw` prints `Unknown option '--hunter2pw'`. `fidant browser` prints the same two, and `fidant request hunter2pw` prints `can't save in hunter2pw`. In a CI job that is the job's log.
+- No command takes a key, a send link or a secret text as an argument. A send link given by mistake is refused by every command, and the message doesn't repeat it (0146). A secret text isn't repeated beside `--secret` or `--pick` (0054, 0130). Without them the CLI can't tell it from a file or an option, and before FID-1032 repeated both on stderr: `fidant send --print-links hunter2pw` printed `cannot read /.../hunter2pw: no such file or directory (ENOENT)`, and `fidant send --hunter2pw` printed `Unknown option '--hunter2pw'`. `fidant browser` printed the same two, and `fidant request hunter2pw` printed `can't save in hunter2pw`. In a CI job that is the job's log.
 - The CLI also prints some of these values itself. Tried on 2026-12-28 against a local server, with no terminal: `fidant send --print-links` prints each `--to` name on stdout beside its link and starts its status lines on stderr with it, and prints the size as it sends. `fidant send`, `fidant submit` and `fidant browser` print the path of a file they can't read. `--from` was in neither stream. `ps` showed the path and both kinds of names while `fidant send` ran, plain `fidant` included, and the path and `--from` for `fidant submit`.
 
 ## Options considered
@@ -55,7 +55,7 @@ Option A. The values stay where they are, and the list says so.
    The menu shows the files' names and sizes, the `--to` names and the `--from` name in its terminal, and leaves the `--to` names in the scrollback. Outside the menu, `--from` is never printed.
 
 3. **Nowhere else.** None of them reaches a signaling message, our server, a relay or a request to the origin. The recipient gets the file's name and `--from` encrypted, as before, and never a `--to` name.
-4. **By mistake.** A secret text that someone writes as an argument is in the places of point 1, and, without `--secret` or `--pick`, on the stderr of `fidant send`, `fidant submit`, `fidant browser` or `fidant request` too. The entry says so, as those for Slack and for request mails do. A send link written as an argument is in the places of point 1 as well, but the CLI refuses it and prints none of it. That is no exception, because the CLI does nothing with it.
+4. **By mistake.** A secret text that someone writes as an argument is in the places of point 1, and, without `--secret` or `--pick`, on the stderr of `fidant send`, `fidant submit`, `fidant browser` or `fidant request` too, when the CLI looks for it as a file or a folder and can't use it. The path stays in that message, because a mistyped path is far more common than a secret there, and the person needs to see it. An option that the CLI doesn't have is never repeated, by any command, nor is the value of an option it can't read (FID-1032): the message gives its place on the command line, as in `argument 2 after "fidant" isn't an option of the CLI`. The entry says so, as those for Slack and for request mails do. A send link written as an argument is in the places of point 1 as well, but the CLI refuses it and prints none of it. That is no exception, because the CLI does nothing with it.
 5. **How to avoid it.** In a terminal, a sender leaves out `--to` and `--from` and types the names in the menu. To keep the file's path off the command line too, they use the send page.
 
 ### Replacements
@@ -73,7 +73,7 @@ Option A. The values stay where they are, and the list says so.
 
 ## Consequences
 
-- No code changes. `docs/invariant-exceptions.md` now names every value of class C or M that a command takes on its command line.
+- FID-898 changes no code; FID-1032 stops the CLI from repeating an option it doesn't have (point 4). `docs/invariant-exceptions.md` now names every value of class C or M that a command takes on its command line.
 - A new option or argument whose value is of class C, M or K needs an entry there and a record, also when it stays on the sender's own machine.
 - The end-to-end leak checks stay as they are. They watch these values as canaries in the server's log and the recorded traffic, and in the CLI's own output they mask only the names that a test expects there.
 - `docs/how-fidant-works/` and `/how/cli` already list the shell's history and the process list. FID-898 adds the CI job's definition and what the CLI prints, where they left it out.
