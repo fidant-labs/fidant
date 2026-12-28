@@ -448,7 +448,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter medan länken samlar in, varje gång. Därefter får en sen avsändare bara veta att länken har stängts och att sidan är öppen.",
+            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen, förfrågans etiketter och alternativ och deras namn, om de har angett det, vem den än är. Tills sidan tar emot ett svar, av sig själv för ett med upp till 32 MiB filer eller när de trycker på Ta emot, gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter medan länken samlar in, varje gång. Därefter får en sen avsändare bara veta att länken har stängts, att sidan är öppen och om den har avsändarens eget senaste svar.",
           ],
           ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
         ],

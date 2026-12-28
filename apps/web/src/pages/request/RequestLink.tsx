@@ -3,7 +3,7 @@
 // sender with the receive page it holds. The rules are the decisions': the link and the card 0063,
 // 0084 and 0112, the held join 0074, the pin 0084 and 0107, the fingerprint 0084 and 0107, the
 // safety number 0120, taking an answer without a click 0121, group requests 0108, 0116, 0118,
-// 0122, 0124, 0138 and 0235, and answering late senders once a group link has closed 0227.
+// 0122, 0124, 0138 and 0235, and answering late senders once a group link has closed 0227 and 0236.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
@@ -384,6 +384,7 @@ export function RequestLink({
       ended && answers && made && !preview
         ? answerClosed({
             request: made,
+            listed: listed.current,
             signalingUrl: defaultSignalingUrl(),
             relayUrls: namedRelayUrls(),
           })
