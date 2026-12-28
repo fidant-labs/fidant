@@ -993,6 +993,23 @@ async function armedLink(h: Harness, linkId = added(h), channel = silentChannel(
   return { linkId, peer };
 }
 
+test("a taken-back attempt's peer hears that the socket is back, and not from the token's arming (0256)", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct"));
+  await dispatched(h, "channel-open");
+  h.receive({ t: "resume", link: linkId, attempt: A1, token: "one" });
+  assert.equal(peer.resumes, 0);
+  h.drop();
+  takeBack(h, linkId, "one", "two");
+  assert.equal(peer.resumes, 1);
+  h.drop();
+  takeBack(h, linkId, "two");
+  assert.equal(peer.resumes, 1, "a refused resume took nothing back");
+});
+
 /** Opens the next socket, answers the `resume` it sends with `token`, and returns what follows. */
 function takeBack(h: Harness, linkId: string, sent: string, token?: string) {
   const before = h.sent.length;

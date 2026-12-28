@@ -854,6 +854,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
           const current = findRecipient(state, linkId)?.attempt === attempt;
           if (answered && !current) {
             holdRefusal(linkId, attempt, "drop");
+          } else if (answered) {
+            connections.get(linkId)?.peer?.resumed();
           }
           const refused = heldFor(linkId, attempt)?.reason;
           if (current || refused) {

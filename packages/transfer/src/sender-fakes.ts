@@ -37,11 +37,13 @@ export { hasTurn } from "./peer.ts";
 
 /**
  * `rejoins`: how often the sender called the peer's `rejoined`, which would try an ICE restart.
+ * `resumes`: how often it called `resumed`.
  * `now`: what the peer's `currentPath` reads.
  */
 export type FakePeer = PeerOptions & {
   closed: boolean;
   rejoins: number;
+  resumes: number;
   now: OpenPath | undefined | Promise<OpenPath | undefined>;
 };
 
@@ -140,7 +142,13 @@ export function fakes(): Fakes {
       connect: () => client,
       rtc: fakeRtc(configs),
       createPeer(options) {
-        const record: FakePeer = { ...options, closed: false, rejoins: 0, now: "direct" };
+        const record: FakePeer = {
+          ...options,
+          closed: false,
+          rejoins: 0,
+          resumes: 0,
+          now: "direct",
+        };
         peers.push(record);
         // Makes the connection as peer.ts does: with STUN only, through the class it was given.
         const stun = options.iceServers.map((server) => ({
@@ -154,6 +162,9 @@ export function fakes(): Fakes {
           answered: false,
           rejoined() {
             record.rejoins++;
+          },
+          resumed() {
+            record.resumes++;
           },
           currentPath: async () => record.now,
           close() {

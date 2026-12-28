@@ -2165,14 +2165,14 @@ test("a recovery on a recipient that started with the relay keeps TURN", async (
   assert.deepEqual(h.closes, []);
 });
 
-test("a second rejoined before the answer makes no second offer, and the answer is applied", async (t) => {
+test("a second rejoined before the answer makes no new offer, and the answer is applied", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const sender = await openPeer("s");
   await rejoin(sender);
   await rejoin(sender);
-  // One restart, one offer: a second would change the credentials the answer was made for.
+  // One restart, its offer sent twice: a new one would change the credentials the answer was made for.
   assert.equal(sender.pc.restarts, 1);
-  assert.deepEqual(await kinds(sender, 2), ["offer", "restart-offer"]);
+  assert.deepEqual(await kinds(sender, 3), ["offer", "restart-offer", "restart-offer"]);
   const answer = sdpWith(RECIPIENT_FP, "r2");
   await sender.relay({ kind: "restart-answer", sdp: answer });
   assert.equal(sender.pc.signalingState, "stable");
@@ -2184,7 +2184,43 @@ test("a second rejoined before the answer makes no second offer, and the answer 
   assert.deepEqual(sender.closes, []);
 });
 
-test("connected while the recovery's offer waits keeps it waiting, so a second drop makes no second offer", async (t) => {
+test("the restart-offer that waits is sent again, the same one, on a rejoined and once the sender's socket is back (0256)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sender = await openPeer("s");
+  sender.peer.resumed();
+  await rejoin(sender);
+  // The candidates gathered since come with it: those trickled before may be lost too.
+  const waiting = `${sdpWith(SENDER_FP, "s2")}a=${candidate.candidate}\r\n`;
+  sender.pc.localDescription = { sdp: waiting };
+  await rejoin(sender);
+  sender.peer.resumed();
+  await sender.relay(ice("other"));
+  const sent = (await sender.signals(4)) as Array<{ kind: string; sdp: string }>;
+  assert.deepEqual(
+    sent.map(({ kind }) => kind),
+    ["offer", "restart-offer", "restart-offer", "restart-offer"],
+  );
+  assert.deepEqual([sent[2]?.sdp, sent[3]?.sdp], [waiting, waiting]);
+  assert.equal(sender.pc.restarts, 1);
+
+  const answer = sdpWith(RECIPIENT_FP, "r2");
+  await sender.relay({ kind: "restart-answer", sdp: answer });
+  sender.peer.resumed();
+  await sender.relay(ice("other"));
+  assert.equal((await sender.signals(4)).length, 4, "nothing waits any more");
+
+  // The next drop's offer isn't answered by a second answer to the last one.
+  await rejoin(sender);
+  await sender.relay({ kind: "restart-answer", sdp: answer });
+  assert.equal(sender.pc.signalingState, "have-local-offer");
+  const next = sdpWith(RECIPIENT_FP, "r3");
+  await sender.relay({ kind: "restart-answer", sdp: next });
+  assert.equal(sender.pc.remoteDescription?.sdp, next);
+  assert.equal(sender.pc.signalingState, "stable");
+  assert.deepEqual(sender.closes, []);
+});
+
+test("connected while the recovery's offer waits keeps it waiting, so a second drop makes no new offer", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const sender = await openPeer("s");
   setState(sender.pc, "disconnected");
@@ -2195,7 +2231,7 @@ test("connected while the recovery's offer waits keeps it waiting, so a second d
   setState(sender.pc, "disconnected");
   await rejoin(sender);
   assert.equal(sender.pc.restarts, 1);
-  assert.deepEqual(await kinds(sender, 2), ["offer", "restart-offer"]);
+  assert.deepEqual(await kinds(sender, 3), ["offer", "restart-offer", "restart-offer"]);
   const answer = sdpWith(RECIPIENT_FP, "r2");
   await sender.relay({ kind: "restart-answer", sdp: answer });
   assert.equal(sender.pc.remoteDescription?.sdp, answer);
