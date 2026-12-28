@@ -507,7 +507,8 @@ export type ReceiverHooks = {
   received?(result: Arrived): void;
   /**
    * All of it arrived and the sink closed, but the connection was lost before RECEIPT went out; the
-   * attempt then ends as received (0223). Without it, such an attempt ends as lost.
+   * attempt then ends as received (0223). Without it, and always on a group's link, such an attempt
+   * ends as lost.
    */
   arrived?(result: Arrived): void;
 };
@@ -1477,6 +1478,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
       }
       const { confirm } = hooks;
+      // A group's submission counts only once its sender heard "delivered", or it could arrive twice.
+      const arrivedHook = group ? undefined : hooks.arrived;
       const confirmed =
         info.check && confirm
           ? info.checkNumber
@@ -1509,7 +1512,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         ...(request && { fields: request.fields, group: group !== undefined, from: request.from }),
         ...(oneToOne?.number && { number: true }),
         ...(hooks.check && { check: hooks.check }),
-        ...(hooks.arrived && {
+        ...(arrivedHook && {
           onVerified: () => {
             attempt.closing = true;
           },
@@ -1588,8 +1591,8 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         (error: unknown) => {
           attempt.closing = false;
           const arrived = error instanceof ReceiveError ? error.arrived : undefined;
-          if (arrived && hooks.arrived && current()) {
-            hooks.arrived(arrived);
+          if (arrived && arrivedHook && current()) {
+            arrivedHook(arrived);
             finish({ type: "received" });
             return;
           }
@@ -2130,6 +2133,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               }
               break;
             case "end":
+              attempt.hostGone = true;
               finish({ type: "error", problem: attempt.saidDiffers ? "differs" : "left" });
               break;
           }

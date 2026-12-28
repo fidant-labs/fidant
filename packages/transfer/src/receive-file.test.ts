@@ -1090,6 +1090,7 @@ test("a part is never kept once END arrived, even if the connection drops while 
   const error = await outcome(r.receiving);
   assert.ok(failedWith("connection")(error), String(error));
   assert.ok(!(error as ReceiveError).resumable, "nothing kept");
+  assert.equal((error as ReceiveError).arrived, undefined, "a file that isn't saved didn't arrive");
   assert.equal(sink.aborts, 1);
 });
 

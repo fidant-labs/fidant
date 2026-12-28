@@ -240,7 +240,8 @@ export type ReceiveResult =
  * Receives one file. Resolves after sending DECLINE or RECEIPT; the sender
  * closes the channel after either, which is then no longer an error. Rejects
  * with a ReceiveError on any failure, abort or early channel close, after
- * aborting the sink unless the error carries it as `resumable`.
+ * aborting the sink unless the error carries it as `resumable` or says that
+ * all of it `arrived`, which leaves it closed and whole.
  */
 export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveResult> {
   const { channel, maxMessageSize, secret, attempt } = options;

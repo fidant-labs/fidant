@@ -1864,56 +1864,94 @@ test("a part a lost connection kept resumes on the next attempt", async (t) => {
   assert.equal(sink.aborts, 0);
 });
 
+/**
+ * A run whose sender's END has matched and whose sink is closing until `close` settles it. `cut`
+ * ends the sender's channel and connection. `keeps`: the run has the `arrived` hook.
+ */
+async function closeSink(
+  t: Parameters<typeof harness>[0],
+  { keeps = true, target = "link" }: { keeps?: boolean; target?: "link" | "group" } = {},
+) {
+  const link = createLink("https://fidant.test");
+  const closing = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<undefined>();
+  const arrived: Arrived[] = [];
+  const received: Arrived[] = [];
+  const overrides: Partial<ReceiverControllerOptions> = {
+    delays: { hostGoneGrace: 5, linger: 5 },
+    receive: () => ({
+      offer: async () => ({
+        ...countingSink(),
+        close: () => {
+          closing.resolve();
+          return closed.promise;
+        },
+      }),
+      onResume: () => {},
+      onProgress: () => {},
+      received: (result) => received.push(result),
+      ...(keeps && { arrived: (result) => arrived.push(result) }),
+    }),
+  };
+  const channels = channelPair();
+  const size = 100;
+  const send = (h: Harness, secret: string, request: boolean) =>
+    void sendBundle(h, { secret, size, request, readable: size }, channels).catch(() => {});
+  let h: Harness;
+  const ended: ReceiverEnd[] = [];
+  if (target === "link") {
+    h = harness(t, { link: { linkId: link.linkId, secret: link.secret } }, overrides);
+    h.controller.start();
+    await openSocket(h);
+    pair(h);
+    send(h, link.secret, false);
+  } else {
+    const { request, sender } = await requestAndSender();
+    h = harness(
+      t,
+      {
+        request: {
+          linkId: request.linkId,
+          keys: request.keys,
+          fields: [{ kind: "text", label: "Note" }],
+          from: "",
+          group: { onPaired: () => {}, onEnded: (end) => ended.push(end), onFailed: () => {} },
+        },
+      },
+      overrides,
+    );
+    h.controller.start();
+    await pairRequest(h, request.linkId, sender.jobKey);
+    send(h, sender.link.secret, true);
+  }
+  await closing.promise;
+  return {
+    h,
+    ended,
+    arrived,
+    received,
+    close: () => closed.resolve(undefined),
+    fail: () => closed.reject(new Error("disk full")),
+    cut() {
+      channels.sender.close();
+      h.peers.at(-1)?.options.onClose("connection-failed");
+    },
+  };
+}
+
 for (const [name, keeps] of [
   ["ends as received with the `arrived` hook, however long the sink takes to close", true],
   ["ends as lost without it", false],
 ] as const) {
   test(`a connection lost while the sink closes ${name}`, async (t) => {
-    const link = createLink("https://fidant.test");
-    let closed: () => void = () => {};
-    let closing = false;
-    const arrived: Arrived[] = [];
-    const received: Arrived[] = [];
-    const h = harness(
-      t,
-      { link: { linkId: link.linkId, secret: link.secret } },
-      {
-        delays: { hostGoneGrace: 5 },
-        receive: () => ({
-          offer: async () => ({
-            ...countingSink(),
-            close: () =>
-              new Promise<undefined>((resolve) => {
-                closing = true;
-                closed = () => resolve(undefined);
-              }),
-          }),
-          onResume: () => {},
-          onProgress: () => {},
-          received: (result) => received.push(result),
-          ...(keeps && { arrived: (result) => arrived.push(result) }),
-        }),
-      },
-    );
-    h.controller.start();
-    await openSocket(h);
-    pair(h);
-    const channels = channelPair();
-    const size = 100;
-    void sendBundle(
-      h,
-      { secret: link.secret, size, request: false, readable: size },
-      channels,
-    ).catch(() => {});
-    await until(() => closing, "the sink's close");
-    channels.sender.close();
+    const { h, arrived, received, close, cut } = await closeSink(t, { keeps });
     h.receive({ t: "host-gone" });
-    h.peers.at(-1)?.options.onClose("connection-failed");
+    cut();
     await new Promise((resolve) => setTimeout(resolve, 30));
     if (keeps) {
       assert.deepEqual(h.ends, [], "nothing is said while the file is being finished");
     }
-    closed();
+    close();
     await until(() => h.ends.length > 0, "the end");
     await settle();
     assert.deepEqual(h.ends, [keeps ? { type: "received" } : { type: "error", problem: "left" }]);
@@ -1923,6 +1961,72 @@ for (const [name, keeps] of [
     assert.equal(h.controller.attempt?.ended, true);
   });
 }
+
+for (const [name, gone, problem] of [
+  ["ends as lost", false, "lost"],
+  ["says that the sender left when the server said so meanwhile", true, "left"],
+] as const) {
+  test(`a file that can't be finished after the connection was lost ${name}`, async (t) => {
+    const { h, arrived, received, fail, cut } = await closeSink(t);
+    cut();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (gone) {
+      h.receive({ t: "host-gone" });
+    }
+    assert.deepEqual(h.ends, []);
+    fail();
+    await until(() => h.ends.length > 0, "the end");
+    await settle();
+    assert.deepEqual(h.ends, [{ type: "error", problem }]);
+    assert.deepEqual([arrived, received], [[], []]);
+    assert.equal(h.controller.attempt?.ended, true);
+  });
+}
+
+test("a `turn` while the sink closes ends as received once it has, with no new join", async (t) => {
+  const { h, arrived, received, close, cut } = await closeSink(t);
+  h.receive({ t: "refused", reason: "turn" });
+  cut();
+  await settle();
+  assert.deepEqual(h.ends, []);
+  close();
+  await until(() => h.ends.length > 0, "the end");
+  await settle();
+  assert.deepEqual(h.ends, [{ type: "received" }]);
+  assert.equal(arrived.length, 1);
+  assert.deepEqual(received, []);
+  assert.equal(h.joins().length, 1);
+});
+
+test("a sink that closes on a live connection ends as received, and its sender hears it", async (t) => {
+  const { h, arrived, received, close } = await closeSink(t);
+  close();
+  await until(() => h.ends.length > 0, "the end");
+  assert.deepEqual(h.ends, [{ type: "received" }]);
+  assert.equal(received.length, 1);
+  assert.deepEqual(arrived, []);
+});
+
+test("the caller's own end isn't held back while the sink closes", async (t) => {
+  const { h, arrived, close, cut } = await closeSink(t);
+  h.controller.attempt?.end({ type: "stopped" });
+  assert.deepEqual(h.ends, [{ type: "stopped" }]);
+  cut();
+  close();
+  await settle();
+  assert.deepEqual(h.ends, [{ type: "stopped" }]);
+  assert.deepEqual(arrived, []);
+});
+
+test("a group's submission whose sender wasn't told never counts as arrived", async (t) => {
+  const { ended, arrived, received, close, cut } = await closeSink(t, { target: "group" });
+  cut();
+  close();
+  await until(() => ended.length > 0, "the end");
+  await settle();
+  assert.deepEqual(ended, [{ type: "error", problem: "lost" }]);
+  assert.deepEqual([arrived, received], [[], []]);
+});
 
 /**
  * A link's recipient that took the offer and has part of the file when its sender leaves: the
