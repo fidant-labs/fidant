@@ -214,6 +214,11 @@ export async function runRequest(options: {
             case "saved":
               deliverTo(say, end);
               break;
+            case "repeated":
+              say(
+                `The same submission came again from the same sender, who hadn't heard that it arrived. It was ${words.done} already, so it isn't ${words.done} again.`,
+              );
+              break;
             case "failed":
               say(failedMessage(end.reason, upgrade, words));
               break;
@@ -338,6 +343,8 @@ export async function runRequest(options: {
     case "error":
       log(errorMessages(words)[end.problem]);
       return EXIT.error;
+    // Only a group link's receiver ends as `repeated`.
+    case "repeated":
     case "stopped":
       if (state.signalled) {
         return SIGNAL_EXIT[state.signalled];

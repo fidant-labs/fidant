@@ -161,6 +161,8 @@ export type ReceiverEnd =
   | { type: "error"; problem: ReceiverProblem }
   /** The requester said no to the files (0132): exit 20. Only with `ask`, and never with `group`. */
   | { type: "declined" }
+  /** The same sender sent its latest saved answer again, and this copy is gone (0235). Only with `group`. */
+  | { type: "repeated" }
   /** stop() ended it. */
   | { type: "stopped" };
 
@@ -219,7 +221,9 @@ export type ReceiverEvent =
    * The checksum matched and the run will end as this. `done` still waits for the sender to close
    * the channel and, with `group`, for the socket's hold.
    */
-  | Extract<ReceiverEnd, { type: "saved" }>;
+  | Extract<ReceiverEnd, { type: "saved" }>
+  /** The run will end as this, and its files are removed. */
+  | Extract<ReceiverEnd, { type: "repeated" }>;
 
 /** From a drop after the accept until new bytes of the file (0133 point 3): passed to the controller as `delays.giveUp`, so the
  * "Trying to continue" text and the wait are one value (tests may override it through `delays`). */
@@ -293,6 +297,8 @@ export type ReceiverOptions = SignalingServer & {
   from?: string;
   /** Take one submission of a group link (0128): one pairing, its files up to the group's cap. */
   group?: boolean;
+  /** With `group`: each sender key's latest saved answer, which all the link's receivers share, so that a repeat is told apart (0235). */
+  listed?: Map<string, string>;
   /** The most bytes the files of one submission may have together (0136, 0222). Never set with SECRET_FORM: main.ts refuses it. */
   maxSize?: number;
   onEvent(event: ReceiverEvent): void;
@@ -328,7 +334,7 @@ export type ReceiverOptions = SignalingServer & {
 
 export type LinkOptions = Omit<
   ReceiverOptions,
-  "request" | "folder" | "fields" | "group" | "confirm" | "from"
+  "request" | "folder" | "fields" | "group" | "listed" | "confirm" | "from"
 > & {
   /**
    * Asks the recipient whether the sender sees the same safety `number`. Called when a channel
@@ -383,6 +389,7 @@ function receive(
         fields?: undefined;
         group?: undefined;
         from?: undefined;
+        listed?: undefined;
       }),
 ): Receiver {
   const { link, request } = options;
@@ -409,7 +416,7 @@ function receive(
   /** The run's end, once it ended. */
   let result: ReceiverEnd | undefined;
   /** The checksum matched, so the attempt the controller ends as received ends the run as this. */
-  let delivered: Extract<ReceiverEnd, { type: "saved" }> | undefined;
+  let delivered: Extract<ReceiverEnd, { type: "saved" | "repeated" }> | undefined;
   /** Sink claims under way: done waits for them, so no partial file outlives it. */
   const settling: Promise<unknown>[] = [];
   /**
@@ -429,6 +436,8 @@ function receive(
     resolveDone = resolve;
   });
 
+  const discardAll = () => Promise.all(discards.map((discard) => discard().catch(() => {})));
+
   /** Ends the run once: done waits for every socket, lingering peer and relay release, and removes an unsaved answer's files. */
   const finishRun = (end: ReceiverEnd) => {
     if (result) {
@@ -438,11 +447,7 @@ function receive(
     const settled = result;
     onEvent({ type: "server-done" });
     void Promise.all([controller.close(), ...settling])
-      .then(() =>
-        settled.type === "saved"
-          ? []
-          : Promise.all(discards.map((discard) => discard().catch(() => {}))),
-      )
+      .then(() => (settled.type === "saved" ? [] : discardAll()))
       .then(relaysReleased)
       .then(() => resolveDone(settled));
   };
@@ -494,7 +499,12 @@ function receive(
                 fields,
                 from: options.from ?? "",
                 // The run ends with every pairing's end: whoever collects parks a fresh one.
-                group: { onPaired() {}, onEnded() {}, onFailed() {} },
+                group: {
+                  listed: options.listed ?? new Map(),
+                  onPaired() {},
+                  onEnded() {},
+                  onFailed() {},
+                },
               }
             : {
                 linkId,
@@ -750,6 +760,13 @@ function receive(
         if (!result && saved) {
           delivered = saved();
           onEvent(delivered);
+        }
+      },
+      // Its files go at once, not after the socket's hold.
+      repeated: () => {
+        if (!result) {
+          delivered = { type: "repeated" };
+          settling.push(discardAll().then(() => onEvent({ type: "repeated" })));
         }
       },
     };

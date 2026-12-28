@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { bundleOf, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { MAX_GROUP_PAIRINGS, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
-import { createRequest, joinRequest } from "@fidant/transfer/request";
+import { createRequest, joinRequest, type RequestTarget } from "@fidant/transfer/request";
 import { type FrameChannel, sendFile } from "@fidant/transfer/send-file";
 import { channelPair, type Fakes, fakes, openInfo } from "@fidant/transfer/sender-fakes";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
@@ -21,6 +21,15 @@ const SAVED: Extract<ReceiverEnd, { type: "saved" }> = { type: "saved", paths: [
 
 /** Lets every settled promise reach the collector; setImmediate is never mocked here. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Waits on real time, since WebCrypto and the disk take some. */
+async function until(done: () => boolean, what: string): Promise<void> {
+  const end = Date.now() + 10_000;
+  while (!done()) {
+    assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
 
 /** A fake receiver: the test plays its sender through `emit` and `end`. */
 type Run = {
@@ -466,11 +475,17 @@ test("an old server ends the collecting at once", async () => {
   assert.equal(h.runs.length, 1);
 });
 
-test("real receivers save two senders' files around one that fails", async (t) => {
+/**
+ * Collects on real receivers, each on a socket of its own as on the network, into a new folder.
+ * `pair` pairs a sender with the parked receiver, and the function it gives sends one file.
+ */
+async function real(
+  t: TestContext,
+  { linger = 1, ...limits }: { max?: number; linger?: number } = {},
+) {
   const folder = await mkdtemp(join(tmpdir(), "fidant-collector-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const request = await createRequest("https://fidant.test");
-  // A socket of its own for each receiver, as on the network.
   const sockets: { f: Fakes; client: SignalingClient }[] = [];
   const ends: ReceiverEnd[] = [];
   /** The requester's name in each sender's FORM. */
@@ -481,6 +496,7 @@ test("real receivers save two senders' files around one that fails", async (t) =
     from: "Bo Ek",
     signalingUrl: "wss://fidant.test/signal",
     relayUrls: undefined,
+    ...limits,
     connect: (options) => {
       const f = fakes();
       const client = f.seams.connect(options);
@@ -493,26 +509,21 @@ test("real receivers save two senders' files around one that fails", async (t) =
       return socket.f.seams.createPeer(options);
     },
     rtc: fakes().seams.rtc,
-    delays: { linger: 1, closeWait: 1 },
+    delays: { linger, closeWait: 1 },
     report: () => ({ onEvent: () => {}, onEnd: (end) => ends.push(end) }),
   });
   t.after(() => collector.stop());
 
-  /** A sender with its own key pairs with the parked receiver; the function it gives sends `text`. */
-  const pair = async () => {
+  /** A sender's key pair, which it keeps for every connection of one submission. */
+  const newKey = () => joinRequest({ ...request, origin: "https://fidant.test" });
+  const pair = async (sender?: RequestTarget, from = "") => {
+    const { jobKey, link } = sender ?? (await newKey());
     const f = sockets.at(-1)?.f as Fakes;
     f.open();
     const parked = f.sent.find((message) => message.t === "join");
     assert.ok(parked?.group && parked.wait);
-    const { linkId, publicKey, url } = request;
-    const { jobKey, link } = await joinRequest({
-      origin: "https://fidant.test",
-      linkId,
-      publicKey,
-      url,
-    });
-    const joined = f.join(linkId, parked.attempt);
-    f.receive({ t: "relay", link: linkId, data: jobKey });
+    const joined = f.join(request.linkId, parked.attempt);
+    f.receive({ t: "relay", link: request.linkId, data: jobKey });
     const peer = await joined;
     return async (text: string, checksumOf = text) => {
       const channels = channelPair();
@@ -527,13 +538,14 @@ test("real receivers save two senders' files around one that fails", async (t) =
           names.push(requester);
           return {
             file,
-            from: "",
+            from,
             sha256: Promise.resolve(createHash("sha256").update(bytes).digest()),
           };
         },
         secret: link.secret,
         attempt: parked.attempt,
-        signal: new AbortController().signal,
+        // A RECEIPT that never comes fails the test instead of hanging it.
+        signal: AbortSignal.timeout(10_000),
         onAccepted: () => {},
         onProgress: () => {},
       });
@@ -541,7 +553,11 @@ test("real receivers save two senders' files around one that fails", async (t) =
       return result;
     };
   };
+  return { folder, collector, sockets, ends, names, newKey, pair };
+}
 
+test("real receivers save two senders' files around one that fails", async (t) => {
+  const { folder, collector, sockets, ends, names, pair } = await real(t);
   const first = await pair();
   const second = await pair();
   assert.deepEqual(await second("bad", "sad"), { type: "receipt", match: false });
@@ -556,4 +572,55 @@ test("real receivers save two senders' files around one that fails", async (t) =
   assert.equal(ends.filter((end) => end.type === "failed").length, 1);
   assert.equal(sockets.length, 4);
   assert.deepEqual(names, ["Bo Ek", "Bo Ek", "Bo Ek"]);
+});
+
+test("an answer that the same sender sends again is delivered but saved and counted once", async (t) => {
+  const { folder, collector, ends, newKey, pair } = await real(t, { max: 6 });
+  const anna = await newKey();
+  const took = { type: "receipt", match: true };
+  const send = async (text: string, sender?: RequestTarget, from = "Anna") => {
+    const before = ends.length;
+    assert.deepEqual(await (await pair(sender, from))(text), took);
+    await until(() => ends.length > before, "the submission's end");
+    return ends.at(-1)?.type;
+  };
+  assert.equal(await send("same", anna), "saved");
+  assert.equal(await send("same", anna), "repeated");
+  assert.equal(await send("same", anna), "repeated");
+  assert.deepEqual(await readdir(folder), ["cv.txt"]);
+
+  assert.equal(await send("changed", anna), "saved");
+  assert.equal(await send("same", anna), "saved", "changed back");
+  assert.equal(await send("same", anna, "Anna Ek"), "saved");
+  assert.equal(await send("same", await newKey()), "saved");
+  assert.equal(await send("same", anna, "Anna Ek"), "repeated", "after another sender's");
+  assert.equal(await send("sixth"), "saved");
+  assert.deepEqual(await collector.done, { saved: 6 });
+  assert.equal((await readdir(folder)).length, 6);
+});
+
+test("a repeat's copy is gone and its end is told while its socket is still held", async (t) => {
+  const { folder, sockets, ends, newKey, pair } = await real(t, { linger: 5000 });
+  const anna = await newKey();
+  await (await pair(anna))("same");
+  await until(() => ends.length === 1, "the first end");
+  await (await pair(anna))("same");
+  await until(() => ends.length === 2, "the repeat's end");
+  assert.equal(ends[1]?.type, "repeated");
+  assert.deepEqual(await readdir(folder), ["cv.txt"]);
+  assert.equal(sockets[1]?.f.closes(), 0, "the socket is still held");
+  for (const { f } of sockets.slice(0, 2)) {
+    f.receive({ t: "host-gone" });
+  }
+});
+
+test("the same file with a checksum that doesn't match it is no repeat", async (t) => {
+  const { folder, collector, ends, newKey, pair } = await real(t);
+  const anna = await newKey();
+  assert.deepEqual(await (await pair(anna))("same"), { type: "receipt", match: true });
+  assert.deepEqual(await (await pair(anna))("other", "same"), { type: "receipt", match: false });
+  await until(() => ends.length === 2, "both ends");
+  assert.deepEqual(ends[1], { type: "failed", reason: "checksum" });
+  assert.deepEqual(await collector.stop(), { saved: 1 });
+  assert.deepEqual(await readdir(folder), ["cv.txt"]);
 });
