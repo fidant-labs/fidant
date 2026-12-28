@@ -4264,6 +4264,25 @@ test("leaves a sender whose guest was refused with turn for that guest's new joi
   }
 });
 
+test("pairs a closed group link's join with its sender when it came just before the sender's refusal with turn (0227, 0254)", async (t) => {
+  const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
+  const link = linkId();
+  const sender = await wsClient(t, url);
+  sender.send({ t: "host", links: [link], turn: false });
+  const card = await wsClient(t, url);
+  const attempt = linkId();
+  await groupJoin(card, sender, link, attempt);
+
+  // The card took the last submission, its receipt was lost, and the card keeps this socket (0124).
+  const closed = await wsClient(t, url);
+  const answers = linkId();
+  closed.send({ t: "join", link, attempt: answers, wait: true, group: true, closed: true });
+  await silent(closed);
+  sender.send({ t: "refuse", link, attempt, reason: "turn" });
+  assert.deepEqual(await card.next(), { t: "refused", reason: "turn" });
+  await heardJoined([closed, sender], link, answers, false, false);
+});
+
 test("a new sender pairs with the parked join at once when the one that refused with turn is gone (0118)", async (t) => {
   const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const link = linkId();

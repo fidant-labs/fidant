@@ -1176,8 +1176,10 @@ export function attachSignaling(
     }
     // A refusal with `turn` is followed by the same recipient's join, now for the relay the sender
     // granted, so the freed sender waits for it instead of going to the parked join. If that join
-    // never comes, the parked one gets the sender after `takeoverMs` (0118).
-    if (reason === "turn") {
+    // never comes, the parked one gets the sender after `takeoverMs` (0118). A parked `closed` join
+    // says that its page has no recipient left to join again, so it gets the sender now (0254).
+    const parked = waiting.get(link);
+    if (reason === "turn" && !(parked && peers.get(parked)?.closed)) {
       // Already last by now; first instead, once per turn, so a repeat can't keep others out.
       if (place !== FRONT && guestPeer?.group) {
         places.set(key, FRONT);
