@@ -826,6 +826,8 @@ export const transfer: TransferText = {
     pickSeveral: "Välj ett eller flera.",
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
+    formChangedUnconfirmed:
+      "Förfrågan ändrades medan sidan visade den. Ladda om sidan för att se den nya förfrågan.",
     groupNote:
       "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer, eller mindre om den som frågade har satt en lägre gräns. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
@@ -877,6 +879,8 @@ export const transfer: TransferText = {
       },
       usedUp: (times: number) =>
         `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Ladda om den och skicka in på nytt.`,
+      usedUpUnconfirmed: (times: number) =>
+        `Anslutningen till sidan hos den som bad om det tog slut ${times} gånger, så den här sidan ansluter inte igen. Om det du skickade in inte kom fram, ladda om sidan och skicka in på nytt.`,
       ask: "Det gick inte att ansluta direkt till sidan hos den som bad om det, så inget har levererats än. Vill du tillåta vårt relä?",
       askAgain:
         "Det gick inte att ansluta direkt till sidan hos den som bad om det. Vill du tillåta vårt relä?",

@@ -41,16 +41,23 @@ export function WaitingHint() {
 export function SubmitNotice({
   recipient,
   usedUp,
+  earlier,
   onAllow,
   passFocus,
 }: {
   recipient: Recipient | undefined;
   usedUp: boolean;
+  /** The page stopped a submission that may have arrived. */
+  earlier: boolean;
   onAllow(): void;
   passFocus(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemOf(recipient, t.submit, usedUp);
+  const problem = problemOf(
+    recipient && earlier ? { ...recipient, unconfirmed: true } : recipient,
+    t.submit,
+    usedUp,
+  );
   const asked = recipient?.ask !== undefined;
   return (
     <div class={problem ? "my-8" : undefined}>
@@ -60,6 +67,9 @@ export function SubmitNotice({
       >
         {problem && <Icon name={asked ? "bell" : "alert"} />}
         {problem && <span>{problem}</span>}
+      </p>
+      <p class="mt-2 mb-0 text-[0.9rem] empty:sr-only" role="status">
+        {earlier && t.submit.status.earlier}
       </p>
       {asked && (
         <div class="mt-3">

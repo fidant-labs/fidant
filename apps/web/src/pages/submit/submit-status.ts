@@ -20,8 +20,12 @@ function ended(t: Submit, key: Ending, usedUp: boolean, unconfirmed = false): st
   const { status } = t;
   const stopped = key === "tooSlow" || key === "tooSlowOrBig";
   const nothing = stopped && !unconfirmed ? ` ${status.nothingDelivered}` : "";
-  return `${status[key]}${nothing}${key === "tooSlowOrBig" ? "\n" : " "}${usedUp ? status.usedUp(CHECK_ATTEMPTS) : status.next[key]}`;
+  return `${status[key]}${nothing}${key === "tooSlowOrBig" ? "\n" : " "}${usedUp ? spent(t, unconfirmed) : status.next[key]}`;
 }
+
+/** That the link is used up. When the submission may have arrived, submitting again waits for an answer to that. */
+const spent = ({ status }: Submit, unconfirmed = false) =>
+  (unconfirmed ? status.usedUpUnconfirmed : status.usedUp)(CHECK_ATTEMPTS);
 
 /**
  * What went wrong with the connection or the transfer, or the question about our relay. Undefined
@@ -52,11 +56,11 @@ export function problemOf(
     case INTERRUPTED:
       return status.interrupted;
     case CHECK_LIMIT:
-      return status.usedUp(CHECK_ATTEMPTS);
+      return spent(t, r.unconfirmed);
     case TOO_SLOW:
       return ended(t, files ? "tooSlowOrBig" : "tooSlow", usedUp, r.unconfirmed);
     case TOO_SMALL_FOR_TEXT:
-      return ended(t, "unsendable", usedUp);
+      return ended(t, "unsendable", usedUp, r.unconfirmed);
     case LINK_CLOSED:
       return `${status.closed} ${status.closedNext}`;
     case SENDER_OUTDATED:
@@ -64,7 +68,7 @@ export function problemOf(
     case RECIPIENT_OUTDATED:
       return status.requesterOutdated;
     default:
-      return ended(t, "failed", usedUp);
+      return ended(t, "failed", usedUp, r.unconfirmed);
   }
 }
 
@@ -77,9 +81,8 @@ export function arrivalOf(r: Recipient | undefined, { status }: Submit): string 
   if (!r?.unconfirmed || r.status === "delivered" || r.error === LINK_CLOSED) {
     return undefined;
   }
-  // The status is then about a try that didn't deliver it, which only an earlier one can have.
-  const missed = r.status === "declined" || (r.status === "failed" && r.error !== CHECK_LIMIT);
-  return missed ? status.earlier : status.unconfirmed;
+  // Changes once, at the first retry, so a screen reader hears each sentence once.
+  return r.retried ? status.earlier : status.unconfirmed;
 }
 
 export function statusOf(r: Recipient | undefined, t: Submit, usedUp: boolean): string {
@@ -89,7 +92,7 @@ export function statusOf(r: Recipient | undefined, t: Submit, usedUp: boolean): 
   }
   switch (r.status) {
     case "declined":
-      return ended(t, "declined", usedUp);
+      return ended(t, "declined", usedUp, r.unconfirmed);
     // A request never runs the send page's check, which "checking" belongs to.
     case "connecting":
     case "checking":

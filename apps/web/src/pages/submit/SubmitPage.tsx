@@ -116,6 +116,8 @@ export function SubmitPage({
   const relayRef = useRef(false);
   const [submitted, setSubmitted] = useState(false);
   const submittedRef = useRef(false);
+  // This page stopped a submission that may have arrived, and nothing was submitted since.
+  const [earlier, setEarlier] = useState(false);
   // Every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
   const [submittedSizes] = useState(() => new Set<number>());
@@ -158,6 +160,7 @@ export function SubmitPage({
           onForm: async (linkId, fields, _signal, isGroup, name) => {
             const known = formRef.current;
             if (known && (!sameFields(known, fields) || isGroup !== groupRef.current)) {
+              keepArrival();
               // Never the new form under the old input: the page stops hosting and says to reload.
               controllerRef.current?.remove(linkId);
               // Nothing is going any more: the page stops being "sending" and the tab may close.
@@ -316,6 +319,7 @@ export function SubmitPage({
     }
     // A click or a key press: from here on the page may beep when the request needs an answer.
     armSound();
+    setEarlier(false);
     submittedRef.current = true;
     setSubmitted(true);
     submittedSizes.add(payload.file.size);
@@ -347,6 +351,7 @@ export function SubmitPage({
     const problem = again ? "pickedLostSubmitted" : "pickedLostField";
     const focused = document.activeElement;
     if (stops) {
+      keepArrival();
       unlock();
     }
     prepare([], false);
@@ -366,6 +371,13 @@ export function SubmitPage({
         }
       }
     });
+  };
+
+  /** Before the page takes a submission away by itself: remembers that it may have arrived. */
+  const keepArrival = () => {
+    if (senderRef.current.recipients[0]?.unconfirmed) {
+      setEarlier(true);
+    }
   };
 
   // Unlocks step 1 to change what is submitted, and hosts again with a new answer to wait for,
@@ -439,7 +451,9 @@ export function SubmitPage({
         {/* A later attempt brought another form: the page shows it only after a reload. */}
         {formChanged && (
           <FieldError class="my-8" role="alert">
-            {t.submit.formChanged}
+            {earlier
+              ? `${t.submit.formChangedUnconfirmed} ${t.submit.status.earlier}`
+              : t.submit.formChanged}
           </FieldError>
         )}
 
@@ -551,6 +565,7 @@ export function SubmitPage({
         <SubmitNotice
           recipient={submitted || blocked ? undefined : recipient}
           usedUp={usedUp}
+          earlier={earlier && !formChanged}
           onAllow={onAllow}
           passFocus={focusTitle}
         />

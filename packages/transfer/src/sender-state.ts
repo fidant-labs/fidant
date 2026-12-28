@@ -137,7 +137,7 @@
 //   joiner.
 // - A drop before delivery returns the recipient to "waiting" with bytesSent
 //   0. Only a drop while receiving also sets `error: INTERRUPTED`, which the
-//   next join clears. Of it the reducer keeps only `unsure` and `unconfirmed`: the next join
+//   next join clears. Of it the reducer keeps only `unsure`, `unconfirmed` and `retried`: the next join
 //   starts a new transfer, which a recipient that kept part of the file continues from ACCEPT's
 //   offset (see send-file.ts).
 // - A decline marks the recipient "declined", so the sender sees the link was
@@ -354,6 +354,8 @@ export type Recipient = {
   readonly endSent?: true;
   /** An attempt was lost after `endSent`, so what was sent on this link may have arrived. */
   readonly unconfirmed?: true;
+  /** A new attempt has started since `unconfirmed`, so it is about an earlier one. */
+  readonly retried?: true;
   /** The recipient's receipt is in, so only the `receipt` that follows it ends the attempt. */
   readonly receiptIn?: true;
   /** The sender's own choice on our relay for the current attempt, when it joined. */
@@ -788,7 +790,13 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         };
       }
       return {
-        state: replace(state, { ...reset(current, "connecting"), attempt, relayAllowed, turn }),
+        state: replace(state, {
+          ...reset(current, "connecting"),
+          attempt,
+          relayAllowed,
+          turn,
+          ...(current.unconfirmed && { retried: true }),
+        }),
         effects: [{ type: "start", linkId, attempt, iceServers: allowed }],
       };
     }
@@ -1162,7 +1170,7 @@ function routed(recipient: Recipient, own: OpenPath | undefined): Recipient {
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
  * `stalled`, ask, noRelay, noConnect, `read`, `endSent`, `receiptIn` or `fresh`. Its attempt, if any,
- * becomes `ended`. The grant (`relay`), `relayed`, `unsure` and `unconfirmed` stay.
+ * becomes `ended`. The grant (`relay`), `relayed`, `unsure`, `unconfirmed` and `retried` stay.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {

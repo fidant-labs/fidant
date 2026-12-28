@@ -63,15 +63,19 @@ const after = (state: SenderState, ...actions: SenderAction[]) =>
 const hosted = after({ recipients: [] }, add);
 const lost = after(hosted, joined("A"), ...sending, on("end-sent"), on("dropped"));
 
+const left = { type: "timeout", linkId } as const;
+const used = { type: "used-up", linkId } as const;
 const later: [when: string, actions: SenderAction[], says: "unconfirmed" | "earlier"][] = [
   ["it is interrupted", [], "unconfirmed"],
-  ["it connects again", [joined("B")], "unconfirmed"],
-  ["it can't connect", [joined("B"), { type: "timeout", linkId }], "unconfirmed"],
-  ["it is connected again", [joined("B"), on("channel-open")], "unconfirmed"],
-  ["it is sent again", [joined("B"), ...sending], "unconfirmed"],
-  ["it is cut again", [joined("B"), ...sending, on("dropped"), joined("C")], "unconfirmed"],
+  ["the link is used up by that try", [used], "unconfirmed"],
+  ["it connects again", [joined("B")], "earlier"],
+  ["it waits after that", [joined("B"), left], "earlier"],
+  ["it is connected again", [joined("B"), on("channel-open")], "earlier"],
+  ["it is sent again", [joined("B"), ...sending], "earlier"],
+  ["it is cut again", [joined("B"), ...sending, on("end-sent"), on("dropped")], "earlier"],
   ["the next try is declined", [joined("B"), on("channel-open"), on("declined")], "earlier"],
   ["the next try takes too long", [joined("B"), ...sending, on("declined")], "earlier"],
+  ["a later try uses up the link", [joined("B"), left, used], "earlier"],
 ];
 for (const [when, actions, says] of later) {
   test(`once all of it went out without a receipt, it may have arrived while ${when}`, () => {
@@ -87,10 +91,19 @@ test("the relay question and a stopped try don't say that nothing was delivered 
     on("stalled"),
   ).recipients;
   assert.notEqual(asking?.ask, undefined);
-  assert.equal(arrivalOf(asking, t), t.status.unconfirmed);
   assert.equal(problemOf(asking, t, false), t.status.askAgain);
   const [slow] = after(lost, joined("B"), ...sending, on("declined")).recipients;
   assert.equal(problemOf(slow, t, false), `${t.status.tooSlow} ${t.status.next.tooSlow}`);
+});
+
+test("a used-up link asks for a new submission only if the last one didn't arrive, when it may have", () => {
+  const { usedUp, usedUpUnconfirmed, declined: refused } = t.status;
+  const [none] = after(hosted, joined("A"), left, used).recipients;
+  assert.equal(problemOf(none, t, true), usedUp(CHECK_ATTEMPTS));
+  const [maybe] = after(lost, joined("B"), left, used).recipients;
+  assert.equal(problemOf(maybe, t, true), usedUpUnconfirmed(CHECK_ATTEMPTS));
+  const again = { ...declined, unconfirmed: true } as const;
+  assert.equal(statusOf(again, t, true), `${refused} ${usedUpUnconfirmed(CHECK_ATTEMPTS)}`);
 });
 
 test("nothing says that it may have arrived before all of it went out, once it was delivered or for a new answer", () => {

@@ -918,6 +918,9 @@ export const transfer = {
     pickSeveral: "Pick one or more.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
+    /** The same when an earlier try may have arrived. */
+    formChangedUnconfirmed:
+      "The request changed while this page showed it. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */
     groupNote:
       "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files, or less if the person who asked set a lower limit. Several people can submit at once. If many do, yours goes through when one of them is done.",
@@ -947,10 +950,10 @@ export const transfer = {
       declined: "The person who asked declined it.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",
-      /** Beside any of these, from when a try was lost after all of it went out until one is confirmed (decision 0223). */
+      /** Beside any of these, from when a try was lost after all of it went out until the next one starts (decision 0223). */
       unconfirmed:
         "It may have arrived, so ask the person who asked for it before you send it again.",
-      /** The same beside a later try that was declined, stopped or failed. */
+      /** The same from then on, until one is confirmed. */
       earlier:
         "An earlier try may have arrived, so ask the person who asked for it before you send it again.",
       failed: "It didn't arrive intact.",
@@ -983,6 +986,9 @@ export const transfer = {
       /** The requester's side connected CHECK_ATTEMPTS times (decision 0127 point 7). */
       usedUp: (times: number) =>
         `The connection to the requester's page ended ${times} times, so this page won't connect again. Reload it, then submit again.`,
+      /** The same when an earlier try may have arrived. */
+      usedUpUnconfirmed: (times: number) =>
+        `The connection to the requester's page ended ${times} times, so this page won't connect again. If your submission didn't arrive, reload the page, then submit again.`,
       ask: "Couldn't connect directly to the requester's page, so nothing has been delivered yet. Allow our relay?",
       /** The same when an earlier try may have arrived. */
       askAgain: "Couldn't connect directly to the requester's page. Allow our relay?",
