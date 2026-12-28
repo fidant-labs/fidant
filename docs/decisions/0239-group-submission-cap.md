@@ -5,6 +5,8 @@
 - Linear: FID-802
 - Features: request, cli
 
+Proposed: leave the cap at 32 MiB, since nobody has asked for more and a larger file already has a way. When someone does ask, raise it to 64 MiB and let the request tell its senders the number.
+
 ## Context
 
 - A group link takes up to 32 MiB of files per submission (`MAX_GROUP_FILES_BYTES`, 0116). Since 0118 up to 4 senders send to one link at once, so the cap no longer sets how long a sender waits for the one before.
@@ -75,3 +77,23 @@ So nothing is lost or half sent. An older sender only refuses what would now be 
 | C. 128 MiB                                                | Four times the size.                                                                                                                                                                                                          | As B, and one link's 4 senders take the whole tab, so its other group links wait. After any file at all, only 3 can send at once. Four submissions, junk included, fill the tab.                                                                                                                                                                              |
 | D. The requester picks the cap, and FORM tells the sender | Solves the bad case for good: a sender uses the requester's number, and 32 MiB when there is none. Released senders ignore a key they don't know (0226). It also lets a sender learn of a lower `--max-size` before it sends. | A new key in FORM, one more choice in step 2, `--max-size` above 33.5MB, both senders, both languages and the docs. The page's 512 MiB still need a highest number, so on the page the question stays. In the CLI, whose files go to disk, it goes away. Released senders go on refusing over 32 MiB.                                                         |
 | E. Files go to disk as they arrive                        | No memory limit for those files.                                                                                                                                                                                              | A folder picked beforehand works only in [some browsers](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), so the others keep a cap, and a stranger's files land on the disk unseen (0116). The browser's own storage writes every file twice, and an unencrypted copy can stay after a crash (0174). Senders still need D's key. |
+
+## Decision
+
+Option A, proposed. The cap stays at 32 MiB of files per submission, and nothing in the code changes.
+
+1. **Why.** Memory is not what speaks against more: a full tab costs the same at every cap. A higher cap costs places, also for groups whose files are small, and lets fewer senders fill the tab. That is a price for every group link, for a need that nobody has reported.
+2. **What would change this.** One requester who needs larger files from a group, and for whom links for one person don't do.
+3. **What to build then.** B with D's key, in one pull request, but not a choice of cap in step 2:
+   - 64 MiB, not 128 MiB, so that one link's 4 senders never take the whole tab.
+   - The cap as a key beside `fields` in FORM. A sender uses it, and 32 MiB when it is missing. `MINIMUM_CLI` and `FRAME_VERSION` then stay, because neither side meets a number it doesn't expect.
+   - A constant of its own for what a link for one person takes without a click, which stays at 32 MiB.
+   - The 512 MiB for the tab stay.
+4. **Not proposed.** Files straight to disk on the page (E). It is a decision of its own, about a stranger's files on the requester's disk, and the browsers without a folder picker would keep a cap.
+
+## Consequences
+
+- Someone who collects files over 32 MiB from many people still makes a link for each person, and presses Receive for each.
+- No text, test, version or record changes. The records that name 32 MiB stay true.
+- A sender still learns of a `--max-size` under 32 MiB only by being refused (0222).
+- Nothing changes in what counts as a leak. With point 3, the cap would reach only the sender, inside the encrypted FORM.
