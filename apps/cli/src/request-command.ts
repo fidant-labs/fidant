@@ -577,7 +577,7 @@ function failedMessage(
 }
 
 export const GO_BACK =
-  "Ask the sender if the link still works. If it does, they may need to go back to Fidant before you run fidant receive again: a phone can pause it while they use another app. If not, ask for a new link.";
+  "Ask the sender to check that the link is still there and keep Fidant open on the screen, then run fidant receive again. If the link is gone, ask for a new one.";
 
 /** The problems that end only a run on a send link (fidant receive, 0146). */
 export const LINK_PROBLEMS = {

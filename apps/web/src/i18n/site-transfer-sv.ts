@@ -165,7 +165,7 @@ const traces: TraceTexts = {
 };
 
 const goBack =
-  "Fråga avsändaren om länken fortfarande fungerar. Om den gör det kan avsändaren behöva gå tillbaka till Fidant innan du försöker igen: en telefon kan pausa Fidant medan en annan app används. Om inte, be om en ny länk.";
+  "Be avsändaren kontrollera att länken finns kvar och ha Fidant öppet på skärmen, och försök sedan igen. Om länken är borta, be om en ny.";
 const goBackFirst =
   "Om avsändaren använder en telefon, be avsändaren gå tillbaka till Fidant innan du försöker igen.";
 const senderGone = "Avsändaren är inte längre ansluten";
@@ -552,7 +552,7 @@ export const transfer: TransferText = {
       },
       unknown: {
         title: "Länken är inte aktiv",
-        body: `Antingen har den upphört eller så är avsändaren inte ansluten just nu. ${goBack}`,
+        body: `Antingen gäller den inte längre, eller så är avsändaren inte ansluten just nu. ${goBack}`,
       },
       unbound: {
         title: "Länken fungerar inte längre",

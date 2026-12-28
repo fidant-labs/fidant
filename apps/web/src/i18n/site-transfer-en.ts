@@ -203,7 +203,7 @@ const traces: TraceTexts = {
 
 /** Under every ending a sender who only left Fidant for another app can cause. It must hold for a link that is gone for good too. */
 const goBack =
-  "Ask the sender if the link still works. If it does, they may need to go back to Fidant before you try again: a phone can pause it while they use another app. If not, ask for a new link.";
+  "Ask the sender to check that the link is still there and keep Fidant open on the screen, then try again. If the link is gone, ask for a new one.";
 /** The same after a connection that failed or was lost, which the network can cause too. */
 const goBackFirst =
   "If the sender is on a phone, ask them to go back to Fidant before you try again.";

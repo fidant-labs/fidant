@@ -332,7 +332,7 @@ test("a link opened while the sender's page is paused works on Try again once th
   await expect(inactive).toBeVisible();
   await expect(
     recipient.getByText(
-      "Ask the sender if the link still works. If it does, they may need to go back to Fidant before you try again",
+      "Ask the sender to check that the link is still there and keep Fidant open on the screen, then try again. If the link is gone, ask for a new one.",
     ),
   ).toBeVisible();
   const refusals = async () =>
@@ -448,7 +448,9 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   await sender.close();
   await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
   await expect(
-    bo.getByText("The download may be incomplete. Ask the sender if the link still works."),
+    bo.getByText(
+      "The download may be incomplete. Ask the sender to check that the link is still there",
+    ),
   ).toBeVisible();
 });
 
@@ -474,7 +476,7 @@ test("a recipient removed mid-download hears that the link may have ended, and T
   await expect(
     recipient.getByRole("heading", { name: "The sender is no longer connected" }),
   ).toBeVisible();
-  await expect(recipient.getByText("If not, ask for a new link.")).toBeVisible();
+  await expect(recipient.getByText("If the link is gone, ask for a new one.")).toBeVisible();
 
   await recipient.getByRole("button", { name: "Try again" }).click();
   await expect(recipient.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
