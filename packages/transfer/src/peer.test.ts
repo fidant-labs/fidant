@@ -2213,6 +2213,8 @@ test("the restart-offer that waits is sent again, the same one, on a rejoined an
   await rejoin(sender);
   await sender.relay({ kind: "restart-answer", sdp: answer });
   assert.equal(sender.pc.signalingState, "have-local-offer");
+  await rejoin(sender);
+  assert.equal(sender.pc.restarts, 2, "the offer still waits");
   const next = sdpWith(RECIPIENT_FP, "r3");
   await sender.relay({ kind: "restart-answer", sdp: next });
   assert.equal(sender.pc.remoteDescription?.sdp, next);
