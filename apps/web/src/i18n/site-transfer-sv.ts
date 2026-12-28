@@ -678,6 +678,7 @@ export const transfer: TransferText = {
         `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
       unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
       matched: "Du sa att kontrollnumret stämmer.",
+      readOut: "Om avsändaren ber om numret läser du upp det, i telefon eller på plats.",
       differed:
         "Kontrollnumren skiljer sig, så det de skickar hålls kvar. Någon kan vara emellan. Avböj det, eller vänta på en ny avsändare.",
     },

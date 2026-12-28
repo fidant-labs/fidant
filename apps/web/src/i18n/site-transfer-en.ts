@@ -751,6 +751,8 @@ export const transfer = {
         `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
       unanswered: "Compare the safety number with the sender before you take what they send.",
       matched: "You said the safety number matches.",
+      /** Under the number on every one-person card until it accepts an answer (decision 0127 point 6). */
+      readOut: "If the sender asks for it, read it to them by phone or in person.",
       differed:
         "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
     },

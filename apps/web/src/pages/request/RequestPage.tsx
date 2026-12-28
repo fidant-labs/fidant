@@ -41,7 +41,7 @@ import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { useLinksStep } from "../../lib/use-links-step.ts";
 import { askAtTap } from "../../lib/wake-lock.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
-import type { LinkPage } from "../receive/view.ts";
+import { accepted, type LinkPage } from "../receive/view.ts";
 import { FormActions } from "./FormActions.tsx";
 import { type BuilderPreview, draftOf, FormBuilder, type Item, toItems } from "./FormBuilder.tsx";
 import { TAB_FULL_BYTES } from "./group-full.ts";
@@ -157,7 +157,8 @@ export function RequestPage({
     (key: number, status: TransferStatus) => setStatuses((all) => ({ ...all, [key]: status })),
     [],
   );
-  // Each Safety-number card's check, by its key (decision 0120).
+  // Each one-person card's number, and on a Safety-number card its check, by its key (decisions 0120
+  // and 0127).
   const [checks, setChecks] = useState<Record<number, NumberCheck | undefined>>({});
   const onNumber = useCallback(
     (link: number, key: string, number: string | undefined) =>
@@ -420,14 +421,14 @@ export function RequestPage({
     }
   };
 
-  const barLinks = links.map(({ key, name, group }) => {
+  const barLinks = links.map(({ key, name, group, check: asks }) => {
     const check = checks[key];
     return {
       key,
       name,
       group,
       done: statuses[key] === "done",
-      compare: check?.number !== undefined && check.said === undefined,
+      compare: asks && check?.number !== undefined && check.said === undefined,
       unsaved: unsaved[key] === true,
       pages: Object.values(pages[key] ?? {}),
     };
@@ -597,6 +598,7 @@ export function RequestPage({
                 max={link.max}
                 check={link.check}
                 numbers={checks[link.key]}
+                taken={Object.values(pages[link.key] ?? {}).some(({ view }) => accepted(view))}
                 fields={form}
                 from={from.trim()}
                 shown={shown}
@@ -631,7 +633,7 @@ export function RequestPage({
       <CheckDialog
         items={links.flatMap((link) => {
           const check = checks[link.key];
-          return check?.number !== undefined && check.said === undefined
+          return link.check && check?.number !== undefined && check.said === undefined
             ? [{ id: checkId(link.key), name: link.name, number: check.number, later: check.later }]
             : [];
         })}

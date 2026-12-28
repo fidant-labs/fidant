@@ -24,6 +24,7 @@ import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
+import { SafetyNumber } from "../../components/CheckNumber.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
@@ -63,6 +64,7 @@ export function RequestLink({
   max,
   check,
   numbers,
+  taken,
   fields,
   from,
   shown,
@@ -88,8 +90,10 @@ export function RequestLink({
   max: number;
   /** A one-person link that asks for the safety number (decision 0120). */
   check: boolean;
-  /** A Safety-number link's check, which the page keeps. */
+  /** A one-person link's current number, and on a Safety-number link its check, which the page keeps. */
   numbers: NumberCheck | undefined;
+  /** The card has accepted an answer, which is arriving or has arrived. */
+  taken: boolean;
   /** The form's fields, which travel only over the channel, never in the link. */
   fields: Field[];
   /** The requester's name, "" without one, which travels with the fields (decision 0145). */
@@ -106,7 +110,7 @@ export function RequestLink({
   onTab(): void;
   /** Told while a receive page here waits without the server. */
   server: ServerWatch;
-  /** A Safety-number link's connection reports its number, or undefined once it ended. */
+  /** A one-person link's connection reports its number, or undefined once it ended. */
   onNumber(link: number, key: string, number: string | undefined): void;
   /** Compare number: asks again in the page's dialog. */
   onCompare(link: number): void;
@@ -287,6 +291,17 @@ export function RequestLink({
         : mine?.number !== undefined
           ? a.number.unanswered
           : "";
+  // The sender's side may ask for the number until an answer is accepted, also on a link that asks
+  // nothing here and after "It matches" here (decisions 0127 and 0228). That sender asks no more
+  // after a drop.
+  const [tookFrom, setTookFrom] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (taken) {
+      setTookFrom(senderKey);
+    }
+  }, [taken, senderKey]);
+  const readOut =
+    taken || numbers === undefined || numbers.key === tookFrom ? undefined : numbers.number;
   // Put off, or said to differ, while a connection is there to compare.
   const comparable =
     mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
@@ -472,6 +487,7 @@ export function RequestLink({
             {numberText}
           </p>
         )}
+        {!group && <SafetyNumber number={readOut} hint={a.number.readOut} />}
         {done && (
           <Hint id={`${id}-ended`} class="mt-3 mb-0">
             {group
