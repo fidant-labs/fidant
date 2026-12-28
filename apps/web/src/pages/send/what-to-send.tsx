@@ -3,9 +3,11 @@
 
 import type { FileSource } from "@fidant/transfer/send-file";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
+import { useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button, dropRepeat } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
+import { useArmed } from "../../components/CheckNumber.tsx";
 import { FormField, SecretBox } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
 import { RemoveButton } from "../../components/RemoveButton.tsx";
@@ -136,6 +138,10 @@ export function HandedQuestion({
   onOther(): void;
 }) {
   const { t, lang } = useI18n();
+  // Another address in this tab can swap the question, so only the page's first one is quick (0249).
+  const first = useRef(asked);
+  first.current ??= asked;
+  const armed = useArmed(asked);
   return (
     <section aria-labelledby={asked && "handed-title"}>
       {/* Without a question no card shows, but the status region stays in the page. */}
@@ -164,7 +170,12 @@ export function HandedQuestion({
           </div>
           {asked && (
             <StepActions stack>
-              <Button onClick={(event) => onTake(asked, event)}>{t.send.handed.take}</Button>
+              <Button
+                disabled={asked !== first.current && !armed}
+                onClick={(event) => onTake(asked, event)}
+              >
+                {t.send.handed.take}
+              </Button>
               <Button variant="outline" onClick={onOther}>
                 {t.send.handed.other}
               </Button>

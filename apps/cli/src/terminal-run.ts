@@ -12,7 +12,7 @@ export function terminalRun(options: {
   /** How long to wait, validated by waitMilliseconds. */
   waitMs: number;
   err: { write(text: string): void };
-  /** Where SIGHUP, SIGINT and SIGTERM arrive, and crashes at a question. */
+  /** Where the signals in SIGNAL_EXIT arrive, and crashes at a question. */
   events: Pick<NodeJS.Process, "on" | "off">;
 }) {
   const { waitMs, err, events } = options;

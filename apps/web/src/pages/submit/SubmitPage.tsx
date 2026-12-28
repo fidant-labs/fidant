@@ -509,6 +509,7 @@ export function SubmitPage({
                 disabled={submitted}
                 group={group}
                 lost={lost}
+                holds={live && !delivered}
                 // A form of one text or choice is padded, so its size doesn't show which it is.
                 onFill={(items = []) =>
                   prepare(items, form.length === 1, (file) =>

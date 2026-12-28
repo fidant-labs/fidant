@@ -106,6 +106,7 @@ export function Submissions({
                             name={item.name}
                             label={t.receive.download}
                             auto={false}
+                            saved={item.saved}
                             onSave={() => onSaved(i, j)}
                           />
                         </dd>

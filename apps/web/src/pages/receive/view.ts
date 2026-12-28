@@ -68,6 +68,9 @@ export const secretsAlone = ({ offer, items }: Extract<View, { s: "done" }>): nu
 
 /** What the page says once all is in: the heading's hidden status, the bar and the notification. */
 export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): string {
+  if (holdsUnsaved(view)) {
+    return t.receive.unsavedTitle;
+  }
   const secrets = secretsAlone(view);
   if (secrets > 0 && view.items?.some((item) => item.label)) {
     return t.receive.bundle.answersTitle;
@@ -75,18 +78,31 @@ export function doneTitle(t: TransferText, view: Extract<View, { s: "done" }>): 
   return secrets > 0 ? t.secret.doneTitle(secrets) : t.receive.doneTitle;
 }
 
-/** Whether a file that arrived is only in this page's memory, and was never downloaded. */
-export const holdsUnsaved = (view: View): boolean =>
-  view.s === "done" &&
-  view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) === true;
+/** How many files that arrived are only in this page's memory, and were never downloaded. */
+export const unsavedFiles = (view: View): number =>
+  view.s === "done"
+    ? (view.items ?? []).filter((item) => item.kind === "file" && item.blob && !item.saved).length
+    : 0;
 
-/** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. */
-export function barOf(t: TransferText, view: View) {
+export const holdsUnsaved = (view: View): boolean => unsavedFiles(view) > 0;
+
+/**
+ * Whether closing the tab now would lose something. A request page (`request`) waits for its
+ * sender too, and its link stops working once the tab goes (decisions 0121 point 6 and 0243).
+ */
+export const losesOnLeave = (view: View, request: boolean): boolean =>
+  view.s === "receiving" ||
+  view.s === "save" ||
+  holdsUnsaved(view) ||
+  (request && (view.s === "connecting" || view.s === "check" || view.s === "offer"));
+
+/** What the bottom bar says of a view. `waiting`: the recipient waits for the sender or for the file, so Notify me is worth offering. `held`: Download is off (`holdFile`). */
+export function barOf(t: TransferText, view: View, held = false) {
   const { bar } = t.receive;
   const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
   const words = secret ? t.secret : t.receive;
   const stayOpen = keepOpen(t);
-  const done = view.s === "done";
+  const done = view.s === "done" && !holdsUnsaved(view);
   const waiting =
     view.s === "connecting" || view.s === "receiving" || (view.s === "check" && view.said === true);
   const [main, sub] = ((): [string, string | undefined] => {
@@ -104,7 +120,10 @@ export function barOf(t: TransferText, view: View) {
       case "receiving":
         return [words.receivingTitle, stayOpen];
       case "done":
-        return [doneTitle(t, view), bar.checked];
+        return [
+          doneTitle(t, view),
+          !held && holdsUnsaved(view) ? bar.unsaved(unsavedFiles(view)) : bar.checked,
+        ];
       case "declined":
         return [t.receive.sent.declinedTitle, undefined];
       case "refused":
