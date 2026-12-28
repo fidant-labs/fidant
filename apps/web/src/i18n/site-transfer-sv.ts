@@ -620,6 +620,10 @@ export const transfer: TransferText = {
         title: "Den här sidan är inaktuell",
         body: "Ladda om sidan för att ta emot det som skickades.",
       },
+      requestOutdated: {
+        title: "Den här sidan är inaktuell",
+        body: "När du laddar om sidan avslutas den här förfrågan och alla andra på sidan, och det de har tagit emot försvinner från den. Spara först det du vill behålla. Ladda sedan om sidan, gör en ny förfrågningslänk och skicka den i stället. Den gamla länken slutar att fungera.",
+      },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
         body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",

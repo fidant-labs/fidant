@@ -688,6 +688,11 @@ export const transfer = {
         title: "This page is out of date",
         body: "Reload the page to receive what was sent.",
       },
+      /** On a request, whose links and keys live only in this page, in place of outdated. */
+      requestOutdated: {
+        title: "This page is out of date",
+        body: "Reloading ends this request and any others on this page, and what they received disappears from it. First save anything you want to keep. Then reload the page, make a new request link and send that one instead: the old link stops working.",
+      },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
         body: "Nothing is wrong with what they're sending. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
