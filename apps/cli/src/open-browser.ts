@@ -8,10 +8,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { SIGNAL_EXIT } from "./exit-codes.ts";
 
-const OPEN_SCRIPT = `ObjC.import("AppKit");
+/** Opens the https address on its stdin. It exits 2, opening nothing, on any other text. */
+export const OPEN_SCRIPT = `ObjC.import("AppKit");
 ObjC.import("stdlib");
 const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
 const text = $.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding);
+if (text.isNil() || !text.js.startsWith("https://")) $.exit(2);
 if (!$.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString(text))) $.exit(1);`;
 
 /** The page that sends the browser on to `url`. It loads nothing itself and sends no referrer. */
@@ -29,11 +31,8 @@ export function redirectPage(url: string): string {
 `;
 }
 
-/**
- * Writes the redirect in a new folder of its own, and removes both once `taken` settles or this
- * process ends, also by a signal. Only a kill -9 leaves them. The folder is in the home folder
- * and not hidden, since a browser from Snap can read neither /tmp nor a hidden folder.
- */
+// Removed once `taken` settles or the process ends, except by a signal not listed, such as SIGKILL.
+// In the home folder and not hidden: a browser from Snap can read neither /tmp nor a hidden folder.
 function writeRedirect(url: string, taken: Promise<unknown>): string {
   const folder = mkdtempSync(join(homedir(), "fidant-"));
   const remove = () => {
@@ -44,7 +43,7 @@ function writeRedirect(url: string, taken: Promise<unknown>): string {
     }
   };
   process.on("exit", remove);
-  for (const signal of Object.keys(SIGNAL_EXIT)) {
+  for (const signal of [...Object.keys(SIGNAL_EXIT), "SIGQUIT"]) {
     process.once(signal, () => {
       remove();
       process.kill(process.pid, signal);

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { redirectPage } from "./open-browser.ts";
+import { OPEN_SCRIPT, redirectPage } from "./open-browser.ts";
 
 const URL_WITH_TOKEN = "https://fidant.test/send/file#local=4321.the-token";
 const posix = { skip: process.platform === "win32", timeout: 20_000 };
@@ -31,7 +31,7 @@ fs.renameSync(process.env.SEEN + ".part", process.env.SEEN);
 process.exit(Number(process.env.STUB_EXIT ?? 0));
 `;
 
-/** Runs openBrowser in a process of its own; a byte on its stdin settles `taken`. */
+/** Runs openBrowser in a process of its own: "taken" on its stdin settles `taken`, "exit" ends it. */
 async function run(t: TestContext, platform: string, env: Record<string, string> = {}) {
   const dir = await mkdtemp(join(tmpdir(), "fidant-open-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -47,7 +47,9 @@ async function run(t: TestContext, platform: string, env: Record<string, string>
       "--input-type=module",
       "-e",
       `import { openBrowser } from ${JSON.stringify(new URL("./open-browser.ts", import.meta.url).href)};
-const taken = new Promise((resolve) => process.stdin.once("data", resolve));
+const taken = new Promise((resolve) => {
+  process.stdin.on("data", (said) => (String(said) === "exit" ? process.exit(1) : resolve()));
+});
 openBrowser(${JSON.stringify(URL_WITH_TOKEN)}, taken, console.error, ${JSON.stringify(platform)});
 setInterval(() => {}, 1000);`,
     ],
@@ -63,9 +65,12 @@ setInterval(() => {}, 1000);`,
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
+  if (env.HOME) {
+    return { child, home, seen: undefined, seenPath, until, stderr: () => stderr };
+  }
   await until(() => existsSync(seenPath));
   const seen = JSON.parse(readFileSync(seenPath, "utf8"));
-  return { child, home, seen, until, stderr: () => stderr };
+  return { child, home, seen, seenPath, until, stderr: () => stderr };
 }
 
 test("the redirect goes to the address, loads nothing and escapes it", () => {
@@ -99,7 +104,42 @@ test(
   },
 );
 
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+test(
+  "on Linux the file goes when the CLI exits before a page took the handed file",
+  posix,
+  async (t) => {
+    const { child, home, stderr } = await run(t, "linux");
+    assert.equal(readdirSync(home).length, 1);
+    assert.match(stderr(), /^If Fidant's page doesn't show, .* --no-open\.\n$/);
+    child.stdin.write("exit");
+    assert.deepEqual(await once(child, "exit"), [1, null]);
+    assert.deepEqual(readdirSync(home), []);
+  },
+);
+
+test(
+  "on Linux without a home folder the address is printed and no program gets it",
+  posix,
+  async (t) => {
+    const { seenPath, stderr, until } = await run(t, "linux", { HOME: "/nonexistent/home" });
+    await until(() => stderr().includes(`Open this address yourself:\n  ${URL_WITH_TOKEN}`));
+    // A real wait: a program started with the address would write down its arguments by now.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(existsSync(seenPath), false);
+  },
+);
+
+test("the macOS script opens nothing but an https address", {
+  skip: process.platform !== "darwin",
+}, () => {
+  // No app opens this scheme, so nothing opens even if the script's check goes missing.
+  for (const input of ["", "fidant-test-opens-nothing://https://x"]) {
+    const { status } = spawnSync("osascript", ["-l", "JavaScript", "-e", OPEN_SCRIPT], { input });
+    assert.equal(status, 2, input);
+  }
+});
+
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const) {
   test(`${signal} removes the file and ends the CLI by that signal`, posix, async (t) => {
     const { child, home } = await run(t, "linux");
     assert.equal(readdirSync(home).length, 1);
