@@ -1264,6 +1264,7 @@ test("a group's page holds its socket after a delivery, and one that never paire
       fields: [{ kind: "text", label: "Note" }],
       from: "",
       group: {
+        listed: new Map(),
         onPaired: () => calls.push("paired"),
         onEnded: (end) => calls.push(`ended: ${end.type}`),
         onFailed: () => calls.push("failed"),
@@ -1357,6 +1358,7 @@ test("a group's offer over its cap is declined before it is taken, and one under
           fields,
           from: "",
           group: {
+            listed: new Map(),
             onPaired: () => calls.push("paired"),
             onEnded: (end) => {
               calls.push("ended");
@@ -1819,6 +1821,7 @@ test("a paired group's page whose sender sends no offer within 2 minutes ends th
       fields: [{ kind: "text", label: "Note" }],
       from: "",
       group: {
+        listed: new Map(),
         onPaired: () => calls.push("paired"),
         onEnded: () => calls.push("ended"),
         onFailed: () => calls.push("failed"),
@@ -1951,7 +1954,12 @@ async function closeSink(
           keys: request.keys,
           fields: [{ kind: "text", label: "Note" }],
           from: "",
-          group: { onPaired: () => {}, onEnded: (end) => ended.push(end), onFailed: () => {} },
+          group: {
+            listed: new Map(),
+            onPaired: () => {},
+            onEnded: (end) => ended.push(end),
+            onFailed: () => {},
+          },
         },
       },
       overrides,
@@ -2062,6 +2070,49 @@ test("a group's submission whose sender wasn't told never counts as arrived", as
   await settle();
   assert.deepEqual(ended, [{ type: "error", problem: "lost" }]);
   assert.deepEqual([arrived, received], [[], []]);
+});
+
+test("a group's answer that its sender sends again calls `repeated`, not `received`", async (t) => {
+  const { request, sender } = await requestAndSender();
+  const listed = new Map<string, string>();
+  const calls: string[] = [];
+  for (const size of [100, 100, 200, 100]) {
+    const before = calls.length;
+    const h = harness(
+      t,
+      {
+        request: {
+          linkId: request.linkId,
+          keys: request.keys,
+          fields: [{ kind: "text", label: "Note" }],
+          from: "",
+          group: { listed, onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+        },
+      },
+      {
+        delays: { linger: 5 },
+        receive: () => ({
+          offer: async () => countingSink(),
+          onResume: () => {},
+          onProgress: () => {},
+          received: () => calls.push("received"),
+          repeated: () => calls.push("repeated"),
+        }),
+      },
+    );
+    h.controller.start();
+    await pairRequest(h, request.linkId, sender.jobKey);
+    const sent = await sendBundle(h, {
+      secret: sender.link.secret,
+      size,
+      request: true,
+      readable: size,
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.deepEqual(sent, { type: "receipt", match: true });
+    await until(() => calls.length > before, "the answer's call");
+  }
+  assert.deepEqual(calls, ["received", "repeated", "received", "received"]);
 });
 
 /**
@@ -2655,7 +2706,7 @@ test("close() waits for a group's hold, and each attempt closes its socket exact
       keys: request.keys,
       fields: [{ kind: "text", label: "Note" }],
       from: "",
-      group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+      group: { listed: new Map(), onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
     },
   });
   h.controller.start();
@@ -3063,7 +3114,7 @@ test("continue: a group's paired run ends as lost where the page parks or asks",
         keys: request.keys,
         fields: [{ kind: "text", label: "Note" }],
         from: "",
-        group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+        group: { listed: new Map(), onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
       },
     },
     carrying({ accepted: false }),
@@ -3083,7 +3134,7 @@ for (const group of [false, true]) {
     const { request, sender } = await requestAndSender();
     const own = {
       ...oneToOne(request),
-      group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+      group: { listed: new Map(), onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
     };
     const h = harness(
       t,
@@ -3100,7 +3151,12 @@ for (const group of [false, true]) {
 
 test("continue: a paired group that joins again after `turn` needs a server it can't reach", async (t) => {
   const { request, sender } = await requestAndSender();
-  const group = { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} };
+  const group = {
+    listed: new Map<string, string>(),
+    onPaired: () => {},
+    onEnded: () => {},
+    onFailed: () => {},
+  };
   const h = harness(t, { request: { ...oneToOne(request), group } }, carrying({ accepted: false }));
   h.controller.start();
   await pairRequest(h, request.linkId, sender.jobKey);
@@ -3170,7 +3226,7 @@ test("continue: a group's delivered run holds no socket that already dropped for
         keys: request.keys,
         fields: [{ kind: "text", label: "Note" }],
         from: "",
-        group: { onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
+        group: { listed: new Map(), onPaired: () => {}, onEnded: () => {}, onFailed: () => {} },
       },
     },
     carrying({ accepted: false }),
