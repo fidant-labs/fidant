@@ -44,26 +44,26 @@ When the requester's side knows:
 
 Options C and E.
 
-1. **What is the same.** The sender's public key, the SHA-256 of the whole answer and the sender's name are all equal to those of an answer the link has listed or saved. The answer's checksum covers its texts, picks, files and file names.
+1. **What is the same.** The sender's public key, the SHA-256 of the whole answer and the sender's name are all equal to those of the latest answer the link has listed or saved from that key. The answer's checksum covers its texts, picks, files and file names. Only the latest counts: a sender that is paired again sends what it sent last. Someone whose receipts are lost and who submits noon, then evening, then noon again has changed their mind twice, and the requester's newest entry has to say noon.
 2. **What is trusted.** The key is proven: only its owner derives the secret that opened the connection. The checksum is the one the requester's side computed over what arrived, and it matched END's. The name is only what the sender says, so it can never make an answer a repeat by itself: another name makes it a new answer, so that a corrected name reaches the requester.
 3. **What a repeat does.** It is received and checked like any answer, and its sender gets RECEIPT and says "delivered". It isn't listed or saved, and takes no place towards the link's limit. While it arrives it uses one of the 4 pairings and reserves memory, like any other.
 4. **`fidant request --group`** writes the repeat to files of its own while it arrives, since only the end shows that it is one. It then removes them at once, without waiting for the socket's 5 s (0124). stdout gets no line. stderr says after the submission's number that the same submission came again and was saved already. For an answer that is shown, it says shown.
 5. **The page** shows nothing new. The card's activity log has the lines of the second connection, with "Received" (0177).
-6. **What is remembered.** One line per listed answer: the key, the checksum and the name, at most 232 characters each and at most 100 of them, so less than 50 KB. On the page it goes with the card. In the CLI it goes when the run ends. It is never written, logged or sent.
-7. **Remove.** A listed answer has no Remove of its own, only the whole link has, and that ends the link. So there is no removed answer that could come back. If answers get one, a removed answer should stay in the list of point 6, or it would return by itself.
+6. **What is remembered.** For each sender's key, the checksum and the name of its latest listed answer: at most 231 characters each and at most 100 of them, so less than 50 KB. On the page it goes with the card. In the CLI it goes when the run ends. It is never written, logged or sent.
+7. **Remove.** A listed answer has no Remove of its own, only the whole link has, and that ends the link. So there is no removed answer that could come back. If answers get one, a removed answer should stay in what point 6 remembers, or it would return by itself.
 8. **One-person links don't change.** After 0223 the page is done once everything has arrived, and `fidant request` ends, with the file or without it. Neither takes a second answer.
 
 ### Sending the same answer twice on purpose
 
-A new run of `fidant submit`, and a page that was reloaded or opened again, has a new key, so the same answer counts twice, as 0138 point 4 says.
+A new run of `fidant submit`, and a page that was reloaded or opened again, has a new key, so the same answer counts twice, as 0138 point 4 says. So does one that was changed and changed back.
 
-One case can't be told apart: the receipt was lost, and the sender presses Remove on the submit page before it has sent everything again, and then submits exactly the same answer under the same name. It counts once. The page hadn't said that the first one was delivered, so a second try is the likelier meaning.
+One case can't be told apart: the receipt was lost, and the sender presses Remove on the submit page before it has sent everything again, and then submits exactly the same answer under the same name, with no other answer in between. It counts once. The page hadn't said that the first one was delivered, so a second try is the likelier meaning.
 
 ### A link that has closed
 
-The answer whose receipt was lost can be the one that filled the link, or the link can be stopped before its sender comes back. The page then answers its sender with the closed marker (0227): the link has closed, and there is no confirmation that this submission arrived. That is true, and it doesn't say that the submission is missing. But the page has the answer, and its sender isn't told. `fidant request --group` has ended by then, so its sender waits and is told that the submission may have arrived.
+The answer whose receipt was lost can be the one that filled the link, or the link can be stopped before its sender comes back. A page that still answers late senders then sends its sender the closed marker (0227): the link has closed, and there is no confirmation that this submission arrived. That is true, and it doesn't say that the submission is missing. But the page has the answer, and its sender isn't told. When the page can't answer, because the tab is closed or the card isn't among the 2 newest closed ones (0227 point 6), or when `fidant request --group` is finishing or has ended, nobody tells the sender: it waits, and is told that the submission may have arrived.
 
-Letting such a sender back in would mean a link that takes connections, gives out the requester's network addresses and receives up to 32 MiB after it said that it had closed, before it can know whose they are. Option F is the better way: the sealed answer on a closed link could name the checksums it has from that key, and the sender, which knows its own, would say "delivered". It needs a new message, both senders and a decision about versions, so it is proposed as an issue of its own.
+Letting such a sender back in would mean a link that takes connections, gives out the requester's network addresses and receives up to 32 MiB after it said that it had closed, before it can know whose they are. Option F is the better way: the sealed answer on a closed link could name the checksums it has from that key, and the sender, which knows its own, would say "delivered". It needs a new message, both senders and a decision about versions, so it is an issue of its own, FID-1034.
 
 ### Replacements
 

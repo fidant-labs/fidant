@@ -444,7 +444,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: en logg för varje förfrågningslänk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller tog emot något och, vid en gruppförfrågan, vilken avsändare det var, som ett nummer, med den publika nyckeln för varje avsändare som öppnade länken medan den samlade in, även om den sedan inte anslöt, så att numret förblir detsamma. Loggen innehåller aldrig ett namn, en länk, ett filnamn eller en IP-adress. Vid en gruppförfrågan minns sidan också varje listat svars nyckel, kontrollsumma och avsändarens namn, så att ett svar som kommer igen listas en gång. Allt detta finns bara i flikens minne och skickas aldrig, tills de tar bort länken, gör en ny förfrågan, stänger fliken eller laddar om den.",
+            "Om de bad om filen på sidan Be om en fil: en logg för varje förfrågningslänk, under Logg på dess kort: när den öppnades, anslöt, misslyckades eller tog emot något och, vid en gruppförfrågan, vilken avsändare det var, som ett nummer, med den publika nyckeln för varje avsändare som öppnade länken medan den samlade in, även om den sedan inte anslöt, så att numret förblir detsamma. Loggen innehåller aldrig ett namn, en länk, ett filnamn eller en IP-adress. Vid en gruppförfrågan minns sidan också varje avsändares nyckel med kontrollsumman och avsändarens namn för det senaste svar den listade från den nyckeln, så att ett svar som kommer igen listas en gång. Allt detta finns bara i flikens minne och skickas aldrig, tills de tar bort länken, gör en ny förfrågan, stänger fliken eller laddar om den.",
           ],
           [
             "",
