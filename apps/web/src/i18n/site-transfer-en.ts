@@ -935,7 +935,8 @@ export const transfer = {
       hint: "With a safety number, nothing you submit is sent until you have compared 6 digits with the person who asked. Do it by phone or in person, not in the messages the link came in. If they match, what you submit goes only to the page of the person you compared with.",
       linkHint:
         "With Link, nothing checks whose link this is: what you submit goes to whoever made it.",
-      ask: "Have the person who asked for this read you the number on their screen, by phone or in person, not in the messages the link came in. Does it match?",
+      ask: "Have the person who asked for this read you the number on their screen. Does it match?",
+      tip: "Do it in a call or face to face, so you can tell who you're talking to, and not in the messages the link came in.",
       /** The card's step after "Checking", in place of `steps.opened`. */
       confirmed: "Confirmed",
       statusLede: "It goes once you have said that the safety numbers match.",

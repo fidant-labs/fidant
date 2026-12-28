@@ -841,7 +841,8 @@ export const transfer: TransferText = {
       hint: "Med kontrollnummer skickas inget av det du skickar in förrän du har jämfört sex siffror med den som bad om det. Gör det i telefon eller på plats, inte i meddelandena som länken kom i. Stämmer de går det du skickar in bara till sidan hos den du jämförde med.",
       linkHint:
         "Med Länk kontrollerar inget vems länken är: det du skickar in går till den som skapade den.",
-      ask: "Låt den som bad om det här läsa upp numret på sin skärm för dig, i telefon eller på plats, inte i meddelandena som länken kom i. Stämmer det?",
+      ask: "Låt den som bad om det här läsa upp numret på sin skärm för dig. Stämmer det?",
+      tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med, och inte i meddelandena som länken kom i.",
       confirmed: "Bekräftat",
       statusLede: "Det går iväg när du har sagt att kontrollnumren stämmer.",
       held: "Ansluten. Inget skickas förrän du har sagt att kontrollnumren stämmer.",

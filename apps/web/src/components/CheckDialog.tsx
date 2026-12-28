@@ -1,5 +1,5 @@
-// One dialog for the safety number, shared by the cards of a page, or the submit page's one card: it names its link, so the number is
-// never read off the wrong card. The dialog stays on one check until that check is answered, put off or
+// One dialog for the safety number, shared by the cards of a page, or for the submit page's one card:
+// it names its link, so the number is never read off the wrong card. The dialog stays on one check until that check is answered, put off or
 // over, then opens afresh for the next, so a click meant for one check can never answer another. Its
 // answer buttons stay dead for a moment after it shows a check, so a click already on its way cannot
 // answer the new one. When nothing is left to ask, focus goes to the status line of the card answered

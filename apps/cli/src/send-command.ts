@@ -12,8 +12,9 @@
 // isn't a terminal is most likely a CI job's log (0063), so there it prints neither. With `typed`, a person then types each of the form's texts at a hidden prompt under its
 // label (secret-input.ts), and with `pickOn` the numbers of the options to pick, at a prompt under
 // the field's numbered options that echoes them (pick.ts, 0130). Status lines go above the open
-// one. With `checkOn` (--check, 0127) it first asks there whether the requester's side shows the same
-// safety number (check-prompt.ts), and nothing is asked for or sent before a yes. Progress and sizes are hidden once a pick or a typed text is in the answer.
+// one. With `checkOn` (--check, 0127) it first asks there whether the requester's side shows the
+// same safety number (check-prompt.ts), and nothing is asked for or sent before a yes. Progress and
+// sizes are hidden once a pick or a typed text is in the answer.
 
 import type { RequestTarget } from "@fidant/transfer/request";
 import { CHECK_ATTEMPTS } from "@fidant/transfer/sender-state";

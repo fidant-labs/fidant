@@ -685,6 +685,7 @@ export function SubmitPage({
         texts={{
           titleFor: () => t.receive.bar.check,
           ask: () => t.submit.check.ask,
+          tip: t.submit.check.tip,
           matches: t.send.check.matches,
           differs: t.send.check.differs,
           matchesFor: () => t.send.check.matches,
