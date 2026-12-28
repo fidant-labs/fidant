@@ -293,7 +293,7 @@ Options:
   --secret             Ask for a secret text. In a terminal, with no folder
                        named, it shows the secret and saves nothing.
                        Otherwise it saves the secret as secret.txt.
-                       Not with the four options above
+                       Not with the first four options
   --max-size <size>    Refuse more than this, all files together: a number
                        and B, kB, MB, GB or TB, like 500MB (1 kB is
                        1000 B). With --group, for each submission, at most
