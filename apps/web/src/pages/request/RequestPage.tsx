@@ -110,13 +110,13 @@ const START_LINK: LinkFields = {
   nameError: "",
 };
 
-/** A request link on the page: its card's key, its name, who submits, a group's limit, and whether it asks for a safety number. */
 /** Step 2 as a page opened from `template`, if any, starts it (decisions 0123 and 0225). */
 const startLink = (template: Template | "invalid" | undefined): LinkFields =>
   template === "invalid" || !template
     ? START_LINK
     : { ...START_LINK, group: template.group, max: String(template.max ?? MAX_SUBMISSIONS) };
 
+/** A request link on the page: its card's key, its name, who submits, a group's limit, and whether it asks for a safety number. */
 type Link = { key: number; name: string; group: boolean; max: number; check: boolean };
 
 export function RequestPage({

@@ -734,7 +734,7 @@ export const sv: { technical: Technical } = {
             body: [
               "Välj En grupp under Vem som skickar in innan du trycker på Lägg till länk för att samla in från många personer med en länk, till exempel till en lunchbeställning eller underskrivna blanketter från en klass. En gruppförfrågan tar emot upp till 32 MiB filer per svar och håller dem bara i fliken: inget hamnar på din disk förrän du trycker på Ladda ner.",
               "Alla som har länken kan skicka in, så ofta de vill. Sidan tar emot varje svar utan ditt klick och listar det med avsändarens namn, som inte är kontrollerat. Det finns inget nyckelfingeravtryck att kontrollera.",
-              "Håll fliken öppen medan du samlar in. Förfrågan tar slut, och länken slutar fungera, när du trycker på Sluta samla in, när den har fått så många svar som du valde under Sluta efter (100 om du inte ändrar det) eller när du stänger fliken.",
+              "Håll fliken öppen medan du samlar in. Förfrågan tar slut, och länken slutar fungera, när du trycker på Sluta samla in, när den har fått så många svar som du valde under Sluta efter (100 om inte du eller en mallänk anger ett annat antal) eller när du stänger fliken.",
             ],
           },
           {

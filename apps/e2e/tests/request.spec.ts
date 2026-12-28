@@ -4620,7 +4620,9 @@ test("a hand-written template link opens step 1 with its fields, and the link ma
     `/request#t={"v":1,"fields":[{"kind":"file","label":"${label}"},{"kind":"choice","label":"${choiceLabel}","options":["${options.join('","')}"],"multi":true}]}`,
   );
   await expect(
-    page.getByText("These fields come from a template link. Check them before you create a link."),
+    page.getByText(
+      "This form comes from a template link. Check the fields here, and who submits in step 2, before you create a link.",
+    ),
   ).toBeVisible();
   await expect(page.getByRole("group", { name: "File", exact: true })).toHaveCount(1);
   const labels = page.getByLabel("Label", { exact: true });
