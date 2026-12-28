@@ -23,7 +23,11 @@ test("an address with any other character isn't shown", () => {
     const { origin } = new URL(`https://a${mark}b.example`);
     assert.ok(origin.includes(mark), mark);
     const said = otherSite("request", origin, OURS, "request");
-    assert.match(said, /it isn't shown and can't be used\.$/, mark);
+    assert.match(
+      said,
+      / is for another site than https:\/\/fidant\.se\. .* so it isn't shown\.$/,
+      mark,
+    );
     assert.ok(!said.includes("b.example"), mark);
   }
 });

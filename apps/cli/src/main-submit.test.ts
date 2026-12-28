@@ -557,7 +557,7 @@ test("a template link given to another command is told where it belongs, and isn
     assert.equal(result.code, EXIT.usage, args.join(" "));
     assert.equal(
       result.stderr,
-      "fidant: that is a template link, or a part of one, so it isn't shown. It says what a request asks for: give it to fidant request, after --template, in one pair of straight quotes (\").\n",
+      "fidant: that is a template link, or a part of one, so it isn't shown. It says what a request asks for: give it to fidant request, after --template, in one pair of straight quotes (\"). If it is a file, rename it first.\n",
     );
   }
 });
@@ -766,7 +766,7 @@ test("a template's number stops its link unless --stop-after does, and its lines
       const run = JSON.parse(/log: (\{.*\})/.exec(output)?.[1] ?? "") as { stopAfter?: number };
       assert.equal(run.stopAfter, stopAfter, output);
       assert.match(output, /error: The template asks for: Hunter2 \(text\)\n/);
-      assert.equal(output.includes("error: The template stops after 1 submission.\n"), said);
+      assert.equal(/The template stops after/.test(output), said, output);
       assert.match(output, /error: The template has 2 fields, listed above\.\nlog: /);
       assert.doesNotMatch(output, /log: The template/);
     }

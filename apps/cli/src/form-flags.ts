@@ -77,7 +77,7 @@ export function fieldsFrom(
 }
 
 /** Whether `text` holds a template link, whole or not: what follows is never shown (0233 point 7). */
-export const looksLikeTemplate = (text: string): boolean => /(?:#|%23)t=/i.test(text);
+export const looksLikeTemplate = (text: string): boolean => /(?:#|%23)t(?:=|%3D)/i.test(text);
 
 const STRAIGHT = 'in one pair of straight quotes (")';
 

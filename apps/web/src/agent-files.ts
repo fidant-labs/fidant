@@ -146,7 +146,7 @@ The page reads the link all or nothing. If anything breaks a rule, it shows an e
 
 ## Percent-encoding
 
-Encode the JSON as JavaScript's encodeURIComponent does. By hand, at least:
+Encode the JSON as JavaScript's encodeURIComponent does, and then the five marks in the last line of this list too, which it leaves. By hand, at least:
 
 - % becomes %25 (do this first)
 - a space becomes %20

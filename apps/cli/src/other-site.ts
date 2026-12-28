@@ -12,7 +12,7 @@ export function otherSite(link: string, theirs: string, ours: string, serves: st
     return `The ${link} link starts with http://, and the CLI uses only https:// sites.`;
   }
   if (!PLAIN_ORIGIN.test(theirs)) {
-    return `The ${link} link is for another site than ${ours}, and that site's address holds characters that don't belong in one, so it isn't shown and can't be used.`;
+    return `The ${link} link is for another site than ${ours}. That site's address holds other characters than letters, digits, dots and hyphens, so it isn't shown.`;
   }
   return `The ${link} link is for ${theirs}, not ${ours}. That is another site, which would then serve the ${serves}: pass --origin ${theirs} only if you trust it.`;
 }

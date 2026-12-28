@@ -172,6 +172,8 @@ test("anything with #t= counts as a template link, however it is written", () =>
     "https://fidant.se/request?x=1#t=%7B",
     "https://fidant.se/en/request#t=%7B",
     "https://fidant.se/request%23t=%7B",
+    "https://fidant.se/request#t%3D%7B",
+    "https://scan.example/?url=https%3a%2f%2ffidant.se%2frequest%23t%3d%7B",
     "#t=%7B",
   ]) {
     assert.ok(looksLikeTemplate(text), text);

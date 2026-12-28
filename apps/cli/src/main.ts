@@ -744,7 +744,7 @@ if (
   )
 ) {
   usageError(
-    "that is a template link, or a part of one, so it isn't shown. It says what a request asks for: give it to fidant request, after --template, in one pair of straight quotes (\").",
+    "that is a template link, or a part of one, so it isn't shown. It says what a request asks for: give it to fidant request, after --template, in one pair of straight quotes (\"). If it is a file, rename it first.",
   );
 }
 
