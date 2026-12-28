@@ -60,6 +60,10 @@ const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} 
 const tooSlow = (files: boolean) =>
   `The requester's side stopped the submission before all of it had arrived${files ? ": it took too long, or the files are larger than they take. If the files may be too large, ask how much they take. Otherwise, run" : ", most likely because it took too long. Run"} fidant submit again to retry.`;
 
+/** The end line when the request's side declined a submission that holds a file: its CLI does so by itself for one that is too large (0241). */
+const DECLINED_OR_BIG =
+  "The requester's side declined the submission: they said no, or the files are larger than they take. If the files may be too large, ask how much they take.";
+
 /** The end line when the request's page proved that its link has closed (0227). */
 const CLOSED =
   "This request link has closed: the person who asked takes no more submissions on it. Yours wasn't confirmed as received. Ask them for a new link if you still need to submit.";
@@ -424,7 +428,7 @@ export async function runSend(
   const outcome = results[0]?.outcome ?? "failed";
   // As the submit page: empty files alone can't be too large. A file that is gone counts as not empty.
   let files = false;
-  for (const path of paths) {
+  for (const path of target ? paths : []) {
     files ||= (await stat(path).catch(() => undefined))?.size !== 0;
   }
   log(messageFor(outcome, what(), upgrade(), results[0]?.straight, files));
@@ -436,7 +440,7 @@ function sentence(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
-/** The stderr line for each outcome; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow, `straight` SendResult's. */
+/** The stderr line for each outcome; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow, `straight` SendResult's, `files` for a submission that holds one. */
 export function messageFor(
   outcome: SendOutcome,
   what: string,
@@ -450,7 +454,7 @@ export function messageFor(
         ? "Delivered straight to their device: the recipient's checksum matches. It didn't go through our relay."
         : "Delivered: the recipient's checksum matches.";
     case "declined":
-      return `The recipient declined the ${what}.`;
+      return files ? DECLINED_OR_BIG : `The recipient declined the ${what}.`;
     case "mismatch":
       return "The recipient's checksum did not match.";
     case "timeout":

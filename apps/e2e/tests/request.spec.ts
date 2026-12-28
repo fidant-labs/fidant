@@ -1842,7 +1842,9 @@ test.describe("submitting to a request with the CLI", () => {
           "You declined the file, so nothing was saved. Run fidant request again for a new link.",
         );
         await expect(
-          submission(sender).getByText("The person who asked declined it.", { exact: false }),
+          submission(sender).getByText(
+            "The person who asked declined it, or the files are larger than they take.",
+          ),
         ).toBeVisible();
         expect(await readdir(folder), "nothing is saved").toEqual([]);
         expect(await stdout(), "stdout holds the link only").toBe(link);

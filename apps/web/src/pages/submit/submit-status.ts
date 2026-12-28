@@ -18,7 +18,7 @@ type Ending = keyof Submit["status"]["next"];
 /** How a submission ended and what happens next: a used-up link (0157) never retries, so it says so instead. */
 function ended(t: Submit, key: Ending, usedUp: boolean): string {
   const { status } = t;
-  return `${status[key]}${key === "tooSlowOrBig" ? "\n" : " "}${usedUp ? status.usedUp(CHECK_ATTEMPTS) : status.next[key]}`;
+  return `${status[key]}${key === "tooSlowOrBig" || key === "declinedOrBig" ? "\n" : " "}${usedUp ? status.usedUp(CHECK_ATTEMPTS) : status.next[key]}`;
 }
 
 /**
@@ -66,14 +66,20 @@ export function problemOf(
   }
 }
 
-export function statusOf(r: Recipient | undefined, t: Submit, usedUp: boolean): string {
+/** `files` as for problemOf: the requester's CLI declines a submission that is too large by itself (0241). */
+export function statusOf(
+  r: Recipient | undefined,
+  t: Submit,
+  usedUp: boolean,
+  files = false,
+): string {
   const { status } = t;
   if (!r) {
     return status.waiting;
   }
   switch (r.status) {
     case "declined":
-      return ended(t, "declined", usedUp);
+      return ended(t, files ? "declinedOrBig" : "declined", usedUp);
     // A request never runs the send page's check, which "checking" belongs to.
     case "connecting":
     case "checking":

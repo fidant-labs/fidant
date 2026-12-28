@@ -945,6 +945,8 @@ export const transfer = {
       receiving: "Sending to the requester's page",
       delivered: "Delivered to the requester's page",
       declined: "The person who asked declined it.",
+      /** The same for a submission that holds a file: DECLINE doesn't say why (decision 0241). */
+      declinedOrBig: "The person who asked declined it, or the files are larger than they take.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",
       unconfirmed:
@@ -965,9 +967,12 @@ export const transfer = {
       closedUnconfirmed: "Yours wasn't confirmed as received.",
       /** Last, after either. */
       closedNext: "Ask them for a new link if you still need to submit.",
-      /** What happens after one of those five ends, unless the link is used up. */
+      /** What happens after one of those six ends, unless the link is used up. */
       next: {
-        declined: "If they wait for a submission on this link again, it is offered again.",
+        declined:
+          "Their request may have ended, so you may need a new link. If they wait for a submission on this link again, it is offered again.",
+        declinedOrBig:
+          "If the files may be too large, ask how much they take. Their request may have ended, so you may need a new link. If they wait for a submission on this link again, it is offered again.",
         failed: "It is tried again when the requester's page reconnects.",
         unsendable: "It is tried again when the requester's page reconnects.",
         tooSlow: "Remove it, then try again.",
