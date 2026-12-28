@@ -54,7 +54,7 @@ async function differ(sender: Page, name: string, recipient: Page): Promise<void
   await recipient.getByRole("button", { name: "They said it differs" }).click();
   await expect(recipient.getByRole("heading", { name: "The numbers didn't match" })).toBeVisible();
   const card = recipientRow(sender, name);
-  await expect(card.getByText("Nothing was sent, but the link still works.")).toBeVisible();
+  await expect(card.getByText("The link still works. Ask them to press Try again")).toBeVisible();
   await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
   await expect(takeButton(recipient)).toHaveCount(0);
 }
@@ -271,7 +271,7 @@ test.describe("safety number", () => {
       recipient.getByRole("heading", { name: "The numbers didn't match" }),
     ).toBeVisible();
     const card = recipientRow(sender, name);
-    await expect(card.getByText("Nothing was sent, but the link still works.")).toBeVisible();
+    await expect(card.getByText("The link still works. Ask them to press Try again")).toBeVisible();
     await expect(card.getByText(MISMATCHED, { exact: true })).toBeVisible();
     await expect(takeButton(recipient)).toHaveCount(0);
   });

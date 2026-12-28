@@ -245,14 +245,9 @@ test("a recipient back to waiting after an error says why, with or without a rel
     /through the relay/,
   );
   assert.match(
-    text({ status: "waiting", error: sst.CHECK_DIFFERS }),
-    /nothing was sent; waiting for them to try again/,
+    text({ status: "waiting", error: sst.CHECK_EXPIRED }),
+    /the safety number wasn't confirmed in time; waiting for them to try again/,
   );
-  // Once an earlier try may have arrived, neither says that nothing was sent.
-  for (const error of [sst.CHECK_DIFFERS, sst.CHECK_EXPIRED] as const) {
-    assert.match(text({ status: "waiting", error }), /nothing was sent/);
-    assert.doesNotMatch(text({ status: "waiting", error, unconfirmed: true }), /nothing was sent/);
-  }
   assert.match(text({ status: "waiting" }), /Anna\s+waiting for them to open the link$/m);
 });
 

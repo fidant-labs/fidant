@@ -458,9 +458,9 @@ function RecipientRow({
                       : error === TOO_SMALL_FOR_TEXT
                         ? t.secret.unsendable(name, channel)
                         : error === CHECK_DIFFERS
-                          ? t.send.check.differed(!recipient.unconfirmed)
+                          ? t.send.check.differed
                           : error === CHECK_EXPIRED
-                            ? t.send.check.expired(!recipient.unconfirmed)
+                            ? t.send.check.expired
                             : error === CHECK_LIMIT
                               ? t.send.check.limit(
                                   CHECK_ATTEMPTS,

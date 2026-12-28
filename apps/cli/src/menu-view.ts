@@ -8,7 +8,6 @@
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
-  CHECK_DIFFERS,
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
@@ -71,14 +70,13 @@ const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay:
 export type What = "file" | "secret" | "transfer";
 
 // The reducer words its errors for the send page; this is the CLI's wording. `upgrade`
-// is install.ts's upgradeHow for how this copy was installed. `unsent`: no earlier try may have arrived.
-const errors = (what: What, upgrade: string, unsent: boolean): Record<string, string> => ({
+// is install.ts's upgradeHow for how this copy was installed.
+const errors = (what: What, upgrade: string): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
   [CHECKSUM_MISMATCH]: "their checksum did not match",
   [TOO_SMALL_FOR_TEXT]: "the secret wasn't sent: its length would have shown on this connection",
-  ...(unsent && { [CHECK_DIFFERS]: "nothing was sent" }),
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
-  [CHECK_EXPIRED]: `the safety number wasn't confirmed in time${unsent ? ", so nothing was sent" : ""}`,
+  [CHECK_EXPIRED]: "the safety number wasn't confirmed in time",
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
   [FILE_LOST]: "a file can't be read any more, so this link no longer works",
@@ -112,7 +110,7 @@ export function recipientStatus(
   // A secret in the send, alone or with files: any bar, percentage or speed would show its length.
   hasSecret = what === "secret",
 ): string {
-  const words = errors(what, upgrade, !recipient.unconfirmed);
+  const words = errors(what, upgrade);
   const path = recipient.path ? `, ${PATHS[recipient.path] ?? recipient.path}` : "";
   switch (recipient.status) {
     case "waiting":

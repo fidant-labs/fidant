@@ -527,9 +527,9 @@ export const CHECK_ATTEMPTS = 5;
 
 export const CHECKSUM_MISMATCH = "The recipient's checksum did not match.";
 export const TOO_SMALL_FOR_TEXT = "The connection can't carry a text in one chunk.";
-export const CHECK_DIFFERS = "The safety numbers didn't match, so nothing was sent.";
+export const CHECK_DIFFERS = "The safety numbers didn't match.";
 export const CHECK_LIMIT = "The check failed too many times, so this link no longer works.";
-export const CHECK_EXPIRED = "The safety number wasn't confirmed in time, so nothing was sent.";
+export const CHECK_EXPIRED = "The safety number wasn't confirmed in time.";
 export const SENDER_OUTDATED = "This page runs an older version than the recipient's.";
 export const RECIPIENT_OUTDATED = "The recipient's page runs an older version than this one.";
 export const INTERRUPTED = "The connection ended while the file was on its way.";

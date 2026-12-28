@@ -309,15 +309,15 @@ export const transfer: TransferText = {
       compare: "Jämför nummer",
       compareFor: (name: string) => `Jämför nummer för ${name}`,
       waiting: "Väntar på att de också bekräftar",
-      differed: (unsent: boolean) =>
-        `${unsent ? "Inget skickades, men länken" : "Länken"} fungerar fortfarande. Be dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.`,
+      differed:
+        "Länken fungerar fortfarande. Be dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.",
       mismatched:
         "Kontrollnumret markerades som felaktigt. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
       cut: "En tidigare anslutning bröts innan kontrollnumret hade bekräftats.",
       mismatchedBefore:
         "Numret markerades som felaktigt förut. Någon kan vara emellan, så jämför varje siffra.",
-      expired: (unsent: boolean) =>
-        `Kontrollnumret bekräftades inte inom 5 minuter${unsent ? ", så inget skickades" : ""}. Länken fungerar fortfarande om du vill försöka igen.`,
+      expired:
+        "Kontrollnumret bekräftades inte inom 5 minuter. Länken fungerar fortfarande om du vill försöka igen.",
       limit: (times: number, channel: string | undefined, warned: boolean) =>
         `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. ${warned ? "" : "Någon kan försöka ta sig in mellan er. "}${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
     },
