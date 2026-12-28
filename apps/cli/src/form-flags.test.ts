@@ -39,17 +39,22 @@ test("a bad field is named by its flag and its place among those flags, never by
       `--text 2 isn't a label the form can show: ${ordinary}`,
     ],
     [[["text", "one\ntwo"]], `--text 1 isn't a label the form can show: ${ordinary}`],
+    ...["Secret", "Secret\\nS\\nM"].map((value) => [
+      [["choice", value]],
+      "--choice 1 needs its options: write the label on the first line and one option on each line after it, with real line breaks, not \\n, all in one pair of quotes.",
+    ]),
+    [[["choice", "\nSecret"]], "--choice 1 can't be used: line 1 is empty."],
+    [[["choice", "Secret\nS\nM\n"]], "--choice 1 can't be used: line 4 is empty."],
     [
-      [["choice", "Secret"]],
-      "--choice 1 needs its options: write the label on the first line and one option on each line after it, all in one pair of quotes.",
+      [["choice", "Secret\nS\tM"]],
+      `--choice 1 has a line the form can't show, line 2: ${ordinary}`,
     ],
-    [[["choice", "\nSecret"]], `--choice 1 has a line the form can't show, line 1: ${ordinary}`],
     [
       [
         ["choice", "ok\nok"],
         ["multi-choice", "Secret\nS\n\nM"],
       ],
-      `--multi-choice 1 has a line the form can't show, line 3: ${ordinary}`,
+      "--multi-choice 1 can't be used: line 3 is empty.",
     ],
     [[["choice", "Secret\nS\n S "]], "--choice 1 has the same option twice."],
     [[["choice", `Secret\n${options(51)}`]], "--choice 1 has more than 50 options."],

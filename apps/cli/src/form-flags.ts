@@ -20,15 +20,18 @@ const ORDINARY = `use 1 to ${MAX_LABEL_LENGTH} ordinary characters`;
 
 /** A choice field: the label on the value's first line, and an option on each line after it. */
 function choiceField(value: string, multi: boolean): Field | string {
-  const [label = "", ...options] = value.split(/\r?\n/).map((line) => line.trim());
+  const [label = "", ...options] = value.split("\n").map((line) => line.trim());
   if (options.length === 0) {
-    return "needs its options: write the label on the first line and one option on each line after it, all in one pair of quotes";
+    return "needs its options: write the label on the first line and one option on each line after it, with real line breaks, not \\n, all in one pair of quotes";
   }
   if (options.length > MAX_OPTIONS) {
     return `has more than ${MAX_OPTIONS} options`;
   }
   const bad = [label, ...options].findIndex((line) => !isLabel(line));
   if (bad !== -1) {
+    if (![label, ...options][bad]) {
+      return `can't be used: line ${bad + 1} is empty`;
+    }
     return `has a line the form can't show, line ${bad + 1}: ${ORDINARY}`;
   }
   if (new Set(options).size < options.length) {

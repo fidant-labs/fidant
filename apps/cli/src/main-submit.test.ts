@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -290,8 +290,11 @@ test("fidant request refuses a --max-size over what a group link takes", async (
   assert.equal(result.stdout, "");
 });
 
-test("fidant request hands --max-size in bytes and --stop-after as a number to the run", async () => {
-  // Stands in for the server's floor and for the run itself, in the CLI's own process.
+/**
+ * Stands in for the server's floor and for the run itself, in the CLI's own process: it prints these
+ * of the run's options as JSON.
+ */
+const stubRun = (options: string) => {
   const preload = `
     import { registerHooks } from "node:module";
     globalThis.fetch = async () => Response.json({ minimum: "0.0.1", current: "0.0.1" });
@@ -301,11 +304,16 @@ test("fidant request hands --max-size in bytes and --stop-after as a number to t
           ? {
               format: "module",
               shortCircuit: true,
-              source: "export const runRequest = async ({ group, maxSize, stopAfter }) => (console.log(JSON.stringify({ group, maxSize, stopAfter })), 0);",
+              source: "export const runRequest = async ({ ${options} }) => (console.log(JSON.stringify({ ${options} })), 0);",
             }
           : next(url, context),
     });`;
-  const env = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` };
+  return { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` };
+};
+const SIGNALING = ["--signaling", "wss://127.0.0.1:9/signal"];
+
+test("fidant request hands --max-size in bytes and --stop-after as a number to the run", async () => {
+  const env = stubRun("group, maxSize, stopAfter");
   for (const [flags, given] of [
     [
       ["--group", "--max-size", "300kB", "--stop-after", "8"],
@@ -314,8 +322,7 @@ test("fidant request hands --max-size in bytes and --stop-after as a number to t
     [["--group"], { group: true }],
     [["--max-size", "40MB"], { group: false, maxSize: 40_000_000 }],
   ] as const) {
-    const signaling = ["--signaling", "wss://127.0.0.1:9/signal"];
-    const result = await run(["request", ...flags, ...UNREACHABLE, ...signaling], undefined, env);
+    const result = await run(["request", ...flags, ...UNREACHABLE, ...SIGNALING], undefined, env);
     assert.equal(result.code, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), given);
   }
@@ -397,16 +404,24 @@ test("fidant request refuses a bad --file label by its place, or too many, and n
 
 test("fidant request never shows a label or an option of a field in a usage error", async () => {
   const folder =
-    "the folder you gave can't be used; it isn't named in case it is part of a label.\n";
+    "can't save in the place you named: no such file or directory (ENOENT). It isn't named in case it is part of a label. Put each label in quotes.\n";
+  const count = /^fidant: name one folder\. Put each label in quotes\.\n\nUsage: /;
   const parse = /^fidant: an option or its value wasn't understood, and beside a field's label/;
   for (const [args, stderr] of [
     [["--text="], "--text 1 isn't a label the form can show: use 1 to 60 ordinary characters.\n"],
     [
       ["--choice=Hunter2 size"],
-      "--choice 1 needs its options: write the label on the first line and one option on each line after it, all in one pair of quotes.\n",
+      "--choice 1 needs its options: write the label on the first line and one option on each line after it, with real line breaks, not \\n, all in one pair of quotes.\n",
     ],
+    [["--choice", "Hunter2", "hunter2", "S"], /^fidant: --choice 1 needs its options: /],
+    [["--text", "My", "hunter2", "hunter2"], count],
+    [["--file", "My", "hunter2", "hunter2"], count],
     [["--text", "My", "hunter2"], folder],
     [["--choice", "Size\nS", "hunter2"], folder],
+    [
+      ["--text", "Hunter2 code", main],
+      "the place you named is not a folder. It isn't named in case it is part of a label. Put each label in quotes.\n",
+    ],
     [
       ["--text=Hunter2", "--max-size=5MB"],
       "--max-size is for files, and this request asks for none: add --file.\n",
@@ -618,6 +633,47 @@ test("fidant request --secret never shows what may be a secret in a usage error"
   }
 });
 
+/** The output of fidant request in `cwd` on a terminal, under script(1) as in apps/e2e/src/terminal.ts, or on pipes. */
+const requestIn = (cwd: string, terminal: boolean, args: readonly string[], env = {}) =>
+  new Promise<string>((resolve) => {
+    const argv = [process.execPath, main, "request", ...UNREACHABLE, ...args];
+    const command = argv.map((word) => `'${word}'`).join(" ");
+    const script =
+      process.platform === "darwin"
+        ? `script -q /dev/null ${command}`
+        : `script -qe -c "${command}" /dev/null`;
+    execFile(
+      "sh",
+      ["-c", `${terminal ? script : command} 2>&1 < /dev/null`],
+      { cwd, timeout: 30_000, env: { ...process.env, ...env } },
+      (_error, stdout) => resolve(stdout),
+    );
+  });
+
+test("fidant request hands its fields in the flags' order to the run, and shows texts only on a terminal without a folder", async () => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), "fidant-main-request-")));
+  const flags = ["--text=Allergies", "--file=ID", "--choice=Size\nS\nM", "--text=Note"];
+  const fields = [
+    { kind: "text", label: "Allergies" },
+    { kind: "file", label: "ID" },
+    { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+    { kind: "text", label: "Note" },
+  ];
+  try {
+    for (const [terminal, folder, given] of [
+      [true, [], { fields, showTexts: true, folder: cwd }],
+      [true, ["."], { fields, folder: cwd }],
+      [false, [], { fields, folder: cwd }],
+    ] as const) {
+      const env = stubRun("fields, showTexts, folder");
+      const output = await requestIn(cwd, terminal, [...SIGNALING, ...flags, ...folder], env);
+      assert.deepEqual(JSON.parse(/\{.*\}/.exec(output)?.[0] ?? "{}"), given, output);
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
 // Only a run that saves checks the folder, so a current folder that takes no file tells which of
 // the two a run does. root can write anywhere, so the mode alone proves nothing there.
 test("fidant request --secret or --text saves unless stdout is a terminal and no folder is named", {
@@ -625,22 +681,7 @@ test("fidant request --secret or --text saves unless stdout is a terminal and no
 }, async () => {
   const locked = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
   await chmod(locked, 0o500);
-  /** The CLI's output on a terminal, under script(1) as in apps/e2e/src/terminal.ts, or on pipes. */
-  const output = (terminal: boolean, ...args: string[]) =>
-    new Promise<string>((resolve) => {
-      const argv = [process.execPath, main, "request", ...UNREACHABLE, ...args];
-      const command = argv.map((word) => `'${word}'`).join(" ");
-      const script =
-        process.platform === "darwin"
-          ? `script -q /dev/null ${command}`
-          : `script -qe -c "${command}" /dev/null`;
-      execFile(
-        "sh",
-        ["-c", `${terminal ? script : command} 2>&1 < /dev/null`],
-        { cwd: locked, timeout: 30_000 },
-        (_error, stdout) => resolve(stdout),
-      );
-    });
+  const output = (terminal: boolean, ...args: string[]) => requestIn(locked, terminal, args);
   try {
     assert.match(await output(true, "--secret"), /Can't reach/);
     assert.match(await output(true, "--secret", "."), /a folder given with --secret can't be used/);
