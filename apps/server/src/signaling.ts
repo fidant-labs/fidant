@@ -799,8 +799,8 @@ export function attachSignaling(
     }
     const guestPeer = peers.get(guest);
     const attempt = guestPeer?.attempt;
-    // Only a group join pairs with a sender beside the link's first (0118).
-    if (!guestPeer || attempt === undefined || (key !== link && !guestPeer.group)) {
+    // Only a group join pairs with a sender beside the link's first (0118, 0218).
+    if (!guestPeer || attempt === undefined || (key !== keysOf(link)[0] && !guestPeer.group)) {
       return;
     }
     unpark(link, guestPeer);
@@ -900,8 +900,8 @@ export function attachSignaling(
     }
     // A group join takes the first in line of the link's senders that have no guest (0218), and
     // waits as if nobody hosted the link when each has one (0118). Any other join takes the link's
-    // first sender.
-    const key = peer.joined ?? (group ? (nextInLine(link) ?? link) : link);
+    // first sender, or the first of the others once that one left (0218).
+    const key = peer.joined ?? (group ? nextInLine(link) : keysOf(link)[0]) ?? link;
     const hostSocket = hosts.get(key);
     const bound = guests.get(key);
     // A join with `wait` (a request page's or `fidant request`'s, `fidant receive`'s on a send link

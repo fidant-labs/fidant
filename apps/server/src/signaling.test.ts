@@ -3863,6 +3863,34 @@ test("a group join passes a sender whose pairings are used up, and gets busy whe
   await groupJoin(card, waiting, link, linkId());
 });
 
+test("a join without group takes the link's first sender, and the next one once that left (0218)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const card = await wsClient(t, url);
+  await groupJoin(card, first, link, linkId());
+  const second = await lineUp(t, url, link);
+  const third = await lineUp(t, url, link);
+  card.close();
+  assert.deepEqual(await first.next(), { t: "left", link });
+
+  const plain = await wsClient(t, url);
+  const attempt = linkId();
+  plain.send({ t: "join", link, attempt, wait: true });
+  await heardJoined([plain, first], link, attempt, false, false);
+  first.close();
+  assert.deepEqual(await plain.next(), { t: "host-gone" });
+  const again = linkId();
+  plain.send({ t: "join", link, attempt: again, wait: true });
+  await heardJoined([plain, second], link, again, false, false);
+  // One sender at a time: a second join without `group` never reaches the third.
+  const late = await wsClient(t, url);
+  late.send({ t: "join", link, attempt: linkId(), wait: true });
+  assert.deepEqual(await late.next(), { t: "refused", reason: "busy" });
+  await silent(third);
+});
+
 test("a sender that comes while another waits for its refused guest gets the parked join (0218)", async (t) => {
   const { url } = await holdServer(t, { takeoverMs: LONG_HOLD_MS });
   const link = linkId();
