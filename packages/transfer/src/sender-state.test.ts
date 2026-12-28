@@ -5,6 +5,7 @@ import { createLink, type Link } from "./link.ts";
 import type { OpenPath } from "./peer.ts";
 import {
   armedLinks,
+  arrivalNote,
   CHECK_ATTEMPTS,
   CHECK_DIFFERS,
   CHECK_EXPIRED,
@@ -2369,6 +2370,32 @@ for (const [how, end] of cutOff) {
     assert.equal("lastCheck" in (findRecipient(matched, linkId) ?? {}), false);
   });
 }
+
+test("once everything went out without a receipt, that stays noted until one comes, in place of a check cut off", () => {
+  const { state: s0, linkId } = withChecked();
+  const confirmed: SenderAction[] = [open(linkId), { type: "checked", linkId }];
+  const sent: SenderAction[] = [
+    ...confirmed,
+    { type: "accepted", linkId },
+    { type: "end-sent", linkId },
+  ];
+  const lost: SenderAction = { type: "dropped", linkId };
+  const after = (...actions: SenderAction[]) =>
+    findRecipient(run(s0, joined(linkId, A), ...actions).state, linkId) as Recipient;
+  const notes = (r: Recipient) => [arrivalNote(r), checkNote(r)];
+
+  assert.deepEqual(notes(after(...sent)), [undefined, undefined], "the receipt may still come");
+  assert.deepEqual(notes(after(...sent, lost)), ["now", undefined]);
+  const again = [...sent, lost, joined(linkId, B)];
+  assert.deepEqual(notes(after(...again)), ["earlier", undefined]);
+  assert.deepEqual(notes(after(...again, { type: "left", linkId })), ["earlier", undefined]);
+  const cut = after(...again, open(linkId), lost);
+  assert.equal(cut.lastCheck, "cut");
+  assert.deepEqual(notes(cut), ["earlier", undefined], "one plain line at most");
+  assert.deepEqual(notes(after(...again, open(linkId), differs(linkId))), ["earlier", "differed"]);
+  const receipt: SenderAction = { type: "receipt", linkId, match: true };
+  assert.deepEqual(notes(after(...again, ...sent, receipt)), [undefined, undefined]);
+});
 
 test("losing the server during a check ends nothing and notes nothing", () => {
   const { state: s0, linkId } = withChecked();

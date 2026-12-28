@@ -589,9 +589,31 @@ export function wentStraight(recipient: Recipient): boolean {
   return status === "delivered" && path !== undefined && path !== "relay" && !tookDetour(recipient);
 }
 
-/** What to say about the link's last check beside its status: a check cut off by the time limit or the fifth attempt is in the status already. */
-export function checkNote({ lastCheck, error }: Recipient): LastCheck | undefined {
-  return lastCheck === "cut" && (error === CHECK_EXPIRED || error === CHECK_LIMIT)
+/**
+ * Whether what was sent on the link may have arrived, for as long as that is all the page knows
+ * (decisions 0223 and 0244): "now" until the next try starts, then "earlier" until one is confirmed.
+ */
+export function arrivalNote(recipient: Recipient): "now" | "earlier" | undefined {
+  // A closed link's own sentence says that it wasn't confirmed.
+  if (
+    !recipient.unconfirmed ||
+    recipient.status === "delivered" ||
+    recipient.error === LINK_CLOSED
+  ) {
+    return undefined;
+  }
+  return recipient.retried ? "earlier" : "now";
+}
+
+/**
+ * What to say about the link's last check beside its status. A check cut off isn't said when the
+ * status has it already (the time limit, the fifth attempt), or beside `arrivalNote`, which asks
+ * the sender to do something.
+ */
+export function checkNote(recipient: Recipient): LastCheck | undefined {
+  const { lastCheck, error } = recipient;
+  return lastCheck === "cut" &&
+    (error === CHECK_EXPIRED || error === CHECK_LIMIT || arrivalNote(recipient))
     ? undefined
     : lastCheck;
 }
