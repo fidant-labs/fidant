@@ -5,11 +5,11 @@ import {
   PutInstancePublicPortsCommand,
 } from "@aws-sdk/client-lightsail";
 import { GetParameterCommand, PutParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
-import { configFromEnv, runOnce } from "./cap.mts";
+import { configFromEnv, required, runOnce } from "./cap.mts";
 
 const lightsail = new LightsailClient({});
 const ssm = new SSMClient({});
-const parameter = "/fidant/relay-cap";
+const parameter = required(process.env, "STATE_PARAMETER");
 
 async function metricSum(instanceName, metricName, startTime, endTime) {
   const { metricData = [] } = await lightsail.send(

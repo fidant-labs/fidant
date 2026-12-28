@@ -17,14 +17,17 @@ import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { addStacks } from "./app.ts";
 import {
+  boxAllowanceBytes,
   certificateIds,
   certificateRecords,
   hostedZoneIds,
+  overageUsdPerGb,
   pageTargets,
   relayCapRoleName,
   relayMasterGeneration,
   relayName,
   relayOutput,
+  relayOverageBudgetUsd,
   relays,
   signalName,
   signals,
@@ -2290,14 +2293,16 @@ test("the relay cap checks the relay box's traffic every 5 minutes", () => {
     "BOXES",
     "BUDGET_USD",
     "RELAYS",
+    "STATE_PARAMETER",
     "STATUS_URL",
     "USD_PER_GB",
   ]);
-  assert.equal(variables.ALLOWANCE_BYTES, "2000000000000");
+  assert.equal(variables.ALLOWANCE_BYTES, String(boxAllowanceBytes));
   assert.equal(variables.BUDGET_USD, "20");
-  assert.equal(variables.USD_PER_GB, "0.09");
+  assert.equal(variables.USD_PER_GB, String(overageUsdPerGb));
   assert.equal(variables.RELAYS, '["sto"]');
   assert.equal(variables.STATUS_URL, "https://sto.signal.fidant.se/relay-status");
+  assert.equal(variables.STATE_PARAMETER, "/fidant/relay-cap");
   assert.deepEqual(sdkCall(variables.BOXES), [
     {
       box: `{Ref:${relayId}}`,
@@ -2305,7 +2310,21 @@ test("the relay cap checks the relay box's traffic every 5 minutes", () => {
       cappedPorts: relayCamelPorts.slice(0, 2),
     },
   ]);
-  box.hasResourceProperties("AWS::Events::Rule", { ScheduleExpression: "rate(5 minutes)" });
+  const cap = onlyId(box, "AWS::Lambda::Function", /^RelayCap/);
+  const rule = onlyId(box, "AWS::Events::Rule", /^RelayCapSchedule/);
+  const schedule = box.findResources("AWS::Events::Rule")[rule]?.Properties;
+  assert.equal(schedule.ScheduleExpression, "rate(5 minutes)");
+  assert.equal(schedule.State, "ENABLED");
+  assert.deepEqual(
+    schedule.Targets.map(({ Arn, RetryPolicy }: Record<string, unknown>) => ({ Arn, RetryPolicy })),
+    [{ Arn: { "Fn::GetAtt": [cap, "Arn"] }, RetryPolicy: { MaximumRetryAttempts: 0 } }],
+  );
+  box.hasResourceProperties("AWS::Lambda::Permission", {
+    Action: "lambda:InvokeFunction",
+    FunctionName: { "Fn::GetAtt": [cap, "Arn"] },
+    Principal: "events.amazonaws.com",
+    SourceArn: { "Fn::GetAtt": [rule, "Arn"] },
+  });
   box.hasResourceProperties("AWS::Lambda::EventInvokeConfig", { MaximumRetryAttempts: 0 });
 });
 
@@ -2393,8 +2412,12 @@ test("relay traffic past 80 %, the cap, and a failing cap email the alert addres
   const notify = [alertTopic(box)];
   const now = new Date();
   for (const [name, threshold, logged] of [
-    ["Fidant relay traffic past 80 % of the allowance", 1_600_000_000_000, metricLine(0, now)],
-    ["Fidant relay stopped: overage budget reached", 20, overageLine(0, now)],
+    [
+      "Fidant relay traffic past 80 % of the allowance",
+      0.8 * boxAllowanceBytes,
+      metricLine(0, now),
+    ],
+    ["Fidant relay stopped: overage budget reached", relayOverageBudgetUsd, overageLine(0, now)],
     ["Fidant relay cap failing", 1, undefined],
   ] as const) {
     const alarm = byName(name);
@@ -2414,6 +2437,22 @@ test("relay traffic past 80 %, the cap, and a failing cap email the alert addres
       assert.equal(alarm.TreatMissingData, "ignore");
     }
   }
+  const { AlarmActions, OKActions, AlarmName, ...failing } =
+    byName("Fidant relay cap failing") ?? {};
+  assert.deepEqual(failing, {
+    Namespace: "AWS/Lambda",
+    MetricName: "Errors",
+    Dimensions: [
+      { Name: "FunctionName", Value: { Ref: onlyId(box, "AWS::Lambda::Function", /^RelayCap/) } },
+    ],
+    Statistic: "Sum",
+    Period: 300,
+    Threshold: 1,
+    ComparisonOperator: "GreaterThanOrEqualToThreshold",
+    EvaluationPeriods: 3,
+    DatapointsToAlarm: 3,
+    TreatMissingData: "notBreaching",
+  });
 });
 
 test("a relay that is down and a status that can't be read each email the alert address after 10 minutes", () => {
@@ -2604,13 +2643,19 @@ test("fidant-poc has one load balancer, which the alarm that sums every load bal
   assert.equal(balancers.length, 1);
 });
 
+const capFolder = new URL("./relay-cap/", import.meta.url);
+const capFiles = readdirSync(capFolder).filter((name) => !name.endsWith(".test.ts"));
+
+function imported(source: string): string[] {
+  return [...source.matchAll(/\b(?:from|import)\s*(?:["']([^"']+)["']|\(([^)]*)\))/g)].map(
+    ([, name, dynamic]) => name ?? /^\s*["']([^"']+)["']\s*$/.exec(dynamic ?? "")?.[1] ?? "?",
+  );
+}
+
 test("the cap's Lambda code imports nothing outside its folder", () => {
-  const folder = new URL("./relay-cap/", import.meta.url);
-  const files = readdirSync(folder).filter((name) => !name.endsWith(".test.ts"));
-  assert.ok(files.includes("index.mjs"));
-  for (const file of files) {
-    const source = readFileSync(new URL(file, folder), "utf8");
-    for (const [, specifier = ""] of source.matchAll(/\bfrom\s+["']([^"']+)["']/g)) {
+  assert.ok(capFiles.includes("index.mjs"));
+  for (const file of capFiles) {
+    for (const specifier of imported(readFileSync(new URL(file, capFolder), "utf8"))) {
       if (specifier.startsWith(".")) {
         assert.ok(specifier.startsWith("./") && !specifier.includes(".."), `${file}: ${specifier}`);
       } else if (!specifier.startsWith("node:")) {
@@ -3195,13 +3240,19 @@ test("the mail pause turns off sending for fidant-mail and nothing else", async 
   assert.deepEqual(sent, [{ ConfigurationSetName: "fidant-mail", SendingEnabled: false }]);
 });
 
-test("the cap's box listing follows the next page token across pages", () => {
-  const folder = new URL("./relay-cap/", import.meta.url);
+function capAsset(): string {
   const asset = mkdtempSync(join(tmpdir(), "relay-cap-"));
+  // Without its own package.json, a parent folder's "type": "module" would make the load tests pass.
+  writeFileSync(join(asset, "package.json"), "{}");
+  for (const file of capFiles) {
+    copyFileSync(new URL(file, capFolder), join(asset, file));
+  }
+  return asset;
+}
+
+test("the cap's handler keeps its state in STATE_PARAMETER and lists the boxes across pages", () => {
+  const asset = capAsset();
   try {
-    for (const file of readdirSync(folder).filter((name) => !name.endsWith(".test.ts"))) {
-      copyFileSync(new URL(file, folder), join(asset, file));
-    }
     const lightsail = `
 export const requests = [];
 export class GetInstancesCommand { constructor(input) { this.input = input; } }
@@ -3217,10 +3268,12 @@ export class LightsailClient {
   }
 }`;
     const ssm = `
-export class GetParameterCommand {}
-export class PutParameterCommand {}
+export const names = [];
+export class GetParameterCommand { constructor(input) { this.input = input; } }
+export class PutParameterCommand { constructor(input) { this.input = input; } }
 export class SSMClient {
   async send(command) {
+    names.push(command.input.Name);
     if (command instanceof GetParameterCommand) throw Object.assign(new Error("none"), { name: "ParameterNotFound" });
     return {};
   }
@@ -3242,11 +3295,13 @@ globalThis.fetch = async () => { throw new Error("offline"); };
 Object.assign(process.env, {
   BOXES: JSON.stringify([{ box: "fidant-relay-sto-a", openPorts: [{ fromPort: 1, toPort: 1, protocol: "tcp" }], cappedPorts: [{ fromPort: 1, toPort: 1, protocol: "tcp" }] }]),
   ALLOWANCE_BYTES: "1000", BUDGET_USD: "1", USD_PER_GB: "1", RELAYS: '["sto"]', STATUS_URL: "https://example.test/status",
+  STATE_PARAMETER: "/test/state",
 });
 const { handler } = await import("./index.mjs");
 const { requests } = await import("@aws-sdk/client-lightsail");
+const { names } = await import("@aws-sdk/client-ssm");
 await handler();
-process.stdout.write(JSON.stringify({ requests, lines }));`;
+process.stdout.write(JSON.stringify({ requests, names, lines }));`;
     const run = spawnSync(
       process.execPath,
       ["--no-experimental-detect-module", "--input-type=module", "-e", script],
@@ -3258,6 +3313,7 @@ process.stdout.write(JSON.stringify({ requests, lines }));`;
       [undefined, "page-2"].map((token) => token ?? null),
       run.stderr,
     );
+    assert.deepEqual(out.names, ["/test/state", "/test/state"]);
     const counts = (out.lines as string[])
       .map((line) => JSON.parse(line))
       .filter((line) => "RelayBoxes" in line)
@@ -3268,13 +3324,9 @@ process.stdout.write(JSON.stringify({ requests, lines }));`;
   }
 });
 
-test("the cap's Lambda code loads the way Lambda loads it: no package.json, no syntax detection", () => {
-  const folder = new URL("./relay-cap/", import.meta.url);
-  const asset = mkdtempSync(join(tmpdir(), "relay-cap-"));
+test("the cap's Lambda code loads the way Lambda loads it: no module type, no syntax detection", () => {
+  const asset = capAsset();
   try {
-    for (const file of readdirSync(folder).filter((name) => !name.endsWith(".test.ts"))) {
-      copyFileSync(new URL(file, folder), join(asset, file));
-    }
     const stub = [
       "LightsailClient",
       "GetInstanceMetricDataCommand",
@@ -3300,7 +3352,7 @@ test("the cap's Lambda code loads the way Lambda loads it: no package.json, no s
         "-e",
         "const { handler } = await import('./index.mjs'); console.log(typeof handler);",
       ],
-      { cwd: asset, encoding: "utf8" },
+      { cwd: asset, encoding: "utf8", env: { ...process.env, STATE_PARAMETER: "/test/state" } },
     );
     assert.equal(loaded.stdout.trim(), "function", loaded.stderr);
   } finally {

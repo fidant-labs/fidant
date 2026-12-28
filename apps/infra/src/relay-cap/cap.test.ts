@@ -131,11 +131,13 @@ test("the estimate matches AWS pricing example 2 (4 TB pool, 2.2 TB in, 2.1 TB o
   assert.equal(cost(t(2100 * GB, 2200 * GB)).overageUsd.toFixed(6), (0.3 * 1000 * 0.09).toFixed(6));
 });
 
-test("an estimate exactly at the budget caps", () => {
+test("an estimate exactly at the budget caps, and one byte less doesn't", () => {
   const exact = { allowanceBytes: TB, budgetUsd: 20, usdPerGb: 0.5 };
   const result = decide(undefined, "2026-11", { a: t(TB + 40 * GB) }, exact);
   assert.equal(result.overageUsd, 20);
   assert.equal(result.ports, "capped");
+  const under = decide(undefined, "2026-11", { a: t(TB + 40 * GB - 1) }, exact);
+  assert.equal(under.ports, "keep");
 });
 
 test("the estimate stays above the bill in AWS FAQ example 1 (1 TB pool, 600 GB in, 700 GB out)", () => {
@@ -203,8 +205,20 @@ test("months roll over in UTC", () => {
 test("a malformed state throws instead of starting over", () => {
   assert.equal(parseState(undefined), undefined);
   assert.throws(() => parseState("{"));
-  assert.throws(() => parseState('{"month":"2026-11"}'));
-  assert.throws(() => parseState('{"month":"2026-11","boxes":{"a":"1"},"capped":false}'));
+  for (const bad of [
+    "null",
+    "7",
+    '{"month":"2026-11"}',
+    '{"month":202611,"boxes":{},"capped":false}',
+    '{"month":"2026-1","boxes":{},"capped":false}',
+    '{"month":"2026-11","boxes":null,"capped":false}',
+    '{"month":"2026-11","boxes":"a","capped":false}',
+    '{"month":"2026-11","boxes":{},"capped":"false"}',
+    '{"month":"2026-11","boxes":{}}',
+    '{"month":"2026-11","boxes":{"a":"1"},"capped":false}',
+  ]) {
+    assert.throws(() => parseState(bad), /malformed/, bad);
+  }
   for (const bad of [
     "-1",
     '{"in":1}',
@@ -355,7 +369,7 @@ function fake(over: Partial<CapDeps> & { bytes?: number; state?: string } = {}) 
   return { deps, calls, args };
 }
 
-test("a run sums the month so far over every box, caps each box's ports, then saves the state", async () => {
+test("a run sums the month so far over every box, saves the state, then caps each box's ports", async () => {
   const { deps, calls, args } = fake();
   await runCap(deps, config, now);
   const start = new Date("2026-11-01T00:00:00Z");
@@ -371,9 +385,9 @@ test("a run sums the month so far over every box, caps each box's ports, then sa
     "readState",
     "boxTraffic",
     "boxTraffic",
-    "putPorts",
-    "putPorts",
     "writeState",
+    "putPorts",
+    "putPorts",
     "log",
     "log",
   ]);
@@ -448,17 +462,85 @@ test("a failed metrics read saves nothing", async () => {
   assert.equal(args.putPorts.length, 0);
 });
 
-test("a failed port change on any box saves nothing", async () => {
-  const { deps, args } = fake({
-    async putPorts(box) {
-      if (box === "relay-1") {
-        throw new Error("lightsail down");
-      }
-    },
+const december = new Date("2026-12-01T00:04:00Z");
+const underBudget = JSON.stringify({ month: "2026-11", boxes: {}, capped: false });
+const cappedState = JSON.stringify({ month: "2026-11", boxes: {}, capped: true });
+
+for (const { title, state, bytes, at, fails, after } of [
+  {
+    title: "capping, state not saved",
+    state: underBudget,
+    bytes: capOut,
+    at: now,
+    fails: "writeState",
+    after: { ports: "open", capped: false },
+  },
+  {
+    title: "capping, state saved and one box not closed",
+    state: underBudget,
+    bytes: capOut,
+    at: now,
+    fails: "putPorts",
+    after: { ports: "mixed", capped: true },
+  },
+  {
+    title: "reopening, one box not opened",
+    state: cappedState,
+    bytes: 0,
+    at: december,
+    fails: "putPorts",
+    after: { ports: "mixed", capped: true },
+  },
+  {
+    title: "reopening, ports opened and state not saved",
+    state: cappedState,
+    bytes: 0,
+    at: december,
+    fails: "writeState",
+    after: { ports: "open", capped: true },
+  },
+] as const) {
+  test(`a run that stops halfway is put right by the next one, in the same month or the next: ${title}`, async () => {
+    for (const [nextRun, nextBytes, end] of [
+      [at, bytes, bytes === capOut ? "closed" : "open"],
+      [new Date("2027-01-01T00:04:00Z"), 0, "open"],
+    ] as const) {
+      const first = state === cappedState ? "closed" : "open";
+      const world = {
+        state: state as string,
+        ports: { "box-1": first, "relay-1": first } as Record<string, string>,
+      };
+      const deps = (read: number, failing?: string) =>
+        fake({
+          bytes: read,
+          state: world.state,
+          async writeState(json) {
+            if (failing === "writeState") {
+              throw new Error("ssm down");
+            }
+            world.state = json;
+          },
+          async putPorts(box, ports) {
+            if (failing === "putPorts" && box === "relay-1") {
+              throw new Error("lightsail down");
+            }
+            world.ports[box] = ports === open || ports === relayOpen ? "open" : "closed";
+          },
+        }).deps;
+      const portsNow = () => {
+        const [one, ...rest] = new Set(Object.values(world.ports));
+        return rest.length > 0 ? "mixed" : one;
+      };
+      await assert.rejects(runCap(deps(bytes, fails), config, at));
+      assert.deepEqual({ ports: portsNow(), capped: JSON.parse(world.state).capped }, after);
+      await runCap(deps(nextBytes), config, nextRun);
+      assert.deepEqual(
+        { ports: portsNow(), capped: JSON.parse(world.state).capped },
+        { ports: end, capped: end === "closed" },
+      );
+    }
   });
-  await assert.rejects(runCap(deps, config, now));
-  assert.equal(args.writeState.length, 0);
-});
+}
 
 const json = "application/json";
 
