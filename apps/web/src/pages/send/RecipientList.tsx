@@ -110,6 +110,8 @@ export function RecipientList({
   const { t } = useI18n();
   // The name whose activity log is open.
   const [logOf, setLogOf] = useState<string>();
+  // The links the chat took a post of. One that got no answer isn't here, though it may be in the chat.
+  const [posted, setPosted] = useState<ReadonlySet<string>>(new Set());
   const unanswered = (r: Recipient) =>
     r.status === "checking" &&
     checks[r.linkId] !== undefined &&
@@ -162,6 +164,7 @@ export function RecipientList({
               post={post}
               channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
               onPosting={onPosting}
+              onPosted={() => setPosted((before) => new Set(before).add(recipient.linkId))}
             />
           );
         })}
@@ -185,7 +188,11 @@ export function RecipientList({
         texts={{
           ...t.send.check,
           ask: (linkId, name) =>
-            t.send.check.ask(name, channelLinks.has(linkId) ? post?.channel : undefined),
+            t.send.check.ask(
+              name,
+              channelLinks.has(linkId) ? post?.channel : undefined,
+              posted.has(linkId),
+            ),
         }}
       />
     </>
@@ -216,6 +223,8 @@ type RowProps = {
   /** The channel this card was made for, or undefined for a card made for a person. */
   channel: string | undefined;
   onPosting(): void;
+  /** The chat took this card's post. */
+  onPosted(): void;
 };
 
 function RecipientRow({
@@ -230,6 +239,7 @@ function RecipientRow({
   post,
   channel,
   onPosting,
+  onPosted,
 }: RowProps) {
   const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
     recipient;
@@ -289,7 +299,9 @@ function RecipientRow({
         ? t.send.chat.waiting(channel)
         : t.send.chat.unposted
       : status === "connecting" || status === "checking" || status === "offered"
-        ? t.send.chat.opened(channel)
+        ? postState === "posted"
+          ? t.send.chat.opened(channel)
+          : t.send.status.offered(name, channel)
         : undefined;
   const straight = wentStraight(recipient);
   // During the check, its dialog or the Compare number button says the rest.
@@ -334,6 +346,9 @@ function RecipientRow({
     setPosting({ url, state: "sending" });
     const ok = await sent;
     noteTakesFocus.current = document.activeElement === button;
+    if (ok) {
+      onPosted();
+    }
     setPosting(ok ? { url, state: "posted", at: Date.now() } : { url, state: "failed" });
   };
   return (
@@ -437,7 +452,11 @@ function RecipientRow({
                               : error === SENDER_OUTDATED
                                 ? t.send.status.senderOutdated(name, channel)
                                 : error === RECIPIENT_OUTDATED
-                                  ? t.send.status.recipientOutdated(name, channel)
+                                  ? t.send.status.recipientOutdated(
+                                      name,
+                                      channel,
+                                      channel !== undefined && postState === "posted",
+                                    )
                                   : error === FILE_LOST
                                     ? t.send.lostLink
                                     : statusLine}
