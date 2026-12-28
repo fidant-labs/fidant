@@ -36,8 +36,9 @@
 // - No email. With `check`, every link the run hosts (but an answered request's) has the
 //   safety number on, as the page's with its check ticked: the controller reports each number
 //   (`onCheckNumber`), the view shows it, and `confirm` gives the sender's verdict. The number
-//   is never logged. A request whose FORM asks for the number reports it too, with no check to
-//   confirm: `fidant submit` prints it for the requester to compare (0120 point 4).
+//   is never logged. A request whose FORM asks for the number reports it too: `fidant submit`
+//   prints it for the requester to compare (0120 point 4). With `askNumber` the sender is asked
+//   about a request's number first, whatever FORM says (0127 point 9).
 //
 // A dropped signaling socket is taken over as the page does (0033): the
 // controller keeps each link's resume token for its attempt in memory only, and
@@ -142,7 +143,7 @@ export type SenderOptions = SenderInput & {
   /**
    * Called with a check link's safety number once its channel opens, for the view to show and
    * the sender to compare, and with a request's when its FORM asks for it (0120), unless
-   * `askNumber` shows it. Never log it.
+   * `askNumber` asks about it. Never log it.
    */
   onCheckNumber?(linkId: string, number: string): void;
   /**
@@ -494,8 +495,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       }
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
-  // Whether this connection's FORM asks to show the number.
+  // Whether this connection's FORM asks to show the number, and whether the sender said that one matches.
   let numberAsked = false;
+  let numberMatched = false;
   const onForm = async (
     linkId: string,
     fields: Field[],
@@ -551,6 +553,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           }
         });
       });
+      numberMatched = true;
     }
     if (!answer) {
       answer = fill(fields);
@@ -619,7 +622,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         break;
       case "check-number":
         // Only forwarded: the sender never logs it. fidant submit prints a request's (0120).
-        if (!form || (numberAsked && !options.askNumber)) {
+        if (!form || (numberAsked && (numberMatched || !options.askNumber))) {
           options.onCheckNumber?.(event.linkId, event.number);
         }
         break;

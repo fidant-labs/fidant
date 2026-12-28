@@ -1492,7 +1492,7 @@ test("--check ends with exit 1 on n, and sends nothing", async (t) => {
   assert.equal(run.frames(), 1, "only INIT");
   assert.match(
     run.err.text,
-    /\nThe safety numbers differ, so nothing was sent\. .*new request link/,
+    /\nThe safety numbers don't match, so nothing was sent\. .*new request link/,
   );
   assert.ok(run.restored());
 });
@@ -1507,24 +1507,28 @@ test("--check ends with exit 1 on a group's form, with no question and nothing s
   assert.ok(run.keys.untouched());
 });
 
-test("--check asks before any text, again on each new connection, and no more after y", async (t) => {
-  const run = await typing(t, { check: true });
-  const first = await run.open(ATTEMPT, undefined, "111 111");
-  await run.numbered("111 111");
-  first.onClose?.("channel-closed");
-  await until(() => run.err.text.includes("The connection ended before you answered.\n"));
-  const second = await run.open(ATTEMPT_2, undefined, "222 222");
-  await run.numbered("222 222");
-  assert.ok(!run.err.text.includes(fieldPrompt("Code")), "no text is asked for yet");
-  run.keys.type("y");
-  await run.prompted();
-  second.onClose?.("channel-closed");
-  await run.open(`${"C".repeat(21)}A`, undefined, "333 333");
-  await run.type("hunter2\r");
-  assert.equal(await run.code, EXIT.declined);
-  assert.ok(!run.err.text.includes("333 333"), "a match holds for the link");
-  assert.ok(run.restored());
-});
+for (const asks of [true, false]) {
+  test(`--check asks before any text, again on each new connection, and no more after y (${asks})`, async (t) => {
+    const run = await typing(t, { check: true });
+    const first = await run.open(ATTEMPT, undefined, "111 111", asks);
+    await run.numbered("111 111");
+    first.onClose?.("channel-closed");
+    await until(() => run.err.text.includes("The connection ended before you answered.\n"));
+    const second = await run.open(ATTEMPT_2, undefined, "222 222", asks);
+    await run.numbered("222 222");
+    assert.ok(!run.err.text.includes(fieldPrompt("Code")), "no text is asked for yet");
+    run.keys.type("y");
+    await run.prompted();
+    second.onClose?.("channel-closed");
+    await run.open(`${"C".repeat(21)}A`, undefined, "333 333", asks);
+    await run.type("hunter2\r");
+    assert.equal(await run.code, EXIT.declined);
+    assert.equal(run.err.text.match(/Press y/g)?.length, 2, "a match holds for the link");
+    // The requester may still be asked about it, and then needs it read out.
+    assert.equal(run.err.text.includes("Safety number: 333 333\n"), asks);
+    assert.ok(run.restored());
+  });
+}
 
 test("--check stops --wait while it asks, and the fifth connection's end sends nothing", async (t) => {
   const run = await typing(t, { check: true, fields: ONE_FILE });

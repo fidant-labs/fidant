@@ -60,7 +60,7 @@ const USED_UP = `The connection to the requester's side ended ${CHECK_ATTEMPTS} 
 
 /** The end line when the person at the terminal said that the safety numbers differ (0127). */
 const DIFFERS =
-  "The safety numbers differ, so nothing was sent. Someone may be in between. Ask the person who wants this for a new request link, sent another way than this one.";
+  "The safety numbers don't match, so nothing was sent. The link may not be theirs, or someone may be in between. Ask the person who wants this for a new request link, sent another way than this one.";
 
 /** The end line when --check met a group's link, which has no safety number (0127 point 8). */
 const NO_NUMBER =
@@ -264,7 +264,7 @@ export async function runSend(
     signal: AbortSignal,
   ): Promise<boolean | undefined> => {
     const same = await askKey(
-      `Safety number: ${number}\nAsk the person who wants this to read theirs to you by phone or in person, not in the messages the link came in.`,
+      `Safety number: ${number}\nAsk the person who wants this to read theirs to you by phone or in person, not in the messages the link came in. If they see no number, don't send: press n, and ask for a new link another way.`,
       "Press y if it is the same number, n if it differs.",
       signal,
       {
