@@ -802,7 +802,7 @@ export const transfer: TransferText = {
       numberHint:
         "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan du tar emot det avsändaren skickar, så att du vet vem det kom från.",
       groupNote:
-        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem bara i den här fliken: inget hamnar på din disk förrän du trycker på Ladda ner, och tar du bort länken försvinner de.",
+        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem bara i den här fliken: ingen fil hamnar på din disk förrän du trycker på dess Ladda ner, och tar du bort länken försvinner de.",
       max: "Sluta efter",
       maxUnit: "svar",
       maxHint:

@@ -732,7 +732,7 @@ export const sv: { technical: Technical } = {
             id: "group",
             heading: "Samla in från en grupp",
             body: [
-              "Välj En grupp under Vem som skickar in innan du trycker på Lägg till länk för att samla in från många personer med en länk, till exempel till en lunchbeställning eller underskrivna blanketter från en klass. En gruppförfrågan tar emot upp till 32 MiB filer per svar och håller dem bara i fliken: inget hamnar på din disk förrän du trycker på Ladda ner.",
+              "Välj En grupp under Vem som skickar in innan du trycker på Lägg till länk för att samla in från många personer med en länk, till exempel till en lunchbeställning eller underskrivna blanketter från en klass. En gruppförfrågan tar emot upp till 32 MiB filer per svar och håller dem bara i fliken: ingen fil hamnar på din disk förrän du trycker på dess Ladda ner.",
               "Alla som har länken kan skicka in, så ofta de vill. Sidan tar emot varje svar utan ditt klick och listar det med avsändarens namn, som inte är kontrollerat. Det finns inget nyckelfingeravtryck att kontrollera.",
               "Ladda ner svaren (CSV) sparar svaren i en fil för kalkylprogram: en rad per svar, med filer bara som filnamn. Filen är inte krypterad, och det står i den att namnen inte är verifierade.",
               "Håll fliken öppen medan du samlar in. Förfrågan tar slut, och länken slutar fungera, när du trycker på Sluta samla in, när den har fått så många svar som du valde under Sluta efter (100 om inte du eller en mallänk anger ett annat antal) eller när du stänger fliken.",
