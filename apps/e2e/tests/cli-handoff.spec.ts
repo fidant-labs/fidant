@@ -823,7 +823,8 @@ test.describe("in a Swedish browser", () => {
       expect(questions).toEqual([]);
 
       // The CLI's address is the English page's, so the browser loads it, once the person says yes.
-      await sender.goto(cli.address).catch(() => {});
+      // Not awaited: in Firefox it waits for its whole timeout after the no.
+      void sender.goto(cli.address).catch(() => {});
       await expect.poll(() => questions).toEqual(["beforeunload"]);
       await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE_SV}`);
       await expect(box).toHaveValue(secret);
