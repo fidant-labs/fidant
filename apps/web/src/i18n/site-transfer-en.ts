@@ -351,7 +351,7 @@ export const transfer = {
     check: {
       hint: "With a safety number, you compare 6 digits with them by phone or in person before anything is sent, so you know nobody is in between.",
       ask: (name: string, channel?: string, posted = false) =>
-        `Ask ${channel ? `whoever opened it${posted ? ` in ${channel}` : ""}` : name} to read the number on their screen. Does it match?`,
+        `Ask ${channel ? (posted ? `whoever opened the link in ${channel}` : "the person the link is for") : name} to read the number on their screen. Does it match?`,
       tip: "Do it in a call or face to face, so you can tell who you're talking to.",
       matches: "It matches",
       differs: "It differs",
@@ -394,7 +394,7 @@ export const transfer = {
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
       recipientOutdated: (name: string, channel?: string, posted = false) =>
-        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${posted ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
+        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened the link${posted ? ` in ${channel}` : ""}` : "them"} to reload that page.`,
     },
     /** In place of `status.delivered` when all of it is known to have gone directly. The card's title names the link, so only screen readers get `through`. */
     straight: {

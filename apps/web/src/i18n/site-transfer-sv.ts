@@ -300,7 +300,7 @@ export const transfer: TransferText = {
     check: {
       hint: "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan något skickas, så att du vet att ingen är emellan.",
       ask: (name: string, channel?: string, posted = false) =>
-        `Be ${channel ? `den som öppnade den${posted ? ` i ${channel}` : ""}` : name} läsa upp numret på sin skärm. Stämmer det?`,
+        `Be ${channel ? (posted ? `den som öppnade länken i ${channel}` : "den som länken är till för") : name} läsa upp numret på sin skärm. Stämmer det?`,
       tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med.",
       matches: "Det stämmer",
       differs: "Det skiljer sig",
@@ -343,7 +343,7 @@ export const transfer: TransferText = {
       senderOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
       recipientOutdated: (name: string, channel?: string, posted = false) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${posted ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
+        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på det du skickar. Be ${channel ? `den som öppnade länken${posted ? ` i ${channel}` : ""}` : "mottagaren"} att ladda om den sidan.`,
     },
     straight: {
       status: "Levererat direkt till deras enhet",

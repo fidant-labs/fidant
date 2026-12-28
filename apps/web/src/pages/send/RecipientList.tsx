@@ -455,7 +455,7 @@ function RecipientRow({
                                   ? t.send.status.recipientOutdated(
                                       name,
                                       channel,
-                                      channel !== undefined && postState === "posted",
+                                      postState === "posted",
                                     )
                                   : error === FILE_LOST
                                     ? t.send.lostLink
