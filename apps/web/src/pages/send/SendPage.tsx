@@ -21,7 +21,7 @@ import { MAX_ITEMS } from "@fidant/transfer/bundle";
 import { fileProblem } from "@fidant/transfer/frames";
 import type { FileSource } from "@fidant/transfer/send-file";
 import { ALL_CAPABILITIES, createSenderController } from "@fidant/transfer/sender-controller";
-import { arrivalNote, initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
+import { initialSenderState, type SenderState } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
@@ -56,6 +56,7 @@ import { type ActivityLogs, nextSendLogs } from "../../lib/send-activity.ts";
 import { useLeaveWarning } from "../../lib/use-leave-warning.ts";
 import { type Hash, usePrepared } from "../../lib/use-prepared.ts";
 import { useSender } from "../../lib/use-sender.ts";
+import { countText } from "./count-text.ts";
 import { ConnectionOptions, type RecipientFields, RecipientForm } from "./RecipientForm.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 import { SendBarRow } from "./SendBar.tsx";
@@ -798,10 +799,9 @@ export function SendPage({
   }, [cue, added]);
   // Asked only once there is a link to wait for.
   const notifyMe = useNotifyMe("notify", hasRecipients);
-  const maybe = sender.recipients.filter(arrivalNote).length;
-  const sendingText = `${t.send.sendingBar(delivered, sender.recipients.length)}${t.send.maybeArrived(maybe)}`;
+  // Without the links that may have arrived (countText): each card says that aloud at the same moment.
   const barText = unfinished
-    ? `${sendingText}. ${keepOpen(t)}.`
+    ? `${t.send.sendingBar(delivered, sender.recipients.length)}. ${keepOpen(t)}.`
     : `${t.send.allDone}. ${t.send.closeTab}.`;
   // The trace drawer's facts: a lone file's own, or what goes.
   const about = (secrets.length === 0 && files.length === 1 && files[0]) || file;
@@ -1074,7 +1074,7 @@ export function SendPage({
         <SendBarRow
           status={status}
           stepText={stepText}
-          sendingText={sendingText}
+          sendingText={countText(t, sender.recipients)}
           notifyMe={notifyMe}
           onNewSend={onNewSend}
         />

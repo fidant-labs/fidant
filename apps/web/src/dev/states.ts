@@ -553,6 +553,23 @@ export const STATES: readonly DevState[] = [
       },
     ]),
   ),
+  send(2, "May have arrived, three links", () =>
+    sending([
+      { name: "Anna", steps: [...SENDING, on("end-sent"), on("dropped")] },
+      { name: "Erik", steps: DELIVERED },
+      {
+        name: "Sara",
+        steps: [
+          ...SENDING,
+          on("end-sent"),
+          on("dropped"),
+          joined(true, "again"),
+          on("channel-open"),
+          on("dropped"),
+        ],
+      },
+    ]),
+  ),
   send(2, "May have arrived, then numbers differed", () =>
     sending([
       {

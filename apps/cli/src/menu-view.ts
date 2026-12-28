@@ -75,7 +75,8 @@ export type What = "file" | "secret" | "transfer";
 const errors = (what: What, upgrade: string): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
   [CHECKSUM_MISMATCH]: "their checksum did not match",
-  [TOO_SMALL_FOR_TEXT]: "the secret wasn't sent: its length would have shown on this connection",
+  [TOO_SMALL_FOR_TEXT]:
+    "the secret wasn't sent this time: its length would have shown on this connection",
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
   [CHECK_EXPIRED]: "the safety number wasn't confirmed in time",
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
@@ -98,7 +99,7 @@ export function noteLines(recipient: Recipient, style: Style): string[] {
     ...(check === "differed" ? MISMATCHED.map(style.red) : check === "cut" ? [CUT_OFF] : []),
     ...(arrival
       ? [
-          `${arrival === "now" ? "What you sent" : "An earlier try"} may have arrived. Ask them before you send it again.`,
+          `${arrival === "now" ? "What you sent" : "An earlier try"} may have arrived. Ask ${printable(recipient.name)} before you send it again.`,
         ]
       : []),
   ];
@@ -126,6 +127,11 @@ export function recipientStatus(
       // The sender is asked to allow our relay for this link (decision 0036); render() adds the key.
       if (recipient.ask !== undefined) {
         return style.red("no direct route");
+      }
+      // It may have arrived, which the line under the row says, so nothing may be wrong: not in red.
+      if (recipient.error === INTERRUPTED && arrivalNote(recipient)) {
+        const atEnd = arrivalNote(recipient) === "now" ? " at the end" : "";
+        return style.dim(`interrupted${atEnd}; the link still works`);
       }
       // A drop or a failed check puts the recipient back to waiting with the
       // reason in `error`; the link still works, so say both.

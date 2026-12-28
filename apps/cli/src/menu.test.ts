@@ -302,7 +302,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
   assert.ok(!screen.includes(`${Buffer.byteLength(text)} B`), "nor its length");
   assert.ok(
     screen.endsWith(
-      "Anna: the secret wasn't sent: its length would have shown on this connection\n",
+      "Anna: the secret wasn't sent this time: its length would have shown on this connection\n",
     ),
   );
   assert.ok(!fake.errors.join("").includes("hunter2"));

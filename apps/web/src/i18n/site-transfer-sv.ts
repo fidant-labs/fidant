@@ -198,7 +198,7 @@ export const transfer: TransferText = {
     // No-break spaces keep the count on one line.
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0av\u00a0${total}\u00a0levererade`,
-    maybeArrived: (count: number) => (count ? `, ${count} kanske framme` : ""),
+    maybeArrived: (count: number) => `, ${count}\u00a0kan\u00a0ha\u00a0kommit\u00a0fram`,
     keepOpen: "Håll fliken öppen",
     keepOnScreen: "Ha sidan framme",
     // The bar shows these as two lines without full stops; a sentence built from them adds its own.
@@ -310,8 +310,8 @@ export const transfer: TransferText = {
       compare: "Jämför nummer",
       compareFor: (name: string) => `Jämför nummer för ${name}`,
       waiting: "Väntar på att de också bekräftar",
-      differed:
-        "Länken fungerar fortfarande. Be dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.",
+      differed: (sent: boolean) =>
+        `${sent ? "Om det inte kom fram, be" : "Länken fungerar fortfarande. Be"} dem trycka på Försök igen eller öppna länken igen, och jämför sedan det nya numret.`,
       mismatched:
         "Kontrollnumret markerades som felaktigt. En siffra kan ha hörts fel, eller så kan någon ha varit emellan.",
       cut: "En tidigare anslutning bröts innan kontrollnumret hade bekräftats.",
@@ -343,12 +343,14 @@ export const transfer: TransferText = {
       delivered: (name: string) => `Levererat via länken till ${name}`,
       interrupted: (name: string) =>
         `Överföringen via länken till ${name} avbröts. Länken kan öppnas igen för att försöka på nytt.`,
+      interruptedMaybe: (atEnd: boolean, name: string) =>
+        `Överföringen via länken till ${name} avbröts${atEnd ? " i slutet" : ""}. Om det inte kom fram kan länken öppnas igen.`,
       failed: (name: string) =>
         `Det du skickade kom inte fram oskadat via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
-      unconfirmed: (channel?: string) =>
-        `Det du skickade kan ha kommit fram, så fråga ${channel ? `i ${channel}` : "dem"} innan du skickar igen.`,
-      earlier: (channel?: string) =>
-        `Ett tidigare försök kan ha kommit fram, så fråga ${channel ? `i ${channel}` : "dem"} innan du skickar igen.`,
+      unconfirmed: (name: string, channel?: string) =>
+        `Det du skickade kan ha kommit fram, så fråga ${channel ? `i ${channel}` : name} innan du skickar igen.`,
+      earlier: (name: string, channel?: string) =>
+        `Ett tidigare försök kan ha kommit fram, så fråga ${channel ? `i ${channel}` : name} innan du skickar igen.`,
       senderOutdated: (name: string, channel?: string) =>
         `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
       recipientOutdated: (name: string, channel?: string) =>
@@ -946,7 +948,7 @@ export const transfer: TransferText = {
     },
     first: "Skriv eller klistra in hemligheten först.",
     unsendable: (name: string) =>
-      `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
+      `Hemligheten skickades inte via länken till ${name} den här gången, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
     receivingTitle: "Öppnar hemligheten…",
     doneTitle: (secrets: number) => (secrets > 1 ? "Här är hemligheterna" : "Här är hemligheten"),
     textLabel: "Hemligheten",

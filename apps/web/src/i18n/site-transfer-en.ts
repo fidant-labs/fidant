@@ -241,7 +241,7 @@ export const transfer = {
     sendingBar: (delivered: number, total: number) =>
       `${delivered}\u00a0of\u00a0${total}\u00a0delivered`,
     /** After that count, for the links whose receipt was lost (decision 0244). */
-    maybeArrived: (count: number) => (count ? `, ${count} may have arrived` : ""),
+    maybeArrived: (count: number) => `, ${count}\u00a0may\u00a0have\u00a0arrived`,
     keepOpen: "Keep the tab open",
     /** The same on a phone, which pauses a page that isn't on the screen, open or not. */
     keepOnScreen: "Keep this page on screen",
@@ -358,8 +358,9 @@ export const transfer = {
       compare: "Compare number",
       compareFor: (name: string) => `Compare number for ${name}`,
       waiting: "Waiting for them to confirm too",
-      differed:
-        "The link still works. Ask them to press Try again or open the link again, then compare the new number.",
+      /** `sent`: the card says that an earlier try may have arrived, so opening the link again depends on that. */
+      differed: (sent: boolean) =>
+        `${sent ? "If it didn't arrive, ask" : "The link still works. Ask"} them to press Try again or open the link again, then compare the new number.`,
       /** On the card from when a number differed until one matches: anyone who has the link can say so (decision 0242). */
       mismatched:
         "The safety number was marked as different. A digit may have been misheard, or someone may have been in between.",
@@ -395,14 +396,17 @@ export const transfer = {
       delivered: (name: string, channel?: string) => `Delivered through ${linkOf(name, channel)}`,
       interrupted: (name: string, channel?: string) =>
         `The transfer through ${linkOf(name, channel)} was interrupted. The link can be opened again to retry.`,
+      /** In its place beside `unconfirmed` or `earlier`. `atEnd`: this try was the one lost after all of it went out. */
+      interruptedMaybe: (atEnd: boolean, name: string, channel?: string) =>
+        `The transfer through ${linkOf(name, channel)} was interrupted${atEnd ? " at the end" : ""}. If it didn't arrive, the link can be opened again.`,
       failed: (name: string, channel?: string) =>
         `What you sent didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
       /** Beside any of these, from when a try was lost after all of it went out until the next one starts (decision 0244). */
-      unconfirmed: (channel?: string) =>
-        `What you sent may have arrived, so ask ${channel ? `in ${channel}` : "them"} before you send it again.`,
+      unconfirmed: (name: string, channel?: string) =>
+        `What you sent may have arrived, so ask ${channel ? `in ${channel}` : name} before you send it again.`,
       /** The same from then on, until one is confirmed. */
-      earlier: (channel?: string) =>
-        `An earlier try may have arrived, so ask ${channel ? `in ${channel}` : "them"} before you send it again.`,
+      earlier: (name: string, channel?: string) =>
+        `An earlier try may have arrived, so ask ${channel ? `in ${channel}` : name} before you send it again.`,
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
       recipientOutdated: (name: string, channel?: string) =>
@@ -1062,7 +1066,7 @@ export const transfer = {
     },
     first: "Write or paste the secret first.",
     unsendable: (name: string, channel?: string) =>
-      `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
+      `The secret wasn't sent through ${linkOf(name, channel)} this time, because its length would have shown on this connection. The link still works.`,
     receivingTitle: "Opening the secret…",
     doneTitle: (secrets: number): string =>
       secrets > 1 ? "Here are the secrets" : "Here's the secret",

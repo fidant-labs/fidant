@@ -545,7 +545,7 @@ for (const check of [false, true]) {
     }
     await expect(
       recipientRow(sender, name).getByText(
-        `The secret wasn't sent through ${name}'s link, because its length would have shown on this connection. The link still works.`,
+        `The secret wasn't sent through ${name}'s link this time, because its length would have shown on this connection. The link still works.`,
       ),
     ).toBeVisible();
     expect(await sender.evaluate(() => (globalThis as { sent?: number }).sent)).toBe(check ? 2 : 0);

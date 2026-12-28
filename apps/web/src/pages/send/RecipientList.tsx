@@ -252,8 +252,15 @@ function RecipientRow({
   const placed = passable || !(recipient.locked || asked || lost);
   const shareable = open && passable;
   const checkFailed = error === CHECK_EXPIRED || error === CHECK_LIMIT;
+  // It may have arrived, so nothing may be wrong: not in red.
+  const maybe = arrival !== undefined && error === INTERRUPTED;
   const failed =
-    !asked && (status === "failed" || noRelay || noConnect || checkFailed || error === INTERRUPTED);
+    !asked &&
+    (status === "failed" ||
+      noRelay ||
+      noConnect ||
+      checkFailed ||
+      (error === INTERRUPTED && !maybe));
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
   // Keyed to the link, so a link swapped in after a refused email starts unposted.
   const [posting, setPosting] = useState<{
@@ -401,7 +408,7 @@ function RecipientRow({
           status={status}
           check={recipient.check === true}
           sent={share(bytesSent, fileSize)}
-          stopped={stoppedAt(status, error)}
+          stopped={maybe ? undefined : stoppedAt(status, error)}
           names={{
             receiving: (
               <>
@@ -430,7 +437,7 @@ function RecipientRow({
           )}
         </p>
         <p class="mt-2 mb-0 text-[0.9rem] wrap-anywhere empty:sr-only" role="status">
-          {arrival && t.send.status[arrival === "now" ? "unconfirmed" : "earlier"](channel)}
+          {arrival && t.send.status[arrival === "now" ? "unconfirmed" : "earlier"](name, channel)}
         </p>
         <p
           ref={statusRef}
@@ -459,11 +466,13 @@ function RecipientRow({
                   : noConnect
                     ? t.send.noConnect(name, channel)
                     : error === INTERRUPTED
-                      ? t.send.status.interrupted(name, channel)
+                      ? maybe
+                        ? t.send.status.interruptedMaybe(arrival === "now", name, channel)
+                        : t.send.status.interrupted(name, channel)
                       : error === TOO_SMALL_FOR_TEXT
                         ? t.secret.unsendable(name, channel)
                         : error === CHECK_DIFFERS
-                          ? t.send.check.differed
+                          ? t.send.check.differed(arrival !== undefined)
                           : error === CHECK_EXPIRED
                             ? t.send.check.expired
                             : error === CHECK_LIMIT

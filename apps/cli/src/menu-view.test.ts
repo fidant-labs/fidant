@@ -300,11 +300,18 @@ test("a row whose delivery may have arrived says so under it and in the count, a
       style: plain,
       upgrade,
     });
-  const now = "      What you sent may have arrived. Ask them before you send it again.";
-  const earlier = "      An earlier try may have arrived. Ask them before you send it again.";
+  const now = "      What you sent may have arrived. Ask Anna before you send it again.";
+  const earlier = "      An earlier try may have arrived. Ask Anna before you send it again.";
   assert.ok(Math.max(now.length, earlier.length) <= 80);
   const lost = lines({ status: "waiting", error: INTERRUPTED });
   assert.ok(lost.includes(now));
+  const row = lost.find((line) => line.includes("interrupted"));
+  assert.match(row ?? "", /Anna\s+interrupted at the end; the link still works$/);
+  assert.match(
+    lines({ status: "waiting", error: INTERRUPTED, retried: true }).join("\n"),
+    /Anna\s+interrupted; the link still works$/m,
+    "a later try, lost anywhere",
+  );
   assert.ok(lost.includes("  0 of 1 delivered, 1 may have arrived"));
   const again = lines({ status: "waiting", retried: true, lastCheck: "cut" });
   assert.ok(again.includes(earlier));
@@ -407,7 +414,7 @@ test("a secret's recipient shows no speed, and its link hint says the secret", (
 test("a secret the connection couldn't carry reads in red, its link still listed", async () => {
   const sst = await import("@fidant/transfer/sender-state");
   const failed = recipient("Anna", { status: "failed", error: sst.TOO_SMALL_FOR_TEXT });
-  const words = "the secret wasn't sent: its length would have shown on this connection";
+  const words = "the secret wasn't sent this time: its length would have shown on this connection";
   assert.equal(recipientStatus(failed, 1234, undefined, plain, false, "secret", upgrade), words);
   assert.equal(
     recipientStatus(failed, 1234, undefined, ansi, false, "secret", upgrade),
@@ -423,7 +430,7 @@ test("a secret the connection couldn't carry reads in red, its link still listed
   });
   assert.ok(
     text.some((line) =>
-      /^› Anna\s+the secret wasn't sent: its length would have shown on this connection$/.test(
+      /^› Anna\s+the secret wasn't sent this time: its length would have shown on this connection$/.test(
         line,
       ),
     ),

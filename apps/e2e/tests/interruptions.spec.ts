@@ -805,23 +805,27 @@ test("a send whose receipt was lost says that it may have arrived, through later
   const link = await addRecipient(leaks, sender, name);
   const card = recipientRow(sender, name);
   const now = card.getByText(
-    "What you sent may have arrived, so ask them before you send it again.",
+    `What you sent may have arrived, so ask ${name} before you send it again.`,
     { exact: true },
   );
   const earlier = card.getByText(
-    "An earlier try may have arrived, so ask them before you send it again.",
+    `An earlier try may have arrived, so ask ${name} before you send it again.`,
     { exact: true },
   );
-  const count = (text: string) => sender.getByRole("status").getByText(text);
 
   const first = await demo.open("recipient-1");
   await first.goto(link);
   expect(sha256Hex(await download(first, file))).toBe(sha256Hex(file.bytes));
   await expect(now).toBeVisible();
   await expect(
-    card.getByText(`The transfer through ${name}'s link was interrupted.`),
+    card.getByText(
+      `The transfer through ${name}'s link was interrupted at the end. If it didn't arrive, the link can be opened again.`,
+    ),
   ).toBeVisible();
-  await expect(count("0\u00a0of\u00a01\u00a0delivered, 1 may have arrived.")).toBeAttached();
+  const counted = sender.getByText("0 of 1 delivered, 1 may have arrived", { exact: true });
+  await expect(counted).toBeVisible();
+  // The card says it aloud, so the bar's own status leaves it out.
+  await expect(sender.getByRole("status").filter({ hasText: "delivered," })).toHaveCount(0);
 
   // Someone opens the link again and leaves.
   const second = await demo.open("recipient-2");
@@ -830,7 +834,7 @@ test("a send whose receipt was lost says that it may have arrived, through later
   await expect(earlier).toBeVisible();
   await second.close();
   await expect(card.getByText(`Waiting for ${name}'s link to be opened again`)).toBeVisible();
-  await expect(earlier).toBeVisible();
+  await expect(card).toContainText(/An earlier try may have arrived.*Waiting for/);
 
   const third = await demo.open("recipient-3");
   await third.goto(link);
