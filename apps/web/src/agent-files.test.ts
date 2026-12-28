@@ -140,3 +140,9 @@ test("the example leaves the name to the submit page, and the doc says so", () =
   assert.ok(!TEMPLATE_EXAMPLE.fields.some((field) => /name/i.test(field.label)));
   assert.match(templateDoc(), /already asks "Your name \(optional\)".*nobody checks it/);
 });
+
+test("the doc tells agents to add an option for none, and its example has one", () => {
+  assert.match(templateDoc(), /Every field must be answered\..* add an option that says so/);
+  const extras = TEMPLATE_EXAMPLE.fields.find((field) => field.kind === "choice" && field.multi);
+  assert.ok(extras?.kind === "choice" && extras.options.includes("No extras"));
+});

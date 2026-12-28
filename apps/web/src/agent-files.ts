@@ -29,7 +29,12 @@ export const TEMPLATE_EXAMPLE: Template = {
       multi: false,
       options: ["Fish soup", "Chicken curry", "Falafel bowl"],
     },
-    { kind: "choice", label: "Extras", multi: true, options: ["Bread", "Salad", "Coffee"] },
+    {
+      kind: "choice",
+      label: "Extras",
+      multi: true,
+      options: ["Bread", "Salad", "Coffee", "No extras"],
+    },
   ],
 };
 
@@ -117,6 +122,7 @@ The JSON goes after #t= in the fragment, never in a query string (?): a browser 
   - {"kind":"file","label":"..."}: asks for one file.
   - {"kind":"text","label":"..."}: asks for a text.
   - {"kind":"choice","label":"...","options":["...", ...]}: asks to pick one option. Add "multi":true to let them pick several.
+- Every field must be answered. If someone may want none of a choice's options, add an option that says so, such as "No starter".
 
 ## Limits
 
@@ -143,7 +149,7 @@ Letters, digits and - _ . ! ~ * ' ( ) may stay. Encode { } [ ] : , as %7B %7D %5
 
 ## Example
 
-A lunch menu for a group: one main course and any extras. Everyone answers on the same link. The example has no field for a name, because the page where people answer already asks "Your name (optional)". They can leave it empty, and nobody checks it.
+A lunch menu for a group: one main course and any extras, with "No extras" for those who want none. Everyone answers on the same link. The example has no field for a name, because the page where people answer already asks "Your name (optional)". They can leave it empty, and nobody checks it.
 
 The JSON:
 
