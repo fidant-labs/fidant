@@ -131,11 +131,13 @@ test("the estimate matches AWS pricing example 2 (4 TB pool, 2.2 TB in, 2.1 TB o
   assert.equal(cost(t(2100 * GB, 2200 * GB)).overageUsd.toFixed(6), (0.3 * 1000 * 0.09).toFixed(6));
 });
 
-test("an estimate exactly at the budget caps", () => {
+test("an estimate exactly at the budget caps, and one byte less doesn't", () => {
   const exact = { allowanceBytes: TB, budgetUsd: 20, usdPerGb: 0.5 };
   const result = decide(undefined, "2026-11", { a: t(TB + 40 * GB) }, exact);
   assert.equal(result.overageUsd, 20);
   assert.equal(result.ports, "capped");
+  const under = decide(undefined, "2026-11", { a: t(TB + 40 * GB - 1) }, exact);
+  assert.equal(under.ports, "keep");
 });
 
 test("the estimate stays above the bill in AWS FAQ example 1 (1 TB pool, 600 GB in, 700 GB out)", () => {
@@ -203,8 +205,20 @@ test("months roll over in UTC", () => {
 test("a malformed state throws instead of starting over", () => {
   assert.equal(parseState(undefined), undefined);
   assert.throws(() => parseState("{"));
-  assert.throws(() => parseState('{"month":"2026-11"}'));
-  assert.throws(() => parseState('{"month":"2026-11","boxes":{"a":"1"},"capped":false}'));
+  for (const bad of [
+    "null",
+    "7",
+    '{"month":"2026-11"}',
+    '{"month":202611,"boxes":{},"capped":false}',
+    '{"month":"2026-1","boxes":{},"capped":false}',
+    '{"month":"2026-11","boxes":null,"capped":false}',
+    '{"month":"2026-11","boxes":"a","capped":false}',
+    '{"month":"2026-11","boxes":{},"capped":"false"}',
+    '{"month":"2026-11","boxes":{}}',
+    '{"month":"2026-11","boxes":{"a":"1"},"capped":false}',
+  ]) {
+    assert.throws(() => parseState(bad), /malformed/, bad);
+  }
   for (const bad of [
     "-1",
     '{"in":1}',
