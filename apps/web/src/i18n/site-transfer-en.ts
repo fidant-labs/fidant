@@ -408,11 +408,11 @@ export const transfer = {
       failed: (name: string, channel?: string) =>
         `What you sent didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
       /** Beside any of these, from when a try was lost after all of it went out until the next one starts (decision 0244). */
-      unconfirmed: (name: string, channel?: string) =>
-        `What you sent may have arrived, so ask ${channel ? `in ${channel}` : name} before you send it again.`,
+      unconfirmed: (name: string, channel?: string, posted = false) =>
+        `What you sent may have arrived, so ask ${channel ? (posted ? `in ${channel}` : "the person the link is for") : name} before you send it again.`,
       /** The same from then on, until one is confirmed. */
-      earlier: (name: string, channel?: string) =>
-        `An earlier try may have arrived, so ask ${channel ? `in ${channel}` : name} before you send it again.`,
+      earlier: (name: string, channel?: string, posted = false) =>
+        `An earlier try may have arrived, so ask ${channel ? (posted ? `in ${channel}` : "the person the link is for") : name} before you send it again.`,
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
       recipientOutdated: (name: string, channel?: string, posted = false) =>
