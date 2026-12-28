@@ -5072,6 +5072,34 @@ test("a group link closes by itself at the number of submissions picked for it",
   await expect(closed(last)).toHaveCount(0);
 });
 
+test("the first press after a language switch finds its button where it was", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const { page } = await actor("recipient");
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/request");
+  await addChoice(page, makeLabel(leaks, canary, "Best time"), [
+    makeLabel(leaks, canary, "Weekend afternoons after the first of the month"),
+    makeLabel(leaks, canary, "Mornings"),
+  ]);
+  // The page has room to scroll on, as the longer Swedish texts above need.
+  await page
+    .locator("footer")
+    .getByRole("button", { name: "Language" })
+    .evaluate((menu) => menu.scrollIntoView({ block: "end" }));
+  await choose(page, "Language", "Svenska");
+  const next = page.getByRole("button", { name: "Fortsätt" });
+  await next.hover();
+  const top = () => next.evaluate((button) => button.getBoundingClientRect().top);
+  const before = await top();
+  await page.mouse.down();
+  expect(await top()).toBeCloseTo(before, 0);
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "Lägg till länk" })).toBeVisible();
+});
+
 test("the request pages fit a 320 px phone in English and Swedish", async ({
   demo,
   leaks,
