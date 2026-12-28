@@ -310,6 +310,8 @@ function RecipientRow({
       {t.send.straight.status}
       <span class="sr-only">{t.send.straight.through(name, channel)}</span>
     </>
+  ) : channel && status === "waiting" && postState === "sending" ? (
+    t.send.chat.posting(channel)
   ) : status === "checking" && check?.said ? (
     t.send.check.waiting
   ) : (

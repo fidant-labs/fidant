@@ -36,6 +36,7 @@ const WORDS = {
     removeChannel: (label: string) => `Remove the link for ${label}`,
     create: "Create a link for #general",
     unposted: "Not posted yet",
+    posting: "Posting in #general…",
     waiting: "Waiting for someone in #general to open it",
     opened: "Opened in #general",
     linkOpened: (label: string) => `The link for ${label} has been opened`,
@@ -67,6 +68,7 @@ const WORDS = {
     removeChannel: (label: string) => `Ta bort länken till ${label}`,
     create: "Skapa en länk till #general",
     unposted: "Inte postad än",
+    posting: "Postar i #general…",
     waiting: "Väntar på att någon i #general öppnar den",
     opened: "Öppnad i #general",
     linkOpened: (label: string) => `Länken till ${label} har öppnats`,
@@ -450,6 +452,39 @@ for (const stop of ["the fifth post", "the target's age"] as const) {
     for (const name of [delivered, opened]) {
       expect(await height(name), `${name} once the posts ended`).toBe(before);
     }
+  });
+}
+
+for (const lang of ["en", "sv"] as const) {
+  test(`${lang}: a card says that it is posting until Slack answers, and a second press posts nothing more`, async ({
+    actor,
+    leaks,
+    canary,
+  }) => {
+    const words = WORDS[lang];
+    const address = `${words.path}${sendHash("secret", marker(leaks))}`;
+    const { page, posts } = await openSender(actor, lang, address);
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route("https://hooks.slack.com/**", async (route) => {
+      await answered;
+      await route.fallback();
+    });
+    await fillAndContinue(page, lang, "secret", leaks, canary);
+    await create(page, lang, leaks, "#general", true);
+    const status = card(page, "#general").locator("[data-status]");
+    const button = page.getByRole("button", { name: words.postFor("#general"), exact: true });
+    await button.press("Enter");
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(status).toHaveText(words.posting);
+    await expect(status).toHaveAttribute("aria-live", "polite");
+    await expect(page.getByText(words.posting)).toHaveCount(1);
+    await button.press("Enter");
+    answer();
+    await expect(status).toHaveText(words.waiting);
+    expect(posts).toHaveLength(1);
   });
 }
 

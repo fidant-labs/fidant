@@ -451,6 +451,7 @@ export const transfer = {
       closed:
         "Slack takes no more posts from this command, so name each recipient and send them their link.",
       unposted: "Not posted yet",
+      posting: (channel: string) => `Posting in ${channel}…`,
       waiting: (channel: string) => `Waiting for someone in ${channel} to open it`,
       opened: (channel: string) => `Opened in ${channel}`,
       /** `time` is the local time, as 14:32. */
