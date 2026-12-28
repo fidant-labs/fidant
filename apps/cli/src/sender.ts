@@ -101,7 +101,7 @@ import {
   type FormCheck,
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
-import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
+import { CHECK_ATTEMPTS, findRecipient, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling, REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { hashSource } from "./hash.ts";
@@ -498,6 +498,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   // Whether this connection's FORM asks to show the number, and whether the sender said that one matches.
   let numberAsked = false;
   let numberMatched = false;
+  let withheldSaid = false;
   const onForm = async (
     linkId: string,
     fields: Field[],
@@ -624,6 +625,14 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         // Only forwarded: the sender never logs it. fidant submit prints a request's (0120).
         if (!form || (numberAsked && (numberMatched || !options.askNumber))) {
           options.onCheckNumber?.(event.linkId, event.number);
+        }
+        break;
+      case "number-withheld":
+        if (numberAsked && !withheldSaid) {
+          withheldSaid = true;
+          log(
+            `No more safety numbers: this run has had ${CHECK_ATTEMPTS} connections, and every new number gives someone in between another chance. If the person who asked still needs to compare, press Ctrl-C and run fidant submit again.`,
+          );
         }
         break;
       case "socket-open":

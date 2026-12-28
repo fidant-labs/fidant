@@ -2732,9 +2732,10 @@ test("the page says which number matched, on both sides, once a connection has a
   const label = makeLabel(leaks, canary, "Payslip");
   const page = await demo.open("recipient");
   const link = await ask(page, "file", label, "number");
-  const sender = await openSubmit(demo, link, "sender", (p) =>
-    p.context().addInitScript(breakableSender),
-  );
+  const sender = await openSubmit(demo, link, "sender", async (p) => {
+    await p.context().addInitScript(breakableSender);
+    await p.clock.install();
+  });
   const cut = () => sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   const first = await requesterNumber(page, "Person 1");
   await chooseFor(sender, label, file);
@@ -2748,9 +2749,20 @@ test("the page says which number matched, on both sides, once a connection has a
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(row.getByText(NUMBER)).not.toHaveText(first);
   await expect(row.getByText(NUMBER)).toHaveText(await requesterNumber(page, "Person 1"));
-  await expect(row.getByText("They should see the same number on their screen.")).toBeVisible();
+  await expect(row.getByText("You said that an earlier number matches.")).toBeVisible();
   await expect(row.getByText("You said the safety number matches.")).toHaveCount(0);
   await expect(submitDialog(sender)).toBeHidden();
+
+  // Each Try again starts the requester's count over. The submit page's goes on: its sixth connection shows no number.
+  for (let i = 0; i < 4; i++) {
+    const last = (await page.getByText(NUMBER).first().textContent()) ?? "";
+    await cut();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText(NUMBER).first()).not.toHaveText(last);
+  }
+  await sender.clock.fastForward(2000);
+  await expect(row.getByText("No safety number is shown any more", { exact: false })).toBeVisible();
+  await expect(row.getByText(NUMBER)).toHaveCount(0);
 
   await checkDialog(page, "Person 1")
     .getByRole("button", { name: "It matches for Person 1" })

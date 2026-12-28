@@ -1538,6 +1538,25 @@ for (const asks of [true, false]) {
   });
 }
 
+test("after y the run goes on past its fifth connection, and says once why no number shows", async (t) => {
+  const run = await typing(t, { check: true });
+  const attempt = (n: number) => `${String(n).padStart(21, "D")}A`;
+  let peer = await run.open(attempt(1), undefined, "100 001", true);
+  await run.numbered("100 001");
+  run.keys.type("y");
+  await run.prompted();
+  for (let n = 2; n <= 7; n++) {
+    peer.onClose?.("channel-closed");
+    peer = await run.open(attempt(n), undefined, `100 00${n}`, true);
+    const line = n <= 5 ? `Safety number: 100 00${n}\n` : "No more safety numbers: ";
+    await until(() => run.err.text.includes(line));
+  }
+  await run.type("hunter2\r");
+  assert.equal(await run.code, EXIT.declined);
+  assert.equal(run.err.text.match(/Safety number: /g)?.length, 5);
+  assert.equal(run.err.text.match(/No more safety numbers: /g)?.length, 1);
+});
+
 test("--check stops --wait while it asks, and the fifth connection's end sends nothing", async (t) => {
   const run = await typing(t, { check: true, fields: ONE_FILE });
   for (const [i, letter] of ["A", "B", "C", "D", "E"].entries()) {

@@ -10,6 +10,7 @@
 
 import type { Field } from "@fidant/transfer/form";
 import { groupWaits, MAX_GROUP_TAB_BYTES } from "@fidant/transfer/group-caps";
+import { MAX_ANSWERS } from "@fidant/transfer/receiver-controller";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
 import {
   fingerprintResult,
@@ -24,7 +25,7 @@ import { Button, dropRepeat } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { ActivityButton, ActivityDialog } from "../../components/ActivityLog.tsx";
-import { SafetyNumber } from "../../components/CheckNumber.tsx";
+import { SafetyNumber, TAKE_MS } from "../../components/CheckNumber.tsx";
 import { SwapLabel, useCopyNote } from "../../components/copy.tsx";
 import { FormField } from "../../components/form.tsx";
 import { ItemCard } from "../../components/ItemCard.tsx";
@@ -56,9 +57,6 @@ export const checkId = (key: number) => `request-${key}`;
 
 /** The ID of a card's name. */
 export const nameId = (key: number) => `request-name-${key}`;
-
-/** How long a sender's new connection has to continue an answer the card took before its number shows. */
-const TAKE_MS = 2000;
 
 export function RequestLink({
   linkKey,
@@ -113,8 +111,8 @@ export function RequestLink({
   onTab(): void;
   /** Told while a receive page here waits without the server. */
   server: ServerWatch;
-  /** A one-person link's connection reports its number, or undefined once it ended. */
-  onNumber(link: number, key: string, number: string | undefined): void;
+  /** A one-person link's connection reports its number, null when none shows any more, or undefined once it ended. */
+  onNumber(link: number, key: string, number: string | null | undefined): void;
   /** Compare number: asks again in the page's dialog. */
   onCompare(link: number): void;
   /**
@@ -293,9 +291,11 @@ export function RequestLink({
         : a.number.matched
       : mine?.said === false
         ? a.number.differed
-        : mine?.number !== undefined
+        : mine?.number
           ? a.number.unanswered
-          : "";
+          : mine?.number === null && taken
+            ? a.number.withheld(MAX_ANSWERS)
+            : "";
   // The sender's side may ask for the number until an answer is accepted, also on a link that asks
   // nothing here and after "It matches" here (decisions 0127 and 0228). A connection that continues
   // an accepted answer is taken within TAKE_MS; one that isn't may be a new answer, whose sender asks.
@@ -314,7 +314,7 @@ export function RequestLink({
       : numbers.number;
   // Put off, or said to differ, while a connection is there to compare.
   const comparable =
-    mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
+    !!mine?.number && (mine.said === false || (mine.said === undefined && mine.later));
 
   // Before the receive page's own effects, in which it takes what the answer lets through.
   useLayoutEffect(() => {
@@ -500,6 +500,7 @@ export function RequestLink({
           <SafetyNumber
             number={readOut}
             hint={a.number.readOut}
+            withheld={a.number.withheld(MAX_ANSWERS)}
             heard={t.send.check.titleFor(name)}
           />
         )}

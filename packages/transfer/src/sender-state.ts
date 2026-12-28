@@ -274,7 +274,7 @@
 //   "failed" with CHECK_LIMIT and `locked`, its attempt refused and closed,
 //   every later join refused with "used", and `hostedLinks` leaves it out.
 // - On a request link the controller counts the offers instead (decision 0157), and sends `used-up`
-//   once CHECK_ATTEMPTS went out and the last attempt ended: a waiting recipient is "failed" with
+//   once CHECK_ATTEMPTS went out with no match and no accept, and the last attempt ended: a waiting recipient is "failed" with
 //   CHECK_LIMIT and `locked`, a declined or failed one keeps its status and error
 //   and is `locked`, and any other is left alone. A link added again after that is added so at once.
 // - `file-lost` (a file of the send can't be read any more: a read of it

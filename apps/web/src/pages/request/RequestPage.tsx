@@ -79,7 +79,7 @@ export type RequestPreview = ReceivePreview & {
   links?: number;
   lostServer?: boolean;
   /** Each link in a state of its own, with the safety number it asks to compare, in place of `links`. */
-  each?: (RequestPreview & { number?: string })[];
+  each?: (RequestPreview & { number?: string | null })[];
 };
 
 /** `all` with `key` set, or without it once `value` is undefined. */
@@ -171,7 +171,7 @@ export function RequestPage({
   // and 0127).
   const [checks, setChecks] = useState<Record<number, NumberCheck | undefined>>({});
   const onNumber = useCallback(
-    (link: number, key: string, number: string | undefined) =>
+    (link: number, key: string, number: string | null | undefined) =>
       setChecks((all) => {
         const next = numberCheck(all[link], key, number);
         return next === all[link] ? all : { ...all, [link]: next };
@@ -291,7 +291,9 @@ export function RequestPage({
       Object.fromEntries(
         (preview.each ?? []).map(({ number }, i) => [
           i,
-          number ? { key: "preview", number, said: undefined, later: true } : undefined,
+          number !== undefined
+            ? { key: "preview", number, said: number === null || undefined, later: true }
+            : undefined,
         ]),
       ),
     );
@@ -438,7 +440,7 @@ export function RequestPage({
       name,
       group,
       done: statuses[key] === "done",
-      compare: asks && check?.number !== undefined && check.said === undefined,
+      compare: asks && !!check?.number && check.said === undefined,
       unsaved: unsaved[key] === true,
       pages: Object.values(pages[key] ?? {}),
     };
@@ -643,7 +645,7 @@ export function RequestPage({
       <CheckDialog
         items={links.flatMap((link) => {
           const check = checks[link.key];
-          return link.check && check?.number !== undefined && check.said === undefined
+          return link.check && check?.number && check.said === undefined
             ? [{ id: checkId(link.key), name: link.name, number: check.number, later: check.later }]
             : [];
         })}

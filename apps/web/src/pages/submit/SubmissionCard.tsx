@@ -4,7 +4,7 @@
 // step 1 shows on its own before Submit, because the requester's form can't arrive until it is
 // solved.
 
-import { type Recipient, wentStraight } from "@fidant/transfer/sender-state";
+import { CHECK_ATTEMPTS, type Recipient, wentStraight } from "@fidant/transfer/sender-state";
 import { useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
 import { Button } from "#components/ui/button";
@@ -71,13 +71,17 @@ export function KeyCheck({
   number,
   matched,
   check,
+  taken = false,
 }: {
   fingerprint: string | undefined;
-  number: string | undefined;
+  /** null: this page shows no more numbers for the link (decision 0228). */
+  number: string | null | undefined;
   /** The number that the submitter said matches. A later connection has another. */
   matched: string | undefined;
   /** The submitter compares it before anything is sent. */
   check: boolean;
+  /** The requester's page took the answer, and shows no number then. */
+  taken?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -93,10 +97,15 @@ export function KeyCheck({
         hint={
           matched !== undefined && matched === number
             ? t.request.number.matched
-            : check && matched === undefined
-              ? t.submit.check.numberHint
-              : t.submit.numberHint
+            : matched !== undefined
+              ? t.submit.check.matchedEarlier
+              : taken
+                ? undefined
+                : check
+                  ? t.submit.check.numberHint
+                  : t.submit.numberHint
         }
+        withheld={t.submit.numberWithheld(CHECK_ATTEMPTS)}
       />
     </>
   );
@@ -123,7 +132,7 @@ export function SubmissionCard({
   size: number;
   fingerprint: string | undefined;
   /** The connection's safety number, when the requester's form asks for it or the submitter compares it. */
-  number: string | undefined;
+  number: string | null | undefined;
   matched: string | undefined;
   /** Submitted with Safety number (decision 0127). */
   check: boolean;
@@ -189,7 +198,13 @@ export function SubmissionCard({
         <SentLine label={t.submit.progress} sent={sent} size={size} />
       )}
       {!usedUp && (
-        <KeyCheck fingerprint={fingerprint} number={number} matched={matched} check={check} />
+        <KeyCheck
+          fingerprint={fingerprint}
+          number={number}
+          matched={matched}
+          check={check}
+          taken={status === "receiving" || status === "delivered"}
+        />
       )}
       {hold?.comparable && (
         <div class="mt-auto flex justify-end pt-3">

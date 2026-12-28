@@ -181,6 +181,8 @@ export type SenderEvent =
    * the form asks to show it (0120).
    */
   | { type: "check-number"; linkId: string; number: string }
+  /** In its place on a request link once CHECK_ATTEMPTS offers went out before this connection's (0228). */
+  | { type: "number-withheld"; linkId: string }
   /** With "email": whether this server can email links, from its `hello`. */
   | { type: "hello"; mail: boolean };
 
@@ -255,7 +257,7 @@ export type SenderController = {
   ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
-  /** Whether a request link had CHECK_ATTEMPTS offers before a match, so adding it again adds it locked. */
+  /** Whether a request link had CHECK_ATTEMPTS offers and neither a match nor a taken answer, so adding it again adds it locked. */
   usedUp(linkId: string): boolean;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
@@ -342,9 +344,12 @@ export function createSenderController(options: SenderControllerOptions): Sender
   // link removed and added again keeps its count.
   const offers = new Map<string, number>();
   // The request links whose sender said that the number matches, by link ID, with that number: no
-  // later connection asks, and none counts (0127 points 5 and 7). A link removed and added again
-  // keeps it.
+  // later connection asks, and the link goes on after CHECK_ATTEMPTS (0127 points 5 and 7). A link
+  // removed and added again keeps it.
   const matched = new Map<string, string>();
+  // The request links whose answer the requester's side took: they go on too, until removed, because
+  // the next answer may wait for a number (0228).
+  const taken = new Set<string>();
   // The links removed once tookDetour(): a request's, added again, never says that it went straight.
   const detours = new Set<string>();
   // Refusals held back while `host` waits for the `resume` answers: one with `turn` must reach the
@@ -503,7 +508,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       ...(options.rtc && { rtc: options.rtc }),
       onPath,
       onOffer() {
-        if (recipient.jobKey !== undefined && !matched.has(linkId)) {
+        if (recipient.jobKey !== undefined) {
           offers.set(linkId, (offers.get(linkId) ?? 0) + 1);
         }
       },
@@ -557,8 +562,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
               ) => {
                 // Only now: FORM shows that whoever holds the link's private key is at the other
                 // end of the certificates the number is made of (0127 point 2).
+                const withheld = (offers.get(linkId) ?? 0) > CHECK_ATTEMPTS;
                 const numbered = info.checkNumber.then((checkNumber) => {
                   if (connections.get(linkId) !== connection) {
+                    return undefined;
+                  }
+                  if (withheld) {
+                    emit({ type: "number-withheld", linkId });
                     return undefined;
                   }
                   connection.number = checkNumber;
@@ -573,7 +583,6 @@ export function createSenderController(options: SenderControllerOptions): Sender
                       connection.confirm = (matches) => {
                         if (matches && connection.number !== undefined) {
                           matched.set(linkId, connection.number);
-                          offers.delete(linkId);
                           resolve(connection.number);
                         }
                       };
@@ -625,7 +634,12 @@ export function createSenderController(options: SenderControllerOptions): Sender
               dispatch({ type: "checked", linkId });
             },
           }),
-          onAccepted: (offset) => dispatch({ type: "accepted", linkId, resumed: offset > 0 }),
+          onAccepted: (offset) => {
+            if (recipient.jobKey !== undefined) {
+              taken.add(linkId);
+            }
+            dispatch({ type: "accepted", linkId, resumed: offset > 0 });
+          },
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
           onEndSent: () => dispatch({ type: "end-sent", linkId }),
         }).then(
@@ -754,7 +768,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
     }
   };
 
-  const isUsedUp = (linkId: string) => (offers.get(linkId) ?? 0) >= CHECK_ATTEMPTS;
+  const isUsedUp = (linkId: string) =>
+    (offers.get(linkId) ?? 0) >= CHECK_ATTEMPTS && !matched.has(linkId) && !taken.has(linkId);
 
   const hosting = (s: SenderState) => `${hostedLinks(s)} ${turnLinks(s)}`;
 
@@ -1014,6 +1029,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       if (recipient && tookDetour(recipient)) {
         detours.add(linkId);
       }
+      taken.delete(linkId);
       // The reducer closes an active recipient's connection, and dispatch hosts the rest.
       dispatch({ type: "remove", linkId });
     },

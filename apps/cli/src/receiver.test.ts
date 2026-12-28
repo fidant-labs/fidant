@@ -98,13 +98,20 @@ async function start(
   > & {
     /** The test's folder by default; null holds the answer in memory. */
     folder?: string | null;
+    /** Each connection's answer went out, so the other end knows its number. */
+    answered?: boolean;
   } = {},
 ): Promise<Harness> {
   const f = fakes();
   const request = await createRequest("https://fidant.test");
   const events: ReceiverEvent[] = [];
+  const { createPeer } = f.seams;
   const receiver = receiveRequest({
     ...f.seams,
+    ...(options.answered && {
+      createPeer: (given: Parameters<typeof createPeer>[0]) =>
+        Object.assign(createPeer(given), { answered: true }),
+    }),
     request,
     folder: options.folder === null ? undefined : (options.folder ?? dir),
     signalingUrl: "wss://fidant.test/signal",
@@ -819,7 +826,9 @@ type SaveQuestion = { offer: Offered; signal: AbortSignal; answer: (save: boolea
 
 /** A run with `ask`, whose questions the test answers. */
 async function startHolding(
-  options: Pick<ReceiverOptions, "confirm" | "delays" | "maxSize" | "limit"> = {},
+  options: Pick<ReceiverOptions, "confirm" | "delays" | "maxSize" | "limit"> & {
+    answered?: boolean;
+  } = {},
 ): Promise<{ h: Harness; questions: SaveQuestion[] }> {
   const questions: SaveQuestion[] = [];
   const h = await start(undefined, {
@@ -1986,6 +1995,36 @@ async function rejoins(h: Run, before: number) {
     return joins(h).length > before;
   }, "a new join");
   await joinsNoMore(h, before + 1);
+}
+
+for (const confirms of [false, true]) {
+  test(`a run gives 5 numbers at most, also while it asks about another offer after an accept (confirm: ${confirms})`, async () => {
+    const { h, questions } = await startHolding({
+      answered: true,
+      delays: { repark: () => 0 },
+      ...(confirms && { confirm: async () => true }),
+    });
+    const first = await pair(h);
+    const sending = sendPart(h, first, 2);
+    await asked(questions, 1);
+    questions[0]?.answer(true);
+    (await sending).channels.sender.close();
+    await rejoins(h, 1);
+    // The pinned sender offers another file, and leaves whenever the person is asked about it.
+    for (let i = 2; i < 10; i++) {
+      send(
+        await pair(h, { target: first.target }),
+        [new File(["x"], "x.txt")],
+        undefined,
+        "111 111",
+      );
+      await asked(questions, i);
+      await leave(h);
+    }
+    assert.ok(numbers(h).length <= 5, `${numbers(h).length} numbers`);
+    assert.ok(said(h, "number-withheld"), "it says so");
+    await h.receiver.stop();
+  });
 }
 
 /** Sends `items` whole and returns how many frames it took. */

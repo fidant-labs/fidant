@@ -69,13 +69,14 @@ export function holdsFile(result: FingerprintResult, numberMatched = true): bool
 
 /**
  * A one-person link's number, and a Safety-number link's check: the sender key the verdict belongs
- * to, the number of that key's current connection (undefined between connections), the requester's
+ * to, the number of that key's current connection (undefined between connections, null once the page
+ * shows no more of them, 0228), the requester's
  * verdict (undefined until answered), the number it was about, and whether the requester put the
  * question off with "Not now".
  */
 export type NumberCheck = {
   key: string;
-  number: string | undefined;
+  number: string | null | undefined;
   said: boolean | undefined;
   about?: string;
   later: boolean;
@@ -90,7 +91,7 @@ export type NumberCheck = {
 export function numberCheck(
   check: NumberCheck | undefined,
   key: string,
-  number: string | undefined,
+  number: string | null | undefined,
 ): NumberCheck | undefined {
   if (check?.key !== key) {
     return number === undefined ? check : { key, number, said: undefined, later: false };

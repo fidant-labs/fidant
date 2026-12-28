@@ -693,6 +693,8 @@ export const transfer: TransferText = {
       matched: "Du sa att kontrollnumret stämmer.",
       matchedEarlier: "Du sa att ett tidigare nummer från den här avsändaren stämmer.",
       readOut: "Om avsändaren ber om numret läser du upp det, i telefon eller på plats.",
+      withheld: (times: number) =>
+        `Inget kontrollnummer visas längre: länken har haft ${times} anslutningar, och varje nytt nummer ger någon emellan en ny chans. Om avsändaren fortfarande behöver jämföra tar du bort länken och skapar en ny.`,
       differed:
         "Kontrollnumren skiljer sig, så det de skickar hålls kvar. Någon kan vara emellan. Avböj det, eller vänta på en ny avsändare.",
     },
@@ -839,6 +841,8 @@ export const transfer: TransferText = {
     fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
     number: "Kontrollnummer:",
     numberHint: "De ska se samma nummer på sin skärm.",
+    numberWithheld: (times: number) =>
+      `Inget kontrollnummer visas längre: sidan har haft ${times} anslutningar, och varje nytt nummer ger någon emellan en ny chans. Om den som bad om det här fortfarande behöver jämföra laddar du om sidan och skickar in igen.`,
     steps: { opened: "Ansluten", receiving: "Skickar" },
     check: {
       hint: "Med kontrollnummer skickas inget av det du skickar in förrän du har jämfört sex siffror med den som bad om det. Gör det i telefon eller på plats, inte i meddelandena som länken kom i. Om de stämmer går det du skickar in bara till sidan eller CLI:t hos den du jämförde med.",
@@ -847,6 +851,7 @@ export const transfer: TransferText = {
       ask: "Låt den som bad om det här läsa upp numret på sin skärm för dig. Stämmer det?",
       tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med, och inte i meddelandena som länken kom i. Om de inte ser något nummer ska du inte skicka: välj Det skiljer sig och be om en ny länk på ett annat sätt.",
       numberHint: "De ska se samma nummer på sin skärm. Skicka inte om de inte ser något.",
+      matchedEarlier: "Du sa att ett tidigare nummer stämmer.",
       confirmed: "Bekräftat",
       statusLede: "Det går iväg när du har sagt att kontrollnumren stämmer.",
       held: "Ansluten. Inget skickas förrän du har sagt att kontrollnumren stämmer.",

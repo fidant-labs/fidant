@@ -1548,6 +1548,16 @@ async function formed(
   return { peer, frames };
 }
 
+async function deadline(done: () => boolean, what: string): Promise<void> {
+  for (const end = performance.now() + 5000; performance.now() < end && !done(); ) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.ok(done(), `timed out waiting for ${what}`);
+}
+
+const sent = (frames: number[], count: number) =>
+  deadline(() => frames.length >= count, `${count} frames`);
+
 /** Waits until the controller reported `number`. */
 async function reported(h: Harness, number: string): Promise<void> {
   const has = () => h.events().some((e) => e.type === "check-number" && e.number === number);
@@ -1652,16 +1662,50 @@ test("a new connection asks about its own number, and a match holds for the late
   h.controller.confirm(linkId, true, "222 222");
   await dispatched(h, "accepted");
 
-  // The two before the match no longer count toward the 5, nor do these.
+  // The connections go on after the fifth, but show no number.
   for (let n = 20; n < 26; n++) {
     peer.onClose?.("connection-failed");
     const later = await formed(h, linkId, `${String(n).padStart(21, "A")}A`, `333 3${n}`);
     peer = later.peer;
-    await reported(h, `333 3${n}`);
-    await settle();
-    assert.ok(later.frames.length > 1, "it asks no more");
+    await sent(later.frames, 2);
   }
   assert.equal(h.controller.usedUp(linkId), false);
+  const told = h.events().filter((e) => e.type === "check-number" || e.type === "number-withheld");
+  assert.deepEqual(
+    told.map((e) => (e.type === "check-number" ? e.number : null)),
+    ["111 111", "222 222", "333 320", "333 321", "333 322", null, null, null],
+  );
+});
+
+test("a taken answer keeps a request's link going until Remove, with no number after 5 connections", async (t) => {
+  const h = start(t, { onForm: async () => payload() });
+  h.open();
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const target = await joinRequest(parsed);
+  const linkId = h.controller.add("", { request: target }) as string;
+  for (let n = 20; n < 27; n++) {
+    const { peer, frames } = await formed(
+      h,
+      linkId,
+      `${String(n).padStart(21, "A")}A`,
+      `333 3${n}`,
+    );
+    await sent(frames, 2);
+    const accepts = () => h.actions().filter((a) => a.type === "accepted").length;
+    await deadline(() => accepts() === n - 19, "the accept");
+    peer.onClose?.("connection-failed");
+  }
+  assert.equal(h.controller.usedUp(linkId), false);
+  assert.equal(h.events().filter((e) => e.type === "check-number").length, 5);
+  assert.equal(h.events().filter((e) => e.type === "number-withheld").length, 2);
+
+  // The next submission may be compared, and the page can show no number for it.
+  h.controller.remove(linkId);
+  h.controller.add("", { request: target });
+  assert.equal(h.controller.usedUp(linkId), true);
+  assert.equal(h.recipient()?.locked, true);
 });
 
 test("a match on the fifth connection keeps the link going, also after Remove", async (t) => {
@@ -1695,8 +1739,8 @@ test("a match on the fifth connection keeps the link going, also after Remove", 
 
   h.controller.remove(linkId);
   h.controller.add("", { request: target });
-  await open(25);
-  await settle();
+  await formed(h, linkId, `${"25".padStart(21, "A")}A`, "333 325");
+  await deadline(() => matched.length === 2, "the form");
   assert.deepEqual(matched, ["333 324", "333 324"], "the later one asks nothing");
 });
 

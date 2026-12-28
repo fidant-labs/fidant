@@ -6,6 +6,12 @@ import { useI18n } from "../i18n/I18n.tsx";
 const ARM_MS = 500;
 
 /**
+ * How long a new connection has to continue an answer that the requester's page took, before either
+ * page shows what a new answer needs: its number, or that none shows any more (decision 0228).
+ */
+export const TAKE_MS = 2000;
+
+/**
  * Whether the answer buttons work for `showing`, what they answer: ARM_MS after it was shown. Another
  * value starts the delay again. Naming it keeps the buttons dead in the render that swaps it in.
  */
@@ -47,23 +53,26 @@ export function CheckNumber({ number }: { number: string | undefined }) {
 
 /**
  * A request connection's safety number to read out or compare, with `hint` under it (decisions 0120
- * and 0127). Nothing while there is no number. `heard`: what a screen reader says before it, on a
- * page with several.
+ * and 0127). Nothing while there is no number, and `withheld` when it is null. `heard`: what a
+ * screen reader says before it, on a page with several.
  */
 export function SafetyNumber({
   number,
   hint,
+  withheld,
   heard,
 }: {
-  number: string | undefined;
-  hint: string;
+  number: string | null | undefined;
+  hint: string | undefined;
+  withheld: string;
   heard?: string;
 }) {
   const { t } = useI18n();
   return (
-    <div class={number ? "mt-2 text-[0.85rem] text-muted-foreground" : undefined}>
+    <div class={number !== undefined ? "mt-2 text-[0.85rem] text-muted-foreground" : undefined}>
       {/* Always there, so the number is heard with its label when it arrives. */}
       <div role="status">
+        {number === null && <p class="m-0">{withheld}</p>}
         {number && (
           <>
             <p class="m-0">
@@ -76,7 +85,7 @@ export function SafetyNumber({
           </>
         )}
       </div>
-      {number && <p class="mt-0.5 mb-0">{hint}</p>}
+      {number && hint && <p class="mt-0.5 mb-0">{hint}</p>}
     </div>
   );
 }

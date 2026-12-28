@@ -345,9 +345,9 @@ const MAX_REJOINS = 4;
 /**
  * Connections of a one-to-one request, or of a link with the safety number, that sent their answer,
  * which tells the other end the number, before only `start()` makes another (decisions 0127 point 7
- * and 0186).
+ * and 0186). A request's pinned sender still connects after them, but no number shows (0228).
  */
-const MAX_ANSWERS = 5;
+export const MAX_ANSWERS = 5;
 
 /**
  * How many new attempts `refused` with `turn` starts by itself before the next `start()`.
@@ -531,9 +531,9 @@ export type ReceiverRequest = {
       /**
        * Called with the sender key and the connection's safety number once the data channel opens,
        * whether or not FORM asks for it (decision 0127 point 6), and with undefined once that
-       * connection ends.
+       * connection ends. null: MAX_ANSWERS connections before it answered, so no number shows (0228).
        */
-      onNumber?(key: string, number: string | undefined): void;
+      onNumber?(key: string, number: string | null | undefined): void;
       group?: undefined;
     }
   | {
@@ -765,12 +765,10 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   };
   // A one-to-one request's pin: the only sender key it pairs with once set (decision 0107).
   let pinned: string | undefined;
-  // MAX_ANSWERS' count since `start()`. With "continue", a take ends it: no number shows after one.
+  // MAX_ANSWERS' count since `start()`.
   let answers = 0;
-  let taken = false;
   const unpin = () => {
     pinned = undefined;
-    taken = false;
     discard();
     oneToOne?.onSenderKey(undefined);
   };
@@ -977,9 +975,11 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
 
     /** The answered connections MAX_ANSWERS counts, this attempt's included. */
     const spent = () => {
-      const guess = oneToOne ? !attempt.receiving && !taken : options.link && attempt.peer?.check;
+      const guess = oneToOne || (options.link && attempt.peer?.check);
       return answers + (guess && attempt.peer?.answered ? 1 : 0);
     };
+    /** Whether only `start()` makes another connection. A pinned sender goes on, with no number shown. */
+    const usedUp = () => spent() >= MAX_ANSWERS && pinned === undefined;
 
     /**
      * Starts the next attempt by itself. Every new attempt but start()'s comes through here.
@@ -996,7 +996,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       ) {
         return false;
       }
-      if (spent() >= MAX_ANSWERS) {
+      if (usedUp()) {
         finish(LOST, false, true);
         return true;
       }
@@ -1028,7 +1028,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       if (options.link && neverOpened) {
         return { type: "error", problem: "connect" };
       }
-      const spentAll = !took && (rejoins >= MAX_REJOINS || spent() >= MAX_ANSWERS);
+      const spentAll = !took && rejoins >= MAX_REJOINS;
       return group || guessable || neverOpened || spentAll ? LOST : undefined;
     };
     /** With "continue": what follows a lost connection. */
@@ -1471,8 +1471,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       const { senderKey, signal } = attempt;
       if (oneToOne?.onNumber && senderKey !== undefined) {
         const { onNumber } = oneToOne;
+        const withheld = answers >= MAX_ANSWERS;
         void info.checkNumber.then(
-          (number) => !signal.aborted && onNumber(senderKey, number),
+          (number) => !signal.aborted && onNumber(senderKey, withheld ? null : number),
           () => {},
         );
         signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
@@ -1548,7 +1549,6 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               // The first take (the page's own under the cap, or Receive) pins this sender (0107, 0114, 0121).
               if (oneToOne && attempt.senderKey !== undefined && !signal.aborted) {
                 pinned ??= attempt.senderKey;
-                taken ||= carries;
               }
             }
             return sink;

@@ -195,6 +195,17 @@ test("every run shows each connection's safety number, and says once what it is 
   );
 });
 
+test("a run past its 5 connections says once why no number shows and what to do", async () => {
+  const h = harness();
+  await h.ready();
+  h.emit({ type: "number-withheld" });
+  h.emit({ type: "number-withheld" });
+  h.finish({ type: "stopped" });
+  await h.code;
+  assert.equal(h.err().match(/No more safety numbers/g)?.length, 1);
+  assert.match(h.err(), /press Ctrl-C and run fidant request again for a new link\./);
+});
+
 test("a transfer's quarantine warning doesn't count the files, which a secret may be one of", () => {
   const lines: string[] = [];
   reporter((line) => lines.push(line), { thing: "transfer" })({

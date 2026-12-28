@@ -178,6 +178,8 @@ export type ReceiverEvent =
    * its safety number, which the sender may want read out (0127 point 6).
    */
   | { type: "number"; number: string }
+  /** In its place on the later connections of a run that already had 5, for the pinned sender (0228). */
+  | { type: "number-withheld" }
   /** The same moments with a send link, whose sender has no key. */
   | { type: "accepted" }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
@@ -468,8 +470,14 @@ function receive(
   const fingerprints = new Map<string, Promise<string>>();
   /** Hands a one-person request's safety number to the attempt that asks about it. */
   let numberFor: ((number: string) => void) | undefined;
-  const onNumber = (_key: string, number: string | undefined) => {
+  const onNumber = (_key: string, number: string | null | undefined) => {
     if (number === undefined) {
+      return;
+    }
+    if (number === null) {
+      if (!accepted) {
+        onEvent({ type: "number-withheld" });
+      }
       return;
     }
     if (numberFor) {

@@ -131,9 +131,10 @@ type OneToOneRequest = {
   number?: boolean;
   /**
    * Called with the sender key and the connection's safety number once the data channel opens,
-   * whether or not FORM asks for it, and with undefined once that connection ends.
+   * whether or not FORM asks for it, null when none shows any more (decision 0228), and with
+   * undefined once that connection ends.
    */
-  onNumber?(key: string, number: string | undefined): void;
+  onNumber?(key: string, number: string | null | undefined): void;
   onSubmission?: undefined;
 };
 

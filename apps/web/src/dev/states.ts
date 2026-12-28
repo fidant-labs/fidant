@@ -290,6 +290,7 @@ const ONE = {
   waiting: { view: WAITING },
   receiving: { view: { s: "receiving", offer: BUNDLE_OFFER, bytes: SIZE * 0.4, left: 12 } },
   number: { view: { s: "offer", offer: SENT_OFFER }, number: NUMBER },
+  withheld: { view: WAITING, number: null },
   unsaved: { view: arrivedFile() },
   done: { view: arrivedFile(true) },
   failed: { view: { s: "refused", problem: "senderLeft" } },
@@ -700,6 +701,7 @@ export const STATES: readonly DevState[] = [
   ask(3, "Two links", { view: WAITING, links: 2 }),
   ask(3, "Two links, one receiving", { each: [ONE.waiting, ONE.receiving] }),
   ask(3, "Two links, a safety number to compare", { each: [ONE.waiting, ONE.number] }),
+  ask(3, "No safety number shows any more", { each: [ONE.withheld] }),
   ask(3, "Two links, a file to save", { each: [ONE.waiting, ONE.unsaved] }),
   ask(3, "Two links, one failed", { each: [ONE.waiting, ONE.failed] }),
   ask(3, "Two links, a reply held back", { each: [ONE.waiting, ONE.held] }),
@@ -867,6 +869,12 @@ export const STATES: readonly DevState[] = [
     ...submittedFile([joined(), on("channel-open"), path("direct")]),
     verify: "check",
     number: "482 913",
+    matched: "482 913",
+  })),
+  submit("Safety number withheld", () => ({
+    ...submittedFile([joined(), on("channel-open"), path("direct")]),
+    verify: "check",
+    number: null,
     matched: "482 913",
   })),
   submit("Safety number differs", () => ({

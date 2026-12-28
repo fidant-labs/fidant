@@ -770,6 +770,9 @@ export const transfer = {
       matchedEarlier: "You said that an earlier number from this sender matches.",
       /** Under the number on every one-person card until it accepts an answer (decision 0127 point 6). */
       readOut: "If the sender asks for it, read it to them by phone or in person.",
+      /** In the number's place after `times` connections (decision 0228). */
+      withheld: (times: number) =>
+        `No safety number is shown any more: this link has had ${times} connections, and every new number gives someone in between another chance. If the sender still needs to compare, remove this link and make a new one.`,
       differed:
         "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
     },
@@ -934,6 +937,9 @@ export const transfer = {
     fingerprintHint: "If they want to check that it's you, give them this.",
     number: "Safety number:",
     numberHint: "They should see the same number on their screen.",
+    /** In the number's place after `times` connections (decision 0228). */
+    numberWithheld: (times: number) =>
+      `No safety number is shown any more: this page has had ${times} connections, and every new number gives someone in between another chance. If the person who asked still needs to compare, reload the page and submit again.`,
     /** The submitter compares the safety number before anything is sent (decision 0127). */
     check: {
       /** Under the Verification toggle, for each of its two choices. */
@@ -944,6 +950,8 @@ export const transfer = {
       tip: "Do it in a call or face to face, so you can tell who you're talking to, and not in the messages the link came in. If they see no number, don't send: choose It differs, and ask for a new link another way.",
       /** Under the number until it matched, in place of `numberHint`. */
       numberHint: "They should see the same number on their screen. If they see none, don't send.",
+      /** Under a later connection's number. */
+      matchedEarlier: "You said that an earlier number matches.",
       /** The card's step after "Checking", in place of `steps.opened`. */
       confirmed: "Confirmed",
       statusLede: "It goes once you have said that the safety numbers match.",

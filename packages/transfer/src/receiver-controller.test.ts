@@ -1575,46 +1575,102 @@ for (const afterLoss of ["ask", "continue"] as const) {
   });
 }
 
-test("a one-to-one request's connections count on once the requester answered the number", async (t) => {
+/** A one-to-one request that takes every offer, and what each of its connections showed. */
+async function takingRequest(
+  t: Parameters<typeof harness>[0],
+  overrides: Parameters<typeof harness>[2] = {},
+) {
   const { request, sender } = await requestAndSender();
-  const h = harness(t, { request: oneToOne(request) }, { delays: AT_ONCE });
-  h.controller.start();
-  // The page and the CLI show every later connection's number too, for the sender to compare.
-  for (let i = 0; i < 5; i++) {
-    assert.deepEqual(h.ends, []);
-    await pairRequest(h, request.linkId, sender.jobKey);
-    h.controller.pin(sender.jobKey);
-    h.receive({ t: "host-gone" });
-  }
-  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
-  assert.equal(h.sockets.length, 5, "no sixth connection by itself");
-});
-
-test("continue: a one-to-one request's connections count no more once an offer is taken", async (t) => {
-  const { request, sender } = await requestAndSender();
+  const shown: (string | null)[] = [];
+  const onNumber = (_key: string, number: string | null | undefined) => {
+    if (number !== undefined) {
+      shown.push(number);
+    }
+  };
   const h = harness(
     t,
-    { request: oneToOne(request) },
+    { request: { ...oneToOne(request), onNumber } },
     {
       receive: () => ({
         offer: async () => countingSink(),
         onResume: () => {},
         onProgress: () => {},
       }),
-      afterLoss: "continue",
-      accepted: () => false,
       delays: AT_ONCE,
+      ...overrides,
     },
   );
   h.controller.start();
-  await pairRequest(h, request.linkId, sender.jobKey);
-  sendBundle(h, { secret: sender.link.secret, size: 100, request: true }).catch(() => {});
-  await until(() => h.controller.pinned, "the take");
-  for (let i = 0; i < 8; i++) {
-    h.receive({ t: "host-gone" });
-    await pairRequest(h, request.linkId, sender.jobKey);
+  return {
+    h,
+    shown,
+    /** The sender connects, tells its number and, with `offers`, has its offer taken. */
+    async connect(offers: boolean) {
+      const before = shown.length;
+      const peer = await pairRequest(h, request.linkId, sender.jobKey);
+      if (!offers) {
+        peer.onOpen(silentChannel(), openInfo());
+      } else {
+        const channels = channelPair();
+        t.after(() => channels.sender.close());
+        sendBundle(h, { secret: sender.link.secret, size: 100, request: true }, channels).catch(
+          () => {},
+        );
+        await until(() => h.controller.attempt?.receiving === true, "the take");
+      }
+      await until(() => shown.length > before, "the connection's number");
+    },
+    answer: () => h.controller.pin(sender.jobKey),
+  };
+}
+
+test("a one-to-one request shows no number after 5 answered connections, takes included, and goes on after a take", async (t) => {
+  const { h, shown, connect } = await takingRequest(t);
+  for (let i = 0; i < 4; i++) {
+    await connect(true);
+    const { length } = h.sockets;
+    h.receive({ t: "refused", reason: "turn" });
+    await until(() => h.sockets.length > length, "the next attempt");
   }
-  assert.deepEqual(h.ends, []);
+  for (let i = 0; i < 4; i++) {
+    await connect(false);
+    h.receive({ t: "host-gone" });
+  }
+  assert.deepEqual(h.ends, [], "the taken sender can still connect");
+  assert.equal(shown.filter((number) => number !== null).length, 5);
+  assert.deepEqual(shown.slice(5), [null, null, null]);
+
+  h.controller.start();
+  await connect(false);
+  assert.notEqual(shown.at(-1), null, "a click starts the count over");
+});
+
+for (const afterLoss of ["ask", "continue"] as const) {
+  test(`a one-to-one request whose number was answered goes on, with no number after 5 connections (${afterLoss})`, async (t) => {
+    const run = afterLoss === "continue" ? { afterLoss, accepted: () => false } : {};
+    const { h, shown, connect, answer } = await takingRequest(t, run);
+    for (let i = 0; i < 8; i++) {
+      await connect(false);
+      answer();
+      h.receive({ t: "host-gone" });
+    }
+    assert.deepEqual(h.ends, []);
+    assert.equal(shown.filter((number) => number !== null).length, 5);
+    assert.deepEqual(shown.slice(5), [null, null, null]);
+  });
+}
+
+test("a one-to-one request that dropped its sender's pin ends at the next loss after 5 connections", async (t) => {
+  const { h, connect, answer } = await takingRequest(t);
+  for (let i = 0; i < 6; i++) {
+    await connect(false);
+    answer();
+    if (i === 5) {
+      h.controller.unpin();
+    }
+    h.receive({ t: "host-gone" });
+  }
+  assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
 });
 
 test("a one-to-one request's fifth answered connection lost before the offer ends once", async (t) => {

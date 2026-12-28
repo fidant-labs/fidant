@@ -35,6 +35,7 @@ import {
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { CheckDialog } from "../../components/CheckDialog.tsx";
+import { TAKE_MS } from "../../components/CheckNumber.tsx";
 import { TextLink } from "../../components/Link.tsx";
 import { type LinkKind, LinkKindToggle } from "../../components/LinkKindToggle.tsx";
 import { LostServer } from "../../components/LostServer.tsx";
@@ -82,7 +83,7 @@ export type SubmitPreview = {
   hash?: Hash;
   fileError?: ErrorOf<"fileError">;
   sender?: SenderState;
-  number?: string;
+  number?: string | null;
   verify?: LinkKind;
   numberAnswer?: NumberAnswer;
   matched?: string;
@@ -145,8 +146,10 @@ export function SubmitPage({
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [fingerprint, setFingerprint] = useState<string | undefined>(undefined);
-  // The open connection's safety number: on screen only, gone with its connection.
-  const [number, setNumber] = useState<string | undefined>(undefined);
+  // The open connection's safety number: on screen only, gone with its connection. null: none shows
+  // any more for this link (decision 0228).
+  const [number, setNumber] = useState<string | null | undefined>(undefined);
+  const [withheld, setWithheld] = useState(false);
 
   // The form asks to show the number (decision 0120).
   const [numberAsked, setNumberAsked] = useState(false);
@@ -230,6 +233,8 @@ export function SubmitPage({
           setNumber(undefined);
         } else if (event.type === "check-number") {
           setNumber(event.number);
+        } else if (event.type === "number-withheld") {
+          setNumber(null);
         }
       },
       ask: { title: t.submit.askTitle, body: t.send.askBody },
@@ -257,19 +262,30 @@ export function SubmitPage({
     submitted,
     check: verify === "check",
     matched: matched !== undefined,
-    number,
+    number: number ?? undefined,
     answer: numberAnswer,
   });
   const asksNumber = hold && !hold.comparable ? number : undefined;
   // Pressed Submit and left the page: the number may come later. Only fixed text, never the number.
   useEffect(() => {
-    if (preview || asksNumber === undefined || document.hasFocus()) {
+    if (preview || !asksNumber || (shown && document.hasFocus())) {
       return;
     }
     beep(1);
     return notify(t.submit.askTitle, t.submit.check.held);
   }, [asksNumber]);
-  const shownNumber = numberAsked || verify === "check" ? number : undefined;
+  // The requester's page takes an answer it continues within TAKE_MS, and then needs no number.
+  const needless = number !== null || recipient?.status !== "offered";
+  useEffect(() => {
+    setWithheld(false);
+    if (needless) {
+      return;
+    }
+    const timer = setTimeout(setWithheld, TAKE_MS, true);
+    return () => clearTimeout(timer);
+  }, [needless]);
+  const shownNumber =
+    numberAsked || verify === "check" ? (number ?? (withheld ? null : undefined)) : undefined;
 
   /** Hosts the request's link, with this page's job key sent first on each new attempt. */
   const hostHere = async () => {
