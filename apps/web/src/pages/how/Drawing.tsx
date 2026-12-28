@@ -71,6 +71,16 @@ function DirectPath({ y }: { y: number }) {
   );
 }
 
+/** A browser window with a bar over its page. */
+function PageWindow() {
+  return (
+    <>
+      <rect x="30" y="22" width="180" height="100" rx="8" />
+      <path d="M30 50h180" />
+    </>
+  );
+}
+
 /** A browser window with its front tab, which has a title and a cross, and other tabs behind it. */
 function TabWindow({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
   return (
@@ -303,8 +313,7 @@ const ART = {
   ),
   site: (
     <Art view="0 18 240 108">
-      <rect x="30" y="22" width="180" height="100" rx="8" />
-      <path d="M30 50h180" />
+      <PageWindow />
       <At x={50} y={36} s={1.2}>
         {ICONS.lock}
       </At>
@@ -533,8 +542,7 @@ const ART = {
   // The code, open for anyone to read.
   source: (
     <Art view="0 18 240 108">
-      <rect x="30" y="22" width="180" height="100" rx="8" />
-      <path d="M30 50h180" />
+      <PageWindow />
       <path d="M50 36h138" class="text-muted-foreground" />
       <path d="M50 66h44M62 80h34M62 94h26M50 108h34" class="text-muted-foreground" />
       <g class={`fill-background ${animate.arrive} [--art-from:16px_0]`}>
