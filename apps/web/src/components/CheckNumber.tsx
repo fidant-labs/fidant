@@ -1,15 +1,15 @@
 import { useEffect, useState } from "preact/hooks";
 
-// How long a check shows before its answer buttons work: a click or tap already on its way to the
-// previous check's button must not answer this one.
+// How long a question shows before its answer buttons work: a click or tap already on its way to the
+// previous one's button must not answer this one.
 const ARM_MS = 500;
 
 /**
  * Whether the answer buttons work for `showing`, what they answer: ARM_MS after it was shown. Another
  * value starts the delay again. Naming it keeps the buttons dead in the render that swaps it in.
  */
-export function useArmed(showing: string | undefined): boolean {
-  const [armedFor, setArmedFor] = useState<string | undefined>(undefined);
+export function useArmed(showing: string | object | undefined): boolean {
+  const [armedFor, setArmedFor] = useState<string | object | undefined>(undefined);
   useEffect(() => {
     const timer = setTimeout(setArmedFor, ARM_MS, showing);
     return () => {

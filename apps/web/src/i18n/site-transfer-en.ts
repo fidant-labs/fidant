@@ -40,7 +40,10 @@ export type TraceTexts = {
 
 /** A link ID as the log shows it: its 6-character prefix and an ellipsis. */
 const id = (link: string) => `${link}…`;
-/** `channel` is set on a card made for a chat's channel, whose name is a label like `#general (2)`, not a person's. */
+/**
+ * `channel` is set on a card made for a chat's channel, whose name is a label like `#general (2)`, not a person's.
+ * `posted` says that the page posted the link there: only then does a text say where it was opened.
+ */
 const linkOf = (name: string, channel?: string) =>
   channel ? `the link for ${name}` : `${name}'s link`;
 const LinkOf = (name: string, channel?: string) =>
@@ -315,6 +318,9 @@ export const transfer = {
         "This page can't read the file you chose, so your submission was stopped. The file may have been changed, moved or deleted. Choose it again, then submit again.",
       localSafari:
         "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
+      /** The CLI's address opened in a tab that already has an item or a link. */
+      localNewTab:
+        "This page keeps what you've already added, so open the CLI's address in a new tab to send that file.",
     },
     /** After the error, when the refused pick held several files. */
     noneAdded: "None of the files you just chose were added.",
@@ -354,8 +360,8 @@ export const transfer = {
       "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive what you send. For this link, our server could also put itself between you and the recipient. To see if it does, choose Safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
     check: {
       hint: "With a safety number, you compare 6 digits with them by phone or in person before anything is sent, so you know nobody is in between.",
-      ask: (name: string, channel?: string) =>
-        `Ask ${channel ? `whoever opened it in ${channel}` : name} to read the number on their screen. Does it match?`,
+      ask: (name: string, channel?: string, posted = false) =>
+        `Ask ${channel ? (posted ? `whoever opened the link in ${channel}` : "the person the link is for") : name} to read the number on their screen. Does it match?`,
       tip: "Do it in a call or face to face, so you can tell who you're talking to.",
       matches: "It matches",
       differs: "It differs",
@@ -397,7 +403,7 @@ export const transfer = {
       waiting: (name: string, again = false) =>
         `Waiting for ${name}'s link to be opened${again ? " again" : ""}`,
       connecting: (name: string) => `Connecting through ${name}'s link…`,
-      offered: (name: string) => `${name}'s link has been opened`,
+      offered: (name: string, channel?: string) => `${LinkOf(name, channel)} has been opened`,
       declined: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened, but the recipient declined. The link still works.`,
       receiving: (name: string, channel?: string) => `Sending through ${linkOf(name, channel)}`,
@@ -417,8 +423,8 @@ export const transfer = {
         `An earlier try may have arrived, so ask ${channel ? `in ${channel}` : name} before you send it again.`,
       senderOutdated: (name: string, channel?: string) =>
         `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
-      recipientOutdated: (name: string, channel?: string) =>
-        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
+      recipientOutdated: (name: string, channel?: string, posted = false) =>
+        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with what you're sending. Ask ${channel ? `whoever opened the link${posted ? ` in ${channel}` : ""}` : "them"} to reload that page.`,
     },
     /** In place of `status.delivered` when all of it is known to have gone directly. The card's title names the link, so only screen readers get `through`. */
     straight: {

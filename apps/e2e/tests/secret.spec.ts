@@ -17,7 +17,7 @@ import {
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
-import { SECRET_OFFER, sha256Hex, showButton } from "../src/transfer.ts";
+import { closing, SECRET_OFFER, sha256Hex, showButton } from "../src/transfer.ts";
 
 /** A watched text, unique to this run, long enough that any 16 bytes of it count. */
 function makeText(leaks: Leaks, canary: SeededRandom): string {
@@ -296,6 +296,7 @@ test("several secrets go on one link, numbered on both pages", async ({ actor, l
   }
   await expect(delivered(sender, name)).toBeAttached();
   expect(await totals(), "progress would show the secrets' length").toEqual([]);
+  expect(await closing(sender), "no question once all is delivered").toBe(false);
 });
 
 test("a full send takes no more secrets, and an empty box counts as none for the relay", async ({
