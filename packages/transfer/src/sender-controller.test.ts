@@ -1642,6 +1642,52 @@ for (const [what, named, delivered, { from = "Anna", whole = true, removes = fal
   });
 }
 
+for (const microtasks of [0, 1, 2, 3]) {
+  test(`an answer removed as its END goes out is never the one a closed link names (${microtasks} microtasks later)`, async (t) => {
+    const mine = { ...payload(), from: "Anna" };
+    const h = start(t, { onForm: async () => mine });
+    h.open();
+    const parsed = parseRequestLink((await createRequest("https://fidant.test")).url);
+    assert.ok(parsed);
+    const request = await joinRequest(parsed);
+    const linkId = h.controller.add("", { request });
+    assert.ok(linkId);
+    const first = await h.join(linkId, A1);
+    const form = encodeFields(FIELDS, true);
+    const channel = acceptingChannel(secretOf(h), A1, 1, 0, "accept", undefined, form);
+    const send = channel.send.bind(channel) as (data: ArrayBuffer) => void;
+    let sends = 0;
+    let removed = false;
+    const removeAndAdd = async () => {
+      for (let i = 0; i < microtasks; i++) {
+        await undefined;
+      }
+      h.controller.remove(linkId);
+      h.controller.add("", { request });
+      removed = true;
+    };
+    channel.send = (data: unknown) => {
+      send(data as ArrayBuffer);
+      sends += 1;
+      // INIT, META, one CHUNK, END.
+      if (sends === 4) {
+        void removeAndAdd();
+      }
+    };
+    first.onOpen?.(channel, openInfo());
+    const until = performance.now() + 5000;
+    while (!removed && performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.ok(removed, "END went out");
+
+    const late = await h.join(linkId, A2);
+    late.onLinkClosed?.(answerMark(answerOf(await mine.sha256, mine.from)));
+    assert.equal(h.recipient()?.status, "failed");
+    assert.equal(h.recipient()?.error, LINK_CLOSED);
+  });
+}
+
 test("a requester that stops an accepted submission makes the sender let go of the link", async (t) => {
   const h = start(t, { onForm: async () => payload() });
   h.open();
