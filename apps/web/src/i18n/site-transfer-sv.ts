@@ -632,7 +632,7 @@ export const transfer: TransferText = {
       },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
+        body: "Det är inget fel på det som skickas. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant-labs/tap/fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
@@ -644,7 +644,7 @@ export const transfer: TransferText = {
       },
       requestSenderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
+        body: "Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant-labs/tap/fidant, eller git pull i en utcheckning). Tryck sedan på Vänta på en ny avsändare, så kan avsändaren skicka det igen med samma förfrågningslänk.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
@@ -850,6 +850,8 @@ export const transfer: TransferText = {
       receiving: "Skickar till sidan hos den som bad om det",
       delivered: "Levererat till sidan hos den som bad om det",
       declined: "Den som bad om det avböjde.",
+      declinedOrBig:
+        "Den som bad om det avböjde, eller så är filerna större än vad mottagaren tar emot.",
       interrupted: "Överföringen avbröts. Den görs om när deras sida ansluter igen.",
       unconfirmed:
         "Överföringen avbröts. Det kan ha kommit fram, så fråga den som bad om det innan du skickar igen. Om deras sida ansluter igen görs ett nytt försök automatiskt.",
@@ -866,7 +868,10 @@ export const transfer: TransferText = {
       closedUnconfirmed: "Det finns ingen bekräftelse på att ditt kom fram.",
       closedNext: "Be om en ny länk om du fortfarande behöver skicka in.",
       next: {
-        declined: "Om de väntar på svar på länken igen erbjuds det på nytt.",
+        declined:
+          "Deras förfrågan kan vara avslutad, så du kan behöva en ny länk. Om de väntar på svar på länken igen erbjuds det på nytt.",
+        declinedOrBig:
+          "Om filerna kan vara för stora, fråga hur mycket mottagaren tar emot. Deras förfrågan kan vara avslutad, så du kan behöva en ny länk. Om de väntar på svar på länken igen erbjuds det på nytt.",
         failed: "Det skickas igen när deras sida ansluter igen.",
         unsendable: "Den skickas igen när deras sida ansluter igen.",
         tooSlow: "Ta bort det här och försök igen.",

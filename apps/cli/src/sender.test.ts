@@ -311,6 +311,46 @@ test("a channel that closes mid-transfer asks for a new attempt", async () => {
   );
 });
 
+for (const [when, state] of [
+  ["before its close event", "closing"],
+  ["while it still reads open", "open"],
+] as const) {
+  test(`a channel lost mid-transfer ${when} is named, and asks for a new attempt (FID-1039)`, async () => {
+    const h = await start(false);
+    h.open();
+    const linkId = h.sender.add("Anna");
+    assert.ok(linkId);
+    const secret = h.sender.state().recipients[0]?.secret ?? "";
+    const peer = await h.join(linkId, ATTEMPT);
+    const channel = acceptingChannel(secret, ATTEMPT, 1);
+    const send = channel.send.bind(channel) as (data: Uint8Array) => void;
+    let frames = 0;
+    // INIT and META go out. The first CHUNK finds the channel gone, and no close event has come.
+    const lost = (data: Uint8Array) => {
+      frames++;
+      if (frames > 2) {
+        throw new Error("Sending failed, errno=54");
+      }
+      send(data);
+      if (frames === 2) {
+        Object.assign(channel, { readyState: state });
+      }
+    };
+    Object.assign(channel, { send: lost });
+    const before = h.sent.length;
+    peer.onOpen?.(channel, openInfo("direct"));
+    await statusOf(h, "waiting");
+    assert.deepEqual(
+      h.logs.filter((line) => line.includes("connection closed")),
+      ["Anna: the connection closed (channel-closed)."],
+    );
+    assert.deepEqual(
+      h.sent.slice(before).filter((m) => m.t === "refuse"),
+      [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
+    );
+  });
+}
+
 const FILE_LOST_LINE =
   "A file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.";
 

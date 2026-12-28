@@ -10,6 +10,7 @@ import {
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
   MAX_OPTIONS,
+  trimFields,
 } from "@fidant/transfer/form";
 import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "#components/icons";
@@ -100,15 +101,17 @@ export function toItems(fields: Field[], touched = false): Item[] {
 
 /** `items` as they would go, labels and options trimmed, and why they can't yet. */
 export function draftOf(items: Item[]): Draft {
-  const fields: Field[] = items.map((item) =>
-    item.kind === "choice"
-      ? {
-          kind: "choice",
-          label: item.label.trim(),
-          multi: item.multi,
-          options: item.options.map((o) => o.text.trim()),
-        }
-      : { kind: item.kind, label: item.label.trim() },
+  const fields = trimFields(
+    items.map((item) =>
+      item.kind === "choice"
+        ? {
+            kind: "choice",
+            label: item.label,
+            multi: item.multi,
+            options: item.options.map((o) => o.text),
+          }
+        : { kind: item.kind, label: item.label },
+    ),
   );
   return { fields, why: formWhy(fields) };
 }

@@ -15,6 +15,9 @@
 /** How long a channel that opened may read "connecting" before it counts as lost. */
 const REOPEN_TIMEOUT_MS = 5000;
 
+/** send() threw on a channel that reads open: node-datachannel's, until the close event comes. */
+export class ChannelLostError extends Error {}
+
 type OpenChannel = Pick<RTCDataChannel, "readyState" | "addEventListener" | "removeEventListener">;
 
 /**
@@ -82,5 +85,9 @@ export async function sendWhenOpen(
     await waiting;
     signal.throwIfAborted();
   }
-  channel.send(frame);
+  try {
+    channel.send(frame);
+  } catch (cause) {
+    throw new ChannelLostError("data channel took no frame", { cause });
+  }
 }

@@ -182,7 +182,9 @@ export function SubmissionCard({
           status === "declined" && <Icon name="declined" />
         )}
         <span class="whitespace-pre-line">
-          {straight ? t.send.straight.status : (problem ?? statusOf(recipient, t.submit, usedUp))}
+          {straight
+            ? t.send.straight.status
+            : (problem ?? statusOf(recipient, t.submit, usedUp, size > 0))}
         </span>
       </p>
       {status === "waiting" && !problem && <WaitingHint />}

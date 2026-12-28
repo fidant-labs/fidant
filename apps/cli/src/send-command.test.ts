@@ -287,7 +287,7 @@ test("a CLI older than the recipient's page exits 21 and names its upgrade", asy
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
     run.err.text.endsWith(
-      "This CLI is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
+      "This CLI is older than the recipient's page; upgrade it with brew upgrade fidant-labs/tap/fidant.\n",
     ),
   );
   assert.equal(run.out.length, 1, "stdout holds only the link");
@@ -473,7 +473,7 @@ test("a frame version mismatch ends a named recipient with the menu's words afte
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
     run.err.text.includes(
-      "Anna: this CLI is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
+      "Anna: this CLI is older than the recipient's page; upgrade it with brew upgrade fidant-labs/tap/fidant.\n",
     ),
   );
   assert.ok(run.err.text.includes("Bo: the recipient's page is older; they should reload it.\n"));
@@ -1260,6 +1260,33 @@ for (const [input, field, said] of [
   });
 }
 
+test("fidant submit says that a declined submission with a file may be too large (FID-1038)", async (t) => {
+  const empty = join(dir, "empty.txt");
+  await writeFile(empty, "");
+  for (const input of [undefined, { texts: [SECRET] }, { paths: [empty] }]) {
+    const run = await submitting(t, input);
+    const peer = await run.f.join(run.linkId, ATTEMPT);
+    const form = encodeFields([{ kind: input?.texts ? "text" : "file", label: "Photo" }]);
+    peer.onOpen?.(
+      acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "decline", undefined, form),
+      openInfo(),
+    );
+    assert.equal(await run.code, EXIT.declined);
+    assert.ok(
+      run.err.text.endsWith(
+        input
+          ? `\nThe recipient declined the ${input.texts ? "secret" : "file"}.\n`
+          : "\nThe requester's side declined the submission: they said no, or the files are larger than they take. If the files may be too large, ask how much they take.\n",
+      ),
+      run.err.text,
+    );
+    if (input?.texts) {
+      assertNoSecret(run.err.text);
+    }
+    t.mock.timers.reset();
+  }
+});
+
 test("fidant submit ends with 21 and says why when the page stops the submission after accepting it (0125)", async (t) => {
   const empty = join(dir, "empty.txt");
   await writeFile(empty, "");
@@ -1463,7 +1490,7 @@ test("fidant submit --secret asks for each text under its label, in order, and s
   assert.equal(await run.code, EXIT.declined);
   assertNoSecret(run.err.text);
   assert.ok(!run.err.text.includes("314159"));
-  assert.match(run.err.text, /The recipient declined the transfer\.\n$/);
+  assert.match(run.err.text, /declined the submission: they said no, or the files are larger/);
   assert.ok(run.restored());
   assert.deepEqual(run.out, []);
 });

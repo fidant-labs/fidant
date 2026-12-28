@@ -26,6 +26,7 @@ const declined: Recipient = { ...base, status: "declined" };
 
 const cases = [
   ["declined", (u: boolean) => statusOf(declined, t, u)],
+  ["declinedOrBig", (u: boolean) => statusOf(declined, t, u, true)],
   ["failed", (u: boolean) => problemOf(failed(CHECKSUM_MISMATCH), t, u)],
   ["unsendable", (u: boolean) => problemOf(failed(TOO_SMALL_FOR_TEXT), t, u)],
   ["tooSlow", (u: boolean) => problemOf(failed(TOO_SLOW), t, u)],
@@ -35,7 +36,7 @@ const cases = [
 for (const [key, said] of cases) {
   test(`${key} keeps its retry sentence unless the link is used up`, () => {
     // Its advice about the files' size starts a line of its own.
-    const ended = `${t.status[key]}${key === "tooSlowOrBig" ? "\n" : " "}`;
+    const ended = `${t.status[key]}${key.endsWith("OrBig") ? "\n" : " "}`;
     assert.equal(said(false), `${ended}${t.status.next[key]}`);
     assert.equal(said(true), `${ended}${t.status.usedUp(CHECK_ATTEMPTS)}`);
   });

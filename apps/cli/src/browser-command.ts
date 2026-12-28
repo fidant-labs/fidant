@@ -6,29 +6,14 @@
 // failed, the line also warns that someone else on this computer may have taken part of it
 // (decisions 0078, 0085 and 0095).
 
-import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { handoffUrl } from "@fidant/protocol";
 import { EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { startHandoff } from "./handoff.ts";
+import { openBrowser } from "./open-browser.ts";
 import { errorReason, printable } from "./printable.ts";
-
-/** Opens the address in the default browser, or says to open it by hand. */
-function openBrowser(url: string, err: (line: string) => void = console.error) {
-  const [command, args] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-        : ["xdg-open", [url]];
-  execFile(command, args, (error) => {
-    if (error) {
-      err(`Could not open a browser. Open this address yourself:\n  ${url}`);
-    }
-  });
-}
 
 export async function runBrowser(options: {
   /** The file's absolute path. */
@@ -40,7 +25,7 @@ export async function runBrowser(options: {
   /** Open the address in the browser; false prints it instead (--no-open). */
   open: boolean;
   start?: typeof startHandoff;
-  openUrl?: (url: string) => void;
+  openUrl?: (url: string, taken: Promise<unknown>) => void;
   /** Where the address and the outcome go (stdout). */
   out?: (line: string) => void;
   /** Where errors go (stderr). */
@@ -53,7 +38,7 @@ export async function runBrowser(options: {
     start = startHandoff,
     out = console.log,
     err = console.error,
-    openUrl = (url: string) => openBrowser(url, err),
+    openUrl = (url, taken) => openBrowser(url, taken, err),
   } = options;
   const fail = (message: string, code: number = EXIT.error) => {
     err(`fidant: ${message}`);
@@ -127,7 +112,7 @@ export async function runBrowser(options: {
 
   if (options.open) {
     out(`Opening ${origin} in your browser with ${printable(basename(path))}…`);
-    openUrl(url);
+    openUrl(url, handoff.taken);
   } else {
     out(`Open this address in your browser:\n  ${url}`);
   }
