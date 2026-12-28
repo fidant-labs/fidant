@@ -1004,7 +1004,7 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.stderr).toContain("This request link has closed");
   });
 
-  test("fidant submit whose receipt was lost hears from the closed link that its file is there", async ({
+  test("fidant submit whose receipt was lost hears from the closed link that its file, text and pick are there", async ({
     demo,
     leaks,
     canary,
@@ -1015,13 +1015,29 @@ test.describe("submitting to a request with the CLI", () => {
     const page = await demo.open("recipient");
     await page.addInitScript(loseReceipt);
     await page.goto("/request");
+    const { lunch } = makeChoices(leaks, canary);
     await addField(page, "file", makeLabel(leaks, canary, "Signed form"));
+    await addField(page, "text", makeLabel(leaks, canary, "Allergies"), 1);
+    await addChoice(page, lunch.label, lunch.options, { index: 2 });
     const link = await createFullAtOne(page);
-    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 2_500 }));
+    const text = base32Token(canary.fork("text"), 40);
+    leaks.watchContent("text", text);
+    const from = makeName(leaks, canary, "Build");
+    const [path = ""] = await written([
+      leaks.watch(canaryFile(canary.fork("file"), { size: 2_500 })),
+    ]);
     const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
-    const job = await submit(proxy, link, file, makeName(leaks, canary, "Build"));
+    const job = startCli(proxy.origin, proxy.cert, path, {
+      yes: false,
+      args: [
+        ...["submit", requestAt(proxy, link), "--from", from],
+        ...["--secret", "--pick", lunch.pick],
+      ],
+      stdin: text,
+    });
+    track(job, [from]);
     await expect(page.getByText("This request has 1 submission")).toBeVisible();
-    const ended = await job.cli.exited;
+    const ended = await job.exited;
     expect(ended.code, ended.stderr).toBe(0);
     expect(ended.stderr).toContain("Delivered: the recipient's checksum matches.");
     expect(await page.evaluate(() => (globalThis as { receiptLost?: boolean }).receiptLost)).toBe(
