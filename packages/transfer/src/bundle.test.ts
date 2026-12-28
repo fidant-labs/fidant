@@ -166,6 +166,28 @@ test("bundleSource reads the same bytes as bundleOf, across every boundary", asy
   }
 });
 
+test("bundleSource keeps clear of the sizes already sent, with a manifest every reader takes", async () => {
+  const [, passport, empty] = items() as [File, File, File];
+  const form = fields.slice(1);
+  const first = bundleSource([passport, empty]);
+  const swapped = [empty, passport];
+  assert.equal(bundleSource(swapped).size, first.size, "a swap alone keeps the size");
+  const bundle = bundleSource(swapped, new Set([first.size, first.size + 1]));
+  assert.equal(bundle.size, first.size + 2);
+
+  const bytes = new Uint8Array(await bundle.slice(0, bundle.size).arrayBuffer());
+  const read = await readBundle(new Blob([bytes]), form);
+  assert.deepEqual(
+    read?.map(({ name }) => name),
+    ["empty.txt", "passport.pdf"],
+  );
+  assert.equal(await read?.[1]?.blob.text(), "passport bytes");
+  const { sink, opened } = sinkFor(bundle.size, form);
+  await sink.write(bytes);
+  await sink.close();
+  assert.equal(opened.length, 1);
+});
+
 test("a lone secret's bundle still pads to MAX_TEXT_BYTES and goes in one chunk", () => {
   const text = textFile("€".repeat(10_000));
   assert.ok(text);

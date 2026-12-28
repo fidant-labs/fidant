@@ -8,6 +8,7 @@
 import { useEffect, useId, useRef } from "preact/hooks";
 import { Button, dropRepeat } from "#components/ui/button";
 import { CheckNumber, useArmed } from "./CheckNumber.tsx";
+import { Hint } from "./text.tsx";
 
 /** How this dialog and the activity log's look, apart from their padding. */
 export const DIALOG =
@@ -19,6 +20,7 @@ export type CheckItem = { id: string; name: string; number: string; later: boole
 export type CheckTexts = {
   titleFor(name: string): string;
   ask(id: string, name: string): string;
+  tip: string;
   matchesFor(name: string): string;
   differsFor(name: string): string;
   matches: string;
@@ -129,6 +131,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
             <CheckNumber number={asking.number} />
           </div>
           <p class="mt-3 mb-0 text-[0.9rem]">{texts.ask(asking.id, asking.name)}</p>
+          <Hint class="mt-2 mb-0">{texts.tip}</Hint>
           <div class="mt-6 flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2">
             <Button
               aria-label={texts.matchesFor(asking.name)}

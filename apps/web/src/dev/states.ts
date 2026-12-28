@@ -339,6 +339,7 @@ const REFUSED: ReadonlySet<ProblemKey> = new Set([
   "used",
   "busy",
   "outdated",
+  "requestOutdated",
   "senderOutdated",
   "senderLeft",
   "requestSenderOutdated",
@@ -762,6 +763,7 @@ export const STATES: readonly DevState[] = [
   ask(3, "Another sender connected", problem("taken", false)),
   ask(3, "Sender left mid-download", problem("senderLeft", false)),
   ask(3, "Sender's Fidant out of date", problem("requestSenderOutdated", false)),
+  ask(3, "This page out of date", problem("requestOutdated", false)),
   ask(3, "Group, waiting", { view: WAITING, fields: LUNCH, group: true }),
   ask(4, "Group, one submission", {
     view: WAITING,
@@ -800,6 +802,14 @@ export const STATES: readonly DevState[] = [
     form: [{ kind: "file", label: "Signed contract" }],
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
+  })),
+  submit("File could not be read", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    fileError: "pickedLostField",
+  })),
+  submit("File lost after Submit", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    fileError: "pickedLostSubmitted",
   })),
   submit("One text asked", () => ({ form: [{ kind: "text", label: "API key" }] })),
   submit("Several fields", () => ({ form: SEVERAL })),

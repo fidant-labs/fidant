@@ -81,6 +81,9 @@ export function Submissions({
           </div>
         </fieldset>
       )}
+      {submissions.some(({ items }) => items.some((item) => "blob" in item)) && (
+        <Hint class="mt-3 mb-0">{t.receive.openTip}</Hint>
+      )}
       {/* Plain text, never markup, and kept from the browser's translation service. */}
       <ol
         class="m-0 mt-4 flex list-none flex-col gap-4 p-0"

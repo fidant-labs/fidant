@@ -56,6 +56,10 @@ export const OTHER_GAPS: readonly Gap[] = [
     why: "fidant receive and fidant request never say that what they took came straight from the sender's device, as the pages do, because they name no route at all (0181, 0203).",
   },
   {
+    issue: null,
+    why: "The CLI gives none of the pages' short safety tips: to send a link in a private message, to compare the safety number in a call, to ask about a file you didn't expect, and that files aren't scanned for viruses (FID-56).",
+  },
+  {
     issue: "FID-673",
     why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
   },

@@ -80,3 +80,18 @@ test("fieldProblem names a file's problem and a text that is too long", () => {
   assert.equal(fieldProblem(contract), "");
   assert.equal(fieldProblem(new File(["x"], "a\u0000b")), "unsafe");
 });
+
+test("a file that can't be read any more leaves its field unfilled until another one is chosen", () => {
+  const gone = new File(["a"], "gone.pdf");
+  const kept = new File(["b"], "kept.pdf");
+  const lost = new Map([[gone, "pickedLostField" as const]]);
+  assert.equal(fieldProblem(gone, lost), "pickedLostField");
+  assert.equal(fieldProblem(kept, lost), "");
+  const fields: Field[] = [
+    { kind: "file", label: "Contract" },
+    { kind: "file", label: "Plan" },
+  ];
+  assert.equal(fill(fields, [gone, kept], false, lost), undefined);
+  const again = new File(["a"], "gone.pdf");
+  assert.deepEqual(fill(fields, [again, kept], false, lost), [again, kept]);
+});

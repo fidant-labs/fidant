@@ -12,6 +12,7 @@
 // `from`, only when the requester gave one, is their name (docs/decisions/0145-requester-name.md).
 
 import { FORM_PADDED_BYTES, hasForbiddenCharacters, isFrom, padJson, unpadJson } from "./frames.ts";
+import { isSubmissionLimit, MAX_SUBMISSIONS } from "./group-caps.ts";
 
 const FIELD_KINDS = ["file", "text", "choice"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
@@ -208,20 +209,25 @@ export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string):
 /** The longest template fragment, `#t=` excluded, that parseTemplate reads (0119 point 6). */
 export const MAX_TEMPLATE_LENGTH = 8192;
 
-/** What a template link carries: the fields, and whether step 2 starts on A group (0119, 0123). */
-export type Template = Omit<Form, "number" | "from">;
+/**
+ * What a template link carries: the fields, whether step 2 starts on A group, and how many
+ * submissions the group's link then stops after, when that isn't MAX_SUBMISSIONS (0119, 0123, 0225).
+ */
+export type Template = Omit<Form, "number" | "from"> & { max?: number };
 
 /**
  * A template link's fragment, `#t=` and the template as percent-encoded JSON (0119 points 3 and 10).
- * `group` is written only when true, so any other link stays byte for byte as before 0123.
+ * `group` is written only when true, and `max` only for a group that stops before MAX_SUBMISSIONS,
+ * so any other link stays byte for byte as before 0123 and 0225.
  */
-export function templateFragment({ fields, group }: Template): string {
+export function templateFragment({ fields, group, max }: Template): string {
   const named = fields.map((f) =>
     f.kind === "choice"
       ? { kind: f.kind, label: f.label, options: f.options, ...(f.multi && { multi: true }) }
       : { kind: f.kind, label: f.label },
   );
-  return `#t=${encodeURIComponent(JSON.stringify({ v: 1, ...(group && { group }), fields: named }))}`;
+  const limit = group && isSubmissionLimit(max) && max !== MAX_SUBMISSIONS && { max };
+  return `#t=${encodeURIComponent(JSON.stringify({ v: 1, ...(group && { group }), ...limit, fields: named }))}`;
 }
 
 function plainObject(value: unknown): value is Record<string, unknown> {
@@ -235,8 +241,8 @@ function own(o: Record<string, unknown>, key: string): unknown {
 
 /**
  * Reads a template from a `location.hash`: undefined when it holds no `#t=`, "invalid" when the
- * template is malformed or breaks a rule of FORM, else its fields and its group, false when left
- * out (0123). Untrusted input, all or nothing (0119).
+ * template is malformed or breaks a rule of FORM, else its fields, its group, false when left out
+ * (0123), and its max when it has one, which only a group's may (0225). Untrusted input, all or nothing (0119).
  */
 export function parseTemplate(hash: string): Template | "invalid" | undefined {
   if (!hash.startsWith("#t=")) {
@@ -256,8 +262,12 @@ export function parseTemplate(hash: string): Template | "invalid" | undefined {
     return "invalid";
   }
   const group = own(template, "group");
+  const max = own(template, "max");
   const entries = own(template, "fields");
   if ((group !== undefined && typeof group !== "boolean") || !Array.isArray(entries)) {
+    return "invalid";
+  }
+  if (max !== undefined && !(group && isSubmissionLimit(max))) {
     return "invalid";
   }
   const fields: Field[] = [];
@@ -280,5 +290,7 @@ export function parseTemplate(hash: string): Template | "invalid" | undefined {
     }
   }
   // formFits checks every label and option (validFields) and the whole form against FORM.
-  return formFits(fields) ? { fields, group: group ?? false } : "invalid";
+  return formFits(fields)
+    ? { fields, group: group ?? false, ...(max !== undefined && { max }) }
+    : "invalid";
 }
