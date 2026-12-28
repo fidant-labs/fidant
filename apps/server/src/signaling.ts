@@ -638,9 +638,12 @@ export function attachSignaling(
     // takes the socket beside its other senders, under a key of its own (0118). The same sender's
     // old socket gives its links up first (0215).
     const next = new Set<string>();
+    const ownerBytes = owner === undefined ? undefined : Buffer.from(owner);
     for (const link of links) {
       const key =
-        ownKey(socket, link) ?? takeBack(link, owner) ?? (hosts.has(link) ? extraKey(link) : link);
+        ownKey(socket, link) ??
+        takeBack(link, ownerBytes) ??
+        (hosts.has(link) ? extraKey(link) : link);
       if (key !== undefined) {
         next.add(key);
       }
@@ -700,7 +703,7 @@ export function attachSignaling(
    * returns the place's key (decision 0215). An armed attempt goes only to its resume token (0033),
    * and an emailed link keeps its binding, so both stay where they are.
    */
-  function takeBack(link: string, owner: string | undefined): string | undefined {
+  function takeBack(link: string, owner: Buffer | undefined): string | undefined {
     if (owner === undefined) {
       return undefined;
     }
@@ -773,7 +776,7 @@ export function attachSignaling(
    * or bound to one of its senders, and the link has room (decisions 0118 and 0218).
    */
   function extraKey(link: string): string | undefined {
-    if (!hasGroupJoin(link) || keysOf(link).length >= limits.hostsPerLink) {
+    if (keysOf(link).length >= limits.hostsPerLink || !hasGroupJoin(link)) {
       return undefined;
     }
     keysMade += 1;
@@ -1002,8 +1005,9 @@ export function attachSignaling(
   }
 
   /** True when `token` is `expected`, compared in constant time. */
-  function sameToken(token: string, expected: string): boolean {
-    const [a, b] = [Buffer.from(token), Buffer.from(expected)];
+  function sameToken(token: string | Buffer, expected: string): boolean {
+    const a = typeof token === "string" ? Buffer.from(token) : token;
+    const b = Buffer.from(expected);
     return a.length === b.length && timingSafeEqual(a, b);
   }
 
