@@ -421,13 +421,14 @@ export function SubmitPage({
   const loseFile = (file: FileSource, name: string) => {
     const stops = submittedRef.current;
     const [link] = senderRef.current.recipients;
-    // A link that is used up takes no new submission, and the notice at Submit says to reload.
-    const again = stops && !(link && controllerRef.current?.usedUp(link.linkId));
-    const problem = again ? "pickedLostSubmitted" : "pickedLostField";
     const focused = document.activeElement;
     if (stops) {
       unlock();
     }
+    // A link that is used up, which it can be only now, takes no new submission, and the notice at
+    // Submit says to reload.
+    const again = stops && !(link && controllerRef.current?.usedUp(link.linkId));
+    const problem = again ? "pickedLostSubmitted" : "pickedLostField";
     prepare([], false);
     setLost((before) => new Map(before).set(file, problem));
     setFileError(problem);

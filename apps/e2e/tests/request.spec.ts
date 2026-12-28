@@ -3939,8 +3939,8 @@ test("a request of several fields is filled, submitted and received under each l
 });
 
 /** A file the browser opens by path: it types one from its extension, so one it doesn't know has none. */
-const pathFile = (leaks: Leaks, random: SeededRandom): CanaryFile => ({
-  ...leaks.watch(canaryFile(random, { size: 100_001, ext: "fidant" })),
+const pathFile = (leaks: Leaks, random: SeededRandom, size = 100_001): CanaryFile => ({
+  ...leaks.watch(canaryFile(random, { size, ext: "fidant" })),
   mime: "",
 });
 
@@ -4052,6 +4052,53 @@ test("a file deleted after Submit stops the submission, and the same link takes 
     const bytes = await downloadItem(page, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(submitted(sender)).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file lost after 5 connections says to reload, not to submit again", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = pathFile(leaks, canary.fork("file"), 1_000_001);
+  const label = makeLabel(leaks, canary, "Signed contract");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-submit-"));
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const page = await demo.open("recipient");
+    const link = await ask(page, "file", label);
+    const sender = await openSubmit(demo, link, "sender", (p) =>
+      p.context().addInitScript(breakableSender),
+    );
+    type Broken = { cut(): void; stalled?: boolean; stallAt?: number | undefined };
+    const cut = (stallAt?: number) =>
+      sender.evaluate((stallAt) => {
+        const g = globalThis as unknown as Broken;
+        Object.assign(g, { stalled: false, stallAt });
+        g.cut();
+      }, stallAt);
+    await sender.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+    await sender.getByLabel(label).setInputFiles(path);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    // Each connection's answer is taken, one more chunk at a time, so the link goes on past the fifth.
+    for (let i = 1; i <= 5; i++) {
+      await expect
+        .poll(() => sender.evaluate(() => (globalThis as unknown as Broken).stalled))
+        .toBe(true);
+      if (i === 5) {
+        await rm(path);
+      }
+      await cut(i < 5 ? i + 1 : undefined);
+      await page.getByRole("button", { name: "Try again" }).click();
+    }
+    await expect(sender.locator("#submit-file-error")).toHaveText(
+      "This page can't read the file you chose. It may have been changed, moved or deleted. Choose it again.",
+    );
+    await expect(sender.getByText("Reload it, then submit again.", { exact: false })).toBeVisible();
+    await expect(sender.getByRole("button", { name: "Submit", exact: true })).toBeDisabled();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
