@@ -16,7 +16,7 @@
 
 import type { Field } from "@fidant/transfer/form";
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
-import { createRequest } from "@fidant/transfer/request";
+import { createRequest, SENDER_FINGERPRINT_LABEL } from "@fidant/transfer/request";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import type { CheckPromptOptions } from "./check-prompt.ts";
 import { collectRequest, type Report } from "./collector.ts";
@@ -50,7 +50,7 @@ export const OLD_SERVER = "The server can't hold requests yet.";
 
 /** Shown with the sender's key fingerprint: at the question about the file, or else at the accept. */
 const COMPARE = "Compare it with the one the sender's fidant submit or request page shows.";
-const fingerprintLine = (fingerprint: string) => `Sender's key fingerprint: ${fingerprint}`;
+const fingerprintLine = (fingerprint: string) => `${SENDER_FINGERPRINT_LABEL} ${fingerprint}`;
 
 type Thing = "file" | "files" | "secret";
 
