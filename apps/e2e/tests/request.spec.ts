@@ -1087,6 +1087,29 @@ test.describe("submitting to a request with the CLI", () => {
       return /^Sender's key fingerprint: ([A-Za-z0-9_-]{22})$/m.exec(ended.stderr)?.[1] ?? "";
     }
 
+    test("fidant request and fidant submit go on when nothing reads their stderr", async ({
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      needsCliAfter("0.28.0");
+      const file = makeFile(leaks, canary, 3_000_001);
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [file.name]);
+      const link = await cli.link;
+      cli.child.stderr?.destroy();
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const [path = ""] = await written([file]);
+      const job = startCli(proxyB.origin, proxyB.cert, path, {
+        yes: false,
+        args: ["submit", requestAt(proxyB, link)],
+      });
+      track(job, []);
+      job.child.stderr?.destroy();
+      expect((await job.exited).code, "fidant submit's exit code").toBe(0);
+      await expectSaved(await cli.exited, folder, file);
+    });
+
     test("fidant request saves a file submitted on the request link's page", async ({
       demo,
       leaks,
