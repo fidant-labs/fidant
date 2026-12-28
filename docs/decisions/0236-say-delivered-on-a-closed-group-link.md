@@ -5,7 +5,7 @@
 - Linear: FID-1034
 - Features: request, signaling, cli, recovery
 
-This record amends 0001 (`0001-e2e-tests-and-leak-model.md`), in how the file checksum travels and not in what counts as a leak, 0227 (`0227-tell-late-senders-a-group-link-has-closed.md`), and 0235 (`0235-list-a-repeated-group-answer-once.md`): read the places of them that "Replacements" below lists with those replacements, from the merge of FID-1034's pull request. It merges as Proposed, with the code it describes, and a later pull request sets it to Accepted once the owner has agreed to it.
+This record amends 0001 (`0001-e2e-tests-and-leak-model.md`), in how the file checksum travels, 0227 (`0227-tell-late-senders-a-group-link-has-closed.md`), and 0235 (`0235-list-a-repeated-group-answer-once.md`): read the places of them that "Replacements" below lists with those replacements, from the merge of FID-1034's pull request. It merges as Proposed, with the code it describes, and a later pull request sets it to Accepted once the owner has agreed to it.
 
 ## Context
 
@@ -67,5 +67,5 @@ Options C and C2. It is small enough to be worth it: one field of a message we h
 
 - The sender of the answer that filled a link hears "delivered" once it is back, a second or so after it is paired, as long as the requester's tab is open.
 - "Delivered" still rests on the requester's side alone. A changed page could always send RECEIPT and drop the answer, and it can as easily name one here.
-- The value is computed from the answer's checksum and the sender's name, so by 0001's derived-value rule it is as secret as they are. It passes our server only inside the sealed marker, encrypted under a key that no infrastructure holds, which is 0001's exception (a), and our server sees the same length whatever it says. So no exception is added or widened, and `docs/invariant-exceptions.md` stays as it is.
+- The value is computed from the answer's checksum and the sender's name, so by 0001's derived-value rule it is as secret as they are. It passes our server only inside the sealed marker, encrypted under a key that no infrastructure holds, which is 0001's exception (a), and our server sees the same length whatever it says. So no exception is added or widened.
 - The seal protects the value, not the hash. For a yes or no, or a pick, whoever could open the marker would find the answer in a few tries. Only the requester's page and that sender can open it, and both have the answer.
