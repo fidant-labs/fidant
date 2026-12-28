@@ -33,6 +33,6 @@ This record amends 0042 (`0042-single-use-handoff-token.md`), 0052 (`0052-tell-t
 ## Consequences
 
 - The CLI doesn't change. The first one says that the send page moved on without the file and exits 1. One whose address was opened but not taken waits until `--wait` runs out, as before.
-- It holds only when the tab's path is the address's own. From `/send` or the Swedish `/sv/skicka/fil`, the CLI's address loads the page again, as before: the browser asks first while a link is unfinished, and a chosen file or typed secret without links is lost. That gets an issue of its own.
+- It holds only when the tab's path is the address's own. From `/send` or the Swedish `/sv/skicka/fil`, the CLI's address loads the page again, as before: the browser asks first while a link is unfinished or a typed secret has no link yet (0250), and a chosen file without links is lost.
 - Whoever can point the tab at an address could already make the page ask about a file (0047). They still can't make it take one or lose one. A page that is asking can now switch to another file without loading again. Point 4 stops a press already on its way, not a person who doesn't read the new name and size.
 - Checks: in `apps/e2e/tests/cli-handoff.spec.ts`, "a second address opened in the same tab is asked about, unless the page has something to send" and "a second address outlives the first one's late answer, a swapped question waits half a second, and a typed secret is kept".
