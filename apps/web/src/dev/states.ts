@@ -797,6 +797,14 @@ export const STATES: readonly DevState[] = [
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
   })),
+  submit("File could not be read", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    fileError: "pickedLostField",
+  })),
+  submit("File lost after Submit", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    fileError: "pickedLostSubmitted",
+  })),
   submit("One text asked", () => ({ form: [{ kind: "text", label: "API key" }] })),
   submit("Several fields", () => ({ form: SEVERAL })),
   submit("Group request", () => ({ form: LUNCH, group: true })),
