@@ -20,11 +20,18 @@ const FINGERPRINT = "F".repeat(22);
 /** What a run asks for and where it goes: files or a secret it saves, or a secret it shows. */
 type Answer = Pick<
   RequestOptions,
-  "secret" | "fields" | "folder" | "maxSize" | "stopAfter" | "from" | "group"
+  "secret" | "fields" | "showTexts" | "folder" | "maxSize" | "stopAfter" | "from" | "group"
 >;
 const FILE: Answer = { folder: "/tmp/in" };
 const SAVE_SECRET: Answer = { secret: true, folder: "/tmp/in" };
 const SHOW_SECRET: Answer = { secret: true, folder: undefined };
+const TEXT = { kind: "text", label: "IBAN" } as const;
+const PICK = { kind: "choice", label: "Size", multi: false, options: ["S", "M"] } as const;
+/** A form of each kind, which is saved unless `showTexts` says that its text and pick are shown. */
+const MIXED: Answer = {
+  folder: "/tmp/in",
+  fields: [{ ...TEXT }, { kind: "file", label: "ID" }, { ...PICK, options: [...PICK.options] }],
+};
 
 /** A terminal to read keys from; `raw` says whether it is in raw mode. */
 function fakeKeys(setRawMode?: (raw: boolean) => void) {
@@ -180,18 +187,40 @@ test("prints the link, then the saved path only once the checksum matched", asyn
   assert.ok(!err.includes("\x1b") && !err.includes(BIDI), "no escape or bidi control");
 });
 
-test("a transfer's quarantine warning doesn't count the files, which a secret may be one of", () => {
-  const lines: string[] = [];
-  reporter((line) => lines.push(line), { thing: "transfer" })({
-    type: "offer",
-    files: [{ name: "a.txt", size: 10 }],
-    size: 10,
-    from: "",
-    unmarked: true,
-  });
-  assert.deepEqual(lines.slice(-1), [
-    "macOS's quarantine mark couldn't be set on everything that was saved, so macOS won't check it all when you first open it.",
-  ]);
+test("a transfer's or an answer's quarantine warning doesn't count the files, which a text may be one of", () => {
+  for (const thing of ["transfer", "answer"] as const) {
+    const lines: string[] = [];
+    reporter((line) => lines.push(line), { thing })({
+      type: "offer",
+      files: [{ name: "a.txt", size: 10 }],
+      size: 10,
+      from: "",
+      unmarked: true,
+    });
+    assert.deepEqual(lines.slice(-1), [
+      "macOS's quarantine mark couldn't be set on everything that was saved, so macOS won't check it all when you first open it.",
+    ]);
+  }
+});
+
+test("a form with a text says that nobody submitted an answer, and without a file what one can hold", {
+  timeout: 10_000,
+}, async (t) => {
+  const answer: Answer = { folder: "/tmp/in", fields: [{ ...TEXT }] };
+  const large = harness(5000, true, undefined, undefined, answer);
+  await large.ready();
+  large.finish({ type: "failed", reason: "too-big" });
+  assert.equal(await large.code, EXIT.failed);
+  assert.equal(
+    large.err(),
+    "The sender offered more than an answer can hold, so the CLI declined it.\n",
+  );
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const late = harness(5000, true, undefined, undefined, answer);
+  await late.ready();
+  t.mock.timers.tick(5000);
+  assert.equal(await late.code, EXIT.timeout);
+  assert.equal(late.err(), "Nobody submitted an answer in time.\n");
 });
 
 test("a file that macOS's quarantine mark couldn't be set on is said once", async () => {
@@ -1107,6 +1136,21 @@ test("--group numbers each submission at its accept and prints each path once, a
   assert.equal(h.err().match(/Waiting for a sender/g)?.length, 1, "once, not per receiver");
 });
 
+test("--group says that a submission came again, with no second path and no count", async () => {
+  const h = await groupHarness();
+  h.run(0).accept("a.txt");
+  await h.run(0).finish({ type: "saved", paths: ["/tmp/in/a.txt"] });
+  h.run(1).accept("a.txt");
+  await h.run(1).finish({ type: "repeated" });
+  h.events.emit("SIGTERM", "SIGTERM");
+  assert.equal(await h.code, 143);
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/a.txt"]);
+  assert.match(
+    h.err(),
+    /\nSubmission 2: The same submission came again from the same sender, who hadn't heard that it arrived\. It was saved already, so this copy wasn't kept\.\nSaved 1 file\.\n$/,
+  );
+});
+
 test("--group exits 0 when --wait runs out with a file saved, and an accept doesn't stop the timer", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await groupHarness(5000);
@@ -1226,6 +1270,7 @@ test("--stop-after ends the link at that number, and names it", async () => {
     [2, {}, "2 files, and 512 MiB in all"],
     [1, { fields: [field("Contract")] }, "1 submission, and 512 MiB in all"],
     [2, { secret: true }, "2 secrets"],
+    [2, { fields: [{ ...TEXT }] }, "2 submissions"],
   ] as const) {
     const h = await groupHarness(60_000, { ...FILE, ...answer, stopAfter });
     for (let at = 0; at < stopAfter; at++) {
@@ -1412,7 +1457,7 @@ for (const [answer, verb, done] of [
         await h.code;
         const label = `${JSON.stringify(end)} ${group}`;
         assert.deepEqual(h.out, [URL_LINE], label);
-        const said = h.err().replace("it holds a file, not a secret", "");
+        const said = h.err();
         assert.doesNotMatch(said, /\bfile\b|32 MiB/, label);
         if (done === "shown") {
           assert.doesNotMatch(said, /was removed|was saved/, label);
@@ -1422,11 +1467,12 @@ for (const [answer, verb, done] of [
   });
 }
 
-test("a reply of the wrong kind says which of the two the CLI asked for", async () => {
+test("a reply that doesn't fit the form says what the CLI asked for", async () => {
   for (const [answer, words] of [
-    [FILE, "it holds a shared secret, not a file."],
-    [SAVE_SECRET, "it holds a file, not a secret."],
-    [SHOW_SECRET, "it holds a file, not a secret."],
+    [FILE, "it isn't one file."],
+    [SAVE_SECRET, "it isn't one secret."],
+    [SHOW_SECRET, "it isn't one secret."],
+    [MIXED, "it doesn't hold what each field asks for."],
   ] as const) {
     const h = harness(60_000, true, undefined, undefined, answer);
     await h.ready();
@@ -1522,8 +1568,8 @@ test("with fields, stdout says which file answers which, and stderr has a line f
   ]);
   assert.equal(
     h.err(),
-    `${KEY_LINES}Signed ?contract: a?.pdf (900 B)
-ID: b.pdf (100 B)
+    `${KEY_LINES}File for Signed ?contract: a?.pdf (900 B)
+File for ID: b.pdf (100 B)
 From Anna (not verified)
 Received 900 B of 1.0 kB (90%)
 Received 1.0 kB of 1.0 kB (100%)
@@ -1544,7 +1590,10 @@ test("one field given prints its label too, and speaks of one file", async (t) =
   save(h);
   assert.equal(await h.code, EXIT.delivered);
   assert.deepEqual(h.out, [URL_LINE, "File\t/tmp/in/a.txt"]);
-  assert.equal(h.err(), `${OFFERED}File: a.txt (10 B)\n${SAVED.slice(SAVED.indexOf("From Anna"))}`);
+  assert.equal(
+    h.err(),
+    `${OFFERED}File for File: a.txt (10 B)\n${SAVED.slice(SAVED.indexOf("From Anna"))}`,
+  );
 });
 
 test("with several fields, one question covers the files, and a no declines them", async (t) => {
@@ -1640,7 +1689,7 @@ test("--group with fields prints each submission's files together, and counts fi
   const before = h.err();
   assert.match(
     before,
-    /\nSubmission 2: Contract: a\.pdf \(900 B\)\nSubmission 2: ID: b\.pdf \(100 B\)\n$/,
+    /\nSubmission 2: File for Contract: a\.pdf \(900 B\)\nSubmission 2: File for ID: b\.pdf \(100 B\)\n$/,
   );
   // Both end in the same turn.
   void h.run(1).finish({ type: "saved", paths: ["/tmp/in/a (1).pdf", "/tmp/in/b (1).pdf"] });
@@ -1705,4 +1754,102 @@ test("--group with several fields says that a submission's files were removed", 
     h.err(),
     /\nSubmission 3: Stopped before all the files arrived, so they were removed\.\n$/,
   );
+});
+
+/** What the receiver hands over for a form whose texts are shown. */
+const bytes = (...texts: string[]) => texts.map((text) => new TextEncoder().encode(text));
+
+test("a mixed form prints each item under its label in the form's order, saved or shown", async () => {
+  for (const [answer, end, lines, saved] of [
+    [
+      MIXED,
+      { type: "saved", paths: ["/tmp/in/IBAN.txt", "/tmp/in/id.pdf", "/tmp/in/Size.txt"] },
+      ["IBAN\t/tmp/in/IBAN.txt", "ID\t/tmp/in/id.pdf", "Size\t/tmp/in/Size.txt"],
+      "Saved /tmp/in/IBAN.txt\nSaved /tmp/in/id.pdf\nSaved /tmp/in/Size.txt\n",
+    ],
+    [
+      { ...MIXED, showTexts: true },
+      { type: "saved", paths: ["/tmp/in/id.pdf"], secrets: bytes("SE1\x1b", "M") },
+      ["IBAN:\nSE1?", "ID\t/tmp/in/id.pdf", "Size:\nM"],
+      "Some characters of IBAN can't be shown. To save it exactly, run fidant request again with a folder.\nSaved /tmp/in/id.pdf\n",
+    ],
+  ] as const) {
+    const h = harness(60_000, true, undefined, undefined, answer);
+    await h.ready();
+    assert.equal(h.options()?.showSecret ?? false, "showTexts" in answer);
+    h.emit({ type: "sender-key", fingerprint: FINGERPRINT });
+    // The receiver tells only the files.
+    h.emit({ type: "offer", files: [{ name: "id.pdf", size: 100 }], size: 100, from: "" });
+    h.finish(end as unknown as ReceiverEnd);
+    assert.equal(await h.code, EXIT.delivered);
+    assert.deepEqual(h.out, [URL_LINE, ...lines]);
+    assert.equal(h.err(), `${KEY_LINES}File for ID: id.pdf (100 B)\nChecksum matched.\n${saved}`);
+  }
+});
+
+test("a form without a file, on a terminal, shows its texts and speaks of an answer", async (t) => {
+  const answer: Answer = { folder: undefined, showTexts: true, fields: [{ ...TEXT }] };
+  const { h, keys } = await askingHarness(t, { answer });
+  const asked = await h.offer(t);
+  assert.match(h.err(), /\nOffered: an answer from Anna \(not verified\)\n/);
+  assert.match(h.err(), /Press y to show the answer, n to decline it\./);
+  keys.emit("data", Buffer.from("y"));
+  assert.equal(await asked.answer, true);
+  h.finish({ type: "saved", secrets: bytes("SE1") });
+  assert.equal(await h.code, EXIT.delivered);
+  assert.deepEqual(h.out, [URL_LINE, "IBAN:\nSE1"]);
+});
+
+test("the question before a mixed form rounds its size up, so it doesn't tell a text's length", async (t) => {
+  const { h, keys } = await askingHarness(t, { answer: { ...MIXED, showTexts: true } });
+  const { answer } = await h.offer(t);
+  assert.match(h.err(), /\nOffered: at most 1\.0 MB from Anna \(not verified\)\n/);
+  assert.match(h.err(), /Press y to receive the answer, n to decline it\./);
+  keys.emit("data", Buffer.from("n"));
+  assert.equal(await answer, false);
+  h.finish({ type: "declined" });
+  assert.equal(await h.code, EXIT.declined);
+});
+
+test("no end of a mixed form's run speaks of a file or a secret", async () => {
+  for (const [answer, gone] of [
+    [MIXED, /removed|nothing was kept|saved/],
+    [{ ...MIXED, showTexts: true }, /nothing was kept|received/],
+  ] as const) {
+    for (const end of [
+      { type: "failed", reason: "checksum" },
+      { type: "failed", reason: "invalid" },
+      { type: "error", problem: "save" },
+      { type: "error", problem: "name" },
+    ] as ReceiverEnd[]) {
+      const h = harness(60_000, true, undefined, undefined, answer);
+      await h.ready();
+      h.finish(end);
+      await h.code;
+      assert.match(h.err(), gone, JSON.stringify(end));
+      const said = h.err().replace("has 100 files with it", "");
+      assert.doesNotMatch(said, /\bfiles?\b|secret|undefined/, JSON.stringify(end));
+      assert.deepEqual(h.out, [URL_LINE]);
+    }
+  }
+});
+
+test("--group with a mixed form keeps each submission's items together, and counts submissions", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await groupHarness(5000, { ...MIXED, showTexts: true });
+  for (const at of [0, 1]) {
+    h.run(at).accept("id.pdf");
+    await settled();
+  }
+  void h.run(1).finish({ type: "saved", paths: ["/tmp/in/b.pdf"], secrets: bytes("b", "S") });
+  void h.run(0).finish({ type: "saved", paths: ["/tmp/in/a.pdf"], secrets: bytes("a", "M") });
+  await settled();
+  t.mock.timers.tick(5000);
+  assert.equal(await h.code, EXIT.delivered);
+  assert.deepEqual(h.out, [
+    URL_LINE,
+    ...["IBAN:\nb", "ID\t/tmp/in/b.pdf", "Size:\nS"],
+    ...["IBAN:\na", "ID\t/tmp/in/a.pdf", "Size:\nM"],
+  ]);
+  assert.ok(h.err().endsWith("\nReceived 2 submissions.\n"));
 });

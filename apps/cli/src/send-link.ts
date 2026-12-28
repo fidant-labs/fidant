@@ -3,6 +3,7 @@
 // holds any part of what was typed, except the origin of a link that is whole but for another one.
 
 import { type Link, parseRecipientLocation } from "@fidant/transfer/link";
+import { otherSite } from "./other-site.ts";
 import { promptSecret, readSecretStream, type SecretPromptIo } from "./secret-input.ts";
 
 /** The prompt, on stderr. */
@@ -38,9 +39,7 @@ export function parseSendLink(text: string, origin: string): SendLink | { proble
     return { problem: EMAILED_LINK };
   }
   if (url.origin !== origin) {
-    return {
-      problem: `The send link is for ${url.origin}, not ${origin}: pass --origin ${url.origin} to receive from it.`,
-    };
+    return { problem: otherSite("send", url.origin, origin, "transfer") };
   }
   return { linkId: link.linkId, secret: link.secret };
 }
