@@ -246,9 +246,41 @@ test("a recipient back to waiting after an error says why, with or without a rel
   );
   assert.match(
     text({ status: "waiting", error: sst.CHECK_DIFFERS }),
-    /safety numbers didn't match.*waiting for them to try again/,
+    /nothing was sent; waiting for them to try again/,
   );
   assert.match(text({ status: "waiting" }), /Anna\s+waiting for them to open the link/);
+});
+
+test("a row whose safety number differed says so under it, whatever it does next", async () => {
+  const { CHECK_DIFFERS, CHECK_LIMIT } = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const said = "      A safety number on this link didn't match. Someone may have been in between.";
+  const states: Partial<Recipient>[] = [
+    { status: "waiting", error: CHECK_DIFFERS },
+    { status: "connecting" },
+    { status: "checking" },
+    { status: "waiting", noConnect: true },
+    { status: "failed", error: CHECK_LIMIT, locked: true },
+  ];
+  const checks = new Map([["id-Anna", { number: "482 913", said: false }]]);
+  const lines = (fields: Partial<Recipient>) =>
+    render({
+      menu,
+      file,
+      sender: {
+        recipients: [recipient("Anna", { check: true, ...fields }), recipient("Erik", {})],
+      },
+      style: plain,
+      upgrade,
+      checks,
+    });
+  for (const fields of states) {
+    const shown = lines({ ...fields, mismatched: true });
+    const row = shown.findIndex((line) => line.startsWith("› Anna"));
+    assert.equal(shown[row + 1], said, fields.status);
+    assert.equal(shown.filter((line) => line === said).length, 1, "Erik's row has none");
+    assert.ok(!lines(fields).includes(said));
+  }
 });
 
 test("names, notices and messages reach the terminal without control or format characters", () => {

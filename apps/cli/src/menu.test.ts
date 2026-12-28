@@ -546,6 +546,18 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   assert.deepEqual(confirmed.at(-1), ["id-Anna", true, "264 905"]);
   assert.match(fake.screen.at(-1) ?? "", /Anna\s+waiting for them to confirm/);
 
+  // Erik's number differed: his next one says so in the notice, too.
+  recipients = recipients.map((r) => (r.name === "Erik" ? { ...r, mismatched: true } : r));
+  given[0]?.onChange?.({ recipients });
+  given[0]?.onCheckNumber?.("id-Erik", "318 640");
+  assert.ok(
+    fake.screen
+      .at(-1)
+      ?.includes(
+        "Erik's safety number is on their row. The numbers didn't match before, so check every digit.",
+      ),
+  );
+
   // The attempts end: neither number shows again, and the summary holds no digits.
   recipients = recipients.map((r) => ({ ...r, status: "waiting" }));
   given[0]?.onChange?.({ recipients });
@@ -553,8 +565,12 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   assert.equal(await ran, 1);
   screen = fake.screen.join("");
   const after = screen.slice(screen.lastIndexOf("\x1b[?1049l"));
-  assert.doesNotMatch(after, /482|913|105|227|730|118|264|905/);
-  assert.match(after, /Anna: waiting for them to open the link/);
+  assert.doesNotMatch(after, /482|913|105|227|730|118|264|905|318|640/);
+  assert.match(after, /Anna: waiting for them to open the link\nErik/);
+  assert.match(
+    after,
+    /Erik: waiting for them to open the link\n {2}A safety number on this link didn't match\. Someone may have been in between\.\n$/,
+  );
 });
 
 /**
