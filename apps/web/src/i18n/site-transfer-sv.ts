@@ -711,6 +711,12 @@ export const transfer: TransferText = {
       noRoom:
         "Grupplänkarna på sidan har inte plats för fler avsändare i flikens minne just nu. Länken tar emot nästa av sig själv när det blir plats: när ett pågående svar är klart, en länk slutar samla in eller du tar bort en länk.",
       again: "Gör en ny förfrågan",
+      csv: {
+        download: "Ladda ner svaren (CSV)",
+        hint: "En rad per svar, med filer bara som filnamn. Ingen har kontrollerat namnen. Filen är inte krypterad, så alla som kan öppna den kan läsa svaren.",
+        file: "Svar.csv",
+        name: "Namn (inte verifierat)",
+      },
     },
     form: {
       fromHint: "Visas för den som öppnar din förfrågningslänk, markerat som inte verifierat.",

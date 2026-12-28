@@ -787,6 +787,13 @@ export const transfer = {
       noRoom:
         "The group links on this page have no room in this tab's memory for another sender right now. This link takes the next one by itself once room frees: when a submission in progress ends, a link stops or you remove a link.",
       again: "Make a new request",
+      /** Every submission's answers in one file, saved on a click (decision 0224). */
+      csv: {
+        download: "Download answers (CSV)",
+        hint: "One row per submission, with files by name only. Nobody checked the names. The file isn't encrypted, so anyone who can open it can read the answers.",
+        file: "Submissions.csv",
+        name: "Name (not verified)",
+      },
     },
     /** Step 1: the form the request asks for (decision 0107). */
     form: {

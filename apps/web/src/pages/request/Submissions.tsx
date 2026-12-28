@@ -1,14 +1,18 @@
 // What a group request has collected, on its card (RequestLink.tsx): how many submissions came, Stop
-// collecting, which asks first, and each submission as plain text (decisions 0108 and 0116). The card
+// collecting, which asks first, Download answers (decision 0224), and each submission as plain text
+// (decisions 0108 and 0116). The card
 // keeps the submissions and moves the focus between Stop collecting and Keep collecting.
 
+import { useMemo } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { SubHeading } from "../../components/headings.tsx";
+import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
 import { SaveLink } from "../receive/ReceivedItem.tsx";
 import type { Submission } from "../receive/ReceivePage.tsx";
+import { answersCsv, csvSeparator } from "./answers-csv.ts";
 
 export function Submissions({
   id,
@@ -39,6 +43,13 @@ export function Submissions({
   const { t, lang } = useI18n();
   const a = t.request.group;
   const latest = submissions.at(-1);
+  const csv = useMemo(
+    () =>
+      submissions.length > 0
+        ? new Blob([answersCsv(submissions, a.csv.name, csvSeparator(lang))], { type: "text/csv" })
+        : undefined,
+    [submissions, lang],
+  );
   return (
     <section aria-labelledby={`${id}-submissions`} class="mt-6">
       <SubHeading level="h3" id={`${id}-submissions`}>
@@ -54,7 +65,9 @@ export function Submissions({
             {a.stop}
           </Button>
         )}
+        {csv && <SaveLink blob={csv} name={a.csv.file} label={a.csv.download} auto={false} />}
       </div>
+      {csv && <Hint class="mt-2 mb-0">{a.csv.hint}</Hint>}
       {!done && confirming && (
         <fieldset class="m-0 mt-3 border-0 p-0">
           <legend class="mb-3 p-0">{a.confirm}</legend>

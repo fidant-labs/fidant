@@ -3737,6 +3737,14 @@ test("a group request's submission lists a choice's label and picks", async ({
   await expect(listed.getByRole("term")).toHaveText(label);
   await expect.poll(() => textOf(listed.getByRole("definition"))).toBe(`${soup}\n${salad}`);
   await expect(submitted(sender)).toBeVisible();
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download answers (CSV)" }).click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe("Submissions.csv");
+  expect(await readFile(await saved.path(), "utf8")).toBe(
+    `\ufeff"Name (not verified)","${label}"\r\n"","${soup}\n${salad}"\r\n`,
+  );
 });
 
 test("the sender the requester took a file from is pinned until it waits for a new one", async ({
