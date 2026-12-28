@@ -280,14 +280,33 @@ test("fidant request refuses --check with --group, whose links have no safety nu
   assert.equal(result.stdout, "");
 });
 
-test("fidant request refuses --max-size with --group, which takes at most 32 MiB for each submission", async () => {
-  const result = await run(["request", "--group", "--max-size", "5MB", ...UNREACHABLE]);
+test("fidant request refuses a --max-size over what a group link takes", async () => {
+  const result = await run(["request", "--group", "--max-size", "34MB", ...UNREACHABLE]);
   assert.equal(result.code, EXIT.usage);
   assert.equal(
     result.stderr,
-    "fidant: --max-size can't be used with --group, which takes at most 32 MiB for each submission.\n",
+    "fidant: --max-size can be at most 33.5MB with --group, which takes at most 32 MiB for each submission.\n",
   );
   assert.equal(result.stdout, "");
+});
+
+test("fidant request takes --stop-after only with --group, and only a whole number from 1 to 100", async () => {
+  const alone = await run(["request", "--stop-after", "8", ...UNREACHABLE]);
+  assert.equal(alone.code, EXIT.usage);
+  assert.equal(
+    alone.stderr,
+    "fidant: --stop-after needs --group: without it, the link takes one submission.\n",
+  );
+  for (const number of ["0", "101", "1.5", "08", "1e1", " 8", "eight", "-1", ""]) {
+    const result = await run(["request", "--group", `--stop-after=${number}`, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.usage, number);
+    assert.equal(
+      result.stderr,
+      "fidant: --stop-after must be a whole number from 1 to 100.\n",
+      number,
+    );
+    assert.equal(result.stdout, "", number);
+  }
 });
 
 test("fidant request refuses a --max-size it can't read, before the server is checked", async () => {
@@ -426,6 +445,8 @@ test("fidant request needs an existing folder it can write to, and never makes o
       ["--group"],
       ["--group", "-y"],
       ["--max-size", "500mb"],
+      ["--group", "--max-size", "33.5MB", "--stop-after", "1"],
+      ["--group", "--stop-after", "100"],
     ]) {
       const ok = await run(["request", ...flags, dir, ...UNREACHABLE]);
       assert.equal(ok.code, EXIT.error);
@@ -447,6 +468,7 @@ test("--help lists fidant request, and its own --help its options", async () => 
     "--from",
     "--check",
     "--group",
+    "--stop-after",
     "--max-size",
     "--secret",
     "--origin",

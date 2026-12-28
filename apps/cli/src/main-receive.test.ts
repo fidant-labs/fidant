@@ -151,6 +151,7 @@ test("fidant receive takes no other command's option", async () => {
     "--print-links",
     "--no-open",
     "--group",
+    "--stop-after=8",
     "--max-size=5MB",
     "--file=ID",
   ]) {
