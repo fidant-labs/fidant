@@ -27,11 +27,13 @@ function harness({
   keys,
   offer = true,
   showSecret = true,
+  maxSize,
 }: {
   waitMs?: number;
   keys?: ReturnType<typeof fakeKeys>;
   offer?: boolean;
   showSecret?: boolean;
+  maxSize?: number | undefined;
 } = {}) {
   const out: string[] = [];
   let err = "";
@@ -47,6 +49,7 @@ function harness({
     folder: "/tmp/in",
     showSecret,
     waitMs,
+    ...(maxSize !== undefined && { maxSize }),
     upgrade: "upgrade it",
     ...(keys && { prompt: { keys: keys as unknown as Keys, offer } }),
     io: {
@@ -172,6 +175,15 @@ test("gives the receiver the link and the folder, and says what comes on stderr 
     "",
   ]);
   assert.equal(stdin.mock.callCount(), 0);
+});
+
+test("--max-size reaches the receiver, and without it there is no limit", async () => {
+  for (const maxSize of [500, undefined]) {
+    const h = harness({ maxSize });
+    assert.equal(h.options.maxSize, maxSize);
+    h.finish({ type: "stopped" });
+    await h.code;
+  }
 });
 
 test("a server that can't be reached for 10 s is said, and so is its return", async (t) => {
@@ -404,6 +416,11 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     ],
     [{ type: "failed", reason: "outdated" }, EXIT.failed, /^This CLI is older .*; upgrade it\.$/],
     [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /older than this CLI/],
+    [
+      { type: "failed", reason: "too-big" },
+      EXIT.failed,
+      /^The sender offered more than --max-size, so the CLI declined it\.$/,
+    ],
     [{ type: "declined" }, EXIT.declined, /^You declined/],
     [
       { type: "error", problem: "unknown" },
@@ -449,5 +466,5 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     assert.ok(!h.err().includes(secret) && !h.err().includes(linkId), label);
     said.add(line);
   }
-  assert.equal(said.size, 16);
+  assert.equal(said.size, 17);
 });

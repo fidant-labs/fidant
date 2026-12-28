@@ -51,6 +51,9 @@ test("the schema refuses what the parser refuses", () => {
     { v: 2, fields: [field] },
     { v: 1, fields: [] },
     { v: 1, group: "yes", fields: [field] },
+    ...[0, 101, 1.5, "8", null].map((max) => ({ v: 1, group: true, max, fields: [field] })),
+    { v: 1, max: 8, fields: [field] },
+    { v: 1, group: false, max: 8, fields: [field] },
     { v: 1, fields: Array(11).fill(field) },
     { v: 1, fields: [{ kind: "date", label: "When" }] },
     { v: 1, fields: [{ kind: "text", label: "" }] },
@@ -71,6 +74,7 @@ test("the schema refuses what the parser refuses", () => {
   for (const template of [
     { v: 1, fields: [field, { kind: "file", label: "Receipt" }, choice] },
     { v: 1, group: true, fields: [field] },
+    ...[1, 8, 100].map((max) => ({ v: 1, group: true, max, fields: [field] })),
     { v: 1, fields: [{ ...choice, multi: true, note: "an unknown key is ignored" }] },
   ]) {
     const hash = `#t=${encodeURIComponent(JSON.stringify(template))}`;
@@ -106,6 +110,13 @@ test("the doc and the agent section say how to turn on group mode", () => {
   }
 });
 
+test("the doc says what max is, with the parser's own bounds", () => {
+  const doc = templateDoc();
+  assert.match(doc, /"max" is optional, and only for a group: it needs "group":true/);
+  assert.match(doc, /It must be a whole number from 1 to 100, without quotes/);
+  assert.match(agentSection(), /"max" to close that link/);
+});
+
 test("the agent section links the template doc and the CLI's pages", () => {
   const section = agentSection();
   for (const url of [
@@ -120,6 +131,10 @@ test("the agent section links the template doc and the CLI's pages", () => {
   }
   assert.match(section, /--print-links > links\.tsv/);
   assert.match(section, /Don't read the links yourself/);
+  // What the model provider sees of a file the agent sends (0135 point 4).
+  assert.match(section, /You can send a file without opening it/);
+  assert.match(section, /The command you write goes to your model provider too/);
+  assert.match(section, /whoever runs the sandbox can read the file and its keys/);
   assert.match(section, /fidant request --group --wait/);
   // A send link holds its key, so it reaches the CLI from a file, never through the chat (0146).
   assert.match(section, /fidant receive <folder> < link\.txt/);
@@ -135,4 +150,10 @@ test("the agent section links the template doc and the CLI's pages", () => {
 test("the example leaves the name to the submit page, and the doc says so", () => {
   assert.ok(!TEMPLATE_EXAMPLE.fields.some((field) => /name/i.test(field.label)));
   assert.match(templateDoc(), /already asks "Your name \(optional\)".*nobody checks it/);
+});
+
+test("the doc tells agents to add an option for none, and its example has one", () => {
+  assert.match(templateDoc(), /Every field must be answered\..* add an option that says so/);
+  const extras = TEMPLATE_EXAMPLE.fields.find((field) => field.kind === "choice" && field.multi);
+  assert.ok(extras?.kind === "choice" && extras.options.includes("No extras"));
 });

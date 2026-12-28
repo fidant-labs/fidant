@@ -17,7 +17,8 @@ export type Hash =
 /** The bundle, ready to send, with its checksum on the way. */
 type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
 
-export function usePrepared(): {
+/** A new bundle never has a size in `usedSizes`, those the page already sent, so no recipient continues one as another (0221). */
+export function usePrepared(usedSizes?: ReadonlySet<number>): {
   /** The bundle, or a dev preview's file. */
   file: FileSource | undefined;
   /** What `file` holds. */
@@ -78,6 +79,7 @@ export function usePrepared(): {
               })
             : item,
         ),
+        usedSizes,
       );
       setFile(bundle);
       // Hashed once; every recipient's transfer awaits the same promise, and the page shows it.

@@ -322,7 +322,7 @@ export function ReceivePage({
         return { s: "failed", problem: "stopped" };
       case "failed":
         return end.reason === "outdated"
-          ? { s: "refused", problem: "outdated" }
+          ? { s: "refused", problem: request ? "requestOutdated" : "outdated" }
           : end.reason === "peer-outdated"
             ? { s: "refused", problem: oneToOne ? "requestSenderOutdated" : "senderOutdated" }
             : end.reason === "too-slow"

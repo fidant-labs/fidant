@@ -24,6 +24,7 @@ import {
   doneTitle,
   type HeadingTag,
   type Offer,
+  secretsAlone,
   unreadableView,
   type View,
 } from "./view.ts";
@@ -130,16 +131,20 @@ function OfferBox({
   view,
   fields,
   group,
+  tipId,
   children,
 }: {
   view: FileView;
   /** A request's form, when the page waits on one, whose card is the box already. */
   fields: readonly Field[] | undefined;
   group: boolean;
+  /** The ID of the tip that Receive is described by. */
+  tipId?: string;
   children: ComponentChildren;
 }) {
   const { t, lang } = useI18n();
   const { offer } = view;
+  const gotFile = view.s === "done" && secretsAlone(view) === 0;
   // "Works once, while the sender stays connected" holds until the file is in; then it keeps its place, hidden.
   const untilDone = view.s === "done" ? "invisible" : "";
   // Every request's offer shows the total size and lists its form (decision 0114 point 4); a
@@ -192,7 +197,20 @@ function OfferBox({
             )}
         <Stage ruled={!offer.text && head !== false}>{children}</Stage>
       </ReceiveBox>
-      {!fields && <Hint class={`-mt-2 ${untilDone}`}>{t.receive.onceNotice}</Hint>}
+      {fields ? (
+        gotFile && <Hint class="mt-3 mb-0">{t.receive.openTip}</Hint>
+      ) : (
+        <>
+          {/* One tip before the file and one after, in the same cell, so nothing below them moves. */}
+          <div class="-mt-2 mb-2 grid *:m-0 *:[grid-area:1/1]">
+            <Hint id={tipId} class={view.s === "offer" ? "" : "invisible"}>
+              {t.receive.offerTip}
+            </Hint>
+            {!offer.text && <Hint class={gotFile ? "" : "invisible"}>{t.receive.openTip}</Hint>}
+          </div>
+          <Hint class={`mt-0 ${untilDone}`}>{t.receive.onceNotice}</Hint>
+        </>
+      )}
     </>
   );
 }
@@ -251,13 +269,13 @@ export function OfferStep({
   const folder = fields && filesGoTo(files, takesOffer(fields, offer)) === "folder";
   return (
     <FileStep {...file} view={view}>
-      <OfferBox view={view} fields={fields} group={file.group}>
+      <OfferBox view={view} fields={fields} group={file.group} tipId={`${id}-tip`}>
         <div class="flex flex-col gap-3">
           <StepActions stack>
             <Button
               onClick={onReceive}
               disabled={holdFile}
-              aria-describedby={folder ? `${id}-folder` : undefined}
+              aria-describedby={folder ? `${id}-folder` : fields ? undefined : `${id}-tip`}
             >
               <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
             </Button>
