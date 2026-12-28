@@ -2758,6 +2758,33 @@ for (const showSecret of [false, true]) {
   });
 }
 
+test("another answer to a mixed form after a drop removes a checked pick's file too", {
+  timeout: 10_000,
+}, async () => {
+  const h = await start(undefined, { fields: MIXED });
+  const first = await pair(h);
+  const { channels } = send(first, mixed());
+  const sendFrame = channels.sender.send;
+  let frames = 0;
+  // INIT, META and the only CHUNK get through, but not END.
+  channels.sender.send = (data: Uint8Array) => {
+    if (++frames <= 3) {
+      sendFrame(data);
+    }
+  };
+  await until(() => frames > 3 && said(h, "offer"), "every item");
+  // The last write ends.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await readdir(dir)).length, 4, "the first answer's files");
+  channels.sender.close();
+  await rejoins(h, 1);
+  sendRest(await pair(h, { target: first.target }), mixed("S", "Tue"));
+  assert.equal((await h.receiver.done).type, "saved");
+  assert.equal((await readdir(dir)).length, 4, "only the new answer's files");
+  assert.equal(await readFile(join(dir, "Size.txt"), "utf8"), "S");
+  assert.equal(await readFile(join(dir, "Days.txt"), "utf8"), "Tue");
+});
+
 test("a mixed form's checksum that doesn't match removes the files, a checked pick's too", async () => {
   const h = await start(undefined, { fields: MIXED });
   send(await pair(h), mixed(), new Uint8Array(32));
