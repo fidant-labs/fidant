@@ -799,6 +799,10 @@ export const transfer = {
         match: "It matches: this page is connected to the sender this fingerprint belongs to.",
         "no-match":
           "It doesn't match the sender this page is connected to. The page takes nothing until you correct or clear it.",
+        /** Both once that sender's connection has ended. */
+        matched: "It matched the sender this page was connected to before.",
+        "didnt-match":
+          "It didn't match the sender this page was connected to before. The page holds any reply until the fingerprint matches or you clear it.",
       },
     },
     /** A Safety-number link's check of its sender (decision 0120); the dialog's other texts are send.check's. */

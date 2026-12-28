@@ -890,6 +890,11 @@ export const STATES: readonly DevState[] = [
     typed: FINGERPRINT,
     sender: FINGERPRINT,
   }),
+  ask(3, "Fingerprint matched, its sender gone", {
+    view: WAITING,
+    typed: FINGERPRINT,
+    sender: FINGERPRINT,
+  }),
   ask(3, "Fingerprint doesn't match", {
     view: { s: "offer", offer: SENT_OFFER },
     path: "direct",

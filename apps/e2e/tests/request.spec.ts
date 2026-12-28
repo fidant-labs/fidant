@@ -245,9 +245,12 @@ async function createFullAtOne(page: Page): Promise<string> {
 
 /** The fingerprint field and its result line. */
 const fingerprint = (page: Page | Locator) => page.getByLabel("Key fingerprint (optional)");
-const result = (page: Page | Locator, text: string) => page.getByText(text, { exact: false });
+const result = (page: Page | Locator, text: string | RegExp) =>
+  page.getByText(text, { exact: false });
 const NO_SENDER = "No sender yet.";
-const MATCH = "It matches:";
+/** In the past once the sender's connection has ended. */
+const MATCH = /It match(es:|ed)/;
+const MATCHED = "It matched the sender this page was connected to before.";
 const NO_MATCH = "It doesn't match";
 
 /** A fingerprint of the right length that isn't `actual`. */
@@ -564,6 +567,8 @@ test.describe("submitting to a request with the CLI", () => {
     a.cli.child.kill("SIGTERM");
     expect((await a.cli.exited).code, "SIGTERM's exit code").toBe(143);
     await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
+    await expect(result(page, "It didn't match the sender this page was")).toBeVisible();
+    await expect(result(page, NO_MATCH)).toHaveCount(0);
 
     // CLI B, with another key, is served (decisions 0107 and 0121: the pin comes with the take).
     const proxyB = await recordingProxy("cli-b", {
@@ -2237,7 +2242,7 @@ test("a request link's own page's one-file answer is taken into memory, saved on
   });
   await expect(submitted(sender)).toBeVisible();
   await fingerprint(page).fill(shown);
-  await expect(result(page, MATCH)).toBeVisible();
+  await expect(result(page, MATCHED)).toBeVisible();
   await expect(page.getByRole("button", { name: "Receive", exact: true })).toHaveCount(0);
   expect(downloads, "downloads before Download").toBe(0);
   expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);

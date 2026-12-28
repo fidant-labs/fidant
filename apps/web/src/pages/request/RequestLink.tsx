@@ -35,6 +35,7 @@ import { defaultSignalingUrl, namedRelayUrls } from "../../lib/signaling-list.ts
 import { useAskFirst } from "../../lib/use-ask-first.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
 import { holdsBack, type LinkPage, savedFile, type View } from "../receive/view.ts";
+import { connectedAfter, fingerprintLine } from "./fingerprint-line.ts";
 import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 import { Submissions } from "./Submissions.tsx";
@@ -160,7 +161,14 @@ export function RequestLink({
     const line = lineOf(event, Date.now());
     setLog((lines) => append(lines, line));
   };
-  const [onReport] = useState(() => watched(server, requestReporter(setLog)));
+  const [connected, setConnected] = useState(false);
+  const [onReport] = useState(() => {
+    const report = requestReporter(setLog);
+    return watched(server, (event) => {
+      report(event);
+      setConnected((was) => connectedAfter(event, was));
+    });
+  });
   // A group's senders by public key, numbered in the order they first sent it, only for its log.
   const senders = useRef(new Map<string, number>());
   const numberOf = (key: string) => {
@@ -203,6 +211,7 @@ export function RequestLink({
     setConfirming(preview.confirming ?? false);
     setTyped(preview.typed ?? "");
     setSenderKey(preview.sender && "preview");
+    setConnected(preview.view?.s === "offer" || preview.view?.s === "receiving");
     setComputed(preview.sender ? { key: "preview", fingerprint: preview.sender } : undefined);
   }, [preview]);
 
@@ -445,7 +454,8 @@ export function RequestLink({
     );
   };
 
-  const resultText = result === "empty" || checking ? "" : a.fingerprint.results[result];
+  const line = fingerprintLine(result, connected);
+  const resultText = line === "empty" || checking ? "" : a.fingerprint.results[line];
   // The send page's card (FID-775), as an item of step 3's list: the request's name, its link and
   // Copy, and in it what the receive page shows, field by field, then the fingerprint field or the
   // submissions.
@@ -628,7 +638,7 @@ export function RequestLink({
             <p
               id={`${id}-result`}
               data-holds={holdsFile(result) || undefined}
-              class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? "text-success" : "text-muted-foreground"}`}
+              class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : line === "match" ? "text-success" : "text-muted-foreground"}`}
               aria-live="polite"
             >
               {resultText}
