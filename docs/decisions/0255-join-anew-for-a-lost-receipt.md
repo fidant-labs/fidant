@@ -10,7 +10,7 @@ This record amends 0118 (`0118-concurrent-group-senders.md`), 0124 (`0124-hold-a
 ## Context
 
 - When RECEIPT is lost, `fidant submit` refuses the attempt with `turn`, which asks the same recipient to join again (0050). The server keeps the sender for that `join` for up to 30 s, and leaves the `join` that a group's page has parked beside it (0118 point 2).
-- But the page has the whole submission. That pairing is over for it, so it never joins again. While the link collects, `fidant submit` waited the full 30 s after every lost receipt that it noticed while the page still held that pairing's socket (0124). Then it was paired with the parked `join`, sent everything again and heard "delivered", and the page listed it once (0235). A browser test measured 31 s from the start of the command to its end.
+- But the page has the whole submission. That pairing is over for it, so it never joins again. While the link collects, `fidant submit` waited the full 30 s after every lost receipt that it noticed while the page still held that pairing's socket (0124). Then it was paired with the parked `join`, sent everything again and heard "delivered", and the page listed it once (0235). In a browser test the command ended 31 s after the page had listed the submission.
 - The page hears the refusal on the socket it holds, and did nothing with it.
 - The submit page refuses with `drop`, so the server pairs it with the parked `join` at once.
 
@@ -38,7 +38,7 @@ This record amends 0118 (`0118-concurrent-group-senders.md`), 0124 (`0124-hold-a
 
 ## Consequences
 
-- `fidant submit` hears "delivered" about a second after a lost receipt. It works with released CLIs, since the sender doesn't change; 0.28.0 was tried. With a page that was open before this, or a released `fidant request --group`, it waits up to 30 s as before.
+- `fidant submit` hears "delivered" within a second or two of a lost receipt: the whole browser test took at most 2.6 s in 100 runs, eight at a time. It works with released CLIs, since the sender doesn't change; 0.28.0 was tried. With a page that was open before this, or a released `fidant request --group`, it waits up to 30 s as before.
 - The submission still crosses twice.
 - If two senders of one card refuse with `turn` in the same moment, the new `join` can get the one that waits for another of the card's attempts. Any `join` the card sends in that moment could already do that. Each sender still proves its own key and is received whole.
 - Someone with the link gains nothing. A sender that delivers and then refuses with `turn` is paired again at once instead of after 30 s, and that holds once per turn (0218 point 3). Anyone who joins the link in the moment after the refusal can still take the sender, as before, but that moment is now much shorter than 30 s.
