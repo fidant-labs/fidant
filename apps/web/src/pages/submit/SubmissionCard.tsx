@@ -16,7 +16,7 @@ import { Hint } from "../../components/text.tsx";
 import { useI18n } from "../../i18n/I18n.tsx";
 import { share } from "../../lib/format.ts";
 import { stoppedAt } from "../../lib/stopped.ts";
-import { problemOf, statusOf } from "./submit-status.ts";
+import { arrivalOf, problemOf, statusOf } from "./submit-status.ts";
 
 /** How long a wait lasts before the page says what it can't tell: most connect well before it. */
 const WAITING_HINT_MS = 5000;
@@ -41,16 +41,23 @@ export function WaitingHint() {
 export function SubmitNotice({
   recipient,
   usedUp,
+  earlier,
   onAllow,
   passFocus,
 }: {
   recipient: Recipient | undefined;
   usedUp: boolean;
+  /** The page stopped a submission that may have arrived. */
+  earlier: boolean;
   onAllow(): void;
   passFocus(): void;
 }) {
   const { t } = useI18n();
-  const problem = problemOf(recipient, t.submit, usedUp);
+  const problem = problemOf(
+    recipient && earlier ? { ...recipient, unconfirmed: true } : recipient,
+    t.submit,
+    usedUp,
+  );
   const asked = recipient?.ask !== undefined;
   return (
     <div class={problem ? "my-8" : undefined}>
@@ -60,6 +67,9 @@ export function SubmitNotice({
       >
         {problem && <Icon name={asked ? "bell" : "alert"} />}
         {problem && <span>{problem}</span>}
+      </p>
+      <p class="mt-2 mb-0 text-[0.9rem] empty:sr-only" role="status">
+        {earlier && t.submit.status.earlier}
       </p>
       {asked && (
         <div class="mt-3">
@@ -184,6 +194,10 @@ export function SubmissionCard({
         <span class="whitespace-pre-line">
           {straight ? t.send.straight.status : (problem ?? statusOf(recipient, t.submit, usedUp))}
         </span>
+      </p>
+      {/* Always there, and apart from the status, so it is announced once and not at each try. */}
+      <p class="mt-1 mb-0 text-[0.9rem] empty:sr-only" role="status">
+        {arrivalOf(recipient, t.submit)}
       </p>
       {status === "waiting" && !problem && <WaitingHint />}
       {recipient?.path && <PathNote path={recipient.path} straight={straight} />}
