@@ -3,6 +3,29 @@
  * (docs/decisions/0055-installed-command-version-skew.md). A pull request that breaks
  * a form a released CLI uses bumps `version` in apps/cli/package.json and raises
  * this to it.
+ *
+ * Those forms, each with its file. Shared with the server, in packages/protocol/src:
+ * - signaling.ts: the signaling messages, their limits and close code, and the rules for
+ *   link IDs, link secrets, an emailed link's fragment and names
+ *
+ * Shared with the pages:
+ * - packages/protocol/src/handoff.ts: the `fidant browser` handoff
+ * - cli-floor.ts: `/cli.json`
+ * - signaling-list.ts: `/signals.json`
+ *
+ * Shared with the other end of a transfer, in this folder:
+ * - base64url.ts: the encoding of link IDs, secrets, keys and sealed signals
+ * - link.ts: the recipient link
+ * - request.ts: the request link, the sender's key message, the key exchange, the fingerprint
+ * - keys.ts: the signal and file keys, and how a signal is sealed
+ * - peer-signal.ts: what a sealed signal holds, the version marker, the data channel's label
+ * - peer.ts: the order of the signals
+ * - check.ts: the safety number and the fingerprint commit
+ * - frames.ts: the frames with FRAME_VERSION, META, the padding
+ * - send-file.ts and receive-file.ts: the order of the frames
+ * - form.ts: the FORM body
+ * - bundle.ts: the manifest, the items after it, and their limits
+ * - text-secret.ts: how the manifest marks a text, and its limits
  */
 export const MINIMUM_CLI = "0.28.0";
 
