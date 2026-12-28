@@ -94,14 +94,26 @@ async function start(
   onEvent?: (event: ReceiverEvent) => void,
   options: Pick<
     ReceiverOptions,
-    "confirm" | "ask" | "group" | "maxSize" | "delays" | "fields" | "from" | "mark" | "limit"
+    | "confirm"
+    | "ask"
+    | "group"
+    | "listed"
+    | "maxSize"
+    | "delays"
+    | "fields"
+    | "from"
+    | "mark"
+    | "limit"
+    | "showSecret"
   > & {
     /** The test's folder by default; null holds the answer in memory. */
     folder?: string | null;
+    /** Another run's request, as a group's receivers share one. */
+    request?: Harness["request"];
   } = {},
 ): Promise<Harness> {
   const f = fakes();
-  const request = await createRequest("https://fidant.test");
+  const request = options.request ?? (await createRequest("https://fidant.test"));
   const events: ReceiverEvent[] = [];
   const receiver = receiveRequest({
     ...f.seams,
@@ -120,6 +132,8 @@ async function start(
     mark: options.mark ?? mark,
     delays: { ...DELAYS, ...options.delays },
     ...(options.group && { group: true }),
+    ...(options.listed && { listed: options.listed }),
+    ...(options.showSecret && { showSecret: true }),
     ...(options.maxSize !== undefined && { maxSize: options.maxSize }),
     ...(options.limit && { limit: options.limit }),
   });
@@ -432,11 +446,11 @@ test("a reply that holds a shared secret fails as a mismatch and makes no file",
   assert.deepEqual(await readdir(dir), []);
 });
 
-test("a bundle of two items fails as invalid and makes no file", async () => {
+test("a bundle of two items fails as a mismatch and makes no file", async () => {
   const h = await start();
   const paired = await pair(h);
   const { channels } = send(paired, [new File(["a"], "a.txt"), new File(["b"], "b.txt")]);
-  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "invalid" });
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "mismatch" });
   // The sender sees the connection end.
   channels.sender.close();
   assert.deepEqual(await readdir(dir), []);
@@ -1648,20 +1662,20 @@ test("a saved secret is marked too", async () => {
   assert.ok(h.events.some((e) => e.type === "offer" && e.unmarked));
 });
 
-for (const [what, reason, items] of [
-  ["one file", "mismatch", [new File(["a"], "a.txt")]],
-  ["one text", "mismatch", [secretItem]],
-  ["a file and a text", "mismatch", [new File(["a"], "a.txt"), secretItem]],
-  ["two texts", "mismatch", [secretItem, secretItem]],
-  ["three files", "invalid", ["a", "b", "c"].map((name) => new File([name], name))],
+for (const [what, items] of [
+  ["one file", [new File(["a"], "a.txt")]],
+  ["one text", [secretItem]],
+  ["a file and a text", [new File(["a"], "a.txt"), secretItem]],
+  ["two texts", [secretItem, secretItem]],
+  ["three files", ["a", "b", "c"].map((name) => new File([name], name))],
 ] as const) {
-  test(`${what} for a form of two files ends as ${reason} before any file is made`, async () => {
+  test(`${what} for a form of two files ends as a mismatch before any file is made`, async () => {
     // A try to make a file in a folder that doesn't exist would end as `save`.
     const h = await start(undefined, { fields: TWO_FILES, folder: join(dir, "gone") });
     const { channels } = send(await pair(h), [...items]);
     const end = await h.receiver.done;
     channels.sender.close();
-    assert.deepEqual(end, { type: "failed", reason });
+    assert.deepEqual(end, { type: "failed", reason: "mismatch" });
     assert.equal(
       h.events.some((e) => e.type === "offer"),
       false,
@@ -2643,6 +2657,204 @@ for (const got of ["nothing", "every byte"] as const) {
     }
   });
 }
+
+// A form of files, texts and choices (0232).
+
+const MIXED: Field[] = [
+  { kind: "text", label: "../IBAN" },
+  { kind: "file", label: "ID" },
+  { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+  { kind: "choice", label: "Days", multi: true, options: ["Mon", "Tue", "Wed"] },
+];
+/** An answer to MIXED, its texts under a name the CLI must not use. */
+const mixed = (size = "M", days = "Mon\nWed") => [
+  text("SE1", "evil.txt"),
+  new File(["the ID"], "id.pdf"),
+  text(size, "evil.txt"),
+  text(days, "evil.txt"),
+];
+
+for (const showSecret of [false, true]) {
+  test(`a mixed form's texts and picks are ${showSecret ? "handed over" : "saved under their labels"}, and no event tells of them`, async () => {
+    const h = await start(undefined, { fields: MIXED, showSecret });
+    const { sending, forms } = send(await pair(h), mixed());
+    const file = join(dir, "id.pdf");
+    const end = await h.receiver.done;
+    assert.deepEqual(await sending, { type: "receipt", match: true });
+    assert.deepEqual(forms, [MIXED]);
+    if (showSecret) {
+      assert.ok(end.type === "saved" && "secrets" in end && "paths" in end);
+      assert.deepEqual(end.paths, [file]);
+      assert.deepEqual(
+        end.secrets.map((secret) => new TextDecoder().decode(secret)),
+        ["SE1", "M", "Mon\nWed"],
+      );
+      assert.deepEqual(await readdir(dir), ["id.pdf"]);
+    } else {
+      const paths = [join(dir, "_._IBAN.txt"), file, join(dir, "Size.txt"), join(dir, "Days.txt")];
+      assert.deepEqual(end, { type: "saved", paths });
+      assert.deepEqual(await Promise.all(paths.map((path) => readFile(path, "utf8"))), [
+        "SE1",
+        "the ID",
+        "M",
+        "Mon\nWed",
+      ]);
+      assert.ok(paths.every((path) => (statSync(path).mode & 0o777) === 0o600));
+    }
+    assert.deepEqual(
+      h.events.filter((e) => e.type === "offer"),
+      [{ type: "offer", files: [{ name: "id.pdf", size: 6 }], size: 6, from: "Anna" }],
+    );
+    assert.ok(h.events.every((e) => e.type !== "progress" || e.bytes <= 6));
+  });
+}
+
+for (const [what, items] of [
+  ["a pick that isn't an option", mixed("XXL")],
+  ["two picks where one is asked for", mixed("S\nM")],
+  ["no pick", mixed("")],
+  ["a pick that isn't an option in the last field", mixed("M", "Mon\nSun")],
+  ["a file where a pick goes", [...mixed().slice(0, 3), new File(["Mon"], "Mon")]],
+] as const) {
+  for (const group of [false, true]) {
+    test(`${what} ${group ? "in a group " : ""}ends as a mismatch, keeps nothing and gets no receipt`, async () => {
+      for (const showSecret of [false, true]) {
+        const h = await start(undefined, { fields: MIXED, showSecret, group });
+        const { channels, sending } = send(await pair(h), [...items]);
+        const outcome = sending.then(
+          (end) => end.type,
+          () => "ended",
+        );
+        assert.deepEqual(await h.receiver.done, { type: "failed", reason: "mismatch" });
+        channels.sender.close();
+        assert.notEqual(await outcome, "receipt");
+        assert.deepEqual(await readdir(dir), []);
+      }
+    });
+  }
+}
+
+for (const showSecret of [false, true]) {
+  test(`a mixed form whose picks were ${showSecret ? "held" : "saved"} and checked before a drop continues after it`, async () => {
+    const h = await start(undefined, { fields: MIXED, showSecret });
+    const first = await pair(h);
+    const { channels } = send(first, mixed());
+    const sendFrame = channels.sender.send;
+    let frames = 0;
+    // INIT, META and the only CHUNK get through, but not END.
+    channels.sender.send = (data: Uint8Array) => {
+      if (++frames <= 3) {
+        sendFrame(data);
+      }
+    };
+    await until(() => frames > 3 && said(h, "offer"), "every item");
+    // The last write ends.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    channels.sender.close();
+    await rejoins(h, 1);
+    const { count } = sendRest(await pair(h, { target: first.target }), mixed());
+    const end = await h.receiver.done;
+    assert.equal(count.frames, 3, "INIT, META and END");
+    assert.ok(end.type === "saved" && "paths" in end);
+    assert.equal(end.paths.length, showSecret ? 1 : 4);
+    assert.equal("secrets" in end ? end.secrets.length : 0, showSecret ? 3 : 0);
+    assert.equal((await readdir(dir)).length, showSecret ? 1 : 4);
+  });
+}
+
+test("another answer to a mixed form after a drop removes a checked pick's file too", {
+  timeout: 10_000,
+}, async () => {
+  const h = await start(undefined, { fields: MIXED });
+  const first = await pair(h);
+  const { channels } = send(first, mixed());
+  const sendFrame = channels.sender.send;
+  let frames = 0;
+  // INIT, META and the only CHUNK get through, but not END.
+  channels.sender.send = (data: Uint8Array) => {
+    if (++frames <= 3) {
+      sendFrame(data);
+    }
+  };
+  await until(() => frames > 3 && said(h, "offer"), "every item");
+  // The last write ends.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await readdir(dir)).length, 4, "the first answer's files");
+  channels.sender.close();
+  await rejoins(h, 1);
+  sendRest(await pair(h, { target: first.target }), mixed("S", "Tue"));
+  assert.equal((await h.receiver.done).type, "saved");
+  assert.equal((await readdir(dir)).length, 4, "only the new answer's files");
+  assert.equal(await readFile(join(dir, "Size.txt"), "utf8"), "S");
+  assert.equal(await readFile(join(dir, "Days.txt"), "utf8"), "Tue");
+});
+
+for (const showSecret of [false, true]) {
+  test(`a mixed answer whose sender sends it again is delivered and ${showSecret ? "shown" : "saved"} once`, {
+    timeout: 10_000,
+  }, async () => {
+    const shared = { fields: MIXED, showSecret, group: true, listed: new Map<string, string>() };
+    const first = await start(undefined, shared);
+    const paired = await pair(first);
+    const once = send(paired, mixed());
+    assert.deepEqual(await once.sending, { type: "receipt", match: true });
+    once.channels.sender.close();
+    assert.equal((await first.receiver.done).type, "saved");
+    const files = (await readdir(dir)).sort();
+    assert.equal(files.length, showSecret ? 1 : 4);
+    for (const [items, type] of [
+      [mixed(), "repeated"],
+      [mixed("S"), "saved"],
+    ] as const) {
+      const h = await start(undefined, { ...shared, request: first.request });
+      const { sending, channels } = send(await pair(h, { target: paired.target }), items);
+      assert.deepEqual(await sending, { type: "receipt", match: true });
+      channels.sender.close();
+      const end = await h.receiver.done;
+      assert.equal(end.type, type, "only a changed pick makes it another answer");
+      if (type === "repeated") {
+        assert.deepEqual(end, { type }, "nothing to print");
+        assert.deepEqual((await readdir(dir)).sort(), files);
+      }
+    }
+    assert.equal((await readdir(dir)).length, 2 * files.length);
+  });
+}
+
+test("a mixed form's checksum that doesn't match removes the files, a checked pick's too", async () => {
+  const h = await start(undefined, { fields: MIXED });
+  send(await pair(h), mixed(), new Uint8Array(32));
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "checksum" });
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a mixed form's texts never count against maxSize, whatever their length", async () => {
+  const long = "x".repeat(MAX_TEXT_BYTES);
+  for (const [maxSize, end, group] of [
+    [6, "saved", false],
+    [5, "failed", false],
+    [6, "saved", true],
+    [5, "failed", true],
+  ] as const) {
+    const h = await start(undefined, { fields: MIXED, maxSize, group });
+    const { channels } = send(await pair(h), [text(long), ...mixed().slice(1)]);
+    const done = await h.receiver.done;
+    assert.equal(done.type, end);
+    channels.sender.close();
+  }
+  assert.equal((await readdir(dir)).length, 8, "only the runs within the limit");
+});
+
+test("a group's text with no free name left ends as save, since every later one would fail too", async () => {
+  for (let n = 0; n < 100; n++) {
+    await writeFile(join(dir, n === 0 ? "Size.txt" : `Size (${n}).txt`), "taken");
+  }
+  const h = await start(undefined, { group: true, fields: MIXED });
+  const { channels } = send(await pair(h), mixed());
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "save" });
+  channels.sender.close();
+  assert.equal((await readdir(dir)).length, 100);
+});
 
 // A send link (0146).
 

@@ -44,7 +44,7 @@ Options C and C2. It is small enough to be worth it: one field of a message we h
 6. **The route.** A sender that hears it this way doesn't say how the answer went, directly or through our relay. The connection that carried it is gone, and this pairing never had one.
 7. **How long.** The page keeps nothing new, and nothing longer: what 0235 point 6 remembers stays with the card, also after the link has closed, until Remove, a new request or the tab closing.
 8. **When nobody can say.** The tab is closed, the card isn't among the 2 newest closed ones that answer (0227 point 6), or its place on our server is taken. Then the sender waits, and what it reads stays true: its submit page says that the transfer was interrupted and may have arrived, and `fidant submit` says so when its `--wait` runs out, with exit 124.
-9. **`fidant request --group` still doesn't answer.** When it ends, its private key is gone. It could answer while it finishes, but a sender that comes back in those seconds is luck, and staying longer would keep a script running for a sender that may never come (0227 point 9). A requester with such a script has the answer, and its sender hears that it may have arrived.
+9. **`fidant request --group` still doesn't answer.** When it ends, its private key is gone. It could answer while it finishes, but a sender that comes back in those seconds is luck, and staying longer would keep a script running for a sender that may never come (0227 point 9). The CLI has saved or shown the answer, and its sender hears that it may have arrived.
 
 ### Versions
 
