@@ -4812,6 +4812,60 @@ test("an answer sent again after a lost receipt is listed once, and the same one
   }
 });
 
+test("a submission whose receipt was lost says once that it may have arrived, also when it asks for our relay", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  const link = await createLink(page, "group");
+  const sender = await openSubmit(demo, link, "sender", async (p) => {
+    await p.clock.install();
+    await p.addInitScript(loseReceipt);
+    // The network changes with the lost receipt: no connection comes up after it.
+    await p.addInitScript(() => {
+      const Native = globalThis.RTCPeerConnection;
+      globalThis.RTCPeerConnection = class extends Native {
+        constructor(config?: RTCConfiguration) {
+          const { receiptLost } = globalThis as { receiptLost?: boolean };
+          super(receiptLost ? { ...config, iceServers: [], iceTransportPolicy: "relay" } : config);
+        }
+      };
+    });
+  });
+  const MAYBE = "It may have arrived, so ask the person who asked for it before you send it again.";
+  await sender.evaluate((sentence) => {
+    const g = Object.assign(globalThis, { announced: 0 });
+    new MutationObserver((changes) => {
+      for (const { type, target, addedNodes } of changes) {
+        for (const node of type === "characterData" ? [target] : addedNodes) {
+          g.announced += node.textContent?.includes(sentence) ? 1 : 0;
+        }
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, MAYBE);
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+
+  const maybe = submission(sender).getByText(MAYBE, { exact: true });
+  await waitOut([page], maybe);
+  await waitOut(
+    [page, sender],
+    submission(sender).getByText(
+      "Couldn't connect directly to the requester's page. Allow our relay?",
+      { exact: true },
+    ),
+  );
+  await expect(maybe).toBeVisible();
+  expect(await sender.evaluate(() => (globalThis as { announced?: number }).announced)).toBe(1);
+});
+
 test("a group link closes by itself at the number of submissions picked for it", async ({
   demo,
   leaks,

@@ -16,9 +16,11 @@ type Submit = Messages["submit"];
 type Ending = keyof Submit["status"]["next"];
 
 /** How a submission ended and what happens next: a used-up link (0157) never retries, so it says so instead. */
-function ended(t: Submit, key: Ending, usedUp: boolean): string {
+function ended(t: Submit, key: Ending, usedUp: boolean, unconfirmed = false): string {
   const { status } = t;
-  return `${status[key]}${key === "tooSlowOrBig" ? "\n" : " "}${usedUp ? status.usedUp(CHECK_ATTEMPTS) : status.next[key]}`;
+  const stopped = key === "tooSlow" || key === "tooSlowOrBig";
+  const nothing = stopped && !unconfirmed ? ` ${status.nothingDelivered}` : "";
+  return `${status[key]}${nothing}${key === "tooSlowOrBig" ? "\n" : " "}${usedUp ? status.usedUp(CHECK_ATTEMPTS) : status.next[key]}`;
 }
 
 /**
@@ -36,7 +38,7 @@ export function problemOf(
     return undefined;
   }
   if (r.ask !== undefined) {
-    return status.ask;
+    return r.unconfirmed ? status.askAgain : status.ask;
   }
   if (r.noRelay) {
     return status.noRelay;
@@ -48,11 +50,11 @@ export function problemOf(
     case undefined:
       return undefined;
     case INTERRUPTED:
-      return r.unconfirmed ? status.unconfirmed : status.interrupted;
+      return status.interrupted;
     case CHECK_LIMIT:
       return status.usedUp(CHECK_ATTEMPTS);
     case TOO_SLOW:
-      return ended(t, files ? "tooSlowOrBig" : "tooSlow", usedUp);
+      return ended(t, files ? "tooSlowOrBig" : "tooSlow", usedUp, r.unconfirmed);
     case TOO_SMALL_FOR_TEXT:
       return ended(t, "unsendable", usedUp);
     case LINK_CLOSED:
@@ -64,6 +66,20 @@ export function problemOf(
     default:
       return ended(t, "failed", usedUp);
   }
+}
+
+/**
+ * That the submission may have arrived, for as long as that is all the page knows: from when an
+ * attempt was lost after all of it went out until one is confirmed or the submission is removed.
+ */
+export function arrivalOf(r: Recipient | undefined, { status }: Submit): string | undefined {
+  // A closed link's own sentence says that it wasn't confirmed.
+  if (!r?.unconfirmed || r.status === "delivered" || r.error === LINK_CLOSED) {
+    return undefined;
+  }
+  // The status is then about a try that didn't deliver it, which only an earlier one can have.
+  const missed = r.status === "declined" || (r.status === "failed" && r.error !== CHECK_LIMIT);
+  return missed ? status.earlier : status.unconfirmed;
 }
 
 export function statusOf(r: Recipient | undefined, t: Submit, usedUp: boolean): string {

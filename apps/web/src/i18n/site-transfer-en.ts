@@ -947,18 +947,24 @@ export const transfer = {
       declined: "The person who asked declined it.",
       interrupted:
         "The transfer was interrupted. It is tried again when the requester's page reconnects.",
+      /** Beside any of these, from when a try was lost after all of it went out until one is confirmed (decision 0223). */
       unconfirmed:
-        "The transfer was interrupted. It may have arrived, so ask the person who asked for it before you send it again. If their page connects again, it is tried again by itself.",
+        "It may have arrived, so ask the person who asked for it before you send it again.",
+      /** The same beside a later try that was declined, stopped or failed. */
+      earlier:
+        "An earlier try may have arrived, so ask the person who asked for it before you send it again.",
       failed: "It didn't arrive intact.",
       unsendable: "The secret wasn't sent, because its length would have shown on this connection.",
       requesterOutdated:
         "The requester's page runs an older version of Fidant, so nothing was sent. Ask them to reload it and send you a new request link.",
       /** The requester's side stopped the submission after accepting it, which doesn't say why (decisions 0125 and 0222). */
       tooSlow:
-        "The requester's side stopped this before all of it had arrived, most likely because it took too long. Nothing was delivered.",
+        "The requester's side stopped this before all of it had arrived, most likely because it took too long.",
       /** The same for a submission that holds a file, which can also be too large. */
       tooSlowOrBig:
-        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take. Nothing was delivered.",
+        "The requester's side stopped this before all of it had arrived: it took too long, or the files are larger than they take.",
+      /** After either, unless an earlier try may have arrived. */
+      nothingDelivered: "Nothing was delivered.",
       /** The requester's page proved that its group link takes no more (decision 0227). */
       closed: "This link has closed. The person who asked takes no more submissions on it.",
       /** After `closed`, once something was submitted. */
@@ -978,6 +984,8 @@ export const transfer = {
       usedUp: (times: number) =>
         `The connection to the requester's page ended ${times} times, so this page won't connect again. Reload it, then submit again.`,
       ask: "Couldn't connect directly to the requester's page, so nothing has been delivered yet. Allow our relay?",
+      /** The same when an earlier try may have arrived. */
+      askAgain: "Couldn't connect directly to the requester's page. Allow our relay?",
       noRelay:
         "Couldn't connect directly to the requester's page, and our relay isn't available right now. It is tried again when their page reconnects.",
       noConnect:
