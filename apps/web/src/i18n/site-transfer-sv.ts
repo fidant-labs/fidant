@@ -686,9 +686,10 @@ export const transfer: TransferText = {
     },
     number: {
       ask: (name: string) =>
-        `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
+        `Jämför numret med det som ${name} ser på sin sida eller i fidant submit. Stämmer det?`,
       unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
       matched: "Du sa att kontrollnumret stämmer.",
+      matchedEarlier: "Du sa att ett tidigare nummer från den här avsändaren stämmer.",
       readOut: "Om avsändaren ber om numret läser du upp det, i telefon eller på plats.",
       differed:
         "Kontrollnumren skiljer sig, så det de skickar hålls kvar. Någon kan vara emellan. Avböj det, eller vänta på en ny avsändare.",
@@ -838,16 +839,19 @@ export const transfer: TransferText = {
     numberHint: "De ska se samma nummer på sin skärm.",
     steps: { opened: "Ansluten", receiving: "Skickar" },
     check: {
-      hint: "Med kontrollnummer skickas inget av det du skickar in förrän du har jämfört sex siffror med den som bad om det. Gör det i telefon eller på plats, inte i meddelandena som länken kom i. Stämmer de går det du skickar in bara till sidan hos den du jämförde med.",
+      hint: "Med kontrollnummer skickas inget av det du skickar in förrän du har jämfört sex siffror med den som bad om det. Gör det i telefon eller på plats, inte i meddelandena som länken kom i. Om de stämmer går det du skickar in bara till sidan eller CLI:t hos den du jämförde med.",
       linkHint:
         "Med Länk kontrollerar inget vems länken är: det du skickar in går till den som skapade den.",
       ask: "Låt den som bad om det här läsa upp numret på sin skärm för dig. Stämmer det?",
-      tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med, och inte i meddelandena som länken kom i.",
+      tip: "Gör det i ett samtal eller öga mot öga, så att du vet vem du pratar med, och inte i meddelandena som länken kom i. Om de inte ser något nummer ska du inte skicka: välj Det skiljer sig och be om en ny länk på ett annat sätt.",
+      numberHint: "De ska se samma nummer på sin skärm. Skicka inte om de inte ser något.",
       confirmed: "Bekräftat",
       statusLede: "Det går iväg när du har sagt att kontrollnumren stämmer.",
       held: "Ansluten. Inget skickas förrän du har sagt att kontrollnumren stämmer.",
+      differedLede: "Inget har skickats.",
       differed:
-        "Kontrollnumren skiljer sig, så inget skickades. Någon kan vara emellan. Be om en ny förfrågningslänk, skickad på ett annat sätt än den här.",
+        "Kontrollnumren stämmer inte, så inget skickades. Länken kanske inte är deras, eller så kan någon vara emellan. Be om en ny förfrågningslänk, skickad på ett annat sätt än den här.",
+      bar: { waiting: "Väntar på deras sida", differs: "Kontrollnumren stämmer inte" },
       group:
         "Den här förfrågan är öppen för en grupp, och en grupplänk har inget kontrollnummer, så inget skickades. Be om en länk för en person.",
     },

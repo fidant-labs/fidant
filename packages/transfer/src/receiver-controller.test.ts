@@ -422,7 +422,7 @@ test("a request's sender key derives the secret and passes the pin before any pe
     { receive: offers(offered) },
   );
   // Another sender's pin, cleared: unpin lets the next key in and says no key is current.
-  h.controller.pin("another sender", true);
+  h.controller.pin("another sender");
   h.controller.unpin();
   h.controller.start();
   await openSocket(h);
@@ -460,7 +460,7 @@ test("a request's sender key the pin refuses, or no key at all, ends the pairing
       request: { ...oneToOne(request), onSenderKey: () => assert.fail("no key taken") },
     });
     if (pinned) {
-      h.controller.pin("another sender", true);
+      h.controller.pin("another sender");
     }
     h.controller.start();
     await openSocket(h);
@@ -1560,36 +1560,22 @@ for (const afterLoss of ["ask", "continue"] as const) {
   });
 }
 
-test("a one-to-one request's connections count until the requester says the number matches", async (t) => {
+test("a one-to-one request's connections count on once the requester answered the number", async (t) => {
   const { request, sender } = await requestAndSender();
   const h = harness(t, { request: oneToOne(request) }, { delays: AT_ONCE });
   h.controller.start();
-  const leave = async () => {
+  // The page and the CLI show every later connection's number too, for the sender to compare.
+  for (let i = 0; i < 5; i++) {
+    assert.deepEqual(h.ends, []);
     await pairRequest(h, request.linkId, sender.jobKey);
+    h.controller.pin(sender.jobKey);
     h.receive({ t: "host-gone" });
-  };
-  for (let i = 0; i < 4; i++) {
-    await leave();
   }
-  // Said to differ: the key is pinned, and the count goes on.
-  h.controller.pin(sender.jobKey, false);
-  await pairRequest(h, request.linkId, sender.jobKey);
-  h.controller.pin(sender.jobKey, true);
-  for (let i = 0; i < 6; i++) {
-    h.receive({ t: "host-gone" });
-    await pairRequest(h, request.linkId, sender.jobKey);
-  }
-  assert.deepEqual(h.ends, []);
-
-  // Wait for a new sender clears the match but not the count: 4 before it, so the next one is the fifth.
-  h.controller.unpin();
-  const sockets = h.sockets.length;
-  h.receive({ t: "host-gone" });
   assert.deepEqual(h.ends, [{ type: "error", problem: "lost" }]);
-  assert.equal(h.sockets.length, sockets);
+  assert.equal(h.sockets.length, 5, "no sixth connection by itself");
 });
 
-test("a one-to-one request's connections count no more once an offer is taken", async (t) => {
+test("continue: a one-to-one request's connections count no more once an offer is taken", async (t) => {
   const { request, sender } = await requestAndSender();
   const h = harness(
     t,

@@ -609,9 +609,8 @@ export type ReceiverController = {
   /**
    * A one-to-one request pins `key`, unless a key is pinned already: the requester answered its
    * safety number (decision 0120). Once pinned, any other sender key ends its pairing unanswered.
-   * With `matched`, the requester said it matches, and MAX_ANSWERS counts no more connections.
    */
-  pin(key: string, matched: boolean): void;
+  pin(key: string): void;
   /**
    * Clears the pin and discards a kept part, since a new sender never continues another sender's
    * file: Wait for a new sender.
@@ -757,12 +756,12 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
   };
   // A one-to-one request's pin: the only sender key it pairs with once set (decision 0107).
   let pinned: string | undefined;
-  // MAX_ANSWERS' count since `start()`, and whether a match or a take ended it.
+  // MAX_ANSWERS' count since `start()`. With "continue", a take ends it: no number shows after one.
   let answers = 0;
-  let trusted = false;
+  let taken = false;
   const unpin = () => {
     pinned = undefined;
-    trusted = false;
+    taken = false;
     discard();
     oneToOne?.onSenderKey(undefined);
   };
@@ -969,7 +968,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
 
     /** The answered connections MAX_ANSWERS counts, this attempt's included. */
     const spent = () => {
-      const guess = oneToOne ? !trusted : options.link && attempt.peer?.check;
+      const guess = oneToOne ? !attempt.receiving && !taken : options.link && attempt.peer?.check;
       return answers + (guess && attempt.peer?.answered ? 1 : 0);
     };
 
@@ -1533,7 +1532,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
               // The first take (the page's own under the cap, or Receive) pins this sender (0107, 0114, 0121).
               if (oneToOne && attempt.senderKey !== undefined && !signal.aborted) {
                 pinned ??= attempt.senderKey;
-                trusted = true;
+                taken ||= carries;
               }
             }
             return sink;
@@ -2158,10 +2157,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
     get pinned() {
       return pinned !== undefined;
     },
-    pin(key, matched) {
+    pin(key) {
       if (oneToOne) {
         pinned ??= key;
-        trusted ||= matched && pinned === key;
       }
     },
     unpin,

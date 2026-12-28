@@ -68,14 +68,16 @@ export function holdsFile(result: FingerprintResult, numberMatched = true): bool
 }
 
 /**
- * A Safety-number link's check: the sender key its verdict belongs to, the number of that key's
- * current connection (undefined between connections), the requester's verdict (undefined until
- * answered), and whether the requester put the question off with "Not now".
+ * A one-person link's number, and a Safety-number link's check: the sender key the verdict belongs
+ * to, the number of that key's current connection (undefined between connections), the requester's
+ * verdict (undefined until answered), the number it was about, and whether the requester put the
+ * question off with "Not now".
  */
 export type NumberCheck = {
   key: string;
   number: string | undefined;
   said: boolean | undefined;
+  about?: string;
   later: boolean;
 };
 
@@ -106,7 +108,7 @@ export function answerCheck(
   number: string,
   same: boolean,
 ): NumberCheck | undefined {
-  return check?.number === number ? { ...check, said: same, later: false } : check;
+  return check?.number === number ? { ...check, said: same, about: number, later: false } : check;
 }
 
 /** Whether the requester said "It matches" for the sender key `key`. */

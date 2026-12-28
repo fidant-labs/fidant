@@ -1664,6 +1664,42 @@ test("a new connection asks about its own number, and a match holds for the late
   assert.equal(h.controller.usedUp(linkId), false);
 });
 
+test("a match on the fifth connection keeps the link going, also after Remove", async (t) => {
+  const matched: string[] = [];
+  const h = start(t, {
+    onForm: async (...args) => {
+      matched.push(await args[5].matched());
+      return payload();
+    },
+  });
+  h.open();
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const target = await joinRequest(parsed);
+  const linkId = h.controller.add("", { request: target }) as string;
+  const open = async (n: number) => {
+    const { peer } = await formed(h, linkId, `${String(n).padStart(21, "A")}A`, `333 3${n}`);
+    await reported(h, `333 3${n}`);
+    return peer;
+  };
+  for (let n = 20; n < 24; n++) {
+    (await open(n)).onClose?.("connection-failed");
+  }
+  const fifth = await open(24);
+  h.controller.confirm(linkId, true, "333 324");
+  await dispatched(h, "accepted");
+  fifth.onClose?.("connection-failed");
+  assert.equal(h.controller.usedUp(linkId), false);
+  assert.notEqual(h.recipient()?.locked, true);
+
+  h.controller.remove(linkId);
+  h.controller.add("", { request: target });
+  await open(25);
+  await settle();
+  assert.deepEqual(matched, ["333 324", "333 324"], "the later one asks nothing");
+});
+
 test("a sender who never confirms gets 5 connections", async (t) => {
   const h = start(t, { onForm: comparing });
   h.open();

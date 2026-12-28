@@ -153,7 +153,7 @@ export type SenderPayload = {
 /**
  * What happened, for a caller that shows it. Never a key, a token, a file name or content. A
  * `check-number` is derived from both sides' certificates: show it, never send it. Never log it,
- * except that the CLI prints a request's number on stderr when the requester asks for it (0120).
+ * except that the CLI prints a request's number on stderr (0120, 0127).
  */
 export type SenderEvent =
   | { type: "socket-open" }
@@ -188,10 +188,10 @@ export type FormCheck = {
   /** FORM asks the sender to show it (0120). */
   asked: boolean;
   /**
-   * Resolves once `confirm` said that it matches, at once if it did on an earlier connection of the
-   * link (0127 point 5). Until then it calls `ask` with this connection's number and stays pending.
+   * Resolves with the number that `confirm` said matches, at once if it did on an earlier connection
+   * of the link (0127 point 5). Until then it calls `ask` with this connection's number and stays pending.
    */
-  matched(ask?: (number: string) => void): Promise<void>;
+  matched(ask?: (number: string) => void): Promise<string>;
 };
 
 export type SenderControllerOptions = {
@@ -340,9 +340,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
   // Each request link's offers so far: each told the other end a safety number (0127 point 7). A
   // link removed and added again keeps its count.
   const offers = new Map<string, number>();
-  // The request links whose sender said that the number matches: no later connection asks, and none
-  // counts (0127 points 5 and 7). A link removed and added again keeps it.
-  const matched = new Set<string>();
+  // The request links whose sender said that the number matches, by link ID, with that number: no
+  // later connection asks, and none counts (0127 points 5 and 7). A link removed and added again
+  // keeps it.
+  const matched = new Map<string, string>();
   // The links removed once tookDetour(): a request's, added again, never says that it went straight.
   const detours = new Set<string>();
   // Refusals held back while `host` waits for the `resume` answers: one with `turn` must reach the
@@ -565,19 +566,18 @@ export function createSenderController(options: SenderControllerOptions): Sender
                 });
                 return onForm(linkId, fields, signal, group, from, {
                   asked: number,
-                  matched: (ask) =>
-                    matched.has(linkId)
-                      ? Promise.resolve()
-                      : new Promise((resolve) => {
-                          connection.confirm = (matches) => {
-                            if (matches) {
-                              matched.add(linkId);
-                              offers.delete(linkId);
-                              resolve();
-                            }
-                          };
-                          void numbered.then((n) => n !== undefined && ask?.(n));
-                        }),
+                  matched: async (ask) =>
+                    matched.get(linkId) ??
+                    new Promise((resolve) => {
+                      connection.confirm = (matches) => {
+                        if (matches && connection.number !== undefined) {
+                          matched.set(linkId, connection.number);
+                          offers.delete(linkId);
+                          resolve(connection.number);
+                        }
+                      };
+                      void numbered.then((n) => n !== undefined && ask?.(n));
+                    }),
                 });
               },
             }

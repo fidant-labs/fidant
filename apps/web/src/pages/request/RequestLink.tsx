@@ -57,6 +57,9 @@ export const checkId = (key: number) => `request-${key}`;
 /** The ID of a card's name. */
 export const nameId = (key: number) => `request-name-${key}`;
 
+/** How long a sender's new connection has to continue an answer the card took before its number shows. */
+const TAKE_MS = 2000;
+
 export function RequestLink({
   linkKey,
   name,
@@ -285,23 +288,30 @@ export function RequestLink({
   const mine = check && numbers?.key === senderKey ? numbers : undefined;
   const numberText =
     mine?.said === true
-      ? a.number.matched
+      ? mine.number !== undefined && mine.number !== mine.about
+        ? a.number.matchedEarlier
+        : a.number.matched
       : mine?.said === false
         ? a.number.differed
         : mine?.number !== undefined
           ? a.number.unanswered
           : "";
   // The sender's side may ask for the number until an answer is accepted, also on a link that asks
-  // nothing here and after "It matches" here (decisions 0127 and 0228). That sender asks no more
-  // after a drop.
+  // nothing here and after "It matches" here (decisions 0127 and 0228). A connection that continues
+  // an accepted answer is taken within TAKE_MS; one that isn't may be a new answer, whose sender asks.
   const [tookFrom, setTookFrom] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (taken) {
       setTookFrom(senderKey);
+    } else if (numbers?.number !== undefined) {
+      const timer = setTimeout(setTookFrom, TAKE_MS, undefined);
+      return () => clearTimeout(timer);
     }
-  }, [taken, senderKey]);
+  }, [taken, senderKey, numbers?.number]);
   const readOut =
-    taken || numbers === undefined || numbers.key === tookFrom ? undefined : numbers.number;
+    taken || !numbers || numbers.key === tookFrom || mine?.said === false
+      ? undefined
+      : numbers.number;
   // Put off, or said to differ, while a connection is there to compare.
   const comparable =
     mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
@@ -469,7 +479,6 @@ export function RequestLink({
               {...(group ? groupRequest(key) : { request, onReport })}
               holdFile={holdFile}
               pin={answered}
-              matched={numbers?.said === true}
               preview={receivePreview}
               onStatus={setStatus}
               onBar={(bar) => onBar(linkKey, key, bar)}
@@ -487,7 +496,13 @@ export function RequestLink({
             {numberText}
           </p>
         )}
-        {!group && <SafetyNumber number={readOut} hint={a.number.readOut} />}
+        {!group && (
+          <SafetyNumber
+            number={readOut}
+            hint={a.number.readOut}
+            heard={t.send.check.titleFor(name)}
+          />
+        )}
         {done && (
           <Hint id={`${id}-ended`} class="mt-3 mb-0">
             {group

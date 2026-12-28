@@ -567,7 +567,7 @@ function receive(
       }
       if (same) {
         if (senderKey) {
-          controller.pin(senderKey, true);
+          controller.pin(senderKey);
         }
       } else if (link) {
         saidDiffers = true;
