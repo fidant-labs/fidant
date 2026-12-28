@@ -874,7 +874,7 @@ export const transfer: TransferText = {
     formChangedUnconfirmed:
       "Förfrågan ändrades medan sidan visade den. Ladda om sidan för att se den nya förfrågan.",
     groupNote:
-      "Den här förfrågan är öppen för alla som har länken. Den som gjorde förfrågan ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer, eller mindre om den som gjorde förfrågan har satt en lägre gräns. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
+      "Den här förfrågan är öppen för alla som har länken. Den som bad om det ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer, eller mindre om den som bad om det har satt en lägre gräns. Flera kan skicka in samtidigt. Om många gör det går ditt svar fram när någon av dem är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede: "Det går iväg så fort deras sida är ansluten.",
