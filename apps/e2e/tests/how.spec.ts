@@ -442,6 +442,22 @@ test("a drawing below the fold waits, and each one plays once scrolled into view
   }
 });
 
+test("every drawing on the Get started pages plays once scrolled into view", async ({ page }) => {
+  for (const [path, count] of [
+    ["/how", 4],
+    ["/how/send", 4],
+    ["/how/request", 6],
+  ] as const) {
+    await page.goto(path);
+    const drawings = page.locator("main section > svg");
+    await expect(drawings).toHaveCount(count);
+    for (const drawing of await drawings.all()) {
+      await drawing.scrollIntoViewIfNeeded();
+      await expect(drawing).toHaveAttribute("data-seen", "");
+    }
+  }
+});
+
 /**
  * Below 1024 px the docs menu folds into a bar under the header, so a page's heading is in the
  * first screen. The bar opens from the keyboard, fits 320 px, and closes once a page is chosen.
