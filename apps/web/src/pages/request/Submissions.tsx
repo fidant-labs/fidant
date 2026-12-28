@@ -1,6 +1,6 @@
 // What a group request has collected, on its card (RequestLink.tsx): how many submissions came, Stop
-// collecting, which asks first, and each submission as plain text (decisions 0108 and 0116). The card
-// keeps the submissions and moves the focus between Stop collecting and Keep collecting.
+// collecting, which asks first, Download answers (decision 0224), and each submission as plain text
+// (decisions 0108 and 0116). The card keeps the submissions and moves the focus between Stop collecting and Keep collecting.
 
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
@@ -10,6 +10,7 @@ import { useI18n } from "../../i18n/I18n.tsx";
 import { formatBytes } from "../../lib/format.ts";
 import { SaveLink } from "../receive/ReceivedItem.tsx";
 import type { Submission } from "../receive/ReceivePage.tsx";
+import { answersCsv, csvSeparator } from "./answers-csv.ts";
 
 export function Submissions({
   id,
@@ -40,6 +41,16 @@ export function Submissions({
   const { t, lang } = useI18n();
   const a = t.request.group;
   const latest = submissions.at(-1);
+  const stoppable = !done && !confirming;
+  // Made at the press: remade at each submission, it could be let go of just as the browser saves it.
+  const saveCsv = () => {
+    const csv = answersCsv(submissions, a.csv.name, csvSeparator(lang));
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    link.download = a.csv.file;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  };
   return (
     <section aria-labelledby={`${id}-submissions`} class="mt-6">
       <SubHeading level="h3" id={`${id}-submissions`}>
@@ -50,11 +61,16 @@ export function Submissions({
           {latest && <span class="sr-only">{a.latest(latest.from || t.common.sender)} </span>}
           {a.count(submissions.length, max)}
         </p>
-        {!done && !confirming && (
-          <Button id={`${id}-stop`} variant="outline" onClick={() => onConfirm(true)}>
-            {a.stop}
-          </Button>
-        )}
+        {/* Its room stays, so a second click on it never lands on Download answers. Its new key drops the focus. */}
+        <Button
+          key={`${stoppable}`}
+          id={stoppable ? `${id}-stop` : undefined}
+          className={stoppable ? undefined : "invisible"}
+          variant="outline"
+          onClick={() => onConfirm(true)}
+        >
+          {a.stop}
+        </Button>
       </div>
       {!done && confirming && (
         <fieldset class="m-0 mt-3 border-0 p-0">
@@ -68,6 +84,16 @@ export function Submissions({
             </Button>
           </div>
         </fieldset>
+      )}
+      {latest && (
+        <div class="mt-3">
+          <Button variant="outline" aria-describedby={`${id}-csv`} onClick={saveCsv}>
+            {a.csv.download}
+          </Button>
+          <Hint id={`${id}-csv`} class="mt-2 mb-0">
+            {a.csv.hint}
+          </Hint>
+        </div>
       )}
       {submissions.some(({ items }) => items.some((item) => "blob" in item)) && (
         <Hint class="mt-3 mb-0">{t.receive.openTip}</Hint>

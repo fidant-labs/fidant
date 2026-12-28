@@ -786,6 +786,12 @@ export const STATES: readonly DevState[] = [
   ask(3, "Sender's Fidant out of date", problem("requestSenderOutdated", false)),
   ask(3, "This page out of date", problem("requestOutdated", false)),
   ask(3, "Group, waiting", { view: WAITING, fields: LUNCH, group: true }),
+  ask(4, "Group, one submission", {
+    view: WAITING,
+    fields: LUNCH,
+    group: true,
+    submissions: SUBMISSIONS.slice(0, 1),
+  }),
   ask(4, "Group, submissions", {
     view: WAITING,
     fields: LUNCH,

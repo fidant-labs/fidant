@@ -730,6 +730,12 @@ export const transfer: TransferText = {
       noRoom:
         "Grupplänkarna på sidan har inte plats för fler avsändare i flikens minne just nu. Länken tar emot nästa av sig själv när det blir plats: när ett pågående svar är klart, en länk slutar samla in eller du tar bort en länk.",
       again: "Gör en ny förfrågan",
+      csv: {
+        download: "Ladda ner svaren (CSV)",
+        hint: "En rad per svar, med filer bara som filnamn. Ingen har kontrollerat namnen. Filen är inte krypterad, så alla som kan öppna den kan läsa svaren.",
+        file: "Svar.csv",
+        name: "Namn (inte verifierat)",
+      },
     },
     form: {
       fromHint: "Visas för den som öppnar din förfrågningslänk, markerat som inte verifierat.",
@@ -800,7 +806,7 @@ export const transfer: TransferText = {
       numberHint:
         "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan du tar emot det avsändaren skickar, så att du vet vem det kom från.",
       groupNote:
-        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem bara i den här fliken: inget hamnar på din disk förrän du trycker på Ladda ner, och tar du bort länken försvinner de.",
+        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem bara i den här fliken: ingen fil hamnar på din disk förrän du trycker på dess Ladda ner, och tar du bort länken försvinner de.",
       max: "Sluta efter",
       maxUnit: "svar",
       maxHint:

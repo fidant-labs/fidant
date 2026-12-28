@@ -810,6 +810,13 @@ export const transfer = {
       noRoom:
         "The group links on this page have no room in this tab's memory for another sender right now. This link takes the next one by itself once room frees: when a submission in progress ends, a link stops or you remove a link.",
       again: "Make a new request",
+      /** Every submission's answers in one file, saved on a click (decision 0224). */
+      csv: {
+        download: "Download answers (CSV)",
+        hint: "One row per submission, with files by name only. Nobody checked the names. The file isn't encrypted, so anyone who can open it can read the answers.",
+        file: "Submissions.csv",
+        name: "Name (not verified)",
+      },
     },
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
@@ -887,7 +894,7 @@ export const transfer = {
       numberHint:
         "With a safety number, you compare 6 digits with the sender by phone or in person before you take what they send, so you know who it came from.",
       groupNote:
-        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request has no key fingerprint to check. It takes up to 32 MiB of files from each submission and keeps them only in this tab: nothing reaches your disk until you press Download, and removing the link frees them.",
+        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request has no key fingerprint to check. It takes up to 32 MiB of files from each submission and keeps them only in this tab: no file reaches your disk until you press its Download, and removing the link frees them.",
       /** A group link's limit, read with the unit after its box: "Stop after 8 submissions" (decision 0138). */
       max: "Stop after",
       maxUnit: "submissions",

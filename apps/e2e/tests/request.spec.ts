@@ -4075,6 +4075,42 @@ test("a group request's submission lists a choice's label and picks", async ({
   await expect(listed.getByRole("term")).toHaveText(label);
   await expect.poll(() => textOf(listed.getByRole("definition"))).toBe(`${soup}\n${salad}`);
   await expect(submitted(sender)).toBeVisible();
+
+  const csv = page.getByRole("button", { name: "Download answers (CSV)" });
+  await expect(csv).toHaveAccessibleDescription(
+    "One row per submission, with files by name only. Nobody checked the names. The file isn't encrypted, so anyone who can open it can read the answers.",
+  );
+  const download = page.waitForEvent("download");
+  await csv.click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe("Submissions.csv");
+  expect(await readFile(await saved.path(), "utf8")).toBe(
+    `\ufeff"Name (not verified)","${label}"\r\n"","${soup}\n${salad}"\r\n`,
+  );
+
+  // Neither press of Stop collecting has the download under it afterwards, for a double click.
+  const stop = page.getByRole("button", { name: "Stop collecting" });
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const under = async (press: () => Promise<void>) => {
+      await stop.scrollIntoViewIfNeeded();
+      const was = await stop.boundingBox();
+      await press();
+      const now = await csv.boundingBox();
+      expect(
+        was && now && was.y < now.y + now.height && now.y < was.y + was.height,
+        `the download where Stop collecting was, at ${width} px`,
+      ).toBe(false);
+    };
+    await under(() => stop.click());
+    if (width === 320) {
+      await under(() => stop.click());
+      await expect(page.getByText("You stopped collecting")).toBeVisible();
+      await expect(csv).toBeVisible();
+    } else {
+      await page.getByRole("button", { name: "Keep collecting" }).click();
+    }
+  }
 });
 
 test("the sender the requester took a file from is pinned until it waits for a new one", async ({
@@ -4804,6 +4840,12 @@ test("a group link closes by itself at the number of submissions picked for it",
   await waitOut([page], closed(late));
   await expect(late.getByLabel(label)).toHaveCount(0);
   await expect(listed).toHaveCount(2);
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download answers (CSV)" }).click();
+  expect(await readFile(await (await download).path(), "utf8")).toBe(
+    `\ufeff"Name (not verified)","${label}"\r\n${texts.map((text) => `"","${text}"\r\n`).join("")}`,
+  );
 
   // Once the card is gone, nobody can say: the page says what it can't tell.
   await page.getByRole("button", { name: "Remove Group 1" }).click();
