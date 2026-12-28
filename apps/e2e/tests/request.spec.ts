@@ -1413,6 +1413,52 @@ test.describe("submitting to a request with the CLI", () => {
       expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000, 1000, 1000]);
     });
 
+    test("fidant request --group refuses a file over --max-size once, serves the next sender and ends at --stop-after", async ({
+      demo,
+      leaks,
+      canary,
+      observed,
+      recordingProxy,
+    }) => {
+      // --group takes --max-size and --stop-after after 0.28.0 (decision 0222).
+      needsCliAfter("0.28.0");
+      // One byte over the limit, so only the manifest shows it, after the accept.
+      const large = leaks.watch(canaryFile(canary.fork("large"), { size: 300_001 }));
+      const small = leaks.watch(canaryFile(canary.fork("small"), { size: 31_000 }));
+      const fromLarge = makeName(leaks, canary, "Anna");
+      const fromSmall = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(
+        proxy,
+        [small.name, fromSmall],
+        ...["--group", "--max-size", "300kB", "--stop-after", "1"],
+      );
+      const link = await cli.link;
+      const sender = await submitOnPage(demo, link, large, fromLarge);
+      await expect(
+        sender.getByText(/it took too long, or the files are larger than they take/),
+      ).toBeVisible();
+
+      // The first sender's page stays open, and would take the link again had it not let go.
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, link, small, fromSmall);
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr.match(/offered more than --max-size/g), "refused once").toHaveLength(1);
+      expect(ended.stderr).toContain(
+        "The link is full: it takes at most 1 file, and 512 MiB in all.",
+      );
+      expect(ended.stdout).toBe(`${link}\n${join(folder, small.name)}\n`);
+      expect(await readdir(folder)).toEqual([small.name]);
+      // The page reads the form, sends the large file and lets go; the CLI's sender comes last.
+      const joins = (
+        framesOf(await observed("cli").records(), proxy.origin, "frame-sent") as Message[]
+      ).filter((message) => message.t === "join");
+      expect(joins, "no pairing more").toHaveLength(3);
+    });
+
     test.describe("in a terminal", () => {
       // fidant request asks before it saves, and takes -y, after 0.19.0 (decision 0132).
       needsCliAfter("0.19.0");
