@@ -134,6 +134,8 @@ export async function runReceive(options: {
     case "error":
       log(errorMessages[end.problem]);
       return EXIT.error;
+    // Only a group link's receiver ends as `repeated`.
+    case "repeated":
     case "stopped":
       if (state.signalled) {
         return SIGNAL_EXIT[state.signalled];
