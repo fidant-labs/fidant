@@ -23,7 +23,7 @@ import { BundleSink } from "@fidant/transfer/bundle-sink";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { type OpenPath, recipientCertificate, webRtcAvailable } from "@fidant/transfer/peer";
-import type { FileOffer, Sink } from "@fidant/transfer/receive-file";
+import type { Arrived, FileOffer, Sink } from "@fidant/transfer/receive-file";
 import { takesOffer } from "@fidant/transfer/receive-guards";
 import {
   ALL_CAPABILITIES,
@@ -316,7 +316,7 @@ export function ReceivePage({
     switch (end.type) {
       case "received":
       case "declined":
-        // A received end's view, with what arrived, is set by `received` before the attempt ends so.
+        // A received end's view, with what arrived, is set by `received` or `arrived` before the attempt ends so.
         return own(attempt).result ?? { s: "declined" };
       case "stopped":
         return { s: "failed", problem: "stopped" };
@@ -597,6 +597,32 @@ export function ReceivePage({
       onReport?.({ type: "receiving" });
       setView({ s: "receiving", offer, bytes });
     };
+    /** The view of what arrived, for the end that follows. */
+    const show = (result: Arrived, untold?: true) => {
+      if (!offered) {
+        return;
+      }
+      const sha256 = toHex(result.sha256);
+      const sent = offered.bundle || sentRef.current?.memory ? sentRef.current : undefined;
+      const listed = sent?.entries?.map((entry, i): DoneItem => {
+        const blob = sent.sink.blobs[i];
+        const { name, type, size } = entry;
+        const kind = isTextOffer(entry) ? "text" : "file";
+        // A one-field form's label is the card's heading already.
+        const label = (request && !singleField(request.fields) && request.fields[i]?.label) || "";
+        const saved = sent.savedAs?.[i];
+        return { label, kind, name, type, size, savedAs: saved, ...(blob && { blob }) };
+      });
+      state.result = {
+        s: "done",
+        offer: offered,
+        blob: result.blob,
+        sha256,
+        ...(listed ? { items: listed } : { savedAs: sentRef.current?.savedAs?.[0] }),
+        ...(sent?.folder && { folder: true }),
+        ...(untold && { untold }),
+      };
+    };
     return {
       confirm: (number) =>
         new Promise<boolean>((resolve) => {
@@ -682,28 +708,13 @@ export function ReceivePage({
           // stopped or the peer dropped meanwhile.
           request.onSubmission({ from: offered.from, items: submitted });
           state.result = { s: "done", offer: offered, blob: undefined, sha256: "" };
-        } else if (offered) {
-          const sha256 = toHex(result.sha256);
-          const sent = offered.bundle || sentRef.current?.memory ? sentRef.current : undefined;
-          const listed = sent?.entries?.map((entry, i): DoneItem => {
-            const blob = sent.sink.blobs[i];
-            const { name, type, size } = entry;
-            const kind = isTextOffer(entry) ? "text" : "file";
-            // A one-field form's label is the card's heading already.
-            const label =
-              (request && !singleField(request.fields) && request.fields[i]?.label) || "";
-            const saved = sent.savedAs?.[i];
-            return { label, kind, name, type, size, savedAs: saved, ...(blob && { blob }) };
-          });
-          state.result = {
-            s: "done",
-            offer: offered,
-            blob: result.blob,
-            sha256,
-            ...(listed ? { items: listed } : { savedAs: sentRef.current?.savedAs?.[0] }),
-            ...(sent?.folder && { folder: true }),
-          };
+        } else {
+          show(result);
         }
+      },
+      arrived(result) {
+        onReport?.({ type: "received" });
+        show(result, true);
       },
     };
   };
@@ -992,6 +1003,7 @@ export function ReceivePage({
             t.request.reply[view.s === "save" ? "offer" : view.s](
               view.offer.from || t.common.sender,
             )}
+          {view.s === "done" && view.untold && ` ${t.receive.untold}`}
         </p>
       )}
       {!onBar && <ReceiveBar view={view} traces={traces} visible={shown} />}

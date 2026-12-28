@@ -25,6 +25,7 @@ import {
   type HeadingTag,
   type Offer,
   secretsAlone,
+  unreadableView,
   type View,
 } from "./view.ts";
 
@@ -52,8 +53,14 @@ function FileStep({
   emailed,
   path,
   straight,
+  describedBy,
   children,
-}: FileStepProps & { view: FileView; children: ComponentChildren }) {
+}: FileStepProps & {
+  view: FileView;
+  /** The ID of a line that a screen reader reads with the heading. */
+  describedBy?: string | undefined;
+  children: ComponentChildren;
+}) {
   const { t } = useI18n();
   const { offer } = view;
   const state: DirectState =
@@ -79,7 +86,7 @@ function FileStep({
         <span>{t.receive.notVerified}</span>
       </StepLabel>
       {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
-      <Heading level={heading}>
+      <Heading level={heading} aria-describedby={describedBy}>
         {fields ? (singleField(fields)?.label ?? t.receive.bundle.title) : t.receive.sent.title}
         {status && <span class="sr-only">: {status}</span>}
       </Heading>
@@ -403,21 +410,29 @@ export function DoneStep({
       item.kind === "text" &&
       t.secret.numbered(texts.indexOf(item) + 1)) ||
     "";
+  const untold = (extra?: string) =>
+    view.untold && (
+      <Hint id={`${id}-untold`} class={extra}>
+        {t.receive.untold}
+      </Hint>
+    );
   return (
-    <FileStep {...file} view={view}>
+    <FileStep {...file} view={view} describedBy={view.untold && `${id}-untold`}>
       {textBlob ? (
-        holdFile ? (
-          <p class="m-0 text-muted-foreground">{t.receive.held}</p>
-        ) : (
-          <>
-            <ShownText
-              blob={textBlob}
-              // RECEIPT already went out, so the link is spent: no Try again.
-              onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
-            />
-            <Hint>{t.secret.notSaved(1)}</Hint>
-          </>
-        )
+        <>
+          {holdFile ? (
+            <p class="m-0 text-muted-foreground">{t.receive.held}</p>
+          ) : (
+            <>
+              <ShownText
+                blob={textBlob}
+                onUnreadable={() => setView(unreadableView(view.untold))}
+              />
+              <Hint>{t.secret.notSaved(1)}</Hint>
+            </>
+          )}
+          {untold()}
+        </>
       ) : (
         <OfferBox view={view} fields={file.fields} group={file.group}>
           {view.items ? (
@@ -433,6 +448,7 @@ export function DoneStep({
                     : t.secret.notSaved(texts.length)}
                 </Hint>
               )}
+              {untold("m-0")}
               {view.items.map((item, i) => {
                 const label = labelOf(item);
                 return (
@@ -500,6 +516,7 @@ export function DoneStep({
                 <p class="mt-1 mb-0 pl-7 text-muted-foreground">
                   {view.blob ? t.receive.autoDownload : <SavedWhere name={view.savedAs} />}
                 </p>
+                {untold("mt-1 mb-0 pl-7")}
               </div>
               {view.blob &&
                 (holdFile ? (

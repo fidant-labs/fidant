@@ -1059,7 +1059,7 @@ export function askingNotification() {
  * takes every write. Each write it takes adds its bytes to `globalThis.written`, and to
  * `globalThis.chunks` when a test set that to an array, and each call is logged to
  * `globalThis.saved`, starting with the dialog itself (`pick`). The file has the name the page
- * suggested, or `globalThis.typed` as if the user changed it.
+ * suggested, or `globalThis.typed` as if the user changed it. Its close waits for `globalThis.closing`.
  */
 export function fakeSavePicker() {
   const g = globalThis as {
@@ -1068,6 +1068,7 @@ export function fakeSavePicker() {
     typed?: string;
     written?: number;
     chunks?: Uint8Array[];
+    closing?: Promise<void>;
     showSaveFilePicker?: unknown;
   };
   const log = (call: string) => g.saved?.push(call);
@@ -1096,7 +1097,10 @@ export function fakeSavePicker() {
           g.written = (g.written ?? 0) + data.byteLength;
           g.chunks?.push(data.slice());
         },
-        close: async () => log("close"),
+        close: async () => {
+          log("close");
+          await g.closing;
+        },
         abort: async () => log("abort"),
       }),
       remove: async () => log("remove"),
