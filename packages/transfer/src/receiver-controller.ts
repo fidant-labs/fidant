@@ -522,8 +522,9 @@ export type ReceiverRequest = {
       /** FORM asks the sender to show the connection's safety number (decision 0120). */
       number?: boolean;
       /**
-       * With `number`: called with the sender key and the connection's safety number once the data
-       * channel opens, and with undefined once that connection ends.
+       * Called with the sender key and the connection's safety number once the data channel opens,
+       * whether or not FORM asks for it (decision 0127 point 6), and with undefined once that
+       * connection ends.
        */
       onNumber?(key: string, number: string | undefined): void;
       group?: undefined;
@@ -1458,9 +1459,9 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       // With "continue", what an attempt that is no longer current received still ends the run.
       const settle = (end: ReceiverEnd, lingers: boolean | Promise<void> = false) =>
         carries && latest !== attempt ? endRun(end) : finish(end, lingers);
-      // A Safety-number request's page compares this connection's number (decision 0120).
+      // A request's page shows this connection's number, and with `number` compares it.
       const { senderKey, signal } = attempt;
-      if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
+      if (oneToOne?.onNumber && senderKey !== undefined) {
         const { onNumber } = oneToOne;
         void info.checkNumber.then(
           (number) => !signal.aborted && onNumber(senderKey, number),

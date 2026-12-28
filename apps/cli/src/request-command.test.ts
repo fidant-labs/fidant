@@ -177,6 +177,24 @@ test("prints the link, then the saved path only once the checksum matched", asyn
   assert.ok(!err.includes("\x1b") && !err.includes(BIDI), "no escape or bidi control");
 });
 
+test("every run shows each connection's safety number, and says once what it is for", async () => {
+  const h = harness();
+  await h.ready();
+  h.emit({ type: "waiting" });
+  h.emit({ type: "number", number: "482 913" });
+  h.emit({ type: "number", number: "111 222" });
+  h.finish({ type: "stopped" });
+  await h.code;
+  assert.deepEqual(h.out, [URL_LINE]);
+  assert.ok(
+    h
+      .err()
+      .endsWith(
+        "Safety number: 482 913\nIf the sender asks for it, read it to them by phone or in person.\nSafety number: 111 222\n",
+      ),
+  );
+});
+
 test("a transfer's quarantine warning doesn't count the files, which a secret may be one of", () => {
   const lines: string[] = [];
   reporter((line) => lines.push(line), { thing: "transfer" })({

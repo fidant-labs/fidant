@@ -413,6 +413,7 @@ export function reporter(
   let shown = -1;
   let size = 0;
   let dropped = false;
+  let numbered = false;
   const said = new Set<string>();
   /** After a drop the sender is the same one, and every new attempt may wait for the relay. */
   const oncePerDrop = (line: string) => {
@@ -425,6 +426,13 @@ export function reporter(
   };
   return (event) => {
     switch (event.type) {
+      case "number":
+        log(`Safety number: ${event.number}`);
+        if (!numbered) {
+          numbered = true;
+          log("If the sender asks for it, read it to them by phone or in person.");
+        }
+        break;
       case "sender-key":
         log(fingerprintLine(event.fingerprint));
         break;

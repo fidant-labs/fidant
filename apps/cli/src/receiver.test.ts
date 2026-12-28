@@ -839,7 +839,7 @@ const asked = (questions: SaveQuestion[], count: number) =>
 test("with ask, an offer gets no ACCEPT, pins nobody and makes no file until the answer is yes", async () => {
   const { h, questions } = await startHolding();
   const paired = await pair(h);
-  const { sending, asks, frames } = await offer(paired, "report.txt", "");
+  const { sending, asks, frames } = await offer(paired, "report.txt", "482 913");
   assert.deepEqual(asks, [false], "FORM asks for no number");
   await asked(questions, 1);
   assert.deepEqual(
@@ -854,11 +854,38 @@ test("with ask, an offer gets no ACCEPT, pins nobody and makes no file until the
   );
   assert.equal(frames.recipient, 1, "FORM only");
   assert.deepEqual(await readdir(dir), []);
-  assert.deepEqual(told(h), [{ type: "waiting" }, { type: "paired" }]);
+  assert.deepEqual(told(h), [
+    { type: "waiting" },
+    { type: "paired" },
+    { type: "number", number: "482 913" },
+  ]);
   questions[0]?.answer(true);
   assert.deepEqual(await h.receiver.done, { type: "saved", paths: [join(dir, "report.txt")] });
   assert.deepEqual(await sending, { type: "receipt", match: true });
   assert.equal(h.events.filter((e) => e.type === "sender-key").length, 1);
+});
+
+const numbers = (h: Run) => h.events.flatMap((e) => (e.type === "number" ? [e.number] : []));
+
+test("each connection before the accept gives its number, for the sender to ask for", async () => {
+  const { h } = await startHolding();
+  const first = await offer(await pair(h), "first.txt", "111 111");
+  await leave(h);
+  first.channels.sender.close();
+  await offer(await pair(h), "second.txt", "222 222");
+  assert.deepEqual(numbers(h), ["111 111", "222 222"]);
+  await h.receiver.stop();
+});
+
+test("with confirm, a matched sender's later connection asks nothing but still gives its number", async () => {
+  const { h, questions } = await startHolding({ confirm: async () => true });
+  const first = await pair(h);
+  await offer(first, "first.txt", "111 111");
+  await asked(questions, 1);
+  await leave(h);
+  await offer(await pair(h, { target: first.target }), "first.txt", "222 222");
+  assert.deepEqual(numbers(h), ["222 222"]);
+  await h.receiver.stop();
 });
 
 test("a no to the file sends DECLINE and ends the run as declined, with no file", async () => {
@@ -2327,6 +2354,7 @@ test("another offer after a drop removes the part and leaves only the new file",
   assert.equal(count.frames, 2 + 3 + 1);
   assert.equal(times(h, "offer"), 2);
   assert.equal(times(h, "sender-key"), 1, "the same sender");
+  assert.equal(times(h, "number"), 1, "not after the accept");
   assert.equal(times(h, "resumed"), 0);
 });
 

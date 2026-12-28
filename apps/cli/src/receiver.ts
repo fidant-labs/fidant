@@ -172,6 +172,11 @@ export type ReceiverEvent =
    * drop, which stops --wait again. `fingerprint` is keyFingerprint's 22 characters.
    */
   | { type: "sender-key"; fingerprint: string }
+  /**
+   * A one-person request's connection opened before the accept, and `confirm` isn't asked about it:
+   * its safety number, which the sender may want read out (0127 point 6).
+   */
+  | { type: "number"; number: string }
   /** The same moments with a send link, whose sender has no key. */
   | { type: "accepted" }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
@@ -463,6 +468,16 @@ function receive(
   const fingerprints = new Map<string, Promise<string>>();
   /** Hands a one-person request's safety number to the attempt that asks about it. */
   let numberFor: ((number: string) => void) | undefined;
+  const onNumber = (_key: string, number: string | undefined) => {
+    if (number === undefined) {
+      return;
+    }
+    if (numberFor) {
+      numberFor(number);
+    } else if (!accepted) {
+      onEvent({ type: "number", number });
+    }
+  };
 
   const controller = createReceiverController({
     ...(link
@@ -484,11 +499,7 @@ function receive(
                 from: options.from ?? "",
                 number: !!confirm,
                 onSenderKey() {},
-                onNumber(_key, number) {
-                  if (number !== undefined) {
-                    numberFor?.(number);
-                  }
-                },
+                onNumber,
               },
         }),
     signalingUrl: options.signalingUrl,
