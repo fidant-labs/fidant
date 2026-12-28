@@ -587,6 +587,8 @@ export const LINK_PROBLEMS = {
   connect:
     "Couldn't connect to the sender. If they are on a phone, ask them to go back to Fidant, then run fidant receive again. The phone may have paused it.",
   left: `The sender is no longer connected. ${GO_BACK}`,
+  unconfirmed:
+    "The connection ended before both of you had confirmed the safety number, so nothing was received. That has to happen within 5 minutes. To compare a new number, run fidant receive again with the same link, or ask the sender for a new one if it no longer works.",
   "no-number":
     "An earlier connection on this link had a safety number and this one didn't, so nothing was received. Someone may be in between. Ask the sender for a new link.",
 };

@@ -444,6 +444,11 @@ test("each end has its own words and exit code, speaks of no request, and holds 
       EXIT.error,
       /was lost, so nothing was kept.* go back to Fidant/,
     ],
+    [
+      { type: "error", problem: "unconfirmed" },
+      EXIT.error,
+      /^The connection ended before both of you had confirmed the safety number, so nothing was received\. .*within 5 minutes.* run fidant receive again with the same link/,
+    ],
     // Either side can have said it.
     [
       { type: "error", problem: "differs" },
@@ -470,5 +475,5 @@ test("each end has its own words and exit code, speaks of no request, and holds 
     assert.ok(!h.err().includes(secret) && !h.err().includes(linkId), label);
     said.add(line);
   }
-  assert.equal(said.size, 17);
+  assert.equal(said.size, 18);
 });

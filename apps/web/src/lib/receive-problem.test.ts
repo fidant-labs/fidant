@@ -63,6 +63,14 @@ test("refusedProblem offers Try again for an unknown link, whose sender may be b
   assert.deepEqual(refusedProblem("unknown", true), { s: "failed", problem: "unknown" });
 });
 
+test("peerLostProblem says the safety number wasn't confirmed until the offer that follows it", () => {
+  const attempt = { channelOpen: true, receiving: false, relayRefused: false };
+  assert.equal(peerLostProblem({ ...attempt, unconfirmed: true }), "unconfirmed");
+  assert.equal(peerLostProblem({ ...attempt, resuming: true, unconfirmed: true }), "unconfirmed");
+  assert.equal(peerLostProblem({ ...attempt, unconfirmed: false }), "lost");
+  assert.equal(peerLostProblem({ ...attempt, unconfirmed: true, saidDiffers: true }), "differed");
+});
+
 test("peerLostProblem says the numbers differed once the recipient said so", () => {
   const attempt = { channelOpen: true, receiving: false, resuming: true, relayRefused: false };
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: true }), "differed");

@@ -111,6 +111,8 @@ export type ReceiverProblem =
   | "check"
   /** The connection failed or dropped, and after the accept nothing new came in time (0133). */
   | "lost"
+  /** With a send link's safety number on, the connection ended before both people had confirmed it (0017). */
+  | "unconfirmed"
   /** A file couldn't be created, written or closed. */
   | "save"
   /**
@@ -552,8 +554,13 @@ function receive(
       }
     },
     receive: (attempt, senderKey) => receiveOn(attempt, senderKey),
-    onEnd(end) {
-      finishRun(mine(end));
+    onEnd(end, { unconfirmed }) {
+      const ended = mine(end);
+      finishRun(
+        unconfirmed && ended.type === "error" && ended.problem === "lost"
+          ? { type: "error", problem: "unconfirmed" }
+          : ended,
+      );
     },
   });
 

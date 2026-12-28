@@ -401,8 +401,10 @@ test.describe("safety number", () => {
     await expect(checkDialog(sender, name)).toBeHidden();
     await expect(sender.getByText(number)).toHaveCount(0);
     await expect(
-      recipient.getByRole("heading", { name: "The connection to the sender was lost" }),
+      recipient.getByRole("heading", { name: "The safety number wasn't confirmed" }),
     ).toBeVisible();
+    await recipient.getByRole("button", { name: "Try again" }).click();
+    expect(await sameNumber(sender, name, recipient)).not.toBe(number);
   });
 
   // Someone in the middle learns the recipient's number from its answer, before the channel opens,

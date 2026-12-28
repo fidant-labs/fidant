@@ -478,6 +478,8 @@ export type ReceiverAttempt = {
   readonly resuming?: boolean;
   /** Set once the recipient said the numbers differ. */
   readonly saidDiffers?: boolean;
+  /** With the sender's safety number on: true from the open channel until the offer, which comes only once both confirmed. */
+  readonly unconfirmed?: boolean;
   /** Whether this is the latest attempt and it hasn't ended. */
   current(): boolean;
   /**
@@ -1450,6 +1452,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
       gone = 0;
       armSteady();
       attempt.check = info.check;
+      attempt.unconfirmed = info.check;
       if (options.link && numbered && !info.check) {
         finish({ type: "error", problem: "no-number" }, false, true);
         return;
@@ -1534,6 +1537,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         }),
         onOffer(offer) {
           attempt.resuming = false;
+          attempt.unconfirmed = false;
           attempt.offered = true;
           name = offer.from;
           if (!current()) {
@@ -1573,6 +1577,7 @@ export function createReceiverController(options: ReceiverControllerOptions): Re
         onResume(offer, bytes) {
           if (current()) {
             attempt.receiving = true;
+            attempt.unconfirmed = false;
             relayed &&= bytes > 0;
             from = bytes;
             showRoute();

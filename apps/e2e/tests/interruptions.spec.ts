@@ -662,7 +662,7 @@ test("a channel stuck on connecting joins again, but not with the safety number"
   const erik = await demo.open("erik");
   await erik.addInitScript(stuckChannel);
   await erik.goto(checked);
-  await expect(erik.getByText("The connection to the sender was lost")).toBeVisible();
+  await expect(erik.getByText("The safety number wasn't confirmed")).toBeVisible();
   await expect(erik.getByRole("button", { name: "Try again" })).toBeVisible();
   expect(await joins("erik")).toBe(1);
 });

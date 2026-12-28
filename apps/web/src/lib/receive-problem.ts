@@ -7,7 +7,9 @@ import type { RefuseReason } from "@fidant/protocol";
  * one, and when the attempt had no relay (refused, down, or not named by this page) and stalled
  * (onSetupStalled in peer.ts) that is the likely reason. An attempt that resumes a kept part still
  * holds it before the file arrives again, so Try again can continue it.
- * Once the recipient said the numbers differ, that is what ended the attempt.
+ * Once the recipient said the numbers differ, that is what ended the attempt. Before both people
+ * confirmed the safety number, the time to do so may have run out on the sender's side, which
+ * looks like any other lost connection here.
  */
 export function peerLostProblem(attempt: {
   channelOpen: boolean;
@@ -16,12 +18,16 @@ export function peerLostProblem(attempt: {
   saidDiffers?: boolean | undefined;
   relayRefused: boolean;
   stalled?: boolean | undefined;
-}): "connect" | "noRelay" | "lost" | "lostReceiving" | "differed" {
+  unconfirmed?: boolean | undefined;
+}): "connect" | "noRelay" | "unconfirmed" | "lost" | "lostReceiving" | "differed" {
   if (attempt.saidDiffers) {
     return "differed";
   }
   if (!attempt.channelOpen) {
     return attempt.relayRefused && attempt.stalled ? "noRelay" : "connect";
+  }
+  if (attempt.unconfirmed) {
+    return "unconfirmed";
   }
   return attempt.receiving || attempt.resuming ? "lostReceiving" : "lost";
 }

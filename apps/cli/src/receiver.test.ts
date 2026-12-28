@@ -3621,7 +3621,8 @@ for (const [what, lose] of DROPS) {
       }
       lose(h, sent);
       const left = when !== "after the accept" && what.includes("leaves");
-      assert.deepEqual(await h.receiver.done, { type: "error", problem: left ? "left" : "lost" });
+      const lost = when === "before the answer" ? "unconfirmed" : "lost";
+      assert.deepEqual(await h.receiver.done, { type: "error", problem: left ? "left" : lost });
       // Too late.
       questions[0]?.answer(true);
       files[0]?.answer(true);

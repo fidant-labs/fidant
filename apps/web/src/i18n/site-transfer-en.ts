@@ -669,6 +669,10 @@ export const transfer = {
         title: "The numbers didn't match",
         body: "So nothing was received. Someone may have been in between. Try again for a new number.",
       },
+      unconfirmed: {
+        title: "The safety number wasn't confirmed",
+        body: "The connection ended before both of you had confirmed it, which has to happen within 5 minutes. Try again to compare a new number.",
+      },
       noNumber: {
         title: "Safety number missing",
         body: "This link had one before, so nothing was received. Someone may be in between. Try again or ask for a new link.",
