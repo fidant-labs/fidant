@@ -851,6 +851,12 @@ test("closed fails and locks a connecting request link, and nothing else", () =>
   assert.deepEqual(closed.effects, [{ type: "close", linkId }]);
   assert.deepEqual(hostedLinks(closed.state), []);
 
+  const has = update(state, { type: "closed", linkId, has: true });
+  assert.equal(findRecipient(has.state, linkId)?.status, "delivered");
+  assert.equal(findRecipient(has.state, linkId)?.error, undefined);
+  assert.deepEqual(has.effects, closed.effects);
+  assert.deepEqual(hostedLinks(has.state), []);
+
   const offered = update(state, { type: "channel-open", linkId }).state;
   assert.equal(update(offered, { type: "closed", linkId }).state, offered);
   const own = withRecipient();

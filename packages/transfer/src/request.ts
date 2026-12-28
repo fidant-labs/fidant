@@ -36,6 +36,7 @@
 import { isLinkId } from "@fidant/protocol";
 import { decodeBase64url, encodeBase64url } from "./base64url.ts";
 import { createLinkId, type Link } from "./link.ts";
+import { Sha256 } from "./sha256.ts";
 import type { SignalingClient } from "./signaling-client.ts";
 
 export const REQUEST_INFO = "fidant/v1/request";
@@ -118,6 +119,14 @@ export async function joinRequest(request: RequestLink): Promise<RequestTarget> 
     fingerprint: await keyFingerprint(jobKey),
   };
 }
+
+/** What makes a key's answer the same as another of its answers: its checksum and the sender's name (decision 0235). */
+export const answerOf = (sha256: Uint8Array, name: string): string =>
+  `${encodeBase64url(sha256)} ${name}`;
+
+/** Names an answer in the closed marker in 43 characters, whatever its name's length and also without one (decision 0236). */
+export const answerMark = (answer = ""): string =>
+  encodeBase64url(new Sha256().update(encoder.encode(answer)).digest());
 
 /**
  * Sends the job's public key as the wire rule above says: call it on each new attempt, before any
