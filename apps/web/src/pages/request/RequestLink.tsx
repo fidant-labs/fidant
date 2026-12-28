@@ -320,8 +320,9 @@ export function RequestLink({
   // A group request is done once it stopped collecting, or is full and its pairings in flight ended.
   const done = group ? stopped || (full && paired.length === 0) : status === "done";
   const ended = group && done;
-  // Once an answer was taken, which a matching fingerprint allows too, a check cut off says nothing more.
-  const lastCheck = done && numbers?.lastCheck === "cut" ? undefined : numbers?.lastCheck;
+  // A matching fingerprint lets an answer through without the number, so a check cut off says nothing more.
+  const lastCheck =
+    (done || result === "match") && numbers?.lastCheck === "cut" ? undefined : numbers?.lastCheck;
   // The memory each pairing reserves, and the other group cards' files and reservations. A full
   // link parks nothing more.
   const unit = pairingBytes(fields);
